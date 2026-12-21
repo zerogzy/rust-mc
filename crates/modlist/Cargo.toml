@@ -5,3 +5,7 @@ edition.workspace = true
 
 [dependencies]
 modapi = { path = "../modapi" }
+incontrol = { path = "../../mods/incontrol" }
+
+[dev-dependencies]
+modtest = { path = "../modtest" }

@@ -4,4 +4,4 @@
 
 use modapi::ModDef;
 
-pub static ALL: &[&ModDef] = &[];
+pub static ALL: &[&ModDef] = &[&incontrol::MOD];

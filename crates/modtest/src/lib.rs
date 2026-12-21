@@ -6,6 +6,9 @@
 //!   client 触发的几个事件（左键、右键、使用物品、玩家每刻）直接触发，返回 [`Fired`]；
 //! - [`RulesDir`]：系统临时目录下的 `rmc-test-<进程号>-<序号>-rules`，drop 时删掉。
 
+/// 测试里要直接用 sim 的类型（`View`、`Kind`、`Event` 这些）时从这里拿：模组的 dev-dependency 只有 modtest。
+pub use sim;
+
 use glam::{DVec3, IVec3};
 use sim::hooks::{Actor, Cancel, Cmd, Env, Event, Hooks, LeftClickBlock, ModDef, PlayerTick, UseItem, UseItemOn, build};
 use sim::item::{Slot, Stack};

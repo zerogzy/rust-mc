@@ -1234,6 +1234,7 @@ name = "incontrol"
 version = "0.1.0"
 dependencies = [
  "modapi",
+ "modtest",
  "serde_json",
 ]
 
@@ -1570,7 +1571,9 @@ dependencies = [
 name = "modlist"
 version = "0.1.0"
 dependencies = [
+ "incontrol",
  "modapi",
+ "modtest",
 ]
 
 [[package]]

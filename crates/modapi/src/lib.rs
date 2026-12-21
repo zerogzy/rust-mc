@@ -10,7 +10,7 @@
 //!   [`MobSpawn`]（原因 [`Why`]）、[`MobDrops`]、[`PlayerTick`]，以及 [`Event`]、[`Cancel`] 两个 trait
 //! - 处理器用的：[`Ctx`]、[`World`]、[`Cmd`]、[`Actor`]、[`Who`]、[`MAX_DEPTH`]
 //!
-//! 另外（规则解析、匹配用）：物品 [`Stack`]、[`Slot`]，坐标 [`IVec3`]、[`DVec3`]，方块 [`BlockId`] 和 [`world`] 整个 crate。
+//! 另外（规则解析、匹配用）：物品 [`Stack`]、[`Slot`]，生物种类 [`Kind`]，药水效果 [`Effect`]，坐标 [`IVec3`]、[`DVec3`]，方块 [`BlockId`] 和 [`world`] 整个 crate。
 
 pub use sim::hooks::{
     Actor, BlockBroken, BlockDrops, BreakBlock, Cancel, Cmd, Ctx, Env, Event, Hooks, LeftClickBlock, MAX_DEPTH, MobDrops, MobSpawn, ModDef, PlaceBlock, PlayerTick, Prio, Registrar, UseItem, UseItemOn, Who, Why, World,
@@ -19,4 +19,6 @@ pub use sim::hooks::{
 
 pub use glam::{DVec3, IVec3};
 pub use sim::item::{Slot, Stack};
+pub use sim::mob::Kind;
+pub use sim::vitals::Effect;
 pub use world::{self, BlockId};
