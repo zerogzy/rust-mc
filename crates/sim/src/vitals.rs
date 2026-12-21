@@ -1023,7 +1023,8 @@ impl Player {
     fn tick_effects(&mut self, w: &impl Blocks) {
         for i in 0..self.vitals.effects.len() {
             let (e, left, amp) = self.vitals.effects[i];
-            let every = |n: i32| (n >> amp) <= 0 || left % (n >> amp) == 0;
+            // Java 的 `n >> amp` 只取 amp 的低 5 位；wrapping_shr 一样，等级 ≥ 32 时 debug 构建也不 panic
+            let every = |n: i32| n.wrapping_shr(amp as u32) <= 0 || left % n.wrapping_shr(amp as u32) == 0;
             let v = &self.vitals;
             let hurt = v.health < v.max_health();
             match e {
@@ -1199,6 +1200,20 @@ mod tests {
         for _ in 0..n {
             p.tick(w, keys, &Options::default());
             p.live(w);
+        }
+    }
+
+    /// 等级很高的效果（模组命令可以给到 255）：每刻结算不 panic。
+    #[test]
+    fn huge_amplifier_no_panic() {
+        let w = Flat::default();
+        for amp in [31, 32, 40, 127, 255] {
+            let mut p = at(64.0);
+            for e in [Effect::Regeneration, Effect::Poison, Effect::Absorption, Effect::Hunger] {
+                p.affect(e, 40, amp);
+            }
+            run(&mut p, &w, Keys::default(), 40);
+            assert!(p.vitals.health.is_finite());
         }
     }
 
