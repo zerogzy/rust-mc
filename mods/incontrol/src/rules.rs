@@ -404,7 +404,13 @@ fn stack(v: &Value) -> Result<(String, u8), String> {
         _ => {
             let s = v.as_str().ok_or_else(|| format!("{v} 不是物品"))?.trim();
             match s.split_once(' ') {
-                Some((k, n)) if k.parse::<u8>().is_ok() => (n.to_string(), k.parse().unwrap()),
+                Some((k, n)) if k.parse::<u32>().is_ok() => {
+                    let k: u32 = k.parse().unwrap();
+                    if !(1..=64).contains(&k) {
+                        return Err(format!("{s} 的数量要是 1 到 64"));
+                    }
+                    (n.trim().to_string(), k as u8)
+                }
                 _ => (s.to_string(), 1),
             }
         }
@@ -413,7 +419,7 @@ fn stack(v: &Value) -> Result<(String, u8), String> {
     if Stack::named(&n, 1).is_none() {
         return Err(format!("没有物品 {n}"));
     }
-    Ok((n, k.max(1)))
+    Ok((n, k))
 }
 
 fn list(v: &Value) -> Vec<&Value> {
@@ -627,6 +633,9 @@ mod tests {
             r#"{"item": "minecraft:diamond", "itemcount": "a-b"}"#,
             r#"{"item": "minecraft:diamond", "itemcount": 3}"#,
             r#"{"give": {"item": "minecraft:diamond", "count": "x"}}"#,
+            r#"{"give": {"item": "minecraft:diamond", "count": 65}}"#,
+            r#"{"give": "100 minecraft:diamond"}"#,
+            r#"{"give": "0 minecraft:diamond"}"#,
             r#"{"healthset": "NaN"}"#,
             r#"{"healthadd": 1e40}"#,
             r#"{"damage": "inf"}"#,
@@ -638,6 +647,9 @@ mod tests {
         let ok = one(r#"{"potion": "minecraft:speed,100,1", "item": "minecraft:diamond", "itemcount": "2-5"}"#).unwrap();
         assert_eq!(ok.acts.potion, [("speed".to_string(), 100, 1)]);
         assert_eq!(ok.acts.add, [("diamond".to_string(), 2, 5)]);
+        // 两种写法的数量上下限一样：1 到 64
+        let ok = one(r#"{"give": ["64 minecraft:diamond", {"item": "minecraft:diamond", "count": 64}, "1 minecraft:diamond"]}"#).unwrap();
+        assert_eq!(ok.acts.give, [("diamond".to_string(), 64), ("diamond".to_string(), 64), ("diamond".to_string(), 1)]);
     }
 
     #[test]
