@@ -1,0 +1,7 @@
+第三方代码来源登记
+
+照抄或摘用外部项目（原版、模组、光影包）的代码时，在这里登记：来源项目、版本（commit 或版本号）、许可证、版权声明，以及本项目里用到它的文件。规则见 CLAUDE.md「参考代码」。
+
+待补：2026-12-22 之前照抄的代码还没有逐项登记，包括原版 26.3、Derivative 和 iterationT 光影、
+沉浸工程、沉浸原油、通用机械及其发电机、ComputerCraft、森罗物语系列和其他食物模组、农夫琐事 2、
+重制版家具、Point Blank、WarBorn、精妙背包、Better Animal Models / Better Animals Plus、GeckoLib、Create。
