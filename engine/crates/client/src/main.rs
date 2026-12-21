@@ -44,6 +44,7 @@ mod inventory;
 mod curio;
 mod warborn;
 mod options;
+mod paths;
 mod gui;
 mod fx;
 mod fireworks;
@@ -81,7 +82,7 @@ use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use camera::Controller;
-use gui::menu::{Cmd, Menu, NewWorld, Page, SAVES};
+use gui::menu::{Cmd, Menu, NewWorld, Page};
 use options::{Act, Bind, Opt, Options};
 use sim::player::GameMode;
 use gfx::{FrameInput, PresentPolicy, Renderer, TerrainMesh};
@@ -343,7 +344,6 @@ struct App {
     gpu_shown: f32,
 }
 
-const PRESET_DIR: &str = "presets";
 const DEFAULT_WORLD: &str = "默认世界";
 /// 自动存档间隔（秒）。
 const AUTOSAVE_SECS: u64 = 20;
@@ -4259,7 +4259,7 @@ impl App {
                 let stats = panel::Stats { fps: self.fps_shown, gpu_ms: self.gpu_shown };
                 let was = self.options.bob_view;
                 let (post, time, pst, bob) = (renderer.post(), &mut self.time, &mut self.panel, &mut self.options.bob_view);
-                let out = self.egui_ctx.run_ui(raw, |ui| panel::draw(ui, post, time, &mut self.camera.lv.weather, bob, &stats, pst, std::path::Path::new(PRESET_DIR)));
+                let out = self.egui_ctx.run_ui(raw, |ui| panel::draw(ui, post, time, &mut self.camera.lv.weather, bob, &stats, pst, &paths::presets()));
                 if was != self.options.bob_view {
                     self.camera.apply_options(&self.options);
                     if !self.automated {
@@ -4470,7 +4470,7 @@ impl App {
             phys_step_ms: self.ships.stats().1,
         };
         println!("船：{} 艘，物理每步 {:.2} ms", report.ships, report.phys_step_ms);
-        let path = self.args.out.clone().unwrap_or_else(|| PathBuf::from(format!("bench-results/{unix_time}.json")));
+        let path = self.args.out.clone().unwrap_or_else(|| paths::bench().join(format!("{unix_time}.json")));
         println!("{summary}");
         println!(
             "转视角期间平均：绘制命令 {:.0}，画了 {:.2}M 个面，视锥内 {:.0} 个区段，其中被遮挡 {:.0}；单帧第二遍补画最多 {}",
@@ -4545,7 +4545,7 @@ impl App {
     /// 进入一个世界。loaded = None：不读写存档（基准、自测）。
     fn start_world(&mut self, loaded: Option<save::Loaded>, new: Option<NewWorld>, dir: &str) {
         let loaded_or_new = loaded.is_some() || new.is_some();
-        self.map.reset(loaded.is_some().then(|| std::path::Path::new(SAVES).join(dir)).as_deref());
+        self.map.reset(loaded.is_some().then(|| paths::saves().join(dir)).as_deref());
         let (sv, saved, edits) = match loaded {
             Some(l) => (Some(l.save), l.world, l.edits),
             None => (None, None, Default::default()),
@@ -4577,7 +4577,7 @@ impl App {
         let mut lv = sim::level::Level::new(self.seed as u64);
         // CC 电脑的硬盘、ids.json（<世界>/computercraft）；不存档的自测世界用临时目录
         if loaded_or_new {
-            lv.cc_dir = Some(std::path::Path::new(SAVES).join(dir).join("computercraft"));
+            lv.cc_dir = Some(paths::saves().join(dir).join("computercraft"));
         }
         if let Some(w) = &saved {
             w.level.restore(&mut lv, &edits);
@@ -4642,7 +4642,7 @@ impl App {
 
     /// 从菜单打开 saves 里的世界。打不开就说明原因，留在菜单。
     fn open_world(&mut self, dir: &str, new: Option<NewWorld>) {
-        match save::open(std::path::Path::new(SAVES), dir) {
+        match save::open(&paths::saves(),dir) {
             Ok(l) => {
                 self.start_world(Some(l), new, dir);
                 self.set_grab(true);
@@ -6215,7 +6215,7 @@ impl ApplicationHandler for App {
         let renderer = (|| -> Result<Renderer, Box<dyn std::error::Error>> {
             let display = window.display_handle()?.as_raw();
             let handle = window.window_handle()?.as_raw();
-            let shaders = std::env::current_dir().unwrap_or_default().join("shaders");
+            let shaders = paths::shaders();
             Ok(Renderer::new(display, handle, (size.width, size.height), policy, &assets, skin.as_ref(), &models, shaders)?)
         })();
         match renderer {
@@ -6231,7 +6231,7 @@ impl ApplicationHandler for App {
                     eprintln!("界面叠加层编译失败：{e}");
                 }
                 // 读回上次退出时的光影设置。
-                let last = std::path::Path::new(PRESET_DIR).join(format!("{}.json", self.args.preset.as_deref().unwrap_or(LAST_PRESET)));
+                let last = paths::presets().join(format!("{}.json", self.args.preset.as_deref().unwrap_or(LAST_PRESET)));
                 if let Some(v) = std::fs::read_to_string(&last).ok().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()) {
                     r.post().load_json(&v);
                 }
@@ -6434,8 +6434,8 @@ impl ApplicationHandler for App {
             && let Some(r) = self.renderer.as_mut()
             && let Ok(s) = serde_json::to_string_pretty(&r.post().to_json())
         {
-            let _ = std::fs::create_dir_all(PRESET_DIR);
-            let _ = std::fs::write(std::path::Path::new(PRESET_DIR).join(format!("{LAST_PRESET}.json")), s);
+            let _ = std::fs::create_dir_all(paths::presets());
+            let _ = std::fs::write(paths::presets().join(format!("{LAST_PRESET}.json")), s);
         }
         self.renderer = None;
         self.window = None;
@@ -6497,9 +6497,9 @@ fn sc_hover_grid(_sc: &gui::screen::Screen) -> bool {
     true
 }
 
-/// screenshots\年-月-日_时.分.秒.png，重名加 _1、_2……
+/// 运行\screenshots\年-月-日_时.分.秒.png，重名加 _1、_2……
 fn new_shot_path() -> (std::path::PathBuf, String) {
-    let dir = std::path::Path::new("screenshots");
+    let dir = &paths::screenshots();
     let _ = std::fs::create_dir_all(dir);
     let [y, mo, d, h, mi, s] = save::local_time(SystemTime::now());
     let base = format!("{y:04}-{mo:02}-{d:02}_{h:02}.{mi:02}.{s:02}");
@@ -6719,7 +6719,7 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
             let _ = CROSSHAIR.set(c);
         }
         // 原版天空用的贴图：取出来放到 shaders/vanilla/，光影模块用 //! load 读。
-        let out_dir = std::env::current_dir().unwrap_or_default().join("shaders").join("vanilla");
+        let out_dir = paths::shaders().join("vanilla");
         let _ = std::fs::create_dir_all(&out_dir);
         let mut extracted = 0;
         for (src, dst) in [
@@ -6865,7 +6865,7 @@ fn main() {
     }
     let args = parse_args();
     // 规则（InControl）：engine\规则\*.json
-    sim::control::load(std::path::Path::new("规则"));
+    sim::control::load(&paths::rules());
     let asset_index = assets::find_jar(args.jar.as_deref()).and_then(|j| assets::AssetIndex::find(&j));
 
     let topo = jobs::topology();
@@ -6998,7 +6998,7 @@ fn main() {
         let name = app.args.world.clone().unwrap_or_else(|| DEFAULT_WORLD.into());
         let loaded = if app.args.world.is_some() || !automated {
             let t = Instant::now();
-            match save::open(std::path::Path::new(SAVES), &name) {
+            match save::open(&paths::saves(),&name) {
                 Ok(l) => {
                     let n: usize = l.edits.values().map(|e| e.len()).sum();
                     println!("世界「{name}」：{}，改过的方块 {n} 个，{:.1} ms", if l.world.is_some() { "读档" } else { "新建" }, t.elapsed().as_secs_f64() * 1000.0);

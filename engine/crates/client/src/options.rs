@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use winit::keyboard::KeyCode;
 
-pub const FILE: &str = "options.json";
 pub const UNLIMITED: u32 = 260;
 /// 声音类别（SoundSource），顺序 = 音频混音器里的下标。
 pub const SOUND_CATEGORIES: [&str; audio::CATEGORIES] = ["master", "music", "record", "weather", "block", "hostile", "neutral", "player", "ambient", "voice", "ui"];
@@ -497,10 +496,11 @@ fn slider_to_int(s: f32, min: i32, max: i32) -> i32 {
 impl Options {
     /// 读设置；文件坏了就改名留着，用默认值。
     pub fn load() -> Self {
-        let mut o: Self = match std::fs::read_to_string(FILE) {
+        let file = crate::paths::options();
+        let mut o: Self = match std::fs::read_to_string(&file) {
             Ok(s) => serde_json::from_str(&s).unwrap_or_else(|e| {
-                eprintln!("{FILE} 读不了（{e}），改用默认设置，原文件改名为 {FILE}.damaged");
-                let _ = std::fs::rename(FILE, format!("{FILE}.damaged"));
+                eprintln!("{} 读不了（{e}），改用默认设置，原文件改名为 options.json.damaged", file.display());
+                let _ = std::fs::rename(&file, file.with_extension("json.damaged"));
                 Self::default()
             }),
             Err(_) => Self::default(),
@@ -521,10 +521,11 @@ impl Options {
     }
 
     pub fn save(&self) {
-        let tmp = format!("{FILE}.tmp");
+        let file = crate::paths::options();
+        let tmp = file.with_extension("json.tmp");
         let r = serde_json::to_string_pretty(self)
             .map_err(|e| e.to_string())
-            .and_then(|s| std::fs::write(&tmp, s).and_then(|()| std::fs::rename(&tmp, FILE)).map_err(|e| e.to_string()));
+            .and_then(|s| std::fs::write(&tmp, s).and_then(|()| std::fs::rename(&tmp, &file)).map_err(|e| e.to_string()));
         if let Err(e) = r {
             eprintln!("设置没存上：{e}");
         }

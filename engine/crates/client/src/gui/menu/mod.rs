@@ -18,8 +18,6 @@ use crate::options::{Act, Bind, Opt, Options};
 use crate::save;
 use edit::{Edit, Reply};
 
-pub const SAVES: &str = "saves";
-const BACKUPS: &str = "backups";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Page {
@@ -358,7 +356,7 @@ impl Menu {
 
     fn reload_worlds(&mut self) {
         let keep = self.selected.and_then(|i| self.worlds.get(i)).map(|w| w.dir.clone());
-        self.worlds = save::list(Path::new(SAVES));
+        self.worlds = save::list(&crate::paths::saves());
         self.selected = keep.and_then(|d| self.worlds.iter().position(|w| w.dir == d));
     }
 
@@ -741,7 +739,7 @@ impl Menu {
     }
 
     fn activate(&mut self, g: &mut Gui, o: &mut Options, id: Do, shift: bool) {
-        let root = Path::new(SAVES);
+        let root = &crate::paths::saves();
         let chosen = self.selected.and_then(|i| self.worlds.get(i)).filter(|w| w.broken.is_none()).map(|w| w.dir.clone());
         match id {
             Do::None | Do::Field(_) => {}
@@ -840,7 +838,7 @@ impl Menu {
             Do::Backup => {
                 if let Some(dir) = chosen {
                     let fmt = crate::options::format;
-                    match save::backup(root, Path::new(BACKUPS), &dir) {
+                    match save::backup(root, &crate::paths::backups(), &dir) {
                         Ok((name, n)) => {
                             let size = format!("{:.2}", n as f64 / 1048576.0);
                             self.say(fmt(&g.tr("selectWorld.edit.backupCreated"), &[&name]), fmt(&g.tr("selectWorld.edit.backupSize"), &[&size]));
@@ -850,8 +848,8 @@ impl Menu {
                 }
             }
             Do::BackupFolder => {
-                let _ = std::fs::create_dir_all(BACKUPS);
-                open_folder(Path::new(BACKUPS));
+                let _ = std::fs::create_dir_all(crate::paths::backups());
+                open_folder(&crate::paths::backups());
             }
         }
     }

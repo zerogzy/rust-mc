@@ -1,4 +1,4 @@
-//! 每个页面摆什么、摆在哪（坐标照原版各 Screen 类，见 原版源码-26.3/net/minecraft/client/gui/screens）。
+//! 每个页面摆什么、摆在哪（坐标照原版各 Screen 类，见 参考/原版源码-26.3/net/minecraft/client/gui/screens）。
 
 use super::*;
 use crate::options::{KEYS, MODEL_PARTS, Opt, SOUND_CATEGORIES, bind_name, format};
