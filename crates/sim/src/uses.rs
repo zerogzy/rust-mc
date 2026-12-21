@@ -1005,11 +1005,17 @@ impl Edits<'_> {
         }
         if self.lv.hooks.has::<crate::hooks::BreakBlock>() {
             let mut ev = crate::hooks::BreakBlock { pos: p, state: id, actor: who, cancel: false };
-            self.fire::<crate::hooks::BreakBlock>(&mut ev);
+            let (cmds, layer) = self.fire_later::<crate::hooks::BreakBlock>(&mut ev);
             if ev.cancel {
+                self.exec(cmds, layer);
                 self.flush();
                 return false;
             }
+            // 没取消：先按原来的方块挖掉、掉东西，再执行交出的命令（design.md D6）
+            self.dig_as(p, who.held, who.creative(), Some(who));
+            self.exec(cmds, layer);
+            self.flush();
+            return true;
         }
         self.dig_as(p, who.held, who.creative(), Some(who));
         true

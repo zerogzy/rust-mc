@@ -669,6 +669,34 @@ mod tests {
         assert_eq!(take_log().len(), 8);
     }
 
+    fn init_swap(r: &mut Registrar) {
+        let gold = || world::blocks::reg().default_of("gold_block").unwrap();
+        r.on::<BreakBlock>(Prio::Normal, move |ev, ctx| ctx.cmd(Cmd::SetBlock(ev.pos, gold())));
+        r.on::<PlaceBlock>(Prio::Normal, move |ev, ctx| ctx.cmd(Cmd::SetBlock(ev.pos, gold())));
+    }
+
+    /// 没取消的破坏、放置事件：交出的命令在挖掉、放下以后执行（D6）。挖掉的是原来的泥土，换上的金块留下来。
+    #[test]
+    fn break_and_place_cmds_run_after() {
+        const M: ModDef = ModDef { id: "m", deps: &[], init: init_swap };
+        let r = world::blocks::reg();
+        let (dirt, gold) = (r.default_of("dirt").unwrap(), r.default_of("gold_block").unwrap());
+        let mut lv = Level::new(1);
+        lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+        let ground = move |p: IVec3| if p.y < 64 { dirt } else { AIR };
+        let pl = Player::new(DVec3::new(5.5, 64.0, 5.5), GameMode::Survival);
+        let who = Actor::new(&pl, None);
+        let mut e = Edits::new(&ground, &mut lv);
+        assert!(e.dig(IVec3::new(0, 63, 0), &who));
+        assert_eq!(e.get(IVec3::new(0, 63, 0)), gold);
+        let u = crate::place::Use { pos: IVec3::new(2, 63, 0), face: crate::place::UP, point: DVec3::new(2.5, 64.0, 0.5), inside: false, yaw: 0.0, pitch: 90.0, shift: false };
+        assert!(e.place_as(dirt, u, &who).is_some());
+        assert_eq!(e.get(IVec3::new(2, 64, 0)), gold);
+        drop(e);
+        let pops: Vec<&str> = lv.events.iter().filter_map(|ev| if let crate::level::Event::Pop { stack, .. } = ev { Some(stack.name()) } else { None }).collect();
+        assert_eq!(pops, ["dirt"]);
+    }
+
     #[test]
     fn no_handlers_no_alloc() {
         let mut lv = Level::new(1);
