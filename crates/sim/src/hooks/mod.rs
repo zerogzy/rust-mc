@@ -15,6 +15,8 @@ use glam::{DVec3, IVec3};
 use std::path::{Path, PathBuf};
 use world::BlockId;
 
+mod legacy;
+
 // ---------------- 模组 ----------------
 
 /// 一个模组。永远只有这三个字段，新能力都加成 [`Registrar`] 的方法（design.md D1）。
@@ -106,6 +108,8 @@ fn check(mods: &[&ModDef]) -> Result<(), String> {
 pub fn build(mods: &[&ModDef], env: &Env) -> Result<Hooks, String> {
     check(mods)?;
     let mut r = Registrar { hooks: Hooks::empty(), env, module: -1, seq: 0 };
+    // 框架内的遗留处理器排在所有模组前面（模组位置 -1）
+    legacy::register(&mut r);
     for (i, m) in mods.iter().enumerate() {
         (r.module, r.seq) = (i as i32, 0);
         (m.init)(&mut r);

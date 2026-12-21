@@ -1126,10 +1126,6 @@ impl Edits<'_> {
     pub(crate) fn destroy_by(&mut self, p: IVec3, id: BlockId, tool: Slot, drop: bool, who: Option<&crate::hooks::Actor>) {
         if drop {
             let mut list = self.drops(p, id, tool);
-            let name = reg().block(id).name;
-            if self.smelt > 0 && (name.ends_with("_ore") || name == "ancient_debris") {
-                list = smelted(list, self.smelt);
-            }
             if self.lv.hooks.has::<crate::hooks::BlockDrops>() {
                 let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, actor: who };
                 self.fire::<crate::hooks::BlockDrops>(&mut ev);
@@ -1665,28 +1661,6 @@ impl Edits<'_> {
         self.flush();
         sit
     }
-}
-
-/// InstantSmeltingEffect.onGetDrops：前 n 个掉落物换成熔炼结果，剩下的照掉。
-fn smelted(mut list: Vec<Stack>, n: u8) -> Vec<Stack> {
-    let mut left = n;
-    let mut out = Vec::new();
-    for s in &mut list {
-        if left == 0 {
-            break;
-        }
-        if let Some((r, _)) = crate::rules::rules().smelt(s.id) {
-            let k = left.min(s.count);
-            s.count -= k;
-            left -= k;
-            out.push(Stack::new(r, k));
-        }
-    }
-    if out.is_empty() {
-        return list;
-    }
-    out.extend(list.into_iter().filter(|s| s.count > 0));
-    out
 }
 
 /// 混凝土粉末 → 混凝土。

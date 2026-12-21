@@ -1076,16 +1076,6 @@ impl Edits<'_> {
                 if harvest {
                     self.reaped(p, id);
                 }
-                // CropDropHandler.onBlockBreak：戴草帽割矮草，三样各 1/8 掉一个（没有时运）
-                if self.hat && !creative && reg().block(id).name == "short_grass" {
-                    for n in ["canola_seeds", "sweet_potato", "onion"] {
-                        if self.float() < 0.125
-                            && let Some(s) = Stack::named(n, 1)
-                        {
-                            self.pop(p, s);
-                        }
-                    }
-                }
             }
         }
         self.flush();

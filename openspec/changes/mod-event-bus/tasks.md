@@ -46,9 +46,9 @@
 
 ## 6. 瞬间熔炼和草帽（能力 `kaleidoscope-drops`）
 
-- [ ] 6.1 主代理写接口定义：`crates/sim/src/hooks/legacy.rs` 的 `register(&mut Registrar)`，函数体写 `todo!()`；`build` 在所有模组之前调用它。文件开头写遗留标注：属于森罗厨房 / 森罗烧烤，迁食物模组时搬进 `mods/`，别照抄这种注册方式。验证：`cargo check --workspace --all-targets` 通过。
-- [ ] 6.2 派子代理按 `specs/kaleidoscope-drops` 写场景测试 `crates/sim/tests/scenario_kaleidoscope_drops.rs`，覆盖全部场景；玩家的效果和头盔格通过 `Actor` 给。验证：测试能编译，运行时因为 `todo!()` 而失败。
-- [ ] 6.3 实现两个 `BlockDrops` 处理器（瞬间熔炼照 `InstantSmeltingEffect.onGetDrops`，把 `smelted` 挪过来；草帽照 `CropDropHandler.onBlockBreak`）；删掉 `Edits.smelt`、`Edits.hat`，以及 `client/src/interact.rs` 里给它们赋值的代码。验证：`cargo test -p sim --test scenario_kaleidoscope_drops` 全部通过，`cargo test -p sim` 和 `cargo test -p client` 通过。
+- [x] 6.1 主代理写接口定义：`crates/sim/src/hooks/legacy.rs` 的 `register(&mut Registrar)`，函数体写 `todo!()`；`build` 在所有模组之前调用它。文件开头写遗留标注：属于森罗厨房 / 森罗烧烤，迁食物模组时搬进 `mods/`，别照抄这种注册方式。验证：`cargo check --workspace --all-targets` 通过。
+- [x] 6.2 派子代理按 `specs/kaleidoscope-drops` 写场景测试 `crates/sim/tests/scenario_kaleidoscope_drops.rs`，覆盖全部场景；玩家的效果和头盔格通过 `Actor` 给。验证：测试能编译，运行时因为 `todo!()` 而失败。
+- [x] 6.3 实现两个 `BlockDrops` 处理器（瞬间熔炼照 `InstantSmeltingEffect.onGetDrops`，把 `smelted` 挪过来；草帽照 `CropDropHandler.onBlockBreak`）；删掉 `Edits.smelt`、`Edits.hat`，以及 `client/src/interact.rs` 里给它们赋值的代码。验证：`cargo test -p sim --test scenario_kaleidoscope_drops` 全部通过，`cargo test -p sim` 和 `cargo test -p client` 通过。
 
 ## 7. 模组的测试辅助 `crates/modtest`（测试工具，不写场景测试：它是给第 8 组用的工具）
 

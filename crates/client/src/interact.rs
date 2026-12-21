@@ -1328,14 +1328,9 @@ impl Interact {
             return;
         }
         let tool = inv.selected_stack();
-        let smelt = p.vitals.amp(sim::vitals::Effect::InstantSmelting).map_or(0, |a| a as u8 + 1);
-        let hat = inv.armor[3].is_some_and(|s| crate::warborn::straw_hat(s.id).is_some());
+        // 瞬间熔炼、草帽是掉落事件的处理器（sim::hooks 的遗留处理器），从 Actor 读效果和头盔格
         let who = crate::hooks::actor(p, inv);
-        let dug = edit(w, lv, |e| {
-            e.smelt = smelt;
-            e.hat = hat;
-            e.dig(pos, &who)
-        });
+        let dug = edit(w, lv, |e| e.dig(pos, &who));
         // 破坏方块事件取消了：方块还在，不扣耐久、不加疲劳
         if !dug {
             self.stop_destroy();
