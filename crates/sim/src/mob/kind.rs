@@ -34,6 +34,15 @@ pub enum Kind {
 use Kind::*;
 
 pub const ALL: [Kind; 23] = [Cow, Pig, Sheep, Chicken, Wolf, Fox, Cat, Deer, Reindeer, Gazelle, Boar, BrownBear, BlackBear, FeralWolf, Coyote, Badger, Squirrel, Pheasant, Turkey, Bee, Rat, Sparrow, Scarecrow];
+// 生物计数按 `Kind as usize` 下标存（census），加种类时最后一个要还是 Scarecrow，且 ALL 跟着加长
+const _: () = assert!(Scarecrow as usize + 1 == ALL.len());
+const _: () = {
+    let mut i = 0;
+    while i < ALL.len() {
+        assert!(ALL[i] as usize == i);
+        i += 1;
+    }
+};
 
 /// 怕人：多远就跑、远处的速度、近处的速度。
 #[derive(Clone, Copy)]
