@@ -1,6 +1,6 @@
 //! 模组测试用的辅助（design.md D13），只给 `mods/*` 做 dev-dependency。
 //!
-//! - [`Flat`]：y < 64 是石头的测试世界，可以写方块、改光照；
+//! - [`Flat`]：y < 64 是石头的测试世界（`grass` 为真时 y < 63 是泥土、y = 63 是草方块，自然生成要用），可以写方块、改光照；
 //! - [`Game`]：用一组 `ModDef` 和规则目录建好的 `Level` + `Mobs` + `Hooks`，加一个玩家；
 //!   挖、放、爆炸、刷怪蛋、自然生成、杀生物走 `Edits` / `Mobs` 的真实入口；
 //!   client 触发的几个事件（左键、右键、使用物品、玩家每刻）直接触发，返回 [`Fired`]；
@@ -64,6 +64,8 @@ impl Drop for RulesDir {
 pub struct Flat {
     over: RefCell<HashMap<IVec3, BlockId>>,
     light: HashMap<IVec3, [u8; 2]>,
+    /// 地面换成草地：y < 63 是泥土，y = 63 是草方块（动物自然生成要站在草上）。
+    pub grass: bool,
 }
 
 impl Flat {
@@ -86,7 +88,12 @@ impl View for Flat {
         if let Some(&b) = self.over.borrow().get(&p) {
             return b;
         }
-        if p.y < 64 { STONE } else { AIR }
+        match p.y {
+            ..63 if self.grass => block("dirt"),
+            63 if self.grass => block("grass_block"),
+            ..64 => STONE,
+            _ => AIR,
+        }
     }
     fn light(&self, p: IVec3) -> [u8; 2] {
         self.light.get(&p).copied().unwrap_or([15, 0])
@@ -307,6 +314,14 @@ mod tests {
         assert!(p.join("breakevents.json").exists());
         drop(d);
         assert!(!p.exists());
+    }
+
+    #[test]
+    fn grass_ground() {
+        let w = Flat { grass: true, ..Default::default() };
+        assert_eq!(w.block(IVec3::new(3, 63, -2)), block("grass_block"));
+        assert_eq!(w.block(IVec3::new(3, 62, -2)), block("dirt"));
+        assert_eq!(w.block(IVec3::new(3, 64, -2)), AIR);
     }
 
     #[test]
