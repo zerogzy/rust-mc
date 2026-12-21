@@ -651,6 +651,9 @@ mod tests {
         let ok = one(r#"{"potion": "minecraft:speed,100,1", "item": "minecraft:diamond", "itemcount": "2-5"}"#).unwrap();
         assert_eq!(ok.acts.potion, [("speed".to_string(), 100, 1)]);
         assert_eq!(ok.acts.add, [("diamond".to_string(), 2, 5)]);
+        // itemcount 下限 0 保留（可能不掉），上限 64 能过
+        let ok = one(r#"{"item": "minecraft:diamond", "itemcount": "0-64"}"#).unwrap();
+        assert_eq!(ok.acts.add, [("diamond".to_string(), 0, 64)]);
         // 两种写法的数量上下限一样：1 到 64
         let ok = one(r#"{"give": ["64 minecraft:diamond", {"item": "minecraft:diamond", "count": 64}, "1 minecraft:diamond"]}"#).unwrap();
         assert_eq!(ok.acts.give, [("diamond".to_string(), 64), ("diamond".to_string(), 64), ("diamond".to_string(), 1)]);
