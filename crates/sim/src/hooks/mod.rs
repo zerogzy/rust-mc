@@ -697,6 +697,27 @@ mod tests {
         assert_eq!(pops, ["dirt"]);
     }
 
+    fn init_drops_log(r: &mut Registrar) {
+        r.on::<BlockDrops>(Prio::Normal, |ev, _| log(if ev.drops.is_empty() { "drops 0" } else { "drops some" }));
+    }
+
+    /// 生存模式空手挖石头（采集不了、本来不掉）：掉落事件也触发一次，列表为空，地上什么也不掉。
+    #[test]
+    fn drops_fire_when_nothing_drops() {
+        const M: ModDef = ModDef { id: "m", deps: &[], init: init_drops_log };
+        let mut lv = Level::new(1);
+        lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+        let ground = |p: IVec3| if p.y < 64 { STONE } else { AIR };
+        let pl = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+        let who = Actor::new(&pl, None);
+        take_log();
+        let mut e = Edits::new(&ground, &mut lv);
+        assert!(e.dig(IVec3::new(0, 63, 0), &who));
+        drop(e);
+        assert_eq!(take_log(), ["drops 0"]);
+        assert!(!lv.events.iter().any(|ev| matches!(ev, crate::level::Event::Pop { .. })));
+    }
+
     #[test]
     fn no_handlers_no_alloc() {
         let mut lv = Level::new(1);

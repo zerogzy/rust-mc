@@ -1124,8 +1124,10 @@ impl Edits<'_> {
     /// 同 `destroy`；who = 玩家亲手挖的（掉落事件、方块被破坏事件里带上）。
     /// 掉东西时先算出列表、触发掉落事件，再按列表掉；方块改掉以后触发方块被破坏事件。
     pub(crate) fn destroy_by(&mut self, p: IVec3, id: BlockId, tool: Slot, drop: bool, who: Option<&crate::hooks::Actor>) {
-        if drop {
-            let mut list = self.drops(p, id, tool);
+        // 生存模式的玩家挖掉、工具采集不了本来不掉东西的，掉落事件也照样触发（列表为空，mod-events「掉落事件」）
+        let survival = who.is_some_and(|w| !w.creative());
+        if drop || survival {
+            let mut list = if drop { self.drops(p, id, tool) } else { Vec::new() };
             if self.lv.hooks.has::<crate::hooks::BlockDrops>() {
                 let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, actor: who };
                 self.fire::<crate::hooks::BlockDrops>(&mut ev);
