@@ -255,7 +255,7 @@ impl Mobs {
             m.bee.sting = m.bee.sting.saturating_add(step);
             let left = 1200u32.saturating_sub(m.bee.sting as u32).max(1);
             if m.bee.sting % 5 < step && self.n(left) < 5 {
-                self.wound(m, 99.0);
+                self.wound(w.0, m, 99.0);
                 return;
             }
             m.target = 0;
@@ -275,7 +275,7 @@ impl Mobs {
                     if m.target == PLAYER {
                         self.out.hits.push((Kind::Bee, 2.0, m.pos));
                     } else if let Some(j) = self.find(m.target) {
-                        self.hurt(j, 2.0, m.id, Some(m.pos), 0.2);
+                        self.hurt(w.0, j, 2.0, m.id, Some(m.pos), 0.2);
                     }
                     self.out.cry(m.pos, "entity.bee.sting", 1.0, 1.0);
                     m.set(flag::STUNG, true);

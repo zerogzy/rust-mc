@@ -2259,7 +2259,7 @@ impl App {
         if cut {
             // 粗树干挖掉几块（看里面的木头），细的砍倒
             for p in [[0, 64, 14], [-16, 65, 20], [-16, 66, 20], [-15, 67, 20], [18, 65, 18], [19, 65, 18]] {
-                interact::edit(w, lv, |e| e.dig(IVec3::from(p), None, true));
+                interact::edit(w, lv, |e| e.dig_quiet(IVec3::from(p), None, true));
             }
             return;
         }

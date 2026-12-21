@@ -574,7 +574,7 @@ impl Mobs {
                         m.target = 0;
                     }
                 } else if let Some(j) = self.find(m.target) {
-                    self.hurt(j, dmg, m.id, Some(m.pos), if m.kind == Kind::Boar { 0.8 } else { 0.4 });
+                    self.hurt(w.0, j, dmg, m.id, Some(m.pos), if m.kind == Kind::Boar { 0.8 } else { 0.4 });
                     let o = &self.list[j];
                     if o.kind == Kind::Sheep {
                         m.menace = 2400;

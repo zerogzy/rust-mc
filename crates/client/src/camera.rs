@@ -751,6 +751,8 @@ impl Controller {
             day: day.rem_euclid(24000.0),
             radius: self.sim_radius,
             rain: self.lv.weather.is_raining(),
+            thunder: self.lv.weather.is_thundering(),
+            clock: day.floor() as i64,
         }
     }
 
@@ -1005,7 +1007,7 @@ impl Controller {
                 let look = glam::DVec3::new(-yaw.sin() * pitch.cos(), 0.0, yaw.cos() * pitch.cos());
                 for d in crate::interact::edit(w, &mut self.lv, |e| e.ie_shock(body)) {
                     // 无敌时间里没扣血也照样被推开（原版 knockbackNoSource 不看 hurt 的结果）
-                    if !self.mobs.hurt(i, d, 0, Some(pos + look), d as f64 / 10.0) {
+                    if !self.mobs.hurt(&crate::interact::Sight(&*w), i, d, 0, Some(pos + look), d as f64 / 10.0) {
                         let m = &mut self.mobs.list[i];
                         let (v, k) = (m.vel, d as f64 / 10.0);
                         m.vel = glam::DVec3::new(v.x / 2.0 - look.x * k, if m.on_ground { (v.y / 2.0 + k).min(0.4) } else { v.y }, v.z / 2.0 - look.z * k);
@@ -1029,10 +1031,10 @@ impl Controller {
                 let m = &mut self.mobs.list[i];
                 m.vel.x /= 5.0;
                 m.vel.z /= 5.0;
-                self.mobs.hurt(i, sim::tech::razor::damage(0), 0, None, 0.0);
+                self.mobs.hurt(&crate::interact::Sight(&*w), i, sim::tech::razor::damage(0), 0, None, 0.0);
             }
             if shocked {
-                self.mobs.hurt(i, sim::tech::razor::SHOCK, 0, None, 0.0);
+                self.mobs.hurt(&crate::interact::Sight(&*w), i, sim::tech::razor::SHOCK, 0, None, 0.0);
             }
         }
         // 沉浸工程：动物掉进粉碎机
@@ -1043,7 +1045,7 @@ impl Controller {
             }
             let body = m.bbox();
             if let Some((_, d)) = crate::interact::edit(w, &mut self.lv, |e| e.mb_hurt(&body)) {
-                self.mobs.hurt(i, d, 0, None, 0.0);
+                self.mobs.hurt(&crate::interact::Sight(&*w), i, d, 0, None, 0.0);
             }
         }
         let out = std::mem::take(&mut self.mobs.out);
@@ -1162,17 +1164,17 @@ impl Controller {
                     }
                 }
                 E::Zap { body } if body > 0 && body <= self.mobs.list.len() => {
-                    self.mobs.hurt(body - 1, 5.0, 0, None, 0.0);
+                    self.mobs.hurt(&crate::interact::Sight(&*w), body - 1, 5.0, 0, None, 0.0);
                 }
                 E::Crush { body, damage } | E::Burst { body, damage } | E::Slice { body, damage } | E::Flare { body, damage } | E::Harm { body, damage, .. } if body > 0 && body <= self.mobs.list.len() => {
-                    self.mobs.hurt(body - 1, damage, 0, None, 0.0);
+                    self.mobs.hurt(&crate::interact::Sight(&*w), body - 1, damage, 0, None, 0.0);
                 }
                 E::Explode { pos, power, .. } => {
                     for i in 0..self.mobs.list.len() {
                         let d = self.mobs.list[i].pos.distance(pos) / (power as f64 * 2.0);
                         if d <= 1.0 {
                             let k = 1.0 - d;
-                            self.mobs.hurt(i, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32, 0, Some(pos), k);
+                            self.mobs.hurt(&crate::interact::Sight(&*w), i, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32, 0, Some(pos), k);
                         }
                     }
                 }

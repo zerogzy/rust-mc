@@ -101,7 +101,7 @@ fn every_multiblock_forms_and_breaks() {
                 // 拆一格（第一格），别的还原
                 let (hit, orig) = cells[cells.len() / 2];
                 s.lv.events.clear();
-                s.edit(|e| e.dig(hit, Stack::named("diamond_pickaxe", 1), false));
+                s.edit(|e| e.dig_quiet(hit, Stack::named("diamond_pickaxe", 1), false));
                 assert_eq!(s.map.block(hit), AIR);
                 for &(p, st) in &cells {
                     // 还原的管道会接上旁边的液体口（连接样子是方块属性），只比方块
@@ -140,7 +140,7 @@ fn tank_remembers_sheetmetal() {
     assert!(s.hammer(origin + t.trigger, 4));
     assert!(reg().same_block(s.map.block(swapped[0]), t.block));
     let hit = origin + t.master;
-    s.edit(|e| e.dig(hit, Stack::named("diamond_pickaxe", 1), false));
+    s.edit(|e| e.dig_quiet(hit, Stack::named("diamond_pickaxe", 1), false));
     for p in swapped {
         if p != hit {
             assert_eq!(s.map.block(p), alu, "{p}");

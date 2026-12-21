@@ -997,8 +997,30 @@ impl Edits<'_> {
         self.flush();
     }
 
-    /// 玩家挖掉一格。
-    pub fn dig(&mut self, p: IVec3, tool: Slot, creative: bool) {
+    /// 玩家挖掉一格：先触发破坏方块事件，被取消就什么也不做，返回 false（client 不扣耐久、不加疲劳）。
+    pub fn dig(&mut self, p: IVec3, who: &crate::hooks::Actor) -> bool {
+        let id = self.get(p);
+        if id == AIR {
+            return false;
+        }
+        if self.lv.hooks.has::<crate::hooks::BreakBlock>() {
+            let mut ev = crate::hooks::BreakBlock { pos: p, state: id, actor: who, cancel: false };
+            self.fire::<crate::hooks::BreakBlock>(&mut ev);
+            if ev.cancel {
+                self.flush();
+                return false;
+            }
+        }
+        self.dig_as(p, who.held, who.creative(), Some(who));
+        true
+    }
+
+    /// 不是玩家亲手挖的（建造工具、测试场景、连带拆掉的）：照玩家挖的规则拆，不触发破坏方块事件，掉落事件不带玩家。
+    pub fn dig_quiet(&mut self, p: IVec3, tool: Slot, creative: bool) {
+        self.dig_as(p, tool, creative, None);
+    }
+
+    pub(crate) fn dig_as(&mut self, p: IVec3, tool: Slot, creative: bool, who: Option<&crate::hooks::Actor>) {
         let id = self.get(p);
         if id == AIR {
             return;
@@ -1044,7 +1066,7 @@ impl Edits<'_> {
                 self.lv.events.push(crate::level::Event::Broke { pos: p, id });
                 self.set(p, with(id, "eggs", &(num(id, "eggs") - 1).to_string()));
             } else {
-                self.destroy(p, id, tool, harvest || full);
+                self.destroy_by(p, id, tool, harvest || full, who);
                 if k == Kind::Ice && !creative && {
                     let below = self.get(p + vec(DOWN));
                     reg().state(below).flag(flag::BLOCKS_MOTION) || kind(below) == Kind::Liquid

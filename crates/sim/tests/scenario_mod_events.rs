@@ -1,0 +1,894 @@
+//! 场景测试：mod-events 在 sim 这一层的部分（openspec 变更 mod-event-bus，specs/mod-events/spec.md）。
+//!
+//! 照 design.md D13：自己实现 `View`，测试用的模组是本文件里的 `ModDef` 常量，用 `build` 建事件总线再 `set_hooks`。
+//! 挖、爆炸走 `Edits` 的真实入口，刷怪蛋、自然生成、杀生物走 `Mobs` 的真实入口。
+//!
+//! 不在这一层的场景（取消后命令照样执行、给玩家物品、扣血着火药水提示、不装模组挖石头、取消挖掘、放置、左键、右键、
+//! 使用物品、取消刷怪蛋、玩家每刻）由 client 层或 InControl 的场景测试负责。
+//!
+//! cargo 的测试多线程并行跑：处理器要记东西就写进 `thread_local!`，每个测试开头清空。
+//! 处理器在测试自己的线程里同步调用，所以每个测试看到的只是自己的记录。
+
+use glam::{DVec3, IVec3};
+use sim::hooks::{Actor, BlockBroken, BlockDrops, BreakBlock, Cmd, Ctx, Env, Hooks, MobDrops, MobSpawn, ModDef, Prio, Registrar, Why, World, build};
+use sim::item::{Slot, Stack};
+use sim::level::{Event, Level, View};
+use sim::mob::{Kind, Mobs};
+use sim::place::Edits;
+use sim::player::{GameMode, Player};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+use world::blocks::reg;
+use world::{AIR, BlockId, STONE};
+
+// ---------------- 测试世界 ----------------
+
+/// 地面是什么。
+#[derive(Clone, Copy, PartialEq)]
+enum Ground {
+    /// 全是空气。
+    Air,
+    /// y < 64 是石头。
+    Stone,
+    /// y < 63 是泥土，y = 63 是草方块。
+    Grass,
+}
+
+/// 测试世界：地面加上改过的格子，其余空气。
+struct Map {
+    ground: Ground,
+    over: RefCell<HashMap<IVec3, BlockId>>,
+}
+
+impl Map {
+    fn stone() -> Self {
+        Self { ground: Ground::Stone, over: RefCell::default() }
+    }
+    fn air() -> Self {
+        Self { ground: Ground::Air, over: RefCell::default() }
+    }
+    fn grass() -> Self {
+        Self { ground: Ground::Grass, over: RefCell::default() }
+    }
+    fn put(&self, p: IVec3, b: BlockId) {
+        self.over.borrow_mut().insert(p, b);
+    }
+    fn write(&self, l: Vec<([i32; 3], BlockId)>) {
+        self.over.borrow_mut().extend(l.into_iter().map(|(p, b)| (IVec3::from(p), b)));
+    }
+    fn name(&self, p: IVec3) -> &'static str {
+        reg().block(self.block(p)).name
+    }
+}
+
+impl View for Map {
+    fn block(&self, p: IVec3) -> BlockId {
+        if let Some(&b) = self.over.borrow().get(&p) {
+            return b;
+        }
+        match self.ground {
+            Ground::Stone if p.y < 64 => STONE,
+            Ground::Grass if p.y < 63 => id("dirt"),
+            Ground::Grass if p.y == 63 => id("grass_block"),
+            _ => AIR,
+        }
+    }
+    fn roof(&self, x: i32, z: i32) -> i32 {
+        // 地面上面一格（全空气的世界当作 -64），改过的格子更高就取它上面一格。
+        // 测试里只挖地面以上的方块，地面本身被挖掉不往下细算。
+        let base = if self.ground == Ground::Air { -64 } else { 64 };
+        let over = self.over.borrow();
+        let top = over.iter().filter(|(p, b)| p.x == x && p.z == z && **b != AIR).map(|(p, _)| p.y + 1).max();
+        top.map_or(base, |t| t.max(base))
+    }
+}
+
+fn id(name: &str) -> BlockId {
+    reg().default_of(name).unwrap_or_else(|| panic!("没有方块 {name}"))
+}
+
+fn stack(name: &str, n: u8) -> Stack {
+    Stack::named(name, n).unwrap_or_else(|| panic!("没有物品 {name}"))
+}
+
+fn level(seed: u64, hooks: &Arc<Hooks>) -> Level {
+    let mut lv = Level::new(seed);
+    lv.set_hooks(hooks.clone());
+    lv
+}
+
+fn hooks(mods: &[&ModDef]) -> Arc<Hooks> {
+    Arc::new(build(mods, &Env::default()).expect("测试模组应通过启动检查"))
+}
+
+/// 玩家挖掉一格（走 `Edits::dig`），改动写回世界。返回 dig 的结果（被取消是 false）。
+fn dig(map: &Map, lv: &mut Level, p: IVec3, who: &Actor) -> bool {
+    let mut e = Edits::new(map, lv);
+    let r = e.dig(p, who);
+    e.flush();
+    let l = e.finish();
+    drop(e);
+    map.write(l);
+    r
+}
+
+/// 爆炸（走 `Edits::explode`），改动写回世界。
+fn explode(map: &Map, lv: &mut Level, c: DVec3, power: f32) {
+    let mut e = Edits::new(map, lv);
+    e.explode(c, power);
+    e.flush();
+    let l = e.finish();
+    drop(e);
+    map.write(l);
+}
+
+/// 方块掉出来的东西：名字 → 总个数。
+fn pops(events: &[Event]) -> BTreeMap<&'static str, u32> {
+    let mut m = BTreeMap::new();
+    for e in events {
+        if let Event::Pop { stack, .. } = e {
+            *m.entry(stack.name()).or_insert(0) += stack.count as u32;
+        }
+    }
+    m
+}
+
+/// 扔出来的东西：名字 → 总个数。
+fn throws(events: &[Event]) -> BTreeMap<&'static str, u32> {
+    let mut m = BTreeMap::new();
+    for e in events {
+        if let Event::Throw { stack, .. } = e {
+            *m.entry(stack.name()).or_insert(0) += stack.count as u32;
+        }
+    }
+    m
+}
+
+/// 列表 → 名字 → 总个数。
+fn tally(list: &[Stack]) -> BTreeMap<&'static str, u32> {
+    let mut m = BTreeMap::new();
+    for s in list {
+        *m.entry(s.name()).or_insert(0) += s.count as u32;
+    }
+    m
+}
+
+fn survival() -> Player {
+    Player::new(DVec3::new(0.5, 65.0, 0.5), GameMode::Survival)
+}
+
+fn creative() -> Player {
+    Player::new(DVec3::new(0.5, 65.0, 0.5), GameMode::Creative)
+}
+
+/// 生物那边的"玩家这一刻的样子"。
+fn mob_env(pos: DVec3) -> sim::mob::Env {
+    sim::mob::Env {
+        pos,
+        eye: pos + DVec3::new(0.0, 1.62, 0.0),
+        bbox: sim::Aabb::at_feet(pos, 0.6, 1.8),
+        seen: true,
+        prey: false,
+        sneaking: false,
+        held: None,
+        off: None,
+        worn: [None; 4],
+        staff: false,
+        day: 6000.0,
+        radius: 4,
+        rain: false,
+        thunder: false,
+        clock: 6000,
+    }
+}
+
+fn mobs(seed: u64, hooks: &Arc<Hooks>) -> Mobs {
+    let mut m = Mobs::new(seed);
+    m.set_hooks(hooks.clone());
+    m
+}
+
+// ---------------- 记录 ----------------
+
+thread_local! {
+    /// 通用的调用记录（处理器名字、看到的值，都写成字符串）。
+    static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// 掉落事件看到的列表。
+    static DROPS: RefCell<Vec<Vec<Stack>>> = const { RefCell::new(Vec::new()) };
+    /// 掉落事件：(位置, 有没有玩家)。
+    static DROP_EVS: RefCell<Vec<(IVec3, bool)>> = const { RefCell::new(Vec::new()) };
+    /// 方块被破坏事件：(位置, 原来的方块, 有没有玩家, 处理器调用时那一格的方块)。
+    static BROKEN: RefCell<Vec<(IVec3, BlockId, bool, BlockId)>> = const { RefCell::new(Vec::new()) };
+    /// 破坏方块事件的次数。
+    static BREAKS: RefCell<u32> = const { RefCell::new(0) };
+    /// 生物生成事件：(种类, 原因, 当时牛的数量)。
+    static SPAWNS: RefCell<Vec<(Kind, Why, usize)>> = const { RefCell::new(Vec::new()) };
+    /// 生物掉落事件：(种类, 是不是玩家杀的)。
+    static MOB_DROPS: RefCell<Vec<(Kind, bool)>> = const { RefCell::new(Vec::new()) };
+}
+
+fn log(s: impl Into<String>) {
+    LOG.with(|l| l.borrow_mut().push(s.into()));
+}
+
+fn take_log() -> Vec<String> {
+    LOG.with(|l| std::mem::take(&mut *l.borrow_mut()))
+}
+
+fn clear_all() {
+    LOG.with(|l| l.borrow_mut().clear());
+    DROPS.with(|l| l.borrow_mut().clear());
+    DROP_EVS.with(|l| l.borrow_mut().clear());
+    BROKEN.with(|l| l.borrow_mut().clear());
+    BREAKS.with(|l| *l.borrow_mut() = 0);
+    SPAWNS.with(|l| l.borrow_mut().clear());
+    MOB_DROPS.with(|l| l.borrow_mut().clear());
+}
+
+/// 记录掉落事件（列表、位置、有没有玩家）。
+fn record_drops(r: &mut Registrar) {
+    r.on::<BlockDrops>(Prio::Normal, |ev, _| {
+        DROPS.with(|l| l.borrow_mut().push(ev.drops.clone()));
+        DROP_EVS.with(|l| l.borrow_mut().push((ev.pos, ev.actor.is_some())));
+    });
+}
+
+/// 记录方块被破坏事件。
+fn record_broken(r: &mut Registrar) {
+    r.on::<BlockBroken>(Prio::Normal, |ev, ctx| {
+        let now = ctx.block(ev.pos);
+        BROKEN.with(|l| l.borrow_mut().push((ev.pos, ev.state, ev.actor.is_some(), now)));
+    });
+}
+
+/// 记录破坏方块事件的次数。
+fn record_breaks(r: &mut Registrar) {
+    r.on::<BreakBlock>(Prio::Normal, |_, _| BREAKS.with(|n| *n.borrow_mut() += 1));
+}
+
+/// 记录生物生成事件。
+fn record_spawns(r: &mut Registrar) {
+    r.on::<MobSpawn>(Prio::Normal, |ev, ctx| {
+        let cows = ctx.count(Some(Kind::Cow));
+        SPAWNS.with(|l| l.borrow_mut().push((ev.kind, ev.why, cows)));
+    });
+}
+
+/// 记录生物掉落事件。
+fn record_mob_drops(r: &mut Registrar) {
+    r.on::<MobDrops>(Prio::Normal, |ev, _| MOB_DROPS.with(|l| l.borrow_mut().push((ev.kind, ev.by_player))));
+}
+
+// ---------------- 处理器的调用顺序 ----------------
+
+/// 直接触发一次方块被破坏事件，返回调用到的处理器（按顺序）。
+fn fire_broken(hooks: &Hooks) -> Vec<String> {
+    LOG.with(|l| l.borrow_mut().clear());
+    let view = |_: IVec3| AIR;
+    let mut ctx = Ctx::new(&view, World::default(), &[], 1, 1);
+    let mut ev = BlockBroken { pos: IVec3::ZERO, state: AIR, actor: None };
+    hooks.fire::<BlockBroken>(&mut ev, &mut ctx);
+    take_log()
+}
+
+fn prio_a(r: &mut Registrar) {
+    r.on::<BlockBroken>(Prio::Late, |_, _| log("A1"));
+    r.on::<BlockBroken>(Prio::First, |_, _| log("A2"));
+}
+fn prio_b(r: &mut Registrar) {
+    r.on::<BlockBroken>(Prio::Normal, |_, _| log("B1"));
+}
+const PRIO_A: ModDef = ModDef { id: "a", deps: &[], init: prio_a };
+const PRIO_B: ModDef = ModDef { id: "b", deps: &[], init: prio_b };
+
+// mod-events / 处理器的调用顺序 / 不同优先级
+#[test]
+fn order_by_priority() {
+    let h = hooks(&[&PRIO_A, &PRIO_B]);
+    assert_eq!(fire_broken(&h), vec!["A2", "B1", "A1"]);
+}
+
+fn same_a(r: &mut Registrar) {
+    r.on::<BlockBroken>(Prio::Normal, |_, _| log("A1"));
+    r.on::<BlockBroken>(Prio::Normal, |_, _| log("A2"));
+}
+fn same_b(r: &mut Registrar) {
+    r.on::<BlockBroken>(Prio::Normal, |_, _| log("B1"));
+}
+const SAME_A: ModDef = ModDef { id: "a", deps: &[], init: same_a };
+const SAME_B: ModDef = ModDef { id: "b", deps: &[], init: same_b };
+
+// mod-events / 处理器的调用顺序 / 同一优先级
+#[test]
+fn order_same_priority() {
+    // 规格写"b 先注册"，但 build 按列表顺序初始化，b 排在 a 后面就不可能先注册；这里只按列表 a、b 建。
+    let h = hooks(&[&SAME_A, &SAME_B]);
+    assert_eq!(fire_broken(&h), vec!["A1", "A2", "B1"]);
+}
+
+// ---------------- 取消 ----------------
+
+fn cancel_init(r: &mut Registrar) {
+    r.on::<BreakBlock>(Prio::Early, |ev, _| {
+        log("early");
+        ev.cancel = true;
+    });
+    r.on::<BreakBlock>(Prio::Normal, |_, _| log("normal"));
+}
+const CANCEL: ModDef = ModDef { id: "cancel", deps: &[], init: cancel_init };
+
+// mod-events / 取消 / 取消挡住后面的处理器
+#[test]
+fn cancel_stops_later_handlers() {
+    clear_all();
+    let h = hooks(&[&CANCEL]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let p = IVec3::new(0, 63, 0);
+    let pl = survival();
+    let who = Actor::new(&pl, Some(stack("iron_pickaxe", 1)));
+    let dug = dig(&map, &mut lv, p, &who);
+    assert!(!dug, "事件被取消，dig 应返回没挖");
+    assert_eq!(take_log(), vec!["early"], "\"普通\"档的处理器不应被调用");
+}
+
+// ---------------- 修改往后传 ----------------
+
+fn add_diamond_early(r: &mut Registrar) {
+    r.on::<BlockDrops>(Prio::Early, |ev, _| ev.drops.push(Stack::named("diamond", 1).unwrap()));
+    record_drops(r);
+}
+const ADD_DIAMOND: ModDef = ModDef { id: "adddiamond", deps: &[], init: add_diamond_early };
+
+// mod-events / 修改对后面的处理器和游戏都有效 / 掉落列表的修改往后传
+#[test]
+fn drops_change_passes_on() {
+    clear_all();
+    let h = hooks(&[&ADD_DIAMOND]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let p = IVec3::new(0, 64, 0);
+    map.put(p, id("dirt"));
+    let pl = survival();
+    let who = Actor::new(&pl, None);
+    assert!(dig(&map, &mut lv, p, &who));
+    let seen = DROPS.with(|l| l.borrow().clone());
+    assert_eq!(seen.len(), 1, "掉落事件应触发一次");
+    let want = BTreeMap::from([("diamond", 1), ("dirt", 1)]);
+    assert_eq!(tally(&seen[0]), want, "\"普通\"档看到的列表");
+    assert_eq!(pops(&lv.events), want, "地上掉出来的");
+}
+
+// ---------------- 处理器通过命令改动世界 ----------------
+
+fn gold_above(r: &mut Registrar) {
+    r.on::<BlockBroken>(Prio::Normal, |ev, ctx| ctx.cmd(Cmd::SetBlock(ev.pos + IVec3::Y, world::blocks::reg().default_of("gold_block").unwrap())));
+}
+const GOLD: ModDef = ModDef { id: "gold", deps: &[], init: gold_above };
+
+// mod-events / 处理器通过命令改动世界 / 换方块
+#[test]
+fn cmd_set_block() {
+    let h = hooks(&[&GOLD]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let p = IVec3::new(0, 64, 0);
+    map.put(p, STONE);
+    let pl = survival();
+    let who = Actor::new(&pl, Some(stack("iron_pickaxe", 1)));
+    assert!(dig(&map, &mut lv, p, &who));
+    assert_eq!(map.name(p), "air");
+    assert_eq!(map.name(IVec3::new(0, 65, 0)), "gold_block");
+}
+
+fn throw_apple(r: &mut Registrar) {
+    r.on::<BlockBroken>(Prio::Normal, |_, ctx| ctx.cmd(Cmd::Drop(IVec3::new(2, 64, 2), Stack::named("apple", 1).unwrap())));
+}
+const APPLE: ModDef = ModDef { id: "apple", deps: &[], init: throw_apple };
+
+// mod-events / 处理器通过命令改动世界 / 扔出物品
+#[test]
+fn cmd_drop_item() {
+    // 规格没说是哪个事件交出的命令；这里用玩家挖石头触发的方块被破坏事件。
+    let h = hooks(&[&APPLE]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let p = IVec3::new(0, 64, 0);
+    map.put(p, STONE);
+    let pl = survival();
+    let who = Actor::new(&pl, None);
+    assert!(dig(&map, &mut lv, p, &who));
+    let got: Vec<(DVec3, DVec3, &str, u8)> =
+        lv.events.iter().filter_map(|e| if let Event::Throw { pos, vel, stack } = e { Some((*pos, *vel, stack.name(), stack.count)) } else { None }).collect();
+    assert_eq!(got.len(), 1, "应扔出一次：{got:?}");
+    let (pos, vel, name, n) = got[0];
+    assert_eq!((name, n), ("apple", 1));
+    assert!((pos - DVec3::new(2.5, 64.5, 2.5)).length() < 1e-9, "起点 {pos:?}");
+    assert!((vel - DVec3::new(0.0, 0.2, 0.0)).length() < 1e-9, "初速度 {vel:?}");
+}
+
+// ---------------- 命令嵌套有上限 ----------------
+
+fn break_above(r: &mut Registrar) {
+    r.on::<BlockBroken>(Prio::Normal, |ev, ctx| ctx.cmd(Cmd::Break(ev.pos + IVec3::Y)));
+}
+const CHAIN: ModDef = ModDef { id: "chain", deps: &[], init: break_above };
+
+// mod-events / 命令嵌套有上限 / 连锁拆方块停在第 8 层
+#[test]
+fn chain_break_stops_at_depth_8() {
+    let h = hooks(&[&CHAIN]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    for y in 64..=83 {
+        map.put(IVec3::new(0, y, 0), STONE);
+    }
+    let pl = survival();
+    let who = Actor::new(&pl, Some(stack("iron_pickaxe", 1)));
+    assert!(dig(&map, &mut lv, IVec3::new(0, 64, 0), &who));
+    for y in 64..=72 {
+        assert_eq!(map.name(IVec3::new(0, y, 0)), "air", "y={y} 应是空气");
+    }
+    for y in 73..=83 {
+        assert_eq!(map.name(IVec3::new(0, y, 0)), "stone", "y={y} 应还是石头");
+    }
+}
+
+// ---------------- 随机数是确定的 ----------------
+
+fn lucky(r: &mut Registrar) {
+    r.on::<BlockDrops>(Prio::Normal, |ev, ctx| {
+        if ctx.random() < 0.5 {
+            ev.drops.push(Stack::named("diamond", 1).unwrap());
+        }
+    });
+}
+const LUCKY: ModDef = ModDef { id: "lucky", deps: &[], init: lucky };
+
+/// 种子 7 的世界里按顺序挖 50 块泥土，返回每一块掉出来的东西。
+fn dig_50_dirt() -> Vec<BTreeMap<&'static str, u32>> {
+    let h = hooks(&[&LUCKY]);
+    let mut lv = level(7, &h);
+    let map = Map::stone();
+    let pl = survival();
+    let who = Actor::new(&pl, None);
+    let mut out = Vec::new();
+    for x in 0..50 {
+        let p = IVec3::new(x, 64, 0);
+        map.put(p, id("dirt"));
+        lv.events.clear();
+        assert!(dig(&map, &mut lv, p, &who));
+        out.push(pops(&lv.events));
+    }
+    out
+}
+
+// mod-events / 处理器用的随机数是确定的 / 同种子同操作结果一样
+#[test]
+fn same_seed_same_result() {
+    let a = dig_50_dirt();
+    let b = dig_50_dirt();
+    assert_eq!(a, b, "两边每一块掉出来的东西应完全一样");
+    // 排除"随机数没起作用"：50 次里应该既有加了钻石的、也有没加的
+    let with = a.iter().filter(|m| m.contains_key("diamond")).count();
+    assert!(with > 0 && with < 50, "50 块里加了钻石的有 {with} 块");
+}
+
+// ---------------- 事件上下文里的世界信息 ----------------
+
+fn record_world(r: &mut Registrar) {
+    r.on::<BreakBlock>(Prio::Normal, |_, ctx| {
+        log(format!("time={} days={} rain={} thunder={} cows={}", ctx.time(), ctx.days(), ctx.raining(), ctx.thundering(), ctx.count(Some(Kind::Cow))));
+    });
+}
+const WORLD_INFO: ModDef = ModDef { id: "worldinfo", deps: &[], init: record_world };
+
+/// 在石头世界里挖掉一块泥土，返回破坏方块事件上下文的记录。
+fn dig_dirt_logged(lv: &mut Level, map: &Map) -> String {
+    LOG.with(|l| l.borrow_mut().clear());
+    let p = IVec3::new(3, 64, 3);
+    map.put(p, id("dirt"));
+    let pl = survival();
+    let who = Actor::new(&pl, None);
+    assert!(dig(map, lv, p, &who));
+    let log = take_log();
+    assert_eq!(log.len(), 1, "破坏方块事件应触发一次：{log:?}");
+    log[0].clone()
+}
+
+// mod-events / 事件上下文里的世界信息 / 时刻和天数
+#[test]
+fn ctx_time_and_days() {
+    let h = hooks(&[&WORLD_INFO]);
+    let mut lv = level(1, &h);
+    lv.clock = 126000;
+    let s = dig_dirt_logged(&mut lv, &Map::stone());
+    assert!(s.contains("time=6000 ") && s.contains("days=5 "), "{s}");
+}
+
+// mod-events / 事件上下文里的世界信息 / 天气
+#[test]
+fn ctx_weather() {
+    let h = hooks(&[&WORLD_INFO]);
+    let mut lv = level(1, &h);
+    // "正在下雨"照原版 Level.isRaining 看雨的强度（> 0.2），打雷看 rain * thunder > 0.9；
+    // raining / thundering 只是天气要切换到的目标，一并设成一致的值。
+    lv.weather.raining = true;
+    lv.weather.thundering = false;
+    lv.weather.rain = 1.0;
+    lv.weather.thunder = 0.0;
+    assert!(lv.weather.is_raining() && !lv.weather.is_thundering(), "场景本身应是在下雨、没有打雷");
+    let s = dig_dirt_logged(&mut lv, &Map::stone());
+    assert!(s.contains("rain=true ") && s.contains("thunder=false "), "{s}");
+}
+
+fn spawn_rec(r: &mut Registrar) {
+    record_spawns(r);
+}
+const SPAWN_REC: ModDef = ModDef { id: "spawnrec", deps: &[], init: spawn_rec };
+
+// mod-events / 事件上下文里的世界信息 / 连放三头牛时的数量
+#[test]
+fn ctx_census_same_tick() {
+    clear_all();
+    let h = hooks(&[&SPAWN_REC]);
+    let mut lv = level(1, &h);
+    let map = Map::grass();
+    let mut mb = mobs(1, &h);
+    let env = mob_env(DVec3::new(0.5, 64.0, 0.5));
+    let pl = survival();
+    let who = Actor::new(&pl, Some(stack("cow_spawn_egg", 1)));
+    // client 每刻开始时数一遍
+    mb.take_census(&mut lv);
+    for i in 0..3 {
+        let pos = DVec3::new(0.5 + i as f64 * 2.0, 64.0, 0.5);
+        assert!(mb.spawn_egg(&map, &env, &who, Kind::Cow, pos, false).is_some(), "第 {i} 头牛应放出来");
+    }
+    let got: Vec<usize> = SPAWNS.with(|l| l.borrow().iter().map(|s| s.2).collect());
+    assert_eq!(got, vec![0, 1, 2]);
+}
+
+fn census_init(r: &mut Registrar) {
+    record_world(r);
+}
+const CENSUS: ModDef = ModDef { id: "census", deps: &[], init: census_init };
+
+// mod-events / 事件上下文里的世界信息 / 之前放的牛算在数量里
+#[test]
+fn ctx_census_previous_cows() {
+    let h = hooks(&[&CENSUS]);
+    let mut lv = level(1, &h);
+    // 石头上不会自然生成动物
+    let map = Map::stone();
+    let mut mb = mobs(1, &h);
+    let env = mob_env(DVec3::new(0.5, 64.0, 0.5));
+    let pl = survival();
+    let who = Actor::new(&pl, Some(stack("cow_spawn_egg", 1)));
+    mb.take_census(&mut lv);
+    for i in 0..2 {
+        let pos = DVec3::new(0.5 + i as f64 * 2.0, 64.0, 0.5);
+        assert!(mb.spawn_egg(&map, &env, &who, Kind::Cow, pos, false).is_some());
+    }
+    // 过 1 刻：生物走一刻，下一刻开始时 client 数一遍
+    mb.tick(&map, &env);
+    lv.time += 1;
+    mb.take_census(&mut lv);
+    let s = dig_dirt_logged(&mut lv, &map);
+    assert!(s.ends_with("cows=2"), "{s}");
+}
+
+// ---------------- 破坏方块事件 ----------------
+
+fn record_actor(r: &mut Registrar) {
+    r.on::<BreakBlock>(Prio::Normal, |ev, _| {
+        let a = ev.actor;
+        log(format!(
+            "pos={:?} block={} held={:?} head={:?} creative={}",
+            ev.pos.to_array(),
+            reg().block(ev.state).name,
+            a.held.map(|s| s.name()),
+            a.armor[3].map(|s| s.name()),
+            a.creative()
+        ));
+    });
+}
+const ACTOR: ModDef = ModDef { id: "actor", deps: &[], init: record_actor };
+
+// mod-events / 破坏方块事件 / 事件里的玩家信息
+#[test]
+fn break_event_actor_info() {
+    LOG.with(|l| l.borrow_mut().clear());
+    let h = hooks(&[&ACTOR]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let p = IVec3::new(1, 64, 1);
+    map.put(p, id("oak_log"));
+    let pl = creative();
+    let hat: Slot = Some(stack("straw_hat", 1));
+    let who = Actor { player: &pl, held: Some(stack("diamond_axe", 1)), offhand: None, armor: [None, None, None, hat] };
+    assert!(dig(&map, &mut lv, p, &who));
+    assert_eq!(take_log(), vec![r#"pos=[1, 64, 1] block=oak_log held=Some("diamond_axe") head=Some("straw_hat") creative=true"#.to_string()]);
+}
+
+fn breaks_init(r: &mut Registrar) {
+    record_breaks(r);
+}
+const BREAKS_MOD: ModDef = ModDef { id: "breaks", deps: &[], init: breaks_init };
+
+// mod-events / 破坏方块事件 / 爆炸不触发
+#[test]
+fn explosion_no_break_event() {
+    clear_all();
+    let h = hooks(&[&BREAKS_MOD]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let tnt = IVec3::new(0, 64, 0);
+    let dirt = IVec3::new(1, 64, 0);
+    let tnt_id = id("tnt");
+    map.put(tnt, tnt_id);
+    map.put(dirt, id("dirt"));
+    // 点燃 TNT
+    {
+        let mut e = Edits::new(&map, &mut lv);
+        e.set(tnt, AIR);
+        e.prime(tnt, tnt_id, 80);
+        e.flush();
+        let l = e.finish();
+        drop(e);
+        map.write(l);
+    }
+    let mut n = 0;
+    while map.name(dirt) != "air" && n < 400 {
+        let l = lv.tick(&map, tnt, 8);
+        map.write(l);
+        n += 1;
+    }
+    assert_eq!(map.name(dirt), "air", "TNT 应在 {n} 刻内爆炸并炸掉旁边的泥土");
+    assert_eq!(BREAKS.with(|b| *b.borrow()), 0, "破坏方块事件不应触发");
+}
+
+// ---------------- 掉落事件 ----------------
+
+fn drops_init(r: &mut Registrar) {
+    record_drops(r);
+    record_broken(r);
+}
+const DROPS_MOD: ModDef = ModDef { id: "drops", deps: &[], init: drops_init };
+
+// mod-events / 掉落事件 / 玩家挖的带玩家
+#[test]
+fn drops_player_dig_has_player() {
+    clear_all();
+    let h = hooks(&[&DROPS_MOD]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let p = IVec3::new(0, 64, 0);
+    map.put(p, id("dirt"));
+    let pl = survival();
+    let who = Actor::new(&pl, None);
+    assert!(dig(&map, &mut lv, p, &who));
+    let seen = DROPS.with(|l| l.borrow().clone());
+    let evs = DROP_EVS.with(|l| l.borrow().clone());
+    assert_eq!(seen.len(), 1, "掉落事件应触发一次");
+    assert_eq!(tally(&seen[0]), BTreeMap::from([("dirt", 1)]));
+    assert!(evs[0].1, "玩家不应为空");
+}
+
+/// 全是空气的世界里放 3 格泥土，在中间用 TNT 的威力炸。
+fn blast_three_dirt() -> (Map, [IVec3; 3]) {
+    let h = hooks(&[&DROPS_MOD]);
+    let mut lv = level(1, &h);
+    let map = Map::air();
+    let dirt = [IVec3::new(1, 64, 0), IVec3::new(-1, 64, 0), IVec3::new(0, 64, 1)];
+    for p in dirt {
+        map.put(p, id("dirt"));
+    }
+    explode(&map, &mut lv, DVec3::new(0.5, 64.5, 0.5), 4.0);
+    for p in dirt {
+        assert_eq!(map.name(p), "air", "{p} 的泥土应被炸掉");
+    }
+    (map, dirt)
+}
+
+// mod-events / 掉落事件 / 爆炸的不带玩家
+#[test]
+fn drops_explosion_no_player() {
+    clear_all();
+    let (_, dirt) = blast_three_dirt();
+    let mut evs = DROP_EVS.with(|l| l.borrow().clone());
+    assert_eq!(evs.len(), 3, "每格泥土各触发一次：{evs:?}");
+    assert!(evs.iter().all(|e| !e.1), "玩家都应为空：{evs:?}");
+    let mut want = dirt.to_vec();
+    want.sort_by_key(|p| p.to_array());
+    evs.sort_by_key(|e| e.0.to_array());
+    assert_eq!(evs.iter().map(|e| e.0).collect::<Vec<_>>(), want);
+}
+
+fn clear_drops(r: &mut Registrar) {
+    r.on::<BlockDrops>(Prio::Normal, |ev, _| ev.drops.clear());
+}
+const CLEAR: ModDef = ModDef { id: "clear", deps: &[], init: clear_drops };
+
+// mod-events / 掉落事件 / 清空掉落
+#[test]
+fn drops_cleared() {
+    let h = hooks(&[&CLEAR]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let p = IVec3::new(0, 64, 0);
+    map.put(p, id("dirt"));
+    let pl = survival();
+    let who = Actor::new(&pl, None);
+    assert!(dig(&map, &mut lv, p, &who));
+    assert_eq!(map.name(p), "air", "泥土应被挖掉");
+    assert!(pops(&lv.events).is_empty() && throws(&lv.events).is_empty(), "地上什么也不应掉：{:?}", pops(&lv.events));
+}
+
+// mod-events / 掉落事件 / 列表为空也触发
+#[test]
+fn drops_empty_list_still_fires() {
+    clear_all();
+    let h = hooks(&[&DROPS_MOD]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let p = IVec3::new(0, 64, 0);
+    map.put(p, id("glass"));
+    let pl = survival();
+    let who = Actor::new(&pl, None);
+    assert!(dig(&map, &mut lv, p, &who));
+    let seen = DROPS.with(|l| l.borrow().clone());
+    assert_eq!(seen.len(), 1, "掉落事件应触发一次");
+    assert!(seen[0].is_empty(), "掉落列表应为空：{:?}", tally(&seen[0]));
+}
+
+// mod-events / 掉落事件 / 创造模式不触发
+#[test]
+fn drops_creative_not_fired() {
+    clear_all();
+    let h = hooks(&[&DROPS_MOD]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let p = IVec3::new(0, 64, 0);
+    map.put(p, id("dirt"));
+    let pl = creative();
+    let who = Actor::new(&pl, None);
+    assert!(dig(&map, &mut lv, p, &who));
+    assert_eq!(DROPS.with(|l| l.borrow().len()), 0, "掉落事件不应触发");
+    assert_eq!(BROKEN.with(|l| l.borrow().len()), 1, "方块被破坏事件应触发一次");
+}
+
+// ---------------- 方块被破坏事件 ----------------
+
+// mod-events / 方块被破坏事件 / 挖掉后触发
+#[test]
+fn broken_after_dig() {
+    clear_all();
+    let h = hooks(&[&DROPS_MOD]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let p = IVec3::new(0, 64, 0);
+    map.put(p, STONE);
+    let pl = survival();
+    let who = Actor::new(&pl, Some(stack("iron_pickaxe", 1)));
+    assert!(dig(&map, &mut lv, p, &who));
+    let got = BROKEN.with(|l| l.borrow().clone());
+    assert_eq!(got.len(), 1, "方块被破坏事件应触发一次");
+    let (pos, state, _, now) = got[0];
+    assert_eq!(pos, p);
+    assert_eq!(reg().block(state).name, "stone", "原来的方块");
+    assert_eq!(now, AIR, "处理器被调用时那一格应已是空气");
+}
+
+// mod-events / 方块被破坏事件 / 爆炸也触发
+#[test]
+fn broken_by_explosion() {
+    clear_all();
+    let (_, dirt) = blast_three_dirt();
+    let got = BROKEN.with(|l| l.borrow().clone());
+    assert_eq!(got.len(), 3, "应触发 3 次：{:?}", got.iter().map(|g| g.0).collect::<Vec<_>>());
+    assert!(got.iter().all(|g| !g.2), "玩家都应为空");
+    assert!(got.iter().all(|g| dirt.contains(&g.0)));
+}
+
+// ---------------- 生物生成事件 ----------------
+
+// mod-events / 生物生成事件 / 刷怪蛋带原因
+#[test]
+fn spawn_egg_has_reason() {
+    clear_all();
+    let h = hooks(&[&SPAWN_REC]);
+    let map = Map::grass();
+    let mut mb = mobs(1, &h);
+    let env = mob_env(DVec3::new(0.5, 64.0, 0.5));
+    let pl = survival();
+    let who = Actor::new(&pl, Some(stack("cow_spawn_egg", 1)));
+    assert!(mb.spawn_egg(&map, &env, &who, Kind::Cow, DVec3::new(0.5, 64.0, 0.5), false).is_some());
+    let got: Vec<(Kind, Why)> = SPAWNS.with(|l| l.borrow().iter().map(|s| (s.0, s.1)).collect());
+    assert_eq!(got, vec![(Kind::Cow, Why::Egg)]);
+}
+
+fn tough(r: &mut Registrar) {
+    r.on::<MobSpawn>(Prio::Normal, |ev, _| {
+        ev.health = 4.0;
+        ev.keep = true;
+    });
+}
+const TOUGH: ModDef = ModDef { id: "tough", deps: &[], init: tough };
+
+// mod-events / 生物生成事件 / 改血量和不会消失
+#[test]
+fn spawn_health_and_keep() {
+    let h = hooks(&[&TOUGH]);
+    let map = Map::grass();
+    let mut mb = mobs(1, &h);
+    let env = mob_env(DVec3::new(0.5, 64.0, 0.5));
+    let pl = survival();
+    let who = Actor::new(&pl, Some(stack("cow_spawn_egg", 1)));
+    let id = mb.spawn_egg(&map, &env, &who, Kind::Cow, DVec3::new(0.5, 64.0, 0.5), false).expect("牛应放出来");
+    let i = mb.find(id).expect("找得到这头牛");
+    let m = &mb.list[i];
+    assert_eq!(m.health, 4.0, "血量");
+    assert!(m.has(sim::mob::flag::KEEP), "应带着不会消失的标记");
+}
+
+// mod-events / 生物生成事件 / 自然生成带原因
+#[test]
+fn natural_spawn_has_reason() {
+    clear_all();
+    let h = hooks(&[&SPAWN_REC]);
+    let map = Map::grass();
+    let mut mb = mobs(1, &h);
+    let env = mob_env(DVec3::new(0.5, 64.0, 0.5));
+    // 自然生成不是第一刻就把附近区块全放完，跑 40 刻（2 秒）
+    for _ in 0..40 {
+        mb.tick(&map, &env);
+    }
+    let got = SPAWNS.with(|l| l.borrow().clone());
+    let n = mb.list.len();
+    assert!(n > 0, "草地上应自然生成了动物");
+    assert_eq!(got.len(), n, "每只生成的动物各触发一次");
+    assert!(got.iter().all(|s| s.1 == Why::Natural), "原因都应是自然生成：{:?}", got.iter().map(|s| s.1).collect::<Vec<_>>());
+}
+
+// ---------------- 生物掉落事件 ----------------
+
+fn clear_mob_drops(r: &mut Registrar) {
+    r.on::<MobDrops>(Prio::Normal, |ev, _| ev.drops.clear());
+}
+const CLEAR_MOB: ModDef = ModDef { id: "clearmob", deps: &[], init: clear_mob_drops };
+
+/// 在石头世界里放一头成年牛，让玩家打死，返回生物这边的事件。
+fn kill_cow(h: &Arc<Hooks>) -> Vec<Event> {
+    let map = Map::stone();
+    let mut mb = mobs(1, h);
+    let id = mb.spawn(Kind::Cow, DVec3::new(0.5, 64.0, 0.5), false, false);
+    let i = mb.find(id).expect("找得到这头牛");
+    mb.hurt(&map, i, 999.0, sim::mob::PLAYER, None, 0.0);
+    std::mem::take(&mut mb.out.events)
+}
+
+// mod-events / 生物掉落事件 / 清空掉落
+#[test]
+fn mob_drops_cleared() {
+    // 对照：没有处理器时成年牛被玩家杀死会掉东西（排除"本来就不掉"）
+    let plain = kill_cow(&Hooks::shared_empty());
+    assert!(!throws(&plain).is_empty(), "对照：没有处理器时牛应掉东西");
+    let got = kill_cow(&hooks(&[&CLEAR_MOB]));
+    assert!(throws(&got).is_empty(), "地上什么也不应掉：{:?}", throws(&got));
+}
+
+fn mob_drops_rec(r: &mut Registrar) {
+    record_mob_drops(r);
+}
+const MOB_REC: ModDef = ModDef { id: "mobrec", deps: &[], init: mob_drops_rec };
+
+// mod-events / 生物掉落事件 / 玩家杀的
+#[test]
+fn mob_drops_by_player() {
+    clear_all();
+    kill_cow(&hooks(&[&MOB_REC]));
+    let got = MOB_DROPS.with(|l| l.borrow().clone());
+    assert_eq!(got, vec![(Kind::Cow, true)]);
+}
+

@@ -72,7 +72,7 @@ impl Mobs {
             }
             self.out.cry(pos, "entity.player.attack.sweep", 1.0, 1.0);
             self.butcher = Some(t);
-            self.hurt(i, 99999.0, PLAYER, None, 0.0);
+            self.hurt(&get, i, 99999.0, PLAYER, None, 0.0);
             self.butcher = None;
             return Used::Done;
         }

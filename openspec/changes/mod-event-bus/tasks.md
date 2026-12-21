@@ -22,15 +22,15 @@
 
 ## 4. 事件总线和 sim 里的触发点（能力 `mod-events`，sim 这一层）
 
-- [ ] 4.1 主代理写接口定义：10 个事件类型，`MobSpawn` 的原因（自然生成 / 刷怪蛋），`Actor`，`Ctx`（世界信息、随机数、命令、层数），`Cmd`，`Hooks` 的各个触发函数，`Level::set_hooks` / `Mobs::set_hooks`，`Level` 新增的 `clock` / `census` / `hook_rng`，`Mobs::spawn_egg`，`Edits::dig` 改为接收 `&Actor`（调用方跟着改成传 `Actor`）。函数体写 `todo!()`。验证：`cargo check --workspace --all-targets` 通过。
-- [ ] 4.2 派子代理写 sim 这一层的场景测试 `crates/sim/tests/scenario_mod_events.rs`，照 `machines.rs` 的写法实现 `View`。
+- [x] 4.1 主代理写接口定义：10 个事件类型，`MobSpawn` 的原因（自然生成 / 刷怪蛋），`Actor`，`Ctx`（世界信息、随机数、命令、层数），`Cmd`，`Hooks` 的各个触发函数，`Level::set_hooks` / `Mobs::set_hooks`，`Level` 新增的 `clock` / `census` / `hook_rng`，`Mobs::spawn_egg`，`Edits::dig` 改为接收 `&Actor`（调用方跟着改成传 `Actor`）。函数体写 `todo!()`。验证：`cargo check --workspace --all-targets` 通过。
+- [x] 4.2 派子代理写 sim 这一层的场景测试 `crates/sim/tests/scenario_mod_events.rs`，照 `machines.rs` 的写法实现 `View`。
   - 放在这一层的场景：处理器的调用顺序（2 个）；取消挡住后面的处理器；掉落列表的修改往后传；换方块；扔出物品；连锁拆方块停在第 8 层；同种子同操作结果一样；事件上下文里的世界信息（4 个，测试里自己调用 client 每刻会调的写 `clock`、`census` 的函数）；事件里的玩家信息；爆炸不触发；掉落事件（5 个）；方块被破坏事件（2 个）；刷怪蛋带原因；改血量和不会消失；自然生成带原因；生物掉落事件（2 个）。
   - 放到第 5 组 client 层的场景：取消后命令照样执行；给玩家物品，放不下的掉在脚下；扣血、着火、药水效果、提示；不装模组挖石头；取消挖掘；放置事件（2 个）；左键（2 个）；右键（2 个）；使用物品（2 个）；取消刷怪蛋；玩家每刻（2 个）。
   验证：测试能编译，运行时因为 `todo!()` 而失败。
-- [ ] 4.3 实现 `Hooks` 的触发：按序调用、取消即停、命令按顺序执行、层数上限 8（超过丢掉，每次操作只警告一次）、`hook_rng` 拷进拷出；`SetBlock` / `Break` / `Drop` 在 `Edits` 里执行，玩家命令放进 `lv.events`。写单元测试：排序、层数上限、没有处理器时不分配内存。验证：`cargo test -p sim --lib hooks` 通过。
-- [ ] 4.4 在 `Edits::dig`、`Edits::destroy`、爆炸的掉落和移除处、`Edits::place` 接上 `BreakBlock` / `BlockDrops` / `BlockBroken` / `PlaceBlock`，位置照 design.md D7。验证：4.2 里挖、掉落、放置、爆炸相关的场景测试通过。
-- [ ] 4.5 `Mobs`：`populate` 和新的 `spawn_egg` 触发 `MobSpawn`（上下文的数量按当前列表现数）；`loot` 改成先收集列表、触发 `MobDrops`、再按列表掉出，并把 `View` 传给 `loot`；加从 `Mobs` 数出每种生物数量、写进 `Level.census` 的函数。InControl 的旧钩子暂时照旧调用，第 8 组再拆。验证：4.2 里生物相关的场景测试通过。
-- [ ] 4.6 验证：本组 sim 层的全部场景测试通过（`cargo test -p sim --test scenario_mod_events`），`cargo test -p sim` 的已有测试全部通过，`cargo check --workspace --all-targets` 通过。
+- [x] 4.3 实现 `Hooks` 的触发：按序调用、取消即停、命令按顺序执行、层数上限 8（超过丢掉，每次操作只警告一次）、`hook_rng` 拷进拷出；`SetBlock` / `Break` / `Drop` 在 `Edits` 里执行，玩家命令放进 `lv.events`。写单元测试：排序、层数上限、没有处理器时不分配内存。验证：`cargo test -p sim --lib hooks` 通过。
+- [x] 4.4 在 `Edits::dig`、`Edits::destroy`、爆炸的掉落和移除处、`Edits::place` 接上 `BreakBlock` / `BlockDrops` / `BlockBroken` / `PlaceBlock`，位置照 design.md D7。验证：4.2 里挖、掉落、放置、爆炸相关的场景测试通过。
+- [x] 4.5 `Mobs`：`populate` 和新的 `spawn_egg` 触发 `MobSpawn`（上下文的数量按当前列表现数）；`loot` 改成先收集列表、触发 `MobDrops`、再按列表掉出，并把 `View` 传给 `loot`；加从 `Mobs` 数出每种生物数量、写进 `Level.census` 的函数。InControl 的旧钩子暂时照旧调用，第 8 组再拆。验证：4.2 里生物相关的场景测试通过。
+- [x] 4.6 验证：本组 sim 层的全部场景测试通过（`cargo test -p sim --test scenario_mod_events`），`cargo test -p sim` 的已有测试全部通过，`cargo check --workspace --all-targets` 通过。
 
 ## 5. client 的触发点和玩家命令执行（能力 `mod-events`，client 这一层）
 

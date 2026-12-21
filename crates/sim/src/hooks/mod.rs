@@ -167,6 +167,12 @@ impl Hooks {
         Self::default()
     }
 
+    /// 共用的一份空事件总线（`Level::new`、`Mobs::new` 用，不每次分配）。
+    pub fn shared_empty() -> std::sync::Arc<Hooks> {
+        static EMPTY: std::sync::LazyLock<std::sync::Arc<Hooks>> = std::sync::LazyLock::new(|| std::sync::Arc::new(Hooks::empty()));
+        EMPTY.clone()
+    }
+
     /// 事件 `E` 有没有处理器。
     #[inline]
     pub fn has<E: Event>(&self) -> bool {
@@ -244,6 +250,14 @@ event!(mob_drops, MobDrops);
 event!(player_tick, PlayerTick<'_>);
 
 // ---------------- 事件上下文和命令 ----------------
+
+/// 处理器那一路随机数的初始状态：由世界种子派生，`salt` 区分 `Level` 和 `Mobs` 两路。
+pub fn rng_seed(seed: u64, salt: u64) -> u64 {
+    let mut h = seed ^ salt;
+    h = (h ^ h >> 33).wrapping_mul(0xFF51_AFD7_ED55_8CCD);
+    h = (h ^ h >> 33).wrapping_mul(0xC4CE_B9FE_1A85_EC53);
+    (h ^ h >> 33) | 1
+}
 
 /// 世界的时间和天气（design.md D9）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -529,6 +543,157 @@ impl Cancel for PlayerTick<'_> {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::level::Level;
+    use crate::place::Edits;
+    use std::cell::{Cell, RefCell};
+    use world::{AIR, STONE};
+
+    // ---------- 数分配：只数本线程的，测试并行跑也不互相干扰 ----------
+
+    struct Counting;
+    thread_local! {
+        static ALLOCS: Cell<usize> = const { Cell::new(0) };
+        static LOG: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+    }
+    unsafe impl std::alloc::GlobalAlloc for Counting {
+        unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 {
+            let _ = ALLOCS.try_with(|c| c.set(c.get() + 1));
+            unsafe { std::alloc::System.alloc(l) }
+        }
+        unsafe fn dealloc(&self, p: *mut u8, l: std::alloc::Layout) {
+            unsafe { std::alloc::System.dealloc(p, l) }
+        }
+    }
+    #[global_allocator]
+    static GLOBAL: Counting = Counting;
+
+    fn allocs() -> usize {
+        ALLOCS.with(Cell::get)
+    }
+
+    fn log(s: &'static str) {
+        LOG.with(|l| l.borrow_mut().push(s));
+    }
+
+    fn take_log() -> Vec<&'static str> {
+        LOG.with(|l| std::mem::take(&mut *l.borrow_mut()))
+    }
+
+    /// y < 64 是石头。
+    fn stone(p: IVec3) -> BlockId {
+        if p.y < 64 { STONE } else { AIR }
+    }
+
+    fn broke(h: &Hooks) {
+        let view = |_: IVec3| AIR;
+        let mut ctx = Ctx::new(&view, World::default(), &[], 1, 1);
+        h.fire::<BlockBroken>(&mut BlockBroken { pos: IVec3::ZERO, state: AIR, actor: None }, &mut ctx);
+    }
+
+    fn init_p(r: &mut Registrar) {
+        r.on::<BlockBroken>(Prio::Last, |_, _| log("p-last"));
+        r.on::<BlockBroken>(Prio::Normal, |_, _| log("p-normal-1"));
+        r.on::<BlockBroken>(Prio::First, |_, _| log("p-first"));
+        r.on::<BlockBroken>(Prio::Normal, |_, _| log("p-normal-2"));
+    }
+    fn init_q(r: &mut Registrar) {
+        r.on::<BlockBroken>(Prio::Early, |_, _| log("q-early"));
+        r.on::<BlockBroken>(Prio::Normal, |_, _| log("q-normal"));
+        r.on::<BlockBroken>(Prio::First, |_, _| log("q-first"));
+    }
+
+    #[test]
+    fn sorted_by_prio_then_mod_then_order() {
+        const P: ModDef = ModDef { id: "p", deps: &[], init: init_p };
+        const Q: ModDef = ModDef { id: "q", deps: &[], init: init_q };
+        let h = build(&[&P, &Q], &Env::default()).unwrap();
+        take_log();
+        broke(&h);
+        assert_eq!(take_log(), ["p-first", "q-first", "q-early", "p-normal-1", "p-normal-2", "q-normal", "p-last"]);
+        // 列表换个顺序，同一档里跟着换
+        let h = build(&[&Q, &P], &Env::default()).unwrap();
+        broke(&h);
+        assert_eq!(take_log(), ["q-first", "p-first", "q-early", "q-normal", "p-normal-1", "p-normal-2", "p-last"]);
+    }
+
+    fn init_cancel(r: &mut Registrar) {
+        r.on::<BreakBlock>(Prio::Early, |ev, ctx| {
+            ctx.cmd(Cmd::Give(Stack::named("diamond", 1).unwrap()));
+            ev.cancel = true;
+        });
+        r.on::<BreakBlock>(Prio::Normal, |_, _| log("after-cancel"));
+    }
+
+    #[test]
+    fn cancel_stops_but_keeps_cmds() {
+        const M: ModDef = ModDef { id: "m", deps: &[], init: init_cancel };
+        let mut lv = Level::new(1);
+        lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+        let pl = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+        let who = Actor::new(&pl, None);
+        take_log();
+        let dug = Edits::new(&stone, &mut lv).dig(IVec3::new(0, 63, 0), &who);
+        assert!(!dug);
+        assert!(take_log().is_empty());
+        let give: Vec<_> = lv.events.iter().filter(|e| matches!(e, crate::level::Event::Cmd(Cmd::Give(_)))).collect();
+        assert_eq!(give.len(), 1);
+        assert!(!lv.events.iter().any(|e| matches!(e, crate::level::Event::Pop { .. } | crate::level::Event::Broke { .. })));
+    }
+
+    fn init_chain(r: &mut Registrar) {
+        r.on::<BlockBroken>(Prio::Normal, |ev, ctx| {
+            log("broken");
+            ctx.cmd(Cmd::Break(ev.pos + IVec3::Y));
+        });
+    }
+
+    #[test]
+    fn nesting_stops_at_max_depth() {
+        const M: ModDef = ModDef { id: "m", deps: &[], init: init_chain };
+        let mut lv = Level::new(1);
+        lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+        // 一根 30 格高的石柱（y = 0..30），从底下拆
+        let pillar = |p: IVec3| if p.x == 0 && p.z == 0 && (0..30).contains(&p.y) { STONE } else { AIR };
+        take_log();
+        let mut e = Edits::new(&pillar, &mut lv);
+        e.run(vec![Cmd::Break(IVec3::ZERO)]);
+        let gone: Vec<i32> = (0..30).filter(|&y| e.get(IVec3::new(0, y, 0)) == AIR).collect();
+        assert!(e.warned);
+        drop(e);
+        // run 的命令在第 1 层执行：拆 y=0 引起的事件在第 2 层……第 9 层的事件（y=7）交出的命令丢掉
+        assert_eq!(gone, (0..=7).collect::<Vec<_>>());
+        assert_eq!(take_log().len(), 8);
+    }
+
+    #[test]
+    fn no_handlers_no_alloc() {
+        let mut lv = Level::new(1);
+        let view = |_: IVec3| AIR;
+        let pl = Player::new(DVec3::ZERO, GameMode::Survival);
+        let who = Actor::new(&pl, None);
+        let before = allocs();
+        let cmds = lv.fire::<PlayerTick>(&view, &mut PlayerTick { actor: &who, tick: 1 });
+        assert!(cmds.is_empty());
+        drop(cmds);
+        assert_eq!(allocs(), before, "Level::fire 没有处理器时分配了内存");
+        let mut e = Edits::new(&view, &mut lv);
+        let before = allocs();
+        e.fire::<BlockBroken>(&mut BlockBroken { pos: IVec3::ZERO, state: AIR, actor: None });
+        e.fire::<BreakBlock>(&mut BreakBlock { pos: IVec3::ZERO, state: AIR, actor: &who, cancel: false });
+        assert_eq!(allocs(), before, "Edits::fire 没有处理器时分配了内存");
+    }
+
+    #[test]
+    fn same_seed_same_random() {
+        let view = |_: IVec3| AIR;
+        let roll = |seed: u64| {
+            let mut c = Ctx::new(&view, World::default(), &[], rng_seed(seed, 1), 1);
+            (0..100).map(|_| c.random()).collect::<Vec<f32>>()
+        };
+        assert_eq!(roll(7), roll(7));
+        assert_ne!(roll(7), roll(8));
+        assert!(roll(7).iter().all(|r| (0.0..1.0).contains(r)));
+    }
 
     /// 原版 Identifier.validNamespaceChar 允许的字符，逐个抄下来：`_` `-` `a`～`z` `0`～`9` `.`。
     const VANILLA: &str = "_-abcdefghijklmnopqrstuvwxyz0123456789.";

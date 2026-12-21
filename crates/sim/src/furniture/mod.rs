@@ -794,7 +794,7 @@ mod tests {
         r.click(head, UP, [0.5, 0.5, 0.5], &mut bucket);
         assert_eq!(bucket.unwrap().name(), "water_bucket");
         r.1.events.clear();
-        r.edit(|e| e.dig(head, None, false));
+        r.edit(|e| e.dig_quiet(head, None, false));
         assert_eq!(r.0[&at], world::AIR);
         let drops = |r: &Room| r.1.events.iter().filter(|e| matches!(e, Event::Pop { .. })).count();
         assert_eq!(drops(&r), 1);
@@ -803,7 +803,7 @@ mod tests {
             r.edit(|e| e.place(base("light_freezer"), u, &far)).unwrap();
             assert!(is(r.0[&(at + vec(UP))], "FridgeBlock"));
             r.1.events.clear();
-            r.edit(|e| e.dig(half, Stack::named("iron_pickaxe", 1), creative));
+            r.edit(|e| e.dig_quiet(half, Stack::named("iron_pickaxe", 1), creative));
             assert!(r.0[&at] == world::AIR && r.0[&(at + vec(UP))] == world::AIR);
             assert_eq!(drops(&r), !creative as usize, "{creative} {half}");
         }

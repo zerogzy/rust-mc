@@ -9,10 +9,12 @@
 
 use glam::{DVec3, IVec3};
 use sim::Aabb;
+use sim::hooks::Actor;
 use sim::item::Stack;
 use sim::level::{Level, View};
 use sim::mob::{Env, Mobs};
 use sim::place::Edits;
+use sim::player::{GameMode, Player};
 use std::time::Instant;
 use world::blocks::reg;
 use world::fast::Map;
@@ -65,13 +67,14 @@ const ROUNDS: usize = 5;
 fn dig_round() -> f64 {
     let mut w = Stone::default();
     let mut lv = Level::new(7);
-    let pick = Stack::named("iron_pickaxe", 1);
+    let player = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+    let who = Actor::new(&player, Stack::named("iron_pickaxe", 1));
     // 100 × 100 × 10 的一块，从上往下一层层挖
     let start = Instant::now();
     for i in 0..DIGS {
         let p = IVec3::new((i % 100) as i32, 63 - (i / 10_000) as i32, ((i / 100) % 100) as i32);
         let mut e = Edits::new(&w, &mut lv);
-        e.dig(p, pick, false);
+        e.dig(p, &who);
         let l = e.finish();
         w.write(l);
         lv.events.clear();
@@ -119,6 +122,8 @@ fn spawn_round() -> f64 {
             day: 6000.0,
             radius: 8,
             rain: false,
+            thunder: false,
+            clock: 6000,
         };
         m.tick(&v, &env);
         m.out = Default::default();

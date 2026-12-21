@@ -187,7 +187,7 @@ impl Fx {
                     self.home.flushed.extend(gone.map(|i| crate::home::Flushed { pos: i.pos, stack: i.stack, age: 0 }));
                 }
                 // 动物的那几样在 Controller::hear 里已经挑走了
-                Lv::Hen { .. } | Lv::Chick { .. } | Lv::Note { .. } | Lv::Tip { .. } | Lv::Push { .. } | Lv::Zap { .. } | Lv::Crush { .. } | Lv::Burst { .. } | Lv::Slice { .. } | Lv::Flare { .. } | Lv::Harm { .. } => {}
+                Lv::Hen { .. } | Lv::Chick { .. } | Lv::Note { .. } | Lv::Tip { .. } | Lv::Push { .. } | Lv::Zap { .. } | Lv::Crush { .. } | Lv::Burst { .. } | Lv::Slice { .. } | Lv::Flare { .. } | Lv::Harm { .. } | Lv::Cmd(_) => {}
             }
         }
         if let Some(high) = p.sprung.take() {

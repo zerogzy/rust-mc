@@ -15,6 +15,7 @@ use crate::inventory::{Inventory, Stack};
 use glam::{DVec3, IVec3};
 use sim::collide::{BlockHit, Blocks, pick_block, pick_fluid};
 use sim::haul::{self, Load};
+use sim::hooks::Actor;
 use sim::level::{Kind, Level, View, kind};
 use sim::map::Map;
 use sim::mob::Tie;
@@ -804,7 +805,7 @@ impl Interact {
                         if !(0.0..=32.0).contains(&dot) || (eye + look * dot).distance(c) > 1.0 + m.width() / 2.0 {
                             continue;
                         }
-                        if b.mobs.hurt(k, dmg, sim::mob::PLAYER, None, 0.0) {
+                        if b.mobs.hurt(&Sight(&*w), k, dmg, sim::mob::PLAYER, None, 0.0) {
                             b.mobs.list[k].vel += DVec3::new(flat.x * 0.63, 0.28, flat.z * 0.63);
                         }
                     }
@@ -925,7 +926,7 @@ impl Interact {
     }
 
     /// Player.attack：蓄力、暴击、疾跑击退、剑横扫、磨损。
-    fn strike(&mut self, p: &mut Player, inv: &mut Inventory, b: &mut Beasts, i: usize) {
+    fn strike(&mut self, p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, b: &mut Beasts, i: usize) {
         let tool = inv.selected_stack();
         let name = tool.map_or("", |t| t.name());
         if p.mode == GameMode::Creative && b.mobs.list[i].kind == sim::mob::Kind::Scarecrow {
@@ -941,7 +942,7 @@ impl Interact {
         let damage = damage + p.vitals.amp(sim::vitals::Effect::Strength).map_or(0.0, |a| 3.0 * (a as f32 + 1.0));
         let damage = damage * (0.2 + k * k * 0.8) * if crit { 1.5 } else { 1.0 };
         let (id, at) = (b.mobs.list[i].id, b.mobs.list[i].bbox());
-        if !b.mobs.hurt(i, damage, sim::mob::PLAYER, Some(p.pos), if dash { 0.9 } else { 0.4 }) {
+        if !b.mobs.hurt(&Sight(w), i, damage, sim::mob::PLAYER, Some(p.pos), if dash { 0.9 } else { 0.4 }) {
             p.sound("entity.player.attack.nodamage", 1.0, 1.0, 0.0);
             return;
         }
@@ -973,7 +974,7 @@ impl Interact {
             for j in 0..b.mobs.list.len() {
                 let o = &b.mobs.list[j];
                 if o.id != id && Some(o.id) != b.ride && !o.has(sim::mob::flag::TAME) && o.pos.distance_squared(p.pos) < 9.0 && o.bbox().intersects(&near) {
-                    if b.mobs.hurt(j, 1.0, sim::mob::PLAYER, Some(p.pos), 0.4) && p.vitals.has(sim::vitals::Effect::Hinder) {
+                    if b.mobs.hurt(&Sight(w), j, 1.0, sim::mob::PLAYER, Some(p.pos), 0.4) && p.vitals.has(sim::vitals::Effect::Hinder) {
                         b.mobs.list[j].slow = 100;
                     }
                 }
@@ -1049,7 +1050,7 @@ impl Interact {
     }
 
     /// 右键点动物。返回 true = 有反应，不再往下走。
-    fn touch(&mut self, p: &mut Player, inv: &mut Inventory, w: &impl Blocks, lv: &mut Level, b: &mut Beasts, i: usize) -> bool {
+    fn touch(&mut self, p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, lv: &mut Level, b: &mut Beasts, i: usize) -> bool {
         // TeapotItem.interactLivingEntity：煮着 / 煮好的茶、装着岩浆的壶往动物身上浇，烫 3 点
         for off in [false, true] {
             let Some(s) = *inv.hand(off) else { continue };
@@ -1064,7 +1065,7 @@ impl Interact {
             }
             let m = &b.mobs.list[i];
             let at = m.pos + DVec3::Y * (m.height() * 0.85 + 0.25);
-            b.mobs.hurt(i, 3.0, 0, None, 0.0);
+            b.mobs.hurt(&Sight(w), i, 3.0, 0, None, 0.0);
             p.sound("block.fire.extinguish", 1.0, 1.0, 0.0);
             lv.puff("lava", at, DVec3::splat(0.33), 10);
             self.events.push(Event::Swing);
@@ -1222,7 +1223,7 @@ impl Interact {
         if let Some(i) = self.tick_mob {
             // 精妙背包工具切换：拿着工具打生物换成剑
             crate::backpack::work::swap_for_mob(inv, lv);
-            self.strike(p, inv, b, i);
+            self.strike(p, inv, &*w, b, i);
             self.events.push(Event::ResetSwap);
             self.events.push(Event::Swing);
             return true;
@@ -1315,10 +1316,11 @@ impl Interact {
         let tool = inv.selected_stack();
         let smelt = p.vitals.amp(sim::vitals::Effect::InstantSmelting).map_or(0, |a| a as u8 + 1);
         let hat = inv.armor[3].is_some_and(|s| crate::warborn::straw_hat(s.id).is_some());
+        let who = Actor { player: p, held: tool, offhand: inv.offhand, armor: inv.armor };
         edit(w, lv, |e| {
             e.smelt = smelt;
             e.hat = hat;
-            e.dig(pos, tool, creative)
+            e.dig(pos, &who)
         });
         if !creative && can_harvest(tool, id) {
             self.tired += 0.005;

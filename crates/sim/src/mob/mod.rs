@@ -260,6 +260,9 @@ pub struct Env {
     /// 模拟半径（区块）。
     pub radius: i32,
     pub rain: bool,
+    pub thunder: bool,
+    /// 累计的时刻（不取余的 dayTime；事件上下文用）。
+    pub clock: i64,
 }
 
 impl Env {
@@ -415,6 +418,16 @@ pub struct Mobs {
     dark: bool,
     crowed: bool,
     crows: Vec<(u64, DVec3)>,
+    /// 事件总线（默认空的）。
+    hooks: std::sync::Arc<crate::hooks::Hooks>,
+    /// 处理器用的随机数，和 `rng` 分开（design.md D12；不存档）。
+    hook_rng: u64,
+    /// 生物生成事件现数的数量（攒着不每次分配）。
+    tally: Vec<u32>,
+    /// 这一刻开始时的数量（`take_census` 写；生物掉落事件用）。
+    snap: Vec<u32>,
+    /// 时间和天气（每刻从 Env 拿；事件上下文用）。
+    world: crate::hooks::World,
 }
 
 pub(crate) const DYES: [&str; 16] =
@@ -455,7 +468,62 @@ impl Mobs {
             dark: false,
             crowed: false,
             crows: Vec::new(),
+            hooks: crate::hooks::Hooks::shared_empty(),
+            hook_rng: crate::hooks::rng_seed(seed, 0xBB67_AE85_84CA_A73B),
+            tally: Vec::new(),
+            snap: Vec::new(),
+            world: Default::default(),
         }
+    }
+
+    /// 换上建好的事件总线。
+    pub fn set_hooks(&mut self, hooks: std::sync::Arc<crate::hooks::Hooks>) {
+        self.hooks = hooks;
+    }
+
+    /// 每种活着的生物几只，写进 `lv.census`（按 `Kind as usize`）。client 每刻开始时调用。
+    pub fn take_census(&mut self, lv: &mut crate::level::Level) {
+        count_alive(&self.list, &mut self.snap);
+        lv.census.clone_from(&self.snap);
+    }
+
+    /// 玩家用刷怪蛋放一只：先触发生物生成事件（原因是刷怪蛋），被取消返回 None（client 不扣刷怪蛋）。
+    /// 放出来的不会消失。cold = 雪地里。
+    pub fn spawn_egg(&mut self, v: &dyn View, env: &Env, who: &crate::hooks::Actor, kind: Kind, pos: DVec3, cold: bool) -> Option<u32> {
+        self.world = world_of(env);
+        let mut ev = crate::hooks::MobSpawn { kind, pos, baby: false, why: crate::hooks::Why::Egg, health: kind.spec().hp, keep: true, near: Some(who.who()), cancel: false };
+        self.fire::<crate::hooks::MobSpawn>(v, &mut ev, true);
+        if ev.cancel {
+            return None;
+        }
+        let id = self.spawn(kind, pos, false, cold);
+        let hooked = self.hooks.has::<crate::hooks::MobSpawn>();
+        if let Some(i) = self.find(id) {
+            let m = &mut self.list[i];
+            m.set(flag::KEEP, ev.keep);
+            if hooked {
+                m.health = ev.health;
+            }
+        }
+        Some(id)
+    }
+
+    /// 触发生物的事件。now = 数量按现在的列表现数（生成事件），否则用这一刻开始时的快照。
+    /// 交出的命令放进 out.events（Event::Cmd），由 client 执行（方块命令交给 Edits::run）。
+    #[inline]
+    fn fire<E: crate::hooks::Event>(&mut self, v: &dyn View, ev: &mut E::Of<'_>, now: bool) {
+        if !self.hooks.has::<E>() {
+            return;
+        }
+        if now {
+            count_alive(&self.list, &mut self.tally);
+        }
+        let census = if now { &self.tally } else { &self.snap };
+        let mut ctx = crate::hooks::Ctx::new(v, self.world, census, self.hook_rng, 1);
+        self.hooks.fire::<E>(ev, &mut ctx);
+        let (rng, cmds) = ctx.finish();
+        self.hook_rng = rng;
+        self.out.events.extend(cmds.into_iter().map(Event::Cmd));
     }
 
     /// 从存档放回来。
@@ -564,7 +632,8 @@ impl Mobs {
     }
 
     /// 打一只。by = 谁打的（0 = 环境），from = 从哪打来的（击退方向），knock = 击退（原版平常 0.4）。
-    pub fn hurt(&mut self, i: usize, damage: f32, by: u32, from: Option<DVec3>, knock: f64) -> bool {
+    /// v = 世界（死了以后生物掉落事件的上下文用）。
+    pub fn hurt(&mut self, v: &dyn View, i: usize, damage: f32, by: u32, from: Option<DVec3>, knock: f64) -> bool {
         if self.list[i].kind == Kind::Scarecrow {
             if self.list[i].alive() && damage > 0.0 {
                 self.hit_crow(i, by, false, true);
@@ -600,7 +669,7 @@ impl Mobs {
             let m = m.clone();
             let pitch = self.pitch(baby);
             self.out.cry(pos, spec.voice.death, spec.voice.volume, pitch);
-            self.loot(&m, by);
+            self.loot(v, &m, by);
             return true;
         }
         if spec.chase > 0.0 && kind != Kind::Cat && by != 0 && !(m.has(flag::TAME) && by == PLAYER) && !baby {
@@ -629,9 +698,9 @@ impl Mobs {
     }
 
     /// 中弹：不管刚才有没有挨过打，挨完无敌时间照旧。
-    pub fn shoot(&mut self, i: usize, damage: f32, from: DVec3) -> bool {
+    pub fn shoot(&mut self, v: &dyn View, i: usize, damage: f32, from: DVec3) -> bool {
         let old = std::mem::take(&mut self.list[i].invul);
-        let hit = self.hurt(i, damage, PLAYER, Some(from), 0.4);
+        let hit = self.hurt(v, i, damage, PLAYER, Some(from), 0.4);
         if let Some(m) = self.list.get_mut(i) {
             m.invul = old;
         }
@@ -644,7 +713,7 @@ impl Mobs {
     }
 
     /// 死了掉什么：战利品表，再照规则 loot.json 加减（所有对上的规则都算）。
-    fn loot(&mut self, m: &Mob, by: u32) {
+    fn loot(&mut self, v: &dyn View, m: &Mob, by: u32) {
         let from = self.out.events.len();
         let butchered = self.butcher.is_some();
         if let Some(t) = self.butcher.take() {
@@ -689,9 +758,34 @@ impl Mobs {
             }
         }
         let rules = &crate::control::rules().loot;
-        if rules.is_empty() {
-            return;
+        if !rules.is_empty() {
+            self.loot_rules(m, by, from);
         }
+        // 生物掉落事件：先把这只掉的东西收成列表，触发，再按列表掉出
+        if self.hooks.has::<crate::hooks::MobDrops>() {
+            let mut drops = Vec::new();
+            let mut i = from;
+            while i < self.out.events.len() {
+                if matches!(self.out.events[i], Event::Throw { .. }) {
+                    if let Event::Throw { stack, .. } = self.out.events.remove(i) {
+                        drops.push(stack);
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+            let near = (by == PLAYER).then_some(crate::hooks::Who { pos: self.hand.0, held: self.hand.1, off: self.hand.2, worn: [None; 4] });
+            let mut ev = crate::hooks::MobDrops { kind: m.kind, baby: m.baby(), pos: m.pos, by_player: by == PLAYER, near, drops };
+            self.fire::<crate::hooks::MobDrops>(v, &mut ev, false);
+            for stack in ev.drops {
+                self.out.events.push(Event::Throw { pos: m.pos + DVec3::Y * 0.3, vel: DVec3::new(0.0, 0.2, 0.0), stack });
+            }
+        }
+    }
+
+    /// 规则 loot.json（InControl 的旧钩子，第 8 组拆掉）。
+    fn loot_rules(&mut self, m: &Mob, by: u32, from: usize) {
+        let rules = &crate::control::rules().loot;
         let at = m.pos.floor().as_ivec3();
         let none = |_: IVec3| world::AIR;
         let count = |_: Option<&str>| 0;
@@ -853,6 +947,7 @@ impl Mobs {
     /// 走一刻。做了什么写在 self.out 里，调用方取走。
     pub fn tick(&mut self, v: &impl View, env: &Env) {
         self.hand = (env.pos, env.held, env.off);
+        self.world = world_of(env);
         if self.freeze {
             return;
         }
@@ -1025,11 +1120,11 @@ impl Mobs {
                 _ => 0.0,
             }
         };
-        self.wound(m, damage);
+        self.wound(w.0, m, damage);
     }
 
     /// 环境伤害（m 正拿在手里，不在数组里）。
-    fn wound(&mut self, m: &mut Mob, damage: f32) {
+    fn wound(&mut self, v: &dyn View, m: &mut Mob, damage: f32) {
         if damage <= 0.0 || m.invul > 10 || !m.alive() {
             return;
         }
@@ -1042,12 +1137,12 @@ impl Mobs {
         (m.hurt, m.invul, m.scare) = (10, 20, 100);
         m.wake();
         m.health -= damage;
-        let v = &m.kind.spec().voice;
-        self.out.cry(m.pos, if m.health <= 0.0 { v.death } else { v.hurt }, v.volume, 1.0);
+        let voice = &m.kind.spec().voice;
+        self.out.cry(m.pos, if m.health <= 0.0 { voice.death } else { voice.hurt }, voice.volume, 1.0);
         if m.health <= 0.0 {
             m.death = 1;
             m.stop();
-            self.loot(m, 0);
+            self.loot(v, m, 0);
         }
     }
 
@@ -1201,7 +1296,7 @@ impl Mobs {
         if land {
             if m.fall > spec.safe_fall {
                 let k = if m.kind == Kind::Reindeer { 0.5 } else { 1.0 };
-                self.wound(m, ((m.fall - spec.safe_fall) * k).ceil());
+                self.wound(w.0, m, ((m.fall - spec.safe_fall) * k).ceil());
             }
             m.fall = 0.0;
         } else if mv.y < 0.0 {
@@ -1264,7 +1359,7 @@ impl Mobs {
             if let Some(j) = struck {
                 gone = true;
                 if s.hatch.is_none() {
-                    self.hurt(j, 1.0, 0, Some(s.pos), 0.2);
+                    self.hurt(w.0, j, 1.0, 0, Some(s.pos), 0.2);
                 }
             } else if s.hatch.is_none() && env.prey && env.bbox.inflate(DVec3::splat(0.2)).intersects_segment(s.pos, end) {
                 gone = true;
@@ -1398,9 +1493,23 @@ impl Mobs {
                     continue;
                 }
             }
-            let id = self.spawn(kind, DVec3::new(x as f64 + 0.5, y as f64, z as f64 + 0.5), baby, climate.cold(y));
+            let pos = DVec3::new(x as f64 + 0.5, y as f64, z as f64 + 0.5);
+            let near = Some(crate::hooks::Who { pos: env.pos, held: env.held, off: env.off, worn: [None; 4] });
+            let mut ev = crate::hooks::MobSpawn { kind, pos, baby, why: crate::hooks::Why::Natural, health: kind.spec().hp, keep: false, near, cancel: false };
+            self.fire::<crate::hooks::MobSpawn>(v, &mut ev, true);
+            if ev.cancel {
+                continue;
+            }
+            let hooked = self.hooks.has::<crate::hooks::MobSpawn>();
+            let id = self.spawn(kind, pos, baby, climate.cold(y));
             if let Some(k) = self.find(id) {
                 let m = &mut self.list[k];
+                if hooked {
+                    m.health = ev.health;
+                    if ev.keep {
+                        m.set(flag::KEEP, true);
+                    }
+                }
                 for a in acts {
                     let [set, mul, add] = a.health;
                     m.health = set.unwrap_or(m.health) * mul.unwrap_or(1.0) + add.unwrap_or(0.0);
@@ -1415,6 +1524,19 @@ impl Mobs {
             }
         }
     }
+}
+
+/// 每种活着的生物几只（按 Kind as usize）。
+fn count_alive(list: &[Mob], out: &mut Vec<u32>) {
+    out.clear();
+    out.resize(kind::ALL.len(), 0);
+    for m in list.iter().filter(|m| m.alive()) {
+        out[m.kind as usize] += 1;
+    }
+}
+
+fn world_of(env: &Env) -> crate::hooks::World {
+    crate::hooks::World { clock: env.clock, rain: env.rain, thunder: env.thunder }
 }
 
 /// 面前是不是树干。

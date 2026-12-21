@@ -2776,7 +2776,7 @@ impl Edits<'_> {
             return;
         }
         if is(id, "VegetationBlock") {
-            self.dig(q, tool, creative);
+            self.dig_quiet(q, tool, creative);
         }
     }
 }
