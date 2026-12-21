@@ -184,7 +184,7 @@ ctx.cmds (按交出顺序)
   - 临时规则目录 `rmc-test-<进程号>-<序号>-rules`，放在系统临时目录下，测完自动删除。
 - **InControl 的场景测试**：`mods/incontrol/tests/scenario_incontrol_rules.rs`，用 `modtest`。规格里"物品栏多了钻石""快捷栏上方提示"这类结果，在这一层断言交出了对应的玩家命令。命令真的进了物品栏、显示出提示，由 `mod-events` 在 client 层的场景测试负责。
 - **client 层的场景测试**：client 没有库，场景测试放在 `crates/client/src/scenario_mod_events.rs`，作为 `#[cfg(test)]` 模块挂进 `main.rs`。这和 `docs/review-and-testing.md` 规定的 `tests/` 位置不同，原因是用不了。先把 `interact.rs` 测试里的 `Flat` 世界和 `nobody()` 抽到 `crates/client/src/testkit.rs`（`#[cfg(test)]`），两边共用。
-- **基准**：`crates/sim/src/bin/bench_hooks.rs`，属于端到端这一档，不进 `cargo test`。测四项：
+- **基准**：`crates/bench_hooks`（`cargo run --release -p bench_hooks`），属于端到端这一档，不进 `cargo test`。改前的数字是它还在 `crates/sim/src/bin/bench_hooks.rs` 时跑的；改后要测"InControl 用空规则 / 10 条规则"，得依赖 `incontrol`，而 `incontrol` 经 `modapi` 依赖 `sim`，留在 sim 里会成环，所以搬成单独的 crate（代码路径一样）。测四项：
   1. 在填满的测试世界里用 `Edits::dig` 挖 10 万格，平均每格耗时；
   2. 爆炸 1000 次；
   3. 自然生成跑 1000 刻；
