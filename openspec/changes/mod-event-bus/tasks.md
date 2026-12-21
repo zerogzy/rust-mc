@@ -34,9 +34,9 @@
 
 ## 5. client 的触发点和玩家命令执行（能力 `mod-events`，client 这一层）
 
-- [ ] 5.1 主代理写接口定义：`crates/client/src/hooks.rs` 里执行玩家命令的函数，以及左键、右键、使用物品、玩家每刻的触发调用点，函数体写 `todo!()`。验证：`cargo check -p client --all-targets` 通过。
-- [ ] 5.2 派子代理写 client 层的场景测试 `crates/client/src/scenario_mod_events.rs`（`#[cfg(test)]` 挂进 `main.rs`，用 `testkit.rs`），覆盖 4.2 里分到第 5 组的全部场景。验证：测试能编译，运行时因为 `todo!()` 而失败。
-- [ ] 5.3 实现：
+- [x] 5.1 主代理写接口定义：`crates/client/src/hooks.rs` 里执行玩家命令的函数，以及左键、右键、使用物品、玩家每刻的触发调用点，函数体写 `todo!()`。验证：`cargo check -p client --all-targets` 通过。
+- [x] 5.2 派子代理写 client 层的场景测试 `crates/client/src/scenario_mod_events.rs`（`#[cfg(test)]` 挂进 `main.rs`，用 `testkit.rs`），覆盖 4.2 里分到第 5 组的全部场景。验证：测试能编译，运行时因为 `todo!()` 而失败。
+- [x] 5.3 实现：
   - 玩家命令的执行，由 `client/src/control.rs` 的 `apply` 改写到 `hooks.rs`；每刻取出 `lv.events` 里的玩家命令执行；
   - 在 `start_destroy`、右键流程开头、没指着方块的右键使用处、`camera.rs` 玩家每刻处触发事件；
   - `destroy()` 按 `dig` 的结果决定扣不扣耐久、加不加疲劳；刷怪蛋改走 `Mobs::spawn_egg`，取消时不扣；

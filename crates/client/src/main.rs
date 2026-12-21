@@ -35,12 +35,15 @@ mod manual;
 mod survey;
 mod projector;
 mod control;
+mod hooks;
 mod panel;
 mod timeline;
 mod stars;
 mod interact;
 #[cfg(test)]
 mod testkit;
+#[cfg(test)]
+mod scenario_mod_events;
 mod sound;
 mod inventory;
 mod curio;
@@ -4594,8 +4597,10 @@ impl App {
         };
         let mut camera = Controller::new(glam::DVec3::new(0.5, 150.0, 0.5), mode);
         camera.apply_options(&self.options);
+        lv.set_hooks(hooks::shared());
         camera.lv = lv;
         camera.mobs = sim::mob::Mobs::new(self.seed as u64);
+        camera.mobs.set_hooks(hooks::shared());
         self.maps.forget();
         if let Some(g) = self.gui.as_mut() {
             g.forget_tips();
@@ -6868,6 +6873,11 @@ fn main() {
     let args = parse_args();
     // 规则（InControl）：rules\*.json
     sim::control::load(&paths::rules());
+    // 模组（modlist::ALL）：模组列表有错就不启动
+    if let Err(e) = hooks::load(&paths::rules()) {
+        eprintln!("模组加载失败：{e}");
+        std::process::exit(1);
+    }
     let asset_index = assets::find_jar(args.jar.as_deref()).and_then(|j| assets::AssetIndex::find(&j));
 
     let topo = jobs::topology();

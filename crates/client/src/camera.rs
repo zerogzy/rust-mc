@@ -478,6 +478,9 @@ impl Controller {
                 // Minecraft.tick：先处理按键（交互），再跑世界（玩家、掉落物、粒子）。
                 let alive = self.player.alive();
                 self.player.vitals.asleep = self.sleep.is_some();
+                // 模组事件的世界信息：这一刻开始时的时刻和每种生物的数量
+                self.lv.clock = day.floor() as i64;
+                self.mobs.take_census(&mut self.lv);
                 if !alive {
                     self.interact.stop_eating(&mut self.player);
                 } else if self.sleep.is_none() {
@@ -523,6 +526,7 @@ impl Controller {
                     fx.event(&e);
                 }
                 crate::control::effects(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &self.mobs, &mut self.interact.note);
+                crate::hooks::player_tick(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
                 crate::backpack::work::tick(&mut self.pack_work, self.ticks, &mut self.player, &mut self.inv, &mut self.lv, &mut fx.world.items);
                 self.warborn.tick(&mut self.player, &self.inv, self.ticks);
                 if !alive && self.inv.carry.is_some() {
@@ -933,8 +937,10 @@ impl Controller {
     }
 
     /// 放出来的鸡、孵出来的小鸡、要说的话：从事件里挑出来。
-    fn hear(&mut self) {
+    fn hear(&mut self, w: &mut impl crate::interact::EditWorld) {
         use sim::level::Event as E;
+        // 生物、爆炸这些事件交出的命令
+        crate::hooks::drain(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
         let at = self.player.pos;
         for e in std::mem::take(&mut self.lv.events) {
             match e {
@@ -1187,7 +1193,7 @@ impl Controller {
             self.mobs.rouse(&crate::interact::Sight(&*w), &env, p);
         }
         self.lv.events.append(&mut self.mobs.out.events);
-        self.hear();
+        self.hear(w);
         fx.level(&mut self.lv, &mut self.player);
         self.player.rained = self.lv.weather.is_raining() && {
             let b = self.player.bbox();
