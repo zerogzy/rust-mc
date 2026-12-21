@@ -2109,30 +2109,7 @@ impl Interact {
 mod tests {
     use super::*;
     use crate::inventory::Stack;
-    use std::collections::HashMap;
-
-    /// y < 64 是石头。
-    #[derive(Default)]
-    struct Flat(HashMap<[i32; 3], BlockId>);
-    impl Blocks for Flat {
-        fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
-            self.0.get(&[x, y, z]).copied().unwrap_or(if y < 64 { world::STONE } else { AIR })
-        }
-        fn column_loaded(&self, _: i32, _: i32) -> bool {
-            true
-        }
-    }
-    impl EditWorld for Flat {
-        fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
-            self.0.extend(list.iter().copied());
-            !list.is_empty()
-        }
-    }
-
-    fn nobody(mobs: &mut sim::mob::Mobs) -> Beasts<'_> {
-        let env = sim::mob::Env { pos: DVec3::ZERO, eye: DVec3::ZERO, bbox: sim::Aabb::at_feet(DVec3::ZERO, 0.6, 1.8), seen: true, prey: true, sneaking: false, held: None, off: None, worn: [None; 4], staff: false, day: 0.0, radius: 8, rain: false };
-        Beasts { mobs, env, ride: None }
-    }
+    use crate::testkit::{Flat, nobody};
 
     #[test]
     fn carry_on() {

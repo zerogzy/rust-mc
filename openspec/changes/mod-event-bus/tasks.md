@@ -18,7 +18,7 @@
 
 ## 3. client 的测试辅助（测试工具，不写场景测试：只搬现有的测试代码）
 
-- [ ] 3.1 把 `crates/client/src/interact.rs` 测试里的 `Flat` 测试世界和 `nobody()` 抽到 `crates/client/src/testkit.rs`（`#[cfg(test)]`），`interact.rs` 的测试改用它。验证：`cargo test -p client` 通过，`carry_on` 等现有测试的个数和断言都不变。
+- [x] 3.1 把 `crates/client/src/interact.rs` 测试里的 `Flat` 测试世界和 `nobody()` 抽到 `crates/client/src/testkit.rs`（`#[cfg(test)]`），`interact.rs` 的测试改用它。验证：`cargo test -p client` 通过，`carry_on` 等现有测试的个数和断言都不变。
 
 ## 4. 事件总线和 sim 里的触发点（能力 `mod-events`，sim 这一层）
 

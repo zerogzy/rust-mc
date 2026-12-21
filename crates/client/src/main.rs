@@ -39,6 +39,8 @@ mod panel;
 mod timeline;
 mod stars;
 mod interact;
+#[cfg(test)]
+mod testkit;
 mod sound;
 mod inventory;
 mod curio;
