@@ -66,7 +66,7 @@
 ## 9. 收尾
 
 - [x] 9.1 端到端：把 `bench_hooks` 改到新接口，加上第 4 项（生物数量快照每刻的耗时）；分三种情况跑：没有处理器、InControl 用空规则、InControl 用 10 条规则（规则放在 `rmc-test-` 临时目录）。验证：程序能运行，输出四项数字 × 三种情况。
-- [ ] 9.2 统一审查：按 `docs/review-and-testing.md`「审查循环」派功能审查和稳定性能审查两个子代理，改动从提案提交算起（`git diff <提案提交>..HEAD`）；sim、client、mods 改动量大时按模块拆。稳定性能审查重点看：规则 json 写坏时会不会崩，挖、爆炸、生成、每刻这些热路径上有没有分配和线性查找，`hook_rng` 和处理顺序是不是确定的，存档格式有没有被动到。记录写进 `review.md`。验证：本轮审查没有采纳的意见。
+- [x] 9.2 统一审查：按 `docs/review-and-testing.md`「审查循环」派功能审查和稳定性能审查两个子代理，改动从提案提交算起（`git diff <提案提交>..HEAD`）；sim、client、mods 改动量大时按模块拆。稳定性能审查重点看：规则 json 写坏时会不会崩，挖、爆炸、生成、每刻这些热路径上有没有分配和线性查找，`hook_rng` 和处理顺序是不是确定的，存档格式有没有被动到。记录写进 `review.md`。验证：本轮审查没有采纳的意见。
 - [ ] 9.3 用 merge 把最新的 main 合进分支，跑 `cargo build --release --workspace` 和 `cargo test --workspace`。验证：全部通过；有失败时按 `docs/review-and-testing.md` 用 `git worktree` 检出 main 对照（main 上已知 11 个失败，见 `docs/待办.md` 第 1 节），分支上不许多出新的失败。
 - [ ] 9.4 跑改后数字：`bench_hooks` 三种情况，以及 release 客户端 `--offscreen --bench 30`（参数和 1.2 一样），和 1.2 的改前数字一起记进 `bench.md`。验证：没有处理器时，挖和爆炸每格的耗时比改前慢不超过 2%；客户端平均帧时间比改前慢不超过 2%，1% 最低帧不比改前差。
 - [ ] 9.5 用户试玩验收（需用户）：在 `rules/breakevents.json` 写一条拒绝挖泥土并提示的规则，进游戏挖泥土；再清空规则，确认恢复正常。验证：用户确认提示出现、泥土挖不掉，清空后能挖。
