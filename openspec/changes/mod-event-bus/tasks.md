@@ -7,7 +7,7 @@
 ## 1. 改前基准（测试工具，不写场景测试：它只产出数字，不验证规格行为）
 
 - [x] 1.1 按现在的接口写 `crates/sim/src/bin/bench_hooks.rs`，测三项：在填满石头的测试世界里用 `Edits::dig` 挖 10 万格的每格耗时；爆炸 1000 次的每次耗时；自然生成跑 1000 刻的每刻耗时。每项先预热，再取 5 轮的中位数。验证：`cargo run --release -p sim --bin bench_hooks` 退出码为 0，输出这三项数字。
-- [ ] 1.2 在动其他代码之前跑改前数字：`bench_hooks` 的三项，以及 release 客户端 `target\release\client.exe --offscreen --bench 30` 的平均帧时间和 1% 最低帧。记进 `openspec/changes/mod-event-bus/bench.md`，写明命令、机器、提交号。验证：`bench.md` 里有这些数字和对应的提交号。
+- [x] 1.2 在动其他代码之前跑改前数字：`bench_hooks` 的三项，以及 release 客户端 `target\release\client.exe --offscreen --bench 30` 的平均帧时间和 1% 最低帧。记进 `openspec/changes/mod-event-bus/bench.md`，写明命令、机器、提交号。验证：`bench.md` 里有这些数字和对应的提交号。
 
 ## 2. 模组的定义和启动检查（能力 `mod-loading`）
 
