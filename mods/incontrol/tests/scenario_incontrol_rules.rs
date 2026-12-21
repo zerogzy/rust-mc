@@ -65,7 +65,7 @@ fn tally(list: &[Stack]) -> BTreeMap<&'static str, u32> {
 }
 
 fn name_at(g: &Game, p: IVec3) -> &'static str {
-    modapi::world::blocks::reg().block(g.world.block(p)).name
+    modapi::reg().block(g.world.block(p)).name
 }
 
 /// 在 `p` 放一块 `name`，让玩家挖它。返回挖之后那一格是不是空气（被挖掉了）。

@@ -7,8 +7,7 @@
 //!
 //! 时间、天气、方块、光照、生物数量和随机数都从事件上下文 [`Ctx`] 拿（design.md D9、D12）。
 
-use modapi::world::blocks::reg;
-use modapi::world::{self, BlockId};
+use modapi::{BlockId, id_of, reg};
 use modapi::{Ctx, DVec3, IVec3, Kind, Stack};
 use serde_json::Value;
 use std::path::Path;
@@ -96,7 +95,7 @@ impl Names {
     pub fn item(&self, name: Option<&str>) -> bool {
         let Some(n) = name else { return false };
         self.0.iter().any(|s| match s.strip_prefix('#') {
-            Some(t) => world::id_of(n).is_some_and(|id| reg().tag(id, t)),
+            Some(t) => id_of(n).is_some_and(|id| reg().tag(id, t)),
             None => s == n,
         })
     }
@@ -550,7 +549,7 @@ fn parse(v: &Value) -> Result<Rule, String> {
             }
             "setblock" => {
                 let s = v.as_str().or_else(|| v.get("block").and_then(Value::as_str)).ok_or("setblock 认不出")?;
-                a.set_block = Some(world::id_of(s.strip_prefix("minecraft:").unwrap_or(s)).ok_or_else(|| format!("没有方块 {s}"))?);
+                a.set_block = Some(id_of(s.strip_prefix("minecraft:").unwrap_or(s)).ok_or_else(|| format!("没有方块 {s}"))?);
             }
             "healthset" => a.health[0] = Some(num(v).map(|f| f as f32).filter(|f| f.is_finite()).ok_or("healthset 要是数")?),
             "healthmultiply" => a.health[1] = Some(num(v).map(|f| f as f32).filter(|f| f.is_finite()).ok_or("healthmultiply 要是数")?),
