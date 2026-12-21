@@ -12,6 +12,7 @@ pub mod food;
 pub mod fluid;
 pub mod furniture;
 pub mod grow;
+pub mod hooks;
 pub mod haul;
 pub mod item;
 pub mod level;

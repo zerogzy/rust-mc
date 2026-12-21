@@ -1,0 +1,557 @@
+//! 模组和事件总线（openspec 变更 mod-event-bus，design.md D1～D12）。
+//!
+//! - 模组是一个常量 [`ModDef`]：id（命名空间）、依赖、初始化函数。模组列表在 `crates/modlist`。
+//! - 启动时 [`build`] 检查模组列表，按顺序调用每个模组的 `init`，模组在 [`Registrar`] 上订阅事件；建好的 [`Hooks`] 冻结，
+//!   由 `Level` 和 `Mobs` 各持有一份。
+//! - 处理器只能读世界（[`Ctx`]），要改世界或玩家就交出命令（[`Cmd`]），所有处理器跑完后按交出的顺序执行。
+//! - 每种事件一个字段，没人订阅时触发只是一次判空。
+
+use crate::item::{Slot, Stack};
+use crate::level::View;
+use crate::mob::Kind;
+use crate::player::{GameMode, Player};
+use crate::vitals::Effect;
+use glam::{DVec3, IVec3};
+use std::path::{Path, PathBuf};
+use world::BlockId;
+
+// ---------------- 模组 ----------------
+
+/// 一个模组。永远只有这三个字段，新能力都加成 [`Registrar`] 的方法（design.md D1）。
+pub struct ModDef {
+    /// 命名空间，写法照原版 `Identifier.isValidNamespace`；不能是 `minecraft`。
+    pub id: &'static str,
+    /// 依赖的模组 id，必须排在本模组前面。
+    pub deps: &'static [&'static str],
+    /// 启动时调用一次。
+    pub init: fn(&mut Registrar),
+}
+
+/// 同一个事件里处理器的先后：先按优先级，同一档按模组在列表里的位置，同一个模组按注册顺序。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Prio {
+    First,
+    Early,
+    Normal,
+    Late,
+    Last,
+}
+
+/// 建事件总线时外面给的东西。
+#[derive(Clone, Debug, Default)]
+pub struct Env {
+    /// 游戏的规则目录（客户端给 `paths::rules()`）。
+    pub rules_dir: PathBuf,
+}
+
+/// 模组在 `init` 里用它订阅事件。
+pub struct Registrar<'e> {
+    hooks: Hooks,
+    env: &'e Env,
+    /// 模组在列表里的位置；框架内的遗留处理器是 -1。
+    module: i32,
+    /// 这个模组注册到第几个了。
+    seq: u32,
+}
+
+impl Registrar<'_> {
+    /// 订阅事件 `E`：`r.on::<BreakBlock>(Prio::Normal, |ev, ctx| ...)`。
+    pub fn on<E: Event>(&mut self, prio: Prio, f: impl for<'a, 'b, 'c> Fn(&'c mut E::Of<'a>, &'c mut Ctx<'b>) + Send + Sync + 'static) {
+        E::list_mut(&mut self.hooks).push(Entry { key: (prio, self.module, self.seq), f: Box::new(f) });
+        self.seq += 1;
+    }
+
+    /// 游戏的规则目录。
+    pub fn rules_dir(&self) -> &Path {
+        &self.env.rules_dir
+    }
+}
+
+/// `Identifier.validNamespaceChar`。
+fn namespace_char(c: char) -> bool {
+    c == '_' || c == '-' || c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.'
+}
+
+/// `Identifier.isValidNamespace`，另外不许空（原版的空命名空间会被当成 `minecraft`，模组不能这样）。
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id != ".." && id.chars().all(namespace_char)
+}
+
+/// 只做检查，不初始化。
+fn check(mods: &[&ModDef]) -> Result<(), String> {
+    for (i, m) in mods.iter().enumerate() {
+        if !valid_id(m.id) {
+            return Err(format!("模组 id “{}” 不合法：只能用 a-z 0-9 _ . -，不能为空，不能是 ..", m.id));
+        }
+        if m.id == "minecraft" {
+            return Err("模组 id 不能是 “minecraft”：它留给原版".into());
+        }
+        if mods[..i].iter().any(|o| o.id == m.id) {
+            return Err(format!("模组 id “{}” 重复了", m.id));
+        }
+        for d in m.deps {
+            if !mods[..i].iter().any(|o| o.id == *d) {
+                let why = if mods[i + 1..].iter().any(|o| o.id == *d) { "排在它后面" } else { "不在模组列表里" };
+                return Err(format!("模组 “{}” 依赖的 “{d}” {why}：被依赖的模组要排在前面", m.id));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 检查模组列表，按顺序初始化，建好事件总线。检查不通过返回的信息里写明是哪个模组、哪里不对。
+///
+/// 检查：id 照 `Identifier.isValidNamespace`（非空、只有 `a-z0-9_.-`、不是 `..`），不是 `minecraft`，不重复，
+/// 依赖存在而且排在前面。
+pub fn build(mods: &[&ModDef], env: &Env) -> Result<Hooks, String> {
+    check(mods)?;
+    let mut r = Registrar { hooks: Hooks::empty(), env, module: -1, seq: 0 };
+    for (i, m) in mods.iter().enumerate() {
+        (r.module, r.seq) = (i as i32, 0);
+        (m.init)(&mut r);
+    }
+    let mut h = r.hooks;
+    h.freeze();
+    Ok(h)
+}
+
+// ---------------- 事件总线 ----------------
+
+/// 能取消的事件实现它返回 `cancel` 字段；不能取消的永远是 false。
+pub trait Cancel {
+    fn cancelled(&self) -> bool {
+        false
+    }
+}
+
+/// 事件种类。`Of<'a>` 是带着借用的事件本身；`Self` 只是个名字（`BreakBlock<'static>` 之类）。
+pub trait Event: Sized + 'static {
+    type Of<'a>: Cancel;
+    #[doc(hidden)]
+    fn list(h: &Hooks) -> &Vec<Entry<Self>>;
+    #[doc(hidden)]
+    fn list_mut(h: &mut Hooks) -> &mut Vec<Entry<Self>>;
+}
+
+/// 一个处理器。
+pub type Handler<E> = Box<dyn for<'a, 'b, 'c> Fn(&'c mut <E as Event>::Of<'a>, &'c mut Ctx<'b>) + Send + Sync>;
+
+/// 排好序的一个处理器：(优先级, 模组位置, 注册顺序)。
+#[doc(hidden)]
+pub struct Entry<E: Event> {
+    key: (Prio, i32, u32),
+    f: Handler<E>,
+}
+
+/// 一个处理器交出的命令嵌套到第几层就停：第 `MAX_DEPTH + 1` 层交出的命令丢掉。
+pub const MAX_DEPTH: u8 = 8;
+
+/// 建好以后冻结的事件总线。每种事件一个字段。
+#[derive(Default)]
+pub struct Hooks {
+    break_block: Vec<Entry<BreakBlock<'static>>>,
+    block_drops: Vec<Entry<BlockDrops<'static>>>,
+    block_broken: Vec<Entry<BlockBroken<'static>>>,
+    place_block: Vec<Entry<PlaceBlock<'static>>>,
+    left_click_block: Vec<Entry<LeftClickBlock<'static>>>,
+    use_item_on: Vec<Entry<UseItemOn<'static>>>,
+    use_item: Vec<Entry<UseItem<'static>>>,
+    mob_spawn: Vec<Entry<MobSpawn>>,
+    mob_drops: Vec<Entry<MobDrops>>,
+    player_tick: Vec<Entry<PlayerTick<'static>>>,
+}
+
+impl Hooks {
+    /// 一个处理器也没有。
+    pub fn empty() -> Self {
+        Self::default()
+    }
+
+    /// 事件 `E` 有没有处理器。
+    #[inline]
+    pub fn has<E: Event>(&self) -> bool {
+        !E::list(self).is_empty()
+    }
+
+    /// 事件 `E` 有几个处理器。
+    pub fn count<E: Event>(&self) -> usize {
+        E::list(self).len()
+    }
+
+    /// 按顺序调用 `E` 的处理器；事件被取消就不再往后调。命令留在 `ctx` 里，由调用方执行。
+    #[inline]
+    pub fn fire<E: Event>(&self, ev: &mut E::Of<'_>, ctx: &mut Ctx<'_>) {
+        for e in E::list(self) {
+            (e.f)(ev, ctx);
+            if ev.cancelled() {
+                break;
+            }
+        }
+    }
+
+    /// 所有模组都注册完：各个事件的处理器按（优先级，模组位置，注册顺序）排好。
+    fn freeze(&mut self) {
+        fn sort<E: Event>(h: &mut Hooks) {
+            E::list_mut(h).sort_by_key(|e| e.key);
+        }
+        sort::<BreakBlock>(self);
+        sort::<BlockDrops>(self);
+        sort::<BlockBroken>(self);
+        sort::<PlaceBlock>(self);
+        sort::<LeftClickBlock>(self);
+        sort::<UseItemOn>(self);
+        sort::<UseItem>(self);
+        sort::<MobSpawn>(self);
+        sort::<MobDrops>(self);
+        sort::<PlayerTick>(self);
+    }
+}
+
+macro_rules! event {
+    ($field:ident, $ty:ident<'_>) => {
+        impl Event for $ty<'static> {
+            type Of<'a> = $ty<'a>;
+            fn list(h: &Hooks) -> &Vec<Entry<Self>> {
+                &h.$field
+            }
+            fn list_mut(h: &mut Hooks) -> &mut Vec<Entry<Self>> {
+                &mut h.$field
+            }
+        }
+    };
+    ($field:ident, $ty:ident) => {
+        impl Event for $ty {
+            type Of<'a> = $ty;
+            fn list(h: &Hooks) -> &Vec<Entry<Self>> {
+                &h.$field
+            }
+            fn list_mut(h: &mut Hooks) -> &mut Vec<Entry<Self>> {
+                &mut h.$field
+            }
+        }
+    };
+}
+
+event!(break_block, BreakBlock<'_>);
+event!(block_drops, BlockDrops<'_>);
+event!(block_broken, BlockBroken<'_>);
+event!(place_block, PlaceBlock<'_>);
+event!(left_click_block, LeftClickBlock<'_>);
+event!(use_item_on, UseItemOn<'_>);
+event!(use_item, UseItem<'_>);
+event!(mob_spawn, MobSpawn);
+event!(mob_drops, MobDrops);
+event!(player_tick, PlayerTick<'_>);
+
+// ---------------- 事件上下文和命令 ----------------
+
+/// 世界的时间和天气（design.md D9）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct World {
+    /// 累计的时刻（不取余的 dayTime）。
+    pub clock: i64,
+    pub rain: bool,
+    pub thunder: bool,
+}
+
+/// 处理器能用的东西：只读的世界、时间天气、生物数量、随机数，以及交命令的地方。
+pub struct Ctx<'w> {
+    view: &'w dyn View,
+    world: World,
+    /// 每种活着的生物几只，按 `mob::Kind as usize` 编号。
+    census: &'w [u32],
+    rng: u64,
+    cmds: Vec<Cmd>,
+    depth: u8,
+}
+
+impl<'w> Ctx<'w> {
+    /// `depth` = 这个事件在第几层（玩家的一次操作直接引起的是 1）；`rng` 是这一路随机数现在的状态。
+    pub fn new(view: &'w dyn View, world: World, census: &'w [u32], rng: u64, depth: u8) -> Self {
+        // xorshift 的状态不能是 0
+        Self { view, world, census, rng: rng | 1, cmds: Vec::new(), depth }
+    }
+
+    /// 一格的方块。
+    pub fn block(&self, p: IVec3) -> BlockId {
+        self.view.block(p)
+    }
+
+    /// 一格的 (天空光, 方块光)。
+    pub fn light(&self, p: IVec3) -> [u8; 2] {
+        self.view.light(p)
+    }
+
+    /// 这一格能不能看见天空。
+    pub fn sees_sky(&self, p: IVec3) -> bool {
+        p.y >= self.view.roof(p.x, p.z)
+    }
+
+    /// 一天里的时刻 0..=23999。
+    pub fn time(&self) -> i64 {
+        self.world.clock.rem_euclid(24000)
+    }
+
+    /// 过了几天。
+    pub fn days(&self) -> i64 {
+        self.world.clock.div_euclid(24000)
+    }
+
+    pub fn raining(&self) -> bool {
+        self.world.rain
+    }
+
+    pub fn thundering(&self) -> bool {
+        self.world.thunder
+    }
+
+    /// 世界里活着的某种生物几只；None = 全部。
+    pub fn count(&self, kind: Option<Kind>) -> usize {
+        match kind {
+            Some(k) => self.census.get(k as usize).copied().unwrap_or(0) as usize,
+            None => self.census.iter().map(|&n| n as usize).sum(),
+        }
+    }
+
+    /// 0..1 的确定性随机数（design.md D12）。
+    pub fn random(&mut self) -> f32 {
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 7;
+        self.rng ^= self.rng << 17;
+        (self.rng >> 40) as f32 / (1u64 << 24) as f32
+    }
+
+    /// 交一条命令。
+    pub fn cmd(&mut self, c: Cmd) {
+        self.cmds.push(c);
+    }
+
+    /// 这个事件在第几层。
+    pub fn depth(&self) -> u8 {
+        self.depth
+    }
+
+    /// 交出的命令（按交出的顺序）。
+    pub fn cmds(&self) -> &[Cmd] {
+        &self.cmds
+    }
+
+    /// 结束：随机数的新状态和交出的命令。
+    pub fn finish(self) -> (u64, Vec<Cmd>) {
+        (self.rng, self.cmds)
+    }
+}
+
+/// 处理器交出的命令（design.md D6）。前三种由 sim 在触发处执行，其余是玩家命令，交给持有玩家数据的一方。
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cmd {
+    /// 把一格换成某个方块。
+    SetBlock(IVec3, BlockId),
+    /// 按破坏的规则拆掉一格（掉东西）。
+    Break(IVec3),
+    /// 从这格中心往上 0.2 扔出物品。
+    Drop(IVec3, Stack),
+    /// 给玩家物品，放不下的掉在脚下。
+    Give(Stack),
+    /// 扣玩家血（魔法伤害）。
+    Damage(f32),
+    /// 让玩家着火几秒（取较长的）。
+    Fire(i32),
+    /// 药水效果：(效果, 刻, 等级（从 0 数）)。
+    Potion(Effect, i32, u8),
+    /// 快捷栏上方的提示。
+    Message(String),
+}
+
+impl Cmd {
+    /// 是玩家命令（要交给持有玩家数据的一方）。
+    pub fn for_player(&self) -> bool {
+        !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..))
+    }
+}
+
+// ---------------- 玩家 ----------------
+
+/// 做这件事的玩家（design.md D8）。物品栏在 client，所以手上身上的几格单独带。
+#[derive(Clone, Copy)]
+pub struct Actor<'a> {
+    pub player: &'a Player,
+    pub held: Slot,
+    pub offhand: Slot,
+    /// 脚、腿、胸、头。
+    pub armor: [Slot; 4],
+}
+
+impl<'a> Actor<'a> {
+    /// 只拿着主手这一样。
+    pub fn new(player: &'a Player, held: Slot) -> Self {
+        Self { player, held, offhand: None, armor: [None; 4] }
+    }
+
+    /// 创造模式。
+    pub fn creative(&self) -> bool {
+        self.player.mode == GameMode::Creative
+    }
+
+    /// 只留名字和位置的样子（给生物事件用）。
+    pub fn who(&self) -> Who {
+        Who { pos: self.player.pos, held: self.held.map(|s| s.name()), off: self.offhand.map(|s| s.name()), worn: self.armor.map(|s| s.map(|s| s.name())) }
+    }
+}
+
+/// 附近玩家的位置和手上身上东西的名字（生物事件用：`Mobs` 里没有 `Player`）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Who {
+    pub pos: DVec3,
+    pub held: Option<&'static str>,
+    pub off: Option<&'static str>,
+    /// 脚、腿、胸、头。
+    pub worn: [Option<&'static str>; 4],
+}
+
+// ---------------- 事件 ----------------
+
+/// 玩家挖掉一个方块（生存模式挖完或创造模式敲掉），方块移除之前。能取消：取消后方块留着、不掉东西、工具不掉耐久、不耗饥饿。
+pub struct BreakBlock<'a> {
+    pub pos: IVec3,
+    pub state: BlockId,
+    pub actor: &'a Actor<'a>,
+    pub cancel: bool,
+}
+
+/// 一个方块按会掉东西的方式被移除（玩家生存模式挖掉、爆炸、`Cmd::Break`），东西掉出来之前。列表空也触发。
+pub struct BlockDrops<'a> {
+    pub pos: IVec3,
+    pub state: BlockId,
+    /// 要掉的东西；改了就按改过的掉。
+    pub drops: Vec<Stack>,
+    /// 玩家挖掉的才有。
+    pub actor: Option<&'a Actor<'a>>,
+}
+
+/// 方块被移除以后。不能取消。
+pub struct BlockBroken<'a> {
+    pub pos: IVec3,
+    /// 原来的方块。
+    pub state: BlockId,
+    pub actor: Option<&'a Actor<'a>>,
+}
+
+/// 玩家用方块物品放方块，放成什么状态已经定了、还没写进世界。能取消：那一格不变，手里数量不变。
+pub struct PlaceBlock<'a> {
+    pub pos: IVec3,
+    pub state: BlockId,
+    pub actor: &'a Actor<'a>,
+    pub cancel: bool,
+}
+
+/// 玩家开始攻击一个方块（刚按下左键，或按住时准星换到了另一个方块）。能取消：这次不开始挖。
+pub struct LeftClickBlock<'a> {
+    pub pos: IVec3,
+    pub state: BlockId,
+    pub actor: &'a Actor<'a>,
+    pub cancel: bool,
+}
+
+/// 玩家右键一个方块，主手副手处理之前。能取消：两只手都不处理，方块自己的反应也不发生。
+pub struct UseItemOn<'a> {
+    pub pos: IVec3,
+    pub state: BlockId,
+    /// 点到的面（朝外的法向）。
+    pub face: IVec3,
+    pub actor: &'a Actor<'a>,
+    pub cancel: bool,
+}
+
+/// 玩家拿着物品、准星没指着方块时右键。能取消：这件物品这次不用。
+pub struct UseItem<'a> {
+    /// 副手。
+    pub off: bool,
+    pub item: Stack,
+    pub actor: &'a Actor<'a>,
+    pub cancel: bool,
+}
+
+/// 生物为什么出现。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// 自然生成。
+    Natural,
+    /// 刷怪蛋。
+    Egg,
+}
+
+/// 生物出现在世界里之前。能取消：不出现；刷怪蛋不消耗。
+pub struct MobSpawn {
+    pub kind: Kind,
+    /// 脚底中心。
+    pub pos: DVec3,
+    pub baby: bool,
+    pub why: Why,
+    /// 生成后的血量（一开始是这种生物的满血）。
+    pub health: f32,
+    /// 不会消失。
+    pub keep: bool,
+    /// 附近的玩家。
+    pub near: Option<Who>,
+    pub cancel: bool,
+}
+
+/// 生物死了、掉东西之前。
+pub struct MobDrops {
+    pub kind: Kind,
+    pub baby: bool,
+    pub pos: DVec3,
+    /// 是玩家杀的。
+    pub by_player: bool,
+    /// 玩家杀的才有。
+    pub near: Option<Who>,
+    /// 要掉的东西；改了就按改过的掉。
+    pub drops: Vec<Stack>,
+}
+
+/// 玩家活着、不在睡觉时每刻一次。不能取消。
+pub struct PlayerTick<'a> {
+    pub actor: &'a Actor<'a>,
+    /// 当前的游戏刻。
+    pub tick: u64,
+}
+
+macro_rules! cancel {
+    ($($ty:ty),*) => { $(impl Cancel for $ty { fn cancelled(&self) -> bool { self.cancel } })* };
+}
+cancel!(BreakBlock<'_>, PlaceBlock<'_>, LeftClickBlock<'_>, UseItemOn<'_>, UseItem<'_>, MobSpawn);
+impl Cancel for BlockDrops<'_> {}
+impl Cancel for BlockBroken<'_> {}
+impl Cancel for MobDrops {}
+impl Cancel for PlayerTick<'_> {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 原版 Identifier.validNamespaceChar 允许的字符，逐个抄下来：`_` `-` `a`～`z` `0`～`9` `.`。
+    const VANILLA: &str = "_-abcdefghijklmnopqrstuvwxyz0123456789.";
+
+    #[test]
+    fn id_chars_match_vanilla() {
+        // ASCII 全部逐个对照，再加几个非 ASCII 的
+        for c in (0u8..128).map(char::from).chain(['é', 'Ａ', '中', 'ı', 'ſ']) {
+            assert_eq!(valid_id(&c.to_string()), VANILLA.contains(c), "字符 {c:?}");
+        }
+    }
+
+    #[test]
+    fn id_whole_string() {
+        // isValidNamespace：".." 不行，"." 和别的点组合可以；本项目另外不许空
+        assert!(!valid_id(".."));
+        assert!(!valid_id(""));
+        assert!(valid_id("."));
+        assert!(valid_id("..."));
+        assert!(valid_id("my_mod.v2-x"));
+        assert!(!valid_id("InControl"));
+        assert!(!valid_id("a:b"));
+        assert!(!valid_id("a/b"));
+        assert!(!valid_id("in control"));
+    }
+}

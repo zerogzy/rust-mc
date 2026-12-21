@@ -1,0 +1,7 @@
+[package]
+name = "modlist"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+modapi = { path = "../modapi" }
