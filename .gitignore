@@ -20,3 +20,8 @@ __pycache__/
 /run/presets/上次.json
 /crates/phys/bench-results/
 *.log
+
+# 本机配置和秘密文件，不进仓库
+.claude/settings.local.json
+.env
+.env.*
