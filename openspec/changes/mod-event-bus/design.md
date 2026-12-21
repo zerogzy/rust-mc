@@ -120,7 +120,7 @@ ctx.cmds (按交出顺序)
 
 - `Ctx` 带：只读的 `View`、从 `Level` 来的世界信息（D9）、随机数（D12）、命令列表、当前嵌套层数。
 - 被取消的事件交出的命令照样执行，这是 InControl 的语义（拒绝时动作照做）。
-- 执行时机：破坏方块、放置事件没被取消时，交出的命令等挖掉、放下以后再执行（掉落按原来的方块算，换上的方块不会被挖掉或盖掉，和 NeoForge 先记下原状态、改写前在这一刻末尾执行一致）；被取消时当场执行。其他事件在所有处理器跑完后执行。client 里触发的事件，命令放进 `lv.events`，在这一刻交互结束时（`Interact::tick` 末尾）执行。
+- 执行时机：破坏方块、放置事件没被取消时，交出的命令等挖掉、放下以后再执行（掉落按原来的方块算，和 NeoForge 先记下原状态一致；换上的方块不会被挖掉或盖掉，和改写前在这一刻末尾执行一致。破坏这边和原模组不一样，见 D10 第 5 条）；被取消时当场执行。其他事件在所有处理器跑完后执行。client 里触发的事件，命令放进 `lv.events`，在这一刻交互结束时（`Interact::tick` 末尾）执行。
 - 每个 `Edits` 另有命令总数上限（10 万条），防止每层交出大量命令时层数上限挡不住总量；超了同样丢掉、只警告一次。
 - 命令执行引起的事件在"层数 + 1"上触发。层数超过 8 时，交出的命令丢掉；每次玩家操作只打印一次警告。
 - 玩家命令在 client 只有一个执行函数：由 `client/src/control.rs` 的 `apply` 改写而来，放在 `client/src/hooks.rs`。`Give` 放不下的掉在玩家脚下；`Drop` 从格子中心往上 0.2 扔出；`Damage` 按魔法伤害；`Fire` 取较长的着火时间；`Potion` 是（效果，刻，等级）；`Message` 写进快捷栏上方的提示。
@@ -134,13 +134,13 @@ ctx.cmds (按交出顺序)
 | `BlockBroken` | `Edits::destroy`、爆炸的移除处、`Break` 命令 | sim | 方块改掉以后触发 |
 | `PlaceBlock` | `Edits::place`（`place.rs`），`plan` 之后、`put_placed` 之前 | sim | 取消就返回 `None`，调用方照旧不扣物品 |
 | `LeftClickBlock` | `interact.rs` `start_destroy()`，条件和现在一样 | client | |
-| `UseItemOn` | `interact.rs` 右键流程开头：手上搬着东西时放下的分支之后，Carry On 搬方块、扳手拉线、拴绳点栅栏和主手副手之前（NeoForge 的 RightClickBlock 在物品 useOn 之前）；指着动物、展示框这些时不触发 | client | |
+| `UseItemOn` | `interact.rs` 右键流程：Carry On 放下、抱起之后（原模组 Carry On 以 HIGH 优先级订阅 RightClickBlock，搬成了就取消这次事件，InControl 收不到），扳手拉线、拴绳点栅栏和主手副手之前（NeoForge 的 RightClickBlock 在物品 useOn 之前）；指着动物、展示框这些时不触发 | client | |
 | `UseItem` | `interact.rs` 没指着方块的右键使用处，主手副手之前 | client | |
 | `MobSpawn` | `Mobs::populate`（自然生成）；新的 `Mobs::spawn_egg`（刷怪蛋） | sim | `interact.rs` 里刷怪蛋放生物的代码挪进 `spawn_egg`，取消时返回 `None`，client 不扣刷怪蛋 |
 | `MobDrops` | `Mobs::loot` | sim | 改成先收集掉落列表、触发事件，再按列表掉出 |
 | `PlayerTick` | `camera.rs` 现在调用 `control::effects` 的位置 | client | 活着、没在睡觉时 |
 
-没接上事件的分支（以后按需要再接）：`dig` 里森罗酒馆桶和黑板的拆除、海龟蛋和鸡蛋减一个、敲活塞头连带的底座，不触发方块被破坏事件或不带玩家；Effortless 建造的批量挖、放走 `dig_quiet` / `place`，不触发事件（改写前 InControl 也不管它们）。
+没接上事件的分支（以后按需要再接）：`dig` 里森罗酒馆桶和黑板的拆除、海龟蛋和鸡蛋减一个、敲活塞头连带的底座，不触发方块被破坏事件或不带玩家；Effortless 建造的批量挖、放走 `dig_quiet` / `place`，不触发事件（改写前 InControl 也不管它们）；Carry On 抱起、放下方块不触发破坏方块、放置事件（原模组 Carry On 会自己发 BreakEvent / EntityPlaceEvent，breakevents、placeevents 能挡住搬运；改写前也不管）。
 
 左键、右键、使用物品和玩家每刻在 client 触发，原因是交互的编排（哪只手、潜行绕过、右键延迟）现在都在 client。这和 NeoForge 一样：`RightClickBlock` 这类事件在客户端和服务器两边都触发。以后服务器有了自己的交互编排，在同样的位置也调用触发。
 
@@ -164,7 +164,8 @@ ctx.cmds (按交出顺序)
   1. 放置规则只在方块真正放下时判断，不再连带挡住方块自己的右键反应。原模组用的是 `BlockEvent.EntityPlaceEvent`，只在放下时触发，所以改写后更接近原模组。
   2. `random` 用上下文给的确定性随机数，不再用全局 xorshift。
   3. 掉落规则里的方块、光照、天空、数量条件按世界的实际情况判断。以前在 `Mobs::loot` 里方块一律当空气、光照当 (15,0)、数量当 0。改写后需要把 `View` 传给 `loot`。
-  4. `effects.json` 在玩家睡觉时不生效（玩家每刻事件按规格在死了或睡觉时不触发）。改写前 `camera.rs` 在睡眠分支外面调 `control::effects`，只看活着没有，睡觉时照样生效；原模组挂在 `PlayerTickEvent.Post` 上，睡觉时也触发。所以这一条和改写前、和原模组都不一样，**待用户确认**（9.6 的报告里提出）：接受就保留这条；不接受就改规格「玩家每刻事件」，睡觉时也触发。
+  4. `effects.json` 在玩家睡觉时不生效（玩家每刻事件按规格在死了或睡觉时不触发）。改写前 `camera.rs` 在睡眠分支外面调 `control::effects`，只看活着没有，睡觉时照样生效；原模组挂在 `PlayerTickEvent.Post` 上，睡觉时也触发。所以这一条和改写前、和原模组都不一样，**待用户确认**（9.6 的报告里提出）：接受就保留这条；不接受就改规格 mod-events「玩家每刻事件」和 incontrol-rules 里 effects 的「睡觉时不看」，睡觉时也触发。
+  5. breakevents 规则没拒绝时，在被挖的同一格 `setblock` 换上的方块会留下（命令在挖掉之后执行，D6）。改写前也是留下；原模组里 BreakEvent 在 `destroyBlock` 里触发，之后 `removeBlock` 不管这格现在是什么都挖掉，所以换上的方块会被挖掉（带 `blockoffset` 换别的格子的不受影响）。**待用户确认**（9.6 的报告里提出）：接受就保留；不接受就把破坏事件的命令改回挖掉之前执行、并按原方块算掉落。
 
 ### D11 瞬间熔炼和草帽是框架内的遗留处理器
 
