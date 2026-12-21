@@ -690,7 +690,7 @@ impl Player {
                 None => v.effects.push((e, ticks, amp)),
             }
             if e == Effect::Absorption {
-                v.absorption = v.absorption.max(4.0 * (amp + 1) as f32);
+                v.absorption = v.absorption.max(4.0 * (amp as f32 + 1.0));
             }
         }
     }
@@ -1031,7 +1031,7 @@ impl Player {
                 Effect::Poison if every(25) && self.vitals.health > 1.0 => {
                     self.hurt(Cause::Magic, 1.0);
                 }
-                Effect::Hunger => self.tire(0.005 * (amp + 1) as f32),
+                Effect::Hunger => self.tire(0.005 * (amp as f32 + 1.0)),
                 // NourishmentEffect：要拿饱和回血的时候让开
                 Effect::Nourishment if !(hurt && v.saturation > 0.0) => self.vitals.exhaustion = 0.0,
                 // ComfortEffect：每 80 刻，有再生或还有饱和就不管
