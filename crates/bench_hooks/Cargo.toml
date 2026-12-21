@@ -9,3 +9,4 @@ edition.workspace = true
 sim.workspace = true
 world.workspace = true
 glam.workspace = true
+incontrol = { path = "../../mods/incontrol" }
