@@ -462,6 +462,22 @@ fn use_on_fires_once_per_click() {
     assert_eq!(count("use_on"), 1, "右键方块事件应只触发 1 次");
 }
 
+// mod-events / 右键方块事件：潜行空手右键搬不动的方块，Carry On 抱不起，照样触发一次
+#[test]
+fn use_on_fires_when_lift_fails() {
+    clear_all();
+    let mut g = Rig::on_stone(&[&USE_ON_REC]);
+    g.w.apply(&[([0, 65, 1], STONE)]);
+    g.aim(DVec3::new(0.5, 64.0 + g.p.eye_height_target() as f64, 1.0));
+    g.inv.items = [None; 36];
+    g.inv.offhand = None;
+    g.it.press_use();
+    g.it.tick(&mut g.p, true, &mut g.inv, &mut g.w, &mut g.lv, &mut nobody(&mut g.mobs));
+    assert!(g.inv.carry.is_none(), "前提：石头抱不起来");
+    assert_eq!(FACES.with(|l| l.borrow().clone()), vec![IVec3::new(0, 0, -1)], "前提：点到的是石头的侧面");
+    assert_eq!(count("use_on"), 1, "右键方块事件应触发 1 次");
+}
+
 // ---------------- 使用物品事件 ----------------
 
 fn cancel_use(r: &mut Registrar) {
