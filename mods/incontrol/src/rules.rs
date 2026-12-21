@@ -569,6 +569,9 @@ fn parse(v: &Value) -> Result<Rule, String> {
                         let s = c.as_str().ok_or("itemcount 要是字，比如 \"2-5\"")?;
                         let first = s.split('/').next().unwrap_or("");
                         let n: Vec<u8> = first.split('-').map(|x| x.trim().parse::<u8>()).collect::<Result<_, _>>().map_err(|_| format!("itemcount {s} 认不出"))?;
+                        if n.iter().any(|&k| k > 64) {
+                            return Err(format!("itemcount {s} 的数要在 0 到 64 之间"));
+                        }
                         match n.as_slice() {
                             [a] => (*a, *a),
                             [a, b] => (*a, *b),
@@ -636,6 +639,7 @@ mod tests {
             r#"{"give": {"item": "minecraft:diamond", "count": 65}}"#,
             r#"{"give": "100 minecraft:diamond"}"#,
             r#"{"give": "0 minecraft:diamond"}"#,
+            r#"{"item": "minecraft:diamond", "itemcount": "2-200"}"#,
             r#"{"healthset": "NaN"}"#,
             r#"{"healthadd": 1e40}"#,
             r#"{"damage": "inf"}"#,
