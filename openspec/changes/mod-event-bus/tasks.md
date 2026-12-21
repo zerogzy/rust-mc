@@ -61,7 +61,7 @@
 - [x] 8.3 主代理写接口定义：`incontrol::MOD` 和 `init`，函数体写 `todo!()`；把 `&incontrol::MOD` 加进 `modlist::ALL`。验证：`cargo check --workspace --all-targets` 通过。
 - [x] 8.4 派子代理写场景测试：`mods/incontrol/tests/scenario_incontrol_rules.rs` 覆盖 `specs/incontrol-rules` 的全部场景（用 `modtest`；规格里"物品栏多了""快捷栏提示"在这一层断言交出了对应的玩家命令）；`crates/modlist/tests/scenario_mod_loading.rs` 覆盖「游戏装载的模组列表」的 2 个场景。验证：测试能编译，运行时因为 `todo!()` 而失败。
 - [x] 8.5 实现：`init` 从 `rules_dir` 读 7 个文件放进 `Arc<Rules>`，订阅 7 个事件；`Ask` 改由事件和 `Ctx` 构造；删掉 `RULES`、`CLOCK`、`WEATHER`、`SEED`、`set_world`、`roll`；动作按 design.md D10 换成命令；`rules.rs` 里原来的单元测试 `parse_and_match` 改用 `Ctx` 喂时间（断言不变）。验证：`cargo test -p incontrol --test scenario_incontrol_rules` 和 `cargo test -p modlist --test scenario_mod_loading` 全部通过，`cargo test -p incontrol`、`cargo test -p client` 通过。
-- [ ] 8.6 文档：`README.md` 的目录表加 `mods\` 一行（每个模组一个 crate，只依赖 `modapi`）。验证：`README.md` 里有这一行。
+- [x] 8.6 文档：`README.md` 的目录表加 `mods\` 一行（每个模组一个 crate，只依赖 `modapi`）。验证：`README.md` 里有这一行。
 
 ## 9. 收尾
 
