@@ -10,7 +10,7 @@
 | `3_model.rs.patch` | `engine\crates\assets\src\model.rs` | 模组模型里的 `"shade": false` 引擎不认（共 2809 处），这些面多了一层方向明暗 |
 | `4_screen.rs.patch` | `engine\crates\client\src\gui\screen.rs` | 家具页签名显示成 `furniture.itemGroup` |
 
-应用：在 `MC-从零重写\` 下运行 `patch -p1 --binary < 模型研究\修复\N_xxx.patch`。
+应用：在 `rust-mc\` 下运行 `patch -p1 --binary < 模型研究\修复\N_xxx.patch`。
 科技补丁是按你 2026-12-21 21:33 的版本做的，那一版已经删了大部分通用机械。
 
 ## 各补丁说明

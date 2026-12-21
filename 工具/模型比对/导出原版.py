@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-PROJECT = HERE.parent.parent                       # 桌面\MC-从零重写
+PROJECT = HERE.parent.parent                       # 桌面\rust-mc
 DESKTOP = PROJECT.parent
 SRC_CLIENT = next(p for p in DESKTOP.iterdir() if (p / "客户端" / "launch.args").exists()) / "客户端"
 GAME = HERE / "原版客户端" / "游戏目录"
