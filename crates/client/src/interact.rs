@@ -235,11 +235,8 @@ pub struct Interact {
     /// 扳手：指着什么、正从哪个接线点往外拉线。
     pub wire: Option<Wire>,
     pub linking: Option<IVec3>,
-    /// 规则要做的事（等拿到可改的玩家再做）、规则的提示。
-    ruled: Vec<(&'static sim::control::Acts, IVec3)>,
+    /// 快捷栏上方的提示（模组命令 Message）。
     pub note: Option<String>,
-    /// 各种动物几只（规则的 mincount / maxcount）。
-    herd: Vec<(&'static str, usize)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -315,9 +312,7 @@ impl Default for Interact {
             strength_item: None,
             wire: None,
             linking: None,
-            ruled: Vec::new(),
             note: None,
-            herd: Vec::new(),
         }
     }
 }
@@ -411,7 +406,6 @@ impl Interact {
             self.right_click_delay -= 1;
         }
         self.tick_hit = pick(w, p, 1.0, self.look);
-        crate::control::census(b.mobs, &mut self.herd);
         self.aim(p, lv, b);
         self.aim_wire(p, inv, lv);
         self.strength += 1;
@@ -505,9 +499,6 @@ impl Interact {
             self.start_use(p, shift, inv, w, lv, b);
         }
         self.continue_attack(p, inv, w, lv, !instant && self.attack_down && inv.carry.is_none());
-        for (acts, at) in std::mem::take(&mut self.ruled) {
-            crate::control::apply(acts, at, p, inv, w, lv, &mut self.note);
-        }
         // 事件交出的玩家命令（挖、放、左右键里触发的）
         crate::hooks::drain(p, inv, w, lv, &mut self.note);
         if self.miss_time > 0 {
@@ -1320,13 +1311,6 @@ impl Interact {
             return;
         }
         let creative = p.mode == GameMode::Creative;
-        // 规则 breakevents.json
-        let (ok, acts) = crate::control::check(&sim::control::rules().breaks, pos, p, inv, w, &self.herd, None);
-        self.ruled.extend(acts.map(|a| (a, pos)));
-        if !ok {
-            self.stop_destroy();
-            return;
-        }
         let tool = inv.selected_stack();
         // 瞬间熔炼、草帽是掉落事件的处理器（sim::hooks 的遗留处理器），从 Actor 读效果和头盔格
         let who = crate::hooks::actor(p, inv);
@@ -1354,13 +1338,8 @@ impl Interact {
 
     fn start_destroy(&mut self, p: &Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, h: BlockHit) {
         let pos = h.pos;
-        // 规则 leftclicks.json：只在刚按下时问
+        // 只在刚按下、或者换了目标时
         if !self.destroying || !self.same_target(inv, pos) {
-            let (ok, acts) = crate::control::check(&sim::control::rules().left, pos, p, inv, w, &self.herd, None);
-            self.ruled.extend(acts.map(|a| (a, pos)));
-            if !ok {
-                return;
-            }
             // 左键方块事件：取消了就不开始挖
             let mut ev = sim::hooks::LeftClickBlock { pos, state: at(w, pos), actor: &crate::hooks::actor(p, inv), cancel: false };
             if crate::hooks::fire::<sim::hooks::LeftClickBlock>(lv, w, &mut ev) {
@@ -1503,24 +1482,6 @@ impl Interact {
             let mut ev = sim::hooks::UseItem { off, item, actor: &crate::hooks::actor(p, inv), cancel: false };
             if crate::hooks::fire::<sim::hooks::UseItem>(lv, w, &mut ev) {
                 return;
-            }
-        }
-        if let Some(h) = hit {
-            let rules = sim::control::rules();
-            let (ok, acts) = crate::control::check(&rules.right, h.pos, p, inv, w, &self.herd, None);
-            self.ruled.extend(acts.map(|a| (a, h.pos)));
-            if !ok {
-                return;
-            }
-            if let Some(s) = inv.selected_stack().filter(|_| !rules.places.is_empty())
-                && let Some(id) = world::id_of(s.name()).filter(|&id| id < world::blocks::ITEM_BASE)
-            {
-                let q = if reg().state(at(w, h.pos)).flag(world::blocks::flag::REPLACEABLE) { h.pos } else { h.pos + h.normal };
-                let (ok, acts) = crate::control::check(&rules.places, q, p, inv, w, &self.herd, Some(id));
-                self.ruled.extend(acts.map(|a| (a, q)));
-                if !ok {
-                    return;
-                }
             }
         }
         let (yaw, pitch, look) = (p.y_rot, p.x_rot, self.look);

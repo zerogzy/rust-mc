@@ -484,7 +484,6 @@ impl Controller {
                 if !alive {
                     self.interact.stop_eating(&mut self.player);
                 } else if self.sleep.is_none() {
-                    sim::control::set_world(day.max(0.0) as u64, self.lv.weather.is_raining(), self.lv.weather.is_thundering());
                     let env = self.mob_env(day);
                     let shift = self.keys.shift && self.ride.is_none() && self.seat.is_none();
                     self.eff_clicks_tick(shift, w);
@@ -525,7 +524,6 @@ impl Controller {
                     }
                     fx.event(&e);
                 }
-                crate::control::effects(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &self.mobs, &mut self.interact.note);
                 crate::hooks::player_tick(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
                 crate::backpack::work::tick(&mut self.pack_work, self.ticks, &mut self.player, &mut self.inv, &mut self.lv, &mut fx.world.items);
                 self.warborn.tick(&mut self.player, &self.inv, self.ticks);

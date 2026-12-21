@@ -34,7 +34,6 @@ mod kgrack;
 mod manual;
 mod survey;
 mod projector;
-mod control;
 mod hooks;
 mod panel;
 mod timeline;
@@ -6871,8 +6870,6 @@ fn main() {
         return;
     }
     let args = parse_args();
-    // 规则（InControl）：rules\*.json
-    sim::control::load(&paths::rules());
     // 模组（modlist::ALL）：模组列表有错就不启动
     if let Err(e) = hooks::load(&paths::rules()) {
         eprintln!("模组加载失败：{e}");

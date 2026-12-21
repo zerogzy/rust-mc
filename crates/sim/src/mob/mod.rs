@@ -757,10 +757,6 @@ impl Mobs {
                 self.out.drop(pos, n, k);
             }
         }
-        let rules = &crate::control::rules().loot;
-        if !rules.is_empty() {
-            self.loot_rules(m, by, from);
-        }
         // 生物掉落事件：先把这只掉的东西收成列表，触发，再按列表掉出
         if self.hooks.has::<crate::hooks::MobDrops>() {
             let mut drops = Vec::new();
@@ -779,33 +775,6 @@ impl Mobs {
             self.fire::<crate::hooks::MobDrops>(v, &mut ev, false);
             for stack in ev.drops {
                 self.out.events.push(Event::Throw { pos: m.pos + DVec3::Y * 0.3, vel: DVec3::new(0.0, 0.2, 0.0), stack });
-            }
-        }
-    }
-
-    /// 规则 loot.json（InControl 的旧钩子，第 8 组拆掉）。
-    fn loot_rules(&mut self, m: &Mob, by: u32, from: usize) {
-        let rules = &crate::control::rules().loot;
-        let at = m.pos.floor().as_ivec3();
-        let none = |_: IVec3| world::AIR;
-        let count = |_: Option<&str>| 0;
-        let mut rnd = crate::control::roll;
-        let player = (by == PLAYER).then_some((self.hand.0, self.hand.1, self.hand.2, [None; 4]));
-        let mut a = crate::control::Ask { pos: at, spot: at - IVec3::Y, mob: Some((m.kind.spec().name, m.baby())), player, light: [15, 0], sky: true, block: &none, count: &count, random: &mut rnd };
-        let hits: Vec<&'static crate::control::Acts> = rules.iter().filter(|r| r.matches(&mut a)).map(|r| &r.acts).collect();
-        for acts in hits {
-            let mut i = from;
-            while i < self.out.events.len() {
-                let gone = matches!(&self.out.events[i], Event::Throw { stack, .. } if acts.remove_all || acts.remove.item(Some(stack.name())));
-                if gone {
-                    self.out.events.remove(i);
-                } else {
-                    i += 1;
-                }
-            }
-            for (n, lo, hi) in &acts.add {
-                let k = self.between(*lo as u32, *hi as u32);
-                self.out.drop(m.pos + DVec3::Y * 0.3, n, k);
             }
         }
     }
@@ -1469,30 +1438,6 @@ impl Mobs {
                 continue;
             }
             let baby = i > 0 && self.f() < if kind.bear() { 0.6 } else { 0.1 };
-            // 规则 spawn.json（没写就跳过）
-            let mut acts: Vec<&'static crate::control::Acts> = Vec::new();
-            let rules = &crate::control::rules().spawn;
-            if !rules.is_empty() {
-                let list = &self.list;
-                let count = |m: Option<&str>| list.iter().filter(|x| x.alive() && m.is_none_or(|m| x.kind.spec().name == m)).count();
-                let get = |q: IVec3| v.block(q);
-                let mut rnd = crate::control::roll;
-                let at = IVec3::new(x, y, z);
-                let mut a = crate::control::Ask { pos: at, spot: at - IVec3::Y, mob: Some((kind.spec().name, baby)), player: Some((env.pos, env.held, env.off, [None; 4])), light: v.light(at), sky: y >= v.roof(x, z), block: &get, count: &count, random: &mut rnd };
-                let mut deny = false;
-                for r in rules {
-                    if r.matches(&mut a) {
-                        acts.push(&r.acts);
-                        deny |= r.result == crate::control::Verdict::Deny;
-                        if !r.cont {
-                            break;
-                        }
-                    }
-                }
-                if deny {
-                    continue;
-                }
-            }
             let pos = DVec3::new(x as f64 + 0.5, y as f64, z as f64 + 0.5);
             let near = Some(crate::hooks::Who { pos: env.pos, held: env.held, off: env.off, worn: [None; 4] });
             let mut ev = crate::hooks::MobSpawn { kind, pos, baby, why: crate::hooks::Why::Natural, health: kind.spec().hp, keep: false, near, cancel: false };
@@ -1507,13 +1452,6 @@ impl Mobs {
                 if hooked {
                     m.health = ev.health;
                     if ev.keep {
-                        m.set(flag::KEEP, true);
-                    }
-                }
-                for a in acts {
-                    let [set, mul, add] = a.health;
-                    m.health = set.unwrap_or(m.health) * mul.unwrap_or(1.0) + add.unwrap_or(0.0);
-                    if a.keep {
                         m.set(flag::KEEP, true);
                     }
                 }
