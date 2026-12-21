@@ -23,12 +23,14 @@ cargo test -p sim          # 测某个 crate
 | `rules\` | 刷怪、掉落等玩法规则 json（InControl） | 进 |
 | `target\` | 编译产物 | 不进 |
 | `run\` | **游戏自己写的东西**：`saves\` 存档、`backups\` 存档备份、`options.json` 设置、`presets\` 光影预设、`screenshots\` 截图、`bench-results\` 跑分 | 只有内置的光影预设进 |
-| `docs\总纲\` | `计划.md`（总体设计和全部进度日志）、`内容取舍.md`（原版内容留哪些、砍哪些）、`多AI协作.md`（三个 AI 的分工和规矩） | 进 |
+| `docs\总纲\` | `计划.md`（总体设计和全部进度日志）、`内容取舍.md`（原版内容留哪些、砍哪些） | 进 |
 | `docs\物理\` | 物理引擎（替代 Sable）的设计稿和接入方案 | 进 |
 | `docs\交接单\` | 每批搬运模组的进度、偏差和测试办法：科技、食物、材质包、WarBorn、精妙背包 | 进 |
 | `reference\` | 只读的参考资料：原版 26.3 反编译源码、参考光影包（Derivative、iterationT）、从原版整理出来的交互参考和渲染参考 | 只有那两份 .md 进 |
 | `tools\` | 从原版或模组导出数据的脚本（`*导出\`），生成 `crates\*\data\` 里的 .bin；`模型比对\` 是比对原版模型的工具 | 进；第三方 jar 和原版客户端不进 |
-| `research\` | C 线的研究成果：要搬的模组的模型、动画怎么搬才不出错，含清单、标准答案、审查报告 | 进 |
+| `docs\` 根下 | `review-and-testing.md`（测试和审查规则）、`lessons.md` / `lessons-summary.md`（踩坑记录） | 进 |
+| `openspec\` | OpenSpec：`specs\` 是已定的需求，`changes\` 是进行中和归档的变更 | 进 |
+| `research\` | 模型研究的成果：要搬的模组的模型、动画怎么搬才不出错，含清单、标准答案、审查报告 | 进 |
 
 ## crates 里的模块
 
@@ -41,12 +43,15 @@ cargo test -p sim          # 测某个 crate
 | `earth` | 真实地球地形数据 |
 | `gfx` | Vulkan 渲染和光影模块 |
 | `assets` | 从官方 jar 读取并烘焙贴图、模型 |
-| `phys` | 物理引擎（船、车、飞机这些方块搭的刚体），B 线负责 |
+| `phys` | 物理引擎（船、车、飞机这些方块搭的刚体），|
 | `geo` | GeckoLib 格式的模型和动画 |
 | `computer` | 电脑（cc_sable_control） |
 | `audio` / `jobs` / `profile` | 声音、线程池（分大小核）、性能统计 |
 
-## 想了解现状，看这三份
+## 怎么干活
+工作规则在根目录的 `CLAUDE.md`：每个需求走一个 OpenSpec 变更，在 `change/<变更名>` 分支上做，测试、审查都过了、用户确认后再合回 main。测试和审查的细则在 `docs\review-and-testing.md`。
+
+## 想了解现状
 1. `docs\总纲\计划.md` 最前面的「原则」和「架构」，以及末尾的「进度」。
-2. `docs\总纲\多AI协作.md`：现在谁在做什么。
-3. `docs\交接单\科技模组交接.md` 末尾：最近在搬的东西。
+2. `openspec\changes\`：进行中的变更。
+3. `docs\交接单\`：2026-12-22 之前各批模组搬运的进度和偏差（那时的工作方式已经废弃，进行中的工作也已废弃）。
