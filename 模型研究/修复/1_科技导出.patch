@@ -1,0 +1,129 @@
+--- a/工具/科技导出/导出.py
++++ b/工具/科技导出/导出.py
+@@ -360,8 +360,9 @@
+             for k in ("name", "neoforge_data"): e.pop(k, None)
+         return o | {"textures": {"robit": texture("mekanism:entity/robit/robit"), "particle": texture("mekanism:entity/robit/robit")}}
+     if l == "neoforge:fluid_container":
+-        # 桶：底是空桶，流体那层画的时候染（先用桶）
+-        return {"parent": "item/generated", "textures": {"layer0": "item/bucket"}}
++        # 桶：照 NeoForge DynamicFluidContainerModel。底 = 空桶，第二层 = 流体静止贴图（第一帧）按 mask/bucket_fluid 的形状抠出来、
++        # 按流体染色（物品定义的 tints[1]，在写物品定义后补上）
++        return fluid_bucket_model(j, name_hint)
+     if l:
+         unsupported.setdefault(l, name_hint)
+         return {"parent": "block/block", "textures": {"particle": "block/iron_block"}, "elements": []}
+@@ -383,6 +384,91 @@
+     write_model(m, convert(j, ref))
+     return m
+ 
++# --- 流体桶（neoforge:fluid_container）---
++# 流体的静止贴图和染色：IClientFluidTypeExtensions.getStillTexture / getTintColor，和 client/src/home/ie.rs fluid_tex() 是同一张表
++MEK_FLUID_TINT = {"oxygen": 0xFF6CE2FF, "chlorine": 0xFFCFE800, "sulfur_dioxide": 0xFFA99D90, "sulfur_trioxide": 0xFFCE6C6C, "sulfuric_acid": 0xFF82802B,
++                  "hydrogen_chloride": 0xFFA8F1E9, "ethene": 0xFFEACCF9, "sodium": 0xFFE9FEF4, "superheated_sodium": 0xFFD19469, "lithium": 0xFFEBA400,
++                  "hydrofluoric_acid": 0xFFC6C7BD, "uranium_oxide": 0xFFE1F573, "uranium_hexafluoride": 0xFF809960, "brine": 0xFFFEEF9C,
++                  "nutritional_paste": 0xFFEB6CA3, "bioethanol": 0xFFCEEB3D, "deuterium": 0xFFFF3232, "fusion_fuel": 0xFF7E007D, "tritium": 0xFF64FF70}
++# IEFluids：两种流体的贴图和名字不一样
++IE_STILL = {"high_power_biodiesel": "biodiesel", "phenolic_resin": "resin"}
++def fluid_still(fid):
++    ns, p = fid.split(":")
++    if ns in ("immersiveengineering", "immersivepetroleum"): return f"{ns}:block/fluid/{IE_STILL.get(p, p) if ns == 'immersiveengineering' else p}_still", -1
++    if p == "steam": return "mekanism:liquid/steam", -1
++    if p == "heavy_water": return "minecraft:block/water_still", 0xFF0D1455
++    return "mekanism:liquid/liquid", MEK_FLUID_TINT.get(p, -1)
++BUCKET_TINT = {}  # 咱们的模型名 → 流体那层的颜色（ARGB，有符号 int）
++def fluid_bucket_model(j, ref):
++    from PIL import Image
++    assert j.get("parent") == "neoforge:item/bucket" and not j.get("cover_is_mask") and not j.get("flip_gas"), (ref, j)
++    still, tint = fluid_still(j["fluid"])
++    sns, sp = still.split(":")
++    raw = VJAR.read(f"assets/minecraft/textures/{sp}.png") if sns == "minecraft" else jread(sns, f"assets/{sns}/textures/{sp}.png")
++    fl = Image.open(io.BytesIO(raw)).convert("RGBA")
++    fl = fl.crop((0, 0, fl.width, fl.width))  # 动画贴图取第一帧
++    mask = Image.open(io.BytesIO(NEO.read("assets/neoforge/textures/item/mask/bucket_fluid.png"))).convert("RGBA").resize(fl.size, Image.NEAREST)
++    out = Image.new("RGBA", fl.size, (0, 0, 0, 0))
++    out.paste(fl, (0, 0), mask.getchannel("A").point(lambda a: 255 if a else 0))
++    tex = f"{res(ref)}__fluid"
++    b = io.BytesIO(); out.save(b, "PNG"); files[f"textures/{tex}.png"] = b.getvalue()
++    BUCKET_TINT[res(ref)] = tint - (1 << 32) if tint >= 1 << 31 else tint
++    return {"parent": "item/generated", "textures": {"layer0": "item/bucket", "layer1": tex}}
++
++# --- 沉浸工程告示牌 ---
++# 原模组靠方块实体画 1.21.1 的告示牌（entity/signs/<材料>.png，64×32），方块模型里只有粒子。26.3 的告示牌是方块模型
++# （template_*sign* + 32×32 贴图）：照 工具\食物导出 的帆布告示牌，把贴图搬成 26.3 的排法，方块状态、模型照抄橡木的。
++SIGN_MAP = [((0, 2, 24, 12), (2, 2), ""), ((0, 16, 24, 12), (28, 2), ""), ((0, 0, 24, 2), (2, 0), ""), ((0, 28, 24, 2), (26, 0), "v"), ((24, 2, 2, 12), (26, 2), ""), ((24, 16, 2, 12), (0, 2), ""),
++            ((28, 0, 2, 14), (2, 16), ""), ((28, 16, 2, 14), (6, 16), ""), ((30, 0, 2, 14), (4, 16), ""), ((30, 16, 2, 14), (0, 16), ""), ((28, 30, 2, 2), (4, 14), "v")]
++HANG_MAP = [((2, 16, 14, 10), (2, 14), ""), ((18, 16, 14, 10), (18, 14), ""), ((16, 16, 2, 10), (16, 14), ""), ((0, 16, 2, 10), (0, 14), ""), ((2, 14, 14, 2), (2, 12), ""), ((2, 26, 14, 2), (16, 12), "v"),
++            ((0, 0, 16, 4), (4, 0), ""), ((0, 4, 16, 2), (4, 4), ""), ((0, 7, 16, 2), (24, 4), ""), ((16, 4, 4, 2), (20, 4), ""), ((16, 7, 4, 2), (0, 4), ""), ((0, 9, 16, 4), (20, 0), "hv"),
++            ((22, 7, 3, 6), (0, 6), ""), ((28, 8, 3, 4), (6, 7), ""), ((20, 0, 12, 6), (14, 6), "")]
++def sign_tex(src, table):
++    from PIL import Image
++    im = Image.open(io.BytesIO(src)).convert("RGBA")
++    k = im.width // 64
++    out = Image.new("RGBA", (32 * k, 32 * k), (0, 0, 0, 0))
++    for (x, y, w, h), (sx, sy), f in table:
++        r = im.crop((sx * k, sy * k, (sx + w) * k, (sy + h) * k))
++        if "h" in f: r = r.transpose(Image.FLIP_LEFT_RIGHT)
++        if "v" in f: r = r.transpose(Image.FLIP_TOP_BOTTOM)
++        out.paste(r, (x * k, y * k))
++    b = io.BytesIO(); out.save(b, "PNG"); return b.getvalue()
++IE_SIGN_RE = re.compile(r"^immersiveengineering:(treated_wood|steel|aluminum)_(wall_hanging_sign|hanging_sign|wall_sign|sign)$")
++IE_SIGN_LIKE = {"sign": "oak_sign", "wall_sign": "oak_wall_sign", "hanging_sign": "oak_hanging_sign", "wall_hanging_sign": "oak_wall_hanging_sign"}
++def ie_sign_state(bid):
++    from PIL import Image
++    m = IE_SIGN_RE.match(bid)
++    if not m: return None
++    mat, kind = m.groups()
++    hanging = "hanging" in kind
++    src = jread("immersiveengineering", f"assets/immersiveengineering/textures/entity/signs/{'hanging/' if hanging else ''}{mat}.png")
++    tex = f"ie/block/{'hanging_' if hanging else ''}sign_{mat}"
++    files[f"textures/{tex}.png"] = sign_tex(src, HANG_MAP if hanging else SIGN_MAP)
++    # 编辑界面背景（gui/sign.rs 按 gui/signs/<材料> 找）：立牌照 26.3 的 gui/signs（24×26：牌面 + 杆子正面）。
++    # 吊牌原模组没带 gui/hanging_signs/<材料>（1.21.1 里也是缺图），不补
++    if not hanging:
++        im = Image.open(io.BytesIO(src)).convert("RGBA"); k = im.width // 64
++        g = Image.new("RGBA", (24 * k, 26 * k), (0, 0, 0, 0))
++        g.paste(im.crop((2 * k, 2 * k, 26 * k, 14 * k)), (0, 0)); g.paste(im.crop((2 * k, 16 * k, 4 * k, 30 * k)), (11 * k, 12 * k))
++        bb = io.BytesIO(); g.save(bb, "PNG"); files[f"textures/gui/signs/{mat}.png"] = bb.getvalue()
++    particle = texture(js(jread("immersiveengineering", f"assets/immersiveengineering/models/block/{mat}_{'hanging_sign' if hanging else 'sign'}.json"))["textures"]["particle"])
++    def walk(v):
++        if isinstance(v, dict):
++            out = {}
++            for k2, x in v.items():
++                if k2 == "model" and isinstance(x, str):
++                    vm = js(VJAR.read(f"assets/minecraft/models/{x.split(':', 1)[1]}.json"))
++                    mine = f"ie/block/{mat}_{kind}__{x.rsplit('/', 1)[1].replace('oak_', '')}"
++                    files[f"models/{mine}.json"] = json.dumps({"parent": vm["parent"].split(":", 1)[1], "textures": {"all": tex, "particle": particle}}, separators=(",", ":")).encode()
++                    out[k2] = mine
++                else:
++                    out[k2] = walk(x)
++            return out
++        if isinstance(v, list): return [walk(x) for x in v]
++        return v
++    return walk(js(VJAR.read(f"assets/minecraft/blockstates/{IE_SIGN_LIKE[kind]}.json")))
++
+ # --- 多方块拆分 ---
+ SPLIT = {}  # 方块名 → 零件格子列表（不镜像的那份；镜像的那份叫 方块名@m）
+ def split_parts(j):
+@@ -1344,6 +1430,9 @@
+     # 通用机械传输管：静态模型留空，按方块实体存的各面连接拼（TransmitterBakedModel）
+     if b["id"] in TRANSMITTERS:
+         st = {"variants": {"": {"model": "mek/block/transmitter_empty"}}}
++    # 沉浸工程告示牌：换成 26.3 的方块模型（见 ie_sign_state）
++    if (_ss := ie_sign_state(b["id"])) is not None:
++        st = _ss
+     files[f"blockstates/{NAME[b['id']]}.json"] = json.dumps(st, separators=(",", ":")).encode()
+ print("多方块（切好的零件数）：", {NAME[k]: v for k, v in PARTS_OF.items()})
+ # 穿墙接线器（FeedthroughModel）：两头 = 那种接线器朝中间的模型（默认状态）+ 贴着中间那面的一小片接线器贴图（cullface 朝中间）；
+@@ -1559,6 +1648,12 @@
+ _sc = json.loads(files["items/strip_curtain.json"])
+ _sc["model"]["tints"] = [{"type": "constant", "value": -1}, {"type": "constant", "value": 0x01FE01}]
+ files["items/strip_curtain.json"] = json.dumps(_sc).encode()
++# 流体桶：tints[1] = 流体颜色（DynamicFluidContainerModel 的流体层按 getTintColor 染）
++for _k in [k for k in files if k.startswith("items/")]:
++    _d = json.loads(files[_k])
++    if _d["model"].get("type") == "model" and _d["model"].get("model") in BUCKET_TINT:
++        _d["model"]["tints"] = [{"type": "constant", "value": -1}, {"type": "constant", "value": BUCKET_TINT[_d["model"]["model"]]}]
++        files[_k] = json.dumps(_d).encode()
+ print("没有物品模型：", no_item_model)
+ # 界面、粒子、实体、盔甲、说明书贴图（做机器、界面时用）
+ for ns, z in JARS.items():

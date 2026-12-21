@@ -1,0 +1,22 @@
+{
+  "type": "create:item_drain",
+  "renderer": "com.simibubi.create.content.fluids.drain.ItemDrainRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {},
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:item_drain",
+      "state": "",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    }
+  ]
+}

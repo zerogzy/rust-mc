@@ -1,0 +1,2071 @@
+{
+  "name": "bearing_rotate",
+  "note": "机械轴承朝上，上面粘一块木板；马达在轴承下面……地面下不行，改成轴承在高处：马达(~0 ~2 ~0 朝上) → 轴承(~0 ~3 ~0 朝上) → 木板(~0 ~4 ~0)。t=5 用 data merge 不行（组装要扳手/红石），这里给红石：轴承 Running 由红石触发? 原版是右键组装；改用 Create 的自动组装：t=5 setblock 红石块到轴承旁边",
+  "setup": ["setblock ~0 ~2 ~0 create:creative_motor[facing=up]", "setblock ~0 ~3 ~0 create:mechanical_bearing[facing=up]", "setblock ~0 ~4 ~0 minecraft:oak_planks", "setblock ~1 ~4 ~0 minecraft:oak_planks"],
+  "at": "{\"5\":[\"setblock ~-1 ~3 ~0 minecraft:redstone_block\"]}",
+  "origin_note": "watch 的坐标相对场景原点；矩阵在方块自己的坐标系里（渲染器收到的 PoseStack 是单位阵，原点在方块的最小角）",
+  "frames": [
+    {
+      "t": 0,
+      "anim_ticks": 1195,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.249914, -0.026177, 0, 0.397947, 0, 0, -0.5, 0.5, 0.006544, 0.999658, 0, -0.377972],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [135, 135, 135, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{Angle:0.0f,ConnectedToExtraKinetics:0b,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:4947802329030L,Size:2,Stress:64.0f},Running:0b,ScrollValue:0,Source:[I;18,-58,0],Speed:16.0f}",
+          "nbt_server": "{Angle:0.0f,ConnectedToExtraKinetics:0b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:4947802329030L,Size:2,Stress:64.0f},Running:0b,ScrollValue:0,Source:[I;18,-58,0],Speed:16.0f}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 2,
+      "anim_ticks": 1197,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.247506, 0.140903, 0, 0.252957, 0, 0, -0.5, 0.5, -0.035226, 0.990023, 0, -0.348658],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [158, 158, 158, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 4,
+      "anim_ticks": 1199,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.238165, 0.304036, 0, 0.114886, 0, 0, -0.5, 0.5, -0.076009, 0.95266, 0, -0.295573],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [180, 180, 180, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 6,
+      "anim_ticks": 1201,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.222155, 0.458647, 0, -0.012393, 0, 0, -0.5, 0.5, -0.114662, 0.888619, 0, -0.220211],
+              "fit_max_error": 1.110223e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [199, 199, 199, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 8,
+      "anim_ticks": 1203,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.199921, 0.600419, 0, -0.125327, 0, 0, -0.5, 0.5, -0.150105, 0.799686, 0, -0.124673],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [216, 216, 216, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 10,
+      "anim_ticks": 1205,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.172089, 0.725374, 0, -0.220747, 0, 0, -0.5, 0.5, -0.181344, 0.688354, 0, -0.011638],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [230, 230, 230, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 12,
+      "anim_ticks": 1207,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.139436, 0.830013, 0, -0.29598, 0, 0, -0.5, 0.5, -0.207503, 0.557744, 0, 0.115726],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [240, 240, 240, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 14,
+      "anim_ticks": 1209,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.102878, 0.911405, 0, -0.348918, 0, 0, -0.5, 0.5, -0.227851, 0.411511, 0, 0.253853],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [248, 248, 248, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 16,
+      "anim_ticks": 1211,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.06344, 0.967267, 0, -0.378079, 0, 0, -0.5, 0.5, -0.241817, 0.253761, 0, 0.398867],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 18,
+      "anim_ticks": 1213,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.022224, 0.996041, 0, -0.382648, 0, 0, -0.5, 0.5, -0.24901, 0.088896, 0, 0.546721],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 20,
+      "anim_ticks": 1215,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.019615, 0.996917, 0, -0.362495, 0, 0, -0.5, 0.5, -0.249229, -0.078459, 0, 0.693266],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 22,
+      "anim_ticks": 1217,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.060904, 0.969872, 0, -0.318186, 0, 0, -0.5, 0.5, -0.242468, -0.243617, 0, 0.834399],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [252, 252, 252, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 24,
+      "anim_ticks": 1219,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.100488, 0.915661, 0, -0.25096, 0, 0, -0.5, 0.5, -0.228915, -0.401951, 0, 0.966164],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [242, 242, 242, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 26,
+      "anim_ticks": 1221,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.137255, 0.835809, 0, -0.162706, 0, 0, -0.5, 0.5, -0.208952, -0.54902, 0, 1.084868],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [228, 228, 228, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 28,
+      "anim_ticks": 1223,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.17018, 0.732544, 0, -0.055886, 0, 0, -0.5, 0.5, -0.183136, -0.68072, 0, 1.187198],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [211, 211, 211, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 30,
+      "anim_ticks": 1225,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.198338, 0.608761, 0, 0.066503, 0, 0, -0.5, 0.5, -0.15219, -0.793354, 0, 1.27028],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [191, 191, 191, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 32,
+      "anim_ticks": 1227,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.220942, 0.467928, 0, 0.201033, 0, 0, -0.5, 0.5, -0.116982, -0.883766, 0, 1.331787],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [168, 168, 168, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 34,
+      "anim_ticks": 1229,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.237357, 0.313989, 0, 0.343938, 0, 0, -0.5, 0.5, -0.078497, -0.949427, 0, 1.369997],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [143, 143, 143, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 36,
+      "anim_ticks": 1231,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.247123, 0.151265, 0, 0.491205, 0, 0, -0.5, 0.5, -0.037816, -0.988493, 0, 1.38384],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [132, 132, 132, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 38,
+      "anim_ticks": 1233,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.249969, -0.015701, 0, 0.638723, 0, 0, -0.5, 0.5, 0.003925, -0.999877, 0, 1.37293],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [130, 130, 130, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 40,
+      "anim_ticks": 1235,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.245814, -0.182236, 0, 0.782364, 0, 0, -0.5, 0.5, 0.045559, -0.983255, 0, 1.337569],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [127, 127, 127, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 42,
+      "anim_ticks": 1237,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.234773, -0.343661, 0, 0.91809, 0, 0, -0.5, 0.5, 0.085915, -0.939094, 0, 1.278749],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [123, 123, 123, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 44,
+      "anim_ticks": 1239,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.217157, -0.495462, 0, 1.042108, 0, 0, -0.5, 0.5, 0.123865, -0.86863, 0, 1.198118],
+              "fit_max_error": 3.330669e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [119, 119, 119, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 46,
+      "anim_ticks": 1241,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.193461, -0.633379, 0, 1.150937, 0, 0, -0.5, 0.5, 0.158345, -0.773842, 0, 1.09794],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [114, 114, 114, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 48,
+      "anim_ticks": 1243,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.164344, -0.753562, 0, 1.241539, 0, 0, -0.5, 0.5, 0.188391, -0.657376, 0, 0.981009],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [108, 108, 108, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 50,
+      "anim_ticks": 1245,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.130625, -0.85264, 0, 1.311373, 0, 0, -0.5, 0.5, 0.21316, -0.522498, 0, 0.850606],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [103, 103, 103, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 52,
+      "anim_ticks": 1247,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.093246, -0.927837, 0, 1.35848, 0, 0, -0.5, 0.5, 0.231959, -0.372986, 0, 0.710383],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [102, 102, 102, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 54,
+      "anim_ticks": 1249,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.053257, -0.977046, 0, 1.381544, 0, 0, -0.5, 0.5, 0.244262, -0.213027, 0, 0.564267],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [102, 102, 102, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 56,
+      "anim_ticks": 1251,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.011777, -0.99889, 0, 1.379917, 0, 0, -0.5, 0.5, 0.249722, -0.04711, 0, 0.41636],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [102, 102, 102, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 58,
+      "anim_ticks": 1253,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.030034, -0.992757, 0, 1.353646, 0, 0, -0.5, 0.5, 0.248189, 0.120135, 0, 0.270787],
+              "fit_max_error": 3.330669e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [102, 102, 102, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 60,
+      "anim_ticks": 1255,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.071004, -0.95882, 0, 1.303465, 0, 0, -0.5, 0.5, 0.239705, 0.284016, 0, 0.131634],
+              "fit_max_error": 3.330669e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [102, 102, 102, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 62,
+      "anim_ticks": 1257,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.109985, -0.898027, 0, 1.230781, 0, 0, -0.5, 0.5, 0.224507, 0.439941, 0, 0.002798],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [102, 102, 102, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 64,
+      "anim_ticks": 1259,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.145886, -0.812081, 0, 1.137628, 0, 0, -0.5, 0.5, 0.20302, 0.583544, 0, -0.112111],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [102, 102, 102, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 66,
+      "anim_ticks": 1261,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.177699, -0.703397, 0, 1.026623, 0, 0, -0.5, 0.5, 0.175849, 0.710797, 0, -0.209872],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [102, 102, 102, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 68,
+      "anim_ticks": 1263,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.204537, -0.575006, 0, 0.900862, 0, 0, -0.5, 0.5, 0.143752, 0.818149, 0, -0.287756],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [102, 102, 102, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 70,
+      "anim_ticks": 1265,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.225646, -0.430511, 0, 0.763874, 0, 0, -0.5, 0.5, 0.107628, 0.902586, 0, -0.343576],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [102, 102, 102, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 72,
+      "anim_ticks": 1267,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.240435, -0.273957, 0, 0.619495, 0, 0, -0.5, 0.5, 0.068489, 0.961742, 0, -0.375769],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [102, 102, 102, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 74,
+      "anim_ticks": 1269,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.24849, -0.109731, 0, 0.471769, 0, 0, -0.5, 0.5, 0.027433, 0.993961, 0, -0.383432],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [123, 123, 123, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 76,
+      "anim_ticks": 1271,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.249586, 0.057561, 0, 0.324842, 0, 0, -0.5, 0.5, -0.01439, 0.998342, 0, -0.366354],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [147, 147, 147, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 78,
+      "anim_ticks": 1273,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.24369, 0.223248, 0, 0.182812, 0, 0, -0.5, 0.5, -0.055812, 0.974761, 0, -0.32501],
+              "fit_max_error": 2.775558e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [169, 169, 169, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 80,
+      "anim_ticks": 1275,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.23097, 0.382683, 0, 0.049667, 0, 0, -0.5, 0.5, -0.095671, 0.923879, 0, -0.260559],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [190, 190, 190, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 82,
+      "anim_ticks": 1277,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.21178, 0.5314, 0, -0.070865, 0, 0, -0.5, 0.5, -0.13285, 0.847121, 0, -0.174806],
+              "fit_max_error": 1.110223e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [208, 208, 208, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 84,
+      "anim_ticks": 1279,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.186659, 0.665233, 0, -0.175408, 0, 0, -0.5, 0.5, -0.166308, 0.746636, 0, -0.070152],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [223, 223, 223, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 86,
+      "anim_ticks": 1281,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.156311, 0.780428, 0, -0.261031, 0, 0, -0.5, 0.5, -0.195107, 0.625245, 0, 0.050464],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [235, 235, 235, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 88,
+      "anim_ticks": 1283,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.121584, 0.873772, 0, -0.325342, 0, 0, -0.5, 0.5, -0.218443, 0.486337, 0, 0.183677],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [243, 243, 243, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 90,
+      "anim_ticks": 1285,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.083452, 0.942641, 0, -0.366537, 0, 0, -0.5, 0.5, -0.23566, 0.333807, 0, 0.325749],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [253, 253, 253, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 92,
+      "anim_ticks": 1287,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.042982, 0.98511, 0, -0.383462, 0, 0, -0.5, 0.5, -0.246277, 0.171927, 0, 0.472702],
+              "fit_max_error": 1.665335e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 94,
+      "anim_ticks": 1289,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.001308, 0.999986, 0, -0.375642, 0, 0, -0.5, 0.5, -0.249997, 0.005232, 0, 0.62042],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 96,
+      "anim_ticks": 1291,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.0404, 0.986856, 0, -0.343299, 0, 0, -0.5, 0.5, -0.246714, -0.161601, 0, 0.764758],
+              "fit_max_error": 1.665335e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 98,
+      "anim_ticks": 1293,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.080979, 0.946086, 0, -0.287336, 0, 0, -0.5, 0.5, -0.236521, -0.323916, 0, 0.901687],
+              "fit_max_error": 1.665335e-16,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [248, 248, 248, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 100,
+      "anim_ticks": 1295,
+      "watch": {
+        "0,3,0": {
+          "block": "create:mechanical_bearing",
+          "state": "facing=up",
+          "vertex_count": 48,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.11929, 0.878817, 0, -0.20932, 0, 0, -0.5, 0.5, -0.219704, -0.477159, 0, 1.027366],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "sprite_from": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+              "sprite_to": ["create:block/axis", "create:block/axis_top"],
+              "uv_shift_px_u": [-9.98, -5.988, 5.988, 9.98],
+              "uv_shift_px_v": [-15.977, -7.992, -3.988, -0.008, 0.004, 2.008, 3.996, 6, 7.977, 7.988, 9.992],
+              "light": [240, 240],
+              "color0": [236, 236, 236, 255],
+              "layer": "solid"
+            },
+            {
+              "name": "CachedBuffers.PARTIAL create:block/bearing/top",
+              "start": 24,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    }
+  ],
+  "templates": {
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 5.960464e-08, 0.375],
+        [0.625, 0.5, 0.625]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/bearing/top": {
+      "vertex_count": 24,
+      "sprites": ["create:block/bearing_top", "create:block/mechanical_bearing_side"],
+      "bounds": [
+        [0, 0.75, 0],
+        [1, 1, 1]
+      ]
+    }
+  },
+  "sprites": [],
+  "command_messages": ["kill @e[type=!player,distance=..20] → 未找到实体"]
+}

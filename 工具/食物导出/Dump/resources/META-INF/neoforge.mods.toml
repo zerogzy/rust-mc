@@ -1,0 +1,9 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="fooddump"
+version="1.0.0"
+displayName="Food Dump"
+description="从零重写项目用：导出食物模组的方块、物品、创造栏，然后关服"

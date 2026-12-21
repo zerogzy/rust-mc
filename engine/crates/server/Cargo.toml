@@ -1,0 +1,11 @@
+[package]
+name = "server"
+version.workspace = true
+edition.workspace = true
+
+[features]
+tracy = ["profile/tracy"]
+
+[dependencies]
+jobs.workspace = true
+profile.workspace = true

@@ -1,0 +1,2715 @@
+{
+  "name": "item_drain_bucket",
+  "note": "水桶掉在分液池上：倒出水（池里画流体 + 物品在上面走）",
+  "setup": ["setblock ~0 ~0 ~0 create:item_drain", "summon item ~0.5 ~1.3 ~0.5 {Item:{id:\"minecraft:water_bucket\",count:1}}"],
+  "origin_note": "watch 的坐标相对场景原点；矩阵在方块自己的坐标系里（渲染器收到的 PoseStack 是单位阵，原点在方块的最小角）",
+  "frames": [
+    {
+      "t": 0,
+      "anim_ticks": 780,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Force:1b,Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 1.1808, 0.5],
+          "yaw": 0,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 1,
+      "anim_ticks": 781,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 1.063184, 0.5],
+          "yaw": 0,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 2,
+      "anim_ticks": 782,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 0,
+          "parts": []
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0.9079203, 0.5],
+          "yaw": 0,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 3,
+      "anim_ticks": 783,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.125f,PrevOffset:0.0f,PrevPos:0.0f},ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 4,
+      "anim_ticks": 784,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.25f,PrevOffset:0.0f,PrevPos:0.125f},ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.375f,PrevOffset:0.0f,PrevPos:0.25f},ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 5,
+      "anim_ticks": 785,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.375f,PrevOffset:0.0f,PrevPos:0.25f},ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.375f},ProcessingTicks:20,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 6,
+      "anim_ticks": 786,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.375f},ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:19,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 7,
+      "anim_ticks": 787,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:20,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:18,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 8,
+      "anim_ticks": 788,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:18,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:17,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 9,
+      "anim_ticks": 789,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:17,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:16,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 10,
+      "anim_ticks": 790,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:16,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:15,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 11,
+      "anim_ticks": 791,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:15,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:14,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 12,
+      "anim_ticks": 792,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 92,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 92,
+              "sprites": ["minecraft:block/water_still", "minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull", "ponder"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:14,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:13,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 13,
+      "anim_ticks": 793,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 92,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 92,
+              "sprites": ["minecraft:block/water_still", "minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull", "ponder"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:13,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:12,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 14,
+      "anim_ticks": 794,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 92,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 92,
+              "sprites": ["minecraft:block/water_still", "minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull", "ponder"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:12,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:11,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 15,
+      "anim_ticks": 795,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 92,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 92,
+              "sprites": ["minecraft:block/water_still", "minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull", "ponder"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:11,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:10,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 16,
+      "anim_ticks": 796,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 92,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 92,
+              "sprites": ["minecraft:block/water_still", "minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull", "ponder"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:10,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:9,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 17,
+      "anim_ticks": 797,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 92,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 92,
+              "sprites": ["minecraft:block/water_still", "minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull", "ponder"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:9,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:8,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 18,
+      "anim_ticks": 798,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 92,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 92,
+              "sprites": ["minecraft:block/water_still", "minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull", "ponder"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:8,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:7,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 19,
+      "anim_ticks": 799,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 92,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 92,
+              "sprites": ["minecraft:block/water_still", "minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull", "ponder"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:7,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:6,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 20,
+      "anim_ticks": 800,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 92,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 92,
+              "sprites": ["minecraft:block/water_still", "minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull", "ponder"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:6,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:5,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.0f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 21,
+      "anim_ticks": 801,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/water_bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:water_bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:5,Tanks:[{Level:{Speed:0.25f,Target:0.0f,Value:0.0f},TankContent:{}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:4,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.16666667f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 22,
+      "anim_ticks": 802,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:4,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.16666667f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:3,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.2916667f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 23,
+      "anim_ticks": 803,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 88,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 88,
+              "sprites": ["minecraft:block/water_still", "minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull", "ponder"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:3,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.2916667f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:2,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.3854167f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 24,
+      "anim_ticks": 804,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 88,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 88,
+              "sprites": ["minecraft:block/water_still", "minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull", "ponder"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:2,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.3854167f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:1,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.4557292f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 25,
+      "anim_ticks": 805,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 88,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 88,
+              "sprites": ["minecraft:block/water_still", "minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull", "ponder"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:1,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.4557292f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.50846356f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 26,
+      "anim_ticks": 806,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 88,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 88,
+              "sprites": ["minecraft:block/water_still", "minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull", "ponder"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:bucket\"},Offset:0.0f,Pos:0.5f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.50846356f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:bucket\"},Offset:0.0f,Pos:0.625f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.54801434f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 27,
+      "anim_ticks": 807,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 88,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 88,
+              "sprites": ["minecraft:block/water_still", "minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull", "ponder"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:bucket\"},Offset:0.0f,Pos:0.625f,PrevOffset:0.0f,PrevPos:0.5f},ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.54801434f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:bucket\"},Offset:0.0f,Pos:0.75f,PrevOffset:0.0f,PrevPos:0.625f},ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.5776774f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 28,
+      "anim_ticks": 808,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 88,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 88,
+              "sprites": ["minecraft:block/water_still", "minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull", "ponder"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:bucket\"},Offset:0.0f,Pos:0.75f,PrevOffset:0.0f,PrevPos:0.625f},ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.5776774f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:bucket\"},Offset:0.0f,Pos:0.875f,PrevOffset:0.0f,PrevPos:0.75f},ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.59992474f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 29,
+      "anim_ticks": 809,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 88,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 88,
+              "sprites": ["minecraft:block/water_still", "minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull", "ponder"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:bucket\"},Offset:0.0f,Pos:0.875f,PrevOffset:0.0f,PrevPos:0.75f},ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.59992474f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:bucket\"},Offset:0.0f,Pos:1.0f,PrevOffset:0.0f,PrevPos:0.875f},ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6166102f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 30,
+      "anim_ticks": 810,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 88,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 88,
+              "sprites": ["minecraft:block/water_still", "minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull", "ponder"]
+            }
+          ],
+          "nbt_client": "{HeldItem:{Angle:180,InDirection:2,InSegment:0,Item:{count:1,id:\"minecraft:bucket\"},Offset:0.0f,Pos:1.0f,PrevOffset:0.0f,PrevPos:0.875f},ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6166102f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6385099f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0.96, -0.375],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 31,
+      "anim_ticks": 811,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.62912434f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0.96, -0.375],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 32,
+      "anim_ticks": 812,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6385099f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6455491f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 1.0033, -0.4975],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 33,
+      "anim_ticks": 813,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6455491f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6508285f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 1.005734, -0.61755],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 34,
+      "anim_ticks": 814,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6508285f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.654788f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0.9681193, -0.735199],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 35,
+      "anim_ticks": 815,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.654788f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6577577f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0.8912569, -0.850495],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 36,
+      "anim_ticks": 816,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6577577f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.65998495f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0.7759318, -0.9634852],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 37,
+      "anim_ticks": 817,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.65998495f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.66165537f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0.6229132, -1.074215],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 38,
+      "anim_ticks": 818,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.66165537f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6629082f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0.4329549, -1.182731],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 39,
+      "anim_ticks": 819,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6629082f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6638478f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0.2067958, -1.289077],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 40,
+      "anim_ticks": 820,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6638478f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6645525f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.393295],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 41,
+      "anim_ticks": 821,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6645525f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.665081f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.454545],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 42,
+      "anim_ticks": 822,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.665081f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.66547745f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.49056],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 43,
+      "anim_ticks": 823,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.66547745f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.66577476f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.511737],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 44,
+      "anim_ticks": 824,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.66577476f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.66599774f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.524189],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 45,
+      "anim_ticks": 825,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.66599774f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.666165f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.531511],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 46,
+      "anim_ticks": 826,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.666165f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6662904f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.535816],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 47,
+      "anim_ticks": 827,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6662904f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.66638446f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.538347],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 48,
+      "anim_ticks": 828,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.66638446f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.66645503f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.539836],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 49,
+      "anim_ticks": 829,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.66645503f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.66650796f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.540711],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 50,
+      "anim_ticks": 830,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.66650796f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.66654766f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.541226],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 51,
+      "anim_ticks": 831,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.66654766f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6665774f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 52,
+      "anim_ticks": 832,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6665774f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.66659975f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 53,
+      "anim_ticks": 833,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.66659975f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6666291f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 54,
+      "anim_ticks": 834,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6666165f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6666385f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 55,
+      "anim_ticks": 835,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6666291f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6666455f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 56,
+      "anim_ticks": 836,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6666385f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.66665083f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 57,
+      "anim_ticks": 837,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6666455f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6666548f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 58,
+      "anim_ticks": 838,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.66665083f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6666578f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 59,
+      "anim_ticks": 839,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6666548f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}",
+          "nbt_server": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6666667f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 60,
+      "anim_ticks": 840,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6666578f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 61,
+      "anim_ticks": 841,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{ProcessingTicks:0,Tanks:[{Level:{Speed:0.25f,Target:0.6666667f,Value:0.6666667f},TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}}}]}"
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 62,
+      "anim_ticks": 842,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 63,
+      "anim_ticks": 843,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 64,
+      "anim_ticks": 844,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 65,
+      "anim_ticks": 845,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 66,
+      "anim_ticks": 846,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 67,
+      "anim_ticks": 847,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 68,
+      "anim_ticks": 848,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 69,
+      "anim_ticks": 849,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 70,
+      "anim_ticks": 850,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 71,
+      "anim_ticks": 851,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 72,
+      "anim_ticks": 852,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 73,
+      "anim_ticks": 853,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 74,
+      "anim_ticks": 854,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 75,
+      "anim_ticks": 855,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 76,
+      "anim_ticks": 856,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 77,
+      "anim_ticks": 857,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 78,
+      "anim_ticks": 858,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 79,
+      "anim_ticks": 859,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 80,
+      "anim_ticks": 860,
+      "watch": {
+        "0,0,0": {
+          "block": "create:item_drain",
+          "state": "",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      },
+      "entities": [
+        {
+          "type": "minecraft:item",
+          "pos_rel": [0.5, 0, -1.54126],
+          "yaw": -59.0625,
+          "renderer": "net.minecraft.client.renderer.entity.ItemEntityRenderer",
+          "vertex_count": 68,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 68,
+              "sprites": ["minecraft:item/bucket"],
+              "layers": ["entity_translucent_cull"]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "templates": {},
+  "sprites": [],
+  "command_messages": ["kill @e[type=!player,distance=..20] → 未找到实体"]
+}

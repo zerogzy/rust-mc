@@ -1,0 +1,98 @@
+{
+  "type": "create:crushing_wheel_controller",
+  "renderer": null,
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {},
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:crushing_wheel_controller",
+      "state": "facing=north,valid=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:crushing_wheel_controller",
+      "state": "facing=north,valid=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:crushing_wheel_controller",
+      "state": "facing=east,valid=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:crushing_wheel_controller",
+      "state": "facing=east,valid=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:crushing_wheel_controller",
+      "state": "facing=south,valid=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:crushing_wheel_controller",
+      "state": "facing=south,valid=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:crushing_wheel_controller",
+      "state": "facing=west,valid=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:crushing_wheel_controller",
+      "state": "facing=west,valid=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:crushing_wheel_controller",
+      "state": "facing=up,valid=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:crushing_wheel_controller",
+      "state": "facing=up,valid=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:crushing_wheel_controller",
+      "state": "facing=down,valid=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:crushing_wheel_controller",
+      "state": "facing=down,valid=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "type": "create:fluid_pipe",
+  "renderer": null,
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {},
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:fluid_pipe",
+      "state": "down=true,east=true,north=true,south=true,up=true,waterlogged=false,west=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:fluid_pipe",
+      "state": "down=false,east=true,north=true,south=true,up=true,waterlogged=false,west=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:fluid_pipe",
+      "state": "down=true,east=false,north=true,south=true,up=true,waterlogged=false,west=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:fluid_pipe",
+      "state": "down=true,east=true,north=false,south=true,up=true,waterlogged=false,west=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:fluid_pipe",
+      "state": "down=true,east=true,north=true,south=false,up=true,waterlogged=false,west=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:fluid_pipe",
+      "state": "down=true,east=true,north=true,south=true,up=false,waterlogged=false,west=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:fluid_pipe",
+      "state": "down=true,east=true,north=true,south=true,up=true,waterlogged=true,west=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:fluid_pipe",
+      "state": "down=true,east=true,north=true,south=true,up=true,waterlogged=false,west=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    }
+  ]
+}

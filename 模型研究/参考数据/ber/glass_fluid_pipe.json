@@ -1,0 +1,110 @@
+{
+  "type": "create:glass_fluid_pipe",
+  "renderer": "com.simibubi.create.content.fluids.pipes.TransparentStraightPipeRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {},
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:glass_fluid_pipe",
+      "state": "alt=true,axis=x,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:glass_fluid_pipe",
+      "state": "alt=true,axis=x,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:glass_fluid_pipe",
+      "state": "alt=true,axis=y,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:glass_fluid_pipe",
+      "state": "alt=true,axis=y,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:glass_fluid_pipe",
+      "state": "alt=true,axis=z,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:glass_fluid_pipe",
+      "state": "alt=true,axis=z,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:glass_fluid_pipe",
+      "state": "alt=false,axis=x,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:glass_fluid_pipe",
+      "state": "alt=false,axis=x,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:glass_fluid_pipe",
+      "state": "alt=false,axis=y,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:glass_fluid_pipe",
+      "state": "alt=false,axis=y,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:glass_fluid_pipe",
+      "state": "alt=false,axis=z,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:glass_fluid_pipe",
+      "state": "alt=false,axis=z,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    }
+  ]
+}

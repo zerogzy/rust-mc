@@ -1,0 +1,129 @@
+//! 世界数据、地形生成、网格化、区块流式加载。
+//!
+//! 每个区段一份 16³ 的 u16 数组；全空的不存，地底全是石头的大家共用一份（见 terrain_gen），改到才复制。
+
+use std::sync::Arc;
+
+pub mod backpack;
+pub mod blocks;
+pub mod branch;
+pub mod climate;
+pub mod extra;
+pub mod farm;
+pub mod fast;
+pub mod flora;
+pub mod furniture;
+pub mod food;
+pub mod tech;
+mod pack;
+pub mod guns;
+pub mod light;
+pub mod lod;
+pub mod mesh;
+pub mod ore;
+pub mod section;
+pub mod terrain_gen;
+pub mod tint;
+pub mod trees;
+pub mod turn;
+pub mod visual;
+pub mod warborn;
+pub mod stream;
+
+pub const SECTION: i32 = 16;
+/// 世界高度：0..2048，一列 128 个区段。
+pub const SECTIONS_PER_COLUMN: usize = 128;
+pub const WORLD_HEIGHT: i32 = SECTION * SECTIONS_PER_COLUMN as i32;
+
+/// 方块状态编号（见 blocks.rs）。
+pub type BlockId = u32;
+// 地形生成要用的几个固定编号，导出工具保证它们排在最前面。
+pub const AIR: BlockId = 0;
+pub const STONE: BlockId = 1;
+pub const DIRT: BlockId = 2;
+pub const GRASS: BlockId = 3;
+pub const SAND: BlockId = 5;
+pub const BEDROCK: BlockId = 6;
+
+pub use blocks::reg;
+
+/// 存档用的名字（带属性），和它的反查。
+pub fn name_of(id: BlockId) -> String {
+    reg().full_name(id)
+}
+
+pub fn id_of(name: &str) -> Option<BlockId> {
+    reg().parse(name)
+}
+
+/// 区段内下标：y 最高位，便于按层扫描。
+#[inline]
+pub fn idx(x: usize, y: usize, z: usize) -> usize {
+    (y << 8) | (z << 4) | x
+}
+
+pub type SectionBlocks = Arc<section::Section>;
+
+/// 一列区块（16×2048×16）。
+#[derive(Clone)]
+pub struct Column {
+    pub sections: [Option<SectionBlocks>; SECTIONS_PER_COLUMN],
+    /// 这一列和周围 8 列的地面高度，放矿用（ore.rs）。None = 地下没有矿。
+    pub tops: Option<[i16; 9]>,
+}
+
+impl Column {
+    pub fn empty() -> Self {
+        Self { sections: [const { None }; SECTIONS_PER_COLUMN], tops: None }
+    }
+
+    /// 列内坐标取方块；y 超出范围：下面当实心（不出底面），上面当空气。
+    #[inline]
+    pub fn get(&self, x: usize, y: i32, z: usize) -> BlockId {
+        if y < 0 {
+            return BEDROCK;
+        }
+        if y >= WORLD_HEIGHT {
+            return AIR;
+        }
+        match &self.sections[(y >> 4) as usize] {
+            Some(s) => s[idx(x, (y & 15) as usize, z)],
+            None => AIR,
+        }
+    }
+
+    /// 改一个方块（列内坐标）；需要时分配区段。超出高度范围什么也不做。
+    pub fn set(&mut self, x: usize, y: i32, z: usize, id: BlockId) {
+        if !(0..WORLD_HEIGHT).contains(&y) {
+            return;
+        }
+        let s = &mut self.sections[(y >> 4) as usize];
+        if s.is_none() {
+            if id == AIR {
+                return;
+            }
+            *s = Some(Arc::new(section::Section::filled(AIR)));
+        }
+        Arc::make_mut(s.as_mut().unwrap()).set(idx(x, (y & 15) as usize, z), id);
+    }
+
+    /// 这一格最高的、远景里看得出来的方块（整格不透明或树叶；花草、栅栏这些不算）。没有返回 -1。
+    pub fn top(&self, x: usize, z: usize) -> (i32, BlockId) {
+        for (sy, s) in self.sections.iter().enumerate().rev() {
+            let Some(s) = s else { continue };
+            for y in (0..16).rev() {
+                let b = s[idx(x, y, z)];
+                if b != AIR && far_visible(b) {
+                    return ((sy * 16 + y) as i32, b);
+                }
+            }
+        }
+        (-1, AIR)
+    }
+}
+
+/// 远景（一格当一大块画）里要不要算它。
+pub fn far_visible(id: BlockId) -> bool {
+    let r = reg();
+    r.state(id).flag(blocks::flag::SOLID_RENDER) || r.block(id).is("LeavesBlock")
+}

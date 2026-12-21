@@ -1,0 +1,3659 @@
+{
+  "type": "create:belt",
+  "renderer": "com.simibubi.create.content.kinetics.belt.BeltRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east": {
+      "vertex_count": 104,
+      "sprites": ["create:block/axis", "create:block/axis_top", "minecraft:block/dark_oak_log", "minecraft:block/dark_oak_log_top"],
+      "bounds": [
+        [5.960464e-08, 0.2500001, 0.2500001],
+        [0.9999999, 0.75, 0.75]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@north": {
+      "vertex_count": 104,
+      "sprites": ["create:block/axis", "create:block/axis_top", "minecraft:block/dark_oak_log", "minecraft:block/dark_oak_log_top"],
+      "bounds": [
+        [0.25, 0.2500001, 2.980232e-08],
+        [0.75, 0.75, 1]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@south": {
+      "vertex_count": 104,
+      "sprites": ["create:block/axis", "create:block/axis_top", "minecraft:block/dark_oak_log", "minecraft:block/dark_oak_log_top"],
+      "bounds": [
+        [0.25, 0.2500001, 2.980232e-08],
+        [0.75, 0.75, 1]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@up": {
+      "vertex_count": 104,
+      "sprites": ["create:block/axis", "create:block/axis_top", "minecraft:block/dark_oak_log", "minecraft:block/dark_oak_log_top"],
+      "bounds": [
+        [0.25, 5.960464e-08, 0.2500001],
+        [0.7499999, 0.9999999, 0.75]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@west": {
+      "vertex_count": 104,
+      "sprites": ["create:block/axis", "create:block/axis_top", "minecraft:block/dark_oak_log", "minecraft:block/dark_oak_log_top"],
+      "bounds": [
+        [5.960464e-08, 0.2500001, 0.2500001],
+        [0.9999999, 0.75, 0.75]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/belt/diagonal_end": {
+      "vertex_count": 156,
+      "sprites": ["create:block/belt_diagonal"],
+      "bounds": [
+        [0.05625001, -0.2216024, -0.003125012],
+        [0.94375, 0.8137786, 1.221602]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/belt/diagonal_start": {
+      "vertex_count": 156,
+      "sprites": ["create:block/belt_diagonal"],
+      "bounds": [
+        [0.05625001, 0.1862214, -0.2214698],
+        [0.94375, 1.22147, 1.003125]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/belt/end": {
+      "vertex_count": 68,
+      "sprites": ["create:block/belt"],
+      "bounds": [
+        [0.0625, 0.25, 0],
+        [0.9375, 0.8125, 1.003125]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/belt/end_bottom": {
+      "vertex_count": 32,
+      "sprites": ["create:block/belt_offset"],
+      "bounds": [
+        [0.0625, 0.1875, 0],
+        [0.9375, 0.375, 0.9375]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/belt/middle": {
+      "vertex_count": 28,
+      "sprites": ["create:block/belt"],
+      "bounds": [
+        [0.0625, 0.625, 0],
+        [0.9375, 0.8125, 1]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/belt/middle_bottom": {
+      "vertex_count": 28,
+      "sprites": ["create:block/belt_offset"],
+      "bounds": [
+        [0.0625, 0.1875, 0],
+        [0.9375, 0.375, 1]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/belt/start": {
+      "vertex_count": 68,
+      "sprites": ["create:block/belt"],
+      "bounds": [
+        [0.0625, 0.25, -0.003125012],
+        [0.9375, 0.8125, 1]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/belt/start_bottom": {
+      "vertex_count": 32,
+      "sprites": ["create:block/belt_offset"],
+      "bounds": [
+        [0.0625, 0.1875, 0.0625],
+        [0.9375, 0.375, 1]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=horizontal,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.642780e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=horizontal,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.642780e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=horizontal,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.642780e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=horizontal,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [10.286],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.642780e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [2.286],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.46793, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 4.772407e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=horizontal,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.642780e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=horizontal,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [1.143],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.642780e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [9.143],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 4.648142e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=true,facing=north,part=start,slope=horizontal,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.642780e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=true,facing=north,part=start,slope=horizontal,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.642780e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=true,facing=north,part=start,slope=horizontal,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.642780e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=true,facing=north,part=start,slope=horizontal,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [10.286],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.642780e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [2.286],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.46793, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 4.772407e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=true,facing=north,part=start,slope=horizontal,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.642780e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=true,facing=north,part=start,slope=horizontal,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [1.143],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.642780e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [9.143],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 4.648142e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=south,part=start,slope=horizontal,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@west",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=south,part=start,slope=horizontal,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@west",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=south,part=start,slope=horizontal,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@west",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=south,part=start,slope=horizontal,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [5.714],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [13.714],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@west",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.46793, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 4.772407e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=south,part=start,slope=horizontal,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@west",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=south,part=start,slope=horizontal,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [14.857],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [6.857],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@west",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 4.648142e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=west,part=start,slope=horizontal,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 6.504809e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 4.109955e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@north",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.026942e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=west,part=start,slope=horizontal,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 6.504809e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 4.109955e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@north",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.026942e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=west,part=start,slope=horizontal,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 6.504809e-09,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 4.109955e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@north",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.026942e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=west,part=start,slope=horizontal,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 6.504809e-09,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [5.714],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 4.109955e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [13.714],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@north",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [-0.883766, -0.46793, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 3.369608e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=west,part=start,slope=horizontal,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 6.504809e-09,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 4.109955e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@north",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.026942e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=west,part=start,slope=horizontal,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 6.504809e-09,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [14.857],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 4.109955e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [6.857],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@north",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 3.882724e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=east,part=start,slope=horizontal,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 6.519258e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 2.107856e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@south",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.026942e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=east,part=start,slope=horizontal,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 6.519258e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 2.107856e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@south",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.026942e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=east,part=start,slope=horizontal,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 6.519258e-09,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 2.107856e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@south",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.026942e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=east,part=start,slope=horizontal,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 6.519258e-09,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [10.286],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 2.107856e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [2.286],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@south",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [-0.883766, -0.46793, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 3.369608e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=east,part=start,slope=horizontal,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 6.519258e-09,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 2.107856e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@south",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.026942e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=east,part=start,slope=horizontal,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 6.519258e-09,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [1.143],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 2.107856e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [9.143],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@south",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 3.882724e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=middle,slope=horizontal,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 56,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle_bottom",
+          "start": 0,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle",
+          "start": 28,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=middle,slope=horizontal,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 56,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle_bottom",
+          "start": 0,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle",
+          "start": 28,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=middle,slope=horizontal,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 56,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle_bottom",
+          "start": 0,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle",
+          "start": 28,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=middle,slope=horizontal,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 56,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle_bottom",
+          "start": 0,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [10.286],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle",
+          "start": 28,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [2.286],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=middle,slope=horizontal,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 56,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle_bottom",
+          "start": 0,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle",
+          "start": 28,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=middle,slope=horizontal,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 56,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle_bottom",
+          "start": 0,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [1.143],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle",
+          "start": 28,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [9.143],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=end,slope=horizontal,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/end_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/end",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.873609e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=end,slope=horizontal,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/end_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/end",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.873609e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=end,slope=horizontal,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/end_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/end",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.873609e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll", "create:entity/blueprint_medium"],
+          "uv_shift_px_u": [-16, 0, 16],
+          "uv_shift_px_v": [0, 32],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=end,slope=horizontal,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/end_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [10.286],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/end",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.873609e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [2.286],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.46793, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 4.772407e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=end,slope=horizontal,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/end_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/end",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.873609e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll", "create:entity/blueprint_medium"],
+          "uv_shift_px_u": [-16, 0, 16],
+          "uv_shift_px_v": [0, 32],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=end,slope=horizontal,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/end_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [1.143],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/end",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.873609e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [9.143],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 4.648142e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=pulley,slope=horizontal,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 160,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle_bottom",
+          "start": 0,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle",
+          "start": 28,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 56,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=pulley,slope=horizontal,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 160,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle_bottom",
+          "start": 0,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle",
+          "start": 28,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 56,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=pulley,slope=horizontal,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 160,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle_bottom",
+          "start": 0,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle",
+          "start": 28,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 56,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=pulley,slope=horizontal,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 160,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle_bottom",
+          "start": 0,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [10.286],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle",
+          "start": 28,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [2.286],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 56,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.46793, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 4.772407e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=pulley,slope=horizontal,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 160,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle_bottom",
+          "start": 0,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle",
+          "start": 28,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 56,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=pulley,slope=horizontal,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 160,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle_bottom",
+          "start": 0,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [1.143],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/middle",
+          "start": 28,
+          "count": 28,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [9.143],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 56,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 4.648142e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=upward,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 260,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/diagonal_start",
+          "start": 0,
+          "count": 156,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 9.458468e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 156,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=upward,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 260,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/diagonal_start",
+          "start": 0,
+          "count": 156,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 9.458468e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 156,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=upward,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 260,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/diagonal_start",
+          "start": 0,
+          "count": 156,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 9.458468e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt", "create:block/belt_diagonal", "create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_diagonal_scroll", "create:block/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [6],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 156,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=upward,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 260,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/diagonal_start",
+          "start": 0,
+          "count": 156,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 9.458468e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt", "create:block/belt_diagonal", "create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_diagonal_scroll", "create:block/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [7.714],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 156,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.46793, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 4.772407e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=upward,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 260,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/diagonal_start",
+          "start": 0,
+          "count": 156,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 9.458468e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt", "create:block/belt_diagonal", "create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_diagonal_scroll", "create:block/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [6],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 156,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=upward,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 260,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/diagonal_start",
+          "start": 0,
+          "count": 156,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 9.458468e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt", "create:block/belt_diagonal", "create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_diagonal_scroll", "create:block/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0.857],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 156,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 4.648142e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=downward,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 260,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/diagonal_end",
+          "start": 0,
+          "count": 156,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 5.052496e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 156,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=downward,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 260,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/diagonal_end",
+          "start": 0,
+          "count": 156,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 5.052496e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 156,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=downward,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 260,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/diagonal_end",
+          "start": 0,
+          "count": 156,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 5.052496e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt", "create:block/belt_diagonal", "create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_diagonal_scroll", "create:block/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [6],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 156,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=downward,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 260,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/diagonal_end",
+          "start": 0,
+          "count": 156,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 5.052496e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt", "create:block/belt_diagonal", "create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_diagonal_scroll", "create:block/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [4.286],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 156,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.46793, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 4.772407e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=downward,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 260,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/diagonal_end",
+          "start": 0,
+          "count": 156,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 5.052496e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt", "create:block/belt_diagonal", "create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_diagonal_scroll", "create:block/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [6],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 156,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=downward,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 260,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/diagonal_end",
+          "start": 0,
+          "count": 156,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 5.052496e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt", "create:block/belt_diagonal", "create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_diagonal_scroll", "create:block/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [11.143],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 156,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 4.648142e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=vertical,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 6.519258e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 4.109955e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=vertical,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 6.519258e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 4.109955e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=vertical,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 6.519258e-09,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 4.109955e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=vertical,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 6.519258e-09,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [10.286],
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 4.109955e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [2.286],
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.46793, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 4.772407e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=vertical,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 6.519258e-09,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 4.109955e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=vertical,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 6.519258e-09,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [1.143],
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 4.109955e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [9.143],
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 4.648142e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=sideways,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.493451e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 5.335337e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@up",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 4.808395e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=sideways,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.493451e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 5.335337e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@up",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 4.808395e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=sideways,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.493451e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 5.335337e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@up",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 4.808395e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=sideways,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.493451e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [5.714],
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 5.335337e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [13.714],
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@up",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 5.215367e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=sideways,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.493451e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 5.335337e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@up",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 4.808395e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=sideways,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.493451e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [14.857],
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 5.335337e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [6.857],
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@up",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 4.934212e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=horizontal,waterlogged=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.642780e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=horizontal,waterlogged=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.642780e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=horizontal,waterlogged=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.642780e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=horizontal,waterlogged=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [10.286],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.642780e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [2.286],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.46793, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 4.772407e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=horizontal,waterlogged=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [8],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.642780e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 4.875192e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:belt",
+      "state": "casing=false,facing=north,part=start,slope=horizontal,waterlogged=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 204,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start_bottom",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt_offset"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [1.143],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/belt/start",
+          "start": 32,
+          "count": 68,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.642780e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/belt"],
+          "sprite_to": ["create:block/belt_scroll", "create:block/bogey/belt_scroll"],
+          "uv_shift_px_u": [-16, 0],
+          "uv_shift_px_v": [9.143],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east",
+          "start": 100,
+          "count": 104,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 4.648142e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

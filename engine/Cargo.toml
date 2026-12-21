@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+profile = { path = "crates/profile" }
+jobs = { path = "crates/jobs" }
+gfx = { path = "crates/gfx" }
+world = { path = "crates/world" }
+assets = { path = "crates/assets" }
+sim = { path = "crates/sim" }
+glam = "0.30"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+png = "0.17"
+ash = "0.38"
+ash-window = "0.13"
+raw-window-handle = "0.6"
+winit = "0.30"
+naga = { version = "31", features = ["wgsl-in", "spv-out"] }
+tracy-client = { version = "0.19", default-features = false, features = ["enable", "system-tracing", "context-switch-tracing", "sampling", "code-transfer", "broadcast", "callstack-inlines"] }
+rayon = "1.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+debug = "line-tables-only"

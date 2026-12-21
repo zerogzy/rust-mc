@@ -1,0 +1,63 @@
+{
+  "type": "create:encased_fluid_pipe",
+  "renderer": null,
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {},
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:encased_fluid_pipe",
+      "state": "down=false,east=false,north=false,south=false,up=false,west=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:encased_fluid_pipe",
+      "state": "down=true,east=false,north=false,south=false,up=false,west=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:encased_fluid_pipe",
+      "state": "down=false,east=true,north=false,south=false,up=false,west=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:encased_fluid_pipe",
+      "state": "down=false,east=false,north=true,south=false,up=false,west=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:encased_fluid_pipe",
+      "state": "down=false,east=false,north=false,south=true,up=false,west=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:encased_fluid_pipe",
+      "state": "down=false,east=false,north=false,south=false,up=true,west=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:encased_fluid_pipe",
+      "state": "down=false,east=false,north=false,south=false,up=false,west=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    }
+  ]
+}

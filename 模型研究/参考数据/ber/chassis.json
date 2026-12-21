@@ -1,0 +1,231 @@
+{
+  "type": "create:chassis",
+  "renderer": null,
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {},
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:linear_chassis",
+      "state": "axis=x,sticky_bottom=true,sticky_top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:linear_chassis",
+      "state": "axis=x,sticky_bottom=true,sticky_top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:linear_chassis",
+      "state": "axis=x,sticky_bottom=false,sticky_top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:linear_chassis",
+      "state": "axis=x,sticky_bottom=false,sticky_top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:linear_chassis",
+      "state": "axis=y,sticky_bottom=true,sticky_top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:linear_chassis",
+      "state": "axis=y,sticky_bottom=true,sticky_top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:linear_chassis",
+      "state": "axis=y,sticky_bottom=false,sticky_top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:linear_chassis",
+      "state": "axis=y,sticky_bottom=false,sticky_top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:linear_chassis",
+      "state": "axis=z,sticky_bottom=true,sticky_top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:linear_chassis",
+      "state": "axis=z,sticky_bottom=true,sticky_top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:linear_chassis",
+      "state": "axis=z,sticky_bottom=false,sticky_top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:linear_chassis",
+      "state": "axis=z,sticky_bottom=false,sticky_top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:secondary_linear_chassis",
+      "state": "axis=x,sticky_bottom=true,sticky_top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:secondary_linear_chassis",
+      "state": "axis=x,sticky_bottom=true,sticky_top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:secondary_linear_chassis",
+      "state": "axis=x,sticky_bottom=false,sticky_top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:secondary_linear_chassis",
+      "state": "axis=x,sticky_bottom=false,sticky_top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:secondary_linear_chassis",
+      "state": "axis=y,sticky_bottom=true,sticky_top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:secondary_linear_chassis",
+      "state": "axis=y,sticky_bottom=true,sticky_top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:secondary_linear_chassis",
+      "state": "axis=y,sticky_bottom=false,sticky_top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:secondary_linear_chassis",
+      "state": "axis=y,sticky_bottom=false,sticky_top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:secondary_linear_chassis",
+      "state": "axis=z,sticky_bottom=true,sticky_top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:secondary_linear_chassis",
+      "state": "axis=z,sticky_bottom=true,sticky_top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:secondary_linear_chassis",
+      "state": "axis=z,sticky_bottom=false,sticky_top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:secondary_linear_chassis",
+      "state": "axis=z,sticky_bottom=false,sticky_top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:radial_chassis",
+      "state": "axis=y,sticky_east=false,sticky_north=false,sticky_south=false,sticky_west=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:radial_chassis",
+      "state": "axis=x,sticky_east=false,sticky_north=false,sticky_south=false,sticky_west=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:radial_chassis",
+      "state": "axis=z,sticky_east=false,sticky_north=false,sticky_south=false,sticky_west=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:radial_chassis",
+      "state": "axis=y,sticky_east=true,sticky_north=false,sticky_south=false,sticky_west=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:radial_chassis",
+      "state": "axis=y,sticky_east=false,sticky_north=true,sticky_south=false,sticky_west=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:radial_chassis",
+      "state": "axis=y,sticky_east=false,sticky_north=false,sticky_south=true,sticky_west=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:radial_chassis",
+      "state": "axis=y,sticky_east=false,sticky_north=false,sticky_south=false,sticky_west=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    }
+  ]
+}

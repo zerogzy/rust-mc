@@ -1,0 +1,46 @@
+{
+  "type": "create:track_station",
+  "renderer": "com.simibubi.create.content.trains.station.StationRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {},
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:track_station",
+      "state": "assembling=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:track_station",
+      "state": "assembling=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:track_station",
+      "state": "assembling=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:track_station",
+      "state": "assembling=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    }
+  ]
+}

@@ -1,0 +1,183 @@
+{
+  "type": "create:harvester",
+  "renderer": "com.simibubi.create.content.contraptions.actors.harvester.HarvesterRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/mechanical_harvester/blade": {
+      "vertex_count": 144,
+      "sprites": ["create:block/harvester", "minecraft:block/anvil"],
+      "bounds": [
+        [0, -0.1149611, 0.07253891],
+        [1, 0.8649611, 1.052461]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:mechanical_harvester",
+      "state": "facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 144,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_harvester/blade",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.686693e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_harvester",
+      "state": "facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 144,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_harvester/blade",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.686693e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_harvester",
+      "state": "facing=south,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 144,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_harvester/blade",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_harvester",
+      "state": "facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 144,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_harvester/blade",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_harvester",
+      "state": "facing=west,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 144,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_harvester/blade",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 4.802000e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_harvester",
+      "state": "facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 144,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_harvester/blade",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 4.802000e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_harvester",
+      "state": "facing=east,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 144,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_harvester/blade",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 4.802000e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_harvester",
+      "state": "facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 144,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_harvester/blade",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 4.802000e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    }
+  ]
+}

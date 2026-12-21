@@ -1,0 +1,819 @@
+{
+  "type": "create:large_water_wheel",
+  "renderer": "com.simibubi.create.content.kinetics.waterwheel.WaterWheelRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=x,extension=false], material=Block{minecraft:spruce_planks}]": {
+      "vertex_count": 8544,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/tunnel/brass_tunnel_top", "create:block/waterwheel_metal", "minecraft:block/spruce_log", "minecraft:block/spruce_log_top", "minecraft:block/spruce_planks"],
+      "bounds": [
+        [-0.09374993, -1.9375, -1.9375],
+        [1.09375, 2.937501, 2.937501]
+      ]
+    },
+    "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=x,extension=true], material=Block{minecraft:spruce_planks}]": {
+      "vertex_count": 5360,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/tunnel/brass_tunnel_top", "create:block/waterwheel_metal", "minecraft:block/spruce_log", "minecraft:block/spruce_log_top", "minecraft:block/spruce_planks", "simulated:block/symmetric_sail/side_cyan"],
+      "bounds": [
+        [5.960464e-08, -1.9375, -1.9375],
+        [1.09375, 2.937501, 2.937501]
+      ]
+    },
+    "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=y,extension=false], material=Block{minecraft:spruce_planks}]": {
+      "vertex_count": 8544,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/tunnel/brass_tunnel_top", "create:block/waterwheel_metal", "minecraft:block/spruce_log", "minecraft:block/spruce_log_top", "minecraft:block/spruce_planks"],
+      "bounds": [
+        [-1.937501, -0.09375, -1.937501],
+        [2.9375, 1.09375, 2.9375]
+      ]
+    },
+    "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=y,extension=true], material=Block{minecraft:spruce_planks}]": {
+      "vertex_count": 5360,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/tunnel/brass_tunnel_top", "create:block/waterwheel_metal", "minecraft:block/spruce_log", "minecraft:block/spruce_log_top", "minecraft:block/spruce_planks", "simulated:block/symmetric_sail/side_cyan"],
+      "bounds": [
+        [-1.937501, 0, -1.937501],
+        [2.9375, 1.09375, 2.9375]
+      ]
+    },
+    "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=z,extension=false], material=Block{minecraft:spruce_planks}]": {
+      "vertex_count": 8544,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/tunnel/brass_tunnel_top", "create:block/waterwheel_metal", "minecraft:block/spruce_log", "minecraft:block/spruce_log_top", "minecraft:block/spruce_planks"],
+      "bounds": [
+        [-1.937501, -1.9375, -0.09374996],
+        [2.9375, 2.937501, 1.09375]
+      ]
+    },
+    "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=z,extension=true], material=Block{minecraft:spruce_planks}]": {
+      "vertex_count": 5360,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/tunnel/brass_tunnel_top", "create:block/waterwheel_metal", "minecraft:block/spruce_log", "minecraft:block/spruce_log_top", "minecraft:block/spruce_planks", "simulated:block/symmetric_sail/side_cyan"],
+      "bounds": [
+        [-1.937501, -1.9375, 2.980232e-08],
+        [2.9375, 2.937501, 1.09375]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=x,extension=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 5360,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=x,extension=true], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 5360,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 2.523642e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=x,extension=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 5360,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=x,extension=true], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 5360,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 2.523642e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=x,extension=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 5360,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=x,extension=true], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 5360,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 2.523642e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=x,extension=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 5360,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=x,extension=true], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 5360,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.46793, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 2.146678e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=x,extension=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 5360,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=x,extension=true], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 5360,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 2.523642e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=x,extension=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 5360,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=x,extension=true], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 5360,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051848, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 2.381820e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=x,extension=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 8544,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=x,extension=false], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 8544,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 2.600735e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=x,extension=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 8544,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=x,extension=false], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 8544,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 2.600735e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=x,extension=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 8544,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=x,extension=false], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 8544,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 2.600735e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=x,extension=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 8544,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=x,extension=false], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 8544,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.46793, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 2.096173e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=x,extension=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 8544,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=x,extension=false], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 8544,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 2.600735e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=x,extension=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 8544,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=x,extension=false], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 8544,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051848, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 2.434724e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=y,extension=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 5360,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=y,extension=true], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 5360,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 2.339181e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=y,extension=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 5360,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=y,extension=true], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 5360,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 2.339181e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=y,extension=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 5360,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=y,extension=true], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 5360,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 2.339181e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=y,extension=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 5360,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=y,extension=true], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 5360,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 2.835346e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=y,extension=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 5360,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=y,extension=true], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 5360,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 2.339181e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=y,extension=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 5360,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=y,extension=true], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 5360,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 2.243568e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=y,extension=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 8544,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=y,extension=false], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 8544,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 2.319531e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=y,extension=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 8544,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=y,extension=false], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 8544,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 2.319531e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=y,extension=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 8544,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=y,extension=false], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 8544,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 2.319531e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=y,extension=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 8544,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=y,extension=false], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 8544,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 2.766785e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=y,extension=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 8544,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=y,extension=false], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 8544,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 2.319531e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=y,extension=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 8544,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=y,extension=false], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 8544,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 2.243629e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=z,extension=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 5360,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=z,extension=true], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 5360,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 2.119792e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=z,extension=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 5360,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=z,extension=true], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 5360,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 2.119792e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=z,extension=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 5360,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=z,extension=true], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 5360,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 2.119792e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=z,extension=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 5360,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=z,extension=true], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 5360,
+          "matrix_3x4_row_major": [-0.883766, -0.46793, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 2.559613e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=z,extension=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 5360,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=z,extension=true], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 5360,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 2.119792e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=z,extension=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 5360,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=z,extension=true], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 5360,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051848, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 2.053700e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=z,extension=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 8544,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=z,extension=false], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 8544,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 2.148700e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=z,extension=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 8544,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=z,extension=false], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 8544,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 2.148700e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=z,extension=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 8544,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=z,extension=false], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 8544,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 2.148700e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=z,extension=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 8544,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=z,extension=false], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 8544,
+          "matrix_3x4_row_major": [-0.883766, -0.46793, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 2.573853e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=z,extension=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 8544,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=z,extension=false], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 8544,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 2.148700e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_water_wheel",
+      "state": "axis=z,extension=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 8544,
+      "parts": [
+        {
+          "name": "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=z,extension=false], material=Block{minecraft:spruce_planks}]",
+          "start": 0,
+          "count": 8544,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051848, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 2.127137e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

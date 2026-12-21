@@ -1,0 +1,12 @@
+{
+"jei.crafting":"Crafting","jei.stonecutting":"Stonecutting","jei.smelting":"Smelting","jei.smoking":"Smoking","jei.blasting":"Blasting","jei.campfire":"Campfire Cooking","jei.compost":"Composting","jei.smelting_fuel":"Smelting Fuel","jei.smoking_fuel":"Smoking Fuel","jei.blasting_fuel":"Blasting Fuel","jei.anvil":"Anvil",
+  "jei.printing": "Weapon Printer",
+"jei.seconds":"%ss","jei.count":"Smelts %s items","jei.chance":"Chance: %s%%",
+"jei.show":"Show Recipes","jei.show_all":"Click to show all recipes","jei.delete":"Click to delete.","jei.transfer":"Move Items","jei.shapeless":"Shapeless Recipe",
+"jei.missing":"Missing Items","jei.full":"Inventory is too full.","jei.too_large":"Recipe is too large to craft in the 2x2 player crafting grid.",
+"jei.help.1":"Left click / R: recipes","jei.help.2":"Right click / U: uses","jei.help.3":"A: bookmark    Ctrl+F: search    Ctrl+O: hide","jei.help.4":"Search: #tag  -exclude  a|b  \"phrase\"",
+"jei.hidden":"JEI overlays are hidden. Press Ctrl+O to show them again.","jei.cheat.on":"Cheat mode enabled: click an item to take it. Click here to disable.","jei.cheat.off":"Click here to enable cheat mode.","jei.cheat.no":"Cheat mode needs creative mode.",
+"jei.marks.on":"Hide Bookmarks","jei.marks.off":"Show Bookmarks","jei.marks.use":"Hover over an ingredient and press A to bookmark it.","jei.history.on":"Hide Lookup History","jei.history.off":"Show Lookup History",
+"jei.mark.add":"Bookmark this recipe.","jei.mark.remove":"Remove the bookmark for this recipe.",
+"jei.sort0.on":"Show bookmarked recipes first (enabled).","jei.sort0.off":"Show bookmarked recipes first (disabled).","jei.sort1.on":"Show craftable recipes first (enabled).","jei.sort1.off":"Show craftable recipes first (disabled)."
+}

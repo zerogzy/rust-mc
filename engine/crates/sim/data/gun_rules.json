@@ -1,0 +1,12 @@
+{
+"shaped": [
+[3, ["", "gunmetal_ingot", "gunmetal_ingot", "gunmetal_ingot", "iron_ingot", "iron_ingot"], "guninternals", 1, "misc", ""],
+[1, ["iron_ingot", "copper_ingot"], "gunmetal_mesh", 1, "misc", ""],
+[3, ["gunmetal_nugget", "gunmetal_nugget", "gunmetal_nugget", "gunmetal_nugget", "gunmetal_nugget", "gunmetal_nugget", "gunmetal_nugget", "gunmetal_nugget", "gunmetal_nugget"], "gunmetal_ingot", 1, "misc", ""],
+[3, ["iron_ingot", "iron_ingot", "iron_ingot", "glass_pane", "glass_pane", "processor", "iron_ingot", "iron_ingot", "iron_ingot"], "printer", 1, "misc", ""],
+[3, ["iron_nugget", "redstone", "iron_nugget", "lapis_lazuli", "diamond", "redstone", "iron_nugget", "copper_ingot", "iron_nugget"], "processor", 1, "misc", ""]
+],
+"loose": [[["gunmetal_ingot"], "gunmetal_nugget", 9, "misc", ""]],
+"smelt": [["gunmetal_mesh", "gunmetal_ingot", 200, "misc", ""]],
+"loot": {"printer": [{"e": [{"item": "printer"}]}], "workstation": [{"e": [{"item": "workstation"}]}]}
+}

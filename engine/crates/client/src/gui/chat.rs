@@ -1,0 +1,234 @@
+//! 聊天栏（原版 ChatComponent）和输入框（ChatScreen + CommandSuggestions）。
+//! 现在只有单人：打字显示在聊天栏里，“/”开头的是指令（见 essentials.rs）。
+
+use std::collections::VecDeque;
+use winit::keyboard::KeyCode;
+
+use crate::gui::Gui;
+use crate::gui::canvas::Canvas;
+use crate::gui::menu::edit::{Edit, Reply};
+
+/// 原版的几种字色（ChatFormatting）。
+pub const WHITE: u32 = 0xFFFF_FFFF;
+pub const RED: u32 = 0xFFFF_5555;
+pub const GOLD: u32 = 0xFFFF_AA00;
+pub const AQUA: u32 = 0xFF55_FFFF;
+pub const YELLOW: u32 = 0xFFFF_FF55;
+pub const GRAY: u32 = 0xFFAA_AAAA;
+
+/// 一行：(字, 颜色, 加进来时的刻)。
+type Line = (String, u32, u64);
+
+#[derive(Default)]
+pub struct Chat {
+    lines: VecDeque<Line>,
+    /// 发过的（上下键翻）。
+    sent: Vec<String>,
+    pub open: Option<Typing>,
+    /// 聊天栏往上翻了几行（滚轮）。
+    scroll: usize,
+}
+
+pub struct Typing {
+    pub edit: Edit,
+    /// 正在翻第几条发过的（None = 自己在打）。
+    back: Option<usize>,
+    /// 补全：候选、选中第几个、补的是从第几个字开始的那段。
+    hints: Vec<String>,
+    pick: usize,
+    from: usize,
+    /// 按过 Tab：再按就换下一个。
+    cycling: bool,
+}
+
+/// 按键的结果。
+pub enum Said {
+    Nothing,
+    Close,
+    /// 发出去的一句（已经去掉首尾空格）。
+    Send(String),
+    Copy(String),
+}
+
+impl Chat {
+    pub fn add(&mut self, text: impl Into<String>, color: u32, now: u64) {
+        let text = text.into();
+        for l in text.lines() {
+            self.lines.push_front((l.to_string(), color, now));
+        }
+        self.lines.truncate(100);
+        self.scroll = 0;
+    }
+
+    pub fn clear(&mut self) {
+        self.lines.clear();
+    }
+
+    /// 打开输入框（T：空的，/：带一个斜杠）。
+    pub fn start(&mut self, text: &str, names: &dyn Fn(&str) -> Vec<String>) {
+        let mut edit = Edit::new(text, 256);
+        edit.focus();
+        let mut t = Typing { edit, back: None, hints: Vec::new(), pick: 0, from: 0, cycling: false };
+        hint(&mut t, names);
+        self.open = Some(t);
+        self.scroll = 0;
+    }
+
+    /// 输入框里按键。names = 能补全的：(第一个词 → 后面能接什么)。
+    pub fn key(&mut self, code: KeyCode, text: Option<&str>, shift: bool, ctrl: bool, paste: &mut dyn FnMut() -> Option<String>, names: &dyn Fn(&str) -> Vec<String>) -> Said {
+        let Some(t) = &mut self.open else { return Said::Nothing };
+        match code {
+            KeyCode::Escape => {
+                self.open = None;
+                return Said::Close;
+            }
+            KeyCode::Enter | KeyCode::NumpadEnter => {
+                let s = t.edit.text().trim().to_string();
+                self.open = None;
+                if s.is_empty() {
+                    return Said::Close;
+                }
+                if self.sent.last() != Some(&s) {
+                    self.sent.push(s.clone());
+                    if self.sent.len() > 100 {
+                        self.sent.remove(0);
+                    }
+                }
+                return Said::Send(s);
+            }
+            KeyCode::Tab => {
+                if !t.cycling {
+                    hint(t, names);
+                    t.pick = 0;
+                } else if !t.hints.is_empty() {
+                    t.pick = (t.pick + if shift { t.hints.len() - 1 } else { 1 }) % t.hints.len();
+                }
+                if let Some(h) = t.hints.get(t.pick).cloned() {
+                    let all = t.edit.text();
+                    let head: String = all.chars().take(t.from).collect();
+                    t.edit = Edit::new(&format!("{head}{h}"), 256);
+                    t.edit.focus();
+                    t.cycling = true;
+                }
+                return Said::Nothing;
+            }
+            KeyCode::ArrowUp | KeyCode::ArrowDown if !t.hints.is_empty() && !t.cycling => {
+                let n = t.hints.len();
+                t.pick = (t.pick + if code == KeyCode::ArrowUp { n - 1 } else { 1 }) % n;
+                return Said::Nothing;
+            }
+            KeyCode::ArrowUp | KeyCode::ArrowDown => {
+                // ChatScreen.moveInHistory
+                let n = self.sent.len();
+                let at = t.back.unwrap_or(n) as i32 + if code == KeyCode::ArrowUp { -1 } else { 1 };
+                if at < 0 || at as usize > n {
+                    return Said::Nothing;
+                }
+                t.back = (at as usize != n).then_some(at as usize);
+                let s = t.back.map_or("", |i| &self.sent[i]);
+                t.edit = Edit::new(s, 256);
+                t.edit.focus();
+                hint(t, names);
+                return Said::Nothing;
+            }
+            KeyCode::PageUp => {
+                self.scroll = (self.scroll + 19).min(self.lines.len().saturating_sub(1));
+                return Said::Nothing;
+            }
+            KeyCode::PageDown => {
+                self.scroll = self.scroll.saturating_sub(19);
+                return Said::Nothing;
+            }
+            _ => {}
+        }
+        let r = t.edit.key(code, text, shift, ctrl, paste);
+        if matches!(r, Reply::Changed | Reply::Cut(_)) {
+            t.cycling = false;
+            hint(t, names);
+        }
+        match r {
+            Reply::Copy(s) | Reply::Cut(s) => Said::Copy(s),
+            _ => Said::Nothing,
+        }
+    }
+
+    pub fn ime(&mut self, s: &str, names: &dyn Fn(&str) -> Vec<String>) {
+        if let Some(t) = &mut self.open {
+            t.edit.preedit.clear();
+            t.edit.insert(s);
+            t.cycling = false;
+            hint(t, names);
+        }
+    }
+
+    pub fn preedit(&mut self, s: &str) {
+        if let Some(t) = &mut self.open {
+            t.edit.preedit = s.to_string();
+        }
+    }
+
+    pub fn wheel(&mut self, dy: f32) {
+        if dy > 0.0 {
+            self.scroll = (self.scroll + 1).min(self.lines.len().saturating_sub(1));
+        } else if dy < 0.0 {
+            self.scroll = self.scroll.saturating_sub(1);
+        }
+    }
+
+    /// 聊天栏：没打开时只显示 10 秒内的、最多 10 行，打开时最多 20 行。
+    pub fn draw(&mut self, g: &mut Gui, cv: &mut Canvas, now: u64, pt: f32) {
+        let open = self.open.is_some();
+        let (w, h) = g.size;
+        let width = 320.0f32.min(w - 8.0);
+        let rows = if open { 20 } else { 10 };
+        let base = (h - 40.0).floor();
+        for (i, (s, color, at)) in self.lines.iter().skip(self.scroll).take(rows).enumerate() {
+            // ChatComponent.getTimeFactor
+            let age = (now.saturating_sub(*at)) as f32 + pt;
+            let f = if open { 1.0 } else { ((1.0 - age / 200.0) * 10.0).clamp(0.0, 1.0).powi(2) };
+            if f <= 0.01 {
+                continue;
+            }
+            let y = base - (i as f32 + 1.0) * 9.0;
+            cv.fill(0.0, y, width + 8.0, y + 9.0, ((f * 127.0) as u32) << 24);
+            let a = ((f * 255.0) as u32).max(4);
+            g.text(cv, s, 4.0, y + 1.0, a << 24 | (color & 0xFF_FFFF), true);
+        }
+        let Some(t) = &mut self.open else { return };
+        // ChatScreen.render：底下一条半透明黑底，字是 E0E0E0
+        cv.fill(2.0, h - 14.0, w - 2.0, h - 2.0, 0x8000_0000);
+        t.edit.draw_bare(g, cv, [0.0, h - 14.0, w - 4.0, 12.0], true, "");
+        if t.hints.is_empty() {
+            return;
+        }
+        // CommandSuggestions.SuggestionsList：最多 10 条，选中的黄色
+        let head: String = t.edit.text().chars().take(t.from).collect();
+        let x = 4.0 + g.text_width(&head);
+        let show = t.hints.len().min(10);
+        let first = t.pick.saturating_sub(9).min(t.hints.len() - show);
+        let bw = t.hints.iter().map(|s| g.text_width(s)).fold(0.0, f32::max) + 1.0;
+        let top = h - 14.0 - 12.0 * show as f32 - 1.0;
+        for k in 0..show {
+            let i = first + k;
+            let y = top + 12.0 * k as f32;
+            cv.fill(x - 1.0, y, x + bw, y + 12.0, 0xD000_0000);
+            let s = t.hints[i].clone();
+            g.text(cv, &s, x, y + 2.0, if i == t.pick { 0xFFFF_FF00 } else { 0xFFAA_AAAA }, true);
+        }
+    }
+}
+
+/// 算补全候选：/ 后面第一个词补指令名，后面的词交给 names。
+fn hint(t: &mut Typing, names: &dyn Fn(&str) -> Vec<String>) {
+    t.hints.clear();
+    let s = t.edit.text();
+    let Some(cmd) = s.strip_prefix('/') else { return };
+    let (from, word, all) = match cmd.rfind(' ') {
+        None => (1, cmd, names("")),
+        Some(i) => (i + 2, &cmd[i + 1..], names(&cmd[..i])),
+    };
+    t.from = s[..from].chars().count();
+    let w = word.to_lowercase();
+    t.hints = all.into_iter().filter(|n| n.to_lowercase().starts_with(&w) && n != word).collect();
+    t.pick = t.pick.min(t.hints.len().saturating_sub(1));
+}

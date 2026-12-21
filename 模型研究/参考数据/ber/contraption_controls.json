@@ -1,0 +1,303 @@
+{
+  "type": "create:contraption_controls",
+  "renderer": "com.simibubi.create.content.contraptions.actors.contraptionControls.ContraptionControlsRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/button@east": {
+      "vertex_count": 20,
+      "sprites": ["create:block/contraption_controls_frame"],
+      "bounds": [
+        [0.4684376, 0.6861081, 0.309375],
+        [0.880461, 0.9763623, 0.6906251]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/button@north": {
+      "vertex_count": 20,
+      "sprites": ["create:block/contraption_controls_frame"],
+      "bounds": [
+        [0.309375, 0.6861081, 0.119539],
+        [0.690625, 0.9763623, 0.5315624]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/button@south": {
+      "vertex_count": 20,
+      "sprites": ["create:block/contraption_controls_frame"],
+      "bounds": [
+        [0.309375, 0.6861081, 0.4684376],
+        [0.690625, 0.9763623, 0.880461]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/button@west": {
+      "vertex_count": 20,
+      "sprites": ["create:block/contraption_controls_frame"],
+      "bounds": [
+        [0.1195391, 0.6861081, 0.309375],
+        [0.5315624, 0.9763623, 0.690625]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/indicator_0@east": {
+      "vertex_count": 4,
+      "sprites": ["create:block/contraption_controls_indicator"],
+      "bounds": [
+        [0.4946445, 0.7816112, 0.1250001],
+        [0.8410993, 0.9251175, 0.875]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/indicator_0@north": {
+      "vertex_count": 4,
+      "sprites": ["create:block/contraption_controls_indicator"],
+      "bounds": [
+        [0.125, 0.7816113, 0.1589007],
+        [0.875, 0.9251176, 0.5053555]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/indicator_0@south": {
+      "vertex_count": 4,
+      "sprites": ["create:block/contraption_controls_indicator"],
+      "bounds": [
+        [0.125, 0.7816113, 0.4946445],
+        [0.875, 0.9251176, 0.8410993]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/indicator_0@west": {
+      "vertex_count": 4,
+      "sprites": ["create:block/contraption_controls_indicator"],
+      "bounds": [
+        [0.1589007, 0.7816112, 0.125],
+        [0.5053555, 0.9251175, 0.875]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:contraption_controls",
+      "state": "facing=north,open=false,virtual=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/button@south",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/indicator_0@south",
+          "start": 20,
+          "count": 4,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.335187, 0.275375, 0.383413, 0, 0.275375, 0.885936, -0.158815],
+          "fit_max_error": 1.524292e-09,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:contraption_controls",
+      "state": "facing=south,open=false,virtual=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/button@north",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/indicator_0@north",
+          "start": 20,
+          "count": 4,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.535646, -0.192342, 0.460146, 0, -0.192342, 0.920329, 0.190599],
+          "fit_max_error": 1.348034e-09,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:contraption_controls",
+      "state": "facing=west,open=false,virtual=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/button@east",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/indicator_0@east",
+          "start": 20,
+          "count": 4,
+          "matrix_3x4_row_major": [0.885936, 0.275375, 0, -0.158815, 0.275375, 0.335187, 0, 0.383413, 0, 0, 1, 0],
+          "fit_max_error": 1.524292e-09,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:contraption_controls",
+      "state": "facing=east,open=false,virtual=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/button@west",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/indicator_0@west",
+          "start": 20,
+          "count": 4,
+          "matrix_3x4_row_major": [0.920329, -0.192342, 0, 0.190599, -0.192342, 0.535646, 0, 0.460146, 0, 0, 1, 0],
+          "fit_max_error": 1.348034e-09,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:contraption_controls",
+      "state": "facing=north,open=true,virtual=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/button@south",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/indicator_0@south",
+          "start": 20,
+          "count": 4,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.335187, 0.275375, 0.383413, 0, 0.275375, 0.885936, -0.158815],
+          "fit_max_error": 1.524292e-09,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:contraption_controls",
+      "state": "facing=north,open=false,virtual=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/button@south",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/indicator_0@south",
+          "start": 20,
+          "count": 4,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.335187, 0.275375, 0.383413, 0, 0.275375, 0.885936, -0.158815],
+          "fit_max_error": 1.524292e-09,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:contraption_controls",
+      "state": "facing=north,open=false,virtual=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/button@south",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/indicator_0@south",
+          "start": 20,
+          "count": 4,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.335187, 0.275375, 0.383413, 0, 0.275375, 0.885936, -0.158815],
+          "fit_max_error": 1.524292e-09,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

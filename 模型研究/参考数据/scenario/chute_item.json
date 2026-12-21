@@ -1,0 +1,2629 @@
+{
+  "name": "chute_item",
+  "note": "三节带窗溜槽，物品从最上面掉进去往下走。ChuteRenderer 只给 朝下 + 带窗（或开口）的溜槽画物品，普通溜槽看不见里面",
+  "setup": ["setblock ~0 ~0 ~0 create:chute[shape=window]", "setblock ~0 ~1 ~0 create:chute[shape=window]", "setblock ~0 ~2 ~0 create:chute[shape=window]", "summon item ~0.5 ~3.3 ~0.5 {Item:{id:\"minecraft:redstone\",count:1}}"],
+  "origin_note": "watch 的坐标相对场景原点；矩阵在方块自己的坐标系里（渲染器收到的 PoseStack 是单位阵，原点在方块的最小角）",
+  "frames": [
+    {
+      "t": 0,
+      "anim_ticks": 697,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.5f,Pull:0.0f,Push:0.0f}",
+          "nbt_server": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.0f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.0f,Pull:0.0f,Push:0.0f}",
+          "nbt_server": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.0f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.0f,Pull:0.0f,Push:0.0f}",
+          "nbt_server": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.0f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 1,
+      "anim_ticks": 698,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 2,
+      "anim_ticks": 699,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 3,
+      "anim_ticks": 700,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_server": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:0.6f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 4,
+      "anim_ticks": 701,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:0.6f,Pull:0.0f,Push:0.0f}",
+          "nbt_server": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:0.40000004f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 5,
+      "anim_ticks": 702,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:0.40000004f,Pull:0.0f,Push:0.0f}",
+          "nbt_server": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:0.20000003f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 6,
+      "anim_ticks": 703,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:0.20000003f,Pull:0.0f,Push:0.0f}",
+          "nbt_server": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:2.9802322E-8f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 7,
+      "anim_ticks": 704,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_server": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:1.0f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:2.9802322E-8f,Pull:0.0f,Push:0.0f}",
+          "nbt_server": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:1.0f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 8,
+      "anim_ticks": 705,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_server": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:0.8f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 9,
+      "anim_ticks": 706,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:0.8f,Pull:0.0f,Push:0.0f}",
+          "nbt_server": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:0.6f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.8f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 10,
+      "anim_ticks": 707,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:0.6f,Pull:0.0f,Push:0.0f}",
+          "nbt_server": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:0.40000004f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.6f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 11,
+      "anim_ticks": 708,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:0.40000004f,Pull:0.0f,Push:0.0f}",
+          "nbt_server": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:0.20000003f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.5f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 12,
+      "anim_ticks": 709,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:0.20000003f,Pull:0.0f,Push:0.0f}",
+          "nbt_server": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:2.9802322E-8f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 13,
+      "anim_ticks": 710,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_server": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:1.0f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:2.9802322E-8f,Pull:0.0f,Push:0.0f}",
+          "nbt_server": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:1.0f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 14,
+      "anim_ticks": 711,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:0.8f,Pull:0.0f,Push:0.0f}",
+          "nbt_server": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:0.8f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.8f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.3f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 15,
+      "anim_ticks": 712,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:0.6f,Pull:0.0f,Push:0.0f}",
+          "nbt_server": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:0.6f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.6f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.10000001f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 16,
+      "anim_ticks": 713,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:0.5f,Pull:0.0f,Push:0.0f}",
+          "nbt_server": "{BottomAirFlowDistance:0.0f,Item:{count:1,id:\"minecraft:redstone\"},ItemPosition:0.5f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.5f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 17,
+      "anim_ticks": 714,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 18,
+      "anim_ticks": 715,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 19,
+      "anim_ticks": 716,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 20,
+      "anim_ticks": 717,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 21,
+      "anim_ticks": 718,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 22,
+      "anim_ticks": 719,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 23,
+      "anim_ticks": 720,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 24,
+      "anim_ticks": 721,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 25,
+      "anim_ticks": 722,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 26,
+      "anim_ticks": 723,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 27,
+      "anim_ticks": 724,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 28,
+      "anim_ticks": 725,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 29,
+      "anim_ticks": 726,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 30,
+      "anim_ticks": 727,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 31,
+      "anim_ticks": 728,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.8f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.8f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 32,
+      "anim_ticks": 729,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.6f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.6f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 33,
+      "anim_ticks": 730,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.5f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.40000004f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 34,
+      "anim_ticks": 731,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.20000003f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 35,
+      "anim_ticks": 732,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:2.9802322E-8f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 36,
+      "anim_ticks": 733,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 37,
+      "anim_ticks": 734,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 38,
+      "anim_ticks": 735,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 39,
+      "anim_ticks": 736,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 40,
+      "anim_ticks": 737,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 41,
+      "anim_ticks": 738,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 42,
+      "anim_ticks": 739,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 43,
+      "anim_ticks": 740,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 44,
+      "anim_ticks": 741,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 45,
+      "anim_ticks": 742,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 46,
+      "anim_ticks": 743,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 47,
+      "anim_ticks": 744,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 48,
+      "anim_ticks": 745,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 49,
+      "anim_ticks": 746,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 50,
+      "anim_ticks": 747,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 51,
+      "anim_ticks": 748,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 52,
+      "anim_ticks": 749,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 53,
+      "anim_ticks": 750,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 54,
+      "anim_ticks": 751,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 55,
+      "anim_ticks": 752,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 56,
+      "anim_ticks": 753,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 57,
+      "anim_ticks": 754,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 58,
+      "anim_ticks": 755,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 59,
+      "anim_ticks": 756,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 60,
+      "anim_ticks": 757,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 61,
+      "anim_ticks": 758,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.8f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.8f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 62,
+      "anim_ticks": 759,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.6f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.6f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 63,
+      "anim_ticks": 760,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.5f,Pull:0.0f,Push:0.0f}"
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.40000004f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 64,
+      "anim_ticks": 761,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:0.20000003f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 65,
+      "anim_ticks": 762,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{BottomAirFlowDistance:0.0f,Item:{},ItemPosition:2.9802322E-8f,Pull:0.0f,Push:0.0f}"
+        }
+      }
+    },
+    {
+      "t": 66,
+      "anim_ticks": 763,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 67,
+      "anim_ticks": 764,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 68,
+      "anim_ticks": 765,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 69,
+      "anim_ticks": 766,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 70,
+      "anim_ticks": 767,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 71,
+      "anim_ticks": 768,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 72,
+      "anim_ticks": 769,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 73,
+      "anim_ticks": 770,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 74,
+      "anim_ticks": 771,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 75,
+      "anim_ticks": 772,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 76,
+      "anim_ticks": 773,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 77,
+      "anim_ticks": 774,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 78,
+      "anim_ticks": 775,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 79,
+      "anim_ticks": 776,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 80,
+      "anim_ticks": 777,
+      "watch": {
+        "0,0,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 96,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 96,
+              "sprites": ["minecraft:item/redstone"],
+              "layers": ["entity_cutout"]
+            }
+          ]
+        },
+        "0,1,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "0,2,0": {
+          "block": "create:chute",
+          "state": "facing=down,shape=window,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    }
+  ],
+  "templates": {},
+  "sprites": [],
+  "command_messages": ["kill @e[type=!player,distance=..20] → 未找到实体"]
+}

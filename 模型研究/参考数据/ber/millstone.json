@@ -1,0 +1,149 @@
+{
+  "type": "create:millstone",
+  "renderer": "com.simibubi.create.content.kinetics.millstone.MillstoneRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/millstone/inner": {
+      "vertex_count": 144,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/millstone"],
+      "bounds": [
+        [-0.0625, 0, -0.0625],
+        [1.0625, 0.75, 1.0625]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:millstone",
+      "state": "",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 144,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/millstone/inner",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 6.443330e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:millstone",
+      "state": "",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 144,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/millstone/inner",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 6.443330e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:millstone",
+      "state": "",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 144,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/millstone/inner",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 6.443330e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:millstone",
+      "state": "",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 144,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/millstone/inner",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 7.855031e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:millstone",
+      "state": "",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 144,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/millstone/inner",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 6.443330e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:millstone",
+      "state": "",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 144,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/millstone/inner",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 4.915763e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,479 @@
+//! 原版玩家模型（宽臂 Steve），照 PlayerModel.createMesh / HumanoidModel.createMesh / setupAnim、
+//! ModelPart.Cube 的 UV 展开和 LivingEntityRenderer 的变换写。
+
+use gfx::EntityVertex;
+use glam::{EulerRot, Mat4, Quat, Vec3};
+use sim::player::Player;
+
+const TEX: f32 = 64.0;
+
+/// 皮肤外层显示哪些（位 = options::MODEL_PARTS 的下标）。
+pub static OUTER_LAYERS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0x3F);
+
+pub(crate) fn outer(part: usize) -> bool {
+    OUTER_LAYERS.load(std::sync::atomic::Ordering::Relaxed) >> part & 1 != 0
+}
+
+pub(crate) struct Cube {
+    pub u: f32,
+    pub v: f32,
+    pub min: [f32; 3],
+    pub size: [f32; 3],
+    pub grow: f32,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PartPose {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub x_rot: f32,
+    pub y_rot: f32,
+    pub z_rot: f32,
+}
+
+impl PartPose {
+    pub fn offset(x: f32, y: f32, z: f32) -> Self {
+        Self { x, y, z, ..Default::default() }
+    }
+
+    /// ModelPart.translateAndRotate。
+    pub fn matrix(&self) -> Mat4 {
+        Mat4::from_translation(Vec3::new(self.x, self.y, self.z) / 16.0) * Mat4::from_quat(Quat::from_euler(EulerRot::ZYX, self.z_rot, self.y_rot, self.x_rot))
+    }
+}
+
+/// 一个立方体的 6 个面（顶点顺序和 UV 照 ModelPart.Cube 构造函数）。
+pub(crate) fn emit_cube(out: &mut Vec<EntityVertex>, m: &Mat4, c: &Cube) {
+    let (w, h, d) = (c.size[0], c.size[1], c.size[2]);
+    let (x0, y0, z0) = (c.min[0] - c.grow, c.min[1] - c.grow, c.min[2] - c.grow);
+    let (x1, y1, z1) = (c.min[0] + w + c.grow, c.min[1] + h + c.grow, c.min[2] + d + c.grow);
+    let t0 = Vec3::new(x0, y0, z0);
+    let t1 = Vec3::new(x1, y0, z0);
+    let t2 = Vec3::new(x1, y1, z0);
+    let t3 = Vec3::new(x0, y1, z0);
+    let l0 = Vec3::new(x0, y0, z1);
+    let l1 = Vec3::new(x1, y0, z1);
+    let l2 = Vec3::new(x1, y1, z1);
+    let l3 = Vec3::new(x0, y1, z1);
+    let (u, v) = (c.u, c.v);
+    let u0 = u;
+    let u1 = u + d;
+    let u2 = u + d + w;
+    let u22 = u + d + w + w;
+    let u3 = u + d + w + d;
+    let u4 = u + d + w + d + w;
+    let v0 = v;
+    let v1 = v + d;
+    let v2 = v + d + h;
+    let faces: [([Vec3; 4], f32, f32, f32, f32, Vec3); 6] = [
+        ([l1, l0, t0, t1], u1, v0, u2, v1, Vec3::NEG_Y),
+        ([t2, t3, l3, l2], u2, v1, u22, v0, Vec3::Y),
+        ([t0, l0, l3, t3], u0, v1, u1, v2, Vec3::NEG_X),
+        ([t1, t0, t3, t2], u1, v1, u2, v2, Vec3::NEG_Z),
+        ([l1, t1, t2, l2], u2, v1, u3, v2, Vec3::X),
+        ([l0, l1, l2, l3], u3, v1, u4, v2, Vec3::Z),
+    ];
+    let normal_m = Mat4::from_mat3(glam::Mat3::from_mat4(*m).inverse().transpose());
+    for (verts, fu0, fv0, fu1, fv1, n) in faces {
+        // Polygon：顶点 0..3 依次是 (u1,v0) (u0,v0) (u0,v1) (u1,v1)。
+        let uvs = [[fu1, fv0], [fu0, fv0], [fu0, fv1], [fu1, fv1]];
+        let nn = normal_m.transform_vector3(n).normalize_or_zero().to_array();
+        let corner = |i: usize| EntityVertex::skin(m.transform_point3(verts[i] / 16.0).to_array(), [uvs[i][0] / TEX, uvs[i][1] / TEX], nn);
+        for i in [0, 1, 2, 2, 3, 0] {
+            out.push(corner(i));
+        }
+    }
+}
+
+fn rot_lerp(pt: f32, a: f32, b: f32) -> f32 {
+    let mut d = (b - a) % 360.0;
+    if d >= 180.0 {
+        d -= 360.0;
+    }
+    if d < -180.0 {
+        d += 360.0;
+    }
+    a + pt * d
+}
+
+fn wrap(a: f32) -> f32 {
+    rot_lerp(1.0, 0.0, a)
+}
+
+/// 身上的火（FlameFeatureRenderer）：一层层往上变窄的火焰，总是朝着相机。
+fn flames(out: &mut Vec<EntityVertex>, at: Vec3, p: &Player, cam_yaw: f32) {
+    let Some(id) = world::blocks::reg().default_of("fire") else { return };
+    let layer = world::visual::visuals().particle[id as usize].0;
+    let s = sim::player::WIDTH as f32 * 1.4;
+    let mut h = p.height(p.pose) as f32 / s;
+    let m = Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(s)) * Mat4::from_rotation_y((180.0 - cam_yaw).to_radians()) * Mat4::from_translation(Vec3::new(0.0, 0.0, 0.3 - h.floor() * 0.02));
+    let (mut r, mut y, mut z) = (0.5, 0.0, 0.0);
+    let mut flip = false;
+    while h > 0.0 {
+        let (a, b) = if flip { (0.0, 1.0) } else { (1.0, 0.0) };
+        let q = [([-r, y], [a, 1.0]), ([r, y], [b, 1.0]), ([r, y + 1.4], [b, 0.0]), ([-r, y + 1.4], [a, 0.0])];
+        for i in [0, 1, 2, 2, 3, 0] {
+            let ([x, yy], uv) = q[i];
+            let mut v = EntityVertex::skin(m.transform_point3(Vec3::new(x, yy, z)).to_array(), uv, [0.0, 1.0, 0.0]);
+            (v.light, v.info) = ([1.0, 1.0], [1, layer, 2, 0]);
+            out.push(v);
+        }
+        h -= 0.45;
+        y += 0.45;
+        r *= 0.9;
+        z -= 0.03;
+        flip = !flip;
+    }
+}
+
+/// 这一刻身体的姿势：root 是模型 → 玩家脚底坐标，其余是各部位在模型里的位置。
+pub struct Pose {
+    root: Mat4,
+    /// 潜行时整个人往下挪的。
+    sink: Vec3,
+    head: PartPose,
+    body: PartPose,
+    right_arm: PartPose,
+    left_arm: PartPose,
+    right_leg: PartPose,
+    left_leg: PartPose,
+}
+
+impl Pose {
+    /// 拿着枪：换成枪的身体动作，头和两臂再跟着视线。
+    fn shoulder(&mut self, b: &crate::guns::body::Body, now: f64, p: &Player, pt: f32) {
+        let yaw = wrap(rot_lerp(pt, p.y_head_rot_o, p.y_head_rot) - rot_lerp(pt, p.y_body_rot_o, p.y_body_rot)).clamp(-75.0, 75.0);
+        let look = Vec3::new(p.x_rot, yaw, 0.0) * (std::f32::consts::PI / 180.0);
+        let all = [&mut self.head, &mut self.body, &mut self.right_arm, &mut self.left_arm, &mut self.right_leg, &mut self.left_leg];
+        for (i, q) in all.into_iter().enumerate() {
+            let (at, mut r) = b.limb(now, i, (Vec3::new(q.x, q.y, q.z), Vec3::new(q.x_rot, q.y_rot, q.z_rot)));
+            if matches!(i, 0 | 2 | 3) {
+                r += look;
+            }
+            *q = PartPose { x: at.x, y: at.y, z: at.z, x_rot: r.x, y_rot: r.y, z_rot: r.z };
+        }
+        let (at, r) = b.limb(now, 6, (Vec3::ZERO, Vec3::ZERO));
+        // 身体整个挪：在翻转成模型坐标之前
+        let flip = Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0)) * Mat4::from_scale(Vec3::splat(0.9375)) * Mat4::from_translation(Vec3::new(0.0, -1.501, 0.0));
+        let whole = Mat4::from_translation(at + Vec3::Y * 0.7) * Mat4::from_rotation_z(r.z) * Mat4::from_rotation_y(r.y) * Mat4::from_rotation_x(r.x) * Mat4::from_translation(Vec3::Y * -0.7);
+        self.root = self.root * flip.inverse() * whole * flip;
+    }
+
+    /// 头 → 玩家脚底坐标。
+    pub fn head(&self) -> Mat4 {
+        self.root * self.head.matrix()
+    }
+}
+
+/// 画哪些部位。
+#[derive(Clone, Copy, PartialEq)]
+pub enum Show {
+    All,
+    /// 旁观模式。
+    Head,
+    /// 镜头就在头里。
+    Body,
+}
+
+/// `attack` = 挥手进度（0 = 没在挥），`holding` = 右手拿着东西。
+/// `pk` = 画跑酷动作（第三人称）。
+pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, pk: bool) -> Pose {
+    let crouch = p.is_crouching_pose();
+    let body_rot = rot_lerp(pt, p.y_body_rot_o, p.y_body_rot);
+    let head_rot = rot_lerp(pt, p.y_head_rot_o, p.y_head_rot);
+    let head_yaw = wrap(head_rot - body_rot);
+    let walk_pos = p.walk.position_at(pt);
+    let walk_speed = p.walk.speed_at(pt);
+    let age = p.tick_count as f32 + pt;
+
+    // HumanoidModel.setupAnim（speedValue = 1，空手）。
+    let pi = std::f32::consts::PI;
+    let mut head = PartPose::offset(0.0, 0.0, 0.0);
+    let mut body = PartPose::offset(0.0, 0.0, 0.0);
+    let mut right_arm = PartPose::offset(-5.0, 2.0, 0.0);
+    let mut left_arm = PartPose::offset(5.0, 2.0, 0.0);
+    let mut right_leg = PartPose::offset(-1.9, 12.0, 0.0);
+    let mut left_leg = PartPose::offset(1.9, 12.0, 0.0);
+    let fly = p.gliding > 0;
+    let swim = p.swim_amount_at(pt);
+    // ParCool：动作动画（第一人称不做，enable_fpv_animation = false）
+    let anim = if pk { p.pk.animator().copied() } else { None };
+    macro_rules! ctx {
+        ($m:expr) => {
+            crate::parkour::Tf { m: $m, age, limb: walk_pos, limb_amt: walk_speed, yaw: head_yaw, pitch: p.x_rot, pt, attack: attack > 0.0 }
+        };
+    }
+    let mut cancel = false;
+    if let Some(a) = &anim {
+        let mut m = [head, body, right_arm, left_arm, right_leg, left_leg];
+        cancel = crate::parkour::anim_pre(p, a, &mut ctx!(&mut m));
+        [head, body, right_arm, left_arm, right_leg, left_leg] = m;
+    }
+    if !cancel {
+        // 滑翔时手脚摆得慢（HumanoidRenderState.speedValue）、抬着头
+        let calm = if fly { ((p.delta.length_squared() / 0.2) as f32).powi(3).max(1.0) } else { 1.0 };
+        let walk_speed = walk_speed / calm;
+        head.x_rot = if fly { -pi / 4.0 } else { p.x_rot.to_radians() };
+        head.y_rot = head_yaw.to_radians();
+        right_arm.x_rot = (walk_pos * 0.6662 + pi).cos() * 2.0 * walk_speed * 0.5;
+        left_arm.x_rot = (walk_pos * 0.6662).cos() * 2.0 * walk_speed * 0.5;
+        right_leg.x_rot = (walk_pos * 0.6662).cos() * 1.4 * walk_speed;
+        left_leg.x_rot = (walk_pos * 0.6662 + pi).cos() * 1.4 * walk_speed;
+        right_leg.y_rot = 0.005;
+        left_leg.y_rot = -0.005;
+        right_leg.z_rot = 0.005;
+        left_leg.z_rot = -0.005;
+        if p.riding {
+            right_arm.x_rot -= pi / 5.0;
+            left_arm.x_rot -= pi / 5.0;
+            (right_leg.x_rot, right_leg.y_rot, right_leg.z_rot) = (-1.413_716_7, pi / 10.0, 0.078_539_82);
+            (left_leg.x_rot, left_leg.y_rot, left_leg.z_rot) = (-1.413_716_7, -pi / 10.0, -0.078_539_82);
+        }
+        let swing = (right_arm.x_rot, left_arm.x_rot);
+        // HumanoidModel.poseRightArm（ArmPose.ITEM）：拿着东西手往前抬
+        if holding {
+            right_arm.x_rot = right_arm.x_rot * 0.5 - pi / 10.0;
+            right_arm.y_rot = 0.0;
+        }
+        // ArmPose.SPYGLASS：举着望远镜贴到眼睛上（WarBorn 的望远镜用的就是它）
+        let up = (head.x_rot - 1.919_862_2 - if crouch { 0.261_799_4 } else { 0.0 }).clamp(-2.4, 3.3);
+        match p.scoping {
+            1 => (right_arm.x_rot, right_arm.y_rot) = (up, head.y_rot - 0.261_799_4),
+            2 => (left_arm.x_rot, left_arm.y_rot) = (up, head.y_rot + 0.261_799_4),
+            _ => {}
+        }
+        // ArmPose.THROW_SPEAR：燃烧瓶举过头
+        match p.throwing {
+            1 => (right_arm.x_rot, right_arm.y_rot) = (swing.0 * 0.5 - pi, 0.0),
+            2 => (left_arm.x_rot, left_arm.y_rot) = (swing.1 * 0.5 - pi, 0.0),
+            _ => {}
+        }
+        // 森罗酒馆 ShakerAnimation.SHAKING：摇雪克杯，手举过头来回晃
+        let rot = (age * 1.5).sin() * 0.25;
+        match p.shaking {
+            1 => (right_arm.x_rot, right_arm.z_rot) = (1.375 * pi - pi * rot, -pi * 0.05),
+            2 => (left_arm.x_rot, left_arm.z_rot) = (1.375 * pi + pi * rot, pi * 0.05),
+            _ => {}
+        }
+        // HumanoidModel.setupAttackAnimation（右手 WHACK）：在走路摆臂之后、潜行之前。
+        if attack > 0.0 {
+            body.y_rot = (attack.sqrt() * pi * 2.0).sin() * 0.2;
+            right_arm.z = body.y_rot.sin() * 5.0;
+            right_arm.x = -body.y_rot.cos() * 5.0;
+            left_arm.z = -body.y_rot.sin() * 5.0;
+            left_arm.x = body.y_rot.cos() * 5.0;
+            right_arm.y_rot += body.y_rot;
+            left_arm.y_rot += body.y_rot;
+            left_arm.x_rot += body.y_rot;
+            let out_quart = 1.0 - (1.0 - attack).powi(4);
+            let aa = (out_quart * pi).sin();
+            let bb = (attack * pi).sin() * -(head.x_rot - 0.7) * 0.75;
+            right_arm.x_rot -= aa * 1.2 + bb;
+            right_arm.y_rot += body.y_rot * 2.0;
+            right_arm.z_rot += (attack * pi).sin() * -0.4;
+        }
+        if crouch {
+            body.x_rot = 0.5;
+            right_arm.x_rot += 0.4;
+            left_arm.x_rot += 0.4;
+            right_leg.z += 4.0;
+            left_leg.z += 4.0;
+            head.y += 4.2;
+            body.y += 3.2;
+            left_arm.y += 3.2;
+            right_arm.y += 3.2;
+        }
+        // AnimationUtils.bobModelPart（下面 swim 动画之前）
+        right_arm.z_rot += (age * 0.09).cos() * 0.05 + 0.05;
+        right_arm.x_rot += (age * 0.067).sin() * 0.05;
+        left_arm.z_rot -= (age * 0.09).cos() * 0.05 + 0.05;
+        left_arm.x_rot -= (age * 0.067).sin() * 0.05;
+
+        // HumanoidModel.setupSwimAnimation（陆地上趴着爬）
+        if swim > 0.0 {
+            let lerp = |a: f32, from: f32, to: f32| from + (to - from) * a;
+            let rot_lerp_rad = |a: f32, from: f32, to: f32| {
+                let mut d = to - from;
+                while d < -pi {
+                    d += 2.0 * pi;
+                }
+                while d >= pi {
+                    d -= 2.0 * pi;
+                }
+                from + a * d
+            };
+            let q = |x: f32| -65.0 * x + x * x;
+            head.x_rot = rot_lerp_rad(swim, head.x_rot, -pi / 4.0);
+            let sp = walk_pos % 26.0;
+            if sp < 14.0 {
+                left_arm.x_rot = rot_lerp_rad(swim, left_arm.x_rot, 0.0);
+                right_arm.x_rot = lerp(swim, right_arm.x_rot, 0.0);
+                left_arm.y_rot = rot_lerp_rad(swim, left_arm.y_rot, pi);
+                right_arm.y_rot = lerp(swim, right_arm.y_rot, pi);
+                left_arm.z_rot = rot_lerp_rad(swim, left_arm.z_rot, pi + 1.870_796_4 * q(sp) / q(14.0));
+                right_arm.z_rot = lerp(swim, right_arm.z_rot, pi - 1.870_796_4 * q(sp) / q(14.0));
+            } else if sp < 22.0 {
+                let t = (sp - 14.0) / 8.0;
+                left_arm.x_rot = rot_lerp_rad(swim, left_arm.x_rot, pi / 2.0 * t);
+                right_arm.x_rot = lerp(swim, right_arm.x_rot, pi / 2.0 * t);
+                left_arm.y_rot = rot_lerp_rad(swim, left_arm.y_rot, pi);
+                right_arm.y_rot = lerp(swim, right_arm.y_rot, pi);
+                left_arm.z_rot = rot_lerp_rad(swim, left_arm.z_rot, 5.012_389 - 1.870_796_4 * t);
+                right_arm.z_rot = lerp(swim, right_arm.z_rot, 1.270_796_3 + 1.870_796_4 * t);
+            } else {
+                let t = (sp - 22.0) / 4.0;
+                left_arm.x_rot = rot_lerp_rad(swim, left_arm.x_rot, pi / 2.0 - pi / 2.0 * t);
+                right_arm.x_rot = lerp(swim, right_arm.x_rot, pi / 2.0 - pi / 2.0 * t);
+                left_arm.y_rot = rot_lerp_rad(swim, left_arm.y_rot, pi);
+                right_arm.y_rot = lerp(swim, right_arm.y_rot, pi);
+                left_arm.z_rot = rot_lerp_rad(swim, left_arm.z_rot, pi);
+                right_arm.z_rot = lerp(swim, right_arm.z_rot, pi);
+            }
+            left_leg.x_rot = lerp(swim, left_leg.x_rot, 0.3 * (walk_pos * 0.333_333_34 + pi).cos());
+            right_leg.x_rot = lerp(swim, right_leg.x_rot, 0.3 * (walk_pos * 0.333_333_34).cos());
+        }
+
+        // Carry On 的 HumanoidModelMixin：抱着东西两只胳膊往前端着（游泳、滑翔时不管）
+        if let Some((width, beast)) = p.hold
+            && swim == 0.0
+            && !fly
+        {
+            let x = 1.0 + if crouch { 0.2 } else { 0.0 } + if beast { 0.3 } else { 0.0 };
+            let off = ((width - 1.0) / 1.5).min(0.2);
+            (right_arm.x_rot, right_arm.y_rot, right_arm.z_rot) = (-x, off, -0.05);
+            (left_arm.x_rot, left_arm.y_rot, left_arm.z_rot) = (-x, -off, 0.05);
+        }
+    }
+    if pk {
+        let mut m = [head, body, right_arm, left_arm, right_leg, left_leg];
+        match &anim {
+            Some(a) => crate::parkour::anim_post(p, a, &mut ctx!(&mut m)),
+            None => crate::parkour::passive(p, &mut ctx!(&mut m)),
+        }
+        [head, body, right_arm, left_arm, right_leg, left_leg] = m;
+    }
+    // LivingEntityRenderer：平移到实体位置（含潜行的渲染偏移）→ 转身体朝向 → 翻转 → 0.9375 → 下移 1.501。
+    let sink = if crouch { Vec3::new(0.0, -2.0 / 16.0, 0.0) } else { Vec3::ZERO };
+    // AvatarRenderer.setupRotations：趴着时身体往前放平，姿势是趴下时再挪一下。
+    let mut lie = Mat4::IDENTITY;
+    if swim > 0.0 {
+        lie = Mat4::from_rotation_x((swim * -90.0f32).to_radians());
+        if p.is_crawling_pose() {
+            lie *= Mat4::from_translation(Vec3::new(0.0, -1.0, 0.3));
+        }
+    }
+    // AvatarRenderer.setupRotations：滑翔时身体放平、朝着飞的方向侧
+    if fly {
+        let t = p.gliding as f32 + pt;
+        lie = Mat4::from_rotation_x(((t * t / 100.0).min(1.0) * (-90.0 - p.x_rot)).to_radians());
+        let (l, v) = (p.look_vector(), p.delta.as_vec3());
+        let (lh, vh) = (l.x * l.x + l.z * l.z, v.x * v.x + v.z * v.z);
+        if lh > 0.0 && vh > 0.0 {
+            let dot = (v.x * l.x + v.z * l.z) / (lh * vh).sqrt();
+            lie *= Mat4::from_rotation_y((v.x * l.z - v.z * l.x).signum() * dot.abs().min(1.0).acos());
+        }
+    }
+    // LivingEntityRenderer.setupRotations：死了往旁边倒
+    let fall = if p.alive() { 0.0 } else { (((p.vitals.death_time as f32 + pt - 1.0) / 20.0 * 1.6).max(0.0).sqrt()).min(1.0) };
+    // ParCool 的 PlayerModelRotator：rotatePre 换掉这整段，rotatePost 接在后面
+    let mut r = crate::parkour::Rot::new(p, pt, body_rot);
+    let turn = match &anim {
+        Some(a) if crate::parkour::rot_pre(p, a, &mut r) => r.m,
+        _ => {
+            let vanilla = Mat4::from_rotation_y((180.0 - body_rot).to_radians()) * Mat4::from_rotation_z((fall * 90.0).to_radians()) * lie;
+            if let Some(a) = &anim {
+                crate::parkour::rot_post(p, a, &mut r, walk_pos);
+            }
+            vanilla * r.m
+        }
+    };
+    let root = Mat4::from_translation(sink)
+        * turn
+        * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0))
+        * Mat4::from_scale(Vec3::splat(0.9375))
+        * Mat4::from_translation(Vec3::new(0.0, -1.501, 0.0));
+    Pose { root, sink, head, body, right_arm, left_arm, right_leg, left_leg }
+}
+
+/// 生成玩家模型的顶点（相对相机坐标）。`held` = 右手拿的东西，`light` = (天空, 方块) / 15。
+#[allow(clippy::too_many_arguments)]
+pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: glam::DVec3, show: Show, attack: f32, held: Option<(world::BlockId, u32)>, gun: Option<(&crate::guns::body::Body, f64)>, gear: crate::curio::Gear, light: [f32; 2], cam_yaw: f32, pk: bool) -> [Mat4; 2] {
+    let out = &mut verts.solid;
+    let start = out.len();
+    let mut pose = pose(p, pt, attack, held.is_some(), pk);
+    if let Some((b, now)) = gun {
+        pose.shoulder(b, now, p, pt);
+    }
+    let Pose { root, sink, head, body, right_arm, left_arm, right_leg, left_leg } = pose;
+    let at = (p.pos_at(pt as f64) - cam_pos).as_vec3();
+    let root = Mat4::from_translation(at) * root;
+    let show_body = show != Show::Head;
+
+    let cube = |u: f32, v: f32, min: [f32; 3], size: [f32; 3], grow: f32| Cube { u, v, min, size, grow };
+    let parts: [(PartPose, [Cube; 2], bool); 6] = [
+        (head, [cube(0.0, 0.0, [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0], 0.0), cube(32.0, 0.0, [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0], 0.5)], show != Show::Body),
+        (body, [cube(16.0, 16.0, [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0], 0.0), cube(16.0, 32.0, [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0], 0.25)], show_body),
+        (right_arm, [cube(40.0, 16.0, [-3.0, -2.0, -2.0], [4.0, 12.0, 4.0], 0.0), cube(40.0, 32.0, [-3.0, -2.0, -2.0], [4.0, 12.0, 4.0], 0.25)], show_body),
+        (left_arm, [cube(32.0, 48.0, [-1.0, -2.0, -2.0], [4.0, 12.0, 4.0], 0.0), cube(48.0, 48.0, [-1.0, -2.0, -2.0], [4.0, 12.0, 4.0], 0.25)], show_body),
+        (right_leg, [cube(0.0, 16.0, [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0], 0.0), cube(0.0, 32.0, [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0], 0.25)], show_body),
+        (left_leg, [cube(16.0, 48.0, [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0], 0.0), cube(0.0, 48.0, [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0], 0.25)], show_body),
+    ];
+    // parts 的顺序 → MODEL_PARTS 的下标
+    for ((pose, cubes, visible), layer) in parts.iter().zip([5, 0, 2, 1, 4, 3]) {
+        if !visible {
+            continue;
+        }
+        let m = root * pose.matrix();
+        emit_cube(out, &m, &cubes[0]);
+        if outer(layer) {
+            emit_cube(out, &m, &cubes[1]);
+        }
+    }
+    if gear.wings && show_body {
+        crate::things::wings(out, &root, p, pt, light);
+    }
+    let red = if p.vitals.hurt_time > 0 || !p.alive() { [1.0, 0.45, 0.45, 1.0] } else { [1.0; 4] };
+    for v in &mut out[start..] {
+        (v.light, v.color) = (light, red);
+    }
+    if show_body {
+        crate::curio::worn(verts, &(root * body.matrix()), &gear, light);
+    }
+    // WarBorn 护甲（GeoArmorRenderer）：照着身上各部分的姿势摆
+    let b = crate::warborn::Body { root, parts: [head, body, right_arm, left_arm, right_leg, left_leg], head: show != Show::Body, body: show_body, age: Some(gear.nvg_age) };
+    crate::warborn::worn(verts, &b, &gear.warborn, light);
+    crate::warborn::butcher_worn(verts, &b, gear.butcher, light);
+    // 森罗草帽（getGenericArmorModel：StrawHatModel 的 head 抄玩家头的姿势）
+    if let Some(flower) = gear.hat.filter(|_| show != Show::Body)
+        && let (Some(m), Some(t)) = (crate::boxes::model("StrawHatModel"), crate::boxes::texture(if flower { "straw_hat_flower" } else { "straw_hat" }))
+    {
+        let mut pose = crate::boxes::Pose::default();
+        pose.set("head", Vec3::ZERO, Vec3::new(0.0, -24.0, 0.0));
+        m.emit_moved(&mut verts.solid, root * head.matrix(), t, light, &|n| (n == "head").then_some(Vec3::ZERO), &pose, &|_| false);
+    }
+    let out = &mut verts.solid;
+    if p.vitals.fire > 0 && show_body {
+        flames(out, at + sink, p, cam_yaw);
+    }
+    // ItemInHandLayer：translateToHand(右臂) → rotX(−90°) → rotY(180°) → translate(1/16, 0.125, −0.625) → thirdperson_righthand。
+    let hands = [(right_arm, 1.0), (left_arm, -1.0)].map(|(arm, side)| {
+        root * arm.matrix()
+            * Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2)
+            * Mat4::from_rotation_y(std::f32::consts::PI)
+            * Mat4::from_translation(Vec3::new(side / 16.0, 0.125, -0.625))
+    });
+    if let Some((id, tag)) = held.filter(|h| show_body && crate::guns::data::gun_of(h.0).is_none()) {
+        if crate::warborn::is_binocular(id) {
+            let at = hands[0] * crate::warborn::display("thirdperson_righthand", false);
+            verts.solids.push(crate::blockitem::Solid { id, tag, at, light });
+        } else if crate::guns::view::is_solid(id) {
+            let at = hands[0] * crate::guns::view::display(id, "thirdperson_righthand", false);
+            verts.solids.push(crate::blockitem::Solid { id, tag, at, light });
+        } else if let Some(look) = crate::blockitem::paint_at(id, tag, false, crate::blockitem::At::Hand) {
+            let m = hands[0] * crate::blockitem::display(&look.third[0], false);
+            crate::blockitem::emit_paint(verts, &look, &m, &Mat4::IDENTITY, light, false);
+        }
+    }
+    hands
+}

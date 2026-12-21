@@ -1,0 +1,38 @@
+{
+  "modules": [
+    {
+      "enabled": true,
+      "file": "vanilla_light.wgsl",
+      "params": {
+        "brightness": 0.5,
+        "flicker": true,
+        "fog_mode": 1,
+        "fog_on": true,
+        "fog_scale": 1.0
+      }
+    },
+    {
+      "enabled": true,
+      "file": "vanilla_sky.wgsl",
+      "params": {
+        "dark_disc": true,
+        "fog_mode": 1,
+        "fog_scale": 1.0,
+        "moon_on": true,
+        "stars_on": true,
+        "sun_on": true,
+        "sunrise_on": true
+      }
+    },
+    {
+      "enabled": true,
+      "file": "vanilla_clouds.wgsl",
+      "params": {
+        "height": 192.3300018310547,
+        "mode": 2,
+        "range": 128.0,
+        "speed": 1.0
+      }
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+{
+  "type": "create:stockpile_switch",
+  "renderer": "com.simibubi.create.foundation.blockEntity.renderer.SmartBlockEntityRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {},
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:stockpile_switch",
+      "state": "facing=north,level=0,target=wall",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:stockpile_switch",
+      "state": "facing=south,level=0,target=wall",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:stockpile_switch",
+      "state": "facing=west,level=0,target=wall",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:stockpile_switch",
+      "state": "facing=east,level=0,target=wall",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:stockpile_switch",
+      "state": "facing=north,level=1,target=wall",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:stockpile_switch",
+      "state": "facing=north,level=2,target=wall",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:stockpile_switch",
+      "state": "facing=north,level=3,target=wall",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:stockpile_switch",
+      "state": "facing=north,level=4,target=wall",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:stockpile_switch",
+      "state": "facing=north,level=5,target=wall",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:stockpile_switch",
+      "state": "facing=north,level=0,target=floor",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:stockpile_switch",
+      "state": "facing=north,level=0,target=ceiling",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    }
+  ]
+}

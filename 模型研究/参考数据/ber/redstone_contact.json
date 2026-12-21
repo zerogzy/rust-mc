@@ -1,0 +1,98 @@
+{
+  "type": "create:redstone_contact",
+  "renderer": null,
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {},
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:redstone_contact",
+      "state": "facing=north,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:redstone_contact",
+      "state": "facing=north,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:redstone_contact",
+      "state": "facing=east,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:redstone_contact",
+      "state": "facing=east,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:redstone_contact",
+      "state": "facing=south,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:redstone_contact",
+      "state": "facing=south,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:redstone_contact",
+      "state": "facing=west,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:redstone_contact",
+      "state": "facing=west,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:redstone_contact",
+      "state": "facing=up,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:redstone_contact",
+      "state": "facing=up,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:redstone_contact",
+      "state": "facing=down,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:redstone_contact",
+      "state": "facing=down,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    }
+  ]
+}

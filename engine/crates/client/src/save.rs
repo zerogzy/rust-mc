@@ -1,0 +1,1460 @@
+//! 存档。目录 `saves/<世界名>/`：
+//! - `world.json`：种子、地形版本、世界时间、玩家（位置、朝向、模式、飞行、物品栏）、地上的掉落物。
+//! - `regions/r.X.Z.bin`：32×32 列一个文件，只放和原始地形不一样的方块；没改过的地方靠种子重新生成。
+//!   格式（小端）："MCSV"、版本 u32、方块名表（u32 个数，每个 u16 长度 + UTF-8）、列数 u32、
+//!   每列 cx i32、cz i32、个数 u32、（列内下标 u32 = x | z<<4 | y<<8，名表序号 u16）…，最后 CRC32。
+//!   方块按名字（带属性）存，只列用到的；以后编号变了旧存档也能读，去掉了的方块当空气。
+//!
+//! 写法：后台线程先写 `.tmp` 并落盘，再把旧文件改名成 `.bak`，最后把 `.tmp` 改名成正式文件。
+//! 中途断电最多丢这一次保存：读的时候正式文件缺失或校验不过就用 `.bak`。
+//! 两个都坏了会把坏文件改名留着，不会覆盖。
+
+use crate::entities::World as Entities;
+use crate::inventory::{Inventory, Slot, Stack};
+use glam::IVec3;
+use serde::{Deserialize, Serialize};
+use sim::level::{BlockEntity, Falling, Level, Moving, Sign, Tnt};
+use sim::haul::Load;
+use sim::mob::{Mob, Tie, bee};
+use sim::things::{Frame, Stand};
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread::JoinHandle;
+use world::stream::ColumnEdits;
+
+/// 1 = 世界高 256，列内下标是 u16；2 = 高 2048，下标 u32。
+const VERSION: u32 = 2;
+const MAGIC: &[u8; 4] = b"MCSV";
+/// 地形生成器的名字和版本；以后改地形时换掉，读到旧的就知道这个世界是按老地形建的。
+const FLAT: &str = "flat-1";
+const EARTH: &str = "earth-2";
+/// 还没有树和花草的时候。
+const EARTH_BARE: &str = "earth-1";
+
+/// 真实地球世界的选地。
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct EarthData {
+    pub lat: f64,
+    pub lon: f64,
+    /// 一格几米。
+    pub scale: f64,
+}
+
+impl EarthData {
+    pub fn new(lat: f64, lon: f64) -> Self {
+        Self { lat, lon, scale: 5.0 }
+    }
+}
+
+/// 按选地建地形；None = 超平坦。bare = 不长自然植被的列。
+pub fn terrain(e: Option<EarthData>, bare: &[Col]) -> Arc<world::terrain_gen::Terrain> {
+    use world::terrain_gen::Terrain;
+    Arc::new(match e {
+        Some(e) => Terrain::earth(earth::Earth::new(earth::Params { lat: e.lat, lon: e.lon, scale: e.scale }), bare.iter().copied()),
+        None => Terrain::Flat,
+    })
+}
+
+type Col = (i32, i32);
+type Region = (i32, i32);
+
+fn region_of(c: Col) -> Region {
+    (c.0 >> 5, c.1 >> 5)
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Item {
+    id: String,
+    count: u8,
+    /// 工具磨损、潜影盒装着的东西（packs 里的编号）。
+    #[serde(default, skip_serializing_if = "is_zero")]
+    damage: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    tag: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    title: String,
+    /// 烟花的配方（编号每次开游戏都重排，所以存内容）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    firework: Option<FireworkData>,
+    /// 枪和配件的样子（装了什么、几发子弹）。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    gun: String,
+    /// 门垫上的画（每格一位十六进制）。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    mat: String,
+    /// 染过色的背包：(主色, 边色)（tag 只留背包内容的编号）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    colors: Option<[u32; 2]>,
+    /// 线圈拿着的那一头、电容带的电（sim::tech::ItemData 的 JSON）。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    tech: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+struct FireworkData {
+    flight: u8,
+    /// (形状, 颜色, 渐变成, 拖尾, 闪烁)
+    bursts: Vec<(u8, Vec<u32>, Vec<u32>, bool, bool)>,
+}
+
+/// tag 是烟花配方编号的物品。
+fn explosive(name: &str) -> bool {
+    matches!(name, "firework_rocket" | "firework_star")
+}
+
+fn is_zero(v: &u32) -> bool {
+    *v == 0
+}
+
+pub(crate) fn pack(s: Slot) -> Option<Item> {
+    s.map(|s| {
+        let f = (s.tag != 0 && explosive(s.name())).then(|| sim::item::firework(s.tag));
+        let firework = f.map(|f| FireworkData { flight: f.flight, bursts: f.bursts.iter().map(|b| (b.shape, b.colors.clone(), b.fade.clone(), b.trail, b.twinkle)).collect() });
+        let gun = if s.tag != 0 && crate::guns::data::def(s.id).is_some() { crate::guns::stack::write(&crate::guns::stack::build(&s)) } else { String::new() };
+        let mat: String = if s.tag != 0 && s.name().ends_with("door_mat") { sim::furniture::mat_image(s.tag).iter().map(|c| format!("{c:x}")).collect() } else { String::new() };
+        let colors = (sim::backpack::is_backpack(s.id) && s.tag >> 20 != 0).then(|| sim::backpack::colors(s.tag));
+        let tech = if s.tag != 0 && sim::tech::has_data(s.name()) { sim::tech::data_text(s.tag) } else { String::new() };
+        let tag = if f.is_some() || !gun.is_empty() || !mat.is_empty() || !tech.is_empty() {
+            0
+        } else if colors.is_some() {
+            s.tag & sim::backpack::PACK_MASK
+        } else {
+            s.tag
+        };
+        Item { id: world::name_of(s.id), count: s.count, damage: s.damage as u32, tag, title: sim::item::title_text(s.title).into(), firework, gun, mat, colors, tech }
+    })
+}
+
+fn firework_tag(f: &FireworkData) -> u32 {
+    let bursts = f.bursts.iter().cloned().map(|(shape, colors, fade, trail, twinkle)| sim::item::Burst { shape, colors, fade, trail, twinkle }).collect();
+    sim::item::firework_id(&sim::item::Firework { flight: f.flight, bursts })
+}
+
+/// 存档里的内容 → 这次开游戏的编号。
+fn tag_of(i: &Item) -> u32 {
+    if !i.tech.is_empty() {
+        return sim::tech::data_from_text(&i.tech);
+    }
+    if let Some(f) = &i.firework {
+        return firework_tag(f);
+    }
+    if let Some(c) = i.colors {
+        return sim::backpack::with_colors(i.tag, c);
+    }
+    if !i.mat.is_empty() {
+        return sim::furniture::mat_id(&i.mat.chars().filter_map(|c| Some(c.to_digit(16)? as u8)).collect::<Vec<_>>());
+    }
+    crate::guns::stack::read(&i.gun).map_or(i.tag, |b| crate::guns::stack::tag(&b))
+}
+
+pub(crate) fn unpack(i: &Option<Item>) -> Slot {
+    let i = i.as_ref()?;
+    match world::id_of(&i.id) {
+        Some(id) if i.count > 0 => Some(Stack { damage: i.damage as u16, tag: tag_of(i), title: sim::item::title_id(&i.title), ..Stack::new(id, i.count) }),
+        _ => None,
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Drop {
+    pos: [f64; 3],
+    delta: [f64; 3],
+    item: Item,
+    age: u32,
+    pickup_delay: u32,
+}
+
+/// 世界里自己会动的东西：箱子里装的、告示牌、等着的红石、下落的沙子……
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct LevelData {
+    time: u64,
+    blocks: Vec<Inside>,
+    /// (还有几刻, 优先级, 位置, 是不是液体)
+    ticks: Vec<(u64, i8, [i32; 3], bool)>,
+    packs: Vec<Vec<Option<Item>>>,
+    /// 精妙背包：每个背包装的东西和设置、每张升级卡的设置（物品的 tag 指这里）。
+    backpacks: Vec<sim::backpack::Pack<Item>>,
+    upgrades: Vec<sim::backpack::Upgrade<Item>>,
+    ender: Vec<Option<Item>>,
+    /// (位置, 速度, 方块, 落了几刻)
+    falling: Vec<([f64; 3], [f64; 3], String, u32)>,
+    tnt: Vec<([f64; 3], [f64; 3], i32)>,
+    /// 点着的是不是火药桶（和 tnt 一一对应；旧档没有）。
+    #[serde(default)]
+    tnt_barrel: Vec<bool>,
+    /// (位置, 方块, 方向, 推出, 活塞自己, 进度, 上一刻进度)
+    moving: Vec<([i32; 3], String, usize, bool, bool, f32, f32)>,
+    /// 重生点：床头、朝向。
+    pub spawn: Option<([i32; 3], f32)>,
+    weather: WeatherData,
+    /// (位置, 朝向, 荧光, 东西, 转了几下)
+    frames: Vec<([i32; 3], u8, bool, Option<Item>, u8)>,
+    /// (位置, 朝向, 胸口和头上)
+    stands: Vec<([f64; 3], f32, Vec<Option<Item>>)>,
+    maps: Vec<MapData>,
+    /// 施过熟肥的耕地。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    fertile: Vec<[i32; 3]>,
+    /// 沉浸工程的电线。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    wires: Vec<sim::tech::wire::SavedConn>,
+    /// 沉浸工程的矿脉、试过放矿脉的区块。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    veins: Vec<sim::tech::mineral::Vein>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    vein_chunks: Vec<[i32; 2]>,
+    /// 沉浸原油的油藏和扫过的区块。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    reservoirs: Vec<sim::tech::reservoir::Reservoir>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    res_chunks: Vec<[i32; 2]>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct MapData {
+    center: [i32; 2],
+    scale: u8,
+    /// 每个像素两位十六进制，连续重复的合成 "颜色*次数"，空格隔开。
+    pixels: String,
+}
+
+fn squeeze(px: &[u8]) -> String {
+    let mut out = String::new();
+    for run in px.chunk_by(|a, b| a == b) {
+        let sep = if out.is_empty() { "" } else { " " };
+        out += &if run.len() > 1 { format!("{sep}{:x}*{}", run[0], run.len()) } else { format!("{sep}{:x}", run[0]) };
+    }
+    out
+}
+
+fn stretch(s: &str) -> Vec<u8> {
+    let n = sim::map::SIZE * sim::map::SIZE;
+    let mut out = Vec::with_capacity(n);
+    for t in s.split(' ') {
+        let (c, k) = t.split_once('*').unwrap_or((t, "1"));
+        let k = k.parse::<usize>().unwrap_or(1).min(n - out.len());
+        out.resize(out.len() + k, u8::from_str_radix(c, 16).unwrap_or(0));
+    }
+    out.resize(n, 0);
+    out
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+struct WeatherData {
+    raining: bool,
+    thundering: bool,
+    /// 还有几刻换。
+    rain_time: i32,
+    thunder_time: i32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+struct Inside {
+    pos: [i32; 3],
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    items: Vec<Option<Item>>,
+    #[serde(skip_serializing_if = "no_data")]
+    data: [u16; 4],
+    #[serde(skip_serializing_if = "no_data")]
+    total: [u16; 4],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sign: Option<SignData>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    title: String,
+    /// 家具里存的东西；还没塞进邮箱的包裹。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    home: Option<Box<sim::furniture::Home>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    queue: Vec<Option<Item>>,
+    /// 科技方块的电、各自的字段。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tech: Option<Box<sim::tech::Tech>>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct SignData {
+    text: [[String; 4]; 2],
+    color: [u8; 2],
+    glow: [bool; 2],
+    waxed: bool,
+}
+
+impl Inside {
+    fn of(p: IVec3, b: &BlockEntity) -> Self {
+        Inside {
+            pos: p.to_array(),
+            items: b.items.iter().map(|&s| pack(s)).collect(),
+            data: b.data,
+            total: b.total,
+            sign: b.sign.as_ref().map(|s| SignData { text: s.text.clone(), color: s.color, glow: s.glow, waxed: s.waxed }),
+            title: sim::item::title_text(b.title).into(),
+            home: b.home.clone().filter(|h| h.worth()),
+            queue: b.home.as_ref().map_or_else(Vec::new, |h| h.queue.iter().map(|&s| pack(Some(s))).collect()),
+            tech: b.tech.clone().filter(|t| t.worth()),
+        }
+    }
+
+    fn back(&self, id: world::BlockId) -> BlockEntity {
+        let mut items: Vec<Slot> = self.items.iter().map(unpack).collect();
+        items.resize(sim::level::slots(sim::level::kind(id)), None);
+        let sign = self.sign.clone().map(|s| Box::new(Sign { text: s.text, color: s.color, glow: s.glow, waxed: s.waxed }));
+        let home = self.home.clone().map(|mut h| {
+            h.queue = self.queue.iter().filter_map(unpack).collect();
+            h
+        });
+        BlockEntity { home, items, data: self.data, total: self.total, sign, viewers: 0, title: sim::item::title_id(&self.title), tech: self.tech.clone() }
+    }
+}
+
+fn no_data(v: &[u16; 4]) -> bool {
+    *v == [0; 4]
+}
+
+impl LevelData {
+    pub fn capture(lv: &Level, spawn: Option<(IVec3, f32)>) -> Self {
+        let items = |v: &[Slot]| v.iter().map(|&s| pack(s)).collect::<Vec<_>>();
+        let mut blocks: Vec<Inside> = lv
+            .entities
+            .iter()
+            // 手上工具箱开着时的临时格子不存（东西已经写回物品了）
+            .filter(|(p, _)| **p != sim::tech::toolbox::HAND)
+            .filter(|(_, b)| b.sign.is_some() || b.title != 0 || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.home.as_ref().is_some_and(|h| h.worth()) || b.tech.as_ref().is_some_and(|t| t.worth()))
+            .map(|(p, b)| Inside::of(*p, b))
+            .collect();
+        blocks.sort_by_key(|b| b.pos);
+        Self {
+            time: lv.time,
+            blocks,
+            ticks: lv.waiting().into_iter().map(|(d, p, at, f)| (d, p, at.to_array(), f)).collect(),
+            packs: lv.packs.iter().map(|v| items(v)).collect(),
+            backpacks: lv.backpacks.iter().map(|p| p.map(&mut |s| pack(Some(*s)).unwrap())).collect(),
+            upgrades: lv.upgrades.iter().map(|u| u.map(&mut |s| pack(Some(*s)).unwrap())).collect(),
+            ender: items(&lv.ender),
+            falling: {
+                let logs = lv.timber.iter().flat_map(|t| t.logs()).map(|(p, id)| (p.to_array(), [0.0; 3], world::name_of(id), 0));
+                lv.falling.iter().map(|f| (f.pos.to_array(), f.vel.to_array(), world::name_of(f.id), f.time)).chain(logs).collect()
+            },
+            tnt: lv.tnt.iter().map(|t| (t.pos.to_array(), t.vel.to_array(), t.fuse)).collect(),
+            tnt_barrel: lv.tnt.iter().map(|t| t.barrel).collect(),
+            moving: lv.moving.iter().map(|(p, m)| (p.to_array(), world::name_of(m.id), m.dir, m.extending, m.source, m.progress, m.old)).collect(),
+            spawn: spawn.map(|(p, y)| (p.to_array(), y)),
+            weather: {
+                let w = &lv.weather;
+                WeatherData { raining: w.raining, thundering: w.thundering, rain_time: w.rain_time, thunder_time: w.thunder_time }
+            },
+            frames: lv.frames.iter().map(|f| (f.pos.to_array(), f.dir as u8, f.glow, pack(f.item), f.rot)).collect(),
+            stands: lv.stands.iter().map(|s| (s.pos.to_array(), s.yaw, s.gear.iter().map(|&g| pack(g)).collect())).collect(),
+            maps: lv.maps.iter().map(|m| MapData { center: m.center, scale: m.scale, pixels: squeeze(&m.pixels) }).collect(),
+            fertile: lv.fertile.iter().map(|p| p.to_array()).collect(),
+            wires: lv.wirenet.save(),
+            veins: lv.veins.clone(),
+            vein_chunks: { let mut v: Vec<[i32; 2]> = lv.vein_chunks.iter().map(|&(x, z)| [x, z]).collect(); v.sort(); v },
+            reservoirs: lv.reservoirs.clone(),
+            res_chunks: { let mut v: Vec<[i32; 2]> = lv.res_chunks.iter().map(|&(x, z)| [x, z]).collect(); v.sort(); v },
+        }
+    }
+
+    /// edits = 改过的方块（不在里面的就是原始地形，不会有箱子）。
+    pub fn restore(&self, lv: &mut Level, edits: &HashMap<Col, Arc<ColumnEdits>>) {
+        let items = |v: &[Option<Item>]| v.iter().map(unpack).collect::<Vec<_>>();
+        lv.time = self.time;
+        {
+            // ServerLevel.prepareWeather：正在下的直接下到最大
+            let (s, w) = (&self.weather, &mut lv.weather);
+            (w.raining, w.thundering, w.rain_time, w.thunder_time) = (s.raining, s.thundering, s.rain_time, s.thunder_time);
+            (w.rain, w.thunder, w.wet) = (s.raining as u8 as f32, s.thundering as u8 as f32, s.raining as u8 as f32);
+            w.old = [w.rain, w.thunder];
+        }
+        lv.packs = self.packs.iter().map(|v| items(v)).collect();
+        // 认不得的东西（删掉的物品）变成空气，再清掉
+        let one = |i: &Item| unpack(&Some(Item { count: 1, ..i.clone() })).unwrap_or(Stack::new(world::AIR, 1));
+        lv.backpacks = self.backpacks.iter().map(|p| sim::backpack::clean(p.map(&mut |i| one(i)))).collect();
+        lv.upgrades = self.upgrades.iter().map(|u| sim::backpack::clean_upgrade(u.map(&mut |i| one(i)))).collect();
+        lv.refresh_looks();
+        lv.fertile = self.fertile.iter().map(|&p| p.into()).collect();
+        lv.wirenet = sim::tech::wire::Net::load(&self.wires);
+        world::mesh::clear_skins();
+        lv.veins = self.veins.clone();
+        lv.vein_chunks = self.vein_chunks.iter().map(|&[x, z]| (x, z)).collect();
+        lv.reservoirs = self.reservoirs.clone();
+        lv.res_chunks = self.res_chunks.iter().map(|&[x, z]| (x, z)).collect();
+        for (d, s) in lv.ender.iter_mut().zip(items(&self.ender)) {
+            *d = s;
+        }
+        let at = |p: IVec3| edits.get(&(p.x >> 4, p.z >> 4)).and_then(|e| e.get(&((p.x & 15) as u32 | ((p.z & 15) as u32) << 4 | (p.y as u32) << 8)).copied());
+        for b in &self.blocks {
+            let p = IVec3::from(b.pos);
+            let Some(id) = at(p) else { continue };
+            lv.restore(p, sim::level::kind(id), b.back(id));
+            // 区块加载器：还在计时的接着强制加载（TicketController 的检查）
+            if sim::tech::machine::mb_of(id) == Some(sim::tech::machine::Mb::ChunkLoader) && lv.entities.get(&p).and_then(|e| e.tech.as_ref()).is_some_and(|t| t.v[1] > 0) {
+                lv.forced.insert(p, sim::tech::chunkloader::chunks(p));
+            }
+        }
+        for (&(cx, cz), e) in edits {
+            for (&k, &id) in e.iter() {
+                lv.adopt(IVec3::new(cx * 16 + (k & 15) as i32, (k >> 8) as i32, cz * 16 + (k >> 4 & 15) as i32), id);
+            }
+        }
+        for &(d, p, at, f) in &self.ticks {
+            lv.schedule(at.into(), d, p, f);
+        }
+        for (p, v, id, t) in &self.falling {
+            if let Some(id) = world::id_of(id) {
+                lv.falling.push(Falling { pos: (*p).into(), old: (*p).into(), vel: (*v).into(), id, time: *t, fall: 0.0 });
+            }
+        }
+        for &(pos, dir, glow, ref item, rot) in &self.frames {
+            lv.frames.push(Frame { pos: pos.into(), dir: dir.min(5) as usize, glow, item: unpack(item), rot: rot % 8 });
+        }
+        for &(pos, yaw, ref gear) in &self.stands {
+            lv.stands.push(Stand { pos: pos.into(), old: pos.into(), vel: Default::default(), yaw, gear: std::array::from_fn(|i| gear.get(i).and_then(unpack)), hit: 0, on_ground: false });
+        }
+        for m in &self.maps {
+            let mut x = sim::map::Map::at(m.center, m.scale);
+            x.pixels = stretch(&m.pixels);
+            lv.add_map(x);
+        }
+        for (i, &(p, v, fuse)) in self.tnt.iter().enumerate() {
+            let barrel = self.tnt_barrel.get(i).copied().unwrap_or(false);
+            lv.tnt.push(Tnt { pos: p.into(), old: p.into(), vel: v.into(), fuse, barrel });
+        }
+        for (p, id, dir, extending, source, progress, old) in &self.moving {
+            if let Some(id) = world::id_of(id) {
+                lv.moving.insert((*p).into(), Moving { id, dir: (*dir).min(5), extending: *extending, source: *source, progress: *progress, old: *old });
+            }
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct PlayerData {
+    pub pos: [f64; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub mode: String,
+    pub flying: bool,
+    selected: usize,
+    items: Vec<Option<Item>>,
+    armor: Vec<Option<Item>>,
+    offhand: Option<Item>,
+    /// 饰品栏和它们显不显示；老存档没有。
+    #[serde(default)]
+    curios: Vec<Option<Item>>,
+    #[serde(default)]
+    hidden: Vec<bool>,
+    /// 存的那一刻鼠标上拿着的、合成格里的；读回来时放进物品栏。
+    loose: Vec<Item>,
+    /// 老存档没有：满血满饱食。
+    #[serde(default)]
+    vitals: Option<VitalsData>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    carry: Option<CarryData>,
+    /// 高级厨具架的记忆（KaleidoscopeGrillingRackMemory）：快捷栏第几格 → 架子位置、第几格。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rack: Vec<(usize, [i32; 3], u8)>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct VitalsData {
+    health: f32,
+    absorption: f32,
+    food: i32,
+    saturation: f32,
+    exhaustion: f32,
+    food_timer: i32,
+    air: i32,
+    fire: i32,
+    frozen: i32,
+    fall: f64,
+    /// (效果, 剩几刻, 等级)
+    effects: Vec<(String, i32, u8)>,
+    dead: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct WorldData {
+    version: u32,
+    /// 显示的名字；老存档没有，用目录名。
+    #[serde(default)]
+    pub name: String,
+    pub seed: u32,
+    terrain: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earth: Option<EarthData>,
+    /// 有树和花草以前就动过的列：那里不长，免得戳穿盖好的东西。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bare: Vec<(i32, i32)>,
+    pub time: f64,
+    pub player: PlayerData,
+    drops: Vec<Drop>,
+    #[serde(default)]
+    pub level: LevelData,
+    /// 老存档没有：进去时现放。
+    #[serde(default)]
+    mobs: Option<Vec<MobData>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    hives: Vec<HiveData>,
+    #[serde(default, skip_serializing_if = "RanchData::is_empty")]
+    ranch: RanchData,
+    /// FTB Essentials：家、路径点、/back、/fly /god /speed、套件。
+    #[serde(default, skip_serializing_if = "crate::essentials::Ess::is_empty")]
+    pub ess: crate::essentials::Ess,
+}
+
+/// 养殖的零碎：牛肚子下面的桶、喂食器、采空了的花（还要多久）、说过的提示。
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+struct RanchData {
+    /// (位置, 几份奶, 踢翻多久了)
+    pails: Vec<([f64; 3], u8, u16)>,
+    feeders: Vec<[i32; 3]>,
+    spent: Vec<([i32; 3], u64)>,
+    told: std::collections::BTreeSet<String>,
+}
+
+impl RanchData {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// 一只农场动物过得怎么样（sim::mob::farm::Care）。
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct CareData {
+    food: u8,
+    body: i8,
+    hunger: u16,
+    starve: u16,
+    milk: u16,
+    taken: u8,
+    egg: u16,
+    truffle: u16,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct HiveData {
+    pos: [i32; 3],
+    bees: Vec<GuestData>,
+    /// (口粮, 多久吃下一份)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    food: Option<(u8, u16)>,
+}
+
+impl HiveData {
+    fn of(p: IVec3, h: &bee::Hive) -> Self {
+        HiveData {
+            pos: p.to_array(),
+            bees: h.bees.iter().map(|g| GuestData { ticks: g.ticks, min: g.min, nectar: g.nectar, age: g.age, health: g.health, flower: g.flower.map(|f| f.to_array()) }).collect(),
+            food: Some((h.ration, h.meal)),
+        }
+    }
+
+    fn back(&self) -> bee::Hive {
+        let mut hive = bee::Hive::default();
+        hive.bees = self.bees.iter().map(|g| bee::Guest { ticks: g.ticks, min: g.min, nectar: g.nectar, age: g.age, health: g.health, flower: g.flower.map(Into::into) }).take(bee::ROOM).collect();
+        if let Some((ration, meal)) = self.food {
+            (hive.ration, hive.meal) = (ration.min(bee::RATION), meal);
+        }
+        hive
+    }
+}
+
+/// 抱着的东西（搬运）。
+#[derive(Serialize, Deserialize, Clone, Debug)]
+enum CarryData {
+    Block { id: String, inside: Option<Inside>, hive: Option<HiveData> },
+    Beast(MobData),
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct GuestData {
+    ticks: u32,
+    min: u32,
+    nectar: bool,
+    age: i32,
+    health: f32,
+    flower: Option<[i32; 3]>,
+}
+
+/// 绳子另一头：在人手里、哪根栅栏、第几只动物。
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "snake_case")]
+enum TieData {
+    Player,
+    Post([i32; 3]),
+    Mob(u32),
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct MobData {
+    kind: String,
+    pos: [f64; 3],
+    yaw: f32,
+    health: f32,
+    age: i32,
+    love: u16,
+    variant: u8,
+    color: u8,
+    flags: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    leash: Option<TieData>,
+    /// 摞在第几只头上。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    on: Option<u32>,
+    /// 蜜蜂的巢。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hive: Option<[i32; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    care: Option<CareData>,
+}
+
+impl PlayerData {
+    pub fn capture(p: &sim::player::Player, inv: &Inventory) -> Self {
+        use sim::player::GameMode::*;
+        Self {
+            pos: p.pos.to_array(),
+            yaw: p.y_rot,
+            pitch: p.x_rot,
+            mode: match p.mode {
+                Survival => "survival",
+                Creative => "creative",
+                Spectator => "spectator",
+            }
+            .into(),
+            flying: p.flying,
+            selected: inv.selected,
+            items: inv.items.iter().map(|&s| pack(s)).collect(),
+            armor: inv.armor.iter().map(|&s| pack(s)).collect(),
+            offhand: pack(inv.offhand),
+            curios: inv.curios.slots.iter().map(|&s| pack(s)).collect(),
+            hidden: inv.curios.hidden.to_vec(),
+            loose: std::iter::once(inv.carried).chain(inv.craft).filter_map(pack).collect(),
+            rack: inv.rack.iter().enumerate().filter_map(|(i, m)| m.map(|(p, k)| (i, p.to_array(), k))).collect(),
+            carry: inv.carry.as_deref().map(|l| match l {
+                Load::Block { id, inside, hive } => CarryData::Block { id: world::name_of(*id), inside: inside.as_ref().map(|b| Inside::of(IVec3::ZERO, b)), hive: hive.as_ref().map(|h| HiveData::of(IVec3::ZERO, h)) },
+                Load::Beast(m) => CarryData::Beast(MobData::of(m)),
+            }),
+            vitals: Some({
+                let v = &p.vitals;
+                VitalsData {
+                    health: v.health,
+                    absorption: v.absorption,
+                    food: v.food,
+                    saturation: v.saturation,
+                    exhaustion: v.exhaustion,
+                    food_timer: v.food_timer,
+                    air: v.air,
+                    fire: v.fire,
+                    frozen: v.frozen,
+                    fall: p.fall_distance,
+                    effects: v.effects.iter().map(|&(e, t, a)| (e.name().into(), t, a)).collect(),
+                    dead: v.dead.clone(),
+                }
+            }),
+        }
+    }
+
+    pub fn game_mode(&self) -> sim::player::GameMode {
+        match self.mode.as_str() {
+            "survival" => sim::player::GameMode::Survival,
+            "spectator" => sim::player::GameMode::Spectator,
+            _ => sim::player::GameMode::Creative,
+        }
+    }
+
+    /// 恢复血量、饥饿这些。
+    pub fn restore_vitals(&self, p: &mut sim::player::Player) {
+        let Some(d) = &self.vitals else { return };
+        let effect = sim::vitals::Effect::parse;
+        p.fall_distance = d.fall;
+        p.vitals = sim::vitals::Vitals {
+            health: d.health,
+            absorption: d.absorption,
+            food: d.food,
+            saturation: d.saturation,
+            exhaustion: d.exhaustion,
+            food_timer: d.food_timer,
+            air: d.air,
+            fire: d.fire,
+            frozen: d.frozen,
+            effects: d.effects.iter().filter_map(|(n, t, a)| Some((effect(n)?, *t, *a))).collect(),
+            dead: d.dead.clone(),
+            ..Default::default()
+        };
+    }
+
+    /// 恢复物品栏；放不下的返回出去（扔在脚边）。
+    pub fn restore(&self, inv: &mut Inventory) -> Vec<Stack> {
+        for (d, s) in inv.items.iter_mut().zip(&self.items) {
+            *d = unpack(s);
+        }
+        for (d, s) in inv.armor.iter_mut().zip(&self.armor) {
+            *d = unpack(s);
+        }
+        inv.offhand = unpack(&self.offhand);
+        for (d, s) in inv.curios.slots.iter_mut().zip(&self.curios) {
+            *d = unpack(s);
+        }
+        for (d, &s) in inv.curios.hidden.iter_mut().zip(&self.hidden) {
+            *d = s;
+        }
+        inv.selected = self.selected.min(8);
+        inv.rack = [None; 9];
+        for &(i, p, k) in self.rack.iter().filter(|r| r.0 < 9) {
+            inv.rack[i] = Some((glam::IVec3::from_array(p), k));
+        }
+        inv.carry = self.carry.as_ref().and_then(|c| match c {
+            CarryData::Block { id, inside, hive } => {
+                let id = world::id_of(id)?;
+                Some(Load::Block { id, inside: inside.as_ref().map(|b| b.back(id)), hive: hive.as_ref().map(HiveData::back) })
+            }
+            CarryData::Beast(d) => MobData::back(d).map(|m| Load::Beast(Box::new(m))),
+        }).map(Box::new);
+        let mut rest = Vec::new();
+        for i in &self.loose {
+            if let Some(s) = unpack(&Some(i.clone())) {
+                let left = inv.add(s, false);
+                if left > 0 {
+                    rest.push(Stack { count: left, ..s });
+                }
+            }
+        }
+        rest
+    }
+}
+
+impl WorldData {
+    pub fn capture(name: &str, seed: u32, earth: Option<EarthData>, time: f64, player: PlayerData, ents: &Entities, level: LevelData, mobs: &sim::mob::Mobs, told: &std::collections::BTreeSet<String>) -> Self {
+        let alive: Vec<&Mob> = mobs.list.iter().filter(|m| m.alive()).collect();
+        let tie = |t: Tie| {
+            Some(match t {
+                Tie::Player => TieData::Player,
+                Tie::Post(p) => TieData::Post(p.to_array()),
+                Tie::Mob(id) => TieData::Mob(alive.iter().position(|m| m.id == id)? as u32),
+            })
+        };
+        let mut hives: Vec<HiveData> = mobs
+            .hives
+            .iter()
+            .map(|(p, h)| HiveData::of(*p, h))
+            .collect();
+        hives.sort_by_key(|h| h.pos);
+        let now = mobs.now();
+        let mut ranch = RanchData {
+            pails: mobs.pails.iter().map(|p| (p.pos.to_array(), p.milk, p.spilt)).collect(),
+            feeders: mobs.feeders.iter().map(|p| p.to_array()).collect(),
+            spent: mobs.spent.iter().filter(|s| *s.1 > now).map(|(p, t)| (p.to_array(), t - now)).collect(),
+            told: told.clone(),
+        };
+        ranch.feeders.sort();
+        ranch.spent.sort();
+        let mobs = alive
+            .iter()
+            .map(|m| MobData { leash: m.leash.and_then(tie), on: (m.on != 0).then(|| alive.iter().position(|o| o.id == m.on)).flatten().map(|i| i as u32), ..MobData::of(m) })
+            .collect();
+        let drops = ents
+            .items
+            .iter()
+            .filter(|i| i.picked.is_none())
+            .filter_map(|i| {
+                Some(Drop { pos: i.pos.to_array(), delta: i.delta.to_array(), item: pack(Some(i.stack))?, age: i.age, pickup_delay: i.pickup_delay })
+            })
+            .collect();
+        Self { version: VERSION, name: name.into(), seed, terrain: if earth.is_some() { EARTH } else { FLAT }.into(), earth, bare: Vec::new(), time, player, drops, level, mobs: Some(mobs), hives, ranch, ess: Default::default() }
+    }
+
+    /// 说过的提示。
+    pub fn told(&self) -> std::collections::BTreeSet<String> {
+        self.ranch.told.clone()
+    }
+
+    pub fn restore_mobs(&self, mobs: &mut sim::mob::Mobs) {
+        for h in &self.hives {
+            mobs.hives.insert(h.pos.into(), h.back());
+        }
+        let r = &self.ranch;
+        mobs.pails = r.pails.iter().map(|&(p, milk, spilt)| sim::mob::farm::Pail { spilt, ..sim::mob::farm::Pail::new(p.into(), milk.min(3)) }).collect();
+        mobs.feeders = r.feeders.iter().map(|&p| p.into()).collect();
+        let now = mobs.now();
+        mobs.spent = r.spent.iter().map(|&(p, t)| (p.into(), now + t)).collect();
+        let Some(list) = &self.mobs else { return };
+        mobs.restore(list.iter().filter_map(MobData::back).collect());
+    }
+}
+
+impl MobData {
+    fn of(m: &Mob) -> Self {
+        let c = &m.care;
+        let care = m.kind.farm().then(|| CareData { food: c.food, body: c.body, hunger: c.hunger, starve: c.starve, milk: c.milk, taken: c.taken, egg: c.egg, truffle: c.truffle });
+        MobData { care, leash: None, on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }
+    }
+
+    fn back(d: &MobData) -> Option<Mob> {
+        use sim::mob::Kind;
+        {
+            let mut m = Mob::default();
+            m.kind = Kind::named(&d.kind)?;
+            (m.pos, m.yaw, m.health, m.age, m.love) = (d.pos.into(), d.yaw, d.health, d.age, d.love);
+            (m.variant, m.color, m.flags) = (d.variant, d.color & 15, d.flags);
+            m.leash = d.leash.as_ref().map(|t| match *t {
+                TieData::Player => Tie::Player,
+                TieData::Post(p) => Tie::Post(p.into()),
+                TieData::Mob(i) => Tie::Mob(i),
+            });
+            m.bee.hive = d.hive.map(Into::into);
+            match &d.care {
+                Some(c) => {
+                    let to = &mut m.care;
+                    (to.food, to.body, to.hunger, to.starve) = (c.food.min(m.kind.full()), c.body.clamp(-3, 3), c.hunger, c.starve);
+                    (to.milk, to.taken, to.egg, to.truffle) = (c.milk, c.taken, c.egg, c.truffle);
+                }
+                // 还没有养殖那会儿的存档：养过的都算驯服、喂饱
+                None if m.kind.farm() && m.has(sim::mob::flag::KEEP) => m.trust(),
+                None => {}
+            }
+            // 同 leash：先放第几只 + 1，Mobs.restore 换成编号
+            m.on = d.on.map_or(0, |i| i + 1);
+            Some(m)
+        }
+    }
+}
+
+impl WorldData {
+    pub fn restore_drops(&self, ents: &mut Entities) {
+        for d in &self.drops {
+            if let Some(s) = unpack(&Some(d.item.clone())) {
+                ents.spawn_item(d.pos.into(), d.delta.into(), s, d.pickup_delay);
+                if let Some(i) = ents.items.last_mut() {
+                    i.age = d.age;
+                }
+            }
+        }
+    }
+}
+
+struct Job {
+    regions: Vec<(Region, Vec<(Col, Arc<ColumnEdits>)>)>,
+    world: WorldData,
+}
+
+pub struct Save {
+    tx: Option<Sender<Job>>,
+    /// 没写成功的区域，下次再写。
+    failed: Receiver<Vec<Region>>,
+    worker: Option<JoinHandle<()>>,
+    /// 占住这个世界，另一个窗口打开时不会互相覆盖。
+    _lock: fs::File,
+    pub error: bool,
+}
+
+pub struct Loaded {
+    pub save: Save,
+    pub world: Option<WorldData>,
+    pub edits: HashMap<Col, Arc<ColumnEdits>>,
+}
+
+/// 打开（或新建）一个世界。失败时说明原因，这次就不保存。
+pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
+    let dir = root.join(name);
+    let rdir = dir.join("regions");
+    fs::create_dir_all(&rdir).map_err(|e| format!("建不了存档目录 {}：{e}", dir.display()))?;
+    let lock = lock(&dir.join("lock")).map_err(|_| "这个世界正被另一个窗口打开".to_string())?;
+
+    let wpath = dir.join("world.json");
+    let mut world = read(&wpath, |b| serde_json::from_slice::<WorldData>(b).map_err(|e| e.to_string()))?;
+    if let Some(w) = &world
+        && w.version > VERSION
+    {
+        return Err("这个存档是更新版本的游戏建的".into());
+    }
+    if let Some(w) = &world
+        && w.terrain != if w.earth.is_some() { EARTH } else { FLAT }
+        && !(w.earth.is_some() && w.terrain == EARTH_BARE)
+    {
+        return Err(format!("不认识这个世界的地形（{}）", w.terrain));
+    }
+    let mut edits = HashMap::new();
+    let mut seen = HashSet::new();
+    for e in fs::read_dir(&rdir).map_err(|e| e.to_string())?.flatten() {
+        let n = e.file_name().to_string_lossy().to_string();
+        let Some(base) = n.strip_suffix(".bin").or_else(|| n.strip_suffix(".bin.bak")) else { continue };
+        if !seen.insert(base.to_string()) {
+            continue;
+        }
+        if let Some(cols) = read(&rdir.join(format!("{base}.bin")), decode)? {
+            edits.extend(cols.into_iter().map(|(c, e)| (c, Arc::new(e))));
+        }
+    }
+    if let Some(w) = &mut world
+        && w.terrain == EARTH_BARE
+    {
+        w.bare = edits.keys().copied().collect();
+        w.bare.sort();
+    }
+
+    let (tx, rx) = channel::<Job>();
+    let (ftx, failed) = channel();
+    let worker = std::thread::Builder::new()
+        .name("save".into())
+        .spawn(move || {
+            while let Ok(job) = rx.recv() {
+                let mut bad = Vec::new();
+                for (r, cols) in job.regions {
+                    if let Err(e) = write(&rdir.join(format!("r.{}.{}.bin", r.0, r.1)), &encode(&cols)) {
+                        eprintln!("存档失败（区域 {} {}）：{e}", r.0, r.1);
+                        bad.push(r);
+                    }
+                }
+                let ok = serde_json::to_vec_pretty(&job.world).map_err(|e| e.to_string()).and_then(|b| write(&wpath, &b).map_err(|e| e.to_string()));
+                if let Err(e) = &ok {
+                    eprintln!("存档失败（world.json）：{e}");
+                }
+                if !bad.is_empty() || ok.is_err() {
+                    let _ = ftx.send(bad);
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(Loaded { save: Save { tx: Some(tx), failed, worker: Some(worker), _lock: lock, error: false }, world, edits })
+}
+
+impl Save {
+    /// 把改动交给后台线程写。主线程只复制引用，不等磁盘。
+    pub fn submit(&mut self, streamer: &mut world::stream::Streamer, world: WorldData) {
+        self.error = false;
+        self.poll(streamer);
+        let dirty = std::mem::take(&mut streamer.dirty_regions);
+        let mut regions: HashMap<Region, Vec<(Col, Arc<ColumnEdits>)>> = dirty.iter().map(|&r| (r, Vec::new())).collect();
+        if !dirty.is_empty() {
+            for (&c, e) in streamer.edits() {
+                if let Some(v) = regions.get_mut(&region_of(c)) {
+                    v.push((c, e.clone()));
+                }
+            }
+        }
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(Job { regions: regions.into_iter().collect(), world });
+        }
+    }
+
+    /// 收上次的写入结果：没写成的区域重新标记，下次再试。
+    pub fn poll(&mut self, streamer: &mut world::stream::Streamer) {
+        while let Ok(bad) = self.failed.try_recv() {
+            self.error = true;
+            streamer.dirty_regions.extend(bad);
+        }
+    }
+
+    /// 等后台全部写完（退出时用）。
+    pub fn finish(&mut self) {
+        self.tx = None;
+        if let Some(w) = self.worker.take() {
+            let _ = w.join();
+        }
+    }
+}
+
+/// 世界列表里的一项。
+pub struct Info {
+    pub dir: String,
+    pub name: String,
+    pub seed: u32,
+    pub earth: Option<EarthData>,
+    pub mode: String,
+    pub played: std::time::SystemTime,
+    /// 读不了的原因。
+    pub broken: Option<String>,
+}
+
+/// 列出所有世界，最近玩的在前。
+pub fn list(root: &Path) -> Vec<Info> {
+    let mut out = Vec::new();
+    for e in fs::read_dir(root).into_iter().flatten().flatten() {
+        let p = e.path().join("world.json");
+        let f = [p.clone(), suffix(&p, ".bak")].into_iter().find(|f| f.exists());
+        let Some(f) = f else { continue };
+        let dir = e.file_name().to_string_lossy().to_string();
+        let played = fs::metadata(&f).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+        let parse = |f: &Path| fs::read(f).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice::<WorldData>(&b).map_err(|e| e.to_string()));
+        out.push(match parse(&f).or_else(|e| parse(&suffix(&p, ".bak")).map_err(|_| e)) {
+            Ok(w) => Info { name: if w.name.is_empty() { dir.clone() } else { w.name }, dir, seed: w.seed, earth: w.earth, mode: w.player.mode, played, broken: None },
+            Err(e) => Info { name: dir.clone(), dir, seed: 0, earth: None, mode: String::new(), played, broken: Some(e) },
+        });
+    }
+    out.sort_by(|a, b| b.played.cmp(&a.played));
+    out
+}
+
+/// 新世界的目录名：去掉文件名不能用的字符，重名就加 (1)、(2)…（FileUtil.findAvailableName）。
+pub fn free_dir(root: &Path, name: &str) -> String {
+    let mut base: String = name.trim().chars().map(|c| if c.is_control() || "./\\:*?\"<>|\n\r\t`".contains(c) { '_' } else { c }).take(60).collect();
+    let up = base.to_uppercase();
+    let reserved = ["CON", "PRN", "AUX", "NUL"].contains(&up.as_str()) || (up.len() == 4 && (up.starts_with("COM") || up.starts_with("LPT")));
+    if base.is_empty() || reserved {
+        base = format!("World{base}");
+    }
+    if !root.join(&base).exists() {
+        return base;
+    }
+    (1..).map(|i| format!("{base} ({i})")).find(|n| !root.join(n).exists()).unwrap()
+}
+
+/// 种子框里的字：空 = 随机，数字 = 直接用，其他 = Java 的 String.hashCode（WorldOptions.parseSeed）。
+pub fn seed_of(s: &str) -> u32 {
+    let s = s.trim();
+    if s.is_empty() {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+        return (t.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) as u32;
+    }
+    match s.parse::<i64>() {
+        // 这里的种子只有 32 位：放得下就原样，放不下把高位折进来
+        Ok(v) if u32::try_from(v).is_ok() || i32::try_from(v).is_ok() => v as u32,
+        Ok(v) => (v ^ (v >> 32)) as u32,
+        Err(_) => s.encode_utf16().fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(c as i32)) as u32,
+    }
+}
+
+/// 世界目录：名字只能是 saves 下面的一层，别的一律不认。
+fn world_dir(root: &Path, dir: &str) -> Result<PathBuf, String> {
+    if dir.is_empty() || dir == "." || dir == ".." || dir.contains(['/', '\\', ':']) {
+        return Err("世界目录名不对".into());
+    }
+    let d = root.join(dir);
+    if d.join("world.json").exists() || d.join("world.json.bak").exists() { Ok(d) } else { Err("找不到这个世界".into()) }
+}
+
+const BUSY: &str = "这个世界正被另一个窗口打开";
+
+pub fn rename(root: &Path, dir: &str, name: &str) -> Result<(), String> {
+    let d = world_dir(root, dir)?;
+    let _lock = lock(&d.join("lock")).map_err(|_| BUSY)?;
+    let p = d.join("world.json");
+    let mut w = read(&p, |b| serde_json::from_slice::<WorldData>(b).map_err(|e| e.to_string()))?.ok_or("找不到这个世界")?;
+    w.name = name.trim().into();
+    write(&p, &serde_json::to_vec_pretty(&w).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+
+pub fn delete(root: &Path, dir: &str) -> Result<(), String> {
+    let d = world_dir(root, dir)?;
+    drop(lock(&d.join("lock")).map_err(|_| BUSY)?);
+    fs::remove_dir_all(&d).map_err(|e| e.to_string())
+}
+
+/// 备份成 `backups/<日期>_<世界>.zip`，返回 (文件名, 字节数)。
+pub fn backup(root: &Path, backups: &Path, dir: &str) -> Result<(String, u64), String> {
+    let d = world_dir(root, dir)?;
+    let _lock = lock(&d.join("lock")).map_err(|_| BUSY)?;
+    fs::create_dir_all(backups).map_err(|e| e.to_string())?;
+    let t = local_time(std::time::SystemTime::now());
+    let stem = format!("{:04}-{:02}-{:02}_{:02}-{:02}-{:02}_{dir}", t[0], t[1], t[2], t[3], t[4], t[5]);
+    let name = (0..).map(|i| if i == 0 { format!("{stem}.zip") } else { format!("{stem}_{i}.zip") }).find(|n| !backups.join(n).exists()).unwrap();
+    let path = backups.join(&name);
+    let tmp = suffix(&path, ".tmp");
+    let work = || -> Result<(), String> {
+        let mut z = zip::ZipWriter::new(fs::File::create(&tmp).map_err(|e| e.to_string())?);
+        let mut todo = vec![d.clone()];
+        while let Some(cur) = todo.pop() {
+            for e in fs::read_dir(&cur).map_err(|e| e.to_string())? {
+                let p = e.map_err(|e| e.to_string())?.path();
+                if p.is_dir() {
+                    todo.push(p);
+                } else if p.file_name().is_some_and(|n| n != "lock") {
+                    let rel = p.strip_prefix(root).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
+                    z.start_file(rel, zip::write::SimpleFileOptions::default()).map_err(|e| e.to_string())?;
+                    z.write_all(&fs::read(&p).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        z.finish().map_err(|e| e.to_string())?;
+        fs::rename(&tmp, &path).map_err(|e| e.to_string())
+    };
+    if let Err(e) = work() {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok((name, fs::metadata(&path).map_or(0, |m| m.len())))
+}
+
+/// 本地时间：年 月 日 时 分 秒。
+#[cfg(windows)]
+pub fn local_time(t: std::time::SystemTime) -> [u16; 6] {
+    use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
+    use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+    // FILETIME：1601 年起的 100 纳秒数
+    let ft = t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64 / 100) + 116_444_736_000_000_000;
+    let ft = FILETIME { dwLowDateTime: ft as u32, dwHighDateTime: (ft >> 32) as u32 };
+    let (mut utc, mut local): (SYSTEMTIME, SYSTEMTIME) = unsafe { std::mem::zeroed() };
+    unsafe {
+        if FileTimeToSystemTime(&ft, &mut utc) == 0 || SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local) == 0 {
+            local = utc;
+        }
+    }
+    [local.wYear, local.wMonth, local.wDay, local.wHour, local.wMinute, local.wSecond]
+}
+
+#[cfg(not(windows))]
+pub fn local_time(t: std::time::SystemTime) -> [u16; 6] {
+    let s = t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    // civil_from_days（UTC）
+    let z = s.div_euclid(86400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let d = s.rem_euclid(86400);
+    [(yoe + era * 400 + (m <= 2) as i64) as u16, m as u16, (doy - (153 * mp + 2) / 5 + 1) as u16, (d / 3600) as u16, (d / 60 % 60) as u16, (d % 60) as u16]
+}
+
+#[cfg(windows)]
+fn lock(p: &Path) -> std::io::Result<fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    fs::OpenOptions::new().write(true).create(true).truncate(false).share_mode(0).open(p)
+}
+
+#[cfg(not(windows))]
+fn lock(p: &Path) -> std::io::Result<fs::File> {
+    let f = fs::OpenOptions::new().write(true).create(true).truncate(false).open(p)?;
+    f.try_lock().map_err(std::io::Error::other)?;
+    Ok(f)
+}
+
+fn suffix(p: &Path, s: &str) -> PathBuf {
+    let mut o = p.as_os_str().to_owned();
+    o.push(s);
+    o.into()
+}
+
+fn write(p: &Path, data: &[u8]) -> std::io::Result<()> {
+    let tmp = suffix(p, ".tmp");
+    let mut f = fs::File::create(&tmp)?;
+    f.write_all(data)?;
+    f.sync_all()?;
+    drop(f);
+    if p.exists() {
+        fs::rename(p, suffix(p, ".bak"))?;
+    }
+    fs::rename(&tmp, p)
+}
+
+/// 先读正式文件，不行读备份。都没有 = None；有但都坏了：改名留着，报错（不覆盖）。
+fn read<T>(p: &Path, parse: impl Fn(&[u8]) -> Result<T, String>) -> Result<Option<T>, String> {
+    let bak = suffix(p, ".bak");
+    let mut why = None;
+    for f in [p, &bak] {
+        match fs::read(f) {
+            Ok(b) => match parse(&b) {
+                Ok(v) => {
+                    if let Some(w) = &why {
+                        eprintln!("存档文件 {} 坏了（{w}），已改用备份", p.display());
+                        // 把坏的挪开，免得下次保存时顶掉好的备份。
+                        let _ = fs::rename(p, suffix(p, ".damaged"));
+                    }
+                    return Ok(Some(v));
+                }
+                Err(e) => why = Some(e),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("读不了 {}：{e}", f.display())),
+        }
+    }
+    match why {
+        None => Ok(None),
+        Some(e) => Err(format!("{} 和它的备份都坏了：{e}", p.display())),
+    }
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    let mut c = !0u32;
+    for &b in data {
+        c ^= b as u32;
+        for _ in 0..8 {
+            c = if c & 1 != 0 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 };
+        }
+    }
+    !c
+}
+
+fn encode(cols: &[(Col, Arc<ColumnEdits>)]) -> Vec<u8> {
+    let mut o = Vec::new();
+    o.extend_from_slice(MAGIC);
+    o.extend_from_slice(&VERSION.to_le_bytes());
+    // 名表只放用到的
+    let mut ids: Vec<world::BlockId> = cols.iter().flat_map(|c| c.1.values().copied()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    o.extend_from_slice(&(ids.len() as u32).to_le_bytes());
+    for &id in &ids {
+        let n = world::name_of(id);
+        o.extend_from_slice(&(n.len() as u16).to_le_bytes());
+        o.extend_from_slice(n.as_bytes());
+    }
+    let mut cols: Vec<_> = cols.iter().filter(|c| !c.1.is_empty()).collect();
+    cols.sort_by_key(|c| c.0);
+    o.extend_from_slice(&(cols.len() as u32).to_le_bytes());
+    for (c, e) in cols {
+        o.extend_from_slice(&c.0.to_le_bytes());
+        o.extend_from_slice(&c.1.to_le_bytes());
+        o.extend_from_slice(&(e.len() as u32).to_le_bytes());
+        let mut v: Vec<(u32, world::BlockId)> = e.iter().map(|(&k, &id)| (k, id)).collect();
+        v.sort_unstable();
+        for (k, id) in v {
+            o.extend_from_slice(&k.to_le_bytes());
+            o.extend_from_slice(&(ids.binary_search(&id).unwrap() as u16).to_le_bytes());
+        }
+    }
+    let c = crc32(&o);
+    o.extend_from_slice(&c.to_le_bytes());
+    o
+}
+
+fn decode(b: &[u8]) -> Result<Vec<(Col, ColumnEdits)>, String> {
+    if b.len() < 20 || &b[..4] != MAGIC {
+        return Err("不是存档文件".into());
+    }
+    let (body, tail) = b.split_at(b.len() - 4);
+    if crc32(body).to_le_bytes() != tail {
+        return Err("校验不对".into());
+    }
+    let mut at = 4usize;
+    let mut take = |n: usize| -> Result<&[u8], String> {
+        let s = body.get(at..at + n).ok_or("文件不完整")?;
+        at += n;
+        Ok(s)
+    };
+    macro_rules! num {
+        ($t:ty) => {
+            <$t>::from_le_bytes(take(std::mem::size_of::<$t>())?.try_into().unwrap())
+        };
+    }
+    let version = num!(u32);
+    if version > VERSION {
+        return Err("版本比游戏新".into());
+    }
+    let n = num!(u32);
+    let mut ids = Vec::new();
+    for _ in 0..n {
+        let l = num!(u16) as usize;
+        let s = String::from_utf8_lossy(take(l)?).to_string();
+        // 已经去掉的方块当空气，别让整个世界打不开
+        ids.push(world::id_of(&s).unwrap_or(world::AIR));
+    }
+    let mut out = Vec::new();
+    for _ in 0..num!(u32) {
+        let c = (num!(i32), num!(i32));
+        let cnt = num!(u32);
+        let mut m = ColumnEdits::default();
+        for _ in 0..cnt {
+            let k = if version == 1 { num!(u16) as u32 } else { num!(u32) };
+            let id = ids.get(num!(u16) as usize).ok_or("方块序号超出名表")?;
+            m.insert(k, *id);
+        }
+        out.push((c, m));
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> Vec<(Col, Arc<ColumnEdits>)> {
+        let a: ColumnEdits = [(0, 1u32), (65535, 0), (2000 << 8 | 7, 4)].into_iter().collect();
+        let b: ColumnEdits = [(12, 5u32)].into_iter().collect();
+        vec![((-33, 40), Arc::new(a)), ((5, -1), Arc::new(b))]
+    }
+
+    #[test]
+    fn region_round_trip() {
+        let d = decode(&encode(&sample())).unwrap();
+        assert_eq!(d.len(), 2);
+        assert!(sample().iter().all(|(c, e)| d.iter().any(|(c2, e2)| c == c2 && **e == *e2)));
+    }
+
+    #[test]
+    fn worlds_list_rename_backup_delete() {
+        let root = std::env::temp_dir().join(format!("mcsv-list-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let p = sim::player::Player::new(glam::DVec3::ZERO, sim::player::GameMode::Survival);
+        let w = WorldData::capture("", 7, None, 0.0, PlayerData::capture(&p, &Inventory::default()), &Entities::new(), LevelData::default(), &sim::mob::Mobs::new(1), &Default::default());
+        // 老存档没有 name、level
+        let mut v = serde_json::to_value(&w).unwrap();
+        v.as_object_mut().unwrap().remove("name");
+        v.as_object_mut().unwrap().remove("level");
+        fs::create_dir_all(root.join("旧世界")).unwrap();
+        fs::write(root.join("旧世界/world.json"), v.to_string()).unwrap();
+        fs::create_dir_all(root.join("不是世界")).unwrap();
+        let l = list(&root);
+        assert_eq!((l.len(), l[0].name.as_str(), l[0].seed), (1, "旧世界", 7));
+        assert_eq!(free_dir(&root, "旧世界"), "旧世界 (1)");
+        assert_eq!(free_dir(&root, "a/b:c"), "a_b_c");
+        assert_eq!(free_dir(&root, ".."), "__");
+        rename(&root, "旧世界", "新名字").unwrap();
+        assert_eq!(list(&root)[0].name, "新名字");
+        let (z, n) = backup(&root, &root.join("backups"), "旧世界").unwrap();
+        assert!(n > 0 && root.join("backups").join(z).exists());
+        assert!(delete(&root, "不是世界").is_err() && delete(&root, "..").is_err() && delete(&root, "").is_err());
+        delete(&root, "旧世界").unwrap();
+        assert!(list(&root).is_empty());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn curios_round_trip() {
+        let p = sim::player::Player::new(glam::DVec3::ZERO, sim::player::GameMode::Survival);
+        let mut inv = Inventory::default();
+        inv.curios.slots[0] = Stack::named("ak47", 1);
+        inv.curios.slots[3] = Stack::named("clock", 1);
+        inv.curios.hidden[1] = true;
+        let mut v = serde_json::to_value(PlayerData::capture(&p, &inv)).unwrap();
+        let mut back = Inventory::default();
+        serde_json::from_value::<PlayerData>(v.clone()).unwrap().restore(&mut back);
+        assert_eq!((back.curios.slots, back.curios.hidden), (inv.curios.slots, inv.curios.hidden));
+        // 老存档没有：空的
+        v.as_object_mut().unwrap().retain(|k, _| k != "curios" && k != "hidden");
+        let mut back = Inventory::default();
+        serde_json::from_value::<PlayerData>(v).unwrap().restore(&mut back);
+        assert!(back.curios.slots.iter().all(|s| s.is_none()));
+    }
+
+    #[test]
+    fn vitals_round_trip() {
+        use sim::vitals::{Cause, Effect};
+        let mut p = sim::player::Player::new(glam::DVec3::ZERO, sim::player::GameMode::Survival);
+        p.hurt(Cause::Cactus, 5.0);
+        (p.vitals.food, p.vitals.air, p.vitals.fire, p.fall_distance) = (7, 90, 40, 2.5);
+        p.vitals.effects.push((Effect::Poison, 55, 1));
+        let d = PlayerData::capture(&p, &Inventory::default());
+        let mut v = serde_json::to_value(&d).unwrap();
+        let d: PlayerData = serde_json::from_value(v.clone()).unwrap();
+        let mut q = sim::player::Player::new(glam::DVec3::ZERO, sim::player::GameMode::Survival);
+        d.restore_vitals(&mut q);
+        assert_eq!((q.vitals.health, q.vitals.food, q.vitals.air, q.vitals.fire, q.fall_distance), (15.0, 7, 90, 40, 2.5));
+        assert_eq!(q.vitals.effects, p.vitals.effects);
+        // 老存档没有：满血
+        v.as_object_mut().unwrap().remove("vitals");
+        let mut q = sim::player::Player::new(glam::DVec3::ZERO, sim::player::GameMode::Survival);
+        serde_json::from_value::<PlayerData>(v).unwrap().restore_vitals(&mut q);
+        assert_eq!((q.vitals.health, q.vitals.food), (20.0, 20));
+    }
+
+    #[test]
+    fn level_round_trip() {
+        let mut lv = Level::new(1);
+        let id = |n: &str| world::blocks::reg().default_of(n).unwrap();
+        let p = IVec3::new(-3, 70, 20);
+        let e: ColumnEdits = [((p.x & 15) as u32 | ((p.z & 15) as u32) << 4 | (p.y as u32) << 8, id("chest"))].into_iter().collect();
+        let edits = HashMap::from([((p.x >> 4, p.z >> 4), Arc::new(e))]);
+        let mut items = vec![None; 27];
+        items[5] = Some(Stack { damage: 7, ..Stack::named("iron_pickaxe", 1).unwrap() });
+        lv.restore(p, sim::level::kind(id("chest")), BlockEntity { items: items.clone(), ..Default::default() });
+        lv.schedule(p, 9, -1, true);
+        let j = serde_json::to_string(&LevelData::capture(&lv, Some((p, 90.0)))).unwrap();
+        let d: LevelData = serde_json::from_str(&j).unwrap();
+        let mut b = Level::new(1);
+        d.restore(&mut b, &edits);
+        assert_eq!(b.entities[&p].items, items);
+        assert_eq!(b.waiting(), vec![(9, -1, p, true)]);
+        assert_eq!(d.spawn, Some((p.to_array(), 90.0)));
+    }
+
+    /// 烟花、地图、展示框、盔甲架、拴绳、蜂巢。
+    #[test]
+    fn things_round_trip() {
+        use sim::item::{Burst, Firework, firework, firework_id};
+        let f = Firework { flight: 3, bursts: vec![Burst { shape: 2, colors: vec![0xff0000], fade: vec![1, 2], trail: true, twinkle: false }] };
+        let rocket = Stack { tag: firework_id(&f), ..Stack::named("firework_rocket", 5).unwrap() };
+        let i = pack(Some(rocket));
+        let i: Option<Item> = serde_json::from_str(&serde_json::to_string(&i).unwrap()).unwrap();
+        assert_eq!((i.as_ref().unwrap().tag, firework(unpack(&i).unwrap().tag)), (0, &f));
+        let mut lv = Level::new(1);
+        let mut m = sim::map::Map::new(300.0, -20.0, 2);
+        (m.pixels[0], m.pixels[5000], m.pixels[16383]) = (7, 200, 9);
+        let tag = lv.add_map(m);
+        let map = Stack::named("filled_map", 1).map(|s| Stack { tag, ..s });
+        lv.frames.push(Frame { pos: IVec3::new(1, 2, 3), dir: 4, glow: true, item: map, rot: 3 });
+        let at = glam::DVec3::new(0.5, 64.0, 0.5);
+        lv.stands.push(Stand { pos: at, old: at, vel: Default::default(), yaw: 45.0, gear: [Stack::named("elytra", 1), None, None], hit: 0, on_ground: false });
+        let d: LevelData = serde_json::from_str(&serde_json::to_string(&LevelData::capture(&lv, None)).unwrap()).unwrap();
+        let mut b = Level::new(1);
+        d.restore(&mut b, &HashMap::new());
+        assert_eq!((&b.frames, &b.stands), (&lv.frames, &lv.stands));
+        assert_eq!((b.maps[0].center, b.maps[0].scale, &b.maps[0].pixels), (lv.maps[0].center, 2, &lv.maps[0].pixels));
+        // 牛拴在栅栏上，猪拴在牛身上，蜜蜂有巢
+        let mut mobs = sim::mob::Mobs::new(1);
+        let (cow, post) = (mobs.spawn(sim::mob::Kind::Cow, at, false, false), IVec3::new(2, 64, 2));
+        mobs.spawn(sim::mob::Kind::Pig, at, false, false);
+        mobs.list[0].leash = Some(Tie::Post(post));
+        mobs.list[1].leash = Some(Tie::Mob(cow));
+        mobs.add_hive(post);
+        let hive = mobs.hives.get_mut(&post).unwrap();
+        hive.bees = vec![bee::Guest { ticks: 5, min: 600, nectar: true, health: 10.0, flower: Some(post), ..Default::default() }];
+        (hive.ration, hive.meal) = (2, 700);
+        // 养熟的牛挤过一份；桶、喂食器、采空的花
+        mobs.list[0].trust();
+        (mobs.list[0].care.food, mobs.list[0].care.body, mobs.list[0].care.taken) = (8, -2, 1);
+        mobs.pails.push(sim::mob::farm::Pail::new(at, 2));
+        mobs.feeders.insert(post);
+        mobs.spent.insert(post, 900);
+        let told = std::collections::BTreeSet::from(["x".to_string()]);
+        let p = sim::player::Player::new(at, sim::player::GameMode::Survival);
+        let w = WorldData::capture("", 7, None, 0.0, PlayerData::capture(&p, &Inventory::default()), &Entities::new(), LevelData::default(), &mobs, &told);
+        let old = serde_json::to_string(&w).unwrap();
+        let w: WorldData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
+        let mut n = sim::mob::Mobs::new(1);
+        n.spawn(sim::mob::Kind::Cat, at, false, false);
+        n.list.clear();
+        w.restore_mobs(&mut n);
+        assert_eq!((&n.hives, &n.pails, &n.feeders, &n.spent, w.told()), (&mobs.hives, &mobs.pails, &mobs.feeders, &mobs.spent, told));
+        assert_eq!((n.list[0].care, n.list[0].kept(), n.list[1].has(sim::mob::flag::TRUST)), (mobs.list[0].care, true, false));
+        // 没有养殖那会儿的存档：养过的算驯服、喂饱
+        let mut v: serde_json::Value = serde_json::from_str(&old).unwrap();
+        for m in v["mobs"].as_array_mut().unwrap() {
+            m.as_object_mut().unwrap().remove("care");
+            m["flags"] = sim::mob::flag::KEEP.into();
+        }
+        let mut o = sim::mob::Mobs::new(1);
+        serde_json::from_value::<WorldData>(v).unwrap().restore_mobs(&mut o);
+        assert!(o.list.iter().all(|m| m.kept() && m.care.food == 10));
+        assert_eq!((n.list[0].leash, n.list[1].leash), (Some(Tie::Post(post)), Some(Tie::Mob(n.list[0].id))));
+    }
+
+    #[test]
+    fn seeds_like_java() {
+        assert_eq!(seed_of("12345"), 12345);
+        assert_eq!(seed_of("-1"), u32::MAX);
+        assert_eq!(seed_of("hello"), 99162322);
+    }
+
+    #[test]
+    fn damaged_file_uses_backup() {
+        let dir = std::env::temp_dir().join(format!("mcsv-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("r.0.0.bin");
+        write(&p, &encode(&sample())).unwrap();
+        write(&p, &encode(&sample()[..1])).unwrap(); // 第二次写：第一次的变成备份
+        let mut b = fs::read(&p).unwrap();
+        assert_eq!(read(&p, decode).unwrap().unwrap().len(), 1);
+        // 写坏一个字节 → 用备份（2 列），坏文件改名留着
+        b[30] ^= 0xff;
+        fs::write(&p, &b).unwrap();
+        assert_eq!(read(&p, decode).unwrap().unwrap().len(), 2);
+        assert!(suffix(&p, ".damaged").exists());
+        // 正式文件不在（改名中途断电）→ 用备份
+        assert_eq!(read(&p, decode).unwrap().unwrap().len(), 2);
+        // 两个都坏 → 报错而不是当成新世界
+        fs::write(&p, &b).unwrap();
+        fs::write(suffix(&p, ".bak"), &b[..10]).unwrap();
+        assert!(read(&p, decode).is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

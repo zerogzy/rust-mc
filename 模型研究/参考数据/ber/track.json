@@ -1,0 +1,162 @@
+{
+  "type": "create:track",
+  "renderer": "com.simibubi.create.content.trains.track.TrackRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {},
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:track",
+      "state": "shape=zo,turn=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:track",
+      "state": "shape=none,turn=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:track",
+      "state": "shape=xo,turn=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:track",
+      "state": "shape=pd,turn=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:track",
+      "state": "shape=nd,turn=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:track",
+      "state": "shape=an,turn=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:track",
+      "state": "shape=as,turn=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:track",
+      "state": "shape=ae,turn=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:track",
+      "state": "shape=aw,turn=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:track",
+      "state": "shape=tn,turn=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:track",
+      "state": "shape=ts,turn=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:track",
+      "state": "shape=te,turn=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:track",
+      "state": "shape=tw,turn=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:track",
+      "state": "shape=cr_o,turn=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:track",
+      "state": "shape=cr_d,turn=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:track",
+      "state": "shape=cr_pdx,turn=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:track",
+      "state": "shape=cr_pdz,turn=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:track",
+      "state": "shape=cr_ndx,turn=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:track",
+      "state": "shape=cr_ndz,turn=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:track",
+      "state": "shape=zo,turn=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:track",
+      "state": "shape=zo,turn=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    }
+  ]
+}

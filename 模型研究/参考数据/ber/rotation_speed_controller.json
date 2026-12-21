@@ -1,0 +1,283 @@
+{
+  "type": "create:rotation_speed_controller",
+  "renderer": "com.simibubi.create.content.kinetics.speedController.SpeedControllerRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [5.960464e-08, 0.375, 0.375],
+        [0.9999999, 0.625, 0.625]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 0.375, 2.980232e-08],
+        [0.625, 0.625, 1]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:rotation_speed_controller",
+      "state": "axis=x",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "entity_solid"
+        }
+      ]
+    },
+    {
+      "block": "create:rotation_speed_controller",
+      "state": "axis=x",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "entity_solid"
+        }
+      ]
+    },
+    {
+      "block": "create:rotation_speed_controller",
+      "state": "axis=x",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "entity_solid"
+        }
+      ]
+    },
+    {
+      "block": "create:rotation_speed_controller",
+      "state": "axis=x",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "entity_solid"
+        }
+      ]
+    },
+    {
+      "block": "create:rotation_speed_controller",
+      "state": "axis=x",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "entity_solid"
+        }
+      ]
+    },
+    {
+      "block": "create:rotation_speed_controller",
+      "state": "axis=x",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "entity_solid"
+        }
+      ]
+    },
+    {
+      "block": "create:rotation_speed_controller",
+      "state": "axis=z",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "entity_solid"
+        }
+      ]
+    },
+    {
+      "block": "create:rotation_speed_controller",
+      "state": "axis=z",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "entity_solid"
+        }
+      ]
+    },
+    {
+      "block": "create:rotation_speed_controller",
+      "state": "axis=z",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "entity_solid"
+        }
+      ]
+    },
+    {
+      "block": "create:rotation_speed_controller",
+      "state": "axis=z",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "entity_solid"
+        }
+      ]
+    },
+    {
+      "block": "create:rotation_speed_controller",
+      "state": "axis=z",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "entity_solid"
+        }
+      ]
+    },
+    {
+      "block": "create:rotation_speed_controller",
+      "state": "axis=z",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "entity_solid"
+        }
+      ]
+    }
+  ]
+}

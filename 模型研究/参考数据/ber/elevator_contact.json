@@ -1,0 +1,77 @@
+{
+  "type": "create:elevator_contact",
+  "renderer": null,
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {},
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:elevator_contact",
+      "state": "calling=false,facing=south,powered=false,powering=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:elevator_contact",
+      "state": "calling=true,facing=south,powered=false,powering=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:elevator_contact",
+      "state": "calling=false,facing=north,powered=false,powering=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:elevator_contact",
+      "state": "calling=false,facing=east,powered=false,powering=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:elevator_contact",
+      "state": "calling=false,facing=west,powered=false,powering=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:elevator_contact",
+      "state": "calling=false,facing=up,powered=false,powering=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:elevator_contact",
+      "state": "calling=false,facing=down,powered=false,powering=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:elevator_contact",
+      "state": "calling=false,facing=south,powered=true,powering=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:elevator_contact",
+      "state": "calling=false,facing=south,powered=false,powering=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    }
+  ]
+}

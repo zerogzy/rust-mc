@@ -1,0 +1,451 @@
+{
+  "type": "create:repackager",
+  "renderer": "com.simibubi.create.content.logistics.packager.PackagerRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/packager/hatch_closed": {
+      "vertex_count": 24,
+      "sprites": ["create:block/packager_details", "create:block/packager_iris_closed"],
+      "bounds": [
+        [0.06562501, 0.06562501, 0.4375],
+        [0.934375, 0.934375, 0.628125]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/repackager/tray": {
+      "vertex_count": 24,
+      "sprites": ["create:block/packager_details"],
+      "bounds": [
+        [0.125, 0.125, 0.125],
+        [0.875, 0.25, 0.875]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:repackager",
+      "state": "facing=north,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0.49999],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0.863309, 0, 0, 0.068345, 0, 0.143885, 0, 0.115558, 0, 0, 3.934426, -1.596311],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/packager_details", "create:block/packager_iris_closed"],
+          "sprite_to": ["create:block/packager_details"],
+          "uv_shift_px_u": [-16.985, -13.991, -5.009, -2.015, -0.998, 0.998],
+          "uv_shift_px_v": [-28.975, -16.998, -15.002, -12.975, -3.025, -0.998, 0.012, 0.998, 11.988, 12.975, 16.012, 27.988],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:repackager",
+      "state": "facing=north,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0.49999],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0.863309, 0, 0, 0.068345, 0, 0.143885, 0, 0.115558, 0, 0, 3.934426, -1.596311],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/packager_details", "create:block/packager_iris_closed"],
+          "sprite_to": ["create:block/packager_details"],
+          "uv_shift_px_u": [-16.985, -13.991, -5.009, -2.015, -0.998, 0.998],
+          "uv_shift_px_v": [-28.975, -16.998, -15.002, -12.975, -3.025, -0.998, 0.012, 0.998, 11.988, 12.975, 16.012, 27.988],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:repackager",
+      "state": "facing=east,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 0.50001, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 3.934426, -1.596311, 0, 0.143885, 0, 0.115558, -0.863309, 0, 0, 0.931655],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/packager_details", "create:block/packager_iris_closed"],
+          "sprite_to": ["create:block/packager_details"],
+          "uv_shift_px_u": [-16.985, -13.991, -5.009, -2.015, -0.998, 0.998],
+          "uv_shift_px_v": [-28.975, -16.998, -15.002, -12.975, -3.025, -0.998, 0.012, 0.998, 11.988, 12.975, 16.012, 27.988],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:repackager",
+      "state": "facing=east,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 0.50001, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 3.934426, -1.596311, 0, 0.143885, 0, 0.115558, -0.863309, 0, 0, 0.931655],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/packager_details", "create:block/packager_iris_closed"],
+          "sprite_to": ["create:block/packager_details"],
+          "uv_shift_px_u": [-16.985, -13.991, -5.009, -2.015, -0.998, 0.998],
+          "uv_shift_px_v": [-28.975, -16.998, -15.002, -12.975, -3.025, -0.998, 0.012, 0.998, 11.988, 12.975, 16.012, 27.988],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:repackager",
+      "state": "facing=south,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.50001],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.863309, 0, 0, 0.931655, 0, 0.143885, 0, 0.115558, 0, 0, -3.934426, 2.596311],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/packager_details", "create:block/packager_iris_closed"],
+          "sprite_to": ["create:block/packager_details"],
+          "uv_shift_px_u": [-16.985, -13.991, -5.009, -2.015, -0.998, 0.998],
+          "uv_shift_px_v": [-28.975, -16.998, -15.002, -12.975, -3.025, -0.998, 0.012, 0.998, 11.988, 12.975, 16.012, 27.988],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:repackager",
+      "state": "facing=south,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.50001],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.863309, 0, 0, 0.931655, 0, 0.143885, 0, 0.115558, 0, 0, -3.934426, 2.596311],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/packager_details", "create:block/packager_iris_closed"],
+          "sprite_to": ["create:block/packager_details"],
+          "uv_shift_px_u": [-16.985, -13.991, -5.009, -2.015, -0.998, 0.998],
+          "uv_shift_px_v": [-28.975, -16.998, -15.002, -12.975, -3.025, -0.998, 0.012, 0.998, 11.988, 12.975, 16.012, 27.988],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:repackager",
+      "state": "facing=west,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0.49999, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -3.934426, 2.596311, 0, 0.143885, 0, 0.115558, 0.863309, 0, 0, 0.068345],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/packager_details", "create:block/packager_iris_closed"],
+          "sprite_to": ["create:block/packager_details"],
+          "uv_shift_px_u": [-16.985, -13.991, -5.009, -2.015, -0.998, 0.998],
+          "uv_shift_px_v": [-28.975, -16.998, -15.002, -12.975, -3.025, -0.998, 0.012, 0.998, 11.988, 12.975, 16.012, 27.988],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:repackager",
+      "state": "facing=west,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0.49999, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -3.934426, 2.596311, 0, 0.143885, 0, 0.115558, 0.863309, 0, 0, 0.068345],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/packager_details", "create:block/packager_iris_closed"],
+          "sprite_to": ["create:block/packager_details"],
+          "uv_shift_px_u": [-16.985, -13.991, -5.009, -2.015, -0.998, 0.998],
+          "uv_shift_px_v": [-28.975, -16.998, -15.002, -12.975, -3.025, -0.998, 0.012, 0.998, 11.988, 12.975, 16.012, 27.988],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:repackager",
+      "state": "facing=up,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 0.50001, 0, 1, 0, 0],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -3.934426, 2.596311, 0, 0.143885, 0, 0.115558, 0.863309, 0, 0, 0.068345],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/packager_details", "create:block/packager_iris_closed"],
+          "sprite_to": ["create:block/packager_details"],
+          "uv_shift_px_u": [-16.985, -13.991, -5.009, -2.015, -0.998, 0.998],
+          "uv_shift_px_v": [-28.975, -16.998, -15.002, -12.975, -3.025, -0.998, 0.012, 0.998, 11.988, 12.975, 16.012, 27.988],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:repackager",
+      "state": "facing=up,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 0.50001, 0, 1, 0, 0],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -3.934426, 2.596311, 0, 0.143885, 0, 0.115558, 0.863309, 0, 0, 0.068345],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/packager_details", "create:block/packager_iris_closed"],
+          "sprite_to": ["create:block/packager_details"],
+          "uv_shift_px_u": [-16.985, -13.991, -5.009, -2.015, -0.998, 0.998],
+          "uv_shift_px_v": [-28.975, -16.998, -15.002, -12.975, -3.025, -0.998, 0.012, 0.998, 11.988, 12.975, 16.012, 27.988],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:repackager",
+      "state": "facing=down,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0.49999, 0, -1, 0, 1],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -3.934426, 2.596311, 0, 0.143885, 0, 0.115558, 0.863309, 0, 0, 0.068345],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/packager_details", "create:block/packager_iris_closed"],
+          "sprite_to": ["create:block/packager_details"],
+          "uv_shift_px_u": [-16.985, -13.991, -5.009, -2.015, -0.998, 0.998],
+          "uv_shift_px_v": [-28.975, -16.998, -15.002, -12.975, -3.025, -0.998, 0.012, 0.998, 11.988, 12.975, 16.012, 27.988],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:repackager",
+      "state": "facing=down,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0.49999, 0, -1, 0, 1],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -3.934426, 2.596311, 0, 0.143885, 0, 0.115558, 0.863309, 0, 0, 0.068345],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "sprite_from": ["create:block/packager_details", "create:block/packager_iris_closed"],
+          "sprite_to": ["create:block/packager_details"],
+          "uv_shift_px_u": [-16.985, -13.991, -5.009, -2.015, -0.998, 0.998],
+          "uv_shift_px_v": [-28.975, -16.998, -15.002, -12.975, -3.025, -0.998, 0.012, 0.998, 11.988, 12.975, 16.012, 27.988],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    }
+  ]
+}

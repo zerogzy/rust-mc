@@ -1,0 +1,1040 @@
+{
+  "flywheel_backend_on": false,
+  "summary": {
+    "create:adjustable_chain_gearshift": {
+      "renderer": "com.simibubi.create.content.kinetics.base.ShaftRenderer",
+      "frames": 48,
+      "parts_ok": 48,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]"]
+    },
+    "create:analog_lever": {
+      "renderer": "com.simibubi.create.content.redstone.analogLever.AnalogLeverRenderer",
+      "frames": 12,
+      "parts_ok": 24,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/analog_lever/handle", "CachedBuffers.PARTIAL create:block/analog_lever/indicator"]
+    },
+    "create:andesite_tunnel": {
+      "renderer": "com.simibubi.create.content.logistics.tunnel.BeltTunnelRenderer",
+      "frames": 12,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/belt_tunnel/flap"]
+    },
+    "create:backtank": {
+      "renderer": "com.simibubi.create.content.equipment.armor.BacktankRenderer",
+      "frames": 96,
+      "parts_ok": 192,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs", "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input", "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs", "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input"]
+    },
+    "create:basin": {
+      "renderer": "com.simibubi.create.content.processing.basin.BasinRenderer",
+      "frames": 5,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:belt": {
+      "renderer": "com.simibubi.create.content.kinetics.belt.BeltRenderer",
+      "frames": 78,
+      "parts_ok": 216,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/belt_pulley@west", "CachedBuffers.PARTIAL create:block/belt/diagonal_end", "CachedBuffers.PARTIAL create:block/belt/diagonal_start", "CachedBuffers.PARTIAL create:block/belt/end", "CachedBuffers.PARTIAL create:block/belt/end_bottom", "CachedBuffers.PARTIAL create:block/belt/middle", "CachedBuffers.PARTIAL create:block/belt/middle_bottom", "CachedBuffers.PARTIAL create:block/belt/start", "CachedBuffers.PARTIAL create:block/belt/start_bottom"]
+    },
+    "create:blaze_heater": {
+      "renderer": "com.simibubi.create.content.processing.burner.BlazeBurnerRenderer",
+      "frames": 20,
+      "parts_ok": 40,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/blaze_burner/blaze/idle", "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/inert", "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/super", "CachedBuffers.PARTIAL create:block/blaze_burner/rods_large", "CachedBuffers.PARTIAL create:block/blaze_burner/rods_small", "CachedBuffers.PARTIAL create:block/blaze_burner/superheated_rods_large", "CachedBuffers.PARTIAL create:block/blaze_burner/superheated_rods_small"]
+    },
+    "create:bogey": {
+      "renderer": "com.simibubi.create.content.trains.bogey.BogeyBlockEntityRenderer",
+      "frames": 8,
+      "parts_ok": 56,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.GENERIC_BLOCK create:shaft[axis=x,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:shaft[axis=z,waterlogged=false]", "CachedBuffers.PARTIAL create:block/track/bogey/bogey_drive", "CachedBuffers.PARTIAL create:block/track/bogey/bogey_drive_belt", "CachedBuffers.PARTIAL create:block/track/bogey/bogey_drive_piston", "CachedBuffers.PARTIAL create:block/track/bogey/bogey_drive_wheel", "CachedBuffers.PARTIAL create:block/track/bogey/bogey_drive_wheel_pin", "CachedBuffers.PARTIAL create:block/track/bogey/bogey_frame", "CachedBuffers.PARTIAL create:block/track/bogey/bogey_wheel"]
+    },
+    "create:brass_tunnel": {
+      "renderer": "com.simibubi.create.content.logistics.tunnel.BeltTunnelRenderer",
+      "frames": 12,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/belt_tunnel/flap"]
+    },
+    "create:cart_assembler": {
+      "renderer": null,
+      "frames": 9,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:chain_conveyor": {
+      "renderer": "com.simibubi.create.content.kinetics.chainConveyor.ChainConveyorRenderer",
+      "frames": 6,
+      "parts_ok": 12,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/chain_conveyor/shaft", "CachedBuffers.PARTIAL create:block/chain_conveyor/wheel"]
+    },
+    "create:chassis": {
+      "renderer": null,
+      "frames": 31,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:chute": {
+      "renderer": "com.simibubi.create.content.logistics.chute.ChuteRenderer",
+      "frames": 9,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:clipboard": {
+      "renderer": null,
+      "frames": 8,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:clockwork_bearing": {
+      "renderer": "com.simibubi.create.content.contraptions.bearing.BearingRenderer",
+      "frames": 36,
+      "parts_ok": 72,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west", "CachedBuffers.PARTIAL create:block/bearing/top"]
+    },
+    "create:clutch": {
+      "renderer": "com.simibubi.create.content.kinetics.transmission.SplitShaftRenderer",
+      "frames": 36,
+      "parts_ok": 72,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west"]
+    },
+    "create:content_observer": {
+      "renderer": "com.simibubi.create.foundation.blockEntity.renderer.SmartBlockEntityRenderer",
+      "frames": 24,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:contraption_controls": {
+      "renderer": "com.simibubi.create.content.contraptions.actors.contraptionControls.ContraptionControlsRenderer",
+      "frames": 7,
+      "parts_ok": 14,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/button@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/button@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/button@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/button@west", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/indicator_0@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/indicator_0@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/indicator_0@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/contraption_controls/indicator_0@west"]
+    },
+    "create:copycat": {
+      "renderer": null,
+      "frames": 28,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:creative_crate": {
+      "renderer": "com.simibubi.create.foundation.blockEntity.renderer.SmartBlockEntityRenderer",
+      "frames": 6,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:creative_fluid_tank": {
+      "renderer": "com.simibubi.create.content.fluids.tank.FluidTankRenderer",
+      "frames": 24,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:crushing_wheel": {
+      "renderer": "com.simibubi.create.content.kinetics.base.KineticBlockEntityRenderer",
+      "frames": 18,
+      "parts_ok": 18,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["KineticBlockEntityRenderer.KINETIC_BLOCK create:crushing_wheel[axis=x]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:crushing_wheel[axis=y]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:crushing_wheel[axis=z]"]
+    },
+    "create:crushing_wheel_controller": {
+      "renderer": null,
+      "frames": 12,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:cuckoo_clock": {
+      "renderer": "com.simibubi.create.content.kinetics.clock.CuckooClockRenderer",
+      "frames": 48,
+      "parts_ok": 240,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west", "CachedBuffers.PARTIAL create:block/cuckoo_clock/hour_hand", "CachedBuffers.PARTIAL create:block/cuckoo_clock/left_door", "CachedBuffers.PARTIAL create:block/cuckoo_clock/minute_hand", "CachedBuffers.PARTIAL create:block/cuckoo_clock/right_door"]
+    },
+    "create:cursed_bell": {
+      "renderer": "com.simibubi.create.content.equipment.bell.BellRenderer",
+      "frames": 8,
+      "parts_ok": 8,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/haunted_bell"]
+    },
+    "create:deployer": {
+      "renderer": "com.simibubi.create.content.kinetics.deployer.DeployerRenderer",
+      "frames": 72,
+      "parts_ok": 216,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/deployer/hand_pointing", "CachedBuffers.PARTIAL create:block/deployer/pole", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]"]
+    },
+    "create:depot": {
+      "renderer": "com.simibubi.create.content.logistics.depot.DepotRenderer",
+      "frames": 2,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:desk_bell": {
+      "renderer": "com.simibubi.create.content.redstone.deskBell.DeskBellRenderer",
+      "frames": 24,
+      "parts_ok": 24,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/desk_bell/bell", "CachedBuffers.PARTIAL create:block/desk_bell/plunger"]
+    },
+    "create:display_link": {
+      "renderer": "com.simibubi.create.content.redstone.displayLink.LinkBulbRenderer",
+      "frames": 12,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:drill": {
+      "renderer": "com.simibubi.create.content.kinetics.drill.DrillRenderer",
+      "frames": 72,
+      "parts_ok": 72,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_drill/head@down", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_drill/head@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_drill/head@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_drill/head@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_drill/head@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_drill/head@west"]
+    },
+    "create:elevator_contact": {
+      "renderer": null,
+      "frames": 9,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:elevator_pulley": {
+      "renderer": "com.simibubi.create.content.contraptions.elevator.ElevatorPulleyRenderer",
+      "frames": 24,
+      "parts_ok": 72,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/elevator_pulley/rope_coil@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/elevator_pulley/rope_coil@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/elevator_pulley/rope_coil@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/elevator_pulley/rope_coil@west", "CachedBuffers.PARTIAL create:block/elevator_pulley/pulley_magnet", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]"]
+    },
+    "create:encased_cogwheel": {
+      "renderer": "com.simibubi.create.content.kinetics.simpleRelays.encased.EncasedCogRenderer",
+      "frames": 144,
+      "parts_ok": 288,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaftless@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaftless@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaftless@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west"]
+    },
+    "create:encased_fan": {
+      "renderer": "com.simibubi.create.content.kinetics.fan.EncasedFanRenderer",
+      "frames": 36,
+      "parts_ok": 72,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@down", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@west", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west"]
+    },
+    "create:encased_fluid_pipe": {
+      "renderer": null,
+      "frames": 7,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:encased_large_cogwheel": {
+      "renderer": "com.simibubi.create.content.kinetics.simpleRelays.encased.EncasedCogRenderer",
+      "frames": 144,
+      "parts_ok": 288,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west"]
+    },
+    "create:encased_shaft": {
+      "renderer": "com.simibubi.create.content.kinetics.base.ShaftRenderer",
+      "frames": 276,
+      "parts_ok": 276,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]"]
+    },
+    "create:factory_panel": {
+      "renderer": "com.simibubi.create.content.logistics.factoryBoard.FactoryPanelRenderer",
+      "frames": 8,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:fake_track": {
+      "renderer": null,
+      "frames": 2,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:flap_display": {
+      "renderer": "com.simibubi.create.content.trains.display.FlapDisplayRenderer",
+      "frames": 42,
+      "parts_ok": 42,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaftless@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaftless@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaftless@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaftless@west"]
+    },
+    "create:fluid_pipe": {
+      "renderer": null,
+      "frames": 8,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:fluid_tank": {
+      "renderer": "com.simibubi.create.content.fluids.tank.FluidTankRenderer",
+      "frames": 24,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:fluid_valve": {
+      "renderer": "com.simibubi.create.content.fluids.pipes.valve.FluidValveRenderer",
+      "frames": 54,
+      "parts_ok": 108,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/fluid_valve/pointer", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]"]
+    },
+    "create:flywheel": {
+      "renderer": "com.simibubi.create.content.kinetics.flywheel.FlywheelRenderer",
+      "frames": 18,
+      "parts_ok": 36,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.GENERIC_BLOCK create:flywheel[axis=x]", "CachedBuffers.GENERIC_BLOCK create:flywheel[axis=y]", "CachedBuffers.GENERIC_BLOCK create:flywheel[axis=z]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]"]
+    },
+    "create:funnel": {
+      "renderer": "com.simibubi.create.content.logistics.funnel.FunnelRenderer",
+      "frames": 36,
+      "parts_ok": 128,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/belt_funnel/flap", "CachedBuffers.PARTIAL create:block/funnel/flap"]
+    },
+    "create:gantry_pinion": {
+      "renderer": "com.simibubi.create.content.contraptions.gantry.GantryCarriageRenderer",
+      "frames": 72,
+      "parts_ok": 144,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/gantry_carriage/wheels", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]"]
+    },
+    "create:gantry_shaft": {
+      "renderer": "com.simibubi.create.content.kinetics.base.KineticBlockEntityRenderer",
+      "frames": 60,
+      "parts_ok": 60,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=down,part=single,powered=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=east,part=single,powered=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=end,powered=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=middle,powered=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=single,powered=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=single,powered=true]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=start,powered=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=south,part=single,powered=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=up,part=single,powered=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=west,part=single,powered=false]"]
+    },
+    "create:gearbox": {
+      "renderer": "com.simibubi.create.content.kinetics.gearbox.GearboxRenderer",
+      "frames": 18,
+      "parts_ok": 72,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west"]
+    },
+    "create:gearshift": {
+      "renderer": "com.simibubi.create.content.kinetics.transmission.SplitShaftRenderer",
+      "frames": 36,
+      "parts_ok": 72,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west"]
+    },
+    "create:glass_fluid_pipe": {
+      "renderer": "com.simibubi.create.content.fluids.pipes.TransparentStraightPipeRenderer",
+      "frames": 12,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:hand_crank": {
+      "renderer": "com.simibubi.create.content.kinetics.crank.HandCrankRenderer",
+      "frames": 72,
+      "parts_ok": 144,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/hand_crank/handle@down", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/hand_crank/handle@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/hand_crank/handle@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/hand_crank/handle@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/hand_crank/handle@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/hand_crank/handle@west", "KineticBlockEntityRenderer.KINETIC_BLOCK create:hand_crank[facing=down,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:hand_crank[facing=down,waterlogged=true]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:hand_crank[facing=east,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:hand_crank[facing=east,waterlogged=true]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:hand_crank[facing=north,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:hand_crank[facing=north,waterlogged=true]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:hand_crank[facing=south,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:hand_crank[facing=south,waterlogged=true]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:hand_crank[facing=up,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:hand_crank[facing=up,waterlogged=true]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:hand_crank[facing=west,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:hand_crank[facing=west,waterlogged=true]"]
+    },
+    "create:harvester": {
+      "renderer": "com.simibubi.create.content.contraptions.actors.harvester.HarvesterRenderer",
+      "frames": 8,
+      "parts_ok": 8,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/mechanical_harvester/blade"]
+    },
+    "create:hose_pulley": {
+      "renderer": "com.simibubi.create.content.fluids.hosePulley.HosePulleyRenderer",
+      "frames": 24,
+      "parts_ok": 72,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/hose_pulley/hose_coil@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/hose_pulley/hose_coil@south", "CachedBuffers.PARTIAL create:block/hose_pulley/pulley_magnet", "CachedBuffers.PARTIAL create:block/hose_pulley/rope", "CachedBuffers.PARTIAL create:block/hose_pulley/rope_half", "CachedBuffers.PARTIAL create:block/hose_pulley/rope_half_magnet", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]"]
+    },
+    "create:item_drain": {
+      "renderer": "com.simibubi.create.content.fluids.drain.ItemDrainRenderer",
+      "frames": 1,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:item_hatch": {
+      "renderer": "com.simibubi.create.foundation.blockEntity.renderer.SmartBlockEntityRenderer",
+      "frames": 16,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:item_vault": {
+      "renderer": null,
+      "frames": 4,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:large_water_wheel": {
+      "renderer": "com.simibubi.create.content.kinetics.waterwheel.WaterWheelRenderer",
+      "frames": 36,
+      "parts_ok": 36,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=x,extension=false], material=Block{minecraft:spruce_planks}]", "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=x,extension=true], material=Block{minecraft:spruce_planks}]", "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=y,extension=false], material=Block{minecraft:spruce_planks}]", "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=y,extension=true], material=Block{minecraft:spruce_planks}]", "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=z,extension=false], material=Block{minecraft:spruce_planks}]", "WaterWheelRenderer.WATER_WHEEL ModelKey[large=true, state=Block{create:large_water_wheel}[axis=z,extension=true], material=Block{minecraft:spruce_planks}]"]
+    },
+    "create:lectern_controller": {
+      "renderer": "com.simibubi.create.content.redstone.link.controller.LecternControllerRenderer",
+      "frames": 16,
+      "parts_ok": 112,
+      "parts_bad_fit": 0,
+      "other_vertices": 448,
+      "errors": 0,
+      "templates": []
+    },
+    "create:mechanical_arm": {
+      "renderer": "com.simibubi.create.content.kinetics.mechanicalArm.ArmRenderer",
+      "frames": 12,
+      "parts_ok": 84,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/mechanical_arm/base", "CachedBuffers.PARTIAL create:block/mechanical_arm/claw_base", "CachedBuffers.PARTIAL create:block/mechanical_arm/cog", "CachedBuffers.PARTIAL create:block/mechanical_arm/lower_body", "CachedBuffers.PARTIAL create:block/mechanical_arm/lower_claw_grip", "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_body", "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip"]
+    },
+    "create:mechanical_bearing": {
+      "renderer": "com.simibubi.create.content.contraptions.bearing.BearingRenderer",
+      "frames": 36,
+      "parts_ok": 72,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west", "CachedBuffers.PARTIAL create:block/bearing/top"]
+    },
+    "create:mechanical_crafter": {
+      "renderer": "com.simibubi.create.content.kinetics.crafter.MechanicalCrafterRenderer",
+      "frames": 96,
+      "parts_ok": 192,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/cogwheel_shaftless", "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow"]
+    },
+    "create:mechanical_mixer": {
+      "renderer": "com.simibubi.create.content.kinetics.mixer.MechanicalMixerRenderer",
+      "frames": 6,
+      "parts_ok": 18,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/cogwheel_shaftless", "CachedBuffers.PARTIAL create:block/mechanical_mixer/head", "CachedBuffers.PARTIAL create:block/mechanical_mixer/pole"]
+    },
+    "create:mechanical_piston": {
+      "renderer": "com.simibubi.create.content.contraptions.piston.MechanicalPistonRenderer",
+      "frames": 108,
+      "parts_ok": 108,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]"]
+    },
+    "create:mechanical_press": {
+      "renderer": "com.simibubi.create.content.kinetics.press.MechanicalPressRenderer",
+      "frames": 24,
+      "parts_ok": 48,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_press/head@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_press/head@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_press/head@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_press/head@west", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]"]
+    },
+    "create:mechanical_pump": {
+      "renderer": "com.simibubi.create.content.fluids.pump.PumpRenderer",
+      "frames": 72,
+      "parts_ok": 72,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_pump/cog@down", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_pump/cog@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_pump/cog@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_pump/cog@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_pump/cog@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_pump/cog@west"]
+    },
+    "create:mechanical_roller": {
+      "renderer": "com.simibubi.create.content.contraptions.actors.roller.RollerRenderer",
+      "frames": 8,
+      "parts_ok": 16,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/mechanical_roller/frame", "CachedBuffers.PARTIAL create:block/mechanical_roller/wheel"]
+    },
+    "create:millstone": {
+      "renderer": "com.simibubi.create.content.kinetics.millstone.MillstoneRenderer",
+      "frames": 6,
+      "parts_ok": 6,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/millstone/inner"]
+    },
+    "create:motor": {
+      "renderer": "com.simibubi.create.content.kinetics.motor.CreativeMotorRenderer",
+      "frames": 36,
+      "parts_ok": 36,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west"]
+    },
+    "create:nixie_tube": {
+      "renderer": "com.simibubi.create.content.redstone.nixieTube.NixieTubeRenderer",
+      "frames": 128,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:nozzle": {
+      "renderer": null,
+      "frames": 6,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:package_frogport": {
+      "renderer": "com.simibubi.create.content.logistics.packagePort.frogport.FrogportRenderer",
+      "frames": 1,
+      "parts_ok": 3,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/package_frogport/body", "CachedBuffers.PARTIAL create:block/package_frogport/head", "CachedBuffers.PARTIAL create:block/package_frogport/tongue"]
+    },
+    "create:package_postbox": {
+      "renderer": "com.simibubi.create.content.logistics.packagePort.postbox.PostboxRenderer",
+      "frames": 256,
+      "parts_ok": 256,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/package_postbox/flag"]
+    },
+    "create:packager": {
+      "renderer": "com.simibubi.create.content.logistics.packager.PackagerRenderer",
+      "frames": 24,
+      "parts_ok": 48,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/packager/hatch_closed", "CachedBuffers.PARTIAL create:block/packager/tray"]
+    },
+    "create:packager_link": {
+      "renderer": "com.simibubi.create.content.redstone.displayLink.LinkBulbRenderer",
+      "frames": 8,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:peculiar_bell": {
+      "renderer": "com.simibubi.create.content.equipment.bell.BellRenderer",
+      "frames": 8,
+      "parts_ok": 8,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/peculiar_bell"]
+    },
+    "create:placard": {
+      "renderer": "com.simibubi.create.content.decoration.placard.PlacardRenderer",
+      "frames": 8,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:portable_fluid_interface": {
+      "renderer": "com.simibubi.create.content.contraptions.actors.psi.PortableStorageInterfaceRenderer",
+      "frames": 6,
+      "parts_ok": 12,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/portable_fluid_interface/block_middle", "CachedBuffers.PARTIAL create:block/portable_fluid_interface/block_top"]
+    },
+    "create:portable_storage_interface": {
+      "renderer": "com.simibubi.create.content.contraptions.actors.psi.PortableStorageInterfaceRenderer",
+      "frames": 6,
+      "parts_ok": 12,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/portable_storage_interface/block_middle", "CachedBuffers.PARTIAL create:block/portable_storage_interface/block_top"]
+    },
+    "create:powered_shaft": {
+      "renderer": "com.simibubi.create.content.kinetics.base.KineticBlockEntityRenderer",
+      "frames": 36,
+      "parts_ok": 36,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["KineticBlockEntityRenderer.KINETIC_BLOCK create:powered_shaft[axis=x,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:powered_shaft[axis=x,waterlogged=true]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:powered_shaft[axis=y,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:powered_shaft[axis=y,waterlogged=true]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:powered_shaft[axis=z,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:powered_shaft[axis=z,waterlogged=true]"]
+    },
+    "create:pulse_extender": {
+      "renderer": "com.simibubi.create.content.redstone.diodes.BrassDiodeRenderer",
+      "frames": 7,
+      "parts_ok": 7,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/diodes/indicator"]
+    },
+    "create:pulse_repeater": {
+      "renderer": "com.simibubi.create.content.redstone.diodes.BrassDiodeRenderer",
+      "frames": 7,
+      "parts_ok": 7,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/diodes/indicator"]
+    },
+    "create:pulse_timer": {
+      "renderer": "com.simibubi.create.content.redstone.diodes.BrassDiodeRenderer",
+      "frames": 7,
+      "parts_ok": 7,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/diodes/indicator"]
+    },
+    "create:redstone_contact": {
+      "renderer": null,
+      "frames": 12,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:redstone_link": {
+      "renderer": "com.simibubi.create.foundation.blockEntity.renderer.SmartBlockEntityRenderer",
+      "frames": 24,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:redstone_requester": {
+      "renderer": null,
+      "frames": 4,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:repackager": {
+      "renderer": "com.simibubi.create.content.logistics.packager.PackagerRenderer",
+      "frames": 12,
+      "parts_ok": 24,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/packager/hatch_closed", "CachedBuffers.PARTIAL create:block/repackager/tray"]
+    },
+    "create:rope_pulley": {
+      "renderer": "com.simibubi.create.content.contraptions.pulley.PulleyRenderer",
+      "frames": 12,
+      "parts_ok": 36,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/rope_pulley/rope_coil@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/rope_pulley/rope_coil@south", "CachedBuffers.GENERIC_BLOCK create:pulley_magnet[waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:rope[waterlogged=false]", "CachedBuffers.PARTIAL create:block/rope_pulley/rope_half", "CachedBuffers.PARTIAL create:block/rope_pulley/rope_half_magnet", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]"]
+    },
+    "create:rotation_speed_controller": {
+      "renderer": "com.simibubi.create.content.kinetics.speedController.SpeedControllerRenderer",
+      "frames": 12,
+      "parts_ok": 12,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]"]
+    },
+    "create:saw": {
+      "renderer": "com.simibubi.create.content.kinetics.saw.SawRenderer",
+      "frames": 144,
+      "parts_ok": 288,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@west", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@west", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@west", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_active@down", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_active@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_inactive@down", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_inactive@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_reversed@down", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_reversed@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]"]
+    },
+    "create:schematic_table": {
+      "renderer": null,
+      "frames": 4,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:schematicannon": {
+      "renderer": "com.simibubi.create.content.schematics.cannon.SchematicannonRenderer",
+      "frames": 1,
+      "parts_ok": 2,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/schematicannon/connector", "CachedBuffers.PARTIAL create:block/schematicannon/pipe"]
+    },
+    "create:sequenced_gearshift": {
+      "renderer": "com.simibubi.create.content.kinetics.transmission.SplitShaftRenderer",
+      "frames": 144,
+      "parts_ok": 288,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west"]
+    },
+    "create:simple_kinetic": {
+      "renderer": "com.simibubi.create.content.kinetics.simpleRelays.BracketedKineticBlockEntityRenderer",
+      "frames": 108,
+      "parts_ok": 144,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@up", "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=x,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=x,waterlogged=true]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=y,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=y,waterlogged=true]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=z,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=z,waterlogged=true]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=true]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=true]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=true]"]
+    },
+    "create:sliding_door": {
+      "renderer": "com.simibubi.create.content.decoration.slidingDoor.SlidingDoorRenderer",
+      "frames": 45,
+      "parts_ok": 10,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.GENERIC_BLOCK create:brass_door[facing=north,half=lower,hinge=left,open=false,powered=false,visible=false]", "CachedBuffers.GENERIC_BLOCK create:brass_door[facing=north,half=upper,hinge=left,open=false,powered=false,visible=false]", "CachedBuffers.GENERIC_BLOCK create:framed_glass_door[facing=north,half=lower,hinge=left,open=false,powered=false,visible=false]", "CachedBuffers.GENERIC_BLOCK create:framed_glass_door[facing=north,half=upper,hinge=left,open=false,powered=false,visible=false]", "CachedBuffers.GENERIC_BLOCK create:train_door[facing=north,half=lower,hinge=left,open=false,powered=false,visible=false]", "CachedBuffers.GENERIC_BLOCK create:train_door[facing=north,half=upper,hinge=left,open=false,powered=false,visible=false]", "CachedBuffers.PARTIAL create:block/andesite_door/fold_left", "CachedBuffers.PARTIAL create:block/andesite_door/fold_right", "CachedBuffers.PARTIAL create:block/copper_door/fold_left", "CachedBuffers.PARTIAL create:block/copper_door/fold_right"]
+    },
+    "create:smart_chute": {
+      "renderer": "com.simibubi.create.content.logistics.chute.SmartChuteRenderer",
+      "frames": 2,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:smart_fluid_pipe": {
+      "renderer": "com.simibubi.create.foundation.blockEntity.renderer.SmartBlockEntityRenderer",
+      "frames": 24,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:speedometer": {
+      "renderer": "com.simibubi.create.content.kinetics.gauge.GaugeRenderer",
+      "frames": 72,
+      "parts_ok": 264,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/gauge/dial", "CachedBuffers.PARTIAL create:block/gauge/speedometer/head", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]"]
+    },
+    "create:spout": {
+      "renderer": "com.simibubi.create.content.fluids.spout.SpoutRenderer",
+      "frames": 1,
+      "parts_ok": 3,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/spout/bottom", "CachedBuffers.PARTIAL create:block/spout/middle", "CachedBuffers.PARTIAL create:block/spout/top"]
+    },
+    "create:steam_engine": {
+      "renderer": "com.simibubi.create.content.kinetics.steamEngine.SteamEngineRenderer",
+      "frames": 24,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:steam_whistle": {
+      "renderer": "com.simibubi.create.content.decoration.steamWhistle.WhistleRenderer",
+      "frames": 8,
+      "parts_ok": 8,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/steam_whistle/large_mouth", "CachedBuffers.PARTIAL create:block/steam_whistle/medium_mouth", "CachedBuffers.PARTIAL create:block/steam_whistle/small_mouth"]
+    },
+    "create:sticker": {
+      "renderer": "com.simibubi.create.content.contraptions.chassis.StickerRenderer",
+      "frames": 24,
+      "parts_ok": 24,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/sticker/head"]
+    },
+    "create:stock_ticker": {
+      "renderer": null,
+      "frames": 4,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:stockpile_switch": {
+      "renderer": "com.simibubi.create.foundation.blockEntity.renderer.SmartBlockEntityRenderer",
+      "frames": 11,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:stressometer": {
+      "renderer": "com.simibubi.create.content.kinetics.gauge.GaugeRenderer",
+      "frames": 72,
+      "parts_ok": 264,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/gauge/dial", "CachedBuffers.PARTIAL create:block/gauge/stressometer/head", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]"]
+    },
+    "create:table_cloth": {
+      "renderer": "com.simibubi.create.content.logistics.tableCloth.TableClothRenderer",
+      "frames": 38,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:toolbox": {
+      "renderer": "com.simibubi.create.content.equipment.toolbox.ToolboxRenderer",
+      "frames": 128,
+      "parts_ok": 384,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/toolbox/drawer", "CachedBuffers.PARTIAL create:block/toolbox/lid/black", "CachedBuffers.PARTIAL create:block/toolbox/lid/blue", "CachedBuffers.PARTIAL create:block/toolbox/lid/brown", "CachedBuffers.PARTIAL create:block/toolbox/lid/cyan", "CachedBuffers.PARTIAL create:block/toolbox/lid/gray", "CachedBuffers.PARTIAL create:block/toolbox/lid/green", "CachedBuffers.PARTIAL create:block/toolbox/lid/light_blue", "CachedBuffers.PARTIAL create:block/toolbox/lid/light_gray", "CachedBuffers.PARTIAL create:block/toolbox/lid/lime", "CachedBuffers.PARTIAL create:block/toolbox/lid/magenta", "CachedBuffers.PARTIAL create:block/toolbox/lid/orange", "CachedBuffers.PARTIAL create:block/toolbox/lid/pink", "CachedBuffers.PARTIAL create:block/toolbox/lid/purple", "CachedBuffers.PARTIAL create:block/toolbox/lid/red", "CachedBuffers.PARTIAL create:block/toolbox/lid/white", "CachedBuffers.PARTIAL create:block/toolbox/lid/yellow"]
+    },
+    "create:track": {
+      "renderer": "com.simibubi.create.content.trains.track.TrackRenderer",
+      "frames": 21,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:track_observer": {
+      "renderer": "com.simibubi.create.content.trains.observer.TrackObserverRenderer",
+      "frames": 2,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:track_signal": {
+      "renderer": "com.simibubi.create.content.trains.signal.SignalRenderer",
+      "frames": 4,
+      "parts_ok": 4,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/track_signal/indicator_off"]
+    },
+    "create:track_station": {
+      "renderer": "com.simibubi.create.content.trains.station.StationRenderer",
+      "frames": 4,
+      "parts_ok": 0,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": []
+    },
+    "create:turntable": {
+      "renderer": "com.simibubi.create.content.kinetics.base.KineticBlockEntityRenderer",
+      "frames": 6,
+      "parts_ok": 6,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["KineticBlockEntityRenderer.KINETIC_BLOCK create:turntable[]"]
+    },
+    "create:valve_handle": {
+      "renderer": "com.simibubi.create.content.kinetics.crank.HandCrankRenderer",
+      "frames": 1224,
+      "parts_ok": 1224,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.GENERIC_BLOCK create:black_valve_handle[facing=down,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:black_valve_handle[facing=down,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:black_valve_handle[facing=east,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:black_valve_handle[facing=east,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:black_valve_handle[facing=north,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:black_valve_handle[facing=north,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:black_valve_handle[facing=south,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:black_valve_handle[facing=south,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:black_valve_handle[facing=up,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:black_valve_handle[facing=up,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:black_valve_handle[facing=west,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:black_valve_handle[facing=west,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:blue_valve_handle[facing=down,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:blue_valve_handle[facing=down,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:blue_valve_handle[facing=east,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:blue_valve_handle[facing=east,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:blue_valve_handle[facing=north,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:blue_valve_handle[facing=north,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:blue_valve_handle[facing=south,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:blue_valve_handle[facing=south,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:blue_valve_handle[facing=up,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:blue_valve_handle[facing=up,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:blue_valve_handle[facing=west,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:blue_valve_handle[facing=west,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:brown_valve_handle[facing=down,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:brown_valve_handle[facing=down,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:brown_valve_handle[facing=east,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:brown_valve_handle[facing=east,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:brown_valve_handle[facing=north,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:brown_valve_handle[facing=north,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:brown_valve_handle[facing=south,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:brown_valve_handle[facing=south,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:brown_valve_handle[facing=up,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:brown_valve_handle[facing=up,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:brown_valve_handle[facing=west,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:brown_valve_handle[facing=west,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:copper_valve_handle[facing=down,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:copper_valve_handle[facing=down,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:copper_valve_handle[facing=east,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:copper_valve_handle[facing=east,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:copper_valve_handle[facing=north,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:copper_valve_handle[facing=north,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:copper_valve_handle[facing=south,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:copper_valve_handle[facing=south,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:copper_valve_handle[facing=up,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:copper_valve_handle[facing=up,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:copper_valve_handle[facing=west,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:copper_valve_handle[facing=west,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:cyan_valve_handle[facing=down,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:cyan_valve_handle[facing=down,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:cyan_valve_handle[facing=east,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:cyan_valve_handle[facing=east,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:cyan_valve_handle[facing=north,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:cyan_valve_handle[facing=north,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:cyan_valve_handle[facing=south,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:cyan_valve_handle[facing=south,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:cyan_valve_handle[facing=up,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:cyan_valve_handle[facing=up,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:cyan_valve_handle[facing=west,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:cyan_valve_handle[facing=west,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:gray_valve_handle[facing=down,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:gray_valve_handle[facing=down,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:gray_valve_handle[facing=east,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:gray_valve_handle[facing=east,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:gray_valve_handle[facing=north,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:gray_valve_handle[facing=north,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:gray_valve_handle[facing=south,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:gray_valve_handle[facing=south,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:gray_valve_handle[facing=up,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:gray_valve_handle[facing=up,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:gray_valve_handle[facing=west,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:gray_valve_handle[facing=west,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:green_valve_handle[facing=down,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:green_valve_handle[facing=down,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:green_valve_handle[facing=east,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:green_valve_handle[facing=east,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:green_valve_handle[facing=north,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:green_valve_handle[facing=north,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:green_valve_handle[facing=south,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:green_valve_handle[facing=south,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:green_valve_handle[facing=up,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:green_valve_handle[facing=up,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:green_valve_handle[facing=west,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:green_valve_handle[facing=west,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:light_blue_valve_handle[facing=down,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:light_blue_valve_handle[facing=down,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:light_blue_valve_handle[facing=east,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:light_blue_valve_handle[facing=east,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:light_blue_valve_handle[facing=north,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:light_blue_valve_handle[facing=north,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:light_blue_valve_handle[facing=south,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:light_blue_valve_handle[facing=south,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:light_blue_valve_handle[facing=up,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:light_blue_valve_handle[facing=up,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:light_blue_valve_handle[facing=west,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:light_blue_valve_handle[facing=west,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:light_gray_valve_handle[facing=down,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:light_gray_valve_handle[facing=down,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:light_gray_valve_handle[facing=east,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:light_gray_valve_handle[facing=east,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:light_gray_valve_handle[facing=north,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:light_gray_valve_handle[facing=north,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:light_gray_valve_handle[facing=south,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:light_gray_valve_handle[facing=south,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:light_gray_valve_handle[facing=up,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:light_gray_valve_handle[facing=up,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:light_gray_valve_handle[facing=west,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:light_gray_valve_handle[facing=west,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:lime_valve_handle[facing=down,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:lime_valve_handle[facing=down,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:lime_valve_handle[facing=east,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:lime_valve_handle[facing=east,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:lime_valve_handle[facing=north,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:lime_valve_handle[facing=north,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:lime_valve_handle[facing=south,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:lime_valve_handle[facing=south,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:lime_valve_handle[facing=up,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:lime_valve_handle[facing=up,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:lime_valve_handle[facing=west,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:lime_valve_handle[facing=west,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:magenta_valve_handle[facing=down,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:magenta_valve_handle[facing=down,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:magenta_valve_handle[facing=east,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:magenta_valve_handle[facing=east,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:magenta_valve_handle[facing=north,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:magenta_valve_handle[facing=north,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:magenta_valve_handle[facing=south,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:magenta_valve_handle[facing=south,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:magenta_valve_handle[facing=up,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:magenta_valve_handle[facing=up,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:magenta_valve_handle[facing=west,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:magenta_valve_handle[facing=west,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:orange_valve_handle[facing=down,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:orange_valve_handle[facing=down,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:orange_valve_handle[facing=east,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:orange_valve_handle[facing=east,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:orange_valve_handle[facing=north,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:orange_valve_handle[facing=north,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:orange_valve_handle[facing=south,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:orange_valve_handle[facing=south,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:orange_valve_handle[facing=up,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:orange_valve_handle[facing=up,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:orange_valve_handle[facing=west,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:orange_valve_handle[facing=west,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:pink_valve_handle[facing=down,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:pink_valve_handle[facing=down,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:pink_valve_handle[facing=east,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:pink_valve_handle[facing=east,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:pink_valve_handle[facing=north,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:pink_valve_handle[facing=north,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:pink_valve_handle[facing=south,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:pink_valve_handle[facing=south,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:pink_valve_handle[facing=up,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:pink_valve_handle[facing=up,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:pink_valve_handle[facing=west,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:pink_valve_handle[facing=west,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:purple_valve_handle[facing=down,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:purple_valve_handle[facing=down,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:purple_valve_handle[facing=east,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:purple_valve_handle[facing=east,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:purple_valve_handle[facing=north,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:purple_valve_handle[facing=north,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:purple_valve_handle[facing=south,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:purple_valve_handle[facing=south,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:purple_valve_handle[facing=up,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:purple_valve_handle[facing=up,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:purple_valve_handle[facing=west,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:purple_valve_handle[facing=west,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:red_valve_handle[facing=down,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:red_valve_handle[facing=down,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:red_valve_handle[facing=east,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:red_valve_handle[facing=east,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:red_valve_handle[facing=north,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:red_valve_handle[facing=north,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:red_valve_handle[facing=south,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:red_valve_handle[facing=south,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:red_valve_handle[facing=up,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:red_valve_handle[facing=up,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:red_valve_handle[facing=west,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:red_valve_handle[facing=west,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:white_valve_handle[facing=down,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:white_valve_handle[facing=down,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:white_valve_handle[facing=east,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:white_valve_handle[facing=east,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:white_valve_handle[facing=north,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:white_valve_handle[facing=north,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:white_valve_handle[facing=south,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:white_valve_handle[facing=south,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:white_valve_handle[facing=up,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:white_valve_handle[facing=up,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:white_valve_handle[facing=west,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:white_valve_handle[facing=west,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:yellow_valve_handle[facing=down,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:yellow_valve_handle[facing=down,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:yellow_valve_handle[facing=east,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:yellow_valve_handle[facing=east,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:yellow_valve_handle[facing=north,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:yellow_valve_handle[facing=north,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:yellow_valve_handle[facing=south,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:yellow_valve_handle[facing=south,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:yellow_valve_handle[facing=up,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:yellow_valve_handle[facing=up,waterlogged=true]", "CachedBuffers.GENERIC_BLOCK create:yellow_valve_handle[facing=west,waterlogged=false]", "CachedBuffers.GENERIC_BLOCK create:yellow_valve_handle[facing=west,waterlogged=true]"]
+    },
+    "create:water_wheel": {
+      "renderer": "com.simibubi.create.content.kinetics.waterwheel.WaterWheelRenderer",
+      "frames": 36,
+      "parts_ok": 36,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["WaterWheelRenderer.WATER_WHEEL ModelKey[large=false, state=Block{create:water_wheel}[facing=down], material=Block{minecraft:spruce_planks}]", "WaterWheelRenderer.WATER_WHEEL ModelKey[large=false, state=Block{create:water_wheel}[facing=east], material=Block{minecraft:spruce_planks}]", "WaterWheelRenderer.WATER_WHEEL ModelKey[large=false, state=Block{create:water_wheel}[facing=north], material=Block{minecraft:spruce_planks}]", "WaterWheelRenderer.WATER_WHEEL ModelKey[large=false, state=Block{create:water_wheel}[facing=south], material=Block{minecraft:spruce_planks}]", "WaterWheelRenderer.WATER_WHEEL ModelKey[large=false, state=Block{create:water_wheel}[facing=up], material=Block{minecraft:spruce_planks}]", "WaterWheelRenderer.WATER_WHEEL ModelKey[large=false, state=Block{create:water_wheel}[facing=west], material=Block{minecraft:spruce_planks}]"]
+    },
+    "create:weighted_ejector": {
+      "renderer": "com.simibubi.create.content.logistics.depot.EjectorRenderer",
+      "frames": 48,
+      "parts_ok": 96,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.PARTIAL create:block/weighted_ejector/top", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]", "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]"]
+    },
+    "create:windmill_bearing": {
+      "renderer": "com.simibubi.create.content.contraptions.bearing.BearingRenderer",
+      "frames": 36,
+      "parts_ok": 72,
+      "parts_bad_fit": 0,
+      "other_vertices": 0,
+      "errors": 0,
+      "templates": ["CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up", "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west", "CachedBuffers.PARTIAL create:block/bearing/top_wooden"]
+    }
+  }
+}

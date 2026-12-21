@@ -1,0 +1,119 @@
+{
+  "type": "create:andesite_tunnel",
+  "renderer": "com.simibubi.create.content.logistics.tunnel.BeltTunnelRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/belt_tunnel/flap": {
+      "vertex_count": 24,
+      "sprites": ["create:block/funnel/brass_funnel"],
+      "bounds": [
+        [0.6859374, -0.1875, 0.05937499],
+        [0.8765626, 0.628125, 0.121875]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:andesite_tunnel",
+      "state": "axis=x,shape=straight",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:andesite_tunnel",
+      "state": "axis=x,shape=window",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:andesite_tunnel",
+      "state": "axis=x,shape=closed",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:andesite_tunnel",
+      "state": "axis=x,shape=t_left",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:andesite_tunnel",
+      "state": "axis=x,shape=t_right",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:andesite_tunnel",
+      "state": "axis=x,shape=cross",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:andesite_tunnel",
+      "state": "axis=z,shape=straight",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:andesite_tunnel",
+      "state": "axis=z,shape=window",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:andesite_tunnel",
+      "state": "axis=z,shape=closed",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:andesite_tunnel",
+      "state": "axis=z,shape=t_left",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:andesite_tunnel",
+      "state": "axis=z,shape=t_right",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:andesite_tunnel",
+      "state": "axis=z,shape=cross",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    }
+  ]
+}

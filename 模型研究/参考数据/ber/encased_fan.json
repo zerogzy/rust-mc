@@ -1,0 +1,1263 @@
+{
+  "type": "create:encased_fan",
+  "renderer": "com.simibubi.create.content.kinetics.fan.EncasedFanRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@down": {
+      "vertex_count": 28,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/fan_blades"],
+      "bounds": [
+        [-0.0716212, 0.5, -0.0716212],
+        [1.071621, 0.925, 1.071621]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@east": {
+      "vertex_count": 28,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/fan_blades"],
+      "bounds": [
+        [0.07500001, -0.0716212, -0.07162106],
+        [0.5, 1.071621, 1.071621]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@north": {
+      "vertex_count": 28,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/fan_blades"],
+      "bounds": [
+        [-0.07162118, -0.07162124, 0.5],
+        [1.071621, 1.071621, 0.925]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@south": {
+      "vertex_count": 28,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/fan_blades"],
+      "bounds": [
+        [-0.07162124, -0.07162124, 0.07499999],
+        [1.071621, 1.071621, 0.5]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@up": {
+      "vertex_count": 28,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/fan_blades"],
+      "bounds": [
+        [-0.0716212, 0.07500001, -0.07162106],
+        [1.071621, 0.5, 1.071621]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@west": {
+      "vertex_count": 28,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/fan_blades"],
+      "bounds": [
+        [0.5, -0.0716212, -0.0716212],
+        [0.925, 1.071621, 1.071621]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 5.960464e-08, 0.375],
+        [0.625, 0.5, 0.625]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.5, 0.375, 0.3750001],
+        [1, 0.625, 0.625]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 0.375, 0],
+        [0.625, 0.625, 0.5]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 0.375, 0.5],
+        [0.625, 0.625, 1]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 0.5, 0.3750001],
+        [0.625, 1, 0.625]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [5.960464e-08, 0.375, 0.375],
+        [0.5, 0.625, 0.625]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:encased_fan",
+      "state": "facing=north",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@south",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=north",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@south",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=north",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@south",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=north",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@south",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [0.309017, 0.951056, 0, -0.130037, -0.951056, 0.309017, 0, 0.82102, 0, 0, 1, 0],
+          "fit_max_error": 5.507812e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=north",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@south",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=north",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@south",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [-0.809017, 0.587785, 0, 0.610616, -0.587785, -0.809017, 0, 1.198401, 0, 0, 1, 0],
+          "fit_max_error": 5.978251e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=east",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@west",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=east",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@west",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=east",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@west",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=east",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@west",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.309017, 0.951056, -0.130037, 0, -0.951057, 0.309017, 0.82102],
+          "fit_max_error": 4.845699e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [145, 145, 145, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=east",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@west",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=east",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@west",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.809017, 0.587785, 0.610616, 0, -0.587785, -0.809017, 1.198401],
+          "fit_max_error": 9.609494e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=south",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@north",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=south",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@north",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=south",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@north",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=south",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@north",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [0.309017, 0.951057, 0, -0.130037, -0.951057, 0.309017, 0, 0.82102, 0, 0, 1, 0],
+          "fit_max_error": 6.046951e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=south",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@north",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=south",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@north",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [-0.809017, 0.587785, 0, 0.610616, -0.587785, -0.809017, 0, 1.198401, 0, 0, 1, 0],
+          "fit_max_error": 8.172968e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=west",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@east",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-16,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=west",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@east",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-16,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=west",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@east",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-16,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=west",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@east",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.309017, 0.951056, -0.130037, 0, -0.951056, 0.309017, 0.82102],
+          "fit_max_error": 2.208243e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [145, 145, 145, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=west",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@east",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-16,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=west",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@east",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.809017, 0.587785, 0.610616, 0, -0.587785, -0.809017, 1.198401],
+          "fit_max_error": 6.476008e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=up",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [171, 171, 171, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@down",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=up",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [171, 171, 171, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@down",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=up",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [171, 171, 171, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@down",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=up",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [189, 189, 189, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@down",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [0.309017, 0, -0.951056, 0.82102, 0, 1, 0, 0, 0.951056, 0, 0.309017, -0.130037],
+          "fit_max_error": 2.674467e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [151, 151, 151, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=up",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [171, 171, 171, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@down",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=up",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@down",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [-0.809017, 0, -0.587785, 1.198401, 0, 1, 0, 0, 0.587785, 0, -0.809017, 0.610616],
+          "fit_max_error": 7.796912e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [157, 157, 157, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=down",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [171, 171, 171, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@up",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=down",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [171, 171, 171, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@up",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=down",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [171, 171, 171, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@up",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=down",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [189, 189, 189, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@up",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [0.309017, 0, -0.951057, 0.82102, 0, 1, 0, 0, 0.951056, 0, 0.309017, -0.130037],
+          "fit_max_error": 2.870734e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [151, 151, 151, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=down",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [171, 171, 171, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@up",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:encased_fan",
+      "state": "facing=down",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 52,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/encased_fan/propeller@up",
+          "start": 24,
+          "count": 28,
+          "matrix_3x4_row_major": [-0.809017, 0, -0.587785, 1.198401, 0, 1, 0, 0, 0.587785, 0, -0.809017, 0.610616],
+          "fit_max_error": 4.116202e-08,
+          "fit_ok": true,
+          "light": [0, 240],
+          "color0": [157, 157, 157, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    }
+  ]
+}

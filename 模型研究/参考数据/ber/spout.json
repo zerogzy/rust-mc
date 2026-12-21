@@ -1,0 +1,85 @@
+{
+  "type": "create:spout",
+  "renderer": "com.simibubi.create.content.fluids.spout.SpoutRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/spout/bottom": {
+      "vertex_count": 20,
+      "sprites": ["create:block/spout_nozzle"],
+      "bounds": [
+        [0.375, -0.4375, 0.375],
+        [0.625, -0.25, 0.625]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/spout/middle": {
+      "vertex_count": 20,
+      "sprites": ["create:block/spout_nozzle"],
+      "bounds": [
+        [0.3125, -0.25, 0.3125],
+        [0.6875, -0.125, 0.6875]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/spout/top": {
+      "vertex_count": 20,
+      "sprites": ["create:block/spout_nozzle"],
+      "bounds": [
+        [0.25, -0.125, 0.25],
+        [0.75, 0, 0.75]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:spout",
+      "state": "",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 60,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/spout/middle",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1.333333, 0, 0, -0.166667, 0, 1, 0, 0.125, 0, 0, 1.333333, -0.166667],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "uv_shift_px_u": [-0.998, 0.998],
+          "uv_shift_px_v": [-2, -0.998, 0.998],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/spout/middle",
+          "start": 20,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/spout/middle",
+          "start": 40,
+          "count": 20,
+          "matrix_3x4_row_major": [0.666667, 0, 0, 0.166667, 0, 1.5, 0, -0.0625, 0, 0, 0.666667, 0.166667],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "uv_shift_px_u": [-2.998, -1.002, 1.002, 2.998],
+          "uv_shift_px_v": [-12.999, -12.001, -6.998, -5.002],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

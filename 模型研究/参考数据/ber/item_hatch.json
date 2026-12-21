@@ -1,0 +1,142 @@
+{
+  "type": "create:item_hatch",
+  "renderer": "com.simibubi.create.foundation.blockEntity.renderer.SmartBlockEntityRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {},
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:item_hatch",
+      "state": "facing=north,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:item_hatch",
+      "state": "facing=north,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:item_hatch",
+      "state": "facing=north,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:item_hatch",
+      "state": "facing=north,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:item_hatch",
+      "state": "facing=south,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:item_hatch",
+      "state": "facing=south,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:item_hatch",
+      "state": "facing=south,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:item_hatch",
+      "state": "facing=south,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:item_hatch",
+      "state": "facing=west,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:item_hatch",
+      "state": "facing=west,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:item_hatch",
+      "state": "facing=west,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:item_hatch",
+      "state": "facing=west,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:item_hatch",
+      "state": "facing=east,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:item_hatch",
+      "state": "facing=east,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:item_hatch",
+      "state": "facing=east,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:item_hatch",
+      "state": "facing=east,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    }
+  ]
+}

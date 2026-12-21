@@ -1,0 +1,12 @@
+[package]
+name = "assets"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+zip.workspace = true
+png.workspace = true
+serde_json.workspace = true
+glam.workspace = true
+rayon.workspace = true
+world = { workspace = true }

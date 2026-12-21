@@ -1,0 +1,194 @@
+//! 一叠物品，以及往一排格子里放 / 取的通用规则（箱子、漏斗、物品栏共用）。
+
+use std::sync::RwLock;
+use world::BlockId;
+use world::blocks::reg;
+
+/// 编号：方块物品 = 那个方块的默认状态；其余从 blocks::ITEM_BASE 起。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stack {
+    pub id: BlockId,
+    pub count: u8,
+    /// 已经用掉的耐久。
+    pub damage: u16,
+    /// 看是什么东西：潜影盒 = 里面装的（Level::packs 的编号），已填地图 = 哪张地图（Level::maps 的编号），
+    /// 烟花 = 配方（firework 的编号）。0 = 没有。
+    pub tag: u32,
+    /// 铁砧起的名字（title_text 的编号，0 = 没起名）。
+    pub title: u32,
+}
+
+static TITLES: RwLock<Vec<&'static str>> = RwLock::new(Vec::new());
+
+/// 名字 → 编号；空的是 0。同一个名字只存一份。
+pub fn title_id(s: &str) -> u32 {
+    if s.is_empty() {
+        return 0;
+    }
+    let mut t = TITLES.write().unwrap();
+    let i = t.iter().position(|x| *x == s).unwrap_or_else(|| {
+        t.push(Box::leak(s.to_string().into_boxed_str()));
+        t.len() - 1
+    });
+    i as u32 + 1
+}
+
+pub fn title_text(id: u32) -> &'static str {
+    (id as usize).checked_sub(1).and_then(|i| TITLES.read().unwrap().get(i).copied()).unwrap_or("")
+}
+
+/// 烟花的一次爆炸（FireworkExplosion）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Burst {
+    /// 0 小球 1 大球 2 星形 3 苦力怕脸 4 喷发。
+    pub shape: u8,
+    /// 0xRRGGBB。
+    pub colors: Vec<u32>,
+    pub fade: Vec<u32>,
+    pub trail: bool,
+    pub twinkle: bool,
+}
+
+/// 烟花火箭（火药几份、装了几颗星）；烟火之星用第一颗。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Firework {
+    pub flight: u8,
+    pub bursts: Vec<Burst>,
+}
+
+static FIREWORKS: RwLock<Vec<&'static Firework>> = RwLock::new(Vec::new());
+static PLAIN_ROCKET: Firework = Firework { flight: 1, bursts: Vec::new() };
+
+/// 配方 → 编号；一样的只存一份，最普通的（一份火药、没有星）是 0。
+pub fn firework_id(f: &Firework) -> u32 {
+    if *f == PLAIN_ROCKET {
+        return 0;
+    }
+    let mut t = FIREWORKS.write().unwrap();
+    let i = t.iter().position(|x| *x == f).unwrap_or_else(|| {
+        t.push(Box::leak(Box::new(f.clone())));
+        t.len() - 1
+    });
+    i as u32 + 1
+}
+
+pub fn firework(id: u32) -> &'static Firework {
+    (id as usize).checked_sub(1).and_then(|i| FIREWORKS.read().unwrap().get(i).copied()).unwrap_or(&PLAIN_ROCKET)
+}
+
+/// 染料在烟花里的颜色（DyeColor.getFireworkColor）。
+pub fn firework_dye(name: &str) -> Option<u32> {
+    Some(match name.strip_suffix("_dye")? {
+        "white" => 0xF0F0F0,
+        "orange" => 0xEB8844,
+        "magenta" => 0xC354CD,
+        "light_blue" => 0x6689D3,
+        "yellow" => 0xDECF2A,
+        "lime" => 0x41CD34,
+        "pink" => 0xD88198,
+        "gray" => 0x434343,
+        "light_gray" => 0xABABAB,
+        "cyan" => 0x287697,
+        "purple" => 0x7B2FBE,
+        "blue" => 0x253192,
+        "brown" => 0x51301A,
+        "green" => 0x3B511A,
+        "red" => 0xB3312C,
+        "black" => 0x1E1B1B,
+        _ => return None,
+    })
+}
+
+pub type Slot = Option<Stack>;
+
+pub fn max_stack(id: BlockId) -> u8 {
+    reg().item_of(id).map_or(64, |i| i.max_stack)
+}
+
+pub fn name(id: BlockId) -> &'static str {
+    reg().item_of(id).map_or("", |i| i.name)
+}
+
+impl Stack {
+    pub fn new(id: BlockId, count: u8) -> Self {
+        Self { id, count, damage: 0, tag: 0, title: 0 }
+    }
+
+    /// 按物品名字造一叠；没有这个物品返回 None。
+    pub fn named(name: &str, count: u8) -> Slot {
+        reg().item(name).map(|id| Self::new(id, count))
+    }
+
+    /// 同一种东西，换个数量；0 个就是空格子。
+    pub fn with(self, count: u8) -> Slot {
+        (count > 0).then_some(Self { count, ..self })
+    }
+
+    /// 能不能叠在一起。
+    pub fn same(&self, o: &Stack) -> bool {
+        self.id == o.id && self.damage == o.damage && self.tag == o.tag && self.title == o.title
+    }
+
+    pub fn name(&self) -> &'static str {
+        name(self.id)
+    }
+
+    pub fn max(&self) -> u8 {
+        max_stack(self.id)
+    }
+
+    pub fn durability(&self) -> u16 {
+        reg().item_of(self.id).map_or(0, |i| i.durability)
+    }
+
+    /// 鞘翅坏了：不消失，但飞不起来，要拿皮革修。
+    pub fn broken(&self) -> bool {
+        self.damage > 0 && self.damage + 1 >= self.durability() && self.name() == "elytra"
+    }
+
+    /// 用掉 n 点耐久；用坏了返回 None。没有耐久的物品原样返回。
+    pub fn wear(self, n: u16) -> Slot {
+        let max = self.durability();
+        if max == 0 {
+            return Some(self);
+        }
+        if self.name() == "elytra" {
+            return Some(Self { damage: (self.damage + n).min(max - 1), ..self });
+        }
+        (self.damage + n < max).then_some(Self { damage: self.damage + n, ..self })
+    }
+}
+
+/// 放进一格，返回放不下的数量。
+pub fn put(slot: &mut Slot, s: Stack) -> u8 {
+    let have = match slot {
+        Some(d) if !d.same(&s) => return s.count,
+        Some(d) => d.count,
+        None => 0,
+    };
+    let n = s.max().saturating_sub(have).min(s.count);
+    if n > 0 {
+        *slot = s.with(have + n);
+    }
+    s.count - n
+}
+
+/// 放进一排格子：先叠到同类上，再找空格。返回剩下的数量。
+pub fn insert(slots: &mut [Slot], mut s: Stack) -> u8 {
+    for empty in [false, true] {
+        for d in slots.iter_mut() {
+            if s.count > 0 && d.is_none() == empty {
+                s.count = put(d, s);
+            }
+        }
+    }
+    s.count
+}
+
+/// 从一格拿走最多 n 个。
+pub fn take(slot: &mut Slot, n: u8) -> Slot {
+    let s = (*slot)?;
+    let k = n.min(s.count);
+    *slot = s.with(s.count - k);
+    s.with(k)
+}

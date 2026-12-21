@@ -1,0 +1,3151 @@
+{
+  "type": "create:deployer",
+  "renderer": "com.simibubi.create.content.kinetics.deployer.DeployerRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/deployer/hand_pointing": {
+      "vertex_count": 168,
+      "sprites": ["create:block/deployer", "create:block/mechanical_press_head", "create:block/mechanical_press_pole"],
+      "bounds": [
+        [0.25, 0.3125, 0.75],
+        [0.75, 0.6875, 1.5625]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/deployer/pole": {
+      "vertex_count": 36,
+      "sprites": ["create:block/mechanical_press_pole"],
+      "bounds": [
+        [0.3746875, 0.3746875, -0.5625],
+        [0.6253125, 0.6253125, 0.75]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [5.960464e-08, 0.375, 0.375],
+        [0.9999999, 0.625, 0.625]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 0, 0.375],
+        [0.625, 1, 0.625]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 0.375, 2.980232e-08],
+        [0.625, 0.625, 1]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=north",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.998401e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=north",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.998401e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=north",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.998401e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=north",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.998401e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=north",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.998401e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=north",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.998401e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=east",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0],
+          "fit_max_error": 1.344725e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=east",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0],
+          "fit_max_error": 1.344725e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=east",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0],
+          "fit_max_error": 1.344725e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=east",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0],
+          "fit_max_error": 1.344725e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=east",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0],
+          "fit_max_error": 1.344725e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=east",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0],
+          "fit_max_error": 1.344725e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=south",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=south",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=south",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=south",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=south",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=south",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=west",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 1, 0, 0, 0, 0, -1, 0, 1],
+          "fit_max_error": 5.378900e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=west",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 1, 0, 0, 0, 0, -1, 0, 1],
+          "fit_max_error": 5.378900e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=west",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 1, 0, 0, 0, 0, -1, 0, 1],
+          "fit_max_error": 5.378900e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=west",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 1, 0, 0, 0, 0, -1, 0, 1],
+          "fit_max_error": 5.378900e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=west",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 1, 0, 0, 0, 0, -1, 0, 1],
+          "fit_max_error": 5.378900e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=west",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 1, 0, 0, 0, 0, -1, 0, 1],
+          "fit_max_error": 5.378900e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=up",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, 1, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.344725e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=up",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, 1, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.344725e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=up",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, 1, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.344725e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=up",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, 1, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.344725e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=up",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, 1, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.344725e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=up",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, 1, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.344725e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=down",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, -1, 1, 1, 0, 0, 0],
+          "fit_max_error": 5.378900e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=down",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, -1, 1, 1, 0, 0, 0],
+          "fit_max_error": 5.378900e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=down",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, -1, 1, 1, 0, 0, 0],
+          "fit_max_error": 5.378900e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=down",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, -1, 1, 1, 0, 0, 0],
+          "fit_max_error": 5.378900e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=down",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, -1, 1, 1, 0, 0, 0],
+          "fit_max_error": 5.378900e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=true,facing=down",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, -1, 1, 1, 0, 0, 0],
+          "fit_max_error": 5.378900e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=north",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.330857e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.998401e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=north",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.330857e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.998401e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=north",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.330857e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.998401e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=north",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.330857e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.998401e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=north",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.330857e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.998401e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=north",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.330857e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.998401e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=east",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 2.868746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=east",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 2.868746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=east",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 2.868746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=east",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 2.868746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=east",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 2.868746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=east",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 2.868746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=south",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.868746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=south",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.868746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=south",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.868746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=south",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.868746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=south",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.868746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=south",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.868746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=west",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.330857e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=west",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.330857e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=west",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.330857e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=west",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.330857e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=west",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.330857e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=west",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.330857e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=up",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 2.868746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=up",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 2.868746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=up",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 2.868746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=up",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 2.868746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=up",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 2.868746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=up",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 2.868746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 5.792185e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=down",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 2.330857e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=down",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 2.330857e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=down",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 2.330857e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=down",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 2.330857e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=down",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 2.330857e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:deployer",
+      "state": "axis_along_first=false,facing=down",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 228,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/pole",
+          "start": 24,
+          "count": 36,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 2.330857e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/deployer/hand_pointing",
+          "start": 60,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 5.270318e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,223 @@
+{
+  "type": "create:chain_conveyor",
+  "renderer": "com.simibubi.create.content.kinetics.chainConveyor.ChainConveyorRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/chain_conveyor/shaft": {
+      "vertex_count": 28,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/bullwheel"],
+      "bounds": [
+        [-0.5, 0, -0.5],
+        [1.5, 1, 1.5]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/chain_conveyor/wheel": {
+      "vertex_count": 336,
+      "sprites": ["create:block/conveyor_casing"],
+      "bounds": [
+        [-0.625, 0.1125, -0.625],
+        [1.625, 0.87, 1.625]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:chain_conveyor",
+      "state": "",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 364,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/chain_conveyor/shaft",
+          "start": 0,
+          "count": 28,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 6.272867e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/chain_conveyor/wheel",
+          "start": 28,
+          "count": 336,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [145, 145, 145, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:chain_conveyor",
+      "state": "",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 364,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/chain_conveyor/shaft",
+          "start": 0,
+          "count": 28,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 6.272867e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/chain_conveyor/wheel",
+          "start": 28,
+          "count": 336,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [145, 145, 145, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:chain_conveyor",
+      "state": "",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 364,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/chain_conveyor/shaft",
+          "start": 0,
+          "count": 28,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 6.272867e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/chain_conveyor/wheel",
+          "start": 28,
+          "count": 336,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [145, 145, 145, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:chain_conveyor",
+      "state": "",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 364,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/chain_conveyor/shaft",
+          "start": 0,
+          "count": 28,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 6.225874e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/chain_conveyor/wheel",
+          "start": 28,
+          "count": 336,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [145, 145, 145, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:chain_conveyor",
+      "state": "",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 364,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/chain_conveyor/shaft",
+          "start": 0,
+          "count": 28,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 6.272867e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/chain_conveyor/wheel",
+          "start": 28,
+          "count": 336,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [145, 145, 145, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:chain_conveyor",
+      "state": "",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 364,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/chain_conveyor/shaft",
+          "start": 0,
+          "count": 28,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 8.633837e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/chain_conveyor/wheel",
+          "start": 28,
+          "count": 336,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [145, 145, 145, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    }
+  ]
+}

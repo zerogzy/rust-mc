@@ -1,0 +1,378 @@
+{
+  "entities": {
+    "create:carriage_contraption": {
+      "renderer": "com.simibubi.create.content.trains.entity.CarriageContraptionEntityRenderer",
+      "entity_class": "com.simibubi.create.content.trains.entity.CarriageContraptionEntity",
+      "size": [1, 1],
+      "frames": [
+        {
+          "yaw": 0,
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 0,
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 90,
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 90,
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 0,
+          "parts": []
+        }
+      ]
+    },
+    "create:contraption": {
+      "renderer": "com.simibubi.create.content.contraptions.render.OrientedContraptionEntityRenderer",
+      "entity_class": "com.simibubi.create.content.contraptions.OrientedContraptionEntity",
+      "size": [1, 1],
+      "frames": [
+        {
+          "yaw": 0,
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 0,
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 90,
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 90,
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 0,
+          "parts": []
+        }
+      ]
+    },
+    "create:crafting_blueprint": {
+      "renderer": "com.simibubi.create.content.equipment.blueprint.BlueprintRenderer",
+      "entity_class": "com.simibubi.create.content.equipment.blueprint.BlueprintEntity",
+      "size": [0.6, 1.8],
+      "frames": [
+        {
+          "yaw": 0,
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:entity/crafting_blueprint_small",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, -0.5, 0, 0, -1, 0.5, 0, 1, 0, -0.03125],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            }
+          ]
+        },
+        {
+          "yaw": 0,
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:entity/crafting_blueprint_small",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, -0.5, 0, 0, -1, 0.5, 0, 1, 0, -0.03125],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            }
+          ]
+        },
+        {
+          "yaw": 90,
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:entity/crafting_blueprint_small",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0, -1, 0, 0.03125, 0, 0, -1, 0.5, 1, 0, 0, -0.5],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            }
+          ]
+        },
+        {
+          "yaw": 90,
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:entity/crafting_blueprint_small",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0, -1, 0, 0.03125, 0, 0, -1, 0.5, 1, 0, 0, -0.5],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            }
+          ]
+        }
+      ]
+    },
+    "create:gantry_contraption": {
+      "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+      "entity_class": "com.simibubi.create.content.contraptions.gantry.GantryContraptionEntity",
+      "size": [1, 1],
+      "frames": [
+        {
+          "yaw": 0,
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 0,
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 90,
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 90,
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 0,
+          "parts": []
+        }
+      ]
+    },
+    "create:package": {
+      "renderer": "com.simibubi.create.content.logistics.box.PackageRenderer",
+      "entity_class": "com.simibubi.create.content.logistics.box.PackageEntity",
+      "size": [1, 1],
+      "frames": [
+        {
+          "yaw": 0,
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 0,
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 90,
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 90,
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 0,
+          "parts": []
+        }
+      ]
+    },
+    "create:potato_projectile": {
+      "renderer": "com.simibubi.create.content.equipment.potatoCannon.PotatoProjectileRenderer",
+      "entity_class": "com.simibubi.create.content.equipment.potatoCannon.PotatoProjectileEntity",
+      "size": [0.25, 0.25],
+      "frames": [
+        {
+          "yaw": 0,
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 0,
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 90,
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 90,
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 0,
+          "parts": []
+        }
+      ]
+    },
+    "create:seat": {
+      "renderer": "com.simibubi.create.content.contraptions.actors.seat.SeatEntity$Render",
+      "entity_class": "com.simibubi.create.content.contraptions.actors.seat.SeatEntity",
+      "size": [0.25, 0.35],
+      "frames": [
+        {
+          "yaw": 0,
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 0,
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 90,
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 90,
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 0,
+          "parts": []
+        }
+      ]
+    },
+    "create:stationary_contraption": {
+      "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+      "entity_class": "com.simibubi.create.content.contraptions.ControlledContraptionEntity",
+      "size": [1, 1],
+      "frames": [
+        {
+          "yaw": 0,
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 0,
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 90,
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 90,
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 0,
+          "parts": []
+        }
+      ]
+    },
+    "create:super_glue": {
+      "renderer": "com.simibubi.create.content.contraptions.glue.SuperGlueRenderer",
+      "entity_class": "com.simibubi.create.content.contraptions.glue.SuperGlueEntity",
+      "size": [0.6, 1.8],
+      "frames": [
+        {
+          "yaw": 0,
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 0,
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 90,
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 0,
+          "parts": []
+        },
+        {
+          "yaw": 90,
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 0,
+          "parts": []
+        }
+      ]
+    }
+  },
+  "templates": {
+    "CachedBuffers.PARTIAL create:entity/crafting_blueprint_small": {
+      "vertex_count": 24,
+      "sprites": ["create:entity/blueprint_small"],
+      "bounds": [
+        [0, 0, 0],
+        [1, 0.0625, 1]
+      ]
+    }
+  },
+  "sprites": []
+}

@@ -1,0 +1,1355 @@
+{
+  "type": "create:gantry_shaft",
+  "renderer": "com.simibubi.create.content.kinetics.base.KineticBlockEntityRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=down,part=single,powered=false]": {
+      "vertex_count": 88,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/cogwheel", "create:block/gantry_shaft_flipped"],
+      "bounds": [
+        [0.25, 0, 0.25],
+        [0.75, 1, 0.75]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=east,part=single,powered=false]": {
+      "vertex_count": 88,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/cogwheel", "create:block/gantry_shaft"],
+      "bounds": [
+        [5.960464e-08, 0.25, 0.25],
+        [0.9999999, 0.75, 0.75]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=end,powered=false]": {
+      "vertex_count": 64,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/cogwheel", "create:block/gantry_shaft_flipped"],
+      "bounds": [
+        [0.25, 0.25, 2.980232e-08],
+        [0.75, 0.75, 1]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=middle,powered=false]": {
+      "vertex_count": 16,
+      "sprites": ["create:block/gantry_shaft_flipped"],
+      "bounds": [
+        [0.3125, 0.3125, 2.980232e-08],
+        [0.6875, 0.6875, 1]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=single,powered=false]": {
+      "vertex_count": 88,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/cogwheel", "create:block/gantry_shaft_flipped"],
+      "bounds": [
+        [0.25, 0.25, 2.980232e-08],
+        [0.75, 0.75, 1]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=single,powered=true]": {
+      "vertex_count": 88,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/cogwheel", "create:block/gantry_shaft_powered_flipped"],
+      "bounds": [
+        [0.25, 0.25, 2.980232e-08],
+        [0.75, 0.75, 1]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=start,powered=false]": {
+      "vertex_count": 64,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/cogwheel", "create:block/gantry_shaft_flipped"],
+      "bounds": [
+        [0.25, 0.25, 2.980232e-08],
+        [0.75, 0.75, 1]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=south,part=single,powered=false]": {
+      "vertex_count": 88,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/cogwheel", "create:block/gantry_shaft"],
+      "bounds": [
+        [0.25, 0.25, 2.980232e-08],
+        [0.75, 0.75, 1]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=up,part=single,powered=false]": {
+      "vertex_count": 88,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/cogwheel", "create:block/gantry_shaft"],
+      "bounds": [
+        [0.25, 0, 0.25],
+        [0.75, 1, 0.75]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=west,part=single,powered=false]": {
+      "vertex_count": 88,
+      "sprites": ["create:block/axis", "create:block/axis_top", "create:block/cogwheel", "create:block/gantry_shaft_flipped"],
+      "bounds": [
+        [5.960464e-08, 0.25, 0.25],
+        [0.9999999, 0.75, 0.75]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=single,powered=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.128322e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=single,powered=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.128322e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=single,powered=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.128322e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=single,powered=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [-0.883766, -0.46793, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 3.754319e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=single,powered=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.128322e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=single,powered=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 3.793023e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=east,part=single,powered=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=east,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 5.258751e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=east,part=single,powered=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=east,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 5.258751e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=east,part=single,powered=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=east,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 5.258751e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=east,part=single,powered=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=east,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.46793, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 5.727655e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=east,part=single,powered=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=east,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 5.258751e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=east,part=single,powered=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=east,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 3.368202e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=south,part=single,powered=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=south,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.128322e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=south,part=single,powered=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=south,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.128322e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=south,part=single,powered=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=south,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.128322e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=south,part=single,powered=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=south,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [-0.883766, -0.46793, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 3.754319e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=south,part=single,powered=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=south,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.128322e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=south,part=single,powered=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=south,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 3.793023e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=west,part=single,powered=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=west,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 5.258751e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=west,part=single,powered=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=west,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 5.258751e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=west,part=single,powered=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=west,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 5.258751e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=west,part=single,powered=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=west,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.46793, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 5.727655e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=west,part=single,powered=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=west,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 5.258751e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=west,part=single,powered=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=west,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 3.368202e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=up,part=single,powered=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=up,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 3.389853e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=up,part=single,powered=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=up,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 3.389853e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=up,part=single,powered=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=up,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 3.389853e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=up,part=single,powered=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=up,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 3.705938e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=up,part=single,powered=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=up,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 3.389853e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=up,part=single,powered=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=up,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 4.760631e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=down,part=single,powered=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=down,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 3.389853e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=down,part=single,powered=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=down,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 3.389853e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=down,part=single,powered=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=down,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 3.389853e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=down,part=single,powered=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=down,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 3.705938e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=down,part=single,powered=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=down,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 3.389853e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=down,part=single,powered=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=down,part=single,powered=false]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 4.760631e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=start,powered=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 64,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=start,powered=false]",
+          "start": 0,
+          "count": 64,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.042745e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=start,powered=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 64,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=start,powered=false]",
+          "start": 0,
+          "count": 64,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.042745e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=start,powered=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 64,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=start,powered=false]",
+          "start": 0,
+          "count": 64,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.042745e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=start,powered=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 64,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=start,powered=false]",
+          "start": 0,
+          "count": 64,
+          "matrix_3x4_row_major": [-0.883766, -0.46793, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 3.603307e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=start,powered=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 64,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=start,powered=false]",
+          "start": 0,
+          "count": 64,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.042745e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=start,powered=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 64,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=start,powered=false]",
+          "start": 0,
+          "count": 64,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 3.606746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=middle,powered=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 16,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=middle,powered=false]",
+          "start": 0,
+          "count": 16,
+          "matrix_3x4_row_major": [0.92388, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=middle,powered=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 16,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=middle,powered=false]",
+          "start": 0,
+          "count": 16,
+          "matrix_3x4_row_major": [0.92388, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=middle,powered=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 16,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=middle,powered=false]",
+          "start": 0,
+          "count": 16,
+          "matrix_3x4_row_major": [0.92388, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=middle,powered=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 16,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=middle,powered=false]",
+          "start": 0,
+          "count": 16,
+          "matrix_3x4_row_major": [-0.883766, -0.46793, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 3.725290e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=middle,powered=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 16,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=middle,powered=false]",
+          "start": 0,
+          "count": 16,
+          "matrix_3x4_row_major": [0.92388, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=middle,powered=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 16,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=middle,powered=false]",
+          "start": 0,
+          "count": 16,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 2.646978e-23,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=end,powered=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 64,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=end,powered=false]",
+          "start": 0,
+          "count": 64,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.042745e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=end,powered=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 64,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=end,powered=false]",
+          "start": 0,
+          "count": 64,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.042745e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=end,powered=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 64,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=end,powered=false]",
+          "start": 0,
+          "count": 64,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.042745e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=end,powered=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 64,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=end,powered=false]",
+          "start": 0,
+          "count": 64,
+          "matrix_3x4_row_major": [-0.883766, -0.46793, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 3.603307e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=end,powered=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 64,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=end,powered=false]",
+          "start": 0,
+          "count": 64,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.042745e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=end,powered=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 64,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=end,powered=false]",
+          "start": 0,
+          "count": 64,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 3.606746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=single,powered=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=single,powered=true]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.128322e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=single,powered=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=single,powered=true]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.128322e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=single,powered=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=single,powered=true]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.128322e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=single,powered=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=single,powered=true]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [-0.883766, -0.46793, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 3.754319e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=single,powered=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=single,powered=true]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 5.128322e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:gantry_shaft",
+      "state": "facing=north,part=single,powered=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 88,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:gantry_shaft[facing=north,part=single,powered=true]",
+          "start": 0,
+          "count": 88,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 3.793023e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

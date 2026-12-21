@@ -1,0 +1,1139 @@
+{
+  "type": "create:mechanical_arm",
+  "renderer": "com.simibubi.create.content.kinetics.mechanicalArm.ArmRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/mechanical_arm/base": {
+      "vertex_count": 44,
+      "sprites": ["create:block/brass_block", "create:block/elevator_pulley", "create:block/mechanical_arm"],
+      "bounds": [
+        [-0.3125, -0.125, -0.3125],
+        [0.3125, 0.3125, 0.3125]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/mechanical_arm/claw_base": {
+      "vertex_count": 72,
+      "sprites": ["create:block/mechanical_arm"],
+      "bounds": [
+        [-0.1875, -0.28125, -0.375],
+        [0.1875, 0.28125, 0.1875]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/mechanical_arm/cog": {
+      "vertex_count": 120,
+      "sprites": ["create:block/flywheel"],
+      "bounds": [
+        [-0.0625, 0.375, -0.0625],
+        [1.0625, 0.625, 1.0625]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/mechanical_arm/lower_body": {
+      "vertex_count": 16,
+      "sprites": ["create:block/mechanical_arm"],
+      "bounds": [
+        [-0.09375, -0.15625, -0.9375],
+        [0.09375, 0.15625, 0.0625]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/mechanical_arm/lower_claw_grip": {
+      "vertex_count": 24,
+      "sprites": ["create:block/mechanical_arm"],
+      "bounds": [
+        [-0.15625, -0.0625, -0.25],
+        [0.15625, 0.0625, 0.0625]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_body": {
+      "vertex_count": 48,
+      "sprites": ["create:block/mechanical_arm"],
+      "bounds": [
+        [-0.21875, -0.1875, -0.9375],
+        [0.21875, 0.1875, 0.1875]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip": {
+      "vertex_count": 24,
+      "sprites": ["create:block/mechanical_arm"],
+      "bounds": [
+        [-0.15625, -0.0625, -0.25],
+        [0.15625, 0.0625, 0.0625]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:mechanical_arm",
+      "state": "ceiling=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 348,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/cog",
+          "start": 0,
+          "count": 120,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 6.502241e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/base",
+          "start": 120,
+          "count": 44,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -1, 0, 0.25, 0, 0, -1, 0.5],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/lower_body",
+          "start": 164,
+          "count": 16,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707107, 0.707107, 0.125, 0, -0.707107, 0.707107, 0.5],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_body",
+          "start": 180,
+          "count": 48,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -1, 0, -0.493719, 0, 0, -1, -0.118718],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/claw_base",
+          "start": 228,
+          "count": 72,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, -0.493719, 0, 0.707107, -0.707107, 0.818782],
+          "fit_max_error": 8.447498e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 300,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, -0.184359, 0, 0.707107, -0.707107, 1.039752],
+          "fit_max_error": 2.980232e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-4.99, 0, 0.004, 3.996, 4.99],
+          "uv_shift_px_v": [-5, 0, 5],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 324,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, -0.272748, 0, 0.707108, -0.707107, 1.128141],
+          "fit_max_error": 1.862645e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_arm",
+      "state": "ceiling=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 348,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/cog",
+          "start": 0,
+          "count": 120,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 6.502241e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/base",
+          "start": 120,
+          "count": 44,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -1, 0, 0.25, 0, 0, -1, 0.5],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/lower_body",
+          "start": 164,
+          "count": 16,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707107, 0.707107, 0.125, 0, -0.707107, 0.707107, 0.5],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_body",
+          "start": 180,
+          "count": 48,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -1, 0, -0.493719, 0, 0, -1, -0.118718],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/claw_base",
+          "start": 228,
+          "count": 72,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, -0.493719, 0, 0.707107, -0.707107, 0.818782],
+          "fit_max_error": 8.447498e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 300,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, -0.184359, 0, 0.707107, -0.707107, 1.039752],
+          "fit_max_error": 2.980232e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-4.99, 0, 0.004, 3.996, 4.99],
+          "uv_shift_px_v": [-5, 0, 5],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 324,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, -0.272748, 0, 0.707108, -0.707107, 1.128141],
+          "fit_max_error": 1.862645e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_arm",
+      "state": "ceiling=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 348,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/cog",
+          "start": 0,
+          "count": 120,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 6.502241e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/base",
+          "start": 120,
+          "count": 44,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -1, 0, 0.25, 0, 0, -1, 0.5],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/lower_body",
+          "start": 164,
+          "count": 16,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707107, 0.707107, 0.125, 0, -0.707107, 0.707107, 0.5],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_body",
+          "start": 180,
+          "count": 48,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -1, 0, -0.493719, 0, 0, -1, -0.118718],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/claw_base",
+          "start": 228,
+          "count": 72,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, -0.493719, 0, 0.707107, -0.707107, 0.818782],
+          "fit_max_error": 8.447498e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 300,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, -0.184359, 0, 0.707107, -0.707107, 1.039752],
+          "fit_max_error": 2.980232e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-4.99, 0, 0.004, 3.996, 4.99],
+          "uv_shift_px_v": [-5, 0, 5],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 324,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, -0.272748, 0, 0.707108, -0.707107, 1.128141],
+          "fit_max_error": 1.862645e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_arm",
+      "state": "ceiling=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 348,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/cog",
+          "start": 0,
+          "count": 120,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 7.601171e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/base",
+          "start": 120,
+          "count": 44,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -1, 0, 0.25, 0, 0, -1, 0.5],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/lower_body",
+          "start": 164,
+          "count": 16,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707107, 0.707107, 0.125, 0, -0.707107, 0.707107, 0.5],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_body",
+          "start": 180,
+          "count": 48,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -1, 0, -0.493719, 0, 0, -1, -0.118718],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/claw_base",
+          "start": 228,
+          "count": 72,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, -0.493719, 0, 0.707107, -0.707107, 0.818782],
+          "fit_max_error": 8.447498e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 300,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, -0.184359, 0, 0.707107, -0.707107, 1.039752],
+          "fit_max_error": 2.980232e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-4.99, 0, 0.004, 3.996, 4.99],
+          "uv_shift_px_v": [-5, 0, 5],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 324,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, -0.272748, 0, 0.707108, -0.707107, 1.128141],
+          "fit_max_error": 1.862645e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_arm",
+      "state": "ceiling=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 348,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/cog",
+          "start": 0,
+          "count": 120,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 6.502241e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/base",
+          "start": 120,
+          "count": 44,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -1, 0, 0.25, 0, 0, -1, 0.5],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/lower_body",
+          "start": 164,
+          "count": 16,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707107, 0.707107, 0.125, 0, -0.707107, 0.707107, 0.5],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_body",
+          "start": 180,
+          "count": 48,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -1, 0, -0.493719, 0, 0, -1, -0.118718],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/claw_base",
+          "start": 228,
+          "count": 72,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, -0.493719, 0, 0.707107, -0.707107, 0.818782],
+          "fit_max_error": 8.447498e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 300,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, -0.184359, 0, 0.707107, -0.707107, 1.039752],
+          "fit_max_error": 2.980232e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-4.99, 0, 0.004, 3.996, 4.99],
+          "uv_shift_px_v": [-5, 0, 5],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 324,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, -0.272748, 0, 0.707108, -0.707107, 1.128141],
+          "fit_max_error": 1.862645e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_arm",
+      "state": "ceiling=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 348,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/cog",
+          "start": 0,
+          "count": 120,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 4.392444e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/base",
+          "start": 120,
+          "count": 44,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -1, 0, 0.25, 0, 0, -1, 0.5],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/lower_body",
+          "start": 164,
+          "count": 16,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707107, 0.707107, 0.125, 0, -0.707107, 0.707107, 0.5],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_body",
+          "start": 180,
+          "count": 48,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -1, 0, -0.493719, 0, 0, -1, -0.118718],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/claw_base",
+          "start": 228,
+          "count": 72,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, -0.493719, 0, 0.707107, -0.707107, 0.818782],
+          "fit_max_error": 8.447498e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 300,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, -0.184359, 0, 0.707107, -0.707107, 1.039752],
+          "fit_max_error": 2.980232e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-4.99, 0, 0.004, 3.996, 4.99],
+          "uv_shift_px_v": [-5, 0, 5],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 324,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, -0.272748, 0, 0.707108, -0.707107, 1.128141],
+          "fit_max_error": 1.862645e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_arm",
+      "state": "ceiling=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 348,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/cog",
+          "start": 0,
+          "count": 120,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 6.502241e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/base",
+          "start": 120,
+          "count": 44,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 1, 0, 0.75, 0, 0, 1, 0.5],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/lower_body",
+          "start": 164,
+          "count": 16,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, 0.875, 0, 0.707107, -0.707107, 0.5],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_body",
+          "start": 180,
+          "count": 48,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 1, 0, 1.493719, 0, 0, 1, 1.118718],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/claw_base",
+          "start": 228,
+          "count": 72,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707107, 0.707107, 1.493719, 0, -0.707107, 0.707107, 0.181218],
+          "fit_max_error": 6.858040e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 300,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707107, 0.707107, 1.184359, 0, -0.707107, 0.707107, -0.039752],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-4.99, 0, 0.004, 3.996, 4.99],
+          "uv_shift_px_v": [-5, 0, 5],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 324,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707108, 0.707107, 1.272748, 0, -0.707107, 0.707107, -0.128141],
+          "fit_max_error": 9.313226e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_arm",
+      "state": "ceiling=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 348,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/cog",
+          "start": 0,
+          "count": 120,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 6.502241e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/base",
+          "start": 120,
+          "count": 44,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 1, 0, 0.75, 0, 0, 1, 0.5],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/lower_body",
+          "start": 164,
+          "count": 16,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, 0.875, 0, 0.707107, -0.707107, 0.5],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_body",
+          "start": 180,
+          "count": 48,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 1, 0, 1.493719, 0, 0, 1, 1.118718],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/claw_base",
+          "start": 228,
+          "count": 72,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707107, 0.707107, 1.493719, 0, -0.707107, 0.707107, 0.181218],
+          "fit_max_error": 6.858040e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 300,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707107, 0.707107, 1.184359, 0, -0.707107, 0.707107, -0.039752],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-4.99, 0, 0.004, 3.996, 4.99],
+          "uv_shift_px_v": [-5, 0, 5],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 324,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707108, 0.707107, 1.272748, 0, -0.707107, 0.707107, -0.128141],
+          "fit_max_error": 9.313226e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_arm",
+      "state": "ceiling=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 348,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/cog",
+          "start": 0,
+          "count": 120,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 6.502241e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/base",
+          "start": 120,
+          "count": 44,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 1, 0, 0.75, 0, 0, 1, 0.5],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/lower_body",
+          "start": 164,
+          "count": 16,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, 0.875, 0, 0.707107, -0.707107, 0.5],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_body",
+          "start": 180,
+          "count": 48,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 1, 0, 1.493719, 0, 0, 1, 1.118718],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/claw_base",
+          "start": 228,
+          "count": 72,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707107, 0.707107, 1.493719, 0, -0.707107, 0.707107, 0.181218],
+          "fit_max_error": 6.858040e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 300,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707107, 0.707107, 1.184359, 0, -0.707107, 0.707107, -0.039752],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-4.99, 0, 0.004, 3.996, 4.99],
+          "uv_shift_px_v": [-5, 0, 5],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 324,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707108, 0.707107, 1.272748, 0, -0.707107, 0.707107, -0.128141],
+          "fit_max_error": 9.313226e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_arm",
+      "state": "ceiling=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 348,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/cog",
+          "start": 0,
+          "count": 120,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 7.601171e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/base",
+          "start": 120,
+          "count": 44,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 1, 0, 0.75, 0, 0, 1, 0.5],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/lower_body",
+          "start": 164,
+          "count": 16,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, 0.875, 0, 0.707107, -0.707107, 0.5],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_body",
+          "start": 180,
+          "count": 48,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 1, 0, 1.493719, 0, 0, 1, 1.118718],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/claw_base",
+          "start": 228,
+          "count": 72,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707107, 0.707107, 1.493719, 0, -0.707107, 0.707107, 0.181218],
+          "fit_max_error": 6.858040e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 300,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707107, 0.707107, 1.184359, 0, -0.707107, 0.707107, -0.039752],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-4.99, 0, 0.004, 3.996, 4.99],
+          "uv_shift_px_v": [-5, 0, 5],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 324,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707108, 0.707107, 1.272748, 0, -0.707107, 0.707107, -0.128141],
+          "fit_max_error": 9.313226e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_arm",
+      "state": "ceiling=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 348,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/cog",
+          "start": 0,
+          "count": 120,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 6.502241e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/base",
+          "start": 120,
+          "count": 44,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 1, 0, 0.75, 0, 0, 1, 0.5],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/lower_body",
+          "start": 164,
+          "count": 16,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, 0.875, 0, 0.707107, -0.707107, 0.5],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_body",
+          "start": 180,
+          "count": 48,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 1, 0, 1.493719, 0, 0, 1, 1.118718],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/claw_base",
+          "start": 228,
+          "count": 72,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707107, 0.707107, 1.493719, 0, -0.707107, 0.707107, 0.181218],
+          "fit_max_error": 6.858040e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 300,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707107, 0.707107, 1.184359, 0, -0.707107, 0.707107, -0.039752],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-4.99, 0, 0.004, 3.996, 4.99],
+          "uv_shift_px_v": [-5, 0, 5],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 324,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707108, 0.707107, 1.272748, 0, -0.707107, 0.707107, -0.128141],
+          "fit_max_error": 9.313226e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_arm",
+      "state": "ceiling=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 348,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/cog",
+          "start": 0,
+          "count": 120,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 4.392444e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/base",
+          "start": 120,
+          "count": 44,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 1, 0, 0.75, 0, 0, 1, 0.5],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/lower_body",
+          "start": 164,
+          "count": 16,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, -0.707107, -0.707107, 0.875, 0, 0.707107, -0.707107, 0.5],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_body",
+          "start": 180,
+          "count": 48,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 1, 0, 1.493719, 0, 0, 1, 1.118718],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/claw_base",
+          "start": 228,
+          "count": 72,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707107, 0.707107, 1.493719, 0, -0.707107, 0.707107, 0.181218],
+          "fit_max_error": 6.858040e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 300,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707107, 0.707107, 1.184359, 0, -0.707107, 0.707107, -0.039752],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-4.99, 0, 0.004, 3.996, 4.99],
+          "uv_shift_px_v": [-5, 0, 5],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_arm/upper_claw_grip",
+          "start": 324,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0.5, 0, 0.707108, 0.707107, 1.272748, 0, -0.707107, 0.707107, -0.128141],
+          "fit_max_error": 9.313226e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

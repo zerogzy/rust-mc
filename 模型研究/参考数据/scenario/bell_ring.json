@@ -1,0 +1,3498 @@
+{
+  "name": "bell_ring",
+  "note": "奇特钟、闹鬼钟、桌铃：t=10 旁边放红石块（BellRenderer / DeskBellRenderer 的摆动）",
+  "setup": ["setblock ~0 ~0 ~0 create:peculiar_bell[attachment=floor,facing=north]", "setblock ~3 ~0 ~0 create:haunted_bell[attachment=floor,facing=north]", "setblock ~6 ~0 ~0 create:desk_bell[facing=up]"],
+  "at": "{\"10\":[\"setblock ~1 ~0 ~0 minecraft:redstone_block\",\"setblock ~4 ~0 ~0 minecraft:redstone_block\",\"setblock ~7 ~0 ~0 minecraft:redstone_block\"]}",
+  "origin_note": "watch 的坐标相对场景原点；矩阵在方块自己的坐标系里（渲染器收到的 PoseStack 是单位阵，原点在方块的最小角）",
+  "frames": [
+    {
+      "t": 0,
+      "anim_ticks": 999,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=false",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+              "fit_max_error": 1.184238e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{}",
+          "nbt_server": "{}"
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=false",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+              "fit_max_error": 1.184238e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:18}",
+          "nbt_server": "{EffectTicks:18}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{}",
+          "nbt_server": "{}"
+        }
+      }
+    },
+    {
+      "t": 1,
+      "anim_ticks": 1000,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=false",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+              "fit_max_error": 1.184238e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=false",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+              "fit_max_error": 1.184238e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:17}",
+          "nbt_server": "{EffectTicks:17}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 2,
+      "anim_ticks": 1001,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=false",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+              "fit_max_error": 1.184238e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=false",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+              "fit_max_error": 1.184238e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:16}",
+          "nbt_server": "{EffectTicks:16}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 3,
+      "anim_ticks": 1002,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=false",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+              "fit_max_error": 1.184238e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=false",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+              "fit_max_error": 1.184238e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:15}",
+          "nbt_server": "{EffectTicks:15}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 4,
+      "anim_ticks": 1003,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=false",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+              "fit_max_error": 1.184238e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=false",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+              "fit_max_error": 1.184238e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:14}",
+          "nbt_server": "{EffectTicks:14}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 5,
+      "anim_ticks": 1004,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=false",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+              "fit_max_error": 1.184238e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=false",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+              "fit_max_error": 1.184238e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:13}",
+          "nbt_server": "{EffectTicks:13}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 6,
+      "anim_ticks": 1005,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=false",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+              "fit_max_error": 1.184238e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=false",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+              "fit_max_error": 1.184238e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:12}",
+          "nbt_server": "{EffectTicks:12}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 7,
+      "anim_ticks": 1006,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=false",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+              "fit_max_error": 1.184238e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=false",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+              "fit_max_error": 1.184238e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:11}",
+          "nbt_server": "{EffectTicks:11}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 8,
+      "anim_ticks": 1007,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=false",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+              "fit_max_error": 1.184238e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=false",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+              "fit_max_error": 1.184238e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:10}",
+          "nbt_server": "{EffectTicks:20}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 9,
+      "anim_ticks": 1008,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.995695, -0.092694, 0.0485, 0, -0.092694, -0.995695, 1.044194],
+              "fit_max_error": 4.302498e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.995695, -0.092694, 0.0485, 0, -0.092694, -0.995695, 1.044194],
+              "fit_max_error": 4.302498e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:19}",
+          "nbt_server": "{EffectTicks:19}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 10,
+      "anim_ticks": 1009,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.985956, -0.167008, 0.090526, 0, -0.167008, -0.985956, 1.076482],
+              "fit_max_error": 4.286052e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.985956, -0.167008, 0.090526, 0, -0.167008, -0.985956, 1.076482],
+              "fit_max_error": 4.286052e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:18}",
+          "nbt_server": "{EffectTicks:18}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 11,
+      "anim_ticks": 1010,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.974734, -0.223371, 0.124319, 0, -0.223371, -0.974734, 1.099052],
+              "fit_max_error": 5.452257e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.974734, -0.223371, 0.124319, 0, -0.223371, -0.974734, 1.099052],
+              "fit_max_error": 5.452257e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:17}",
+          "nbt_server": "{EffectTicks:17}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 12,
+      "anim_ticks": 1011,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.964898, -0.262623, 0.148862, 0, -0.262623, -0.964898, 1.113761],
+              "fit_max_error": 6.068883e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.964898, -0.262623, 0.148862, 0, -0.262623, -0.964898, 1.113761],
+              "fit_max_error": 6.068883e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:16}",
+          "nbt_server": "{EffectTicks:16}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 13,
+      "anim_ticks": 1012,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.958232, -0.285993, 0.163881, 0, -0.285993, -0.958232, 1.122112],
+              "fit_max_error": 5.063579e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.958232, -0.285993, 0.163881, 0, -0.285993, -0.958232, 1.122112],
+              "fit_max_error": 5.063579e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:15}",
+          "nbt_server": "{EffectTicks:15}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 14,
+      "anim_ticks": 1013,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.955548, -0.294836, 0.169644, 0, -0.294836, -0.955548, 1.125192],
+              "fit_max_error": 4.561981e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.955548, -0.294836, 0.169644, 0, -0.294836, -0.955548, 1.125192],
+              "fit_max_error": 4.561981e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:14}",
+          "nbt_server": "{EffectTicks:13}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 15,
+      "anim_ticks": 1014,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.956857, -0.29056, 0.166851, 0, -0.290559, -0.956857, 1.123708],
+              "fit_max_error": 4.493856e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.956857, -0.29056, 0.166851, 0, -0.290559, -0.956857, 1.123708],
+              "fit_max_error": 4.493856e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:13}",
+          "nbt_server": "{EffectTicks:12}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 16,
+      "anim_ticks": 1015,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.961533, -0.274689, 0.156578, 0, -0.274689, -0.961533, 1.118111],
+              "fit_max_error": 6.604951e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.961533, -0.274689, 0.156578, 0, -0.274689, -0.961533, 1.118111],
+              "fit_max_error": 6.604951e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:12}",
+          "nbt_server": "{EffectTicks:11}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 17,
+      "anim_ticks": 1016,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.968543, -0.248847, 0.140152, 0, -0.248847, -0.968543, 1.108695],
+              "fit_max_error": 5.886898e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.968543, -0.248847, 0.140152, 0, -0.248847, -0.968543, 1.108695],
+              "fit_max_error": 5.886898e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:11}",
+          "nbt_server": "{EffectTicks:10}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 18,
+      "anim_ticks": 1017,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.976659, -0.214798, 0.11907, 0, -0.214798, -0.976659, 1.095728],
+              "fit_max_error": 4.333355e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.976659, -0.214798, 0.11907, 0, -0.214798, -0.976659, 1.095728],
+              "fit_max_error": 4.333355e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:10}",
+          "nbt_server": "{EffectTicks:9}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 19,
+      "anim_ticks": 1018,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.984667, -0.174441, 0.094887, 0, -0.174442, -0.984667, 1.079554],
+              "fit_max_error": 3.626538e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.984667, -0.174441, 0.094887, 0, -0.174442, -0.984667, 1.079554],
+              "fit_max_error": 3.626538e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:9}",
+          "nbt_server": "{EffectTicks:8}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 20,
+      "anim_ticks": 1019,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.991534, -0.12985, 0.069158, 0, -0.12985, -0.991534, 1.060692],
+              "fit_max_error": 5.034744e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.991534, -0.12985, 0.069158, 0, -0.12985, -0.991534, 1.060692],
+              "fit_max_error": 5.034744e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:8}",
+          "nbt_server": "{EffectTicks:7}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 21,
+      "anim_ticks": 1020,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.996541, -0.083104, 0.043282, 0, -0.083104, -0.996541, 1.039823],
+              "fit_max_error": 4.302964e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.996541, -0.083104, 0.043282, 0, -0.083104, -0.996541, 1.039823],
+              "fit_max_error": 4.302964e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:7}",
+          "nbt_server": "{EffectTicks:6}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 22,
+      "anim_ticks": 1021,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.99934, -0.036332, 0.018496, 0, -0.036332, -0.99934, 1.017836],
+              "fit_max_error": 3.928819e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.99934, -0.036332, 0.018496, 0, -0.036332, -0.99934, 1.017836],
+              "fit_max_error": 3.928819e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:6}",
+          "nbt_server": "{EffectTicks:5}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 23,
+      "anim_ticks": 1022,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999964, 0.008518, -0.004241, 0, 0.008518, -0.999964, 0.995723],
+              "fit_max_error": 4.536095e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999964, 0.008518, -0.004241, 0, 0.008518, -0.999964, 0.995723],
+              "fit_max_error": 4.536095e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:5}",
+          "nbt_server": "{EffectTicks:4}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 24,
+      "anim_ticks": 1023,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.998764, 0.049713, -0.024238, 0, 0.049713, -0.998764, 0.974525],
+              "fit_max_error": 5.414806e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.998764, 0.049713, -0.024238, 0, 0.049713, -0.998764, 0.974525],
+              "fit_max_error": 5.414806e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:4}",
+          "nbt_server": "{EffectTicks:3}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 25,
+      "anim_ticks": 1024,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.996316, 0.085756, -0.041036, 0, 0.085756, -0.996316, 0.95528],
+              "fit_max_error": 4.564667e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.996316, 0.085756, -0.041036, 0, 0.085756, -0.996316, 0.95528],
+              "fit_max_error": 4.564667e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:3}",
+          "nbt_server": "{EffectTicks:2}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 26,
+      "anim_ticks": 1025,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.993301, 0.115555, -0.054428, 0, 0.115555, -0.993301, 0.938873],
+              "fit_max_error": 4.058773e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.993301, 0.115555, -0.054428, 0, 0.115555, -0.993301, 0.938873],
+              "fit_max_error": 4.058773e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:2}",
+          "nbt_server": "{EffectTicks:1}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 27,
+      "anim_ticks": 1026,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.99039, 0.138304, -0.064347, 0, 0.138304, -0.99039, 0.926043],
+              "fit_max_error": 3.241469e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.99039, 0.138304, -0.064347, 0, 0.138304, -0.99039, 0.926043],
+              "fit_max_error": 3.241469e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:1}",
+          "nbt_server": "{EffectTicks:0}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 28,
+      "anim_ticks": 1027,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.988136, 0.153582, -0.070859, 0, 0.153582, -0.988136, 0.917277],
+              "fit_max_error": 5.794267e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.988136, 0.153582, -0.070859, 0, 0.153582, -0.988136, 0.917277],
+              "fit_max_error": 5.794267e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ],
+          "nbt_client": "{EffectTicks:0}"
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 29,
+      "anim_ticks": 1028,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.98691, 0.161274, -0.074092, 0, 0.161274, -0.98691, 0.912818],
+              "fit_max_error": 3.067342e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.98691, 0.161274, -0.074092, 0, 0.161274, -0.98691, 0.912818],
+              "fit_max_error": 3.067342e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 30,
+      "anim_ticks": 1029,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.986866, 0.161539, -0.074202, 0, 0.161539, -0.986866, 0.912664],
+              "fit_max_error": 5.486363e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.986866, 0.161539, -0.074202, 0, 0.161539, -0.986866, 0.912664],
+              "fit_max_error": 5.486363e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 31,
+      "anim_ticks": 1030,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.987944, 0.15481, -0.071377, 0, 0.15481, -0.987944, 0.916567],
+              "fit_max_error": 5.443882e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.987944, 0.15481, -0.071377, 0, 0.15481, -0.987944, 0.916567],
+              "fit_max_error": 5.443882e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 32,
+      "anim_ticks": 1031,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.989902, 0.141755, -0.065828, 0, 0.141755, -0.989902, 0.924074],
+              "fit_max_error": 3.107644e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.989902, 0.141755, -0.065828, 0, 0.141755, -0.989902, 0.924074],
+              "fit_max_error": 3.107644e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 33,
+      "anim_ticks": 1032,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.992376, 0.123244, -0.05781, 0, 0.123244, -0.992376, 0.934566],
+              "fit_max_error": 4.005478e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.992376, 0.123244, -0.05781, 0, 0.123244, -0.992376, 0.934566],
+              "fit_max_error": 4.005478e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 34,
+      "anim_ticks": 1033,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.994956, 0.100313, -0.047635, 0, 0.100313, -0.994956, 0.947321],
+              "fit_max_error": 4.636124e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.994956, 0.100313, -0.047635, 0, 0.100313, -0.994956, 0.947321],
+              "fit_max_error": 4.636124e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 35,
+      "anim_ticks": 1034,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.997246, 0.074164, -0.035705, 0, 0.074164, -0.997246, 0.961541],
+              "fit_max_error": 4.250462e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.997246, 0.074164, -0.035705, 0, 0.074164, -0.997246, 0.961541],
+              "fit_max_error": 4.250462e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 36,
+      "anim_ticks": 1035,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.998939, 0.046047, -0.022493, 0, 0.046047, -0.998939, 0.976446],
+              "fit_max_error": 3.655587e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.998939, 0.046047, -0.022493, 0, 0.046047, -0.998939, 0.976446],
+              "fit_max_error": 3.655587e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 37,
+      "anim_ticks": 1036,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999851, 0.01729, -0.00857, 0, 0.01729, -0.999851, 0.99128],
+              "fit_max_error": 3.277137e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999851, 0.01729, -0.00857, 0, 0.01729, -0.999851, 0.99128],
+              "fit_max_error": 3.277137e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 38,
+      "anim_ticks": 1037,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999941, -0.010844, 0.005451, 0, -0.010844, -0.999941, 1.005392],
+              "fit_max_error": 3.706662e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999941, -0.010844, 0.005451, 0, -0.010844, -0.999941, 1.005392],
+              "fit_max_error": 3.706662e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 39,
+      "anim_ticks": 1038,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999309, -0.037175, 0.018933, 0, -0.037175, -0.999309, 1.018242],
+              "fit_max_error": 5.968512e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999309, -0.037175, 0.018933, 0, -0.037175, -0.999309, 1.018242],
+              "fit_max_error": 5.968512e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 40,
+      "anim_ticks": 1039,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.998161, -0.060627, 0.031233, 0, -0.060627, -0.99816, 1.029394],
+              "fit_max_error": 4.846300e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.998161, -0.060627, 0.031233, 0, -0.060627, -0.99816, 1.029394],
+              "fit_max_error": 4.846300e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 41,
+      "anim_ticks": 1040,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.996767, -0.080347, 0.04179, 0, -0.080347, -0.996767, 1.038557],
+              "fit_max_error": 3.790333e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.996767, -0.080347, 0.04179, 0, -0.080347, -0.996767, 1.038557],
+              "fit_max_error": 3.790333e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 42,
+      "anim_ticks": 1041,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.995416, -0.095645, 0.050115, 0, -0.095645, -0.995416, 1.04553],
+              "fit_max_error": 4.429197e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.995416, -0.095645, 0.050115, 0, -0.095645, -0.995416, 1.04553],
+              "fit_max_error": 4.429197e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 43,
+      "anim_ticks": 1042,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.994357, -0.106082, 0.055862, 0, -0.106082, -0.994357, 1.05022],
+              "fit_max_error": 4.923427e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.994357, -0.106082, 0.055862, 0, -0.106082, -0.994357, 1.05022],
+              "fit_max_error": 4.923427e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 44,
+      "anim_ticks": 1043,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.993772, -0.111433, 0.058831, 0, -0.111433, -0.993772, 1.052603],
+              "fit_max_error": 2.792829e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.993772, -0.111433, 0.058831, 0, -0.111433, -0.993772, 1.052603],
+              "fit_max_error": 2.792829e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 45,
+      "anim_ticks": 1044,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.993744, -0.111683, 0.05897, 0, -0.111683, -0.993744, 1.052714],
+              "fit_max_error": 4.153910e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.993744, -0.111683, 0.05897, 0, -0.111683, -0.993744, 1.052714],
+              "fit_max_error": 4.153910e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 46,
+      "anim_ticks": 1045,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.994255, -0.107033, 0.056389, 0, -0.107033, -0.994255, 1.050644],
+              "fit_max_error": 4.220937e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.994255, -0.107033, 0.056389, 0, -0.107033, -0.994255, 1.050644],
+              "fit_max_error": 4.220937e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 47,
+      "anim_ticks": 1046,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.995199, -0.097877, 0.051339, 0, -0.097877, -0.995199, 1.046538],
+              "fit_max_error": 4.640664e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.995199, -0.097877, 0.051339, 0, -0.097877, -0.995199, 1.046538],
+              "fit_max_error": 4.640664e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 48,
+      "anim_ticks": 1047,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.9964, -0.084775, 0.044187, 0, -0.084775, -0.9964, 1.040587],
+              "fit_max_error": 4.648711e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.9964, -0.084775, 0.044187, 0, -0.084775, -0.9964, 1.040587],
+              "fit_max_error": 4.648711e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 49,
+      "anim_ticks": 1048,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.997656, -0.068429, 0.035386, 0, -0.068429, -0.997656, 1.033043],
+              "fit_max_error": 4.732121e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.997656, -0.068429, 0.035386, 0, -0.068429, -0.997656, 1.033043],
+              "fit_max_error": 4.732121e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 50,
+      "anim_ticks": 1049,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.998765, -0.049676, 0.025455, 0, -0.049676, -0.998765, 1.024221],
+              "fit_max_error": 4.402146e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.998765, -0.049676, 0.025455, 0, -0.049676, -0.998765, 1.024221],
+              "fit_max_error": 4.402146e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 51,
+      "anim_ticks": 1050,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999567, -0.029411, 0.014922, 0, -0.029411, -0.999567, 1.014489],
+              "fit_max_error": 4.565897e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999567, -0.029411, 0.014922, 0, -0.029411, -0.999567, 1.014489],
+              "fit_max_error": 4.565897e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 52,
+      "anim_ticks": 1051,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999963, -0.008563, 0.0043, 0, -0.008563, -0.999963, 1.004263],
+              "fit_max_error": 4.470349e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999963, -0.008563, 0.0043, 0, -0.008563, -0.999963, 1.004263],
+              "fit_max_error": 4.470349e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 53,
+      "anim_ticks": 1052,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999929, 0.011916, -0.005922, 0, 0.011916, -0.999929, 0.994007],
+              "fit_max_error": 5.464691e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999929, 0.011916, -0.005922, 0, 0.011916, -0.999929, 0.994007],
+              "fit_max_error": 5.464691e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 54,
+      "anim_ticks": 1053,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999514, 0.031158, -0.015336, 0, 0.031158, -0.999514, 0.984178],
+              "fit_max_error": 4.055781e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999514, 0.031158, -0.015336, 0, 0.031158, -0.999514, 0.984178],
+              "fit_max_error": 4.055781e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 55,
+      "anim_ticks": 1054,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.99883, 0.048348, -0.023589, 0, 0.048348, -0.99883, 0.975242],
+              "fit_max_error": 3.387777e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.99883, 0.048348, -0.023589, 0, 0.048348, -0.99883, 0.975242],
+              "fit_max_error": 3.387777e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 56,
+      "anim_ticks": 1055,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.998025, 0.062815, -0.03042, 0, 0.062815, -0.998025, 0.967605],
+              "fit_max_error": 4.297291e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.998025, 0.062815, -0.03042, 0, 0.062815, -0.998025, 0.967605],
+              "fit_max_error": 4.297291e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 57,
+      "anim_ticks": 1056,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.997256, 0.074031, -0.035644, 0, 0.074031, -0.997256, 0.961612],
+              "fit_max_error": 4.984885e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.997256, 0.074031, -0.035644, 0, 0.074031, -0.997256, 0.961612],
+              "fit_max_error": 4.984885e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 58,
+      "anim_ticks": 1057,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.996665, 0.081608, -0.039136, 0, 0.081608, -0.996664, 0.957528],
+              "fit_max_error": 5.754392e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.996665, 0.081608, -0.039136, 0, 0.081608, -0.996664, 0.957528],
+              "fit_max_error": 5.754392e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 59,
+      "anim_ticks": 1058,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.996351, 0.085347, -0.040849, 0, 0.085347, -0.996351, 0.955502],
+              "fit_max_error": 3.345939e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.996351, 0.085347, -0.040849, 0, 0.085347, -0.996351, 0.955502],
+              "fit_max_error": 3.345939e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 60,
+      "anim_ticks": 1059,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.996363, 0.085207, -0.040785, 0, 0.085207, -0.996363, 0.955578],
+              "fit_max_error": 5.456243e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.996363, 0.085207, -0.040785, 0, 0.085207, -0.996363, 0.955578],
+              "fit_max_error": 5.456243e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 61,
+      "anim_ticks": 1060,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.996688, 0.081317, -0.039003, 0, 0.081317, -0.996688, 0.957686],
+              "fit_max_error": 3.098473e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.996688, 0.081317, -0.039003, 0, 0.081317, -0.996688, 0.957686],
+              "fit_max_error": 3.098473e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 62,
+      "anim_ticks": 1061,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.997261, 0.073958, -0.03561, 0, 0.073958, -0.997261, 0.961652],
+              "fit_max_error": 4.543724e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.997261, 0.073958, -0.03561, 0, 0.073958, -0.997261, 0.961652],
+              "fit_max_error": 4.543724e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 63,
+      "anim_ticks": 1062,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.997978, 0.063556, -0.030767, 0, 0.063556, -0.997978, 0.967211],
+              "fit_max_error": 5.251313e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.997978, 0.063556, -0.030767, 0, 0.063556, -0.997978, 0.967211],
+              "fit_max_error": 5.251313e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 64,
+      "anim_ticks": 1063,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.998717, 0.050644, -0.024681, 0, 0.050644, -0.998717, 0.974036],
+              "fit_max_error": 4.487483e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.998717, 0.050644, -0.024681, 0, 0.050644, -0.998717, 0.974036],
+              "fit_max_error": 4.487483e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 65,
+      "anim_ticks": 1064,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999356, 0.035871, -0.017613, 0, 0.03587, -0.999356, 0.981743],
+              "fit_max_error": 5.379491e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999356, 0.035871, -0.017613, 0, 0.03587, -0.999356, 0.981743],
+              "fit_max_error": 5.379491e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 66,
+      "anim_ticks": 1065,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999801, 0.01993, -0.009866, 0, 0.019931, -0.999801, 0.989935],
+              "fit_max_error": 3.440671e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999801, 0.01993, -0.009866, 0, 0.019931, -0.999801, 0.989935],
+              "fit_max_error": 3.440671e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 67,
+      "anim_ticks": 1066,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999994, 0.003551, -0.001772, 0, 0.003551, -0.999994, 0.998221],
+              "fit_max_error": 4.814508e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999994, 0.003551, -0.001772, 0, 0.003551, -0.999994, 0.998221],
+              "fit_max_error": 4.814508e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 68,
+      "anim_ticks": 1067,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999922, -0.01252, 0.006299, 0, -0.01252, -0.999922, 1.006221],
+              "fit_max_error": 5.598785e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999922, -0.01252, 0.006299, 0, -0.01252, -0.999922, 1.006221],
+              "fit_max_error": 5.598785e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 69,
+      "anim_ticks": 1068,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999619, -0.027596, 0.013988, 0, -0.027596, -0.999619, 1.013607],
+              "fit_max_error": 4.568774e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999619, -0.027596, 0.013988, 0, -0.027596, -0.999619, 1.013607],
+              "fit_max_error": 4.568774e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 70,
+      "anim_ticks": 1069,
+      "watch": {
+        "0,0,0": {
+          "block": "create:peculiar_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/peculiar_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999158, -0.041027, 0.020935, 0, -0.041027, -0.999158, 1.020093],
+              "fit_max_error": 5.917763e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:haunted_bell",
+          "state": "attachment=floor,facing=north,powered=true",
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "CachedBuffers.PARTIAL create:block/haunted_bell",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.999158, -0.041027, 0.020935, 0, -0.041027, -0.999158, 1.020093],
+              "fit_max_error": 5.917763e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "cutout"
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:desk_bell",
+          "state": "facing=up,powered=false,waterlogged=false",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    }
+  ],
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/haunted_bell": {
+      "vertex_count": 120,
+      "sprites": ["create:block/bell_anim"],
+      "bounds": [
+        [-0.0006250143, 0, 0.1875],
+        [1.000625, 1, 0.8125]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/peculiar_bell": {
+      "vertex_count": 120,
+      "sprites": ["create:block/bell"],
+      "bounds": [
+        [-0.0006250143, 0, 0.1875],
+        [1.000625, 1, 0.8125]
+      ]
+    }
+  },
+  "sprites": [],
+  "command_messages": ["kill @e[type=!player,distance=..20] → 未找到实体"]
+}

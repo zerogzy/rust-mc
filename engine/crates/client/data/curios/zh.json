@@ -1,0 +1,11 @@
+{
+  "curios.tooltip.slot": "栏位:",
+  "curios.identifier.back": "背饰",
+  "curios.identifier.belt": "腰带",
+  "curios.identifier.charm": "护符",
+  "gui.curios.toggle": "切换是否可见",
+  "curios.day": "第 %s 天 %s",
+  "curios.home": "%s  出生点 %s 格",
+  "curios.full": "物品栏满了，拔不出来",
+  "curios.dirs": "南,西南,西,西北,北,东北,东,东南"
+}

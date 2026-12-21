@@ -1,0 +1,81 @@
+{
+  "type": "create:package_frogport",
+  "renderer": "com.simibubi.create.content.logistics.packagePort.frogport.FrogportRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/package_frogport/body": {
+      "vertex_count": 192,
+      "sprites": ["create:block/port", "create:block/port2"],
+      "bounds": [
+        [-0.04822743, 0.25, 0.0625],
+        [1.048227, 0.71875, 0.9375]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/package_frogport/head": {
+      "vertex_count": 92,
+      "sprites": ["create:block/port", "create:block/port2"],
+      "bounds": [
+        [0.1125, 0.5625, 0.1125],
+        [0.8875, 0.8875, 0.875]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/package_frogport/tongue": {
+      "vertex_count": 24,
+      "sprites": ["create:block/port2"],
+      "bounds": [
+        [0.375, 0.5625, 0.25],
+        [0.625, 0.625, 0.6875]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:package_frogport",
+      "state": "",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 308,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_frogport/body",
+          "start": 0,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_frogport/head",
+          "start": 192,
+          "count": 92,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_frogport/tongue",
+          "start": 284,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0.6875],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [0, 0, 0, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    }
+  ]
+}

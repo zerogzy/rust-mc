@@ -1,0 +1,12 @@
+{
+"jei.crafting":"合成","jei.stonecutting":"切石","jei.smelting":"烧炼","jei.smoking":"烟熏","jei.blasting":"高炉","jei.campfire":"营火烹饪","jei.compost":"堆肥","jei.smelting_fuel":"烧炼燃料","jei.smoking_fuel":"烟熏燃料","jei.blasting_fuel":"熔炼燃料","jei.anvil":"铁砧",
+  "jei.printing": "武器打印机",
+"jei.seconds":"%s秒","jei.count":"烧炼%s个物品","jei.chance":"概率：%s%%",
+"jei.show":"显示配方","jei.show_all":"点击显示全部配方","jei.delete":"点击以删除","jei.transfer":"转移物品","jei.shapeless":"无序配方",
+"jei.missing":"缺少物品","jei.full":"物品栏已满。","jei.too_large":"配方太大，无法在2x2玩家合成方格中合成。",
+"jei.help.1":"左键 / R：怎么做","jei.help.2":"右键 / U：能做什么","jei.help.3":"A：收藏    Ctrl+F：搜索    Ctrl+O：隐藏","jei.help.4":"搜索：#标签  -不要的  甲|乙  \"整句\"",
+"jei.hidden":"JEI叠加层已隐藏，按 Ctrl+O 重新显示。","jei.cheat.on":"作弊模式已启用：点物品直接拿。点这里关闭。","jei.cheat.off":"点这里启用作弊模式（点物品直接拿）。","jei.cheat.no":"作弊模式只能在创造模式里用。",
+"jei.marks.on":"隐藏书签","jei.marks.off":"显示书签","jei.marks.use":"鼠标停在物品上按 A，加入或移除书签。","jei.history.on":"隐藏查询历史","jei.history.off":"显示查询历史",
+"jei.mark.add":"添加该配方到书签。","jei.mark.remove":"从书签中移除该配方。",
+"jei.sort0.on":"优先显示书签配方 (已启用)","jei.sort0.off":"优先显示书签配方 (已禁用)","jei.sort1.on":"优先显示可合成的配方 (已启用)","jei.sort1.off":"优先显示可合成的配方 (已禁用)"
+}

@@ -1,0 +1,77 @@
+{
+  "type": "create:cart_assembler",
+  "renderer": null,
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {},
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:cart_assembler",
+      "state": "backwards=false,powered=false,rail_type=powered_rail,shape=east_west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:cart_assembler",
+      "state": "backwards=true,powered=false,rail_type=powered_rail,shape=east_west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:cart_assembler",
+      "state": "backwards=false,powered=true,rail_type=powered_rail,shape=east_west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:cart_assembler",
+      "state": "backwards=false,powered=false,rail_type=regular,shape=east_west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:cart_assembler",
+      "state": "backwards=false,powered=false,rail_type=detector_rail,shape=east_west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:cart_assembler",
+      "state": "backwards=false,powered=false,rail_type=activator_rail,shape=east_west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:cart_assembler",
+      "state": "backwards=false,powered=false,rail_type=controller_rail,shape=east_west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:cart_assembler",
+      "state": "backwards=false,powered=false,rail_type=powered_rail,shape=north_south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:cart_assembler",
+      "state": "backwards=false,powered=false,rail_type=powered_rail,shape=east_west,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    }
+  ]
+}

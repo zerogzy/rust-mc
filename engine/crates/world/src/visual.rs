@@ -1,0 +1,454 @@
+//! 方块外观：每个状态画什么。由 assets 的烘焙器（bake.rs）从玩家的 jar 生成一次，之后只读。
+//!
+//! - `Look::Cube`：六面整格的方块，走贪心合并（材质编号相同的相邻面合成一个大面）。
+//! - `Look::Parts`：其他形状，由一块块四边形组成；四边形全局去重，地形网格里每个面只存 8 字节（位置 + 四边形编号）。
+
+use crate::blocks::{self, Lcg, flag, pos_seed, reg};
+use crate::*;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+/// 贴图层号的最高位：在 64×64 的大图数组里（箱子、告示牌、旗帜……）。
+pub const BIG: u32 = 1 << 31;
+/// 不剔除 / 没有朝向。
+pub const NONE: u8 = 6;
+/// 桶：花草、树叶片、圆枝，远了就不画。
+pub const DETAIL: u8 = 7;
+/// 桶：远处代替圆枝的方枝。
+pub const PLAIN: u8 = 8;
+
+pub mod qflag {
+    /// bit 0..3 = 朝向（光照取样用）。
+    /// 不做环境光遮蔽。
+    pub const FLAT: u32 = 1 << 3;
+    /// 按实体打光（箱子、旗帜、头颅）。
+    pub const ENTITY: u32 = 1 << 4;
+    pub const CUTOUT: u32 = 1 << 5;
+    pub const TRANSLUCENT: u32 = 1 << 6;
+    /// 里外翻过来的元素（物品描边）：只画朝着看的人的那面（原版画物品时剔除背面）。
+    pub const INSIDE_OUT: u32 = 1 << 7;
+    /// 贴在格子边上：光照取隔壁那一格。
+    pub const CUBIC: u32 = 1 << 8;
+    /// bit 12..16 = 自发光等级。
+    pub const EMIT: u32 = 12;
+    /// bit 16..19 = 明暗用的朝向，7 = 用真实法线。
+    pub const SHADE: u32 = 16;
+    /// bit 20..22 = 颜色跟着当地气候变：1 草 2 树叶 3 水（tint 是平原的颜色）。
+    pub const CLIMATE: u32 = 20;
+    /// bit 22..24 = 会随风动：1 矮的、两格高的下半截 2 上半截 3 树叶片（贴图坐标以中心为 0，边缘磨成毛边）。
+    pub const SWAY: u32 = 22;
+}
+
+pub mod mflag {
+    pub const TINT_BASE: u32 = 1;
+    pub const TINT_OVER: u32 = 2;
+    /// 顶底面按位置随机转 90°。
+    pub const RAND_ROT: u32 = 4;
+    /// 随机镜像 + 顶底面转 180°（石头）。
+    pub const RAND_MIRROR: u32 = 8;
+    /// bit 4..6 = 固定转几个 90°。
+    pub const ROT: u32 = 4;
+    pub const MIRROR: u32 = 1 << 6;
+    pub const FLAT: u32 = 1 << 7;
+    pub const CUTOUT: u32 = 1 << 8;
+    pub const TRANSLUCENT: u32 = 1 << 9;
+    pub const EMIT: u32 = 12;
+    /// bit 16..18，同 qflag::CLIMATE。
+    pub const CLIMATE: u32 = 16;
+    /// 远景的水面：水的贴图盖在暗底上，当不透明的画。
+    pub const FAR_WATER: u32 = 1 << 18;
+    /// 树叶：贴图有洞，但当实心的画（洞里是深色）；只有最近一级阴影照着洞漏光。
+    pub const LEAF: u32 = 1 << 19;
+}
+
+/// 显卡上的四边形表项（96 字节，和 terrain.wgsl 的 Quad 一致）。
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Quad {
+    pub pos: [[f32; 3]; 4],
+    pub uv: [[f32; 2]; 4],
+    pub layer: u32,
+    pub flags: u32,
+    /// sRGB 0xBBGGRR。
+    pub tint: u32,
+    pub pad: u32,
+}
+
+impl Quad {
+    pub fn dir(&self) -> usize {
+        (self.flags & 7) as usize
+    }
+
+    pub fn normal(&self) -> [f32; 3] {
+        let s = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        let (a, b) = (s(self.pos[1], self.pos[0]), s(self.pos[2], self.pos[0]));
+        let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-12);
+        n.map(|v| v / l)
+    }
+
+    /// 明暗用的法线。
+    pub fn shade_normal(&self) -> [f32; 3] {
+        match (self.flags >> qflag::SHADE & 7) as usize {
+            d @ 0..=5 => blocks::DIR_VEC[d].map(|v| v as f32),
+            _ => self.normal(),
+        }
+    }
+
+    pub fn tint_rgb(&self) -> [f32; 3] {
+        [self.tint & 255, self.tint >> 8 & 255, self.tint >> 16 & 255].map(|v| v as f32 / 255.0)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Material {
+    /// `u32::MAX` = 没有贴图，只用颜色。
+    pub base: u32,
+    pub overlay: u32,
+    pub flags: u32,
+    /// 线性颜色。
+    pub tint: [f32; 3],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Entry {
+    pub quad: u32,
+    /// 按朝向剔除用的桶（NONE = 一直画，DETAIL = 只有近处画）。
+    pub bucket: u8,
+    /// 这一侧被盖住就不画（NONE = 不剔除）。
+    pub cull: u8,
+    pub translucent: bool,
+}
+
+/// 若干个带权重的候选，按位置随机选一个。
+pub struct Choice<T> {
+    pub total: u32,
+    pub list: Vec<(u32, T)>,
+}
+
+impl<T> Choice<T> {
+    pub fn pick(&self, r: &mut Lcg) -> &T {
+        if self.list.len() == 1 {
+            return &self.list[0].1;
+        }
+        let mut k = r.next_int(self.total as i32) as u32;
+        for (w, t) in &self.list {
+            if k < *w {
+                return t;
+            }
+            k -= w;
+        }
+        &self.list[0].1
+    }
+}
+
+pub enum Look {
+    None,
+    Cube(Choice<[u16; 6]>),
+    /// `multi` = 原版 multipart（每一部分各自从同一个种子开始选）。值是 models 的下标。
+    Parts { multi: bool, parts: Vec<Choice<u32>> },
+    /// 圆枝干，按邻居现拼（branch.rs）。
+    Branch,
+}
+
+/// 物品怎么摆：旋转（度）、平移（1/16 格）、缩放。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Display {
+    pub rot: [f32; 3],
+    pub trans: [f32; 3],
+    pub scale: [f32; 3],
+}
+
+impl Default for Display {
+    fn default() -> Self {
+        Self { rot: [0.0; 3], trans: [0.0; 3], scale: [1.0; 3] }
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct ItemLook {
+    pub quads: Vec<u32>,
+    /// 平面图标（火把、花、门……），界面里直接贴图。
+    pub flat: Vec<(u32, u32)>,
+    /// 界面里按侧光打（方块）还是正面光（平面物品）。
+    pub side_light: bool,
+    pub gui: Display,
+    pub ground: Display,
+    /// 展示框里。
+    pub fixed: Display,
+    /// 第一人称、第三人称，各 [右手, 左手]。
+    pub first: [Display; 2],
+    pub third: [Display; 2],
+}
+
+pub struct Visuals {
+    pub quads: Vec<Quad>,
+    pub materials: Vec<Material>,
+    pub models: Vec<Vec<Entry>>,
+    pub looks: Vec<Look>,
+    /// 状态 → looks 下标。
+    pub of_state: Vec<u32>,
+    /// 状态 → 粒子贴图层（BIG 位同上）和染色。
+    pub particle: Vec<(u32, u32)>,
+    /// 和 registry().items 一一对应。
+    pub items: Vec<ItemLook>,
+    /// 同类相邻时剔除的规则：0 没有 1 同方块 2 铁栏杆 / 玻璃板 3 红树根（只竖直） 4 树叶（树冠里面不画）。
+    pub skip: Vec<u8>,
+    /// 各种柯本气候（earth::KOPPEN 的顺序）的 (草, 树叶) 颜色，sRGB 0xBBGGRR。
+    pub tints: Vec<[u32; 2]>,
+    /// 平原的。
+    pub plains: [u32; 2],
+    /// 远景水面的材质。
+    pub far_water: u16,
+    /// 圆枝干的四边形从哪开始。
+    pub branches: u32,
+    /// 每种方块的树叶片从哪开始（u32::MAX = 没有），排法见 leaf_cards。
+    pub cards: Vec<u32>,
+    /// 同一样东西的别的样子：指南针 32 个方向、时钟 64 个时刻、坏了的鞘翅、四种展示框的框（ALT_MODELS 的顺序）。
+    pub alts: Vec<ItemLook>,
+    /// 每个物品拿在手上的样子：0 = 和界面里一样，否则 held_looks 的下标 + 1；最高位 = 扔在地上也用这个。
+    pub held: Vec<u32>,
+    pub held_looks: Vec<ItemLook>,
+    /// 指南针、时钟是第几个物品。
+    pub turning: [u16; 2],
+}
+
+/// alts 里从哪开始。
+pub const COMPASS: usize = 0;
+pub const CLOCK: usize = 32;
+pub const BROKEN_ELYTRA: usize = 96;
+/// 框：普通、普通放地图、荧光、荧光放地图。
+pub const FRAMES: usize = 97;
+/// 家具里单独画的模型（furniture::models 的顺序）。
+pub const FURNITURE: usize = 101;
+
+/// alts 用的模型，按顺序。
+pub fn alt_models() -> Vec<String> {
+    let frames = ["item_frame", "item_frame_map", "glow_item_frame", "glow_item_frame_map"].map(|n| format!("block/{n}"));
+    (0..32).map(|i| format!("item/compass_{i:02}")).chain((0..64).map(|i| format!("item/clock_{i:02}"))).chain(["item/elytra_broken".into()]).chain(frames).chain(crate::furniture::models()).chain(crate::backpack::models()).chain(crate::food::models()).chain(crate::tech::models().map(String::from)).collect()
+}
+
+/// 玩家看到的指南针、时钟现在是第几帧（客户端每刻更新）。
+static FRAME: [AtomicU32; 2] = [AtomicU32::new(16), AtomicU32::new(0)];
+
+pub fn set_frames(compass: u32, clock: u32) {
+    FRAME[0].store(compass % 32, Relaxed);
+    FRAME[1].store(clock % 64, Relaxed);
+}
+
+static VIS: OnceLock<Visuals> = OnceLock::new();
+
+/// 程序启动时设置一次；没设置过就用纯色的后备（没有 jar、单元测试）。
+pub fn set(v: Visuals) {
+    let _ = VIS.set(v);
+}
+
+#[inline]
+pub fn visuals() -> &'static Visuals {
+    VIS.get_or_init(fallback)
+}
+
+/// 每个露在外面的面铺一片树叶（两面）：朝向 6 × 样子 4 × 2 个四边形。
+pub const CARD: u32 = 2;
+
+/// 树叶是“实心芯 + 蓬松壳”：芯是不挖洞的整格方块，这里是壳。叶片斜着贴在面上，像鳞片一样盖住方块面和棱角。
+pub fn leaf_cards(layer: u32, tint: u32) -> Vec<Quad> {
+    use glam::{Quat, Vec3};
+    const HALF: f32 = 0.86;
+    let mut v = Vec::with_capacity(48);
+    for dir in 0..6u32 {
+        let n = Vec3::from(blocks::DIR_VEC[dir as usize].map(|v| v as f32));
+        for k in 0..4 {
+            let roll = (k as f32 * 97.0 + dir as f32 * 31.0 + 17.0).to_radians();
+            let tilt = [0.42f32, 0.6, 0.34, 0.52][k];
+            let q = Quat::from_rotation_arc(Vec3::Z, n) * Quat::from_rotation_z(roll) * Quat::from_rotation_x(tilt);
+            let c = Vec3::splat(0.5) + n * [0.6, 0.54, 0.63, 0.57][k];
+            let pos = [(-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0), (1.0, 1.0)].map(|(x, y)| (c + q * Vec3::new(x * HALF, y * HALF, 0.0)).to_array());
+            let uv = [[-HALF, -HALF], [-HALF, HALF], [HALF, HALF], [HALF, -HALF]];
+            let flags = dir | qflag::FLAT | qflag::CUTOUT | dir << qflag::SHADE | (tint >> 24) << qflag::CLIMATE | 3 << qflag::SWAY;
+            let front = Quad { pos, uv, layer, flags, tint: tint & 0xffffff, pad: 0 };
+            let mut back = Quad { pad: 1, ..front };
+            back.pos.reverse();
+            back.uv.reverse();
+            v.extend([front, back]);
+        }
+    }
+    v
+}
+
+/// 剔除规则表（烘焙器也用它）。
+pub fn skip_table() -> Vec<u8> {
+    let r = reg();
+    let per: Vec<u8> = r
+        .blocks
+        .iter()
+        .map(|b| {
+            if b.is("IronBarsBlock") {
+                2
+            } else if b.is("MangroveRootsBlock") {
+                3
+            } else if b.is("LeavesBlock") {
+                4
+            } else if b.is("HalfTransparentBlock") || b.is("PowderSnowBlock") {
+                1
+            } else {
+                0
+            }
+        })
+        .collect();
+    r.states.iter().map(|s| per[s.block as usize]).collect()
+}
+
+fn fallback() -> Visuals {
+    let r = reg();
+    let mut materials = Vec::new();
+    let mut looks = vec![Look::None];
+    let mut of_state = vec![0u32; r.states.len()];
+    let color = |n: &str| match n {
+        "grass_block" => [0.30, 0.55, 0.18],
+        "dirt" => [0.40, 0.27, 0.16],
+        "bedrock" => [0.15, 0.15, 0.15],
+        "sand" => [0.82, 0.76, 0.52],
+        _ => [0.42, 0.42, 0.44],
+    };
+    for b in &r.blocks {
+        if !r.state(b.base).flag(flag::SOLID_RENDER) {
+            continue;
+        }
+        let m = materials.len() as u16;
+        materials.push(Material { base: u32::MAX, overlay: u32::MAX, flags: 0, tint: color(b.name) });
+        looks.push(Look::Cube(Choice { total: 1, list: vec![(1, [m; 6])] }));
+        for s in b.base..b.base + b.count {
+            of_state[s as usize] = looks.len() as u32 - 1;
+        }
+    }
+    let far_water = materials.len() as u16;
+    materials.push(Material { base: u32::MAX, overlay: u32::MAX, flags: 0, tint: [0.05, 0.18, 0.5] });
+    Visuals {
+        quads: Vec::new(),
+        materials,
+        models: Vec::new(),
+        looks,
+        of_state,
+        particle: vec![(0, 0xffffff); r.states.len()],
+        items: vec![ItemLook::default(); r.items.len()],
+        skip: skip_table(),
+        tints: Vec::new(),
+        plains: [0x57bd91, 0x2fab77],
+        far_water,
+        branches: 0,
+        cards: vec![u32::MAX; r.blocks.len()],
+        alts: Vec::new(),
+        held: vec![0; r.items.len()],
+        held_looks: Vec::new(),
+        turning: [u16::MAX; 2],
+    }
+}
+
+impl Visuals {
+    /// 树叶的颜色（高 8 位：跟着哪种气候颜色变）。
+    pub fn leaf_tint(&self, id: BlockId) -> u32 {
+        let c = self.cards[crate::reg().state(id).block as usize];
+        self.quads.get(c as usize).map_or(0, |q| (q.flags >> qflag::CLIMATE & 3) << 24 | q.tint)
+    }
+
+    #[inline]
+    pub fn look(&self, id: BlockId) -> &Look {
+        &self.looks[self.of_state[id as usize] as usize]
+    }
+
+    /// 原版 Block.shouldRenderFace：朝 `dir` 的面要不要画。
+    #[inline]
+    pub fn face_visible(&self, id: BlockId, nb: BlockId, dir: usize) -> bool {
+        let r = reg();
+        let o = r.states[nb as usize].occ[dir ^ 1];
+        if o == 1 {
+            return false;
+        }
+        match self.skip[id as usize] {
+            0 => {}
+            1 => {
+                if r.same_block(id, nb) {
+                    return false;
+                }
+            }
+            2 => {
+                let bars = r.same_block(id, nb) || (self.skip[nb as usize] == 2 && r.tag(id, "bars") && r.tag(nb, "bars"));
+                if bars && (dir == 2 || dir == 3 || (r.is(id, blocks::DIR_NAMES[dir], "true") && r.is(nb, blocks::DIR_NAMES[dir ^ 1], "true"))) {
+                    return false;
+                }
+            }
+            4 => {
+                if self.skip[nb as usize] == 4 {
+                    return false;
+                }
+            }
+            _ => {
+                if r.same_block(id, nb) && (dir == 2 || dir == 3) {
+                    return false;
+                }
+            }
+        }
+        if o == 0 {
+            return true;
+        }
+        let own = r.states[id as usize].occ[dir];
+        own == 0 || r.sticks_out(own, o)
+    }
+
+    /// 这个位置上用哪几个模型。门、高草这类两格高的方块用下半格的种子（两半选同一个）。
+    pub fn pick_models(&self, id: BlockId, x: i32, y: i32, z: i32, mut f: impl FnMut(u32)) {
+        let Look::Parts { multi, parts } = self.look(id) else { return };
+        if parts.iter().all(|p| p.list.len() == 1) {
+            parts.iter().for_each(|p| f(p.list[0].1));
+            return;
+        }
+        let r = reg();
+        let y = if r.is(id, "half", "upper") { y - 1 } else { y };
+        let seed = pos_seed(x, y, z);
+        let mut rnd = Lcg::new(seed);
+        if *multi {
+            let s = rnd.next_long();
+            parts.iter().for_each(|p| f(*p.pick(&mut Lcg::new(s))));
+        } else {
+            parts.iter().for_each(|p| f(*p.pick(&mut rnd)));
+        }
+    }
+
+    pub fn item(&self, id: BlockId) -> Option<&ItemLook> {
+        let r = reg();
+        let it = r.item_of(id)?;
+        let i = (it as *const _ as usize - r.items.as_ptr() as usize) / std::mem::size_of::<blocks::Item>();
+        match self.alt(i) {
+            0 => self.items.get(i),
+            k => self.alts.get(k as usize - 1),
+        }
+    }
+
+    /// 拿在手上（ground = 扔在地上）时的样子：物品定义按显示位置分了的用手上那份，其余同 item。
+    pub fn item_at(&self, id: BlockId, ground: bool) -> Option<&ItemLook> {
+        let r = reg();
+        let it = r.item_of(id)?;
+        let i = (it as *const _ as usize - r.items.as_ptr() as usize) / std::mem::size_of::<blocks::Item>();
+        match self.held.get(i).copied().unwrap_or(0) {
+            h if h & !(1 << 31) != 0 && (!ground || h >> 31 != 0) && self.alt(i) == 0 => self.held_looks.get((h & !(1 << 31)) as usize - 1),
+            _ => self.item(id),
+        }
+    }
+
+    /// 会变样子的物品现在用 alts 里第几个（+1），0 = 不变。
+    fn alt(&self, i: usize) -> u32 {
+        let n = match self.turning.iter().position(|&t| t as usize == i) {
+            Some(0) => COMPASS as u32 + FRAME[0].load(Relaxed),
+            Some(_) => CLOCK as u32 + FRAME[1].load(Relaxed),
+            None => return 0,
+        };
+        n + 1
+    }
+
+    /// 同上，按物品编号。
+    pub fn frame(&self, id: BlockId) -> u32 {
+        let r = reg();
+        r.item_of(id).map_or(0, |it| self.alt((it as *const _ as usize - r.items.as_ptr() as usize) / std::mem::size_of::<blocks::Item>()))
+    }
+}

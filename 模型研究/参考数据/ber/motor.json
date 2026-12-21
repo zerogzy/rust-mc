@@ -1,0 +1,819 @@
+{
+  "type": "create:motor",
+  "renderer": "com.simibubi.create.content.kinetics.motor.CreativeMotorRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 5.960464e-08, 0.375],
+        [0.625, 0.5, 0.625]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.5, 0.375, 0.3750001],
+        [1, 0.625, 0.625]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 0.375, 0],
+        [0.625, 0.625, 0.5]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 0.375, 0.5],
+        [0.625, 0.625, 1]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 0.5, 0.3750001],
+        [0.625, 1, 0.625]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [5.960464e-08, 0.375, 0.375],
+        [0.5, 0.625, 0.625]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:creative_motor",
+      "state": "facing=north",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=north",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=north",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=north",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=north",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=north",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=east",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=east",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=east",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=east",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=east",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=east",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=south",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=south",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=south",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=south",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=south",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=south",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=west",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=west",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=west",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=west",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=west",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=west",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=up",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [171, 171, 171, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=up",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [171, 171, 171, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=up",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [171, 171, 171, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=up",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [189, 189, 189, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=up",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [171, 171, 171, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=up",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@up",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=down",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [171, 171, 171, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=down",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [171, 171, 171, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=down",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [171, 171, 171, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=down",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [189, 189, 189, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=down",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [171, 171, 171, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:creative_motor",
+      "state": "facing=down",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@down",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

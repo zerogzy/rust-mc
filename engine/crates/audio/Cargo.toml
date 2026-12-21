@@ -1,0 +1,9 @@
+[package]
+name = "audio"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+cpal = "0.16"
+symphonia = { version = "0.5", default-features = false, features = ["ogg", "vorbis", "mp3"] }
+glam.workspace = true

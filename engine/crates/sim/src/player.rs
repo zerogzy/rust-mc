@@ -1,0 +1,1717 @@
+//! 本地玩家的移动（原版 LocalPlayer / AbstractClientPlayer / Player / LivingEntity / Entity 里和移动有关的部分）。
+//!
+//! 每秒 20 次 `tick`，渲染时在上一刻和这一刻之间插值。
+//! 坐标和角度沿用原版：yRot 是偏航（度，0 = 朝 +Z），xRot 是俯仰（度，正 = 往下看）。
+
+pub mod parkour;
+
+use crate::collide::{self, Aabb, Blocks, Ctx, EPS};
+use glam::{DVec2, DVec3, IVec3};
+use world::BlockId;
+use world::blocks::reg;
+
+pub const WIDTH: f64 = 0.6;
+pub const STAND_HEIGHT: f64 = 1.8;
+pub const STAND_EYE: f32 = 1.62;
+pub const CROUCH_HEIGHT: f64 = 1.5;
+pub const CROUCH_EYE: f32 = 1.27;
+/// 趴下（原版 Pose.SWIMMING 在陆地上就是爬行）：0.6×0.6，眼高 0.4。
+pub const CRAWL_HEIGHT: f64 = 0.6;
+pub const CRAWL_EYE: f32 = 0.4;
+const WALKING_SPEED: f32 = 0.1; // Abilities.walkingSpeed，也是移动速度属性的基础值
+const FLYING_SPEED: f32 = 0.05; // Abilities.flyingSpeed
+const SPRINT_MULTIPLIER: f32 = 1.3; // 疾跑修饰 +30%（ADD_MULTIPLIED_TOTAL）
+const SNEAKING_SPEED: f32 = 0.3; // 属性 sneaking_speed 默认值
+const JUMP_STRENGTH: f32 = 0.42;
+const GRAVITY: f64 = 0.08;
+const STEP_HEIGHT: f32 = 0.6;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GameMode {
+    Survival,
+    Creative,
+    Spectator,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pose {
+    Standing,
+    Crouching,
+    /// 趴下 / 爬行（原版 Pose.SWIMMING）。
+    Crawling,
+    /// 张着鞘翅飞（Pose.FALL_FLYING），身体大小和趴着一样。
+    Gliding,
+}
+
+/// 原版 Input：这一刻按住的键。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Keys {
+    pub forward: bool,
+    pub backward: bool,
+    pub left: bool,
+    pub right: bool,
+    pub jump: bool,
+    pub shift: bool,
+    pub sprint: bool,
+    /// 按住趴下（原版没有这个键，原版只在一格高的空间里自动趴下）。同时是 ParCool 的爬行键。
+    pub crawl: bool,
+    /// ParCool 的键：疾跑、躲闪、受身、横向跑墙、猫挂、撑越、挂杠、滑墙、蹬墙跳、藏进方块、快速转向、空翻。
+    pub fast_run: bool,
+    pub dodge: bool,
+    pub breakfall: bool,
+    pub hwall: bool,
+    pub cling: bool,
+    pub vault: bool,
+    pub hang: bool,
+    pub wall_slide: bool,
+    pub wall_jump: bool,
+    pub hide: bool,
+    pub quick_turn: bool,
+    pub flip: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Options {
+    pub auto_jump: bool,
+    /// 双击前进进入疾跑的窗口（tick），原版默认 7。
+    pub sprint_window: i32,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self { auto_jump: false, sprint_window: 7 }
+    }
+}
+
+/// 原版 WalkAnimationState。
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WalkAnimation {
+    pub speed_old: f32,
+    pub speed: f32,
+    pub position: f32,
+}
+
+impl WalkAnimation {
+    fn update(&mut self, target: f32, factor: f32) {
+        self.speed_old = self.speed;
+        self.speed += (target - self.speed) * factor;
+        self.position += self.speed;
+    }
+
+    pub fn speed_at(&self, pt: f32) -> f32 {
+        (self.speed_old + (self.speed - self.speed_old) * pt).min(1.0)
+    }
+
+    pub fn position_at(&self, pt: f32) -> f32 {
+        self.position - self.speed * (1.0 - pt)
+    }
+}
+
+/// 收着的翅膀（ElytraAnimationState 的默认值）。
+const WING_REST: glam::Vec3 = glam::Vec3::new(0.261_799_4, 0.0, -0.261_799_4);
+
+#[derive(Clone)]
+pub struct Player {
+    /// 森罗酒馆草丛潜行藏住了（PlayerRenderEvent：第三人称不画；生物丢目标）。
+    pub hidden: bool,
+    pub pos: DVec3,
+    pub old_pos: DVec3,
+    pub delta: DVec3,
+    pub y_rot: f32,
+    pub x_rot: f32,
+    pub y_body_rot: f32,
+    pub y_body_rot_o: f32,
+    pub y_head_rot: f32,
+    pub y_head_rot_o: f32,
+    pub on_ground: bool,
+    /// 鞘翅现在走全速的几成（前面没加载时会慢下来）。
+    eased: f64,
+    pub horizontal_collision: bool,
+    pub minor_horizontal_collision: bool,
+    pub vertical_collision: bool,
+    pub fall_distance: f64,
+    pub mode: GameMode,
+    pub flying: bool,
+    pub sprinting: bool,
+    /// LocalPlayer.crouching（决定是否慢走）。
+    pub crouching: bool,
+    pub pose: Pose,
+    pub tick_count: u32,
+    /// 趴下动画进度 0..1（原版 LivingEntity.swimAmount）。
+    pub swim_amount: f32,
+    pub swim_amount_o: f32,
+    pub walk: WalkAnimation,
+    pub walk_dist: f32,
+    pub walk_dist_o: f32,
+    pub bob: f32,
+    pub bob_o: f32,
+    /// 相机眼高的平滑（原版 Camera.tick）。
+    pub eye_height: f32,
+    pub eye_height_o: f32,
+    /// 视野倍率的平滑（原版 GameRenderer.tickFov）。
+    pub fov_modifier: f32,
+    pub fov_modifier_o: f32,
+
+    pub(crate) keys: Keys,
+    xxa: f32,
+    zza: f32,
+    jumping: bool,
+    speed: f32,
+    no_jump_delay: i32,
+    jump_trigger_time: i32,
+    sprint_trigger_time: i32,
+    auto_jump_time: i32,
+    boxes: Vec<Aabb>,
+    /// 踩着的那一格。
+    support: Option<IVec3>,
+    /// 下一次移动要乘的黏滞系数。
+    stuck: Option<DVec3>,
+    /// 身体泡在水、岩浆里多深（格）。
+    pub water: f64,
+    pub lava: f64,
+    /// 在淋雨（外面每刻填）。
+    pub rained: bool,
+    /// 眼睛在水里、岩浆里。
+    pub eye_water: bool,
+    pub eye_lava: bool,
+    /// 上一刻眼睛在水里（原版 wasEyeInWater：游泳、潜水判断用）。
+    under: bool,
+    pub swimming: bool,
+    /// 在水里待久了看得更远（0..600）。
+    water_vision: i32,
+    first_tick: bool,
+    /// 这一刻要响的声音：(名字, 音量, 音调, 音调浮动)。
+    pub sounds: Vec<(String, f32, f32, f32)>,
+    /// 要冒的粒子：(名字, 位置, 散开, 个数)。
+    pub puffs: Vec<(&'static str, DVec3, DVec3, u32)>,
+    pub vitals: crate::vitals::Vitals,
+    /// 这一刻落地了：(踩着哪格, 落了多远)。
+    pub landed: Option<(IVec3, f64)>,
+    /// 这一刻在蹦床上：true 起跳，false 落上去弹起来（冒气浪）。
+    pub sprung: Option<bool>,
+    /// 骑着动物、坐着。
+    pub riding: bool,
+    /// 身上穿着能用的鞘翅、身上连着几支烟花（外面每刻填）。
+    pub elytra: bool,
+    /// 抱着东西走得慢（Carry On 的缓慢效果；1 = 没抱）。
+    pub burden: f32,
+    /// 上回被花椒叶扎的时刻（tick_count + 1；0 = 没扎过）。
+    pub sting: u32,
+    /// /fly 给的飞行、/god 无敌、/speed 的速度倍数（外面每刻填）。
+    pub wings: bool,
+    pub god: bool,
+    pub quick: f32,
+    /// 抱着的东西有多宽、是不是动物（两只胳膊端着的姿势）。
+    pub hold: Option<(f32, bool)>,
+    /// 举着望远镜（WarBorn，UseAnim.SPYGLASS）：0 没有、1 右手、2 左手。
+    pub scoping: u8,
+    /// 摇着雪克杯（森罗酒馆 ShakerAnimation.SHAKING）：0 没有、1 右手、2 左手。
+    pub shaking: u8,
+    /// 举着燃烧瓶蓄力（ArmPose.THROW_SPEAR）：0 没有、1 右手、2 左手。
+    pub throwing: u8,
+    pub boost: u32,
+    /// 张着鞘翅飞了多少刻，0 = 没在飞。
+    pub gliding: u32,
+    /// 翅膀张开的角度 (x, y, z) 和上一刻的。
+    pub wing: glam::Vec3,
+    pub wing_o: glam::Vec3,
+    /// 最后爬过的东西（死亡消息用），落地清掉。
+    pub(crate) climbed: Option<&'static str>,
+    /// 跑酷（ParCool）。
+    pub pk: parkour::Parkour,
+}
+
+fn wrap_degrees(a: f32) -> f32 {
+    let mut a = a % 360.0;
+    if a >= 180.0 {
+        a -= 360.0;
+    }
+    if a < -180.0 {
+        a += 360.0;
+    }
+    a
+}
+
+fn impulse(pos: bool, neg: bool) -> f32 {
+    if pos == neg { 0.0 } else if pos { 1.0 } else { -1.0 }
+}
+
+impl Player {
+    pub fn new(pos: DVec3, mode: GameMode) -> Self {
+        Self {
+            hidden: false,
+            pos,
+            old_pos: pos,
+            delta: DVec3::ZERO,
+            y_rot: 0.0,
+            x_rot: 0.0,
+            y_body_rot: 0.0,
+            y_body_rot_o: 0.0,
+            y_head_rot: 0.0,
+            y_head_rot_o: 0.0,
+            on_ground: false,
+            eased: 1.0,
+            horizontal_collision: false,
+            minor_horizontal_collision: false,
+            vertical_collision: false,
+            fall_distance: 0.0,
+            mode,
+            flying: mode == GameMode::Spectator,
+            sprinting: false,
+            crouching: false,
+            pose: Pose::Standing,
+            tick_count: 0,
+            swim_amount: 0.0,
+            swim_amount_o: 0.0,
+            walk: WalkAnimation::default(),
+            walk_dist: 0.0,
+            walk_dist_o: 0.0,
+            bob: 0.0,
+            bob_o: 0.0,
+            eye_height: STAND_EYE,
+            eye_height_o: STAND_EYE,
+            fov_modifier: 1.0,
+            fov_modifier_o: 1.0,
+            keys: Keys::default(),
+            xxa: 0.0,
+            zza: 0.0,
+            jumping: false,
+            speed: WALKING_SPEED,
+            no_jump_delay: 0,
+            jump_trigger_time: 0,
+            sprint_trigger_time: 0,
+            auto_jump_time: 0,
+            boxes: Vec::new(),
+            support: None,
+            stuck: None,
+            water: 0.0,
+            rained: false,
+            lava: 0.0,
+            eye_water: false,
+            eye_lava: false,
+            under: false,
+            sprung: None,
+            riding: false,
+            elytra: false,
+            burden: 1.0,
+            sting: 0,
+            wings: false,
+            god: false,
+            quick: 1.0,
+            hold: None,
+            scoping: 0,
+            shaking: 0,
+            throwing: 0,
+            boost: 0,
+            gliding: 0,
+            wing: WING_REST,
+            wing_o: WING_REST,
+            swimming: false,
+            water_vision: 0,
+            first_tick: true,
+            sounds: Vec::new(),
+            puffs: Vec::new(),
+            vitals: Default::default(),
+            landed: None,
+            climbed: None,
+            pk: parkour::Parkour::new(),
+        }
+    }
+
+    pub fn may_fly(&self) -> bool {
+        self.mode != GameMode::Survival || self.wings
+    }
+
+    pub fn set_mode(&mut self, mode: GameMode) {
+        self.mode = mode;
+        match mode {
+            GameMode::Survival => self.flying = false,
+            GameMode::Creative => {}
+            GameMode::Spectator => self.flying = true,
+        }
+    }
+
+    /// LocalPlayer.getWaterVision。
+    pub fn water_vision(&self) -> f32 {
+        if !self.eye_water {
+            return 0.0;
+        }
+        let t = self.water_vision as f32;
+        (t / 100.0).clamp(0.0, 1.0) * 0.6 + ((t - 100.0) / 500.0).clamp(0.0, 1.0) * 0.4
+    }
+
+    /// EntityFluidInteraction.update + Entity.updateFluidInteraction：泡了多深、眼睛在不在里面、被水流推。
+    fn update_fluids(&mut self, w: &impl Blocks) {
+        self.under = self.eye_water;
+        let was = self.water > 0.0;
+        (self.water, self.lava, self.eye_water, self.eye_lava) = (0.0, 0.0, false, false);
+        let b = self.bbox().deflate(0.001);
+        let (lo, hi) = (b.min.floor().as_ivec3(), b.max.ceil().as_ivec3() - 1);
+        let feet = self.pos.floor().as_ivec3();
+        let eye = self.pos.y + self.eye_height_target() as f64;
+        let get = |p: IVec3| w.block(p.x, p.y, p.z);
+        let mut push = [(DVec3::ZERO, 0u32); 2];
+        for x in lo.x..=hi.x {
+            for y in lo.y..=hi.y {
+                for z in lo.z..=hi.z {
+                    let p = IVec3::new(x, y, z);
+                    let Some(f) = crate::fluid::fluid_of(get(p)) else { continue };
+                    let top = y as f64 + crate::fluid::height(&get, p) as f64;
+                    if top < b.min.y {
+                        continue;
+                    }
+                    if x == feet.x && z == feet.z && eye >= y as f64 && eye <= top {
+                        if f.lava { self.eye_lava = true } else { self.eye_water = true }
+                    }
+                    let h = if f.lava { &mut self.lava } else { &mut self.water };
+                    *h = h.max(top - self.pos.y);
+                    let k = if *h < 0.4 { *h } else { 1.0 };
+                    if !self.flying {
+                        let s = &mut push[f.lava as usize];
+                        s.0 += crate::fluid::flow(&get, p) * k;
+                        s.1 += 1;
+                    }
+                }
+            }
+        }
+        if self.water > 0.0 {
+            self.fall_distance = 0.0;
+            if !was && !self.first_tick && !self.no_physics() {
+                // doWaterSplashEffect
+                let d = self.delta;
+                let v = ((d.x * d.x * 0.2 + d.y * d.y + d.z * d.z * 0.2).sqrt() * 0.2).min(1.0) as f32;
+                self.sound(if v < 0.25 { "entity.player.splash" } else { "entity.player.splash.high_speed" }, v, 1.0, 0.4);
+            }
+        } else if self.lava > 0.0 {
+            self.fall_distance *= 0.5;
+        }
+        self.first_tick = false;
+        if self.no_physics() {
+            return;
+        }
+        for ((v, n), scale) in push.into_iter().zip([0.014, 0.007 / 3.0]) {
+            if n == 0 || v.length_squared() < 1.0e-5 {
+                continue;
+            }
+            let mut v = v / n as f64 * scale;
+            if self.delta.x.abs() < 0.003 && self.delta.z.abs() < 0.003 && v.length() < 0.0045 {
+                v = v.normalize() * 0.0045;
+            }
+            self.delta += v;
+        }
+        if self.eye_water != self.under {
+            self.sound(if self.eye_water { "ambient.underwater.enter" } else { "ambient.underwater.exit" }, 1.0, 1.0, 0.0);
+        }
+        // updateSwimming
+        let in_water = self.water > 0.0;
+        self.swimming = !self.flying
+            && self.sprinting
+            && in_water
+            && (self.swimming || self.under && crate::fluid::fluid_of(get(feet)).is_some_and(|f| !f.lava));
+        // waterVisionTime
+        self.water_vision = (self.water_vision + if self.eye_water { 1 } else { -10 }).clamp(0, 600);
+    }
+
+    /// 只在浅水里（头在外面）：不能疾跑。
+    fn shallow(&self) -> bool {
+        self.water > 0.0 && !self.under
+    }
+
+    fn no_physics(&self) -> bool {
+        self.mode == GameMode::Spectator || self.pk.pinned
+    }
+
+    pub fn height(&self, pose: Pose) -> f64 {
+        match pose {
+            Pose::Standing => STAND_HEIGHT,
+            Pose::Crouching => CROUCH_HEIGHT,
+            Pose::Crawling | Pose::Gliding => CRAWL_HEIGHT,
+        }
+    }
+
+    pub fn eye_height_target(&self) -> f32 {
+        if let Some(e) = self.pk_eye_height() {
+            return e;
+        }
+        match self.pose {
+            Pose::Standing => STAND_EYE,
+            Pose::Crouching => CROUCH_EYE,
+            Pose::Crawling | Pose::Gliding => CRAWL_EYE,
+        }
+    }
+
+    pub fn bbox(&self) -> Aabb {
+        Aabb::at_feet(self.pos, WIDTH, self.height(self.pose))
+    }
+
+    fn can_fit(&self, w: &impl Blocks, pose: Pose) -> bool {
+        collide::no_collision(w, &Aabb::at_feet(self.pos, WIDTH, self.height(pose)).deflate(EPS), self.ctx())
+    }
+
+    /// 脚手架这类看谁在碰的方块要的信息。
+    fn ctx(&self) -> Ctx {
+        Ctx { bottom: self.pos.y, descending: self.keys.shift }
+    }
+
+    /// 脚所在那一格的方块。
+    pub(crate) fn in_block(&self, w: &impl Blocks) -> BlockId {
+        let p = self.pos.floor().as_ivec3();
+        w.block(p.x, p.y, p.z)
+    }
+
+    /// 原版 Entity.checkSupportingBlock：脚底真正踩着的那一格（离中心最近的）。
+    fn find_support(&self, w: &impl Blocks) -> Option<IVec3> {
+        let b = self.bbox();
+        let feet = Aabb { min: DVec3::new(b.min.x, b.min.y - 1.0e-6, b.min.z), max: DVec3::new(b.max.x, b.min.y, b.max.z) };
+        let mut boxes = Vec::new();
+        collide::collect(w, &feet, self.ctx(), &mut boxes);
+        let cell = |a: &Aabb| ((a.min + a.max) * 0.5).floor().as_ivec3();
+        let dist = |c: IVec3| (c.as_dvec3() + 0.5).distance_squared(self.pos);
+        boxes.iter().map(cell).min_by(|a, b| dist(*a).total_cmp(&dist(*b)))
+    }
+
+    /// 原版 Entity.getOnPos(offset)：影响脚下的那一格。
+    pub fn on_pos(&self, w: &impl Blocks, offset: f64) -> IVec3 {
+        let y = (self.pos.y - offset).floor() as i32;
+        match self.support {
+            Some(s) => {
+                let id = w.block(s.x, s.y, s.z);
+                let r = reg();
+                let tall = (offset <= 0.5 && r.tag(id, "fences")) || r.tag(id, "walls") || r.block(id).is("FenceGateBlock");
+                if offset <= 1.0e-5 || tall { s } else { IVec3::new(s.x, y, s.z) }
+            }
+            None => IVec3::new(self.pos.x.floor() as i32, y, self.pos.z.floor() as i32),
+        }
+    }
+
+    /// 脚下的方块（脚步声、摩擦）。
+    pub fn block_on(&self, w: &impl Blocks, offset: f64) -> BlockId {
+        let p = self.on_pos(w, offset);
+        w.block(p.x, p.y, p.z)
+    }
+
+    /// 自己这一格的系数是 1 就看脚下那格（getBlockSpeedFactor / getBlockJumpFactor）。
+    /// getBlockSpeedFactor；冻土行者（森罗厨房 LivingEntityMixin）踩着雪和冰：1.1 + (1 − 摩擦) × 0.5。
+    fn speed_factor(&self, w: &impl Blocks) -> f32 {
+        if self.vitals.has(crate::vitals::Effect::TundraStrider) {
+            let b = reg().block(self.block_on(w, 0.500_001));
+            if matches!(b.name, "snow" | "snow_block" | "powder_snow" | "packed_ice" | "ice" | "frosted_ice" | "blue_ice") {
+                return 1.1 + (1.0 - b.friction).max(0.0) * 0.5;
+            }
+        }
+        self.block_factor(w, |b| b.speed)
+    }
+
+    /// getEffectiveGravity：缓降往下掉时最多 0.01。
+    fn gravity(&self) -> f64 {
+        if self.delta.y <= 0.0 && self.vitals.has(crate::vitals::Effect::SlowFalling) { GRAVITY.min(0.01) } else { GRAVITY }
+    }
+
+    /// 挖掘速度的效果倍数（Player.getDestroySpeed）：急迫每级 +20%，挖掘疲劳 0.3 / 0.09 / 0.0027 / 0.00081。
+    pub fn dig_factor(&self) -> f32 {
+        use crate::vitals::Effect;
+        let haste = self.vitals.amp(Effect::Haste).map_or(1.0, |a| 1.0 + 0.2 * (a as f32 + 1.0));
+        let tired = self.vitals.amp(Effect::MiningFatigue).map_or(1.0, |a| [0.3, 0.09, 0.0027, 8.1e-4][(a as usize).min(3)]);
+        haste * tired
+    }
+
+    fn block_factor(&self, w: &impl Blocks, f: impl Fn(&world::blocks::Block) -> f32) -> f32 {
+        let here = f(reg().block(self.in_block(w)));
+        if here == 1.0 { f(reg().block(self.block_on(w, 0.500_001))) } else { here }
+    }
+
+    /// 原版 LivingEntity.onClimbable：梯子、藤蔓、脚手架，以及梯子上方打开的同向活板门。
+    pub fn on_climbable(&self, w: &impl Blocks) -> bool {
+        if self.flying || self.no_physics() {
+            return false;
+        }
+        let r = reg();
+        let id = self.in_block(w);
+        // PostBlock.isLadder：杆子能爬
+        if r.tag(id, "climbable") || crate::tech::posts::is_post(id) || self.pk_on_climbable(w) {
+            return true;
+        }
+        // FluidPipeBlockEntity.onEntityCollision：盖了脚手架的管道碰着就像梯子（applyLadderLogic）
+        let b = self.bbox().deflate(1.0e-5);
+        let (lo, hi) = (b.min.floor().as_ivec3(), b.max.floor().as_ivec3());
+        for x in lo.x..=hi.x {
+            for y in lo.y..=hi.y {
+                for z in lo.z..=hi.z {
+                    let q = w.block(x, y, z);
+                    if q != world::AIR && crate::tech::tk(q) == crate::tech::Tk::Pipe && r.is(q, "cover", "true") {
+                        return true;
+                    }
+                }
+            }
+        }
+        let p = self.pos.floor().as_ivec3();
+        let below = w.block(p.x, p.y - 1, p.z);
+        r.is(id, "open", "true") && r.block(id).is("TrapDoorBlock") && r.block(below).is("LadderBlock") && r.get(id, "facing") == r.get(below, "facing")
+    }
+
+    /// 身体碰到的黏人方块（原版 makeStuckInBlock）：蜘蛛网、甜浆果丛、细雪。
+    fn stuck_in(&self, w: &impl Blocks) -> Option<DVec3> {
+        let b = self.bbox().deflate(1.0e-5);
+        let (lo, hi) = (b.min.floor().as_ivec3(), b.max.floor().as_ivec3());
+        let mut out = None;
+        for y in lo.y..=hi.y {
+            for z in lo.z..=hi.z {
+                for x in lo.x..=hi.x {
+                    out = match reg().block(w.block(x, y, z)).name {
+                        "cobweb" => Some(DVec3::new(0.25, 0.05, 0.25)),
+                        "sweet_berry_bush" | "pepper_leaves" => Some(DVec3::new(0.8, 0.75, 0.8)),
+                        "powder_snow" => Some(DVec3::new(0.9, 1.5, 0.9)),
+                        _ => out,
+                    };
+                }
+            }
+        }
+        out
+    }
+
+    /// 移动速度属性（含疾跑修饰）。
+    fn movement_speed_attribute(&self) -> f32 {
+        // LivingEntity.tryAddFrost：冻着走得慢
+        let base = WALKING_SPEED - 0.05 * self.vitals.frost() + self.pk_speed_add();
+        // 迅捷：ADD_MULTIPLIED_TOTAL 每级 +20%
+        let speed = self.vitals.amp(crate::vitals::Effect::Speed).map_or(1.0, |a| 1.0 + 0.2 * (a as f32 + 1.0));
+        // 缓慢：ADD_MULTIPLIED_TOTAL 每级 −15%
+        let speed = speed * self.vitals.amp(crate::vitals::Effect::Slowness).map_or(1.0, |a| (1.0 - 0.15 * (a as f32 + 1.0)).max(0.0));
+        (if self.sprinting { base * SPRINT_MULTIPLIER } else { base }) * self.burden * self.quick * speed
+    }
+
+    /// 原版 Entity.turn：鼠标位移 × 0.15 度。
+    pub fn turn(&mut self, dx: f64, dy: f64) {
+        self.x_rot = (self.x_rot + (dy * 0.15) as f32).clamp(-90.0, 90.0);
+        self.y_rot += (dx * 0.15) as f32;
+    }
+
+    /// 原版 Entity.getViewVector。
+    pub fn look_vector(&self) -> glam::Vec3 {
+        let (y, x) = (self.y_rot.to_radians(), self.x_rot.to_radians());
+        glam::Vec3::new(-y.sin() * x.cos(), -x.sin(), y.cos() * x.cos())
+    }
+
+    /// 每秒 20 次。`keys` 是这一刻按住的键。
+    pub fn tick(&mut self, w: &impl Blocks, keys: Keys, opts: &Options) {
+        // 原版 LocalPlayer.tick：脚下这一列没加载就整个跳过。
+        // （不同：飞得够高、肯定撞不到东西时照常走。）
+        if !w.open(self.pos) && !self.no_physics() {
+            self.old_pos = self.pos;
+            return;
+        }
+
+        self.riding = false;
+        // Player.tick 开头：noPhysics = isSpectator()
+        self.pk.pinned = false;
+        // Entity.baseTick / ClientAvatarState.tick
+        self.old_pos = self.pos;
+        self.walk_dist_o = self.walk_dist;
+        self.y_body_rot_o = self.y_body_rot;
+        self.y_head_rot_o = self.y_head_rot;
+        self.tick_count += 1;
+        self.landed = None;
+
+        // Player.tick 开头
+        if self.no_physics() {
+            self.on_ground = false;
+        }
+
+        self.update_fluids(w);
+
+        // LivingEntity.updateSwimAmount
+        self.swim_amount_o = self.swim_amount;
+        self.swim_amount = if self.pose == Pose::Crawling { (self.swim_amount + 0.09).min(1.0) } else { (self.swim_amount - 0.09).max(0.0) };
+
+        self.local_ai_step(w, keys, opts);
+
+        // LivingEntity.tick：身体朝向
+        let xd = self.pos.x - self.old_pos.x;
+        let zd = self.pos.z - self.old_pos.z;
+        let side = (xd * xd + zd * zd) as f32;
+        let mut body_target = self.y_body_rot;
+        if side > 0.002_500_000_2 {
+            let walk_dir = (zd.atan2(xd) as f32).to_degrees() - 90.0;
+            let diff = (wrap_degrees(self.y_rot) - walk_dir).abs();
+            body_target = if 95.0 < diff && diff < 265.0 { walk_dir - 180.0 } else { walk_dir };
+        }
+        self.tick_head_turn(body_target);
+
+        // Player.tick 末尾
+        self.update_pose(w);
+        self.move_wings();
+        // PlayerTickEvent.Post：ParCool 的动作处理
+        self.parkour_tick(w);
+
+        self.smooth_view();
+    }
+
+    /// 骑着动物的一刻：位置由坐骑定，自己不走（代替 tick）。
+    pub fn ride(&mut self, w: &impl Blocks, pos: DVec3) {
+        (self.old_pos, self.pos, self.delta) = (self.pos, pos, DVec3::ZERO);
+        (self.walk_dist_o, self.bob_o) = (self.walk_dist, self.bob);
+        (self.y_body_rot_o, self.y_head_rot_o) = (self.y_body_rot, self.y_head_rot);
+        self.swim_amount_o = self.swim_amount;
+        self.swim_amount = 0.0;
+        self.tick_count += 1;
+        self.bob *= 0.6;
+        (self.fall_distance, self.on_ground, self.landed) = (0.0, true, None);
+        (self.flying, self.sprinting, self.crouching, self.swimming, self.riding) = (false, false, false, false, true);
+        self.keys = Keys::default();
+        self.pose = Pose::Standing;
+        self.walk.update(0.0, 0.4);
+        self.update_fluids(w);
+        self.y_head_rot = self.y_rot;
+        self.tick_head_turn(self.y_rot);
+        self.gliding = 0;
+        self.move_wings();
+        self.smooth_view();
+    }
+
+    /// ElytraAnimationState.tick：翅膀往目标角度靠。
+    fn move_wings(&mut self) {
+        use std::f32::consts::PI;
+        self.wing_o = self.wing;
+        let to = if self.gliding > 0 {
+            let v = self.delta.normalize_or_zero().y as f32;
+            let k = if v < 0.0 { 1.0 - (-v).powf(1.5) } else { 1.0 };
+            glam::Vec3::new(PI / 12.0 + (PI / 9.0 - PI / 12.0) * k, 0.0, -PI / 12.0 + (PI / 12.0 - PI / 2.0) * k)
+        } else if self.is_crouching_pose() {
+            glam::Vec3::new(PI * 2.0 / 9.0, 0.087_266_46, -PI / 4.0)
+        } else {
+            WING_REST
+        };
+        self.wing += (to - self.wing) * 0.3;
+    }
+
+    fn smooth_view(&mut self) {
+        // Camera.tick：眼高平滑；GameRenderer.tickFov：视野平滑
+        self.eye_height_o = self.eye_height;
+        self.eye_height += (self.eye_height_target() - self.eye_height) * 0.5;
+        self.fov_modifier_o = self.fov_modifier;
+        let mut target = 1.0f32;
+        if self.flying {
+            target *= 1.1;
+        }
+        target *= (self.movement_speed_attribute() / WALKING_SPEED + 1.0) / 2.0;
+        self.fov_modifier = (self.fov_modifier + (target - self.fov_modifier) * 0.5).clamp(0.1, 1.5);
+    }
+
+    /// 原版 LivingEntity.tickHeadTurn。
+    fn tick_head_turn(&mut self, target: f32) {
+        let d = wrap_degrees(target - self.y_body_rot);
+        self.y_body_rot += d * 0.3;
+        let head_diff = wrap_degrees(self.y_rot - self.y_body_rot);
+        let max = 50.0;
+        if head_diff.abs() > max {
+            self.y_body_rot += head_diff - head_diff.signum() * max;
+        }
+    }
+
+    /// 原版 Player.updatePlayerPose，加上按住趴下键时想要趴下。
+    /// 挤不下想要的姿势时：能潜行就潜行，否则趴下（原版一格高的空间里自动爬行）。
+    fn update_pose(&mut self, w: &impl Blocks) {
+        if !self.can_fit(w, Pose::Crawling) {
+            return;
+        }
+        let desired = if self.pk_forced_crawl() {
+            Pose::Crawling
+        } else if self.flying {
+            Pose::Standing
+        } else if self.gliding > 0 {
+            Pose::Gliding
+        } else if self.swimming {
+            Pose::Crawling
+        } else if self.keys.shift {
+            Pose::Crouching
+        } else {
+            Pose::Standing
+        };
+        self.pose = if self.no_physics() || self.can_fit(w, desired) {
+            desired
+        } else if self.can_fit(w, Pose::Crouching) {
+            Pose::Crouching
+        } else {
+            Pose::Crawling
+        };
+    }
+
+    /// 原版 LocalPlayer.isMovingSlowly：潜行或趴着。
+    fn moving_slowly(&self) -> bool {
+        self.crouching || self.pose == Pose::Crawling && self.water <= 0.0
+    }
+
+    /// 原版 LocalPlayer.aiStep。
+    fn local_ai_step(&mut self, w: &impl Blocks, keys: Keys, opts: &Options) {
+        if self.sprint_trigger_time > 0 {
+            self.sprint_trigger_time -= 1;
+        }
+        let was_jumping = self.keys.jump;
+        let was_shift = self.keys.shift;
+        let had_forward = self.move_vector().y > 1.0e-5;
+
+        self.crouching = !self.flying
+            && !self.swimming
+            && self.can_fit(w, Pose::Crouching)
+            && (self.keys.shift || !self.can_fit(w, Pose::Standing));
+
+        // input.tick()
+        // 森罗厨房 FlatulenceEvent：有“胀气”时按下潜行往上蹿 0.75，冒云、放屁声
+        if keys.shift && !was_shift && self.vitals.has(crate::vitals::Effect::Flatulence) {
+            self.delta.y += 0.75;
+            self.puffs.push(("cloud", self.pos + DVec3::new(0.0, 0.25, 0.0), DVec3::splat(0.25), 10));
+            let k = self.vitals.rand();
+            self.sound("cookery.entity.fart", 1.0, 0.8 + k * 0.4, 0.0);
+        }
+        self.keys = keys;
+        self.pk_record_keys();
+
+        let mut was_auto_jump = false;
+        if self.auto_jump_time > 0 {
+            self.auto_jump_time -= 1;
+            was_auto_jump = true;
+            self.keys.jump = true;
+        }
+
+        if !self.no_physics() {
+            let r = WIDTH * 0.35;
+            for (sx, sz) in [(-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0), (1.0, 1.0)] {
+                self.move_towards_closest_space(w, self.pos.x + sx * r, self.pos.z + sz * r);
+            }
+        }
+
+        if was_shift || self.keys.backward || self.vitals.using {
+            self.sprint_trigger_time = 0;
+        }
+
+        let has_forward = self.move_vector().y > 1.0e-5;
+        // canStartSprinting
+        let blind = self.vitals.has(crate::vitals::Effect::Blindness);
+        if !self.sprinting && self.gliding == 0 && has_forward && self.enough_food() && !blind && !self.vitals.using && (self.flying || !self.shallow()) && (!self.moving_slowly() || self.under) {
+            if !had_forward {
+                if self.sprint_trigger_time > 0 {
+                    self.sprinting = true;
+                } else {
+                    self.sprint_trigger_time = opts.sprint_window;
+                }
+            }
+            if self.keys.sprint {
+                self.sprinting = true;
+            }
+        }
+        // shouldStopRunSprinting
+        let stop = if self.swimming {
+            self.water <= 0.0 || !self.enough_food() || !has_forward && !self.grounded() && !self.keys.shift
+        } else {
+            !self.flying && self.shallow() || !self.enough_food() || !has_forward || self.horizontal_collision && !self.minor_horizontal_collision
+        };
+        if self.sprinting && (stop || blind) {
+            self.sprinting = false;
+        }
+
+        let mut just_toggled = false;
+        if self.may_fly() {
+            if self.mode == GameMode::Spectator {
+                if !self.flying {
+                    self.flying = true;
+                    just_toggled = true;
+                }
+            } else if !was_jumping && self.keys.jump && !was_auto_jump {
+                if self.jump_trigger_time == 0 {
+                    self.jump_trigger_time = 7;
+                } else if !self.swimming {
+                    self.flying = !self.flying;
+                    if self.flying && self.grounded() {
+                        self.jump_from_ground(w);
+                    }
+                    just_toggled = true;
+                    self.jump_trigger_time = 0;
+                }
+            }
+        }
+        // LocalPlayer.aiStep → tryToStartFallFlying：空中再按一下空格张开鞘翅
+        if self.keys.jump && !was_jumping && !just_toggled && !self.flying && self.gliding == 0 && self.can_glide() && self.water <= 0.0 && !self.on_climbable(w) && !self.pk_cancel_fall_flying() {
+            self.gliding = 1;
+            self.sprinting = false;
+        }
+
+        // goDownInWater
+        if self.water > 0.0 && self.keys.shift && !self.flying {
+            self.delta.y -= 0.04;
+        }
+
+        if self.flying {
+            let ya = (self.keys.jump as i32 - self.keys.shift as i32) as f64;
+            if ya != 0.0 {
+                self.delta.y += ya * FLYING_SPEED as f64 * 3.0;
+            }
+        }
+
+        // AbstractClientPlayer.aiStep → updateBob
+        self.bob_o = self.bob;
+        let t_bob = if self.grounded() { (self.delta.x.hypot(self.delta.z) as f32).min(0.1) } else { 0.0 };
+        self.bob += (t_bob - self.bob) * 0.4;
+
+        self.player_ai_step(w, opts);
+
+        if self.grounded() && self.flying && self.mode != GameMode::Spectator {
+            self.flying = false;
+        }
+    }
+
+    /// ClientInput.moveVector：(左, 前)，斜走时归一化。
+    fn move_vector(&self) -> DVec2 {
+        let v = DVec2::new(impulse(self.keys.left, self.keys.right) as f64, impulse(self.keys.forward, self.keys.backward) as f64);
+        if v.length_squared() > 0.0 { v.normalize() } else { v }
+    }
+
+    /// 原版 Player.aiStep → LivingEntity.aiStep。
+    fn player_ai_step(&mut self, w: &impl Blocks, opts: &Options) {
+        if self.jump_trigger_time > 0 {
+            self.jump_trigger_time -= 1;
+        }
+        if self.flying {
+            self.fall_distance = 0.0;
+        }
+
+        // LivingEntity.aiStep
+        if self.no_jump_delay > 0 {
+            self.no_jump_delay -= 1;
+        }
+        if self.delta.x * self.delta.x + self.delta.z * self.delta.z < 9.0e-6 {
+            self.delta.x = 0.0;
+            self.delta.z = 0.0;
+        }
+        if self.delta.y.abs() < 0.003 {
+            self.delta.y = 0.0;
+        }
+
+        // LocalPlayer.applyInput
+        let m = self.modify_input(self.move_vector().as_vec2());
+        self.xxa = m.x;
+        self.zza = m.y;
+        self.jumping = self.keys.jump;
+
+        if self.jumping {
+            const SHALLOW: f64 = 0.4;
+            let (water, lava) = if self.flying { (0.0, 0.0) } else { (self.water, self.lava) };
+            let deep = if lava > 0.0 { lava } else { water };
+            if water > 0.0 && (!self.grounded() || deep > SHALLOW) || lava > 0.0 && (!self.grounded() || lava > SHALLOW) {
+                self.delta.y += 0.04; // jumpInLiquid
+            } else if (self.grounded() || water > 0.0 && deep <= SHALLOW) && self.no_jump_delay == 0 {
+                self.jump_from_ground(w);
+                self.no_jump_delay = 10;
+            }
+        } else {
+            self.no_jump_delay = 0;
+        }
+
+        // Player.travel
+        let input = DVec3::new(self.xxa as f64, 0.0, self.zza as f64);
+        if self.swimming {
+            let look = self.look_vector().y as f64;
+            let p = DVec3::new(self.pos.x, self.pos.y + 0.9, self.pos.z).floor().as_ivec3();
+            if look <= 0.0 || self.jumping || crate::fluid::fluid_of(w.block(p.x, p.y, p.z)).is_some() {
+                self.delta.y += (look - self.delta.y) * if look < -0.2 { 0.085 } else { 0.06 };
+            }
+        }
+        if self.gliding > 0 {
+            if self.flying || !self.can_glide() { self.gliding = 0 } else { self.gliding += 1 }
+        }
+        if self.flying {
+            let original_y = self.delta.y;
+            self.travel_in_air(w, input, opts);
+            self.delta.y = original_y * 0.6;
+        } else if (self.water > 0.0 || self.lava > 0.0) && !self.no_physics() {
+            self.travel_in_fluid(w, input, opts);
+        } else if self.gliding > 0 && self.on_climbable(w) {
+            self.gliding = 0;
+            self.travel_in_air(w, input, opts);
+        } else if self.gliding > 0 {
+            self.glide(w, opts);
+        } else {
+            self.travel_in_air(w, input, opts);
+        }
+
+        // calculateEntityAnimation（玩家不算竖直方向）
+        let d = (self.pos.x - self.old_pos.x).hypot(self.pos.z - self.old_pos.z) as f32;
+        self.walk.update((d * 4.0).min(1.0), 0.4);
+
+        // Player.aiStep 末尾
+        self.y_head_rot = self.y_rot;
+        self.speed = self.movement_speed_attribute();
+    }
+
+    /// 原版 LocalPlayer.modifyInput。
+    fn modify_input(&self, input: glam::Vec2) -> glam::Vec2 {
+        if input.length_squared() == 0.0 {
+            return input;
+        }
+        let mut v = input * 0.98;
+        if self.vitals.using {
+            v *= 0.2;
+        }
+        if self.moving_slowly() {
+            v *= SNEAKING_SPEED;
+        }
+        // modifyInputSpeedForSquareMovement
+        let len = v.length();
+        if len <= 0.0 {
+            return v;
+        }
+        let dir = v / len;
+        let (ax, ay) = (dir.x.abs(), dir.y.abs());
+        let tan = if ay > ax { ax / ay } else { ay / ax };
+        let to_square = (1.0 + tan * tan).sqrt();
+        dir * (len * to_square).min(1.0)
+    }
+
+    /// 原版 LivingEntity.jumpFromGround。
+    fn jump_from_ground(&mut self, w: &impl Blocks) {
+        if self.pk_cancel_jump() {
+            return;
+        }
+        // 蹦床：站的这格或者脚下那格
+        let spring = [self.in_block(w), self.block_on(w, 0.500_001)].into_iter().find(|&id| crate::level::kind(id) == crate::level::Kind::Trampoline);
+        let factor = match spring {
+            Some(id) => {
+                self.sound("furniture.block.trampoline.super_bounce", 1.0, 0.75, 0.1);
+                self.sprung = Some(true);
+                crate::furniture::spring_jump(id) as f32
+            }
+            None => self.block_factor(w, |b| b.jump),
+        };
+        // 跳跃提升：每级 +0.1（getJumpBoostPower）
+        let power = JUMP_STRENGTH * factor + self.vitals.amp(crate::vitals::Effect::JumpBoost).map_or(0.0, |a| 0.1 * (a as f32 + 1.0));
+        self.delta.y = self.delta.y.max(power as f64);
+        self.tire(if self.sprinting { 0.2 } else { 0.05 });
+        if self.sprinting {
+            let a = self.y_rot.to_radians();
+            self.delta.x += -(a.sin() as f64) * 0.2;
+            self.delta.z += a.cos() as f64 * 0.2;
+        }
+        self.pk_on_jump();
+    }
+
+    /// 原版 LivingEntity.travelInWater / travelInLava。
+    fn travel_in_fluid(&mut self, w: &impl Blocks, input: DVec3, opts: &Options) {
+        let falling = self.delta.y <= 0.0;
+        let old_y = self.pos.y;
+        // getFluidFallingAdjustedMovement
+        let sink = |s: &Self, y: f64| {
+            if s.sprinting {
+                y
+            } else if falling && (y - 0.005).abs() >= 0.003 && (y - GRAVITY / 16.0).abs() < 0.003 {
+                -0.003
+            } else {
+                y - GRAVITY / 16.0
+            }
+        };
+        self.move_relative(if self.water > 0.0 { 0.02 * self.pk_swim_speed() } else { 0.02 }, input);
+        self.do_move(w, self.delta, opts);
+        let drag = 0.8f32 as f64;
+        if self.water > 0.0 {
+            let slow = if self.sprinting { 0.9f32 as f64 } else { drag };
+            if self.horizontal_collision && self.on_climbable(w) {
+                self.delta.y = 0.2;
+            }
+            self.delta = DVec3::new(self.delta.x * slow, self.delta.y * drag, self.delta.z * slow);
+            self.delta.y = sink(self, self.delta.y);
+        } else {
+            if self.lava <= 0.4 {
+                self.delta = DVec3::new(self.delta.x * 0.5, self.delta.y * drag, self.delta.z * 0.5);
+                self.delta.y = sink(self, self.delta.y);
+            } else {
+                self.delta *= 0.5;
+            }
+            self.delta.y -= GRAVITY / 4.0;
+        }
+        // jumpOutOfFluid：靠着岸边往上爬
+        if self.horizontal_collision {
+            let b = self.bbox().offset(DVec3::new(self.delta.x, self.delta.y + 0.6 - self.pos.y + old_y, self.delta.z));
+            let (lo, hi) = (b.min.floor().as_ivec3(), b.max.ceil().as_ivec3());
+            let wet = (lo.x..hi.x).any(|x| (lo.y..hi.y).any(|y| (lo.z..hi.z).any(|z| crate::fluid::fluid_of(w.block(x, y, z)).is_some())));
+            if !wet && collide::no_collision(w, &b, self.ctx()) {
+                self.delta.y = 0.3;
+            }
+        }
+    }
+
+    /// 原版 LivingEntity.travelInAir。
+    fn travel_in_air(&mut self, w: &impl Blocks, input: DVec3, opts: &Options) {
+        let block_friction = if self.grounded() { reg().block(self.block_on(w, 0.500_001)).friction } else { 1.0 };
+        // handleRelativeFrictionAndCalculateMovement
+        let speed = if self.grounded() {
+            if block_friction > 0.6 { self.speed * (0.216_000_02 / (block_friction * block_friction * block_friction)) } else { self.speed }
+        } else if self.flying {
+            if self.sprinting { FLYING_SPEED * 2.0 } else { FLYING_SPEED }
+        } else if self.sprinting {
+            0.025_999_999
+        } else {
+            0.02
+        };
+        self.move_relative(speed, input);
+        // handleOnClimbable：在梯子上横着最快 0.15，往下最快 0.15，潜行不往下滑（脚手架除外）。
+        if self.on_climbable(w) {
+            self.fall_distance = 0.0;
+            // FallLocation.blockToFallLocation
+            self.climbed = Some(match reg().block(self.in_block(w)).name {
+                "ladder" => "ladder",
+                "vine" => "vines",
+                "scaffolding" => "scaffolding",
+                n if n.ends_with("trapdoor") => "ladder",
+                _ => "other_climbable",
+            });
+            let m = 0.15f32 as f64;
+            let mut y = self.delta.y.max(-m);
+            if y < 0.0 && self.keys.shift && reg().block(self.in_block(w)).name != "scaffolding" {
+                y = 0.0;
+            }
+            self.delta = DVec3::new(self.delta.x.clamp(-m, m), y, self.delta.z.clamp(-m, m));
+        }
+        self.do_move(w, self.delta, opts);
+        let mut movement_y = self.delta.y;
+        if (self.horizontal_collision || self.jumping) && self.on_climbable(w) {
+            movement_y = 0.2;
+        }
+        if self.delta.y <= 0.0 && self.vitals.has(crate::vitals::Effect::SlowFalling) {
+            self.fall_distance = 0.0;
+        }
+        movement_y -= self.gravity();
+        let friction = block_friction * 0.91;
+        self.delta = DVec3::new(self.delta.x * friction as f64, movement_y * 0.98, self.delta.z * friction as f64);
+    }
+
+    /// LivingEntity.canGlide。
+    fn can_glide(&self) -> bool {
+        self.elytra && !self.grounded() && !self.riding && self.alive()
+    }
+
+    /// 张着鞘翅飞的一刻。升力、俯冲换速度、转向照原版 updateFallFlyingMovement 和 FireworkRocketEntity.tick，
+    /// 只有速度不封顶：往下看时完全没有阻力，平飞时只剩一点点；烟花一直往前加速，不会被拉回固定速度。
+    /// 按住潜行 = 刹车。
+    fn glide(&mut self, w: &impl Blocks, opts: &Options) {
+        let look = self.look_vector().as_dvec3();
+        let lean = (self.x_rot as f64).to_radians();
+        let flat = look.x.hypot(look.z);
+        let mut v = self.delta;
+        let pace = v.x.hypot(v.z);
+        let lift = lean.cos().powi(2);
+        v.y += self.gravity() * (lift * 0.75 - 1.0);
+        if v.y < 0.0 && flat > 0.0 {
+            let c = v.y * -0.1 * lift;
+            v += DVec3::new(look.x * c / flat, c, look.z * c / flat);
+        }
+        if lean < 0.0 && flat > 0.0 {
+            // 往上拉：拿速度换高度。原版靠阻力压着，没有阻力就不能让它越拉越快
+            let was = v.length();
+            let c = pace * -lean.sin() * 0.04;
+            v += DVec3::new(-look.x * c / flat, c * 3.2, -look.z * c / flat);
+            if v.length() > was {
+                v *= was / v.length();
+            }
+        }
+        if flat > 0.0 {
+            v.x += (look.x / flat * pace - v.x) * 0.1;
+            v.z += (look.z / flat * pace - v.z) * 0.1;
+        }
+        let drag = if self.keys.shift { 0.94 } else if self.x_rot > 5.0 { 1.0 } else { 0.998 };
+        v = DVec3::new(v.x * drag, v.y * if self.keys.shift { 0.94 } else { 1.0 }, v.z * drag);
+        for _ in 0..self.boost {
+            let s = v.length().max(1.5);
+            v += (look * s - v) * 0.5 + look * 0.1;
+        }
+        self.delta = v;
+        // 一刻能飞很远：分几小步走。前面低处还没加载就提前慢下来，速度记着，加载好了再提回去
+        let step = v * self.ease(w, v);
+        let n = (step.length() / 4.0).ceil().clamp(1.0, 256.0);
+        for _ in 0..n as u32 {
+            if !w.open(self.pos + step / n) {
+                return;
+            }
+            self.do_move(w, step / n, opts);
+            if self.horizontal_collision || self.vertical_collision {
+                break;
+            }
+        }
+        // handleFallFlyingCollisions
+        if self.horizontal_collision {
+            let damage = ((v.x.hypot(v.z) - self.delta.x.hypot(self.delta.z)) * 10.0 - 3.0) as f32;
+            if damage > 0.0 {
+                self.sound(if damage > 4.0 { "entity.player.big_fall" } else { "entity.player.small_fall" }, 1.0, 1.0, 0.0);
+                self.hurt(crate::vitals::Cause::Wall, damage);
+            }
+        }
+        // checkFallDistanceAccumulation
+        if self.delta.y > -0.5 && self.fall_distance > 1.0 {
+            self.fall_distance = 1.0;
+        }
+    }
+
+    /// 这一刻走全速的几成：离没加载的地方越近越慢，不会一头停住。
+    fn ease(&mut self, w: &impl Blocks, v: DVec3) -> f64 {
+        let len = v.length();
+        if len < 1.0e-6 {
+            return 1.0;
+        }
+        // 看前面一秒多要走的路，每 8 格一查
+        let far = (len * 24.0).clamp(32.0, 1024.0);
+        let dir = v / len;
+        let free = (1..=(far / 8.0) as i32).map(|i| i as f64 * 8.0).find(|&d| !w.open(self.pos + dir * d)).map_or(f64::MAX, |d| d - 8.0);
+        let most = (free / 10.0 / len).min(1.0);
+        self.eased = if most < self.eased { most } else { (self.eased * 1.15 + 0.03).min(most) };
+        self.eased
+    }
+
+    /// 原版 Entity.moveRelative + getInputVector。
+    fn move_relative(&mut self, speed: f32, input: DVec3) {
+        let len = input.length_squared();
+        if len < 1.0e-7 {
+            return;
+        }
+        let m = if len > 1.0 { input.normalize() } else { input } * speed as f64;
+        let (s, c) = (self.y_rot.to_radians().sin() as f64, self.y_rot.to_radians().cos() as f64);
+        self.delta += DVec3::new(m.x * c - m.z * s, m.y, m.z * c + m.x * s);
+    }
+
+    /// 原版 Entity.move（含 LocalPlayer.move 的自动跳跃和走路距离）。
+    fn do_move(&mut self, w: &impl Blocks, delta: DVec3, opts: &Options) {
+        // EntityMixin.onMove：藏进方块时位置是定死的，不碰撞
+        if let Some(p) = self.pk_enforced() {
+            self.pk.pinned = true;
+            self.pos = p;
+            return;
+        }
+        let (px, pz) = (self.pos.x, self.pos.z);
+        if self.no_physics() {
+            self.pos += delta;
+            self.horizontal_collision = false;
+            self.vertical_collision = false;
+            self.minor_horizontal_collision = false;
+        } else {
+            let mut delta = delta;
+            if let Some(m) = self.stuck.take() {
+                delta *= m;
+                self.delta = DVec3::ZERO;
+            }
+            let delta = if self.gliding > 0 { delta } else { self.maybe_back_off_from_edge(w, delta) };
+            let movement = self.collide(w, delta);
+            if movement.length_squared() > 1.0e-7 || delta.length_squared() - movement.length_squared() < 1.0e-7 {
+                self.pos += movement;
+            }
+            let x_col = (delta.x - movement.x).abs() > 1.0e-5;
+            let z_col = (delta.z - movement.z).abs() > 1.0e-5;
+            self.horizontal_collision = x_col || z_col;
+            self.vertical_collision = delta.y != movement.y;
+            let below = self.vertical_collision && delta.y < 0.0;
+            self.on_ground = below;
+            self.support = if below { self.find_support(w) } else { None };
+            self.minor_horizontal_collision = self.horizontal_collision && self.is_horizontal_collision_minor(movement);
+
+            // checkFallDamage
+            let mut fell = 0.0;
+            if movement.y < 0.0 {
+                self.fall_distance -= movement.y;
+            }
+            if self.on_ground {
+                fell = self.fall_distance;
+                if self.fall_distance > 0.0 {
+                    self.land(w);
+                }
+                self.fall_distance = 0.0;
+                self.climbed = None;
+            }
+
+            // restituteMovementAfterCollisions（粘液块、床会弹起来，其他碰到就清零）
+            if self.vertical_collision || self.horizontal_collision {
+                if x_col {
+                    self.delta.x = 0.0;
+                }
+                if z_col {
+                    self.delta.z = 0.0;
+                }
+                if self.vertical_collision {
+                    let cur = self.delta.y;
+                    let under = self.block_on(w, 0.2f32 as f64);
+                    let on = reg().block(under);
+                    let spring = below && -cur > GRAVITY && !self.keys.shift && crate::level::kind(under) == crate::level::Kind::Trampoline;
+                    let bounce = if !below || -cur <= GRAVITY || self.keys.shift {
+                        0.0
+                    } else if on.is("SlimeBlock") {
+                        1.0
+                    } else if on.is("BedBlock") {
+                        0.75
+                    } else if on.is("FdSafetyNetBlock") {
+                        0.6
+                    } else {
+                        0.0
+                    };
+                    self.delta.y = if spring {
+                        // TrampolineBlock.applyPhysics
+                        self.delta.x *= 1.5;
+                        self.delta.z *= 1.5;
+                        self.sound("furniture.block.trampoline.bounce", 1.0, 0.9, 0.2);
+                        self.sprung = Some(false);
+                        crate::furniture::spring_bounce(under, fell)
+                    } else if bounce > 0.0 {
+                        let part = movement.y / cur;
+                        (part * GRAVITY - cur) * (1.0 + part * (0.98f32 as f64 - 1.0)) * bounce
+                    } else {
+                        0.0
+                    };
+                }
+            }
+            // AbstractStoveBlock.stepOn：点着的炉灶，脚碰到灶面中间 10×10 就烫 1 点（潜行不烫）
+            if self.on_ground && !self.keys.shift {
+                let on = (self.pos - DVec3::Y * 0.2).floor();
+                let id = w.block(on.x as i32, on.y as i32, on.z as i32);
+                if crate::level::kind(id) == crate::level::Kind::FdStove && reg().is(id, "lit", "true") {
+                    let b = self.bbox();
+                    let (lo, hi) = (on + DVec3::new(3.0 / 16.0, 1.0, 3.0 / 16.0), on + DVec3::new(13.0 / 16.0, 1.0 + 1.0 / 16.0, 13.0 / 16.0));
+                    if b.min.x < hi.x && b.max.x > lo.x && b.min.y < hi.y && b.max.y > lo.y && b.min.z < hi.z && b.max.z > lo.z {
+                        self.hurt(crate::vitals::Cause::StoveBurn, 1.0);
+                    }
+                }
+            }
+            // SlimeBlock.stepOn：在粘液块上走得慢
+            if self.on_ground && !self.keys.shift && self.delta.y.abs() < 0.1 && reg().block(self.block_on(w, 0.2f32 as f64)).is("SlimeBlock") {
+                let k = 0.4 + self.delta.y.abs() * 0.2;
+                self.delta.x *= k;
+                self.delta.z *= k;
+            }
+            if !self.flying {
+                let f = self.speed_factor(w) as f64;
+                self.delta.x *= f;
+                self.delta.z *= f;
+                self.stuck = self.stuck_in(w);
+                if self.stuck.is_some() {
+                    self.fall_distance = 0.0;
+                }
+                if let Some(id) = collide::leaves_in(w, &self.bbox()) {
+                    self.brush(id);
+                }
+            }
+        }
+        let dx = (self.pos.x - px) as f32;
+        let dz = (self.pos.z - pz) as f32;
+        self.update_auto_jump(w, dx, dz, opts);
+        self.walk_dist += dx.hypot(dz) * 0.6;
+    }
+
+    /// 身子在树叶里（PassableFoliage.onEntityCollidedWithLeaves）：沙沙响、走得慢、掉下来被托一下。
+    fn brush(&mut self, id: BlockId) {
+        let b = reg().block(id);
+        let hard = self.fall_distance > 3.0;
+        if hard || self.tick_count % 6 == 0 && self.delta.length_squared() > 5.0e-7 {
+            let (k, v, p) = if hard { (0, 0.6, 0.65) } else { (3, 0.5, 0.45) };
+            self.sound(b.sounds[k], b.volume * v, b.pitch * p, 0.0);
+        }
+        if self.delta.y <= 0.0 && !self.jumping {
+            self.delta *= 0.9;
+        }
+        if self.fall_distance > 20.0 && !self.may_fly() {
+            // 摔得太高：先按 20 格的一半算一次
+            self.hurt(crate::vitals::Cause::Fall, 8.0);
+        }
+        self.fall_distance = self.fall_distance.min(1.0);
+    }
+
+    /// 原版 Entity.collide（含 0.6 格自动上台阶）。
+    fn collide(&mut self, w: &impl Blocks, movement: DVec3) -> DVec3 {
+        let aabb = self.bbox();
+        let mut boxes = std::mem::take(&mut self.boxes);
+        let step = if movement.length_squared() == 0.0 {
+            movement
+        } else {
+            collide::collect(w, &aabb.expand_towards(movement), self.ctx(), &mut boxes);
+            collide::collide_with_shapes(movement, &aabb, &boxes)
+        };
+        let x_col = movement.x != step.x;
+        let y_col = movement.y != step.y;
+        let z_col = movement.z != step.z;
+        let on_ground_after = y_col && movement.y < 0.0;
+        let mut result = step;
+        let step_height = self.step_height();
+        if step_height > 0.0 && (on_ground_after || self.grounded()) && (x_col || z_col) {
+            let grounded = if on_ground_after { aabb.offset(DVec3::new(0.0, step.y, 0.0)) } else { aabb };
+            let mut up = grounded.expand_towards(DVec3::new(movement.x, step_height as f64, movement.z));
+            if !on_ground_after {
+                up = up.expand_towards(DVec3::new(0.0, -1.0e-5, 0.0));
+            }
+            collide::collect(w, &up, self.ctx(), &mut boxes);
+            let skip = step.y as f32;
+            // collectCandidateStepUpHeights：碰撞盒的 Y 坐标里，相对脚底在 [0, 0.6] 内的。
+            let mut cands: Vec<f32> = Vec::new();
+            for b in &boxes {
+                for y in [b.min.y, b.max.y] {
+                    let rel = (y - grounded.min.y) as f32;
+                    if rel >= 0.0 && rel != skip && rel <= step_height && !cands.contains(&rel) {
+                        cands.push(rel);
+                    }
+                }
+            }
+            cands.sort_by(f32::total_cmp);
+            for h in cands {
+                let from_ground = collide::collide_with_shapes(DVec3::new(movement.x, h as f64, movement.z), &grounded, &boxes);
+                let hd = |v: DVec3| v.x * v.x + v.z * v.z;
+                if hd(from_ground) > hd(step) {
+                    let to_ground = aabb.min.y - grounded.min.y;
+                    result = from_ground - DVec3::new(0.0, to_ground, 0.0);
+                    break;
+                }
+            }
+        }
+        self.boxes = boxes;
+        result
+    }
+
+    /// step_height 属性：0.6，森罗酒馆的高跟鞋 +0.5。
+    pub fn step_height(&self) -> f32 {
+        STEP_HEIGHT + if self.vitals.has(crate::vitals::Effect::HighHeels) { 0.5 } else { 0.0 }
+    }
+
+    /// 原版 Player.maybeBackOffFromEdge：潜行时不会从边缘掉下去。
+    fn maybe_back_off_from_edge(&self, w: &impl Blocks, delta: DVec3) -> DVec3 {
+        let max_down = self.step_height() as f64;
+        if self.flying || delta.y > 0.0 || !(self.keys.shift || self.pk_cancel_edge()) || !self.is_above_ground(w, max_down) {
+            return delta;
+        }
+        let (mut dx, mut dz) = (delta.x, delta.z);
+        let sx = dx.signum() * 0.05;
+        let sz = dz.signum() * 0.05;
+        while dx != 0.0 && self.can_fall_at_least(w, dx, 0.0, max_down) {
+            if dx.abs() <= 0.05 {
+                dx = 0.0;
+                break;
+            }
+            dx -= sx;
+        }
+        while dz != 0.0 && self.can_fall_at_least(w, 0.0, dz, max_down) {
+            if dz.abs() <= 0.05 {
+                dz = 0.0;
+                break;
+            }
+            dz -= sz;
+        }
+        while dx != 0.0 && dz != 0.0 && self.can_fall_at_least(w, dx, dz, max_down) {
+            if dx.abs() <= 0.05 { dx = 0.0 } else { dx -= sx }
+            if dz.abs() <= 0.05 { dz = 0.0 } else { dz -= sz }
+        }
+        DVec3::new(dx, delta.y, dz)
+    }
+
+    fn is_above_ground(&self, w: &impl Blocks, max_down: f64) -> bool {
+        self.grounded() || self.fall_distance < max_down && !self.can_fall_at_least(w, 0.0, 0.0, max_down - self.fall_distance)
+    }
+
+    fn can_fall_at_least(&self, w: &impl Blocks, dx: f64, dz: f64, min_height: f64) -> bool {
+        let b = self.bbox();
+        collide::no_collision(
+            w,
+            &Aabb {
+                min: DVec3::new(b.min.x + EPS + dx, b.min.y - min_height - EPS, b.min.z + EPS + dz),
+                max: DVec3::new(b.max.x - EPS + dx, b.min.y, b.max.z - EPS + dz),
+            },
+            self.ctx(),
+        )
+    }
+
+    /// 原版 LocalPlayer.isHorizontalCollisionMinor。
+    fn is_horizontal_collision_minor(&self, movement: DVec3) -> bool {
+        let a = self.y_rot.to_radians();
+        let (s, c) = (a.sin() as f64, a.cos() as f64);
+        let gx = self.xxa as f64 * c - self.zza as f64 * s;
+        let gz = self.zza as f64 * c + self.xxa as f64 * s;
+        let al = gx * gx + gz * gz;
+        let ml = movement.x * movement.x + movement.z * movement.z;
+        if al < 1.0e-5 || ml < 1.0e-5 {
+            return false;
+        }
+        let dot = gx * movement.x + gz * movement.z;
+        (dot / (al * ml).sqrt()).clamp(-1.0, 1.0).acos() < 0.139_626_34
+    }
+
+    /// 原版 LocalPlayer.moveTowardsClosestSpace：卡进方块时往最近的空格推。
+    fn move_towards_closest_space(&mut self, w: &impl Blocks, x: f64, z: f64) {
+        let (bx, by, bz) = (x.floor() as i32, self.pos.y.floor() as i32, z.floor() as i32);
+        if !w.solid(bx, by, bz) {
+            return;
+        }
+        let (xd, zd) = (x - bx as f64, z - bz as f64);
+        let mut best: Option<(i32, i32)> = None;
+        let mut closest = f64::MAX;
+        // WEST, EAST, NORTH, SOUTH
+        for (sx, sz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+            let axis_d = if sx != 0 { xd } else { zd };
+            let to_edge = if sx + sz > 0 { 1.0 - axis_d } else { axis_d };
+            if to_edge < closest && !w.solid(bx + sx, by, bz + sz) {
+                closest = to_edge;
+                best = Some((sx, sz));
+            }
+        }
+        if let Some((sx, sz)) = best {
+            if sx != 0 {
+                self.delta.x = 0.1 * sx as f64;
+            } else {
+                self.delta.z = 0.1 * sz as f64;
+            }
+        }
+    }
+
+    /// 原版 LocalPlayer.updateAutoJump。
+    fn update_auto_jump(&mut self, w: &impl Blocks, xa: f32, za: f32, opts: &Options) {
+        let moving = self.move_vector().length_squared() > 0.0;
+        if !(opts.auto_jump && self.auto_jump_time <= 0 && self.grounded() && !self.keys.shift && moving) {
+            return;
+        }
+        let begin = self.pos;
+        let end = begin + DVec3::new(xa as f64, 0.0, za as f64);
+        let mut diff = DVec3::new(xa as f64, 0.0, za as f64);
+        let mut dist_sq = diff.length_squared() as f32;
+        if dist_sq <= 0.001 {
+            let mv = self.move_vector();
+            let (ix, iz) = (self.speed as f64 * mv.x, self.speed as f64 * mv.y);
+            let a = self.y_rot.to_radians();
+            let (s, c) = (a.sin() as f64, a.cos() as f64);
+            diff = DVec3::new(ix * c - iz * s, 0.0, iz * c + ix * s);
+            dist_sq = diff.length_squared() as f32;
+            if dist_sq <= 0.001 {
+                return;
+            }
+        }
+        let inv = 1.0 / dist_sq.sqrt();
+        let dir = diff * inv as f64;
+        let a = self.y_rot.to_radians();
+        let facing = DVec3::new(-(a.sin() as f64), 0.0, a.cos() as f64);
+        if ((facing.x * dir.x + facing.z * dir.z) as f32) < -0.15 {
+            return;
+        }
+        let bb = self.bbox();
+        let mut ceil = glam::IVec3::new(self.pos.x.floor() as i32, bb.max.y.floor() as i32, self.pos.z.floor() as i32);
+        if w.collision_top(ceil.x, ceil.y, ceil.z).is_some() {
+            return;
+        }
+        ceil.y += 1;
+        if w.collision_top(ceil.x, ceil.y, ceil.z).is_some() {
+            return;
+        }
+        let jump_height = 1.2f32;
+        let look_ahead = (self.speed * 7.0).max(1.0 / inv);
+        let seg_end = end + dir * look_ahead as f64;
+        let (width, height) = (WIDTH, self.height(self.pose));
+        let test = Aabb::new(begin, seg_end + DVec3::new(0.0, height, 0.0)).inflate(DVec3::new(width, 0.0, width));
+        let seg_begin = begin + DVec3::new(0.0, 0.51, 0.0);
+        let seg_end = seg_end + DVec3::new(0.0, 0.51, 0.0);
+        let right = dir.cross(DVec3::Y) * (width * 0.5);
+        let (lb, le, rb, re) = (seg_begin - right, seg_end - right, seg_begin + right, seg_end + right);
+        let mut boxes = Vec::new();
+        collide::collect(w, &test, self.ctx(), &mut boxes);
+        let mut obstacle = f32::MIN_POSITIVE;
+        let mut found = false;
+        for b in &boxes {
+            if b.intersects_segment(lb, le) || b.intersects_segment(rb, re) {
+                obstacle = b.max.y as f32;
+                found = true;
+                let c = b.center().floor().as_ivec3();
+                let mut steps = 1;
+                while (steps as f32) < jump_height {
+                    let above = c + glam::IVec3::new(0, steps, 0);
+                    if let Some(top) = w.collision_top(above.x, above.y, above.z) {
+                        obstacle = above.y as f32 + top;
+                        if obstacle - self.pos.y as f32 > jump_height {
+                            return;
+                        }
+                    }
+                    if steps > 1 {
+                        ceil.y += 1;
+                        if w.collision_top(ceil.x, ceil.y, ceil.z).is_some() {
+                            return;
+                        }
+                    }
+                    steps += 1;
+                }
+                break;
+            }
+        }
+        if found {
+            let yd = obstacle - self.pos.y as f32;
+            if !(yd <= 0.5) && !(yd > jump_height) {
+                self.auto_jump_time = 1;
+            }
+        }
+    }
+
+    /// 插值后的位置。
+    pub fn pos_at(&self, pt: f64) -> DVec3 {
+        self.old_pos.lerp(self.pos, pt)
+    }
+
+    pub fn eye_height_at(&self, pt: f32) -> f32 {
+        self.eye_height_o + (self.eye_height - self.eye_height_o) * pt
+    }
+
+    pub fn fov_modifier_at(&self, pt: f32) -> f32 {
+        self.fov_modifier_o + (self.fov_modifier - self.fov_modifier_o) * pt
+    }
+
+    pub fn bob_at(&self, pt: f32) -> f32 {
+        self.bob_o + (self.bob - self.bob_o) * pt
+    }
+
+    /// ClientAvatarState.getBackwardsInterpolatedWalkDistance。
+    pub fn backwards_walk_dist_at(&self, pt: f32) -> f32 {
+        let wda = self.walk_dist - self.walk_dist_o;
+        -(self.walk_dist + wda * pt)
+    }
+
+    pub fn swim_amount_at(&self, pt: f32) -> f32 {
+        self.swim_amount_o + (self.swim_amount - self.swim_amount_o) * pt
+    }
+
+    pub fn is_crawling_pose(&self) -> bool {
+        self.pose == Pose::Crawling
+    }
+
+    pub fn is_crouching_pose(&self) -> bool {
+        self.pose == Pose::Crouching
+    }
+}
+
+#[cfg(test)]
+mod swim_tests {
+    use super::*;
+
+    /// y < 64 石头；64..70 是水（x ≥ 8 处是岸）。
+    struct Pool;
+    impl Blocks for Pool {
+        fn block(&self, x: i32, y: i32, _: i32) -> BlockId {
+            if y < 64 || x >= 8 && y < 70 { world::STONE } else if y < 70 { reg().default_of("water").unwrap() } else { world::AIR }
+        }
+        fn column_loaded(&self, _: i32, _: i32) -> bool {
+            true
+        }
+    }
+
+    /// 树叶：能走进去，慢一点；从高处掉进厚树叶里摔不死。
+    #[test]
+    fn through_leaves() {
+        struct Crown(bool);
+        impl Blocks for Crown {
+            fn block(&self, _: i32, y: i32, _: i32) -> BlockId {
+                if y < 64 { world::STONE } else if y < 70 && self.0 { reg().default_of("oak_leaves").unwrap() } else { world::AIR }
+            }
+            fn column_loaded(&self, _: i32, _: i32) -> bool {
+                true
+            }
+        }
+        let o = Options::default();
+        let walk = |leaves: bool| {
+            let mut p = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+            for _ in 0..40 {
+                p.tick(&Crown(leaves), Keys { forward: true, ..Default::default() }, &o);
+            }
+            (p.pos - p.old_pos).length()
+        };
+        assert!(walk(true) > 0.05 && walk(true) < walk(false) * 0.9, "{} {}", walk(true), walk(false));
+        let mut p = Player::new(DVec3::new(0.5, 110.0, 0.5), GameMode::Survival);
+        for _ in 0..300 {
+            p.tick(&Crown(true), Keys::default(), &o);
+            p.live(&Crown(true));
+        }
+        assert!(p.on_ground && (p.pos.y - 64.0).abs() < 0.01 && p.alive() && p.vitals.health >= 11.0, "{} {}", p.pos.y, p.vitals.health);
+    }
+
+    #[test]
+    fn swims() {
+        let o = Options::default();
+        let mut p = Player::new(DVec3::new(0.5, 66.0, 0.5), GameMode::Survival);
+        // 不动：慢慢沉底
+        for _ in 0..200 {
+            p.tick(&Pool, Keys::default(), &o);
+        }
+        assert!(p.on_ground && p.eye_water && (p.pos.y - 64.0).abs() < 0.01, "{}", p.pos.y);
+        // 按住跳：浮到水面
+        for _ in 0..200 {
+            p.tick(&Pool, Keys { jump: true, ..Default::default() }, &o);
+        }
+        assert!(p.pos.y > 68.5 && p.pos.y < 70.0, "{}", p.pos.y);
+        // 沉下去，朝 +X 疾跑：变成游泳姿势，比走快
+        for _ in 0..60 {
+            p.tick(&Pool, Keys::default(), &o);
+        }
+        (p.y_rot, p.x_rot) = (-90.0, 0.0);
+        p.pos.x = -100.5;
+        for _ in 0..40 {
+            p.tick(&Pool, Keys { forward: true, sprint: true, ..Default::default() }, &o);
+        }
+        assert!(p.swimming && p.pose == Pose::Crawling);
+        let v = (p.pos.x - p.old_pos.x) * 20.0;
+        assert!(v > 3.0 && v < 6.5, "{v}");
+        // 靠岸按着跳能爬上去
+        p.pos.x = 6.0;
+        for _ in 0..200 {
+            p.tick(&Pool, Keys { forward: true, jump: true, ..Default::default() }, &o);
+        }
+        assert!(p.pos.x > 8.0 && p.pos.y >= 70.0, "{:?}", p.pos);
+    }
+}
+
+#[cfg(test)]
+mod edge_tests {
+    use super::*;
+
+    /// 全是空气；x ≥ edge 的地方没加载，只知道最高到 100。
+    struct Sky {
+        edge: i32,
+    }
+    impl Blocks for Sky {
+        fn block(&self, _: i32, _: i32, _: i32) -> BlockId {
+            world::AIR
+        }
+        fn column_loaded(&self, x: i32, _: i32) -> bool {
+            x < self.edge
+        }
+        fn ceiling(&self, _: i32, _: i32) -> Option<i32> {
+            Some(100)
+        }
+    }
+
+    fn flyer(y: f64) -> Player {
+        let mut p = Player::new(DVec3::new(0.0, y, 0.5), GameMode::Survival);
+        (p.elytra, p.gliding, p.y_rot, p.x_rot) = (true, 1, -90.0, 0.0);
+        p.delta = DVec3::new(15.0, 0.0, 0.0); // 300 格/秒
+        p
+    }
+
+    #[test]
+    fn high_flight_crosses_unloaded_land() {
+        let mut p = flyer(900.0);
+        for _ in 0..60 {
+            p.tick(&Sky { edge: 200 }, Keys::default(), &Options::default());
+        }
+        assert!(p.pos.x > 800.0, "{:?}", p.pos);
+    }
+
+    #[test]
+    fn low_flight_slows_smoothly_before_unloaded_land() {
+        let o = Options::default();
+        let mut p = flyer(60.0);
+        let (mut last, mut hardest) = (15.0f64, 0.0f64);
+        for _ in 0..60 {
+            p.tick(&Sky { edge: 400 }, Keys::default(), &o);
+            let step = p.pos.x - p.old_pos.x;
+            hardest = hardest.max(last - step);
+            last = step;
+        }
+        assert!(p.pos.x < 400.0 && last < 1.0, "{:?} {last}", p.pos);
+        assert!(hardest < 3.0, "一刻里慢了 {hardest}");
+        assert!(p.delta.x > 10.0, "速度要留着");
+        // 加载好了：很快回到原来的速度，但不是一下子窜出去
+        p.tick(&Sky { edge: 100_000 }, Keys::default(), &o);
+        assert!(p.pos.x - p.old_pos.x < 3.0);
+        for _ in 0..30 {
+            p.tick(&Sky { edge: 100_000 }, Keys::default(), &o);
+        }
+        assert!(p.pos.x - p.old_pos.x > 10.0, "{}", p.pos.x - p.old_pos.x);
+    }
+}

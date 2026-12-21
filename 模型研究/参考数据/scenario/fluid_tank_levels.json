@@ -1,0 +1,4668 @@
+{
+  "name": "fluid_tank_levels",
+  "note": "储罐里的流体（FluidTankRenderer）。NeoForge FluidTank 的数据是 TankContent:{Fluid:{id,amount}}。连好以后（第 6 刻）再写：单格水 4000、单格熔岩 8000（满）、两格高水 6000（写在下面那格 = Controller）、创造储罐熔岩；第 30 刻单格水降到 1000（看液面追值）",
+  "setup": ["setblock ~0 ~0 ~0 create:fluid_tank", "setblock ~3 ~0 ~0 create:fluid_tank", "setblock ~6 ~0 ~0 create:fluid_tank", "setblock ~6 ~1 ~0 create:fluid_tank", "setblock ~9 ~0 ~0 create:creative_fluid_tank"],
+  "at": "{\"6\":[\"data merge block ~0 ~0 ~0 {TankContent:{Fluid:{id:\\\"minecraft:water\\\",amount:4000}}}\",\"data merge block ~3 ~0 ~0 {TankContent:{Fluid:{id:\\\"minecraft:lava\\\",amount:8000}}}\",\"data merge block ~6 ~0 ~0 {TankContent:{Fluid:{id:\\\"minecraft:water\\\",amount:6000}}}\",\"data merge block ~9 ~0 ~0 {TankContent:{Fluid:{id:\\\"minecraft:lava\\\",amount:1000}}}\"],\"30\":[\"data merge block ~0 ~0 ~0 {TankContent:{Fluid:{id:\\\"minecraft:water\\\",amount:1000}}}\"]}",
+  "origin_note": "watch 的坐标相对场景原点；矩阵在方块自己的坐标系里（渲染器收到的 PoseStack 是单位阵，原点在方块的最小角）",
+  "frames": [
+    {
+      "t": 0,
+      "anim_ticks": 863,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{Boiler:{ActiveHeat:0,Engines:0,PassiveHeat:0b,SimVents:0,Supply:0.0f,Update:0b,Whistles:0},Height:1,LastKnownPos:[I;18,-60,0],Luminosity:0,Size:1,TankContent:{},Window:1b}",
+          "nbt_server": "{Boiler:{ActiveHeat:0,Engines:0,PassiveHeat:0b,SimVents:0,Supply:0.0f,Update:0b,Whistles:0},Height:1,LastKnownPos:[I;18,-60,0],Luminosity:0,Size:1,TankContent:{},Window:1b}"
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{Boiler:{ActiveHeat:0,Engines:0,PassiveHeat:0b,SimVents:0,Supply:0.0f,Update:0b,Whistles:0},Height:1,LastKnownPos:[I;21,-60,0],Luminosity:0,Size:1,TankContent:{},Window:1b}",
+          "nbt_server": "{Boiler:{ActiveHeat:0,Engines:0,PassiveHeat:0b,SimVents:0,Supply:0.0f,Update:0b,Whistles:0},Height:1,LastKnownPos:[I;21,-60,0],Luminosity:0,Size:1,TankContent:{},Window:1b}"
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{Boiler:{ActiveHeat:0,Engines:0,PassiveHeat:0b,SimVents:0,Supply:0.0f,Update:1b,Whistles:0},Height:2,LastKnownPos:[I;24,-60,0],Luminosity:0,Size:1,TankContent:{},Window:1b}",
+          "nbt_server": "{Boiler:{ActiveHeat:0,Engines:0,PassiveHeat:0b,SimVents:0,Supply:0.0f,Update:1b,Whistles:0},Height:2,LastKnownPos:[I;24,-60,0],Luminosity:0,Size:1,TankContent:{},Window:1b}"
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{Boiler:{ActiveHeat:0,Engines:0,PassiveHeat:0b,SimVents:0,Supply:0.0f,Update:0b,Whistles:0},Controller:[I;24,-60,0],LastKnownPos:[I;24,-59,0],Luminosity:0}",
+          "nbt_server": "{Boiler:{ActiveHeat:0,Engines:0,PassiveHeat:0b,SimVents:0,Supply:0.0f,Update:0b,Whistles:0},Controller:[I;24,-60,0],LastKnownPos:[I;24,-59,0],Luminosity:0}"
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{Boiler:{ActiveHeat:0,Engines:0,PassiveHeat:0b,SimVents:0,Supply:0.0f,Update:0b,Whistles:0},Height:1,LastKnownPos:[I;27,-60,0],Luminosity:0,Size:1,TankContent:{},Window:1b}",
+          "nbt_server": "{Boiler:{ActiveHeat:0,Engines:0,PassiveHeat:0b,SimVents:0,Supply:0.0f,Update:0b,Whistles:0},Height:1,LastKnownPos:[I;27,-60,0],Luminosity:0,Size:1,TankContent:{},Window:1b}"
+        }
+      }
+    },
+    {
+      "t": 1,
+      "anim_ticks": 864,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 2,
+      "anim_ticks": 865,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 3,
+      "anim_ticks": 866,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        }
+      }
+    },
+    {
+      "t": 4,
+      "anim_ticks": 867,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_server": "{Boiler:{ActiveHeat:0,Engines:0,PassiveHeat:0b,SimVents:0,Supply:0.0f,Update:0b,Whistles:0},Height:1,LastKnownPos:[I;18,-60,0],Luminosity:0,Size:1,TankContent:{Fluid:{amount:4000,id:\"minecraft:water\"}},Window:1b}"
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_server": "{Boiler:{ActiveHeat:0,Engines:0,PassiveHeat:0b,SimVents:0,Supply:0.0f,Update:0b,Whistles:0},Height:1,LastKnownPos:[I;21,-60,0],Luminosity:0,Size:1,TankContent:{Fluid:{amount:8000,id:\"minecraft:lava\"}},Window:1b}"
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_server": "{Boiler:{ActiveHeat:0,Engines:0,PassiveHeat:0b,SimVents:0,Supply:0.0f,Update:1b,Whistles:0},Height:2,LastKnownPos:[I;24,-60,0],Luminosity:0,Size:1,TankContent:{Fluid:{amount:6000,id:\"minecraft:water\"}},Window:1b}"
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_server": "{Boiler:{ActiveHeat:0,Engines:0,PassiveHeat:0b,SimVents:0,Supply:0.0f,Update:0b,Whistles:0},Height:1,LastKnownPos:[I;27,-60,0],Luminosity:0,Size:1,TankContent:{Fluid:{amount:1000,id:\"minecraft:lava\"}},Window:1b}"
+        }
+      }
+    },
+    {
+      "t": 5,
+      "anim_ticks": 868,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{Boiler:{ActiveHeat:0,Engines:0,PassiveHeat:0b,SimVents:0,Supply:0.0f,Update:0b,Whistles:0},Height:1,LastKnownPos:[I;18,-60,0],Luminosity:0,Size:1,TankContent:{Fluid:{amount:4000,id:\"minecraft:water\"}},Window:1b}"
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{Boiler:{ActiveHeat:0,Engines:0,PassiveHeat:0b,SimVents:0,Supply:0.0f,Update:0b,Whistles:0},Height:1,LastKnownPos:[I;21,-60,0],Luminosity:0,Size:1,TankContent:{Fluid:{amount:8000,id:\"minecraft:lava\"}},Window:1b}"
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{Boiler:{ActiveHeat:0,Engines:0,PassiveHeat:0b,SimVents:0,Supply:0.0f,Update:1b,Whistles:0},Height:2,LastKnownPos:[I;24,-60,0],Luminosity:0,Size:1,TankContent:{Fluid:{amount:6000,id:\"minecraft:water\"}},Window:1b}"
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": [],
+          "nbt_client": "{Boiler:{ActiveHeat:0,Engines:0,PassiveHeat:0b,SimVents:0,Supply:0.0f,Update:0b,Whistles:0},Height:1,LastKnownPos:[I;27,-60,0],Luminosity:0,Size:1,TankContent:{Fluid:{amount:1000,id:\"minecraft:lava\"}},Window:1b}"
+        }
+      }
+    },
+    {
+      "t": 6,
+      "anim_ticks": 869,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 7,
+      "anim_ticks": 870,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 8,
+      "anim_ticks": 871,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 9,
+      "anim_ticks": 872,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 10,
+      "anim_ticks": 873,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 11,
+      "anim_ticks": 874,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 12,
+      "anim_ticks": 875,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 13,
+      "anim_ticks": 876,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 14,
+      "anim_ticks": 877,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 15,
+      "anim_ticks": 878,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 16,
+      "anim_ticks": 879,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 17,
+      "anim_ticks": 880,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 18,
+      "anim_ticks": 881,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 19,
+      "anim_ticks": 882,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 20,
+      "anim_ticks": 883,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 21,
+      "anim_ticks": 884,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 22,
+      "anim_ticks": 885,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 23,
+      "anim_ticks": 886,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 24,
+      "anim_ticks": 887,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 25,
+      "anim_ticks": 888,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 26,
+      "anim_ticks": 889,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 27,
+      "anim_ticks": 890,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 28,
+      "anim_ticks": 891,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_server": "{Boiler:{ActiveHeat:0,Engines:0,PassiveHeat:0b,SimVents:0,Supply:0.0f,Update:0b,Whistles:0},Height:1,LastKnownPos:[I;18,-60,0],Luminosity:0,Size:1,TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}},Window:1b}"
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 29,
+      "anim_ticks": 892,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ],
+          "nbt_client": "{Boiler:{ActiveHeat:0,Engines:0,PassiveHeat:0b,SimVents:0,Supply:0.0f,Update:0b,Whistles:0},Height:1,LastKnownPos:[I;18,-60,0],Luminosity:0,Size:1,TankContent:{Fluid:{amount:1000,id:\"minecraft:water\"}},Window:1b}"
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 30,
+      "anim_ticks": 893,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 31,
+      "anim_ticks": 894,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 32,
+      "anim_ticks": 895,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 33,
+      "anim_ticks": 896,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 34,
+      "anim_ticks": 897,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 35,
+      "anim_ticks": 898,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 36,
+      "anim_ticks": 899,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 37,
+      "anim_ticks": 900,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 38,
+      "anim_ticks": 901,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 39,
+      "anim_ticks": 902,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 40,
+      "anim_ticks": 903,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 41,
+      "anim_ticks": 904,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 42,
+      "anim_ticks": 905,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 43,
+      "anim_ticks": 906,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 44,
+      "anim_ticks": 907,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 45,
+      "anim_ticks": 908,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 46,
+      "anim_ticks": 909,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 47,
+      "anim_ticks": 910,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 48,
+      "anim_ticks": 911,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 49,
+      "anim_ticks": 912,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 50,
+      "anim_ticks": 913,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 51,
+      "anim_ticks": 914,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 52,
+      "anim_ticks": 915,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 53,
+      "anim_ticks": 916,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 54,
+      "anim_ticks": 917,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 55,
+      "anim_ticks": 918,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 56,
+      "anim_ticks": 919,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 57,
+      "anim_ticks": 920,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 58,
+      "anim_ticks": 921,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 59,
+      "anim_ticks": 922,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 60,
+      "anim_ticks": 923,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 61,
+      "anim_ticks": 924,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 62,
+      "anim_ticks": 925,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 63,
+      "anim_ticks": 926,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 64,
+      "anim_ticks": 927,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 65,
+      "anim_ticks": 928,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 66,
+      "anim_ticks": 929,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 67,
+      "anim_ticks": 930,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 68,
+      "anim_ticks": 931,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 69,
+      "anim_ticks": 932,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 70,
+      "anim_ticks": 933,
+      "watch": {
+        "0,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "3,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,0,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=true,shape=window,top=false",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/water_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        },
+        "6,1,0": {
+          "block": "create:fluid_tank",
+          "state": "bottom=false,shape=window,top=true",
+          "vertex_count": 0,
+          "parts": []
+        },
+        "9,0,0": {
+          "block": "create:creative_fluid_tank",
+          "state": "bottom=true,shape=window,top=true",
+          "vertex_count": 20,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 20,
+              "sprites": ["minecraft:block/lava_still"],
+              "layers": ["ponder"]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "templates": {},
+  "sprites": [],
+  "command_messages": []
+}

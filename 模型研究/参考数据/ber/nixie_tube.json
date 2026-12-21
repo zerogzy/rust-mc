@@ -1,0 +1,1038 @@
+{
+  "type": "create:nixie_tube",
+  "renderer": "com.simibubi.create.content.redstone.nixieTube.NixieTubeRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {},
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:nixie_tube",
+      "state": "double_face=wall,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:nixie_tube",
+      "state": "double_face=wall_reversed,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:nixie_tube",
+      "state": "double_face=ceiling,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:nixie_tube",
+      "state": "double_face=floor,facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:nixie_tube",
+      "state": "double_face=floor,facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:nixie_tube",
+      "state": "double_face=floor,facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:white_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:white_nixie_tube",
+      "state": "double_face=wall,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:white_nixie_tube",
+      "state": "double_face=wall_reversed,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:white_nixie_tube",
+      "state": "double_face=ceiling,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:white_nixie_tube",
+      "state": "double_face=floor,facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:white_nixie_tube",
+      "state": "double_face=floor,facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:white_nixie_tube",
+      "state": "double_face=floor,facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:white_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:magenta_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:magenta_nixie_tube",
+      "state": "double_face=wall,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:magenta_nixie_tube",
+      "state": "double_face=wall_reversed,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:magenta_nixie_tube",
+      "state": "double_face=ceiling,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:magenta_nixie_tube",
+      "state": "double_face=floor,facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:magenta_nixie_tube",
+      "state": "double_face=floor,facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:magenta_nixie_tube",
+      "state": "double_face=floor,facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:magenta_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:light_blue_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:light_blue_nixie_tube",
+      "state": "double_face=wall,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:light_blue_nixie_tube",
+      "state": "double_face=wall_reversed,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:light_blue_nixie_tube",
+      "state": "double_face=ceiling,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:light_blue_nixie_tube",
+      "state": "double_face=floor,facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:light_blue_nixie_tube",
+      "state": "double_face=floor,facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:light_blue_nixie_tube",
+      "state": "double_face=floor,facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:light_blue_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:yellow_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:yellow_nixie_tube",
+      "state": "double_face=wall,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:yellow_nixie_tube",
+      "state": "double_face=wall_reversed,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:yellow_nixie_tube",
+      "state": "double_face=ceiling,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:yellow_nixie_tube",
+      "state": "double_face=floor,facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:yellow_nixie_tube",
+      "state": "double_face=floor,facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:yellow_nixie_tube",
+      "state": "double_face=floor,facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:yellow_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:lime_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:lime_nixie_tube",
+      "state": "double_face=wall,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:lime_nixie_tube",
+      "state": "double_face=wall_reversed,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:lime_nixie_tube",
+      "state": "double_face=ceiling,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:lime_nixie_tube",
+      "state": "double_face=floor,facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:lime_nixie_tube",
+      "state": "double_face=floor,facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:lime_nixie_tube",
+      "state": "double_face=floor,facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:lime_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:pink_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:pink_nixie_tube",
+      "state": "double_face=wall,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:pink_nixie_tube",
+      "state": "double_face=wall_reversed,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:pink_nixie_tube",
+      "state": "double_face=ceiling,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:pink_nixie_tube",
+      "state": "double_face=floor,facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:pink_nixie_tube",
+      "state": "double_face=floor,facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:pink_nixie_tube",
+      "state": "double_face=floor,facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:pink_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:gray_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:gray_nixie_tube",
+      "state": "double_face=wall,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:gray_nixie_tube",
+      "state": "double_face=wall_reversed,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:gray_nixie_tube",
+      "state": "double_face=ceiling,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:gray_nixie_tube",
+      "state": "double_face=floor,facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:gray_nixie_tube",
+      "state": "double_face=floor,facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:gray_nixie_tube",
+      "state": "double_face=floor,facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:gray_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:light_gray_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:light_gray_nixie_tube",
+      "state": "double_face=wall,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:light_gray_nixie_tube",
+      "state": "double_face=wall_reversed,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:light_gray_nixie_tube",
+      "state": "double_face=ceiling,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:light_gray_nixie_tube",
+      "state": "double_face=floor,facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:light_gray_nixie_tube",
+      "state": "double_face=floor,facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:light_gray_nixie_tube",
+      "state": "double_face=floor,facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:light_gray_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:cyan_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:cyan_nixie_tube",
+      "state": "double_face=wall,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:cyan_nixie_tube",
+      "state": "double_face=wall_reversed,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:cyan_nixie_tube",
+      "state": "double_face=ceiling,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:cyan_nixie_tube",
+      "state": "double_face=floor,facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:cyan_nixie_tube",
+      "state": "double_face=floor,facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:cyan_nixie_tube",
+      "state": "double_face=floor,facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:cyan_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:purple_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:purple_nixie_tube",
+      "state": "double_face=wall,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:purple_nixie_tube",
+      "state": "double_face=wall_reversed,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:purple_nixie_tube",
+      "state": "double_face=ceiling,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:purple_nixie_tube",
+      "state": "double_face=floor,facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:purple_nixie_tube",
+      "state": "double_face=floor,facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:purple_nixie_tube",
+      "state": "double_face=floor,facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:purple_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:blue_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:blue_nixie_tube",
+      "state": "double_face=wall,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:blue_nixie_tube",
+      "state": "double_face=wall_reversed,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:blue_nixie_tube",
+      "state": "double_face=ceiling,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:blue_nixie_tube",
+      "state": "double_face=floor,facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:blue_nixie_tube",
+      "state": "double_face=floor,facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:blue_nixie_tube",
+      "state": "double_face=floor,facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:blue_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:brown_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:brown_nixie_tube",
+      "state": "double_face=wall,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:brown_nixie_tube",
+      "state": "double_face=wall_reversed,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:brown_nixie_tube",
+      "state": "double_face=ceiling,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:brown_nixie_tube",
+      "state": "double_face=floor,facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:brown_nixie_tube",
+      "state": "double_face=floor,facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:brown_nixie_tube",
+      "state": "double_face=floor,facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:brown_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:green_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:green_nixie_tube",
+      "state": "double_face=wall,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:green_nixie_tube",
+      "state": "double_face=wall_reversed,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:green_nixie_tube",
+      "state": "double_face=ceiling,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:green_nixie_tube",
+      "state": "double_face=floor,facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:green_nixie_tube",
+      "state": "double_face=floor,facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:green_nixie_tube",
+      "state": "double_face=floor,facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:green_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:red_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:red_nixie_tube",
+      "state": "double_face=wall,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:red_nixie_tube",
+      "state": "double_face=wall_reversed,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:red_nixie_tube",
+      "state": "double_face=ceiling,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:red_nixie_tube",
+      "state": "double_face=floor,facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:red_nixie_tube",
+      "state": "double_face=floor,facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:red_nixie_tube",
+      "state": "double_face=floor,facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:red_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:black_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:black_nixie_tube",
+      "state": "double_face=wall,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:black_nixie_tube",
+      "state": "double_face=wall_reversed,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:black_nixie_tube",
+      "state": "double_face=ceiling,facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:black_nixie_tube",
+      "state": "double_face=floor,facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:black_nixie_tube",
+      "state": "double_face=floor,facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:black_nixie_tube",
+      "state": "double_face=floor,facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:black_nixie_tube",
+      "state": "double_face=floor,facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    }
+  ]
+}

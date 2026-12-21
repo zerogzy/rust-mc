@@ -1,0 +1,20 @@
+
+
+3550 ms：4000 层，1331 大图，66 动画，634859 四边形，1815 材质，44241 模型，71660 外观
+
+thread 'bake::tests::bake_everything' (23732) panicked at crates\assets\src\bake.rs:925:9:
+assertion failed: bad.is_empty()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+没有外观：["air", "water", "lava", "moving_piston", "workstation", "printer", "millstone", "teapot", "trash_can", "tea_banner", "cold_cut_ham_slices", "cow_head", "cow_head_wall", "cow_skull_head", "cow_skull_head_wall", "chicken_head", "chicken_head_wall", "chicken_skull_head", "chicken_skull_head_wall", "goat_head", "goat_head_wall", "goat_skull_head", "goat_skull_head_wall", "pig_head", "pig_head_wall", "pig_skull_head", "pig_skull_head_wall", "sheep_head", "sheep_head_wall", "sheep_skull_head", "sheep_skull_head_wall", "rabbit_brown_head", "rabbit_brown_head_wall", "rabbit_black_head", "rabbit_black_head_wall", "rabbit_gold_head", "rabbit_gold_head_wall", "rabbit_salt_head", "rabbit_salt_head_wall", "rabbit_splotched_head", "rabbit_splotched_head_wall", "rabbit_white_head", "rabbit_white_head_wall", "rabbit_skull_head", "rabbit_skull_head_wall", "chalkboard", "signature_cocktail", "shaker", "tavern_barrel", "seasoning_bottle", "canola_oil", "secret_chili_oil", "premium_chili_oil", "backpack", "copper_backpack", "iron_backpack", "gold_backpack", "diamond_backpack", "personal_chest", "basic_universal_cable", "advanced_universal_cable", "elite_universal_cable", "ultimate_universal_cable", "basic_mechanical_pipe", "advanced_mechanical_pipe", "elite_mechanical_pipe", "ultimate_mechanical_pipe", "basic_pressurized_tube", "advanced_pressurized_tube", "elite_pressurized_tube", "ultimate_pressurized_tube", "basic_logistical_transporter", "advanced_logistical_transporter", "elite_logistical_transporter", "ultimate_logistical_transporter", "restrictive_transporter", "diversion_transporter", "basic_thermodynamic_conductor", "advanced_thermodynamic_conductor", "elite_thermodynamic_conductor", "ultimate_thermodynamic_conductor", "bounding_block", "treated_wood_sign", "treated_wood_wall_sign", "treated_wood_hanging_sign", "treated_wood_wall_hanging_sign", "steel_sign", "steel_wall_sign", "steel_hanging_sign", "steel_wall_hanging_sign", "aluminum_sign", "aluminum_wall_sign", "aluminum_hanging_sign", "aluminum_wall_hanging_sign", "windmill", "watermill", "fluid_pipe", "floodlight", "feedthrough", "fake_light", "conveyor_basic", "conveyor_redstone", "conveyor_dropper", "conveyor_vertical", "conveyor_splitter", "conveyor_extract", "bucket_wheel", "wind_generator"]
+没有模型的物品：["conveyor_basic", "conveyor_redstone", "conveyor_dropper", "conveyor_vertical", "conveyor_splitter", "conveyor_extract"]
+test bake::tests::bake_everything ... FAILED
+
+failures:
+
+failures:
+    bake::tests::bake_everything
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.91s
+
+error: test failed, to rerun pass `-p assets --lib`
+

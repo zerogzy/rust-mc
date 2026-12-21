@@ -1,0 +1,103 @@
+{
+  "type": "create:track_signal",
+  "renderer": "com.simibubi.create.content.trains.signal.SignalRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/track_signal/indicator_off": {
+      "vertex_count": 48,
+      "sprites": ["create:block/indicator/0", "minecraft:block/gravel"],
+      "bounds": [
+        [0, 0.5625, 0],
+        [1, 0.6875, 1]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:track_signal",
+      "state": "powered=true,type=entry_signal",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/track_signal/indicator_off",
+          "start": 0,
+          "count": 48,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:track_signal",
+      "state": "powered=true,type=cross_signal",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/track_signal/indicator_off",
+          "start": 0,
+          "count": 48,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:track_signal",
+      "state": "powered=false,type=entry_signal",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/track_signal/indicator_off",
+          "start": 0,
+          "count": 48,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:track_signal",
+      "state": "powered=false,type=cross_signal",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/track_signal/indicator_off",
+          "start": 0,
+          "count": 48,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

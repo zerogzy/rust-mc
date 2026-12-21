@@ -1,0 +1,403 @@
+{
+  "type": "create:analog_lever",
+  "renderer": "com.simibubi.create.content.redstone.analogLever.AnalogLeverRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/analog_lever/handle": {
+      "vertex_count": 24,
+      "sprites": ["minecraft:block/lever"],
+      "bounds": [
+        [0.4375, 0.01830584, 0.01386416],
+        [0.5625, 0.548636, 0.5441942]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/analog_lever/indicator": {
+      "vertex_count": 16,
+      "sprites": ["create:block/analog_lever"],
+      "bounds": [
+        [0.311875, 0.0625, 0.249375],
+        [0.688125, 0.125, 0.750625]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:analog_lever",
+      "state": "face=floor,facing=north",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 40,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/handle",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/indicator",
+          "start": 24,
+          "count": 16,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [44, 3, 0, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:analog_lever",
+      "state": "face=floor,facing=south",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 40,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/handle",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/indicator",
+          "start": 24,
+          "count": 16,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [44, 3, 0, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:analog_lever",
+      "state": "face=floor,facing=west",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 40,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/handle",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 4.656620e-10,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/indicator",
+          "start": 24,
+          "count": 16,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [44, 3, 0, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:analog_lever",
+      "state": "face=floor,facing=east",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 40,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/handle",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.327135e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/indicator",
+          "start": 24,
+          "count": 16,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [44, 3, 0, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:analog_lever",
+      "state": "face=wall,facing=north",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 40,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/handle",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 7.450580e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/indicator",
+          "start": 24,
+          "count": 16,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [44, 3, 0, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:analog_lever",
+      "state": "face=wall,facing=south",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 40,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/handle",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 4.656620e-10,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/indicator",
+          "start": 24,
+          "count": 16,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [44, 3, 0, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:analog_lever",
+      "state": "face=wall,facing=west",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 40,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/handle",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, -1, 1, 1, 0, 0, 0],
+          "fit_max_error": 7.450580e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/indicator",
+          "start": 24,
+          "count": 16,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, -1, 1, 1, 0, 0, 0],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [44, 3, 0, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:analog_lever",
+      "state": "face=wall,facing=east",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 40,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/handle",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0, 0, -1, 1, -1, 0, 0, 1],
+          "fit_max_error": 3.259630e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/indicator",
+          "start": 24,
+          "count": 16,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0, 0, -1, 1, -1, 0, 0, 1],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [44, 3, 0, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:analog_lever",
+      "state": "face=ceiling,facing=north",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 40,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/handle",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, -1, 0, 1, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/indicator",
+          "start": 24,
+          "count": 16,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, -1, 0, 1, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [44, 3, 0, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:analog_lever",
+      "state": "face=ceiling,facing=south",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 40,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/handle",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -1, 0, 1, 0, 0, -1, 1],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/indicator",
+          "start": 24,
+          "count": 16,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -1, 0, 1, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [44, 3, 0, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:analog_lever",
+      "state": "face=ceiling,facing=west",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 40,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/handle",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, -1, 0, 1, 1, 0, 0, 0],
+          "fit_max_error": 1.327135e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/indicator",
+          "start": 24,
+          "count": 16,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, -1, 0, 1, 1, 0, 0, 0],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [44, 3, 0, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:analog_lever",
+      "state": "face=ceiling,facing=east",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 40,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/handle",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, -1, 0, 1, -1, 0, 0, 1],
+          "fit_max_error": 7.450580e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/analog_lever/indicator",
+          "start": 24,
+          "count": 16,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, -1, 0, 1, -1, 0, 0, 1],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [44, 3, 0, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

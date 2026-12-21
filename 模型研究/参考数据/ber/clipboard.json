@@ -1,0 +1,70 @@
+{
+  "type": "create:clipboard",
+  "renderer": null,
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {},
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:clipboard",
+      "state": "face=floor,facing=north,waterlogged=false,written=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:clipboard",
+      "state": "face=wall,facing=north,waterlogged=false,written=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:clipboard",
+      "state": "face=ceiling,facing=north,waterlogged=false,written=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:clipboard",
+      "state": "face=floor,facing=south,waterlogged=false,written=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:clipboard",
+      "state": "face=floor,facing=west,waterlogged=false,written=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:clipboard",
+      "state": "face=floor,facing=east,waterlogged=false,written=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:clipboard",
+      "state": "face=floor,facing=north,waterlogged=true,written=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    },
+    {
+      "block": "create:clipboard",
+      "state": "face=floor,facing=north,waterlogged=false,written=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "renderer": null
+    }
+  ]
+}

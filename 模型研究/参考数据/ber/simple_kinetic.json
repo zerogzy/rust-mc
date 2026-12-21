@@ -1,0 +1,2823 @@
+{
+  "type": "create:simple_kinetic",
+  "renderer": "com.simibubi.create.content.kinetics.simpleRelays.BracketedKineticBlockEntityRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@east": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis_top", "create:block/cogwheel_axis"],
+      "bounds": [
+        [5.960464e-08, 0.375, 0.375],
+        [0.9999999, 0.625, 0.625]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@south": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis_top", "create:block/cogwheel_axis"],
+      "bounds": [
+        [0.375, 0.3750001, 2.980232e-08],
+        [0.625, 0.625, 1]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@up": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis_top", "create:block/cogwheel_axis"],
+      "bounds": [
+        [0.375, 0, 0.375],
+        [0.625, 1, 0.625]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@east": {
+      "vertex_count": 344,
+      "sprites": ["create:block/large_cogwheel"],
+      "bounds": [
+        [0.3734375, -0.4374999, -0.4374999],
+        [0.6265625, 1.4375, 1.4375]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@south": {
+      "vertex_count": 344,
+      "sprites": ["create:block/large_cogwheel"],
+      "bounds": [
+        [-0.4374999, -0.4374999, 0.3734375],
+        [1.4375, 1.4375, 0.6265625]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@up": {
+      "vertex_count": 344,
+      "sprites": ["create:block/large_cogwheel"],
+      "bounds": [
+        [-0.4375, 0.3734375, -0.4375],
+        [1.4375, 0.6265625, 1.4375]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=x,waterlogged=false]": {
+      "vertex_count": 168,
+      "sprites": ["create:block/axis_top", "create:block/cogwheel", "create:block/cogwheel_axis"],
+      "bounds": [
+        [5.960464e-08, -0.06249994, -0.06249994],
+        [0.9999999, 1.0625, 1.0625]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=x,waterlogged=true]": {
+      "vertex_count": 168,
+      "sprites": ["create:block/axis_top", "create:block/cogwheel", "create:block/cogwheel_axis"],
+      "bounds": [
+        [5.960464e-08, -0.06249994, -0.06249994],
+        [0.9999999, 1.0625, 1.0625]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=y,waterlogged=false]": {
+      "vertex_count": 168,
+      "sprites": ["create:block/axis_top", "create:block/cogwheel", "create:block/cogwheel_axis"],
+      "bounds": [
+        [-0.0625, 0, -0.0625],
+        [1.0625, 1, 1.0625]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=y,waterlogged=true]": {
+      "vertex_count": 168,
+      "sprites": ["create:block/axis_top", "create:block/cogwheel", "create:block/cogwheel_axis"],
+      "bounds": [
+        [-0.0625, 0, -0.0625],
+        [1.0625, 1, 1.0625]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=z,waterlogged=false]": {
+      "vertex_count": 168,
+      "sprites": ["create:block/axis_top", "create:block/cogwheel", "create:block/cogwheel_axis"],
+      "bounds": [
+        [-0.06249994, -0.06249994, 2.980232e-08],
+        [1.0625, 1.0625, 1]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=z,waterlogged=true]": {
+      "vertex_count": 168,
+      "sprites": ["create:block/axis_top", "create:block/cogwheel", "create:block/cogwheel_axis"],
+      "bounds": [
+        [-0.06249994, -0.06249994, 2.980232e-08],
+        [1.0625, 1.0625, 1]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [5.960464e-08, 0.375, 0.375],
+        [0.9999999, 0.625, 0.625]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=true]": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [5.960464e-08, 0.375, 0.375],
+        [0.9999999, 0.625, 0.625]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 0, 0.375],
+        [0.625, 1, 0.625]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=true]": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 0, 0.375],
+        [0.625, 1, 0.625]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 0.375, 2.980232e-08],
+        [0.625, 0.625, 1]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=true]": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 0.375, 2.980232e-08],
+        [0.625, 0.625, 1]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:shaft",
+      "state": "axis=x,waterlogged=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=true]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=x,waterlogged=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=true]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=x,waterlogged=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=true]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=x,waterlogged=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=true]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=x,waterlogged=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=true]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=x,waterlogged=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=true]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=x,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=x,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=x,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=x,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=x,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=x,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=y,waterlogged=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=true]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=y,waterlogged=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=true]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=y,waterlogged=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=true]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=y,waterlogged=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=true]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=y,waterlogged=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=true]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=y,waterlogged=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=true]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=y,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=y,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=y,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=y,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=y,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=y,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=z,waterlogged=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=true]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=z,waterlogged=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=true]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=z,waterlogged=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=true]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=z,waterlogged=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=true]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=z,waterlogged=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=true]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=z,waterlogged=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=true]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=z,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=z,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=z,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=z,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=z,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:shaft",
+      "state": "axis=z,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=x,waterlogged=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=x,waterlogged=true]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 5.371007e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=x,waterlogged=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=x,waterlogged=true]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 5.371007e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=x,waterlogged=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=x,waterlogged=true]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 5.371007e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=x,waterlogged=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=x,waterlogged=true]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.46793, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 6.785566e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=x,waterlogged=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=x,waterlogged=true]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 5.371007e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=x,waterlogged=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=x,waterlogged=true]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051848, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 7.065975e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=x,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 5.371007e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=x,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 5.371007e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=x,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 5.371007e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=x,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.46793, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 6.785566e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=x,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 5.371007e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=x,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051848, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 7.065975e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=y,waterlogged=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=y,waterlogged=true]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.118086e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=y,waterlogged=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=y,waterlogged=true]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.118086e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=y,waterlogged=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=y,waterlogged=true]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.118086e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=y,waterlogged=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=y,waterlogged=true]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 8.055030e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=y,waterlogged=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=y,waterlogged=true]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.118086e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=y,waterlogged=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=y,waterlogged=true]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 5.449860e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=y,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.118086e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=y,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.118086e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=y,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.118086e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=y,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 8.055030e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=y,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.118086e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=y,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 5.449860e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=z,waterlogged=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=z,waterlogged=true]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 6.466676e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=z,waterlogged=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=z,waterlogged=true]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 6.466676e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=z,waterlogged=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=z,waterlogged=true]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 6.466676e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=z,waterlogged=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=z,waterlogged=true]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [-0.883766, -0.46793, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 5.993629e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=z,waterlogged=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=z,waterlogged=true]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 6.466676e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=z,waterlogged=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=z,waterlogged=true]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051848, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 6.354243e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=z,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 6.466676e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=z,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 6.466676e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=z,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 6.466676e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=z,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [-0.883766, -0.46793, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 5.993629e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=z,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 6.466676e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:cogwheel",
+      "state": "axis=z,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:cogwheel[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 168,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051848, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 6.354243e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=x,waterlogged=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@east",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.060345e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@east",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=x,waterlogged=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@east",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.060345e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@east",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=x,waterlogged=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@east",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.060345e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@east",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=x,waterlogged=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@east",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.46793, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 1.061000e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@east",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=x,waterlogged=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@east",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.060345e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@east",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=x,waterlogged=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@east",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051848, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 9.589746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@east",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=x,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@east",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.060345e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@east",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=x,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@east",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.060345e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@east",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=x,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@east",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.060345e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@east",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=x,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@east",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.46793, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 1.061000e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@east",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=x,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@east",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.060345e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@east",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=x,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@east",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051848, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 9.589746e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@east",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=y,waterlogged=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@up",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.185905e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@up",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=y,waterlogged=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@up",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.185905e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@up",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=y,waterlogged=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@up",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.185905e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@up",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=y,waterlogged=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@up",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 1.255288e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@up",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=y,waterlogged=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@up",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.185905e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@up",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=y,waterlogged=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@up",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 1.037452e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@up",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=y,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@up",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.185905e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@up",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=y,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@up",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.185905e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@up",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=y,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@up",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.185905e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@up",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=y,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@up",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 1.255288e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@up",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=y,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@up",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.185905e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@up",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=y,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@up",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 1.037452e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@up",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=z,waterlogged=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@south",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.020884e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@south",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=z,waterlogged=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@south",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.020884e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@south",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=z,waterlogged=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@south",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.020884e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@south",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=z,waterlogged=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@south",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [-0.883766, -0.46793, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.601501e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@south",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=z,waterlogged=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@south",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.020884e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@south",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=z,waterlogged=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@south",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051848, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 7.726269e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@south",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=z,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@south",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.020884e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@south",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=z,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@south",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.020884e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@south",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=z,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@south",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.020884e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@south",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=z,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@south",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [-0.883766, -0.46793, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.601501e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@south",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=z,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@south",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.020884e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@south",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:large_cogwheel",
+      "state": "axis=z,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 368,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/large_cogwheel_shaftless@south",
+          "start": 0,
+          "count": 344,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051848, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 7.726269e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/cogwheel_shaft@south",
+          "start": 344,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

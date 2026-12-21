@@ -1,0 +1,4863 @@
+{
+  "type": "create:saw",
+  "renderer": "com.simibubi.create.content.kinetics.saw.SawRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@east": {
+      "vertex_count": 8,
+      "sprites": ["minecraft:block/stonecutter_saw"],
+      "bounds": [
+        [0.6875, 0.5, 0.06250006],
+        [1.125, 0.503875, 0.9375]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@north": {
+      "vertex_count": 8,
+      "sprites": ["minecraft:block/stonecutter_saw"],
+      "bounds": [
+        [0.0625, 0.5, -0.125],
+        [0.9375, 0.503875, 0.3125]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@south": {
+      "vertex_count": 8,
+      "sprites": ["minecraft:block/stonecutter_saw"],
+      "bounds": [
+        [0.0625, 0.5, 0.6875],
+        [0.9375, 0.503875, 1.125]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@west": {
+      "vertex_count": 8,
+      "sprites": ["minecraft:block/stonecutter_saw"],
+      "bounds": [
+        [-0.1249999, 0.5, 0.06250003],
+        [0.3125001, 0.503875, 0.9375]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@east": {
+      "vertex_count": 8,
+      "sprites": ["create:block/static_saw"],
+      "bounds": [
+        [0.6875, 0.5, 0.06250006],
+        [1.125, 0.503875, 0.9375]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@north": {
+      "vertex_count": 8,
+      "sprites": ["create:block/static_saw"],
+      "bounds": [
+        [0.0625, 0.5, -0.125],
+        [0.9375, 0.503875, 0.3125]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@south": {
+      "vertex_count": 8,
+      "sprites": ["create:block/static_saw"],
+      "bounds": [
+        [0.0625, 0.5, 0.6875],
+        [0.9375, 0.503875, 1.125]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@west": {
+      "vertex_count": 8,
+      "sprites": ["create:block/static_saw"],
+      "bounds": [
+        [-0.1249999, 0.5, 0.06250003],
+        [0.3125001, 0.503875, 0.9375]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@east": {
+      "vertex_count": 8,
+      "sprites": ["minecraft:block/stonecutter_saw"],
+      "bounds": [
+        [0.6875, 0.5, 0.06250006],
+        [1.125, 0.503875, 0.9375]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@north": {
+      "vertex_count": 8,
+      "sprites": ["minecraft:block/stonecutter_saw"],
+      "bounds": [
+        [0.0625, 0.5, -0.125],
+        [0.9375, 0.503875, 0.3125]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@south": {
+      "vertex_count": 8,
+      "sprites": ["minecraft:block/stonecutter_saw"],
+      "bounds": [
+        [0.0625, 0.5, 0.6875],
+        [0.9375, 0.503875, 1.125]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@west": {
+      "vertex_count": 8,
+      "sprites": ["minecraft:block/stonecutter_saw"],
+      "bounds": [
+        [-0.1249999, 0.5, 0.06250003],
+        [0.3125001, 0.503875, 0.9375]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_active@down": {
+      "vertex_count": 8,
+      "sprites": ["minecraft:block/stonecutter_saw"],
+      "bounds": [
+        [2.980232e-08, -0.1874999, 0.5],
+        [1, 0.3125001, 0.5]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_active@up": {
+      "vertex_count": 8,
+      "sprites": ["minecraft:block/stonecutter_saw"],
+      "bounds": [
+        [2.980232e-08, 0.6875, 0.5],
+        [1, 1.1875, 0.5]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_inactive@down": {
+      "vertex_count": 8,
+      "sprites": ["create:block/static_saw"],
+      "bounds": [
+        [2.980232e-08, -0.1874999, 0.5],
+        [1, 0.3125001, 0.5]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_inactive@up": {
+      "vertex_count": 8,
+      "sprites": ["create:block/static_saw"],
+      "bounds": [
+        [2.980232e-08, 0.6875, 0.5],
+        [1, 1.1875, 0.5]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_reversed@down": {
+      "vertex_count": 8,
+      "sprites": ["minecraft:block/stonecutter_saw"],
+      "bounds": [
+        [2.980232e-08, -0.1874999, 0.5],
+        [1, 0.3125001, 0.5]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_reversed@up": {
+      "vertex_count": 8,
+      "sprites": ["minecraft:block/stonecutter_saw"],
+      "bounds": [
+        [2.980232e-08, 0.6875, 0.5],
+        [1, 1.1875, 0.5]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.5, 0.375, 0.3750001],
+        [1, 0.625, 0.625]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 0.375, 0],
+        [0.625, 0.625, 0.5]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 0.375, 0.5],
+        [0.625, 0.625, 1]
+      ]
+    },
+    "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [5.960464e-08, 0.375, 0.375],
+        [0.5, 0.625, 0.625]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [5.960464e-08, 0.375, 0.375],
+        [0.9999999, 0.625, 0.625]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 0.375, 2.980232e-08],
+        [0.625, 0.625, 1]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=north,flipped=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=north,flipped=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=north,flipped=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=north,flipped=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=north,flipped=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=north,flipped=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=north,flipped=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=north,flipped=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=north,flipped=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=north,flipped=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=north,flipped=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=north,flipped=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=east,flipped=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=east,flipped=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=east,flipped=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=east,flipped=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=east,flipped=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=east,flipped=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=east,flipped=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=east,flipped=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=east,flipped=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=east,flipped=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=east,flipped=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=east,flipped=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=south,flipped=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=south,flipped=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=south,flipped=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=south,flipped=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=south,flipped=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=south,flipped=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=south,flipped=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=south,flipped=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=south,flipped=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=south,flipped=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=south,flipped=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=south,flipped=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=west,flipped=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=west,flipped=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=west,flipped=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=west,flipped=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=west,flipped=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=west,flipped=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=west,flipped=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=west,flipped=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=west,flipped=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=west,flipped=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=west,flipped=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=west,flipped=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=up,flipped=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_inactive@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 8.250002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=up,flipped=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_inactive@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 8.250002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=up,flipped=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_active@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 8.250002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=up,flipped=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_active@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 8.250002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=up,flipped=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_reversed@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 8.250002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=up,flipped=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_reversed@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 8.250002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=up,flipped=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_inactive@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 8.250002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=up,flipped=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_inactive@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 8.250002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=up,flipped=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_active@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 8.250002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=up,flipped=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_active@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 8.250002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=up,flipped=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_reversed@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 8.250002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=up,flipped=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_reversed@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 8.250002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=down,flipped=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_inactive@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=down,flipped=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_inactive@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=down,flipped=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_active@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=down,flipped=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_active@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=down,flipped=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_reversed@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=down,flipped=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_reversed@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=down,flipped=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_inactive@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=down,flipped=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_inactive@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=down,flipped=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_active@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=down,flipped=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_active@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=down,flipped=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_reversed@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=true,facing=down,flipped=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_reversed@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [0, 0, 0.2, 0.4, 0, 1, 0, 0, -1, 0, 0.4, 0.8],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=north,flipped=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=north,flipped=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=north,flipped=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=north,flipped=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=north,flipped=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=north,flipped=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=north,flipped=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=north,flipped=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=north,flipped=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=north,flipped=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=north,flipped=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=north,flipped=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@north",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@south",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=east,flipped=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=east,flipped=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=east,flipped=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=east,flipped=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=east,flipped=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=east,flipped=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=east,flipped=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=east,flipped=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=east,flipped=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=east,flipped=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=east,flipped=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=east,flipped=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@east",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@west",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=south,flipped=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=south,flipped=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=south,flipped=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=south,flipped=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=south,flipped=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=south,flipped=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=south,flipped=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=south,flipped=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=south,flipped=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=south,flipped=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=south,flipped=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=south,flipped=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@south",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@north",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=west,flipped=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=west,flipped=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=west,flipped=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=west,flipped=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=west,flipped=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=west,flipped=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=west,flipped=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=west,flipped=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_inactive@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=west,flipped=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=west,flipped=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_active@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=west,flipped=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=west,flipped=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_horizontal_reversed@west",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/shaft_half@east",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=up,flipped=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_inactive@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=up,flipped=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_inactive@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=up,flipped=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_active@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=up,flipped=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_active@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=up,flipped=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_reversed@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=up,flipped=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_reversed@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=up,flipped=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_inactive@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=up,flipped=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_inactive@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=up,flipped=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_active@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=up,flipped=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_active@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=up,flipped=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_reversed@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=up,flipped=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_reversed@up",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000002e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=down,flipped=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_inactive@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=down,flipped=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_inactive@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=down,flipped=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_active@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=down,flipped=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_active@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=down,flipped=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_reversed@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=down,flipped=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_reversed@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=down,flipped=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_inactive@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=down,flipped=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_inactive@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=down,flipped=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_active@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=down,flipped=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_active@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=down,flipped=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_reversed@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_saw",
+      "state": "axis_along_first=false,facing=down,flipped=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.DIRECTIONAL_PARTIAL create:block/mechanical_saw/blade_vertical_reversed@down",
+          "start": 0,
+          "count": 8,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0.4],
+          "fit_max_error": 5.000000e-10,
+          "fit_ok": true,
+          "planar": true,
+          "light": [240, 240],
+          "color0": [187, 187, 187, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 8,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

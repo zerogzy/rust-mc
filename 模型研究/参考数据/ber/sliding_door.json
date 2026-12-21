@@ -1,0 +1,569 @@
+{
+  "type": "create:sliding_door",
+  "renderer": "com.simibubi.create.content.decoration.slidingDoor.SlidingDoorRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.GENERIC_BLOCK create:brass_door[facing=north,half=lower,hinge=left,open=false,powered=false,visible=false]": {
+      "vertex_count": 20,
+      "sprites": ["create:block/brass_door_bottom", "create:block/brass_door_side"],
+      "bounds": [
+        [2.980232e-08, 2.980232e-08, 0.8125],
+        [1, 1, 1]
+      ]
+    },
+    "CachedBuffers.GENERIC_BLOCK create:brass_door[facing=north,half=upper,hinge=left,open=false,powered=false,visible=false]": {
+      "vertex_count": 20,
+      "sprites": ["create:block/brass_door_side", "create:block/brass_door_top"],
+      "bounds": [
+        [2.980232e-08, 2.980232e-08, 0.8125],
+        [1, 1, 1]
+      ]
+    },
+    "CachedBuffers.GENERIC_BLOCK create:framed_glass_door[facing=north,half=lower,hinge=left,open=false,powered=false,visible=false]": {
+      "vertex_count": 20,
+      "sprites": ["create:block/glass_door_bottom", "create:block/glass_door_side"],
+      "bounds": [
+        [2.980232e-08, 2.980232e-08, 0.8125],
+        [1, 1, 1]
+      ]
+    },
+    "CachedBuffers.GENERIC_BLOCK create:framed_glass_door[facing=north,half=upper,hinge=left,open=false,powered=false,visible=false]": {
+      "vertex_count": 20,
+      "sprites": ["create:block/glass_door_side", "create:block/glass_door_top"],
+      "bounds": [
+        [2.980232e-08, 2.980232e-08, 0.8125],
+        [1, 1, 1]
+      ]
+    },
+    "CachedBuffers.GENERIC_BLOCK create:train_door[facing=north,half=lower,hinge=left,open=false,powered=false,visible=false]": {
+      "vertex_count": 20,
+      "sprites": ["create:block/train_door_bottom", "create:block/train_door_side"],
+      "bounds": [
+        [2.980232e-08, 2.980232e-08, 0.8125],
+        [1, 1, 1]
+      ]
+    },
+    "CachedBuffers.GENERIC_BLOCK create:train_door[facing=north,half=upper,hinge=left,open=false,powered=false,visible=false]": {
+      "vertex_count": 20,
+      "sprites": ["create:block/train_door_side", "create:block/train_door_top"],
+      "bounds": [
+        [2.980232e-08, 2.980232e-08, 0.8125],
+        [1, 1, 1]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/andesite_door/fold_left": {
+      "vertex_count": 40,
+      "sprites": ["create:block/andesite_door_bottom", "create:block/andesite_door_side", "create:block/andesite_door_top"],
+      "bounds": [
+        [0, 0, 0],
+        [0.1875, 2, 0.5]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/andesite_door/fold_right": {
+      "vertex_count": 40,
+      "sprites": ["create:block/andesite_door_bottom", "create:block/andesite_door_side", "create:block/andesite_door_top"],
+      "bounds": [
+        [0, 0, 0],
+        [0.1875, 2, 0.5]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/copper_door/fold_left": {
+      "vertex_count": 40,
+      "sprites": ["create:block/copper_door_bottom", "create:block/copper_door_side", "create:block/copper_door_top"],
+      "bounds": [
+        [0, 0, 0],
+        [0.1875, 2, 0.5]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/copper_door/fold_right": {
+      "vertex_count": 40,
+      "sprites": ["create:block/copper_door_bottom", "create:block/copper_door_side", "create:block/copper_door_top"],
+      "bounds": [
+        [0, 0, 0],
+        [0.1875, 2, 0.5]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:andesite_door",
+      "state": "facing=north,half=lower,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:andesite_door",
+      "state": "facing=south,half=lower,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:andesite_door",
+      "state": "facing=west,half=lower,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:andesite_door",
+      "state": "facing=east,half=lower,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:andesite_door",
+      "state": "facing=north,half=upper,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:andesite_door",
+      "state": "facing=north,half=lower,hinge=right,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:andesite_door",
+      "state": "facing=north,half=lower,hinge=left,open=true,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:andesite_door",
+      "state": "facing=north,half=lower,hinge=left,open=false,powered=true,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:andesite_door",
+      "state": "facing=north,half=lower,hinge=left,open=false,powered=false,visible=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 80,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/andesite_door/fold_left",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, -0.001953, -1, 0, 0, 1],
+          "fit_max_error": 2.682209e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/andesite_door/fold_left",
+          "start": 40,
+          "count": 40,
+          "matrix_3x4_row_major": [0, 0, 1, 0.5, 0, 1, 0, -0.001953, -1, 0, 0, 1],
+          "fit_max_error": 2.682209e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-8, 0, 8],
+          "uv_shift_px_v": [0],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:brass_door",
+      "state": "facing=north,half=lower,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:brass_door",
+      "state": "facing=south,half=lower,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:brass_door",
+      "state": "facing=west,half=lower,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:brass_door",
+      "state": "facing=east,half=lower,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:brass_door",
+      "state": "facing=north,half=upper,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:brass_door",
+      "state": "facing=north,half=lower,hinge=right,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:brass_door",
+      "state": "facing=north,half=lower,hinge=left,open=true,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:brass_door",
+      "state": "facing=north,half=lower,hinge=left,open=false,powered=true,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:brass_door",
+      "state": "facing=north,half=lower,hinge=left,open=false,powered=false,visible=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 40,
+      "parts": [
+        {
+          "name": "CachedBuffers.GENERIC_BLOCK create:brass_door[facing=north,half=upper,hinge=left,open=false,powered=false,visible=false]",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.998047, 0, 0, 1, 0],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.GENERIC_BLOCK create:brass_door[facing=north,half=lower,hinge=left,open=false,powered=false,visible=false]",
+          "start": 20,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_door",
+      "state": "facing=north,half=lower,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:copper_door",
+      "state": "facing=south,half=lower,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:copper_door",
+      "state": "facing=west,half=lower,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:copper_door",
+      "state": "facing=east,half=lower,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:copper_door",
+      "state": "facing=north,half=upper,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:copper_door",
+      "state": "facing=north,half=lower,hinge=right,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:copper_door",
+      "state": "facing=north,half=lower,hinge=left,open=true,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:copper_door",
+      "state": "facing=north,half=lower,hinge=left,open=false,powered=true,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:copper_door",
+      "state": "facing=north,half=lower,hinge=left,open=false,powered=false,visible=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 80,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_door/fold_right",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, -0.001953, -1, 0, 0, 1],
+          "fit_max_error": 2.682209e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-15.969, -8, 0, 15.969],
+          "uv_shift_px_v": [-6, -3, -2.994, 0, 2.994],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_door/fold_right",
+          "start": 40,
+          "count": 40,
+          "matrix_3x4_row_major": [0, 0, 1, 0.5, 0, 1, 0, -0.001953, -1, 0, 0, 1],
+          "fit_max_error": 2.682209e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:train_door",
+      "state": "facing=north,half=lower,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:train_door",
+      "state": "facing=south,half=lower,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:train_door",
+      "state": "facing=west,half=lower,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:train_door",
+      "state": "facing=east,half=lower,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:train_door",
+      "state": "facing=north,half=upper,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:train_door",
+      "state": "facing=north,half=lower,hinge=right,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:train_door",
+      "state": "facing=north,half=lower,hinge=left,open=true,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:train_door",
+      "state": "facing=north,half=lower,hinge=left,open=false,powered=true,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:train_door",
+      "state": "facing=north,half=lower,hinge=left,open=false,powered=false,visible=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 40,
+      "parts": [
+        {
+          "name": "CachedBuffers.GENERIC_BLOCK create:train_door[facing=north,half=upper,hinge=left,open=false,powered=false,visible=false]",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.998047, 0, 0, 1, 0],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.GENERIC_BLOCK create:train_door[facing=north,half=lower,hinge=left,open=false,powered=false,visible=false]",
+          "start": 20,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:framed_glass_door",
+      "state": "facing=north,half=lower,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:framed_glass_door",
+      "state": "facing=south,half=lower,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:framed_glass_door",
+      "state": "facing=west,half=lower,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:framed_glass_door",
+      "state": "facing=east,half=lower,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:framed_glass_door",
+      "state": "facing=north,half=upper,hinge=left,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:framed_glass_door",
+      "state": "facing=north,half=lower,hinge=right,open=false,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:framed_glass_door",
+      "state": "facing=north,half=lower,hinge=left,open=true,powered=false,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:framed_glass_door",
+      "state": "facing=north,half=lower,hinge=left,open=false,powered=true,visible=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:framed_glass_door",
+      "state": "facing=north,half=lower,hinge=left,open=false,powered=false,visible=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 40,
+      "parts": [
+        {
+          "name": "CachedBuffers.GENERIC_BLOCK create:framed_glass_door[facing=north,half=upper,hinge=left,open=false,powered=false,visible=false]",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.998047, 0, 0, 1, 0],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.GENERIC_BLOCK create:framed_glass_door[facing=north,half=lower,hinge=left,open=false,powered=false,visible=false]",
+          "start": 20,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    }
+  ]
+}

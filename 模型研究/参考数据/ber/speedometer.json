@@ -1,0 +1,3775 @@
+{
+  "type": "create:speedometer",
+  "renderer": "com.simibubi.create.content.kinetics.gauge.GaugeRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/gauge/dial": {
+      "vertex_count": 24,
+      "sprites": ["create:block/gauge"],
+      "bounds": [
+        [0.984375, 0.328125, 0.359375],
+        [1.028125, 0.390625, 0.671875]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/gauge/speedometer/head": {
+      "vertex_count": 52,
+      "sprites": ["create:block/gauge"],
+      "bounds": [
+        [0.875, 0.1875, 0.1875],
+        [1.03125, 0.8125, 0.8125]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [5.960464e-08, 0.375, 0.375],
+        [0.9999999, 0.625, 0.625]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 0, 0.375],
+        [0.625, 1, 0.625]
+      ]
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 0.375, 2.980232e-08],
+        [0.625, 0.625, 1]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=north",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -0.999999, 0, 0, 0.999999],
+          "fit_max_error": 4.551914e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=north",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -0.999999, 0, 0, 0.999999],
+          "fit_max_error": 4.551914e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=north",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -0.999999, 0, 0, 0.999999],
+          "fit_max_error": 4.551914e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=north",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -0.999999, 0, 0, 0.999999],
+          "fit_max_error": 4.551914e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=north",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -0.999999, 0, 0, 0.999999],
+          "fit_max_error": 4.551914e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=north",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -0.999999, 0, 0, 0.999999],
+          "fit_max_error": 4.551914e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=east",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0.175, 0, 0, 0.91875, 0, 0.0625, 0, 0.328125, 0, 0, 1.25, -0.109375],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=east",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0.175, 0, 0, 0.91875, 0, 0.0625, 0, 0.328125, 0, 0, 1.25, -0.109375],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=east",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0.175, 0, 0, 0.91875, 0, 0.0625, 0, 0.328125, 0, 0, 1.25, -0.109375],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=east",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0.175, 0, 0, 0.91875, 0, 0.0625, 0, 0.328125, 0, 0, 1.25, -0.109375],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=east",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0.175, 0, 0, 0.91875, 0, 0.0625, 0, 0.328125, 0, 0, 1.25, -0.109375],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=east",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0.175, 0, 0, 0.91875, 0, 0.0625, 0, 0.328125, 0, 0, 1.25, -0.109375],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=south",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999997, 0, 0, 3.000000e-06],
+          "fit_max_error": 4.773959e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=south",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999997, 0, 0, 3.000000e-06],
+          "fit_max_error": 4.773959e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=south",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999997, 0, 0, 3.000000e-06],
+          "fit_max_error": 4.773959e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=south",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999997, 0, 0, 3.000000e-06],
+          "fit_max_error": 4.773959e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=south",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999997, 0, 0, 3.000000e-06],
+          "fit_max_error": 4.773959e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=south",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999997, 0, 0, 3.000000e-06],
+          "fit_max_error": 4.773959e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=west",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.175, 0, 0, 0.08125, 0, 0.0625, 0, 0.328125, 0, 0, -1.25, 1.109375],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=west",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.175, 0, 0, 0.08125, 0, 0.0625, 0, 0.328125, 0, 0, -1.25, 1.109375],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=west",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.175, 0, 0, 0.08125, 0, 0.0625, 0, 0.328125, 0, 0, -1.25, 1.109375],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=west",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.175, 0, 0, 0.08125, 0, 0.0625, 0, 0.328125, 0, 0, -1.25, 1.109375],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=west",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.175, 0, 0, 0.08125, 0, 0.0625, 0, 0.328125, 0, 0, -1.25, 1.109375],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=west",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.175, 0, 0, 0.08125, 0, 0.0625, 0, 0.328125, 0, 0, -1.25, 1.109375],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=up",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -0.999999, 0, 0, 0.999999],
+          "fit_max_error": 4.551914e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999997, 0, 0, 3.000000e-06],
+          "fit_max_error": 4.773959e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=up",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -0.999999, 0, 0, 0.999999],
+          "fit_max_error": 4.551914e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999997, 0, 0, 3.000000e-06],
+          "fit_max_error": 4.773959e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=up",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -0.999999, 0, 0, 0.999999],
+          "fit_max_error": 4.551914e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999997, 0, 0, 3.000000e-06],
+          "fit_max_error": 4.773959e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=up",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -0.999999, 0, 0, 0.999999],
+          "fit_max_error": 4.551914e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999997, 0, 0, 3.000000e-06],
+          "fit_max_error": 4.773959e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=up",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -0.999999, 0, 0, 0.999999],
+          "fit_max_error": 4.551914e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999997, 0, 0, 3.000000e-06],
+          "fit_max_error": 4.773959e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=up",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -0.999999, 0, 0, 0.999999],
+          "fit_max_error": 4.551914e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999997, 0, 0, 3.000000e-06],
+          "fit_max_error": 4.773959e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=down",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -0.999999, 0, 0, 0.999999],
+          "fit_max_error": 4.551914e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999997, 0, 0, 3.000000e-06],
+          "fit_max_error": 4.773959e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=down",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -0.999999, 0, 0, 0.999999],
+          "fit_max_error": 4.551914e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999997, 0, 0, 3.000000e-06],
+          "fit_max_error": 4.773959e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=down",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -0.999999, 0, 0, 0.999999],
+          "fit_max_error": 4.551914e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999997, 0, 0, 3.000000e-06],
+          "fit_max_error": 4.773959e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=down",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.883766, -0.467929, 1.175848, 0, 0.46793, -0.883766, 0.707918],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -0.999999, 0, 0, 0.999999],
+          "fit_max_error": 4.551914e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999997, 0, 0, 3.000000e-06],
+          "fit_max_error": 4.773959e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=down",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.923879, -0.382683, 0.229402, 0, 0.382683, 0.923879, -0.153281],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -0.999999, 0, 0, 0.999999],
+          "fit_max_error": 4.551914e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999997, 0, 0, 3.000000e-06],
+          "fit_max_error": 4.773959e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=true,facing=down",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=x,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.993961, 0.109734, -0.051847, 0, -0.109734, 0.993961, 0.057887],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -0.999999, 0, 0, 0.999999],
+          "fit_max_error": 4.551914e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999997, 0, 0, 3.000000e-06],
+          "fit_max_error": 4.773959e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=north",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1.25, -0.109375, 0, 0.0625, 0, 0.328125, -0.175, 0, 0, 0.08125],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=north",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1.25, -0.109375, 0, 0.0625, 0, 0.328125, -0.175, 0, 0, 0.08125],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=north",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1.25, -0.109375, 0, 0.0625, 0, 0.328125, -0.175, 0, 0, 0.08125],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=north",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1.25, -0.109375, 0, 0.0625, 0, 0.328125, -0.175, 0, 0, 0.08125],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=north",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1.25, -0.109375, 0, 0.0625, 0, 0.328125, -0.175, 0, 0, 0.08125],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=north",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1.25, -0.109375, 0, 0.0625, 0, 0.328125, -0.175, 0, 0, 0.08125],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.349074e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=east",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [1.000001, 0, 0, -1.000000e-06, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.490117e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=east",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [1.000001, 0, 0, -1.000000e-06, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.490117e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=east",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [1.000001, 0, 0, -1.000000e-06, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.490117e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=east",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [1.000001, 0, 0, -1.000000e-06, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.490117e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=east",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [1.000001, 0, 0, -1.000000e-06, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.490117e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=east",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [1.000001, 0, 0, -1.000000e-06, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.490117e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=south",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1.25, 1.109375, 0, 0.0625, 0, 0.328125, 0.175, 0, 0, 0.91875],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=south",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1.25, 1.109375, 0, 0.0625, 0, 0.328125, 0.175, 0, 0, 0.91875],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=south",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1.25, 1.109375, 0, 0.0625, 0, 0.328125, 0.175, 0, 0, 0.91875],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=south",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1.25, 1.109375, 0, 0.0625, 0, 0.328125, 0.175, 0, 0, 0.91875],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=south",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1.25, 1.109375, 0, 0.0625, 0, 0.328125, 0.175, 0, 0, 0.91875],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=south",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051847],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1.25, 1.109375, 0, 0.0625, 0, 0.328125, 0.175, 0, 0, 0.91875],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "sprite_from": ["create:block/axis", "create:block/axis_top"],
+          "sprite_to": ["create:block/gauge", "simulated:block/gimbal_sensor/gimbal_sensor"],
+          "uv_shift_px_u": [-6.005, 17.005, 17.009, 21.001, 21.005, 21.995, 21.999, 25.991],
+          "uv_shift_px_v": [-7.983, -6.985, -1.995, -0.997, 1.997, 2.995, 7.985, 8.983],
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 0.999999, 0, 0, 1.000000e-06],
+          "fit_max_error": 6.698148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=west",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=west",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=west",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=west",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=west",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=west",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 100,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=up",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [1.000001, 0, 0, -1.000000e-06, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.490117e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=up",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [1.000001, 0, 0, -1.000000e-06, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.490117e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=up",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [1.000001, 0, 0, -1.000000e-06, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.490117e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=up",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [1.000001, 0, 0, -1.000000e-06, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.490117e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=up",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [1.000001, 0, 0, -1.000000e-06, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.490117e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=up",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [1.000001, 0, 0, -1.000000e-06, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.490117e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=down",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [1.000001, 0, 0, -1.000000e-06, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.490117e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=down",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [1.000001, 0, 0, -1.000000e-06, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.490117e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=down",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [1.000001, 0, 0, -1.000000e-06, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.490117e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=down",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.883766, -0.467929, 0, 1.175848, 0.46793, -0.883766, 0, 0.707918, 0, 0, 1, 0],
+          "fit_max_error": 7.450581e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [1.000001, 0, 0, -1.000000e-06, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.490117e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=down",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.923879, -0.382683, 0, 0.229402, 0.382683, 0.923879, 0, -0.153281, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [1.000001, 0, 0, -1.000000e-06, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.490117e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:speedometer",
+      "state": "axis_along_first=false,facing=down",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 176,
+      "parts": [
+        {
+          "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=z,waterlogged=false]",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0.993961, 0.109734, 0, -0.051847, -0.109734, 0.993961, 0, 0.057887, 0, 0, 1, 0],
+          "fit_max_error": 1.490116e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 48,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.331468e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/dial",
+          "start": 100,
+          "count": 24,
+          "matrix_3x4_row_major": [1.000001, 0, 0, -1.000000e-06, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 1.490117e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/gauge/speedometer/head",
+          "start": 124,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 6.634372e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

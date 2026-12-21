@@ -1,0 +1,2301 @@
+{
+  "name": "piston_extend",
+  "note": "机械活塞朝东，后面两根杆，前面一块木板；马达在活塞上面朝下（axis_along_first=true → 轴沿 y）。推出时木板变成结构实体",
+  "setup": ["setblock ~2 ~0 ~0 create:mechanical_piston[facing=east,axis_along_first=true]", "setblock ~1 ~0 ~0 create:piston_extension_pole[facing=east]", "setblock ~0 ~0 ~0 create:piston_extension_pole[facing=east]", "setblock ~3 ~0 ~0 minecraft:oak_planks", "setblock ~2 ~1 ~0 create:creative_motor[facing=down]"],
+  "origin_note": "watch 的坐标相对场景原点；矩阵在方块自己的坐标系里（渲染器收到的 PoseStack 是单位阵，原点在方块的最小角）",
+  "frames": [
+    {
+      "t": 0,
+      "anim_ticks": 1072,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=retracted",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ExtensionLength:0,NeedsSpeedUpdate:1b,Offset:0.0f,Running:0b,ScrollValue:0,Speed:0.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.0f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 2,
+      "anim_ticks": 1074,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.04711, 0, -0.99889, 1.023, 0, 1, 0, 0, 0.99889, 0, -0.04711, 0.02411],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.03125f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.0625f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [3.03125, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 4,
+      "anim_ticks": 1076,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.213027, 0, -0.977047, 1.095037, 0, 1, 0, 0, 0.977047, 0, -0.213027, 0.11799],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.11425781f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.125f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [3.114258, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 6,
+      "anim_ticks": 1078,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.372986, 0, -0.927837, 1.150412, 0, 1, 0, 0, 0.927837, 0, -0.372986, 0.222575],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.18829346f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.1875f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [3.188293, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 8,
+      "anim_ticks": 1080,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.522499, 0, -0.85264, 1.187569, 0, 1, 0, 0, 0.85264, 0, -0.522499, 0.334929],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.25027275f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.25f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [3.250273, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 10,
+      "anim_ticks": 1082,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.657376, 0, -0.753562, 1.205469, 0, 1, 0, 0, 0.753562, 0, -0.657376, 0.451907],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.31247985f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.3125f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [3.31248, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 12,
+      "anim_ticks": 1084,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.773842, 0, -0.633378, 1.20361, 0, 1, 0, 0, 0.633378, 0, -0.773842, 0.570232],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.3749931f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.375f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [3.374993, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 14,
+      "anim_ticks": 1086,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.868629, 0, -0.495462, 1.182046, 0, 1, 0, 0, 0.495462, 0, -0.86863, 0.686584],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.43750054f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.4375f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [3.437501, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 16,
+      "anim_ticks": 1088,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.939094, 0, -0.343661, 1.141377, 0, 1, 0, 0, 0.343662, 0, -0.939094, 0.797716],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.5000002f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.5f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [3.5, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 18,
+      "anim_ticks": 1090,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.983255, 0, -0.182236, 1.082746, 0, 1, 0, 0, 0.182236, 0, -0.983255, 0.900509],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.5625f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.5625f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [3.5625, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 20,
+      "anim_ticks": 1092,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.999877, 0, -0.015701, 1.007789, 0, 1, 0, 0, 0.015701, 0, -0.999877, 0.992088],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.625f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.625f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [3.625, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 22,
+      "anim_ticks": 1094,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.988493, 0, 0.151265, 0.918614, 0, 1, 0, 0, -0.151264, 0, -0.988493, 1.069879],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.6875f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.6875f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [3.6875, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 24,
+      "anim_ticks": 1096,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.949427, 0, 0.31399, 0.817719, 0, 1, 0, 0, -0.31399, 0, -0.949427, 1.131708],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.75f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.75f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [3.75, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 26,
+      "anim_ticks": 1098,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.883766, 0, 0.467928, 0.707919, 0, 1, 0, 0, -0.467928, 0, -0.883766, 1.175847],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.8125f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.8125f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [3.8125, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 28,
+      "anim_ticks": 1100,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.793353, 0, 0.608761, 0.592296, 0, 1, 0, 0, -0.608761, 0, -0.793353, 1.201057],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.875f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.875f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [3.875, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 30,
+      "anim_ticks": 1102,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.680719, 0, 0.732544, 0.474087, 0, 1, 0, 0, -0.732544, 0, -0.680719, 1.206632],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.9375f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:0.9375f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [3.9375, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 32,
+      "anim_ticks": 1104,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.54902, 0, 0.835809, 0.356605, 0, 1, 0, 0, -0.835809, 0, -0.54902, 1.192414],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.0f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.0f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [4, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 34,
+      "anim_ticks": 1106,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.401951, 0, 0.915661, 0.243145, 0, 1, 0, 0, -0.915661, 0, -0.401951, 1.158806],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.0625f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.0625f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [4.0625, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 36,
+      "anim_ticks": 1108,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.243616, 0, 0.969872, 0.136872, 0, 1, 0, 0, -0.969872, 0, -0.243616, 1.106744],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.125f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.125f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [4.125, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 38,
+      "anim_ticks": 1110,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.078459, 0, 0.996917, 0.040771, 0, 1, 0, 0, -0.996917, 0, -0.078459, 1.037688],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.1875f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.1875f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [4.1875, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 40,
+      "anim_ticks": 1112,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.088896, 0, 0.996041, -0.042468, 0, 1, 0, 0, -0.996041, 0, 0.088896, 0.953572],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.25f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.25f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [4.25, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 42,
+      "anim_ticks": 1114,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.253761, 0, 0.967267, -0.110514, 0, 1, 0, 0, -0.967267, 0, 0.253762, 0.856753],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.3125f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.3125f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [4.3125, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 44,
+      "anim_ticks": 1116,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.411511, 0, 0.911405, -0.161458, 0, 1, 0, 0, -0.911404, 0, 0.411511, 0.749947],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.375f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.375f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [4.375, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 46,
+      "anim_ticks": 1118,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.557744, 0, 0.830013, -0.193879, 0, 1, 0, 0, -0.830013, 0, 0.557744, 0.636135],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.4375f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.4375f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [4.4375, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 48,
+      "anim_ticks": 1120,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.688354, 0, 0.725374, -0.206864, 0, 1, 0, 0, -0.725374, 0, 0.688354, 0.51851],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.5f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.5f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [4.5, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 50,
+      "anim_ticks": 1122,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.799686, 0, 0.600419, -0.200052, 0, 1, 0, 0, -0.600419, 0, 0.799686, 0.400367],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.5625f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.59375f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [4.5625, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 52,
+      "anim_ticks": 1124,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.888619, 0, 0.458646, -0.173633, 0, 1, 0, 0, -0.458646, 0, 0.888619, 0.285014],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.625f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.65625f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [4.625, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 54,
+      "anim_ticks": 1126,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.952661, 0, 0.304036, -0.128348, 0, 1, 0, 0, -0.304036, 0, 0.952661, 0.175688],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.6875f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.71875f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [4.6875, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 56,
+      "anim_ticks": 1128,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.990023, 0, 0.140903, -0.065463, 0, 1, 0, 0, -0.140903, 0, 0.990023, 0.07544],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.75f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.78125f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [4.75, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 58,
+      "anim_ticks": 1130,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.999657, 0, -0.026177, 0.01326, 0, 1, 0, 0, 0.026177, 0, 0.999657, -0.012917],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.8125f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.84375f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [4.8125, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 60,
+      "anim_ticks": 1132,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.981292, 0, -0.192524, 0.105616, 0, 1, 0, 0, 0.192524, 0, 0.981292, -0.086908],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.875f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.90625f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [4.875, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 62,
+      "anim_ticks": 1134,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.935443, 0, -0.353478, 0.209018, 0, 1, 0, 0, 0.353478, 0, 0.935443, -0.14446],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.9375f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.96875f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": [
+        {
+          "type": "create:stationary_contraption",
+          "pos_rel": [4.9375, 0, 0],
+          "yaw": 0,
+          "renderer": "com.simibubi.create.content.contraptions.render.ContraptionEntityRenderer",
+          "vertex_count": 108,
+          "parts": [
+            {
+              "name": "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38",
+              "start": 0,
+              "count": 108,
+              "matrix_3x4_row_major": [1, 0, 0, -0.00125, 0, 1, 0, -0.00075, 0, 0, 1, 0.00175],
+              "fit_max_error": 4.516742e-08,
+              "fit_ok": true,
+              "light": [0, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": 64,
+      "anim_ticks": 1136,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=moving",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.863397, 0, -0.504525, 0.320564, 0, 1, 0, 0, 0.504525, 0, 0.863397, -0.183961],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:1.96875f,Running:1b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}",
+          "nbt_server": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:2.0f,Running:0b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 66,
+      "anim_ticks": 1138,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.767166, 0, -0.641448, 0.437141, 0, 1, 0, 0, 0.641448, 0, 0.767166, -0.204307],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ],
+          "nbt_client": "{ConnectedToExtraKinetics:0b,ExtensionLength:2,NeedsSpeedUpdate:1b,Network:{AddedStress:4.0f,Capacity:262144.0f,Id:5497558142917L,Size:2,Stress:64.0f},Offset:2.0f,Running:0b,ScrollValue:0,Source:[I;20,-59,0],Speed:-16.0f,Waiting:0b}"
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 68,
+      "anim_ticks": 1140,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.649448, 0, -0.760406, 0.555479, 0, 1, 0, 0, 0.760406, 0, 0.649448, -0.204927],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 70,
+      "anim_ticks": 1142,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.51354, 0, -0.858066, 0.672263, 0, 1, 0, 0, 0.858066, 0, 0.51354, -0.185803],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 72,
+      "anim_ticks": 1144,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.363248, 0, -0.931693, 0.784222, 0, 1, 0, 0, 0.931692, 0, 0.363248, -0.14747],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 74,
+      "anim_ticks": 1146,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.202791, 0, -0.979222, 0.888216, 0, 1, 0, 0, 0.979222, 0, 0.202791, -0.091006],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 76,
+      "anim_ticks": 1148,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.036645, 0, -0.999328, 0.981342, 0, 1, 0, 0, 0.999328, 0, 0.036645, -0.017987],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 78,
+      "anim_ticks": 1150,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.130526, 0, -0.991445, 1.060985, 0, 1, 0, 0, 0.991445, 0, -0.130526, 0.069541],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 80,
+      "anim_ticks": 1152,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.294042, 0, -0.955793, 1.124917, 0, 1, 0, 0, 0.955793, 0, -0.294042, 0.169125],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 82,
+      "anim_ticks": 1154,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.449322, 0, -0.89337, 1.171346, 0, 1, 0, 0, 0.89337, 0, -0.449322, 0.277976],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 84,
+      "anim_ticks": 1156,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.59201, 0, -0.80593, 1.19897, 0, 1, 0, 0, 0.80593, 0, -0.59201, 0.39304],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 86,
+      "anim_ticks": 1158,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.718125, 0, -0.695914, 1.20702, 0, 1, 0, 0, 0.695914, 0, -0.718125, 0.511106],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 88,
+      "anim_ticks": 1160,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.824126, 0, -0.566406, 1.195266, 0, 1, 0, 0, 0.566406, 0, -0.824126, 0.62886],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 90,
+      "anim_ticks": 1162,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.907045, 0, -0.421034, 1.16404, 0, 1, 0, 0, 0.421034, 0, -0.907045, 0.743005],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 92,
+      "anim_ticks": 1164,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.964559, 0, -0.263869, 1.114214, 0, 1, 0, 0, 0.263869, 0, -0.964559, 0.850345],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 94,
+      "anim_ticks": 1166,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.995055, 0, -0.099323, 1.047189, 0, 1, 0, 0, 0.099324, 0, -0.995055, 0.947866],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 96,
+      "anim_ticks": 1168,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.997684, 0, 0.068012, 0.964836, 0, 1, 0, 0, -0.068012, 0, -0.997684, 1.032848],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 98,
+      "anim_ticks": 1170,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.97237, 0, 0.233445, 0.869462, 0, 1, 0, 0, -0.233445, 0, -0.97237, 1.102908],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 100,
+      "anim_ticks": 1172,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.919821, 0, 0.392339, 0.763741, 0, 1, 0, 0, -0.392339, 0, -0.919821, 1.15608],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 102,
+      "anim_ticks": 1174,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.841509, 0, 0.540243, 0.650633, 0, 1, 0, 0, -0.540243, 0, -0.841509, 1.190876],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 104,
+      "anim_ticks": 1176,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.739633, 0, 0.67301, 0.533311, 0, 1, 0, 0, -0.67301, 0, -0.739633, 1.206322],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 106,
+      "anim_ticks": 1178,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.617037, 0, 0.786934, 0.415051, 0, 1, 0, 0, -0.786934, 0, -0.617037, 1.201986],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 108,
+      "anim_ticks": 1180,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.477158, 0, 0.878818, 0.29917, 0, 1, 0, 0, -0.878817, 0, -0.477158, 1.177988],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 110,
+      "anim_ticks": 1182,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.323916, 0, 0.946086, 0.188915, 0, 1, 0, 0, -0.946086, 0, -0.323915, 1.135001],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 112,
+      "anim_ticks": 1184,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [-0.1616, 0, 0.986856, 0.087372, 0, 1, 0, 0, -0.986856, 0, -0.1616, 1.074228],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 114,
+      "anim_ticks": 1186,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.005233, 0, 0.999986, -0.002609, 0, 1, 0, 0, -0.999986, 0, 0.005233, 0.997377],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 116,
+      "anim_ticks": 1188,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.171928, 0, 0.98511, -0.078519, 0, 1, 0, 0, -0.98511, 0, 0.171928, 0.906591],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 118,
+      "anim_ticks": 1190,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.333807, 0, 0.942641, -0.138224, 0, 1, 0, 0, -0.942641, 0, 0.333807, 0.804417],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    },
+    {
+      "t": 120,
+      "anim_ticks": 1192,
+      "watch": {
+        "2,0,0": {
+          "block": "create:mechanical_piston",
+          "state": "axis_along_first=true,facing=east,state=extended",
+          "vertex_count": 24,
+          "parts": [
+            {
+              "name": "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]",
+              "start": 0,
+              "count": 24,
+              "matrix_3x4_row_major": [0.486337, 0, 0.873771, -0.180054, 0, 1, 0, 0, -0.873771, 0, 0.486337, 0.693717],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "solid"
+            }
+          ]
+        }
+      },
+      "entities": []
+    }
+  ],
+  "templates": {
+    "ContraptionEntityRenderer.CONTRAPTION RenderType[aeronautics:levitite:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=false)], shader[aeronautics:levitite/levitite], translucent_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:patches[4], veil:dynamic_buffer], outlineProperty=none]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38": {
+      "vertex_count": 0,
+      "sprites": [],
+      "bounds": []
+    },
+    "ContraptionEntityRenderer.CONTRAPTION RenderType[aeronautics:levitite_ghosts:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=false)], shader[aeronautics:levitite/levitite], translucent_transparency, depth_test[<=], cull[false], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:patches[4], veil:dynamic_buffer], outlineProperty=none]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38": {
+      "vertex_count": 0,
+      "sprites": [],
+      "bounds": []
+    },
+    "ContraptionEntityRenderer.CONTRAPTION RenderType[cutout:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=false)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33c90@65786553]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38": {
+      "vertex_count": 0,
+      "sprites": [],
+      "bounds": []
+    },
+    "ContraptionEntityRenderer.CONTRAPTION RenderType[cutout_mipped:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33a70@ffea9ca]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38": {
+      "vertex_count": 0,
+      "sprites": [],
+      "bounds": []
+    },
+    "ContraptionEntityRenderer.CONTRAPTION RenderType[solid:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd33850@514b8ddc]], no_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, main_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38": {
+      "vertex_count": 108,
+      "sprites": ["create:block/pole_end", "minecraft:block/oak_planks", "minecraft:block/piston_side", "minecraft:block/piston_top"],
+      "bounds": [
+        [-3, 0, 0],
+        [1, 1, 1]
+      ]
+    },
+    "ContraptionEntityRenderer.CONTRAPTION RenderType[translucent:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd36000@3c63d57e]], translucent_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, translucent_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38": {
+      "vertex_count": 0,
+      "sprites": [],
+      "bounds": []
+    },
+    "ContraptionEntityRenderer.CONTRAPTION RenderType[tripwire:CompositeState[[texture[Optional[minecraft:textures/atlas/blocks.png](blur=false, mipmap=true)], shader[Optional[net.minecraft.client.renderer.RenderStateShard$$Lambda/0x000002211cd39ba0@2ff7685]], translucent_transparency, depth_test[<=], cull[true], lightmap[true], overlay[false], no_layering, weather_target, default_texturing, write_mask_state[writeColor=true, writeDepth=true], no_color_logic, line_width[1.0], veil:dynamic_buffer], outlineProperty=affects_outline]]@com.simibubi.create.content.contraptions.piston.PistonContraption@4d031f38": {
+      "vertex_count": 0,
+      "sprites": [],
+      "bounds": []
+    },
+    "KineticBlockEntityRenderer.KINETIC_BLOCK create:shaft[axis=y,waterlogged=false]": {
+      "vertex_count": 24,
+      "sprites": ["create:block/axis", "create:block/axis_top"],
+      "bounds": [
+        [0.375, 0, 0.375],
+        [0.625, 1, 0.625]
+      ]
+    }
+  },
+  "sprites": [],
+  "command_messages": ["kill @e[type=!player,distance=..20] → 未找到实体"]
+}

@@ -1,0 +1,775 @@
+{
+  "type": "create:packager",
+  "renderer": "com.simibubi.create.content.logistics.packager.PackagerRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/packager/hatch_closed": {
+      "vertex_count": 24,
+      "sprites": ["create:block/packager_details", "create:block/packager_iris_closed"],
+      "bounds": [
+        [0.06562501, 0.06562501, 0.4375],
+        [0.934375, 0.934375, 0.628125]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/packager/tray": {
+      "vertex_count": 24,
+      "sprites": ["create:block/packager_details"],
+      "bounds": [
+        [0.125, 0.125, 0.125],
+        [0.875, 0.25, 0.875]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:packager",
+      "state": "facing=north,linked=true,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0.49999],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=north,linked=true,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0.49999],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=north,linked=false,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0.49999],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=north,linked=false,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0.49999],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=east,linked=true,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 0.50001, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958981e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=east,linked=true,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 0.50001, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958981e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=east,linked=false,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 0.50001, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958981e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=east,linked=false,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 0.50001, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958981e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=south,linked=true,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.50001],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.992277e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=south,linked=true,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.50001],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.992277e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=south,linked=false,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.50001],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.992277e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=south,linked=false,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.50001],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 1.992277e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=west,linked=true,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0.49999, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.958981e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=west,linked=true,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0.49999, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.958981e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=west,linked=false,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0.49999, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.958981e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=west,linked=false,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0.49999, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.958981e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=up,linked=true,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 0.50001, 0, 1, 0, 0],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.958981e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=up,linked=true,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 0.50001, 0, 1, 0, 0],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.958981e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=up,linked=false,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 0.50001, 0, 1, 0, 0],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.958981e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=up,linked=false,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 0.50001, 0, 1, 0, 0],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.958981e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=down,linked=true,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0.49999, 0, -1, 0, 1],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.958981e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=down,linked=true,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0.49999, 0, -1, 0, 1],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.958981e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=down,linked=false,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0.49999, 0, -1, 0, 1],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.958981e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:packager",
+      "state": "facing=down,linked=false,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/hatch_closed",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0.49999, 0, -1, 0, 1],
+          "fit_max_error": 7.771561e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/packager/tray",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.958981e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    }
+  ]
+}

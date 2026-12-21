@@ -1,0 +1,933 @@
+//! 方块和物品外观烘焙：读原版 jar 里的 blockstates / models / items / textures，算成引擎直接能用的四边形和材质。
+
+use crate::mip::{self, Strategy};
+use crate::model::{self, ModelQuad, Models, RawModel, Tex, nearest_dir, strip, vec3};
+use crate::states::{self, BlockStates, Variant};
+use crate::{Error, Jar, Rgba};
+use glam::Vec3;
+use rayon::prelude::*;
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+use world::blocks::{Registry, flag, reg};
+use world::branch::{self, Bark};
+use world::visual::{self, BIG, Choice, DETAIL, Entry, ItemLook, Look, Material, NONE, Quad, Visuals, mflag, qflag};
+
+/// 会动的贴图：第 `layer` 层按时间换内容。
+pub struct Animation {
+    pub layer: u32,
+    /// 每一帧的 5 级 mip。
+    frames: Vec<Vec<u8>>,
+    /// (帧号, 持续几刻)。
+    order: Vec<(u32, u32)>,
+    interpolate: bool,
+    total: u32,
+}
+
+impl Animation {
+    /// 某一刻该显示的内容；和上一刻一样时返回 None。
+    pub fn at(&self, tick: u64) -> Option<Vec<u8>> {
+        let mut t = (tick % self.total as u64) as u32;
+        let mut i = 0;
+        while t >= self.order[i].1 {
+            t -= self.order[i].1;
+            i += 1;
+        }
+        let (f, len) = self.order[i];
+        let a = &self.frames[f as usize];
+        if !self.interpolate || t == 0 {
+            return (t == 0).then(|| a.clone());
+        }
+        let b = &self.frames[self.order[(i + 1) % self.order.len()].0 as usize];
+        let k = t as f32 / len as f32;
+        Some(a.iter().zip(b).enumerate().map(|(i, (&x, &y))| if i & 3 == 3 { x } else { (x as f32 * (1.0 - k) + y as f32 * k) as u8 }).collect())
+    }
+}
+
+pub struct Baked {
+    pub visuals: Visuals,
+    /// 16×16 的贴图，每层 5 级 mip 连着放。
+    pub layers: Vec<Vec<u8>>,
+    /// 64×64 的大图（不够大的放左上角）。
+    pub big: Vec<Vec<u8>>,
+    pub animations: Vec<Animation>,
+    /// 指定要的额外贴图在哪一层。
+    pub extra: HashMap<String, (u32, [f32; 2])>,
+}
+
+// ---------------- 颜色 ----------------
+
+const WHITE: u32 = 0xffffff;
+/// 颜色的最高字节记着它跟着气候变的是哪一种（qflag::CLIMATE）。
+const GRASS_TINT: u32 = 1 << 24;
+const FOLIAGE_TINT: u32 = 2 << 24;
+/// 静水在贴图数组里的第几层（terrain.wgsl 的 WATER_STILL）。
+const WATER_LAYER: u32 = 10;
+
+fn pack_rgb(c: [u8; 3]) -> u32 {
+    c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16
+}
+
+fn from_argb(v: i64) -> u32 {
+    let v = v as i32 as u32;
+    pack_rgb([(v >> 16) as u8, (v >> 8) as u8, v as u8])
+}
+
+/// 模型里写死的颜色（model::FIXED_TINT）。
+fn fixed_tint(index: i32) -> u32 {
+    pack_rgb([(index >> 16) as u8, (index >> 8) as u8, index as u8])
+}
+
+fn linear(c: u32) -> [f32; 3] {
+    [c & 255, c >> 8 & 255, c >> 16 & 255].map(|c| {
+        let c = c as f32 / 255.0;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    })
+}
+
+struct Colors {
+    grass: u32,
+    foliage: u32,
+    dry: u32,
+}
+
+impl Colors {
+    /// 原版 BlockColors（平原群系）。
+    fn tint(&self, r: &Registry, id: world::BlockId, index: i32) -> u32 {
+        if index < 0 {
+            return WHITE;
+        }
+        if index & model::FIXED_TINT != 0 {
+            return fixed_tint(index);
+        }
+        let num = |p: &str| r.get(id, p).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+        match r.block(id).name {
+            "large_fern" | "tall_grass" | "fern" | "short_grass" | "potted_fern" | "bush" | "short_weeds" | "fern_weeds" | "grass_block" | "sugar_cane" => self.grass | GRASS_TINT,
+            "pink_petals" | "wildflowers" if index > 0 => self.grass | GRASS_TINT,
+            "spruce_leaves" => from_argb(-10380959),
+            "birch_leaves" => from_argb(-8345771),
+            "oak_leaves" | "jungle_leaves" | "acacia_leaves" | "dark_oak_leaves" | "mangrove_leaves" | "vine" => self.foliage | FOLIAGE_TINT,
+            "leaf_litter" => self.dry,
+            // 树篱跟着同一种树叶
+            n if n.ends_with("_hedge") => match n {
+                "spruce_hedge" => from_argb(-10380959),
+                "birch_hedge" => from_argb(-8345771),
+                "cherry_hedge" | "azalea_hedge" | "pale_oak_hedge" => WHITE,
+                "mangrove_hedge" => from_argb(-7158200),
+                _ => self.foliage | FOLIAGE_TINT,
+            },
+            "light_stove" | "dark_stove" if r.is(id, "lit", "true") => pack_rgb([255, 203, 203]),
+            "redstone_wire" => {
+                let p = num("power") as f32 / 15.0;
+                let c = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u8;
+                pack_rgb([c(p * 0.6 + if p > 0.0 { 0.4 } else { 0.3 }), c(p * p * 0.7 - 0.5), c(p * p * 0.6 - 0.7)])
+            }
+            "attached_melon_stem" | "attached_pumpkin_stem" => from_argb(-2046180),
+            "melon_stem" | "pumpkin_stem" => {
+                let a = num("age");
+                pack_rgb([(a * 32).min(255) as u8, (255 - a * 8) as u8, (a * 4) as u8])
+            }
+            "lily_pad" => from_argb(-14647248),
+            // CatwalkBlock.getRenderColour：钢 / 铝栈道栏杆 tintindex 1 = 染料的 getTextColor
+            "steel_catwalk" | "steel_catwalk_stairs" | "alu_catwalk" | "alu_catwalk_stairs" if index == 1 => {
+                let i = r.get(id, "dye").and_then(|d| DYES.iter().position(|&x| x == d)).unwrap_or(0);
+                let c: u32 = [0xFFFFFF, 0xFF681F, 0xFF00FF, 0x9AC0CD, 0xFFFF00, 0xBFFF00, 0xFF60A7, 0x808080, 0xD3D3D3, 0x00FFFF, 0xA020F0, 0x0000FF, 0x8B4513, 0x00FF00, 0xFF0000, 0x000000][i];
+                pack_rgb([(c >> 16) as u8, (c >> 8) as u8, c as u8])
+            }
+            _ => WHITE,
+        }
+    }
+}
+
+const DYES: [&str; 16] = ["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"];
+
+// ---------------- 输出表（去重） ----------------
+
+#[derive(Default)]
+struct Out {
+    quads: Vec<Quad>,
+    quad_ids: HashMap<[u8; 96], u32>,
+    materials: Vec<Material>,
+    models: Vec<Vec<Entry>>,
+    model_ids: HashMap<Vec<Entry>, u32>,
+}
+
+impl Out {
+    fn quad(&mut self, q: Quad) -> u32 {
+        // Quad 是 repr(C)、没有空隙的 96 字节。
+        let key: [u8; 96] = unsafe { std::mem::transmute(q) };
+        *self.quad_ids.entry(key).or_insert_with(|| {
+            self.quads.push(q);
+            self.quads.len() as u32 - 1
+        })
+    }
+
+    fn material(&mut self, m: Material) -> u16 {
+        self.materials.iter().position(|x| *x == m).unwrap_or_else(|| {
+            self.materials.push(m);
+            self.materials.len() - 1
+        }) as u16
+    }
+
+    fn model(&mut self, e: Vec<Entry>) -> u32 {
+        if let Some(&i) = self.model_ids.get(&e) {
+            return i;
+        }
+        let i = self.models.len() as u32;
+        self.models.push(e.clone());
+        self.model_ids.insert(e, i);
+        i
+    }
+}
+
+// ---------------- 整格方块 ----------------
+
+/// 着色器里每个朝向的标准贴图坐标（terrain.wgsl 里那张表），输入是格内 0/1 角。
+fn canonical(d: usize, p: [f32; 3]) -> [f32; 2] {
+    let [x, y, z] = p;
+    match d {
+        0 => [1.0 - z, 1.0 - y],
+        1 => [z, 1.0 - y],
+        2 => [x, z],
+        3 => [x, 1.0 - z],
+        4 => [x, 1.0 - y],
+        _ => [1.0 - x, 1.0 - y],
+    }
+}
+
+/// 这个面能不能用“标准坐标转 r×90° 再镜像”表示；能就返回 (r, 镜像)。
+fn uv_turn(q: &ModelQuad) -> Option<(u32, bool)> {
+    for r in 0..4u32 {
+        for mirror in [false, true] {
+            let ok = (0..4).all(|i| {
+                let [x, y] = canonical(q.dir, q.pos[i]);
+                let [mut u, v] = match r {
+                    1 => [1.0 - y, x],
+                    2 => [1.0 - x, 1.0 - y],
+                    3 => [y, 1.0 - x],
+                    _ => [x, y],
+                };
+                if mirror {
+                    u = 1.0 - u;
+                }
+                (u - q.uv[i][0]).abs() < 1e-3 && (v - q.uv[i][1]).abs() < 1e-3
+            });
+            if ok {
+                return Some((r, mirror));
+            }
+        }
+    }
+    None
+}
+
+const TURN: u32 = 3 << mflag::ROT | mflag::MIRROR;
+
+/// 模型是不是整格方块：每面一张整图（可以再叠一张镂空的）。是就给出六面材质。
+fn as_cube(quads: &[ModelQuad], flat: bool, tint: &dyn Fn(i32) -> u32) -> Option<[Material; 6]> {
+    if quads.len() < 6 || quads.len() > 12 {
+        return None;
+    }
+    let mut out: [Option<Material>; 6] = [None; 6];
+    for q in quads {
+        if q.cull as usize != q.dir || q.shade != 7 || q.layer & BIG != 0 {
+            return None;
+        }
+        let plane = if q.dir % 2 == 0 { 1.0 } else { 0.0 };
+        if q.pos.iter().any(|p| p[q.dir / 2] != plane || p.iter().any(|v| *v != 0.0 && *v != 1.0)) {
+            return None;
+        }
+        let (r, m) = uv_turn(q)?;
+        let turn = r << mflag::ROT | if m { mflag::MIRROR } else { 0 };
+        let t = tint(q.tint);
+        match &mut out[q.dir] {
+            slot @ None => {
+                let mut f = turn | q.emit << mflag::EMIT;
+                let mut set = |on: bool, bit: u32| f |= if on { bit } else { 0 };
+                set(flat, mflag::FLAT);
+                set(q.cutout, mflag::CUTOUT);
+                set(q.translucent, mflag::TRANSLUCENT);
+                set(t != WHITE, mflag::TINT_BASE);
+                f |= (t >> 24) << mflag::CLIMATE;
+                *slot = Some(Material { base: q.layer, overlay: u32::MAX, flags: f, tint: linear(t) });
+            }
+            Some(b) => {
+                if b.overlay != u32::MAX || q.translucent || b.flags & TURN != turn || b.flags & (mflag::CUTOUT | mflag::TRANSLUCENT) != 0 {
+                    return None;
+                }
+                b.overlay = q.layer;
+                if t != WHITE {
+                    if b.flags & mflag::TINT_BASE != 0 && b.tint != linear(t) {
+                        return None;
+                    }
+                    b.flags |= mflag::TINT_OVER | (t >> 24) << mflag::CLIMATE;
+                    b.tint = linear(t);
+                }
+            }
+        }
+    }
+    let v: Option<Vec<Material>> = out.into_iter().collect();
+    v.map(|v| v.try_into().ok().unwrap())
+}
+
+/// 随机变体能不能交给着色器按位置转（能的话相邻方块还能合并成大面）。
+fn fold_random(list: &[(u32, [Material; 6])]) -> Option<[Material; 6]> {
+    if list.len() != 4 || list.iter().any(|v| v.0 != list[0].0) {
+        return None;
+    }
+    let a = list[0].1;
+    if a.iter().any(|m| m.flags & TURN != 0) {
+        return None;
+    }
+    let side = [0, 1, 4, 5];
+    let plain = |m: Material| Material { flags: m.flags & !TURN, ..m };
+    // 绕 Y 转 4 个方向：侧面都一样，只有顶底面在转。
+    let spins: HashSet<u32> = list.iter().map(|(_, v)| v[2].flags & TURN).collect();
+    if list.iter().all(|(_, v)| side.iter().all(|&d| v[d] == a[0]) && plain(v[2]) == a[2] && plain(v[3]) == a[3]) && spins.len() == 4 && spins.iter().all(|s| s & mflag::MIRROR == 0) {
+        let mut m = a;
+        m[2].flags |= mflag::RAND_ROT;
+        m[3].flags |= mflag::RAND_ROT;
+        return Some(m);
+    }
+    // 镜像 × 转 180°（石头、基岩）：六面同一张图。
+    let half = 2 << mflag::ROT;
+    if list.iter().all(|(_, v)| v.iter().all(|m| plain(*m) == a[0])) {
+        let kinds: HashSet<(u32, u32)> = list.iter().map(|(_, v)| (v[4].flags & TURN, v[2].flags & TURN)).collect();
+        let want = HashSet::from([(0, 0), (mflag::MIRROR, mflag::MIRROR), (0, half), (mflag::MIRROR, mflag::MIRROR | half)]);
+        if kinds == want {
+            return Some(a.map(|m| Material { flags: m.flags | mflag::RAND_MIRROR, ..m }));
+        }
+    }
+    None
+}
+
+// ---------------- 其他形状 ----------------
+
+fn final_quad(q: &ModelQuad, tint: u32, flat: bool) -> Quad {
+    let mut f = q.dir as u32 | q.shade << qflag::SHADE | q.emit << qflag::EMIT | (tint >> 24) << qflag::CLIMATE;
+    let mut set = |on: bool, bit: u32| f |= if on { bit } else { 0 };
+    set(flat, qflag::FLAT);
+    set(q.cutout, qflag::CUTOUT);
+    set(q.translucent, qflag::TRANSLUCENT);
+    set(q.inside_out, qflag::INSIDE_OUT);
+    Quad { pos: q.pos, uv: q.uv, layer: q.layer, flags: f, tint: tint & WHITE, pad: 0 }
+}
+
+/// 面是正对某个朝向的，返回它所在的平面（朝向轴上的坐标）。
+fn plane(q: &Quad) -> Option<f32> {
+    let a = q.dir() / 2;
+    let v = q.pos[0][a];
+    q.pos.iter().all(|p| (p[a] - v).abs() < 1e-5).then_some(v)
+}
+
+fn entry(out: &mut Out, q: Quad, cull: u8, offset: bool) -> Entry {
+    let inside = q.pos.iter().all(|p| p.iter().all(|c| (-1e-4..=1.0001).contains(c)));
+    let cutout = q.flags & qflag::CUTOUT != 0;
+    let bucket = if q.flags >> qflag::SWAY & 3 != 0 {
+        DETAIL
+    } else if plane(&q).is_some() && inside && !offset && !cutout { q.dir() as u8 } else { NONE };
+    Entry { quad: out.quad(q), bucket, cull, translucent: q.flags & qflag::TRANSLUCENT != 0 }
+}
+
+/// 箱子、旗帜、头颅这些：导出时就已经是四边形了，这里只接上贴图。
+fn special_quads(r: &Registry, tex: &HashMap<String, Tex>, special: u16) -> Vec<Quad> {
+    r.specials[special as usize]
+        .iter()
+        .filter_map(|s| {
+            let t = tex.get(s.tex)?;
+            let n = Vec3::from(s.normal);
+            let mut f = nearest_dir(n).unwrap_or(2) as u32 | 7 << qflag::SHADE | qflag::FLAT | qflag::ENTITY;
+            if t.alpha.contains(&0) {
+                f |= qflag::CUTOUT;
+            }
+            let tint = if s.tint == -1 { WHITE } else { from_argb(s.tint as i64) };
+            let mut q = Quad {
+                pos: s.v.map(|v| [v[0], v[1], v[2]]),
+                uv: s.v.map(|v| [v[3] * t.scale[0], v[4] * t.scale[1]]),
+                layer: t.layer,
+                flags: f,
+                tint,
+                pad: 0,
+            };
+            // 顶点绕向和法线相反的翻过来。
+            if Vec3::from(q.normal()).dot(n) < 0.0 {
+                q.pos.reverse();
+                q.uv.reverse();
+            }
+            Some(q)
+        })
+        .collect()
+}
+
+/// 平面物品（原版 ItemModelGenerator）：前后两面 + 每条透明边缘的侧面，厚 1/16。
+fn extrude(t: &Tex, tint: u32, out: &mut Vec<Quad>) {
+    let (w, h) = (t.w as i32, t.h as i32);
+    let solid = |x: i32, y: i32| x >= 0 && y >= 0 && x < w && y < h && t.alpha[(y * w + x) as usize] != 0;
+    let half = t.alpha[..(w * h) as usize].iter().any(|&a| a != 0 && a != 255);
+    let base = qflag::FLAT | 7 << qflag::SHADE | if half { qflag::TRANSLUCENT } else { qflag::CUTOUT };
+    let (z0, z1) = (7.5 / 16.0, 8.5 / 16.0);
+    let s = t.scale;
+    let mut push = |dir: usize, pos: [[f32; 3]; 4], uv: [[f32; 2]; 4]| {
+        out.push(Quad { pos, uv: uv.map(|c| [c[0] * s[0], c[1] * s[1]]), layer: t.layer, flags: base | dir as u32, tint, pad: 0 });
+    };
+    push(4, [[0.0, 1.0, z1], [0.0, 0.0, z1], [1.0, 0.0, z1], [1.0, 1.0, z1]], [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]]);
+    push(5, [[1.0, 1.0, z0], [1.0, 0.0, z0], [0.0, 0.0, z0], [0.0, 1.0, z0]], [[1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [0.0, 0.0]]);
+    let (fw, fh) = (w as f32, h as f32);
+    // 找出一排里连续的边缘像素。
+    let runs = |n: i32, edge: &dyn Fn(i32) -> bool| {
+        let mut v = Vec::new();
+        let mut i = 0;
+        while i < n {
+            let a = i;
+            while i < n && edge(i) {
+                i += 1;
+            }
+            if i > a {
+                v.push((a as f32 / n as f32, i as f32 / n as f32));
+            }
+            i += 1;
+        }
+        v
+    };
+    // 侧面的贴图坐标取那一排像素的中心。
+    for y in 0..h {
+        let v = (y as f32 + 0.5) / fh;
+        let (top, bottom) = (1.0 - y as f32 / fh, 1.0 - (y + 1) as f32 / fh);
+        for (a, b) in runs(w, &|x| solid(x, y) && !solid(x, y - 1)) {
+            push(2, [[a, top, z0], [a, top, z1], [b, top, z1], [b, top, z0]], [[a, v], [a, v], [b, v], [b, v]]);
+        }
+        for (a, b) in runs(w, &|x| solid(x, y) && !solid(x, y + 1)) {
+            push(3, [[a, bottom, z1], [a, bottom, z0], [b, bottom, z0], [b, bottom, z1]], [[a, v], [a, v], [b, v], [b, v]]);
+        }
+    }
+    for x in 0..w {
+        let u = (x as f32 + 0.5) / fw;
+        let (left, right) = (x as f32 / fw, (x + 1) as f32 / fw);
+        for (a, b) in runs(h, &|y| solid(x, y) && !solid(x - 1, y)) {
+            let p = left;
+            push(1, [[p, 1.0 - a, z0], [p, 1.0 - b, z0], [p, 1.0 - b, z1], [p, 1.0 - a, z1]], [[u, a], [u, b], [u, b], [u, a]]);
+        }
+        for (a, b) in runs(h, &|y| solid(x, y) && !solid(x + 1, y)) {
+            let p = right;
+            push(0, [[p, 1.0 - a, z1], [p, 1.0 - b, z1], [p, 1.0 - b, z0], [p, 1.0 - a, z0]], [[u, a], [u, b], [u, b], [u, a]]);
+        }
+    }
+}
+
+// ---------------- 物品定义 ----------------
+
+/// 物品定义里的一块：模型名或特殊模型的底子，平移，染色表。
+struct ItemPart {
+    model: Option<String>,
+    base: Option<String>,
+    shift: [f32; 3],
+    tints: Vec<Value>,
+}
+
+/// 物品定义最外层按显示位置分（display_context）：界面里一种、手上一种（Fresh Ores 的 3D 锭、原版望远镜）。
+/// 返回 (界面 / 展示框用的, 手上用的 + 地上是否也用它)；手上和界面一样就没有第二份。
+fn item_contexts(v: &Value) -> (Vec<ItemPart>, Option<(Vec<ItemPart>, bool)>) {
+    let mut gui = Vec::new();
+    if strip(v["type"].as_str().unwrap_or("")) == "select" && strip(v["property"].as_str().unwrap_or("")) == "display_context" {
+        let cases = v["cases"].as_array().map_or(&[][..], |c| c.as_slice());
+        let has = |c: &Value, k: &str| match &c["when"] {
+            Value::Array(a) => a.iter().any(|w| w.as_str() == Some(k)),
+            w => w.as_str() == Some(k),
+        };
+        let pick = |k: &str| cases.iter().find(|c| has(c, k)).map_or(&v["fallback"], |c| &c["model"]);
+        let (g, h, ground) = (pick("gui"), pick("firstperson_righthand"), pick("ground"));
+        if g.is_object() && h.is_object() && !std::ptr::eq(g, h) {
+            item_parts(g, [0.0; 3], &mut gui);
+            let mut held = Vec::new();
+            item_parts(h, [0.0; 3], &mut held);
+            return (gui, Some((held, std::ptr::eq(ground, h))));
+        }
+    }
+    item_parts(v, [0.0; 3], &mut gui);
+    (gui, None)
+}
+
+/// 只取静止放在背包里时的样子：select / condition / range_dispatch 走默认分支。
+fn item_parts(v: &Value, shift: [f32; 3], out: &mut Vec<ItemPart>) {
+    let t = strip(v["type"].as_str().unwrap_or(""));
+    let shift = match vec3(&v["transformation"]["translation"]) {
+        Some(m) => std::array::from_fn(|i| shift[i] + m[i]),
+        None => shift,
+    };
+    let name = |k: &str| v[k].as_str().map(|s| strip(s).to_string());
+    match t {
+        "model" => out.push(ItemPart { model: name("model"), base: None, shift, tints: v["tints"].as_array().cloned().unwrap_or_default() }),
+        "special" => out.push(ItemPart { model: None, base: name("base"), shift: [0.0; 3], tints: Vec::new() }),
+        "composite" => v["models"].as_array().into_iter().flatten().for_each(|m| item_parts(m, shift, out)),
+        "select" | "range_dispatch" => {
+            let m = if v["fallback"].is_object() { &v["fallback"] } else { &v[if t == "select" { "cases" } else { "entries" }][0]["model"] };
+            item_parts(m, shift, out);
+        }
+        "condition" => item_parts(&v["on_false"], shift, out),
+        _ => {}
+    }
+}
+
+// ---------------- 贴图 ----------------
+
+struct Packed {
+    name: String,
+    tex: Tex,
+    small: Vec<Vec<u8>>,
+    big: Vec<u8>,
+    order: Vec<(u32, u32)>,
+    interpolate: bool,
+}
+
+/// 流动的水、岩浆是 32×32 的，切成 2×2 块 16×16（名字带 #0..#3）。
+fn quarter(img: Rgba, k: u32) -> Rgba {
+    let (ox, oy) = (k % 2 * 16, k / 2 * 16);
+    let h = img.height / 2;
+    let mut px = Vec::with_capacity((16 * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..16 {
+            px.extend(img.get(ox + x, y / 16 * 32 + oy + y % 16));
+        }
+    }
+    Rgba { width: 16, height: h, pixels: px }
+}
+
+fn pack_texture(name: String, img: Rgba, meta: &Value) -> Packed {
+    let anim = &meta["animation"];
+    let t = &meta["texture"];
+    let h = if anim.is_object() { anim["height"].as_u64().map_or(img.width.min(img.height), |h| h as u32) } else { img.height };
+    let frames = (img.height / h.max(1)).max(1);
+    // Fresh Ores 的物品贴图用透明度做记号（200 不受方向光，252/253 自己发光，entity.wgsl 照它的 item.fsh 处理），
+    // 这几个值算不透明，不然整件东西会当成半透明画
+    let marks = name.starts_with("item/");
+    let alpha = img.pixels.chunks_exact(4).map(|p| if marks && matches!(p[3], 200 | 252 | 253) { 255 } else { p[3] }).collect();
+    let mut p = Packed {
+        tex: Tex { layer: 0, scale: [1.0; 2], w: img.width, h, frames, alpha },
+        small: Vec::new(),
+        big: Vec::new(),
+        order: Vec::new(),
+        interpolate: anim["interpolate"].as_bool().unwrap_or(false),
+        name,
+    };
+    if img.width == 16 && h == 16 {
+        let strategy = match t["mipmap_strategy"].as_str() {
+            Some("mean") => Strategy::Mean,
+            Some("cutout") => Strategy::Cutout,
+            Some("strict_cutout") => Strategy::Strict,
+            Some("dark_cutout") => Strategy::Dark,
+            _ => Strategy::Auto,
+        };
+        let bias = t["alpha_cutoff_bias"].as_f64().unwrap_or(0.0) as f32;
+        let item = p.name.starts_with("item/");
+        p.small = (0..frames).map(|f| mip::chain(mip::frame(&img, 16, f), strategy, bias, item)).collect();
+        let time = anim["frametime"].as_u64().unwrap_or(1) as u32;
+        p.order = match anim["frames"].as_array() {
+            Some(a) => a
+                .iter()
+                .map(|f| match f.as_u64() {
+                    Some(i) => (i as u32, time),
+                    None => (f["index"].as_u64().unwrap_or(0) as u32, f["time"].as_u64().map_or(time, |t| t as u32)),
+                })
+                .filter(|f| f.0 < frames)
+                .collect(),
+            None => (0..frames).map(|i| (i, time)).collect(),
+        };
+    } else {
+        // 大图放进 64×64 的左上角；比 64 还大的隔点取样。
+        let k = img.width.max(h).div_ceil(64);
+        let (w, h) = (img.width / k, h / k);
+        p.big = vec![0u8; 64 * 64 * 4];
+        for y in 0..h {
+            for x in 0..w {
+                let i = ((y * 64 + x) * 4) as usize;
+                p.big[i..i + 4].copy_from_slice(&img.get(x * k, y * k));
+            }
+        }
+        p.tex.scale = [w as f32 / 64.0, h as f32 / 64.0];
+    }
+    p
+}
+
+fn parse_json(b: &[u8]) -> Value {
+    serde_json::from_slice(b).unwrap_or(Value::Null)
+}
+
+// ---------------- 总流程 ----------------
+
+type ModelKey = (String, i32, i32, bool);
+
+/// 读一批模型，连同它们的父模型。
+fn load_models(jar: &Jar, first: impl Iterator<Item = String>) -> Models {
+    let mut models = Models::default();
+    let mut seen = HashSet::new();
+    let mut want: Vec<String> = first.collect();
+    while !want.is_empty() {
+        want.retain(|n| !n.is_empty() && !n.starts_with("builtin/") && seen.insert(n.clone()));
+        let got: Vec<(String, RawModel)> = std::mem::take(&mut want)
+            .into_par_iter()
+            .map_init(
+                || jar.another(),
+                |j, n| {
+                    let m = j.read(&format!("assets/minecraft/models/{n}.json")).map(|b| model::parse(&parse_json(&b))).unwrap_or_default();
+                    (n, m)
+                },
+            )
+            .collect();
+        for (n, m) in got {
+            want.extend(m.parent.clone());
+            models.0.insert(n, m);
+        }
+    }
+    models
+}
+
+/// 风吹、脚踩会动的：地上的花草庄稼（贴地的苔藓、落叶、睡莲不算）。
+fn sways(b: &world::blocks::Block) -> bool {
+    const STIFF: [&str; 11] = ["azalea", "flowering_azalea", "leaf_litter", "pink_petals", "wildflowers", "lily_pad", "cactus_flower", "red_mushroom", "brown_mushroom", "nether_wart", "sea_pickle"];
+    b.is("VegetationBlock") && !STIFF.contains(&b.name)
+}
+
+/// 烘焙全部方块和物品。`extra`：另外要放进 16×16 数组的贴图（挖掘裂纹），按顺序排在最前面。
+pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
+    let r = reg();
+    let states: Vec<BlockStates> = r
+        .blocks
+        .par_iter()
+        .map_init(|| jar.another(), |j, b| states::parse(b, &j.read(&format!("assets/minecraft/blockstates/{}.json", b.name)).map(|b| parse_json(&b)).unwrap_or(Value::Null)))
+        .collect();
+    let (items, held): (Vec<Vec<ItemPart>>, Vec<Option<(Vec<ItemPart>, bool)>>) = r
+        .items
+        .par_iter()
+        .map_init(
+            || jar.another(),
+            |j, i| {
+                let v = j.read(&format!("assets/minecraft/items/{}.json", i.name)).map(|b| parse_json(&b)).unwrap_or(Value::Null);
+                item_contexts(&v["model"])
+            },
+        )
+        .unzip();
+    // 手上另有样子的：(物品下标, 地上也用它)
+    let held_of: Vec<(usize, bool)> = held.iter().enumerate().filter_map(|(i, h)| h.as_ref().map(|h| (i, h.1))).collect();
+    let held: Vec<Vec<ItemPart>> = held.into_iter().flatten().map(|h| h.0).collect();
+    let variants = || states.iter().flat_map(|s| &s.parts).flat_map(|p| &p.1);
+    let alt_models = visual::alt_models();
+    let models = load_models(jar, variants().map(|v| v.model.clone()).chain(alt_models.iter().cloned()).chain(items.iter().chain(&held).flatten().flat_map(|p| p.model.iter().chain(&p.base).cloned())));
+
+    // 贴图：用到的全部模型引用的 + 特殊模型的。
+    let mut used: HashSet<String> = r.specials.iter().flatten().map(|s| s.tex.to_string()).collect();
+    for n in models.0.keys() {
+        for k in models.chain(n).flat_map(|m| m.texture_keys()) {
+            used.extend(models.texture(n, k).map(|t| t.0));
+        }
+    }
+    let mut names: Vec<String> = used.into_iter().filter(|n| !extra.contains(n)).collect();
+    names.sort();
+    let packed: Vec<Packed> = extra
+        .iter()
+        .cloned()
+        .chain(names)
+        .collect::<Vec<_>>()
+        .into_par_iter()
+        .map_init(
+            || jar.another(),
+            |j, n| {
+                // 竖长的图（雨、雪 64×256）切成一段一段 64×64，名字带 |0..|3
+                if let Some((file, k)) = n.split_once('|') {
+                    let img = j.texture(file).ok()?;
+                    let (w, k) = (img.width, k.parse::<u32>().ok()?);
+                    let pixels = (0..w).flat_map(|y| (0..w).map(move |x| (x, y))).flat_map(|(x, y)| img.get(x, k * w + y)).collect();
+                    return Some(pack_texture(n, Rgba { width: w, height: w, pixels }, &Value::Null));
+                }
+                let (file, part) = n.split_once('#').map_or((n.as_str(), None), |(a, b)| (a, b.parse().ok()));
+                let mut img = j.texture(file).ok()?;
+                if let Some(k) = part {
+                    img = quarter(img, k);
+                }
+                let meta = j.read(&format!("assets/minecraft/textures/{file}.png.mcmeta")).map(|b| parse_json(&b)).unwrap_or(Value::Null);
+                Some(pack_texture(n, img, &meta))
+            },
+        )
+        .flatten()
+        .collect();
+    let mut tex = HashMap::new();
+    let (mut layers, mut big, mut animations) = (Vec::new(), Vec::new(), Vec::new());
+    for mut p in packed {
+        if p.big.is_empty() {
+            p.tex.layer = layers.len() as u32;
+            layers.push(p.small[p.order.first().map_or(0, |o| o.0) as usize].clone());
+            if p.order.len() > 1 {
+                let total = p.order.iter().map(|o| o.1).sum();
+                animations.push(Animation { layer: p.tex.layer, frames: p.small, order: p.order, interpolate: p.interpolate, total });
+            }
+        } else {
+            p.tex.layer = BIG | big.len() as u32;
+            big.push(p.big);
+        }
+        tex.insert(p.name, p.tex);
+    }
+
+    // 颜色（平原：温度 0.8，降水 0.4）。
+    let mut j = jar.another();
+    let maps = [j.texture("colormap/grass")?, j.texture("colormap/foliage")?];
+    let plant = |(t, d): (f32, f32)| [0, 1].map(|i| pack_rgb(crate::grass_color(&maps[i], t, d)));
+    let plains = plant((0.8, 0.4));
+    let tints = world::climate::KOPPEN.iter().map(|c| plant(world::climate::vegetation(c))).collect();
+    let dry = j.texture("colormap/dry_foliage").map_or(WHITE, |c| pack_rgb(crate::grass_color(&c, 0.8, 0.4)));
+    let colors = Colors { grass: plains[0], foliage: plains[1], dry };
+
+    let keys: HashSet<ModelKey> = variants().map(|v| (v.model.clone(), v.x, v.y, v.uvlock)).collect();
+    let baked: HashMap<ModelKey, Vec<ModelQuad>> = keys
+        .into_par_iter()
+        .map(|k| {
+            let q = model::bake(&models, &tex, &k.0, k.1, k.2, k.3);
+            (k, q)
+        })
+        .collect();
+
+    let mut out = Out::default();
+    let mut looks = vec![Look::None];
+    let mut of_state = vec![0u32; r.states.len()];
+    let mut particle = vec![(0u32, WHITE); r.states.len()];
+    for (b, bs) in r.blocks.iter().zip(&states) {
+        // 同一个方块里，(选中的部分, 染色, 自发光, 整格碰撞, 特殊模型) 一样的状态共用一份。
+        let mut cache: HashMap<(Vec<usize>, [u32; 2], bool, bool, u16), u32> = HashMap::new();
+        let mut vals = vec![0usize; b.props.len()];
+        for k in 0..b.count {
+            let id = b.base + k;
+            let st = r.state(id);
+            let mut rest = k as usize;
+            for (v, p) in vals.iter_mut().zip(&b.props).rev() {
+                *v = rest % p.values.len();
+                rest /= p.values.len();
+            }
+            let hit = bs.matching(&vals);
+            let tint = |i: i32| colors.tint(r, id, i);
+            if let Some(v) = hit.first().and_then(|&i| bs.parts[i].1.first())
+                && let Some(t) = models.texture(&v.model, "particle").and_then(|(t, _)| tex.get(&t))
+            {
+                // 原版 TerrainParticle：草方块的碎屑不染色。
+                particle[id as usize] = (t.layer, if b.name == "grass_block" { WHITE } else { tint(0) & WHITE });
+            }
+            let full = st.flag(flag::COLLISION_FULL);
+            let sway = if sways(b) { 1 + r.is(id, "half", "upper") as u32 } else { 0 };
+            let key = (hit, [tint(0), tint(1)], st.light > 0, full, st.special);
+            if let Some(&l) = cache.get(&key) {
+                of_state[id as usize] = l;
+                continue;
+            }
+            let model_of = |v: &Variant| &baked[&(v.model.clone(), v.x, v.y, v.uvlock)];
+            let flat_of = |v: &Variant| st.light > 0 || models.chain(&v.model).find_map(|m| m.ao) == Some(false);
+            let cube = (key.0.len() == 1 && st.special == 0 && b.offset == 0)
+                .then(|| bs.parts[key.0[0]].1.iter().map(|v| as_cube(model_of(v), flat_of(v), &tint).map(|c| (v.weight, c))).collect::<Option<Vec<_>>>())
+                .flatten()
+                .map(|c| {
+                    let list = fold_random(&c).map_or(c, |m| vec![(1, m)]);
+                    let list: Vec<(u32, [u16; 6])> = list.into_iter().map(|(w, m)| (w, m.map(|m| out.material(m)))).collect();
+                    Look::Cube(Choice { total: list.iter().map(|l| l.0).sum(), list })
+                });
+            let look = cube.unwrap_or_else(|| {
+                let mut parts = Vec::new();
+                for &i in &key.0 {
+                    let mut list: Vec<(u32, u32)> = Vec::new();
+                    for v in &bs.parts[i].1 {
+                        let flat = flat_of(v);
+                        let mut es = Vec::new();
+                        for q in model_of(v) {
+                            let mut f = final_quad(q, tint(q.tint), flat);
+                            let edge = if q.dir % 2 == 0 { 1.0 } else { 0.0 };
+                            if plane(&f).is_some_and(|p| full || (p - edge).abs() < 1e-4) {
+                                f.flags |= qflag::CUBIC;
+                            }
+                            f.flags |= sway << qflag::SWAY;
+                            es.push(entry(&mut out, f, q.cull, b.offset != 0));
+                        }
+                        list.push((v.weight, out.model(es)));
+                    }
+                    if list.iter().any(|l| !out.models[l.1 as usize].is_empty()) {
+                        parts.push(Choice { total: list.iter().map(|l| l.0).sum(), list });
+                    }
+                }
+                if st.special != 0 {
+                    let es = special_quads(r, &tex, st.special).into_iter().map(|q| entry(&mut out, q, NONE, b.offset != 0)).collect();
+                    parts.push(Choice { total: 1, list: vec![(1, out.model(es))] });
+                }
+                if parts.is_empty() { Look::None } else { Look::Parts { multi: bs.multi, parts } }
+            });
+            let l = if matches!(look, Look::None) {
+                0
+            } else {
+                looks.push(look);
+                looks.len() as u32 - 1
+            };
+            cache.insert(key, l);
+            of_state[id as usize] = l;
+        }
+    }
+
+    // 圆枝干、树叶片
+    let layer = |n: String| tex.get(&n).map_or(0, |t| t.layer);
+    let barks: Vec<Bark> = branch::WOODS
+        .iter()
+        .map(|(w, _)| {
+            let top = layer(format!("block/{w}_log_top"));
+            Bark { side: layer(format!("block/{w}_log")), top, core: tex.get(&format!("block/stripped_{w}_log")).map_or(top, |t| t.layer) }
+        })
+        .collect();
+    let branches = out.quads.len() as u32;
+    out.quads.extend(branch::quads(&barks));
+    looks.push(Look::Branch);
+    let mut cards = vec![u32::MAX; r.blocks.len()];
+    for (i, b) in r.blocks.iter().enumerate() {
+        if let Some(w) = branch::of(b.base) {
+            for s in b.base..b.base + b.count {
+                (of_state[s as usize], particle[s as usize]) = (looks.len() as u32 - 1, (barks[w.wood as usize].side, WHITE));
+            }
+        } else if b.is("LeavesBlock")
+            && let Look::Cube(c) = &looks[of_state[b.base as usize] as usize]
+        {
+            for (_, m) in &c.list {
+                for &m in m {
+                    let f = &mut out.materials[m as usize].flags;
+                    *f = *f & !mflag::CUTOUT | mflag::LEAF;
+                }
+            }
+            cards[i] = out.quads.len() as u32;
+            let l = out.materials[c.list[0].1[2] as usize].base;
+            out.quads.extend(visual::leaf_cards(l, colors.tint(r, b.base, 0)));
+        }
+    }
+
+    let item_tint = |v: &Value| match strip(v["type"].as_str().unwrap_or("")) {
+        "constant" => v["value"].as_i64().map_or(WHITE, from_argb),
+        "grass" => colors.grass,
+        _ => v["default"].as_i64().map_or(WHITE, from_argb),
+    };
+    // 精妙背包拼好的模型：tintindex 0/1 先烘成记号色，画的时候换成每个背包自己的颜色
+    let marks = |m: &str| {
+        if m.starts_with("block/sophisticated/") && !m.ends_with("_fluid") {
+            [world::backpack::MAIN_MARK, world::backpack::ACCENT_MARK].map(|c| serde_json::json!({ "type": "constant", "value": c })).to_vec()
+        } else if m == "tavern/block/mixology/signature_cocktail" {
+            // 森罗酒馆特调鸡尾酒：tintindex 0 烘成记号色，画的时候换成调出来的颜色
+            vec![serde_json::json!({ "type": "constant", "value": world::backpack::MAIN_MARK })]
+        } else if m.starts_with("cc/item/pocket_computer_advanced_") {
+            // CC 口袋电脑的灯（第三层）：没有升级时是 Colour.BLACK
+            vec![serde_json::json!({ "type": "constant", "value": -1 }), serde_json::json!({ "type": "constant", "value": -1 }), serde_json::json!({ "type": "constant", "value": 0xFF11_1111u32 })]
+        } else if m.starts_with("grilling/item/seasoning_") {
+            // 森罗烧烤调料瓶：tintindex 0..15（每样调料两层）烘成记号色，画的时候换成那样调料的颜色
+            (0..16).map(|i| serde_json::json!({ "type": "constant", "value": world::food::SPICE_MARK + i * 0x010001 })).collect()
+        } else {
+            Vec::new()
+        }
+    };
+    let alts: Vec<Vec<ItemPart>> = alt_models.iter().map(|m| vec![ItemPart { model: Some(m.clone()), base: None, shift: [0.0; 3], tints: marks(m) }]).collect();
+    let mut item_looks = Vec::with_capacity(items.len() + alts.len());
+    let held_blocks = held_of.iter().map(|&(i, _)| r.items[i].block);
+    for (block, parts) in r.items.iter().map(|i| i.block).zip(&items).chain(alts.iter().map(|a| (None, a))).chain(held_blocks.zip(&held)) {
+        let mut look = ItemLook { side_light: true, ..Default::default() };
+        let mut quads: Vec<Quad> = Vec::new();
+        if let Some(n) = parts.first().and_then(|p| p.model.as_ref().or(p.base.as_ref())) {
+            let d = |k: &str| models.display(n, k);
+            look.side_light = models.chain(n).find_map(|m| m.side_light).unwrap_or(true);
+            look.gui = d("gui").unwrap_or_default();
+            look.ground = d("ground").unwrap_or_default();
+            look.fixed = d("fixed").unwrap_or_default();
+            let pair = |k: &str| {
+                let right = d(&format!("{k}_righthand")).unwrap_or_default();
+                [right, d(&format!("{k}_lefthand")).unwrap_or(right)]
+            };
+            look.first = pair("firstperson");
+            look.third = pair("thirdperson");
+        }
+        for p in parts {
+            let start = quads.len();
+            if let Some(n) = &p.model {
+                let tint = |i: i32| if i >= 0 && i & model::FIXED_TINT != 0 { fixed_tint(i) } else { p.tints.get(i.max(0) as usize).filter(|_| i >= 0).map_or(WHITE, &item_tint) };
+                if models.generated(n) {
+                    for i in 0.. {
+                        let Some(t) = models.texture(n, &format!("layer{i}")).and_then(|(t, _)| tex.get(&t)) else { break };
+                        extrude(t, tint(i), &mut quads);
+                        look.flat.push((t.layer, tint(i)));
+                    }
+                } else {
+                    quads.extend(model::bake(&models, &tex, n, 0, 0, false).iter().map(|q| final_quad(q, tint(q.tint), true)));
+                }
+            } else if let Some(b) = block {
+                let block = &r.blocks[b as usize];
+                // 特殊模型：用方块朝南（潜影盒朝上）时的样子。
+                let id = r.with(block.base, "facing", if block.is("ShulkerBoxBlock") { "up" } else { "south" });
+                quads.extend(special_quads(r, &tex, r.state(id).special));
+            }
+            for q in &mut quads[start..] {
+                q.pos = q.pos.map(|v| std::array::from_fn(|i| v[i] + p.shift[i]));
+            }
+        }
+        look.quads = quads.into_iter().map(|q| out.quad(q)).collect();
+        item_looks.push(look);
+    }
+
+    let held_looks = item_looks.split_off(items.len() + alts.len());
+    let alts = item_looks.split_off(items.len());
+    let mut held = vec![0u32; items.len()];
+    for (k, &(i, ground)) in held_of.iter().enumerate() {
+        held[i] = (k as u32 + 1) | (ground as u32) << 31;
+    }
+    let turning = ["compass", "clock"].map(|n| r.items.iter().position(|i| i.name == n).map_or(u16::MAX, |i| i as u16));
+    let extra = extra.iter().filter_map(|n| tex.get(n).map(|t| (n.clone(), (t.layer, t.scale)))).collect();
+    let visuals = Visuals {
+        far_water: out.material(Material { base: WATER_LAYER, overlay: u32::MAX, flags: mflag::TINT_BASE | mflag::FAR_WATER | 3 << mflag::CLIMATE, tint: linear(0xe4763f) }),
+        tints,
+        plains,
+        quads: out.quads,
+        materials: out.materials,
+        models: out.models,
+        looks,
+        of_state,
+        particle,
+        items: item_looks,
+        skip: visual::skip_table(),
+        branches,
+        cards,
+        alts,
+        held,
+        held_looks,
+        turning,
+    };
+    Ok(Baked { visuals, layers, big, animations, extra })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 需要本机有原版 jar；没有就跳过。
+    #[test]
+    fn bake_everything() {
+        let Some(p) = crate::find_jar(None) else { return };
+        let r = reg();
+        let jar = Jar::open(&p).unwrap();
+        let t = std::time::Instant::now();
+        let b = bake(&jar, &["block/destroy_stage_0".into()]).unwrap();
+        let v = &b.visuals;
+        println!(
+            "{:.0} ms：{} 层，{} 大图，{} 动画，{} 四边形，{} 材质，{} 模型，{} 外观",
+            t.elapsed().as_secs_f32() * 1000.0,
+            b.layers.len(),
+            b.big.len(),
+            b.animations.len(),
+            v.quads.len(),
+            v.materials.len(),
+            v.models.len(),
+            v.looks.len()
+        );
+        for (n, flag) in [("dirt", mflag::RAND_ROT), ("grass_block", mflag::RAND_ROT), ("sand", mflag::RAND_ROT), ("stone", mflag::RAND_MIRROR), ("bedrock", mflag::RAND_MIRROR)] {
+            let Look::Cube(c) = v.look(r.default_of(n).unwrap()) else { panic!("{n} 不是整格") };
+            assert!(c.list.len() == 1 && v.materials[c.list[0].1[2] as usize].flags & flag != 0, "{n}");
+        }
+        let empty: Vec<&str> = r.blocks.iter().filter(|b| matches!(v.look(b.base), Look::None)).map(|b| b.name).collect();
+        println!("没有外观：{empty:?}");
+        let bad: Vec<&str> = r.items.iter().zip(&v.items).filter(|(_, l)| l.quads.is_empty()).map(|(i, _)| i.name).collect();
+        println!("没有模型的物品：{bad:?}");
+        assert!(bad.is_empty());
+        let names = visual::alt_models();
+        let hollow: Vec<&String> = names.iter().zip(&v.alts).filter(|(_, a)| a.quads.is_empty()).map(|(n, _)| n).collect();
+        assert!(v.alts.len() == names.len() && hollow.is_empty(), "没有面的备用模型：{hollow:?}");
+    }
+}

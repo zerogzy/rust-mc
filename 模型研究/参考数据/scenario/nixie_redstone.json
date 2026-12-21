@@ -1,0 +1,1240 @@
+{
+  "name": "nixie_redstone",
+  "note": "数码管接红石：显示信号强度（NixieTubeRenderer 画字）。t=10 放红石块、t=30 换成 7 级（比较器读物品展示框不方便，这里用红石线衰减）",
+  "setup": ["setblock ~0 ~0 ~0 create:nixie_tube[facing=north]", "setblock ~1 ~0 ~0 minecraft:air"],
+  "at": "{\"10\":[\"setblock ~1 ~0 ~0 minecraft:redstone_block\"],\"30\":[\"setblock ~1 ~0 ~0 minecraft:redstone_wire\",\"setblock ~9 ~0 ~0 minecraft:redstone_block\",\"fill ~2 ~0 ~0 ~8 ~0 ~0 minecraft:redstone_wire\"]}",
+  "origin_note": "watch 的坐标相对场景原点；矩阵在方块自己的坐标系里（渲染器收到的 PoseStack 是单位阵，原点在方块的最小角）",
+  "frames": [
+    {
+      "t": 0,
+      "anim_ticks": 936,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ],
+          "nbt_client": "{HasAttachedComputer:0b,RedstoneStrength:0}",
+          "nbt_server": "{HasAttachedComputer:0b,RedstoneStrength:0}"
+        }
+      }
+    },
+    {
+      "t": 1,
+      "anim_ticks": 937,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 2,
+      "anim_ticks": 938,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 3,
+      "anim_ticks": 939,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 4,
+      "anim_ticks": 940,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 5,
+      "anim_ticks": 941,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 6,
+      "anim_ticks": 942,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 7,
+      "anim_ticks": 943,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 8,
+      "anim_ticks": 944,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 9,
+      "anim_ticks": 945,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/linear_chassis_end_connected", "create:block/linear_chassis_side_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ],
+          "nbt_client": "{HasAttachedComputer:0b,RedstoneStrength:15}",
+          "nbt_server": "{HasAttachedComputer:0b,RedstoneStrength:15}"
+        }
+      }
+    },
+    {
+      "t": 10,
+      "anim_ticks": 946,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/linear_chassis_end_connected", "create:block/linear_chassis_side_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 11,
+      "anim_ticks": 947,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/linear_chassis_end_connected", "create:block/linear_chassis_side_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 12,
+      "anim_ticks": 948,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/linear_chassis_end_connected", "create:block/linear_chassis_side_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 13,
+      "anim_ticks": 949,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/linear_chassis_end_connected", "create:block/linear_chassis_side_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 14,
+      "anim_ticks": 950,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/linear_chassis_end_connected", "create:block/linear_chassis_side_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 15,
+      "anim_ticks": 951,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/linear_chassis_end_connected", "create:block/linear_chassis_side_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 16,
+      "anim_ticks": 952,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/linear_chassis_end_connected", "create:block/linear_chassis_side_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 17,
+      "anim_ticks": 953,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/linear_chassis_end_connected", "create:block/linear_chassis_side_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 18,
+      "anim_ticks": 954,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/linear_chassis_end_connected", "create:block/linear_chassis_side_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 19,
+      "anim_ticks": 955,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/linear_chassis_end_connected", "create:block/linear_chassis_side_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 20,
+      "anim_ticks": 956,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/linear_chassis_end_connected", "create:block/linear_chassis_side_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 21,
+      "anim_ticks": 957,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/linear_chassis_end_connected", "create:block/linear_chassis_side_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 22,
+      "anim_ticks": 958,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/linear_chassis_end_connected", "create:block/linear_chassis_side_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 23,
+      "anim_ticks": 959,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/linear_chassis_end_connected", "create:block/linear_chassis_side_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 24,
+      "anim_ticks": 960,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/linear_chassis_end_connected", "create:block/linear_chassis_side_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 25,
+      "anim_ticks": 961,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/linear_chassis_end_connected", "create:block/linear_chassis_side_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 26,
+      "anim_ticks": 962,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/linear_chassis_end_connected", "create:block/linear_chassis_side_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 27,
+      "anim_ticks": 963,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/linear_chassis_end_connected", "create:block/linear_chassis_side_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 28,
+      "anim_ticks": 964,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/linear_chassis_end_connected", "create:block/linear_chassis_side_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ],
+          "nbt_server": "{HasAttachedComputer:0b,RedstoneStrength:0}"
+        }
+      }
+    },
+    {
+      "t": 29,
+      "anim_ticks": 965,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ],
+          "nbt_client": "{HasAttachedComputer:0b,RedstoneStrength:0}",
+          "nbt_server": "{HasAttachedComputer:0b,RedstoneStrength:8}"
+        }
+      }
+    },
+    {
+      "t": 30,
+      "anim_ticks": 966,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ],
+          "nbt_client": "{HasAttachedComputer:0b,RedstoneStrength:8}"
+        }
+      }
+    },
+    {
+      "t": 31,
+      "anim_ticks": 967,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 32,
+      "anim_ticks": 968,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 33,
+      "anim_ticks": 969,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 34,
+      "anim_ticks": 970,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 35,
+      "anim_ticks": 971,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 36,
+      "anim_ticks": 972,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 37,
+      "anim_ticks": 973,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 38,
+      "anim_ticks": 974,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 39,
+      "anim_ticks": 975,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 40,
+      "anim_ticks": 976,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 41,
+      "anim_ticks": 977,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 42,
+      "anim_ticks": 978,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 43,
+      "anim_ticks": 979,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 44,
+      "anim_ticks": 980,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 45,
+      "anim_ticks": 981,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 46,
+      "anim_ticks": 982,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 47,
+      "anim_ticks": 983,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 48,
+      "anim_ticks": 984,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 49,
+      "anim_ticks": 985,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 50,
+      "anim_ticks": 986,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 51,
+      "anim_ticks": 987,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 52,
+      "anim_ticks": 988,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 53,
+      "anim_ticks": 989,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 54,
+      "anim_ticks": 990,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 55,
+      "anim_ticks": 991,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 56,
+      "anim_ticks": 992,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 57,
+      "anim_ticks": 993,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 58,
+      "anim_ticks": 994,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 59,
+      "anim_ticks": 995,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "t": 60,
+      "anim_ticks": 996,
+      "watch": {
+        "0,0,0": {
+          "block": "create:nixie_tube",
+          "state": "double_face=floor,facing=north,waterlogged=false",
+          "vertex_count": 32,
+          "parts": [
+            {
+              "kind": "other",
+              "start": 0,
+              "count": 32,
+              "sprites": ["create:block/andesite_casing_connected", "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"],
+              "layers": ["neoforge_text"]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "templates": {},
+  "sprites": [],
+  "command_messages": ["kill @e[type=!player,distance=..20] → 未找到实体", "setblock ~1 ~0 ~0 minecraft:air → 无法放置方块"]
+}

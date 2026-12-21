@@ -1,0 +1,11 @@
+{
+  "curios.tooltip.slot": "Slot:",
+  "curios.identifier.back": "Back",
+  "curios.identifier.belt": "Belt",
+  "curios.identifier.charm": "Charm",
+  "gui.curios.toggle": "Toggle Visibility",
+  "curios.day": "Day %s %s",
+  "curios.home": "%s  Spawn %s m",
+  "curios.full": "Inventory is full",
+  "curios.dirs": "S,SW,W,NW,N,NE,E,SE"
+}

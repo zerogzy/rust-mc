@@ -1,0 +1,2160 @@
+[
+{
+"name": "6b47-atacsfg",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "6b47",
+"tex": "6b47/6b47-atacsfg",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.35
+],
+[
+"protectionClass",
+1.0
+],
+[
+"blastResistance",
+0.02
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "6b47-desert",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "6b47",
+"tex": "6b47/6b47-desert",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.35
+],
+[
+"protectionClass",
+1.0
+],
+[
+"blastResistance",
+0.02
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "6b47-emr",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "6b47",
+"tex": "6b47/6b47-emr",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.35
+],
+[
+"protectionClass",
+1.0
+],
+[
+"blastResistance",
+0.02
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "6b47-green",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "6b47",
+"tex": "6b47/6b47-green",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.35
+],
+[
+"protectionClass",
+1.0
+],
+[
+"blastResistance",
+0.02
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "6b47-winteremr",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "6b47",
+"tex": "6b47/6b47-winteremr",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.35
+],
+[
+"protectionClass",
+1.0
+],
+[
+"blastResistance",
+0.02
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "opscore-standard",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "opscore",
+"tex": "opscore/opscore",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.4
+],
+[
+"protectionClass",
+2.0
+],
+[
+"blastResistance",
+0.03
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "opscore-atacsfg",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "opscore",
+"tex": "opscore/opscore-atacsfg",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.4
+],
+[
+"protectionClass",
+2.0
+],
+[
+"blastResistance",
+0.03
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "opscore-black",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "opscore",
+"tex": "opscore/opscore-black",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.4
+],
+[
+"protectionClass",
+2.0
+],
+[
+"blastResistance",
+0.03
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "opscore-desert",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "opscore",
+"tex": "opscore/opscore-desert",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.4
+],
+[
+"protectionClass",
+2.0
+],
+[
+"blastResistance",
+0.03
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "opscore-emr",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "opscore",
+"tex": "opscore/opscore-emr",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.4
+],
+[
+"protectionClass",
+2.0
+],
+[
+"blastResistance",
+0.03
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "opscore-green",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "opscore",
+"tex": "opscore/opscore-green",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.4
+],
+[
+"protectionClass",
+2.0
+],
+[
+"blastResistance",
+0.03
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "opscore-mm14",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "opscore",
+"tex": "opscore/opscore-mm14",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.4
+],
+[
+"protectionClass",
+2.0
+],
+[
+"blastResistance",
+0.03
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "opscore-multicam",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "opscore",
+"tex": "opscore/opscore-multicam",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.4
+],
+[
+"protectionClass",
+2.0
+],
+[
+"blastResistance",
+0.03
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "opscore-white",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "opscore",
+"tex": "opscore/opscore-white",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.4
+],
+[
+"protectionClass",
+2.0
+],
+[
+"blastResistance",
+0.03
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "panama-atacsfg",
+"kind": "helmet",
+"mat": "LEATHER",
+"model": "panama",
+"tex": "panama/panama-atacsfg",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "panama-desert",
+"kind": "helmet",
+"mat": "LEATHER",
+"model": "panama",
+"tex": "panama/panama-desert",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "panama-emr",
+"kind": "helmet",
+"mat": "LEATHER",
+"model": "panama",
+"tex": "panama/panama-emr",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "panama-green",
+"kind": "helmet",
+"mat": "LEATHER",
+"model": "panama",
+"tex": "panama/panama-green",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "panama-multicam",
+"kind": "helmet",
+"mat": "LEATHER",
+"model": "panama",
+"tex": "panama/panama-multicam",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "panama-ucp",
+"kind": "helmet",
+"mat": "LEATHER",
+"model": "panama",
+"tex": "panama/panama-ucp",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "panama-white",
+"kind": "helmet",
+"mat": "LEATHER",
+"model": "panama",
+"tex": "panama/panama-white",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "pastgt-black",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "pastgt",
+"tex": "pastgt/pastgt-black",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.3
+],
+[
+"protectionClass",
+1.0
+],
+[
+"blastResistance",
+0.02
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "pastgt-blue",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "pastgt",
+"tex": "pastgt/pastgt-blue",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.3
+],
+[
+"protectionClass",
+1.0
+],
+[
+"blastResistance",
+0.02
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "pastgt-desert",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "pastgt",
+"tex": "pastgt/pastgt-desert",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.3
+],
+[
+"protectionClass",
+1.0
+],
+[
+"blastResistance",
+0.02
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "pastgt-green",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "pastgt",
+"tex": "pastgt/pastgt-green",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.3
+],
+[
+"protectionClass",
+1.0
+],
+[
+"blastResistance",
+0.02
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "pastgt-mm14",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "pastgt",
+"tex": "pastgt/pastgt-mm14",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.3
+],
+[
+"protectionClass",
+1.0
+],
+[
+"blastResistance",
+0.02
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "pastgt-multicam",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "pastgt",
+"tex": "pastgt/pastgt-multicam",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.3
+],
+[
+"protectionClass",
+1.0
+],
+[
+"blastResistance",
+0.02
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "pastgt-white",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "pastgt",
+"tex": "pastgt/pastgt-white",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.3
+],
+[
+"protectionClass",
+1.0
+],
+[
+"blastResistance",
+0.02
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "6b45-wood",
+"kind": "chestplate",
+"mat": "UHMWPE",
+"model": "ratnik-chest",
+"tex": "ratnik-wood",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": "bones.body(\"armorBody\").rightArm(\"armorRightArm\").leftArm(\"armorLeftArm\")",
+"attrs": [
+[
+"bullet_resistance",
+0.55
+],
+[
+"protectionClass",
+5.0
+],
+[
+"blastResistance",
+0.5
+],
+[
+"movementSpeed",
+-0.08
+]
+]
+},
+{
+"name": "6b45-desert",
+"kind": "chestplate",
+"mat": "UHMWPE",
+"model": "ratnik-chest-desert",
+"tex": "ratnik-desert",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": "bones.body(\"armorBody\").rightArm(\"armorRightArm\").leftArm(\"armorLeftArm\")",
+"attrs": [
+[
+"bullet_resistance",
+0.55
+],
+[
+"protectionClass",
+5.0
+],
+[
+"blastResistance",
+0.5
+],
+[
+"movementSpeed",
+-0.08
+]
+]
+},
+{
+"name": "iotv-black",
+"kind": "chestplate",
+"mat": "CERAMIC",
+"model": "iotv",
+"tex": "iotv/iotv-black",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": "bones.body(\"armorBody\")",
+"attrs": [
+[
+"bullet_resistance",
+0.5
+],
+[
+"protectionClass",
+4.0
+],
+[
+"blastResistance",
+0.4
+],
+[
+"movementSpeed",
+-0.07
+]
+]
+},
+{
+"name": "iotv-desert",
+"kind": "chestplate",
+"mat": "CERAMIC",
+"model": "iotv",
+"tex": "iotv/iotv-desert",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": "bones.body(\"armorBody\")",
+"attrs": [
+[
+"bullet_resistance",
+0.5
+],
+[
+"protectionClass",
+4.0
+],
+[
+"blastResistance",
+0.4
+],
+[
+"movementSpeed",
+-0.07
+]
+]
+},
+{
+"name": "iotv-green",
+"kind": "chestplate",
+"mat": "CERAMIC",
+"model": "iotv",
+"tex": "iotv/iotv-green",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": "bones.body(\"armorBody\")",
+"attrs": [
+[
+"bullet_resistance",
+0.5
+],
+[
+"protectionClass",
+4.0
+],
+[
+"blastResistance",
+0.4
+],
+[
+"movementSpeed",
+-0.07
+]
+]
+},
+{
+"name": "iotv-multicam",
+"kind": "chestplate",
+"mat": "CERAMIC",
+"model": "iotv",
+"tex": "iotv/iotv-multicam",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": "bones.body(\"armorBody\")",
+"attrs": [
+[
+"bullet_resistance",
+0.5
+],
+[
+"protectionClass",
+4.0
+],
+[
+"blastResistance",
+0.4
+],
+[
+"movementSpeed",
+-0.07
+]
+]
+},
+{
+"name": "iotv-ucp",
+"kind": "chestplate",
+"mat": "CERAMIC",
+"model": "iotv",
+"tex": "iotv/iotv-ucp",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": "bones.body(\"armorBody\")",
+"attrs": [
+[
+"bullet_resistance",
+0.5
+],
+[
+"protectionClass",
+4.0
+],
+[
+"blastResistance",
+0.4
+],
+[
+"movementSpeed",
+-0.07
+]
+]
+},
+{
+"name": "iotv-white",
+"kind": "chestplate",
+"mat": "CERAMIC",
+"model": "iotv",
+"tex": "iotv/iotv-white",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": "bones.body(\"armorBody\")",
+"attrs": [
+[
+"bullet_resistance",
+0.5
+],
+[
+"protectionClass",
+4.0
+],
+[
+"blastResistance",
+0.4
+],
+[
+"movementSpeed",
+-0.07
+]
+]
+},
+{
+"name": "warmor-black",
+"kind": "chestplate",
+"mat": "COMPOSITE",
+"model": "warmor-gen.3",
+"tex": "warmor/warmor-black",
+"anim": null,
+"shader": null,
+"rarity": "RARE",
+"nvg": false,
+"bones": "bones.body(\"armorBody\")",
+"attrs": [
+[
+"bullet_resistance",
+0.6
+],
+[
+"protectionClass",
+5.0
+],
+[
+"blastResistance",
+0.45
+],
+[
+"movementSpeed",
+-0.06
+]
+]
+},
+{
+"name": "warmor-desert",
+"kind": "chestplate",
+"mat": "COMPOSITE",
+"model": "warmor-gen.3",
+"tex": "warmor/warmor-desert",
+"anim": null,
+"shader": null,
+"rarity": "RARE",
+"nvg": false,
+"bones": "bones.body(\"armorBody\")",
+"attrs": [
+[
+"bullet_resistance",
+0.6
+],
+[
+"protectionClass",
+5.0
+],
+[
+"blastResistance",
+0.45
+],
+[
+"movementSpeed",
+-0.06
+]
+]
+},
+{
+"name": "warmor-green",
+"kind": "chestplate",
+"mat": "COMPOSITE",
+"model": "warmor-gen.3",
+"tex": "warmor/warmor-green",
+"anim": null,
+"shader": null,
+"rarity": "RARE",
+"nvg": false,
+"bones": "bones.body(\"armorBody\")",
+"attrs": [
+[
+"bullet_resistance",
+0.6
+],
+[
+"protectionClass",
+5.0
+],
+[
+"blastResistance",
+0.45
+],
+[
+"movementSpeed",
+-0.06
+]
+]
+},
+{
+"name": "warmor-mm14",
+"kind": "chestplate",
+"mat": "COMPOSITE",
+"model": "warmor-gen.3",
+"tex": "warmor/warmor-mm14",
+"anim": null,
+"shader": null,
+"rarity": "RARE",
+"nvg": false,
+"bones": "bones.body(\"armorBody\")",
+"attrs": [
+[
+"bullet_resistance",
+0.6
+],
+[
+"protectionClass",
+5.0
+],
+[
+"blastResistance",
+0.45
+],
+[
+"movementSpeed",
+-0.06
+]
+]
+},
+{
+"name": "warmor-multicam",
+"kind": "chestplate",
+"mat": "COMPOSITE",
+"model": "warmor-gen.3",
+"tex": "warmor/warmor-multicam",
+"anim": null,
+"shader": null,
+"rarity": "RARE",
+"nvg": false,
+"bones": "bones.body(\"armorBody\")",
+"attrs": [
+[
+"bullet_resistance",
+0.6
+],
+[
+"protectionClass",
+5.0
+],
+[
+"blastResistance",
+0.45
+],
+[
+"movementSpeed",
+-0.06
+]
+]
+},
+{
+"name": "warmor-ucp",
+"kind": "chestplate",
+"mat": "COMPOSITE",
+"model": "warmor-gen.3",
+"tex": "warmor/warmor-ucp",
+"anim": null,
+"shader": null,
+"rarity": "RARE",
+"nvg": false,
+"bones": "bones.body(\"armorBody\")",
+"attrs": [
+[
+"bullet_resistance",
+0.6
+],
+[
+"protectionClass",
+5.0
+],
+[
+"blastResistance",
+0.45
+],
+[
+"movementSpeed",
+-0.06
+]
+]
+},
+{
+"name": "warmor-white",
+"kind": "chestplate",
+"mat": "COMPOSITE",
+"model": "warmor-gen.3",
+"tex": "warmor/warmor-white",
+"anim": null,
+"shader": null,
+"rarity": "RARE",
+"nvg": false,
+"bones": "bones.body(\"armorBody\")",
+"attrs": [
+[
+"bullet_resistance",
+0.6
+],
+[
+"protectionClass",
+5.0
+],
+[
+"blastResistance",
+0.45
+],
+[
+"movementSpeed",
+-0.06
+]
+]
+},
+{
+"name": "jpc",
+"kind": "chestplate",
+"mat": "AR500_STEEL",
+"model": "jpc",
+"tex": "jpc-fma",
+"anim": null,
+"shader": null,
+"rarity": "RARE",
+"nvg": false,
+"bones": "bones.body(\"armorBody\").rightArm(\"armorRightArm\").leftArm(\"armorLeftArm\")",
+"attrs": [
+[
+"bullet_resistance",
+0.55
+],
+[
+"protectionClass",
+4.0
+],
+[
+"blastResistance",
+0.2
+],
+[
+"movementSpeed",
+-0.05
+]
+]
+},
+{
+"name": "jpc-desert",
+"kind": "chestplate",
+"mat": "AR500_STEEL",
+"model": "jpc",
+"tex": "jpc-fma-desert",
+"anim": null,
+"shader": null,
+"rarity": "RARE",
+"nvg": false,
+"bones": "bones.body(\"armorBody\").rightArm(\"armorRightArm\").leftArm(\"armorLeftArm\")",
+"attrs": [
+[
+"bullet_resistance",
+0.55
+],
+[
+"protectionClass",
+4.0
+],
+[
+"blastResistance",
+0.2
+],
+[
+"movementSpeed",
+-0.05
+]
+]
+},
+{
+"name": "uwin",
+"kind": "chestplate",
+"mat": "CERAMIC",
+"model": "uwin",
+"tex": "opscore/opscore-uwin",
+"anim": null,
+"shader": null,
+"rarity": "EPIC",
+"nvg": false,
+"bones": "bones.body(\"armorBody\").rightArm(\"armorRightArm\").leftArm(\"armorLeftArm\")",
+"attrs": [
+[
+"bullet_resistance",
+0.6
+],
+[
+"protectionClass",
+5.0
+],
+[
+"blastResistance",
+0.1
+],
+[
+"movementSpeed",
+-0.04
+]
+]
+},
+{
+"name": "uwin-desert",
+"kind": "chestplate",
+"mat": "CERAMIC",
+"model": "uwin",
+"tex": "opscore/opscore-uwin-desert",
+"anim": null,
+"shader": null,
+"rarity": "EPIC",
+"nvg": false,
+"bones": "bones.body(\"armorBody\").rightArm(\"armorRightArm\").leftArm(\"armorLeftArm\")",
+"attrs": [
+[
+"bullet_resistance",
+0.6
+],
+[
+"protectionClass",
+5.0
+],
+[
+"blastResistance",
+0.1
+],
+[
+"movementSpeed",
+-0.04
+]
+]
+},
+{
+"name": "nato-wood-helmet",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "nato-helmet-wood",
+"tex": "nato-wood",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.4
+],
+[
+"protectionClass",
+3.0
+],
+[
+"blastResistance",
+0.02
+],
+[
+"movementSpeed",
+-0.03
+]
+]
+},
+{
+"name": "nato-wood-chestplate",
+"kind": "chestplate",
+"mat": "CERAMIC",
+"model": "nato-chest",
+"tex": "nato-wood",
+"anim": null,
+"shader": null,
+"rarity": "RARE",
+"nvg": false,
+"bones": "bones.body(\"armorBody\")",
+"attrs": [
+[
+"bullet_resistance",
+0.5
+],
+[
+"protectionClass",
+4.0
+],
+[
+"blastResistance",
+0.25
+],
+[
+"movementSpeed",
+-0.06
+]
+]
+},
+{
+"name": "nato-sand-helmet",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "nato-helmet-sand",
+"tex": "nato-sand",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.4
+],
+[
+"protectionClass",
+3.0
+],
+[
+"blastResistance",
+0.02
+],
+[
+"movementSpeed",
+-0.03
+]
+]
+},
+{
+"name": "nato-sand-chestplate",
+"kind": "chestplate",
+"mat": "CERAMIC",
+"model": "nato-chest-sand",
+"tex": "nato-sand",
+"anim": null,
+"shader": null,
+"rarity": "RARE",
+"nvg": false,
+"bones": "bones.body(\"armorBody\")",
+"attrs": [
+[
+"bullet_resistance",
+0.5
+],
+[
+"protectionClass",
+4.0
+],
+[
+"blastResistance",
+0.25
+],
+[
+"movementSpeed",
+-0.06
+]
+]
+},
+{
+"name": "gpngv-nato-wood",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "gpngv-nato-helmet-woodland",
+"tex": "nato-wood",
+"anim": "gpngv-nato-helmet-woodland",
+"shader": "gpngv",
+"rarity": "EPIC",
+"nvg": true,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.4
+],
+[
+"protectionClass",
+3.0
+],
+[
+"blastResistance",
+0.02
+],
+[
+"movementSpeed",
+-0.03
+]
+]
+},
+{
+"name": "gpngv-nato-desert",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "gpngv-nato-helmet-woodland",
+"tex": "nato-desert",
+"anim": "gpngv-nato-helmet-woodland",
+"shader": "gpngv",
+"rarity": "EPIC",
+"nvg": true,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.4
+],
+[
+"protectionClass",
+3.0
+],
+[
+"blastResistance",
+0.02
+],
+[
+"movementSpeed",
+-0.03
+]
+]
+},
+{
+"name": "ratnik-10t-wood",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "ratnik10t",
+"tex": "ratnik-wood",
+"anim": "ratnik10t",
+"shader": "pnv10t",
+"rarity": "EPIC",
+"nvg": true,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.35
+],
+[
+"protectionClass",
+2.0
+],
+[
+"blastResistance",
+0.02
+],
+[
+"movementSpeed",
+-0.03
+]
+]
+},
+{
+"name": "ratnik-10t-desert",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "ratnik10tdesert",
+"tex": "ratnik-desert",
+"anim": "ratnik10t",
+"shader": "pnv10t",
+"rarity": "EPIC",
+"nvg": true,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.35
+],
+[
+"protectionClass",
+2.0
+],
+[
+"blastResistance",
+0.02
+],
+[
+"movementSpeed",
+-0.03
+]
+]
+},
+{
+"name": "opscore-fc-b2200-voevoda",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "opscore-fc-b2200",
+"tex": "opscore/opscore-voevoda",
+"anim": "fc-b2200",
+"shader": "fc-b2200",
+"rarity": "EPIC",
+"nvg": true,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.45
+],
+[
+"protectionClass",
+3.0
+],
+[
+"blastResistance",
+0.03
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "6b47-fc-b2200-sso",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "6b47-fc-b2200",
+"tex": "sso",
+"anim": "6b47-fc-b2200",
+"shader": "fc-b2200",
+"rarity": "EPIC",
+"nvg": true,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.4
+],
+[
+"protectionClass",
+2.0
+],
+[
+"blastResistance",
+0.02
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "press-helmet",
+"kind": "helmet",
+"mat": "KEVLAR",
+"model": "press-helmet",
+"tex": "press",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.3
+],
+[
+"protectionClass",
+1.0
+],
+[
+"blastResistance",
+0.02
+],
+[
+"movementSpeed",
+-0.01
+]
+]
+},
+{
+"name": "press-vest",
+"kind": "chestplate",
+"mat": "CERAMIC",
+"model": "press-chest",
+"tex": "press",
+"anim": null,
+"shader": null,
+"rarity": "RARE",
+"nvg": false,
+"bones": "bones.body(\"armorBody\").rightArm(\"armorRightArm\").leftArm(\"armorLeftArm\")",
+"attrs": [
+[
+"bullet_resistance",
+0.5
+],
+[
+"protectionClass",
+4.0
+],
+[
+"blastResistance",
+0.3
+],
+[
+"movementSpeed",
+-0.02
+]
+]
+},
+{
+"name": "arm_bandage",
+"kind": "chestplate",
+"mat": "LEATHER",
+"model": "bandage_arm",
+"tex": "bandage",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": "bones.body(\"armorBody\").rightArm(\"armorRightArm\").leftArm(\"armorLeftArm\")",
+"attrs": []
+},
+{
+"name": "leg_bandage",
+"kind": "leggings",
+"mat": "LEATHER",
+"model": "leg_bandage",
+"tex": "bandage",
+"anim": null,
+"shader": null,
+"rarity": "COMMON",
+"nvg": false,
+"bones": "bones.body(\"armorBody\").rightLeg(\"armorRightLeg\").leftLeg(\"armorLeftLeg\")",
+"attrs": []
+},
+{
+"name": "ghillie-helmet-desert",
+"kind": "helmet",
+"mat": "LEATHER",
+"model": "ghillie-helmet",
+"tex": "ghille-desert",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "ghillie-body-desert",
+"kind": "chestplate",
+"mat": "LEATHER",
+"model": "ghillie-body",
+"tex": "ghille-desert",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": "bones.body(\"armorBody\").rightArm(\"armorRightArm\").leftArm(\"armorLeftArm\")",
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "ghillie-legs-desert",
+"kind": "leggings",
+"mat": "LEATHER",
+"model": "ghillie-legs",
+"tex": "ghille-desert",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": "bones.body(\"armorBody\").rightLeg(\"armorRightLeg\").leftLeg(\"armorLeftLeg\")",
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "ghillie-helmet-jungle",
+"kind": "helmet",
+"mat": "LEATHER",
+"model": "ghillie-helmet",
+"tex": "ghille-jungle",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "ghillie-body-jungle",
+"kind": "chestplate",
+"mat": "LEATHER",
+"model": "ghillie-body",
+"tex": "ghille-jungle",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": "bones.body(\"armorBody\").rightArm(\"armorRightArm\").leftArm(\"armorLeftArm\")",
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "ghillie-legs-jungle",
+"kind": "leggings",
+"mat": "LEATHER",
+"model": "ghillie-legs",
+"tex": "ghille-jungle",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": "bones.body(\"armorBody\").rightLeg(\"armorRightLeg\").leftLeg(\"armorLeftLeg\")",
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "ghillie-helmet-winter",
+"kind": "helmet",
+"mat": "LEATHER",
+"model": "ghillie-helmet",
+"tex": "ghille-winter",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "ghillie-body-winter",
+"kind": "chestplate",
+"mat": "LEATHER",
+"model": "ghillie-body",
+"tex": "ghille-winter",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": "bones.body(\"armorBody\").rightArm(\"armorRightArm\").leftArm(\"armorLeftArm\")",
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "ghillie-legs-winter",
+"kind": "leggings",
+"mat": "LEATHER",
+"model": "ghillie-legs",
+"tex": "ghille-winter",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": "bones.body(\"armorBody\").rightLeg(\"armorRightLeg\").leftLeg(\"armorLeftLeg\")",
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "ghillie-helmet-sosna",
+"kind": "helmet",
+"mat": "LEATHER",
+"model": "ghillie-helmet",
+"tex": "ghille_sosna",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "ghillie-body-sosna",
+"kind": "chestplate",
+"mat": "LEATHER",
+"model": "ghillie-body",
+"tex": "ghille_sosna",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": "bones.body(\"armorBody\").rightArm(\"armorRightArm\").leftArm(\"armorLeftArm\")",
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "ghillie-legs-sosna",
+"kind": "leggings",
+"mat": "LEATHER",
+"model": "ghillie-legs",
+"tex": "ghille_sosna",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": "bones.body(\"armorBody\").rightLeg(\"armorRightLeg\").leftLeg(\"armorLeftLeg\")",
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "ghillie-helmet-autumn",
+"kind": "helmet",
+"mat": "LEATHER",
+"model": "ghillie-helmet",
+"tex": "ghille_autmn",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": null,
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "ghillie-body-autumn",
+"kind": "chestplate",
+"mat": "LEATHER",
+"model": "ghillie-body",
+"tex": "ghille_autmn",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": "bones.body(\"armorBody\").rightArm(\"armorRightArm\").leftArm(\"armorLeftArm\")",
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+},
+{
+"name": "ghillie-legs-autumn",
+"kind": "leggings",
+"mat": "LEATHER",
+"model": "ghillie-legs",
+"tex": "ghille_autmn",
+"anim": null,
+"shader": null,
+"rarity": "UNCOMMON",
+"nvg": false,
+"bones": "bones.body(\"armorBody\").rightLeg(\"armorRightLeg\").leftLeg(\"armorLeftLeg\")",
+"attrs": [
+[
+"bullet_resistance",
+0.0
+],
+[
+"protectionClass",
+0.0
+],
+[
+"movementSpeed",
+0.0
+]
+]
+}
+]

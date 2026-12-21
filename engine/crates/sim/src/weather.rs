@@ -1,0 +1,342 @@
+//! 天气：什么时候下雨打雷、积雪、结冰、接雨水、闪电（原版 ServerLevel.advanceWeatherCycle / tickPrecipitation / tickThunder、LightningBolt）。
+
+use crate::level::{Event, Kind, Level, kind};
+use crate::place::{DOWN, Edits, HORIZONTAL, UP, base, facing_of, named, num, vec, withb, with};
+use crate::rules::rules;
+use glam::{DVec3, IVec3};
+use world::blocks::reg;
+use world::{AIR, BlockId, WORLD_HEIGHT};
+
+/// 避雷针能管多远。
+const ROD_RANGE: f64 = 128.0;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Weather {
+    pub raining: bool,
+    pub thundering: bool,
+    /// 还有几刻换（0 = 还没抽）。
+    pub rain_time: i32,
+    pub thunder_time: i32,
+    /// 渐变到哪了 0..1，以及上一刻。
+    pub rain: f32,
+    pub thunder: f32,
+    pub old: [f32; 2],
+    /// 闪电照亮天空还剩几刻。
+    pub flash: i32,
+    /// 地上湿了多少 0..1（光影用；下雨几秒湿透，停了慢慢干）。
+    pub wet: f32,
+}
+
+impl Default for Weather {
+    fn default() -> Self {
+        Self { raining: false, thundering: false, rain_time: 0, thunder_time: 0, rain: 0.0, thunder: 0.0, old: [0.0; 2], flash: 0, wet: 0.0 }
+    }
+}
+
+impl Weather {
+    /// Level.isRaining / isThundering。
+    pub fn is_raining(&self) -> bool {
+        self.rain > 0.2
+    }
+    pub fn is_thundering(&self) -> bool {
+        self.rain * self.thunder > 0.9
+    }
+    /// (雨, 雷) 的强度，帧内插值。雷已经乘过雨。
+    pub fn levels(&self, pt: f32) -> [f32; 2] {
+        let r = self.old[0] + (self.rain - self.old[0]) * pt;
+        [r, r * (self.old[1] + (self.thunder - self.old[1]) * pt)]
+    }
+    /// 直接定成晴 / 雨 / 雷雨（0 / 1 / 2），时长照抽。
+    pub fn set(&mut self, what: u8, lasts: i32) {
+        (self.raining, self.thundering) = (what > 0, what > 1);
+        (self.rain_time, self.thunder_time) = (lasts, lasts);
+    }
+    /// 睡着时天气也跟着快进（WeatherSleepEffect）。
+    pub fn pass(&mut self, ticks: i32) {
+        for t in [&mut self.rain_time, &mut self.thunder_time] {
+            if *t > 0 {
+                *t = (*t - ticks).max(1);
+            }
+        }
+    }
+    /// 一觉睡到天亮：雨停。
+    pub fn reset(&mut self) {
+        self.set(0, 0);
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bolt {
+    /// 劈中的那格底面中心。
+    pub pos: DVec3,
+    pub seed: u64,
+    life: i32,
+    flashes: i32,
+    /// setVisualOnly：不点火、不劈东西。
+    pub visual: bool,
+}
+
+impl Level {
+    fn between(&mut self, lo: i32, hi: i32) -> i32 {
+        lo + self.int(hi - lo + 1)
+    }
+
+    /// ServerLevel.advanceWeatherCycle。
+    pub(crate) fn advance_weather(&mut self) {
+        let mut w = self.weather.clone();
+        if w.thunder_time > 0 {
+            w.thunder_time -= 1;
+            if w.thunder_time == 0 {
+                w.thundering = !w.thundering;
+            }
+        } else {
+            w.thunder_time = if w.thundering { self.between(3600, 15600) } else { self.between(12000, 180000) };
+        }
+        if w.rain_time > 0 {
+            w.rain_time -= 1;
+            if w.rain_time == 0 {
+                w.raining = !w.raining;
+            }
+        } else {
+            w.rain_time = if w.raining { self.between(12000, 24000) } else { self.between(12000, 180000) };
+        }
+        w.old = [w.rain, w.thunder];
+        let go = |v: f32, on: bool| (v + if on { 0.01 } else { -0.01 }).clamp(0.0, 1.0);
+        w.thunder = go(w.thunder, w.thundering);
+        w.rain = go(w.rain, w.raining);
+        w.flash = (w.flash - 1).max(0);
+        w.wet = (w.wet + if w.is_raining() { 0.01 * w.rain } else { -0.002 }).clamp(0.0, 1.0);
+        self.weather = w;
+    }
+
+    /// 天黑（含天气）之前的天空光等级 → 下雨打雷以后（WeatherAttributes 的 SKY_LIGHT_LEVEL）。
+    pub(crate) fn dim(&self, level: f32) -> f32 {
+        let [rain, thunder] = self.weather.levels(1.0);
+        let k = (rain - thunder).max(0.0) * 0.3125 + thunder * 0.52734375;
+        level + (4.0 - level) * k
+    }
+}
+
+/// 这一格在淋雨（Level.isRainingAt）。`open` = 这一列露天的最低 y。
+pub fn rained(weather: &Weather, climate: world::climate::Climate, roof: i32, y: i32) -> bool {
+    weather.is_raining() && roof <= y && climate.rain && !climate.cold(y)
+}
+
+impl Edits<'_> {
+    pub(crate) fn raining_at(&self, p: IVec3) -> bool {
+        self.lv.weather.is_raining() && rained(&self.lv.weather, self.world.climate(p.x, p.z), self.world.roof(p.x, p.z), p.y)
+    }
+
+    /// FireBlock.isNearRain。
+    pub(crate) fn near_rain(&self, p: IVec3) -> bool {
+        self.lv.weather.is_raining() && (self.raining_at(p) || HORIZONTAL.iter().any(|&d| self.raining_at(p + vec(d))))
+    }
+
+    /// 每个区块：积雪、结冰、接雨水，打雷时偶尔劈一下。
+    pub(crate) fn precipitation(&mut self, center: IVec3, radius: i32) {
+        let (cx, cz) = (center.x >> 4, center.z >> 4);
+        let thunder = self.lv.weather.is_thundering() && self.lv.weather.is_raining();
+        for dz in -radius..=radius {
+            for dx in -radius..=radius {
+                let r = self.lv.random();
+                let at = IVec3::new((cx + dx) * 16 + (r & 15) as i32, 0, (cz + dz) * 16 + (r >> 4 & 15) as i32);
+                // 原版一刻 3 次、每次 1/48
+                if r >> 8 & 15 == 0 && self.world.loaded(cx + dx, cz + dz) {
+                    self.precipitate(at);
+                }
+                if thunder && self.int(100_000) == 0 && self.world.loaded(cx + dx, cz + dz) {
+                    let p = self.lightning_target(at);
+                    if self.raining_at(p) {
+                        self.lv.strike(p);
+                    }
+                }
+            }
+        }
+        self.flush();
+    }
+
+    fn precipitate(&mut self, at: IVec3) {
+        let top = at.with_y(self.world.roof(at.x, at.z));
+        if !(1..WORLD_HEIGHT).contains(&top.y) {
+            return;
+        }
+        let below = top + vec(DOWN);
+        let c = self.world.climate(at.x, at.z);
+        let id = self.get(below);
+        // Biome.shouldFreeze：水边先冻
+        if c.cold(below.y) && kind(id) == Kind::Liquid && reg().state(id).fluid_amount() == 8 && self.water_at(below) && num(id, "level") == 0 {
+            let edge = HORIZONTAL.iter().any(|&d| !self.water_at(below + vec(d)));
+            if edge && self.world.light(below)[1] < 10 {
+                self.set(below, base("ice"));
+            }
+        }
+        if !self.lv.weather.is_raining() || !c.rain {
+            return;
+        }
+        let snow = base("snow");
+        if c.cold(top.y) && self.world.light(top)[1] < 10 && self.get(top) == AIR && self.survives(snow, top) {
+            self.set(top, snow);
+        }
+        // CauldronBlock / LayeredCauldronBlock.handlePrecipitation
+        let id = self.get(below);
+        if kind(id) == Kind::Cauldron {
+            let (full, odds) = if c.cold(below.y) { ("powder_snow_cauldron", 0.1) } else { ("water_cauldron", 0.05) };
+            if self.float() < odds {
+                if named(id, "cauldron") {
+                    self.set(below, base(full));
+                } else if named(id, full) && num(id, "level") < 3 {
+                    let n = num(id, "level") + 1;
+                    self.set(below, with(id, "level", if n == 2 { "2" } else { "3" }));
+                }
+            }
+        }
+    }
+
+    /// ServerLevel.findLightningTargetAround：128 格内的避雷针优先，然后是附近露天的活物。
+    fn lightning_target(&mut self, at: IVec3) -> IVec3 {
+        let top = at.with_y(self.world.roof(at.x, at.z));
+        let rods: Vec<IVec3> = self.lv.rods.iter().copied().filter(|r| (*r - top).as_dvec3().length() <= ROD_RANGE && self.loaded_at(*r)).collect();
+        let mut best: Option<IVec3> = None;
+        for r in rods {
+            if kind(self.get(r)) != Kind::Rod {
+                self.lv.rods.remove(&r);
+            } else if self.world.roof(r.x, r.z) == r.y + 1 && best.is_none_or(|b| (r - top).length_squared() < (b - top).length_squared()) {
+                best = Some(r);
+            }
+        }
+        if let Some(r) = best {
+            return r + vec(UP);
+        }
+        let near = |b: &crate::level::Body| {
+            let c = (b.bbox.min + b.bbox.max) / 2.0;
+            let d = (c - top.as_dvec3() - 0.5).abs();
+            b.living && d.x < 3.8 && d.z < 3.8 && b.bbox.max.y > top.y as f64 - 3.0 && self.world.roof(c.x.floor() as i32, c.z.floor() as i32) <= b.bbox.min.y.ceil() as i32
+        };
+        match self.lv.bodies.iter().find(|b| near(b)) {
+            Some(b) => {
+                let c = (b.bbox.min + b.bbox.max) / 2.0;
+                c.with_y(b.bbox.min.y).floor().as_ivec3()
+            }
+            None => top,
+        }
+    }
+
+    /// LightningBolt.tick。
+    pub(crate) fn tick_bolts(&mut self) {
+        let mut bolts = std::mem::take(&mut self.lv.bolts);
+        bolts.retain_mut(|b| {
+            if b.life == 2 {
+                let (p, q) = (0.8 + self.float() * 0.2, 0.5 + self.float() * 0.2);
+                for (name, volume, pitch) in [("thunder", 10000.0, p), ("impact", 2.0, q)] {
+                    self.lv.events.push(Event::Sound { pos: b.pos, name: format!("entity.lightning_bolt.{name}"), volume, pitch });
+                }
+                if !b.visual {
+                    self.bolt_fire(b.pos, 4);
+                }
+                self.bolt_hit((b.pos - DVec3::Y * 1.0e-6).floor().as_ivec3());
+            }
+            b.life -= 1;
+            if b.life < 0 {
+                if b.flashes == 0 {
+                    return false;
+                }
+                if b.life < -self.int(10) {
+                    b.flashes -= 1;
+                    b.life = 1;
+                    b.seed = self.lv.random() as u64;
+                    if !b.visual {
+                        self.bolt_fire(b.pos, 0);
+                    }
+                }
+            }
+            if b.life >= 0 {
+                self.lv.weather.flash = 2;
+            }
+            if b.life >= 0 && !b.visual {
+                let near = |p: DVec3, h: f64| (p.x - b.pos.x).abs() < 3.3 && (p.z - b.pos.z).abs() < 3.3 && p.y + h > b.pos.y - 3.0 && p.y < b.pos.y + 9.0;
+                for l in &mut self.lv.loose {
+                    if near(l.pos, 0.25) {
+                        l.stack = None;
+                    }
+                }
+                for i in 0..self.lv.bodies.len() {
+                    let c = self.lv.bodies[i].bbox;
+                    if near((c.min + c.max).with_y(0.0) / 2.0 + DVec3::Y * c.min.y, c.max.y - c.min.y) {
+                        self.lv.events.push(Event::Zap { body: i });
+                    }
+                }
+            }
+            true
+        });
+        bolts.append(&mut self.lv.bolts);
+        self.lv.bolts = bolts;
+        self.flush();
+    }
+
+    fn bolt_fire(&mut self, at: DVec3, extra: i32) {
+        let p = at.floor().as_ivec3();
+        let light = |e: &mut Self, q: IVec3| {
+            if e.get(q) == AIR && e.fire_ok(q) {
+                let s = e.fire_state(q, 0);
+                e.set(q, s);
+            }
+        };
+        light(self, p);
+        for _ in 0..extra {
+            let q = p + IVec3::new(self.int(3) - 1, self.int(3) - 1, self.int(3) - 1);
+            light(self, q);
+        }
+    }
+
+    /// 劈中的那格：避雷针通电，铜擦干净。
+    fn bolt_hit(&mut self, p: IVec3) {
+        let id = self.get(p);
+        let mut struck = p;
+        if kind(id) == Kind::Rod {
+            self.set(p, withb(id, "powered", true));
+            self.lv.schedule(p, 8, 0, false);
+            self.lv.puff("spark", p.as_dvec3() + 0.5, DVec3::splat(0.5), 12);
+            struck = p - vec(facing_of(id));
+        }
+        let before = |e: &Self, q: IVec3| -> Option<BlockId> {
+            let n = reg().block(e.get(q)).name;
+            rules().axe.get(n).filter(|a| !n.starts_with("waxed_") && a.1 == "item.axe.scrape").map(|a| base(&a.0))
+        };
+        let id = self.get(struck);
+        if !reg().block(id).name.contains("copper") && kind(id) != Kind::Rod {
+            return;
+        }
+        while let Some(to) = before(self, struck) {
+            let id = self.get(struck);
+            self.swap_block(struck, id, to);
+        }
+        for _ in 0..self.int(3) + 3 {
+            let mut at = struck;
+            for _ in 0..self.int(8) + 1 {
+                let next = (0..10).find_map(|_| {
+                    let q = at + IVec3::new(self.int(3) - 1, self.int(3) - 1, self.int(3) - 1);
+                    reg().block(self.get(q)).class.starts_with("Weathering").then_some(q)
+                });
+                let Some(q) = next else { break };
+                if let Some(to) = before(self, q) {
+                    let id = self.get(q);
+                    self.swap_block(q, id, to);
+                }
+                self.lv.puff("spark", q.as_dvec3() + 0.5, DVec3::splat(0.6), 8);
+                at = q;
+            }
+        }
+    }
+}
+
+impl Level {
+    /// 往这一格劈一道闪电。
+    pub fn strike(&mut self, p: IVec3) {
+        self.strike_as(p, false);
+    }
+
+    pub fn strike_as(&mut self, p: IVec3, visual: bool) {
+        let (seed, flashes) = (self.random() as u64, self.int(3) + 1);
+        self.bolts.push(Bolt { pos: p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), seed, life: 2, flashes, visual });
+    }
+}

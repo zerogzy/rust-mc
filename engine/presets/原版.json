@@ -1,0 +1,7 @@
+{
+  "modules": [
+    { "enabled": true, "file": "vanilla_light.wgsl", "params": {} },
+    { "enabled": true, "file": "vanilla_sky.wgsl", "params": {} },
+    { "enabled": true, "file": "vanilla_clouds.wgsl", "params": {} }
+  ]
+}

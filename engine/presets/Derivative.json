@@ -1,0 +1,157 @@
+{
+  "modules": [
+    {
+      "enabled": true,
+      "file": "lighting.wgsl",
+      "params": {
+        "albedo_boost": 1.0,
+        "cloud_shadow": 1.0,
+        "ground_bounce": 0.30000001192092896,
+        "min_light": 0.0020000000949949026,
+        "min_tint": [
+          0.699999988079071,
+          0.800000011920929,
+          1.0
+        ],
+        "moon_strength": 0.15000000596046448,
+        "moon_tint": [
+          0.6000000238418579,
+          0.699999988079071,
+          1.0
+        ],
+        "saturation": 1.0,
+        "sky_ambient": 1.0,
+        "sun_strength": 1.0,
+        "sun_tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "vanilla_shade": 0.0,
+        "wrap": 0.0
+      }
+    },
+    {
+      "enabled": true,
+      "file": "sky.wgsl",
+      "params": {
+        "atmo_height": 100.0,
+        "ground_albedo": 0.30000001192092896,
+        "haze": 0.0,
+        "haze_dist": 20000.0,
+        "height_scale": 1.0,
+        "mie_absorb": 4.400000095367432,
+        "mie_g": 0.800000011920929,
+        "mie_height": 1.2000000476837158,
+        "mie_strength": 3.996000051498413,
+        "moon_bright": 0.6000000238418579,
+        "moon_color": [
+          0.8500000238418579,
+          0.8999999761581421,
+          1.0
+        ],
+        "moon_size": 0.6000000238418579,
+        "night_color": [
+          0.25,
+          0.3499999940395355,
+          0.6000000238418579
+        ],
+        "night_sky": 0.019999999552965164,
+        "ozone": 1.0,
+        "ozone_center": 25.0,
+        "ozone_width": 15.0,
+        "planet_radius": 6360.0,
+        "ray_color": [
+          0.1753000020980835,
+          0.40959998965263367,
+          1.0
+        ],
+        "ray_height": 8.0,
+        "ray_strength": 33.099998474121094,
+        "sea_level": 64.0,
+        "star_bright": 1.0,
+        "star_density": 0.004000000189989805,
+        "sun_color": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "sun_disk": 30.0,
+        "sun_illum": 10.0,
+        "sun_size": 0.5299999713897705
+      }
+    },
+    {
+      "enabled": true,
+      "file": "iterationt_clouds.wgsl",
+      "params": {
+        "altitude": 2000.0,
+        "base_scale": 0.000699999975040555,
+        "bottom_brightness": 0.15000000596046448,
+        "coverage": 0.2800000011920929,
+        "coverage_offset": 0.6800000071525574,
+        "density": 1.0,
+        "detail_scale": 0.007000000216066837,
+        "detail_strength": 1.0,
+        "fade": true,
+        "outscatter": 1.2999999523162842,
+        "planet_radius": 6360000.0,
+        "quality": 1.0,
+        "scale": 0.5,
+        "shadow": true,
+        "shadow_range": 4096.0,
+        "shadow_strength": 1.0,
+        "skylighting": 1.0,
+        "speed": 1.0,
+        "sunlighting": 1.0,
+        "thickness": 1000.0
+      }
+    },
+    {
+      "enabled": true,
+      "file": "derivative_dof.wgsl",
+      "params": {
+        "anamorphic": 1.0,
+        "aperture_f": 2.799999952316284,
+        "chroma": true,
+        "focus_mode": 0,
+        "focusing_speed": 6.0,
+        "intensity": 0.05000000074505806,
+        "manual_focus": 5.0,
+        "samples": 48
+      }
+    },
+    {
+      "enabled": true,
+      "file": "derivative_grade.wgsl",
+      "params": {
+        "auto_exposure": true,
+        "bloom": true,
+        "bloom_amount": 1.0,
+        "blur_samples": 1,
+        "brightness": 1.0,
+        "cinematic": true,
+        "color_grading": true,
+        "contrast": 1.0,
+        "exposure_bias": 0.0,
+        "exposure_speed": 1.0,
+        "gamma": 1.0,
+        "manual_exposure": 12.0,
+        "purkinje": true,
+        "saturation": 0.8999999761581421,
+        "vignette": true,
+        "vignette_strength": 3.0,
+        "white_balance": 7200.0
+      }
+    },
+    {
+      "enabled": true,
+      "file": "derivative_final.wgsl",
+      "params": {
+        "cas": true,
+        "cas_strength": 0.30000001192092896,
+        "dither": true
+      }
+    }
+  ]
+}

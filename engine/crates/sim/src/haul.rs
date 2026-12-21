@@ -1,0 +1,261 @@
+//! 空手搬东西（Carry On）：潜行右键把箱子、熔炉这类存着东西的方块连里面的一起抱起来，或者抱起一只动物；再右键放下、摞到别的动物头上。
+//! 规矩照 PickupHandler / PlacementHandler。
+
+use crate::collide::Aabb;
+use crate::level::{BlockEntity, Kind, kind};
+use crate::place::Edits;
+use crate::mob::{Mob, Mobs, Tie, bee::Hive, flag};
+use crate::place::Use;
+use glam::{DVec3, IVec3};
+use world::BlockId;
+use world::blocks::reg;
+
+/// 离多近才抱得动（格，量到脚底）。
+pub const REACH: f64 = 2.5;
+/// 最多摞几只。
+const STACK: usize = 10;
+
+/// 手上抱着的。
+#[derive(Clone, Debug)]
+pub enum Load {
+    Block { id: BlockId, inside: Option<BlockEntity>, hive: Option<Hive> },
+    Beast(Box<Mob>),
+}
+
+impl Load {
+    /// 抱着走得多慢（CarryOnCommon.potionLevel → 缓慢效果，每级 15%）。
+    pub fn burden(&self) -> f32 {
+        let level = match self {
+            // 原版看 NBT 有多长，差不多十一格东西一级
+            Load::Block { inside, .. } => inside.as_ref().map_or(0, |b| b.items.iter().flatten().count() * 45 / 500),
+            Load::Beast(m) => (m.width() * m.height()) as usize,
+        };
+        1.0 - 0.15 * (level.min(4) + 1) as f32
+    }
+
+    /// 画出来有多宽（胳膊张多开）。
+    pub fn width(&self) -> f32 {
+        match self {
+            Load::Block { id, .. } => span(*id, 0),
+            Load::Beast(m) => m.width() as f32 * 0.9,
+        }
+    }
+
+    pub fn height(&self) -> f32 {
+        match self {
+            Load::Block { id, .. } => span(*id, 1),
+            Load::Beast(m) => m.height() as f32,
+        }
+    }
+}
+
+/// 选中框沿一个轴有多长（没有就算一格）。
+fn span(id: BlockId, axis: usize) -> f32 {
+    let b = reg().outline(reg().default_of(reg().block(id).name).unwrap_or(id));
+    let (lo, hi) = b.iter().fold((1.0f32, 0.0f32), |a, b| (a.0.min(b[axis]), a.1.max(b[axis + 3])));
+    if hi > lo { hi - lo } else { 1.0 }
+}
+
+/// 这种方块抱不抱得动：存着东西的才行；门、床、浴缸这种一件占几格的不行。
+pub fn movable(id: BlockId, creative: bool) -> bool {
+    let b = reg().block(id);
+    let many = b.is("AbstractBedBlock") || b.is("DoorBlock") || b.is("DoublePlantBlock") || b.is("MovingPistonBlock") || b.has("half") && !b.is("TrapDoorBlock") || crate::furniture::shape::many(id);
+    (b.is("BaseEntityBlock") || crate::level::has_entity(kind(id))) && !many && (creative || b.hardness >= 0.0)
+}
+
+/// 放下时照新位置来的属性，别的（亮着没、蜜有多满、塞了几本书）照旧。
+const FRESH: [&str; 21] = [
+    "facing", "axis", "type", "face", "rotation", "waterlogged", "north", "east", "south", "west", "up", "down", "attachment", "attached", "hanging", "half", "shape", "bottom", "distance", "enabled", "orientation",
+];
+
+impl Edits<'_> {
+    /// 抱起这一格，什么都不掉。
+    pub fn lift(&mut self, p: IVec3, creative: bool) -> Option<(BlockId, Option<BlockEntity>)> {
+        let id = self.get(p);
+        if !movable(id, creative) {
+            return None;
+        }
+        let mut inside = self.lv.entities.remove(&p);
+        if let Some(b) = &mut inside {
+            b.viewers = 0;
+            if let Some(h) = &mut b.home {
+                for l in std::mem::take(&mut h.links) {
+                    self.lv.unlink(p, IVec3::from(l));
+                }
+            }
+        }
+        self.analog_changed(p);
+        let left = self.leftover(id);
+        self.set(p, left);
+        Some((id, inside))
+    }
+
+    /// 把抱着的方块放下。
+    pub fn put_down(&mut self, id: BlockId, inside: &Option<BlockEntity>, u: Use, player: &Aabb) -> Option<(IVec3, BlockId)> {
+        let r = reg();
+        let item = r.item_id(id)?;
+        let (p, new) = self.place(item, u, player)?;
+        let mut to = new;
+        if r.block(new).name == r.block(id).name {
+            for q in &r.block(id).props {
+                if !FRESH.contains(&q.name)
+                    && let Some(v) = r.get(id, q.name)
+                {
+                    to = r.with(to, q.name, v);
+                }
+            }
+        }
+        self.set_load(p, to, inside);
+        Some((p, to))
+    }
+
+    /// 直接摆到 p（死的时候就近放）。
+    pub fn set_load(&mut self, p: IVec3, id: BlockId, inside: &Option<BlockEntity>) {
+        if self.get(p) != id {
+            self.set(p, id);
+        }
+        if let Some(b) = inside {
+            self.lv.restore(p, kind(id), b.clone());
+            self.analog_changed(p);
+        }
+        if crate::furniture::ticks(kind(id)) || matches!(kind(id), Kind::Cage) {
+            self.lv.schedule(p, 100, 0, false);
+        }
+    }
+}
+
+impl Mobs {
+    /// 这只抱不抱得动。
+    pub fn liftable(&self, i: usize, from: DVec3, creative: bool) -> bool {
+        let m = &self.list[i];
+        m.alive() && m.invul == 0 && m.kind != crate::mob::Kind::Scarecrow && m.pos.distance_squared(from) < REACH * REACH && (creative || m.width() <= 1.5 && m.height() <= 2.5)
+    }
+
+    /// 抱起来：绳子掉地上，头上摞着的下来。
+    pub fn lift(&mut self, i: usize) -> Mob {
+        let mut m = self.list.remove(i);
+        for o in self.list.iter_mut() {
+            if o.on == m.id {
+                o.on = 0;
+            }
+            if o.leash == Some(Tie::Mob(m.id)) {
+                o.leash = None;
+                self.out.drop(m.pos, "lead", 1);
+            }
+        }
+        if m.leash.take().is_some() {
+            self.out.drop(m.pos, "lead", 1);
+        }
+        m.set_down();
+        m
+    }
+
+    /// 放到 at。
+    pub fn set_beast(&mut self, mut m: Mob, at: DVec3) -> u32 {
+        (m.pos, m.old) = (at, at);
+        let (say, volume) = (m.kind.spec().voice.idle, m.kind.spec().voice.volume);
+        let pitch = self.pitch(m.baby());
+        self.out.cry(at, say, volume, pitch);
+        let (peck, head) = (m.peck, m.yaw);
+        let id = self.add(m);
+        if let Some(k) = self.find(id) {
+            let m = &mut self.list[k];
+            (m.peck, m.head) = (peck.max(1), head);
+            m.set(flag::KEEP, true);
+        }
+        id
+    }
+
+    /// 摞到第 i 只上面。放不上去原样还回来。
+    pub fn heap(&mut self, m: Mob, i: usize) -> Result<(), Mob> {
+        // 先爬到最上面那只
+        let mut top = i;
+        let mut below = self.list[i].on;
+        let mut n = 1;
+        while let Some(k) = (below != 0).then(|| self.find(below)).flatten() {
+            (below, n) = (self.list[k].on, n + 1);
+        }
+        while let Some(k) = self.list.iter().position(|o| o.on == self.list[top].id) {
+            (top, n) = (k, n + 1);
+        }
+        let t = &self.list[top];
+        if n >= STACK || m.width() * m.height() > t.width() * t.height() || !t.alive() {
+            return Err(m);
+        }
+        let (on, at) = (t.id, t.pos + DVec3::Y * t.height());
+        let id = self.set_beast(m, at);
+        if let Some(k) = self.find(id) {
+            self.list[k].on = on;
+        }
+        Ok(())
+    }
+
+    /// 摞着的跟着最底下那只走。没有摞着的时候什么也不做。
+    pub(crate) fn follow(&mut self) {
+        for i in 0..self.list.len() {
+            let mut at = self.list[i].on;
+            if at == 0 {
+                continue;
+            }
+            let (mut high, mut base) = (0.0, None);
+            for _ in 0..STACK {
+                let Some(k) = self.find(at).filter(|&k| self.list[k].alive()) else { break };
+                high += self.list[k].height();
+                (base, at) = (Some((self.list[k].pos, self.list[k].yaw)), self.list[k].on);
+                if at == 0 {
+                    break;
+                }
+            }
+            let m = &mut self.list[i];
+            match base {
+                Some((p, yaw)) => {
+                    (m.pos, m.vel, m.fall, m.on_ground) = (p + DVec3::Y * high, DVec3::ZERO, 0.0, true);
+                    let turn = (yaw - m.yaw + 180.0).rem_euclid(360.0) - 180.0;
+                    m.yaw += turn * 0.3;
+                    m.head = m.yaw;
+                    (m.stride, m.stride_o) = (0.0, 0.0);
+                }
+                None => m.on = 0,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::item::Stack;
+    use crate::mob::Kind as Beast;
+
+    #[test]
+    fn what_can_be_carried() {
+        let d = |n: &str| reg().default_of(n).expect(n);
+        for n in ["chest", "furnace", "barrel", "hopper", "beehive", "oak_sign", "shulker_box", "dispenser", "campfire"] {
+            assert!(movable(d(n), false), "{n}");
+        }
+        for n in ["stone", "red_bed", "oak_door", "oak_log", "grass_block", "moving_piston"] {
+            assert!(!movable(d(n), false), "{n}");
+        }
+        let full = BlockEntity { items: vec![Stack::named("stone", 64); 27], ..Default::default() };
+        let light = Load::Block { id: d("chest"), inside: None, hive: None }.burden();
+        let heavy = Load::Block { id: d("chest"), inside: Some(full), hive: None }.burden();
+        assert!((light - 0.85).abs() < 1e-5 && (heavy - 0.55).abs() < 1e-5);
+    }
+
+    #[test]
+    fn piles_of_animals() {
+        let mut m = Mobs::new(3);
+        let p = DVec3::new(0.5, 64.0, 0.5);
+        let cow = m.spawn(Beast::Cow, p, false, false);
+        m.spawn(Beast::Chicken, p + DVec3::X, false, false);
+        let hen = m.lift(1);
+        assert_eq!(m.count(), 1);
+        m.heap(hen, 0).unwrap();
+        m.follow();
+        assert!(m.list[1].on == cow && m.list[1].pos.y > 65.0);
+        // 大的摞不到小的上面
+        let big = m.lift(0);
+        assert_eq!(m.list[0].on, 0);
+        assert!(m.heap(big, 0).is_err());
+    }
+}

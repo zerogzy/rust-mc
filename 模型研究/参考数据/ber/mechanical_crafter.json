@@ -1,0 +1,3103 @@
+{
+  "type": "create:mechanical_crafter",
+  "renderer": "com.simibubi.create.content.kinetics.crafter.MechanicalCrafterRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/cogwheel_shaftless": {
+      "vertex_count": 144,
+      "sprites": ["create:block/cogwheel"],
+      "bounds": [
+        [-0.0625, 0.375, -0.0625],
+        [1.0625, 0.625, 1.0625]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow": {
+      "vertex_count": 52,
+      "sprites": ["create:block/crafter_thingies"],
+      "bounds": [
+        [-0.0625, 0.75, 0.3125],
+        [0, 1, 0.6875]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=up",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=up",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=up",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=up",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0.46793, 0, 0.883766, -0.175848, 0, 1, 0, 0],
+          "fit_max_error": 1.115951e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=up",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=up",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, -0.109734, 0, -0.993961, 1.051847, 0, 1, 0, 0],
+          "fit_max_error": 3.861816e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=left",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.412148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=left",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.412148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=left",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.412148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=left",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0.46793, 0, 0.883766, -0.175848, 0, 1, 0, 0],
+          "fit_max_error": 1.115951e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.412148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=left",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.412148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=left",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, -0.109734, 0, -0.993961, 1.051847, 0, 1, 0, 0],
+          "fit_max_error": 3.861816e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.412148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=down",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, -1, 0, 1, 1, 0, 0, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=down",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, -1, 0, 1, 1, 0, 0, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=down",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, -1, 0, 1, 1, 0, 0, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=down",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0.46793, 0, 0.883766, -0.175848, 0, 1, 0, 0],
+          "fit_max_error": 1.115951e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, -1, 0, 1, 1, 0, 0, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=down",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, -1, 0, 1, 1, 0, 0, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=down",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, -0.109734, 0, -0.993961, 1.051847, 0, 1, 0, 0],
+          "fit_max_error": 3.861816e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, -1, 0, 1, 1, 0, 0, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=right",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, -1, 1, 1, 0, 0, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=right",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, -1, 1, 1, 0, 0, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=right",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, -1, 1, 1, 0, 0, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=right",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0.46793, 0, 0.883766, -0.175848, 0, 1, 0, 0],
+          "fit_max_error": 1.115951e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, -1, 1, 1, 0, 0, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=right",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, -1, 1, 1, 0, 0, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=north,pointing=right",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, -0.109734, 0, -0.993961, 1.051847, 0, 1, 0, 0],
+          "fit_max_error": 3.861816e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, -1, 1, 1, 0, 0, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=up",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=up",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=up",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=up",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0.46793, 0, 0.883766, -0.175848, 0, 1, 0, 0],
+          "fit_max_error": 1.115951e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=up",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=up",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, -0.109734, 0, -0.993961, 1.051847, 0, 1, 0, 0],
+          "fit_max_error": 3.861816e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=left",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, 1, 0, -0.999999, 0, 0, 1],
+          "fit_max_error": 1.412148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=left",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, 1, 0, -0.999999, 0, 0, 1],
+          "fit_max_error": 1.412148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=left",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, 1, 0, -0.999999, 0, 0, 1],
+          "fit_max_error": 1.412148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=left",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0.46793, 0, 0.883766, -0.175848, 0, 1, 0, 0],
+          "fit_max_error": 1.115951e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, 1, 0, -0.999999, 0, 0, 1],
+          "fit_max_error": 1.412148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=left",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, 1, 0, -0.999999, 0, 0, 1],
+          "fit_max_error": 1.412148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=left",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, -0.109734, 0, -0.993961, 1.051847, 0, 1, 0, 0],
+          "fit_max_error": 3.861816e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, 1, 0, -0.999999, 0, 0, 1],
+          "fit_max_error": 1.412148e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=down",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, -1, 0, 1, -1, 0, 0, 1],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=down",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, -1, 0, 1, -1, 0, 0, 1],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=down",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, -1, 0, 1, -1, 0, 0, 1],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=down",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0.46793, 0, 0.883766, -0.175848, 0, 1, 0, 0],
+          "fit_max_error": 1.115951e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, -1, 0, 1, -1, 0, 0, 1],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=down",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, -1, 0, 1, -1, 0, 0, 1],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=down",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, -0.109734, 0, -0.993961, 1.051847, 0, 1, 0, 0],
+          "fit_max_error": 3.861816e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, -1, 0, 1, -1, 0, 0, 1],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=right",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0, 0, -1, 1, -0.999999, 0, 0, 1],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=right",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0, 0, -1, 1, -0.999999, 0, 0, 1],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=right",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0, 0, -1, 1, -0.999999, 0, 0, 1],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=right",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0.46793, 0, 0.883766, -0.175848, 0, 1, 0, 0],
+          "fit_max_error": 1.115951e-07,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0, 0, -1, 1, -0.999999, 0, 0, 1],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=right",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0.382683, 0, -0.923879, 0.770598, 0, 1, 0, 0],
+          "fit_max_error": 5.412002e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0, 0, -1, 1, -0.999999, 0, 0, 1],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=south,pointing=right",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, -0.109734, 0, -0.993961, 1.051847, 0, 1, 0, 0],
+          "fit_max_error": 3.861816e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0, 0, -1, 1, -0.999999, 0, 0, 1],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=up",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=up",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=up",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=up",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.46793, 0, 0.883766, -0.175848, 0.883766, 0, -0.46793, 0.292082],
+          "fit_max_error": 6.829993e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=up",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=up",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, -0.109734, 0, -0.993961, 1.051847, -0.993961, 0, 0.109734, 0.942113],
+          "fit_max_error": 8.097112e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=left",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=left",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=left",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=left",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.46793, 0, 0.883766, -0.175848, 0.883766, 0, -0.46793, 0.292082],
+          "fit_max_error": 6.829993e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=left",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=left",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, -0.109734, 0, -0.993961, 1.051847, -0.993961, 0, 0.109734, 0.942113],
+          "fit_max_error": 8.097112e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=down",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -1, 0, 1, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=down",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -1, 0, 1, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=down",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -1, 0, 1, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=down",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.46793, 0, 0.883766, -0.175848, 0.883766, 0, -0.46793, 0.292082],
+          "fit_max_error": 6.829993e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -1, 0, 1, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=down",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -1, 0, 1, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=down",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, -0.109734, 0, -0.993961, 1.051847, -0.993961, 0, 0.109734, 0.942113],
+          "fit_max_error": 8.097112e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -1, 0, 1, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=right",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=right",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=right",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=right",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.46793, 0, 0.883766, -0.175848, 0.883766, 0, -0.46793, 0.292082],
+          "fit_max_error": 6.829993e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=right",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=west,pointing=right",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, -0.109734, 0, -0.993961, 1.051847, -0.993961, 0, 0.109734, 0.942113],
+          "fit_max_error": 8.097112e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=up",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=up",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=up",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=up",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.46793, 0, 0.883766, -0.175848, 0.883766, 0, -0.46793, 0.292082],
+          "fit_max_error": 6.829993e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=up",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=up",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, -0.109734, 0, -0.993961, 1.051847, -0.993961, 0, 0.109734, 0.942113],
+          "fit_max_error": 8.097112e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=left",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=left",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=left",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=left",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.46793, 0, 0.883766, -0.175848, 0.883766, 0, -0.46793, 0.292082],
+          "fit_max_error": 6.829993e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=left",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=left",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, -0.109734, 0, -0.993961, 1.051847, -0.993961, 0, 0.109734, 0.942113],
+          "fit_max_error": 8.097112e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=down",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, -1, 0, 1, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=down",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, -1, 0, 1, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=down",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, -1, 0, 1, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=down",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.46793, 0, 0.883766, -0.175848, 0.883766, 0, -0.46793, 0.292082],
+          "fit_max_error": 6.829993e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, -1, 0, 1, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=down",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, -1, 0, 1, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=down",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, -0.109734, 0, -0.993961, 1.051847, -0.993961, 0, 0.109734, 0.942113],
+          "fit_max_error": 8.097112e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, -1, 0, 1, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=right",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=right",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=right",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=right",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.46793, 0, 0.883766, -0.175848, 0.883766, 0, -0.46793, 0.292082],
+          "fit_max_error": 6.829993e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=right",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0.382683, 0, -0.923879, 0.770598, -0.923879, 0, -0.382683, 1.153281],
+          "fit_max_error": 6.402380e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_crafter",
+      "state": "facing=east,pointing=right",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 196,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/cogwheel_shaftless",
+          "start": 0,
+          "count": 144,
+          "matrix_3x4_row_major": [0, 1, 0, 0, -0.109734, 0, -0.993961, 1.051847, -0.993961, 0, 0.109734, 0.942113],
+          "fit_max_error": 8.097112e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_crafter/arrow",
+          "start": 144,
+          "count": 52,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 1.742290e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,4336 @@
+{
+  "note": "从 renderByItem 起截：原版 ItemRenderer 先套物品模型 display 里这个场合的变换、再 translate(-0.5,-0.5,-0.5)，然后调 renderByItem；CustomRenderedItemModelRenderer 又 translate(0.5,0.5,0.5)。矩阵是相对这一点的。",
+  "items": {
+    "create:cardboard_sword": {
+      "renderer": "com.simibubi.create.content.equipment.tool.CardboardSwordItemRenderer",
+      "frames": [
+        {
+          "context": "gui",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 200,
+          "parts": [
+            {
+              "name": "item_original create:cardboard_sword",
+              "start": 0,
+              "count": 200,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "gui",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 200,
+          "parts": [
+            {
+              "name": "item_original create:cardboard_sword",
+              "start": 0,
+              "count": 200,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "firstperson_righthand",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 72,
+          "parts": [
+            {
+              "name": "baked create:item/cardboard_sword/item_in_hand",
+              "start": 0,
+              "count": 72,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "firstperson_righthand",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 72,
+          "parts": [
+            {
+              "name": "baked create:item/cardboard_sword/item_in_hand",
+              "start": 0,
+              "count": 72,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "thirdperson_righthand",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 72,
+          "parts": [
+            {
+              "name": "baked create:item/cardboard_sword/item_in_hand",
+              "start": 0,
+              "count": 72,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "thirdperson_righthand",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 72,
+          "parts": [
+            {
+              "name": "baked create:item/cardboard_sword/item_in_hand",
+              "start": 0,
+              "count": 72,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "ground",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 72,
+          "parts": [
+            {
+              "name": "baked create:item/cardboard_sword/item_in_hand",
+              "start": 0,
+              "count": 72,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "ground",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 72,
+          "parts": [
+            {
+              "name": "baked create:item/cardboard_sword/item_in_hand",
+              "start": 0,
+              "count": 72,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "fixed",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 72,
+          "parts": [
+            {
+              "name": "baked create:item/cardboard_sword/item_in_hand",
+              "start": 0,
+              "count": 72,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "fixed",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 72,
+          "parts": [
+            {
+              "name": "baked create:item/cardboard_sword/item_in_hand",
+              "start": 0,
+              "count": 72,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "head",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 72,
+          "parts": [
+            {
+              "name": "baked create:item/cardboard_sword/item_in_hand",
+              "start": 0,
+              "count": 72,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "head",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 72,
+          "parts": [
+            {
+              "name": "baked create:item/cardboard_sword/item_in_hand",
+              "start": 0,
+              "count": 72,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        }
+      ]
+    },
+    "create:extendo_grip": {
+      "renderer": "com.simibubi.create.content.equipment.extendoGrip.ExtendoGripItemRenderer",
+      "frames": [
+        {
+          "context": "gui",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 520,
+          "parts": [
+            {
+              "name": "item_original create:extendo_grip",
+              "start": 0,
+              "count": 112,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 112,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.524595, 0.225482, 0.534397, 0, -0.123311, 0.98947, 0.069106],
+              "fit_max_error": 4.656613e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 136,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.974247, 0.225483, 0.897398, 0, -0.229006, -0.98947, -0.016221],
+              "fit_max_error": 9.313226e-10,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 160,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.524595, 0.225482, 0.229944, 0, -0.123311, 0.98947, -0.174213],
+              "fit_max_error": 1.387779e-17,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 184,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.524595, 0.225483, 0.590603, 0, -0.123311, -0.98947, 0.069106],
+              "fit_max_error": 6.984919e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 208,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.974247, 0.225482, 0.227602, 0, -0.229006, 0.98947, -0.016221],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "uv_shift_px_u": [-1.996, -0.996, 1.996, 2.002, 2.006, 2.996, 3.998, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-12.975, -4, -0.996, 0, 2.996, 12.975],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 232,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.524595, 0.225483, 0.895056, 0, -0.123311, -0.98947, -0.174213],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:block/deployer/hand_pointing",
+              "start": 256,
+              "count": 168,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.032055, 0, 0, -1, 0.494367],
+              "fit_max_error": 2.373372e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/cog",
+              "start": 424,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            }
+          ]
+        },
+        {
+          "context": "gui",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 520,
+          "parts": [
+            {
+              "name": "item_original create:extendo_grip",
+              "start": 0,
+              "count": 112,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 112,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.524595, 0.225482, 0.534397, 0, -0.123311, 0.98947, 0.069106],
+              "fit_max_error": 4.656613e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 136,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.974247, 0.225483, 0.897398, 0, -0.229006, -0.98947, -0.016221],
+              "fit_max_error": 9.313226e-10,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 160,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.524595, 0.225482, 0.229944, 0, -0.123311, 0.98947, -0.174213],
+              "fit_max_error": 1.387779e-17,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 184,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.524595, 0.225483, 0.590603, 0, -0.123311, -0.98947, 0.069106],
+              "fit_max_error": 6.984919e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 208,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.974247, 0.225482, 0.227602, 0, -0.229006, 0.98947, -0.016221],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "uv_shift_px_u": [-1.996, -0.996, 1.996, 2.002, 2.006, 2.996, 3.998, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-12.975, -4, -0.996, 0, 2.996, 12.975],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 232,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.524595, 0.225483, 0.895056, 0, -0.123311, -0.98947, -0.174213],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:block/deployer/hand_pointing",
+              "start": 256,
+              "count": 168,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.032055, 0, 0, -1, 0.494367],
+              "fit_max_error": 2.373372e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/cog",
+              "start": 424,
+              "count": 96,
+              "matrix_3x4_row_major": [0.891006, 0.453991, 0, -0.200873, -0.453991, 0.891007, 0, 0.288304, 0, 0, 1, 0],
+              "fit_max_error": 3.614544e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            }
+          ]
+        },
+        {
+          "context": "firstperson_righthand",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 544,
+          "parts": [
+            {
+              "name": "item_original create:extendo_grip",
+              "start": 0,
+              "count": 112,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 112,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.526695, 0.207911, 0.534284, 0, -0.111952, 0.978148, 0.068497],
+              "fit_max_error": 1.396984e-09,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 136,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.978148, 0.207911, 0.898738, 0, -0.207911, -0.978148, -0.00897],
+              "fit_max_error": 9.313226e-10,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 160,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.526695, 0.207912, 0.228613, 0, -0.111952, 0.978148, -0.152408],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 184,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.526695, 0.207911, 0.590716, 0, -0.111952, -0.978148, 0.068497],
+              "fit_max_error": 4.656613e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 208,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.978148, 0.207911, 0.226262, 0, -0.207911, 0.978148, -0.00897],
+              "fit_max_error": 9.313226e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [-1.996, -0.996, 1.996, 2.002, 2.006, 2.996, 3.998, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-12.975, -4, -0.996, 0, 2.996, 12.975],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 232,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.526695, 0.207912, 0.896387, 0, -0.111952, -0.978148, -0.152409],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:block/deployer/hand_punching",
+              "start": 256,
+              "count": 192,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.031933, 0, 0, -1, 0.520124],
+              "fit_max_error": 5.383794e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/cog",
+              "start": 448,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            }
+          ]
+        },
+        {
+          "context": "firstperson_righthand",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 544,
+          "parts": [
+            {
+              "name": "item_original create:extendo_grip",
+              "start": 0,
+              "count": 112,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 112,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.526695, 0.207911, 0.534284, 0, -0.111952, 0.978148, 0.068497],
+              "fit_max_error": 1.396984e-09,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 136,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.978148, 0.207911, 0.898738, 0, -0.207911, -0.978148, -0.00897],
+              "fit_max_error": 9.313226e-10,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 160,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.526695, 0.207912, 0.228613, 0, -0.111952, 0.978148, -0.152408],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 184,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.526695, 0.207911, 0.590716, 0, -0.111952, -0.978148, 0.068497],
+              "fit_max_error": 4.656613e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 208,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.978148, 0.207911, 0.226262, 0, -0.207911, 0.978148, -0.00897],
+              "fit_max_error": 9.313226e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [-1.996, -0.996, 1.996, 2.002, 2.006, 2.996, 3.998, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-12.975, -4, -0.996, 0, 2.996, 12.975],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 232,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.526695, 0.207912, 0.896387, 0, -0.111952, -0.978148, -0.152409],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:block/deployer/hand_punching",
+              "start": 256,
+              "count": 192,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.031933, 0, 0, -1, 0.520124],
+              "fit_max_error": 5.383794e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/cog",
+              "start": 448,
+              "count": 96,
+              "matrix_3x4_row_major": [0.891006, 0.453991, 0, -0.200873, -0.453991, 0.891007, 0, 0.288304, 0, 0, 1, 0],
+              "fit_max_error": 3.614544e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            }
+          ]
+        },
+        {
+          "context": "thirdperson_righthand",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 520,
+          "parts": [
+            {
+              "name": "item_original create:extendo_grip",
+              "start": 0,
+              "count": 112,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 112,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.524595, 0.225482, 0.534397, 0, -0.123311, 0.98947, 0.069106],
+              "fit_max_error": 4.656613e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 136,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.974247, 0.225483, 0.897398, 0, -0.229006, -0.98947, -0.016221],
+              "fit_max_error": 9.313226e-10,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 160,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.524595, 0.225482, 0.229944, 0, -0.123311, 0.98947, -0.174213],
+              "fit_max_error": 1.387779e-17,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 184,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.524595, 0.225483, 0.590603, 0, -0.123311, -0.98947, 0.069106],
+              "fit_max_error": 6.984919e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 208,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.974247, 0.225482, 0.227602, 0, -0.229006, 0.98947, -0.016221],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "uv_shift_px_u": [-1.996, -0.996, 1.996, 2.002, 2.006, 2.996, 3.998, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-12.975, -4, -0.996, 0, 2.996, 12.975],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 232,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.524595, 0.225483, 0.895056, 0, -0.123311, -0.98947, -0.174213],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:block/deployer/hand_pointing",
+              "start": 256,
+              "count": 168,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.032055, 0, 0, -1, 0.494367],
+              "fit_max_error": 2.373372e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/cog",
+              "start": 424,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            }
+          ]
+        },
+        {
+          "context": "thirdperson_righthand",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 520,
+          "parts": [
+            {
+              "name": "item_original create:extendo_grip",
+              "start": 0,
+              "count": 112,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 112,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.524595, 0.225482, 0.534397, 0, -0.123311, 0.98947, 0.069106],
+              "fit_max_error": 4.656613e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 136,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.974247, 0.225483, 0.897398, 0, -0.229006, -0.98947, -0.016221],
+              "fit_max_error": 9.313226e-10,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 160,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.524595, 0.225482, 0.229944, 0, -0.123311, 0.98947, -0.174213],
+              "fit_max_error": 1.387779e-17,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 184,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.524595, 0.225483, 0.590603, 0, -0.123311, -0.98947, 0.069106],
+              "fit_max_error": 6.984919e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 208,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.974247, 0.225482, 0.227602, 0, -0.229006, 0.98947, -0.016221],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "uv_shift_px_u": [-1.996, -0.996, 1.996, 2.002, 2.006, 2.996, 3.998, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-12.975, -4, -0.996, 0, 2.996, 12.975],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 232,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.524595, 0.225483, 0.895056, 0, -0.123311, -0.98947, -0.174213],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:block/deployer/hand_pointing",
+              "start": 256,
+              "count": 168,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.032055, 0, 0, -1, 0.494367],
+              "fit_max_error": 2.373372e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/cog",
+              "start": 424,
+              "count": 96,
+              "matrix_3x4_row_major": [0.891006, 0.453991, 0, -0.200873, -0.453991, 0.891007, 0, 0.288304, 0, 0, 1, 0],
+              "fit_max_error": 3.614544e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            }
+          ]
+        },
+        {
+          "context": "ground",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 520,
+          "parts": [
+            {
+              "name": "item_original create:extendo_grip",
+              "start": 0,
+              "count": 112,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 112,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.524595, 0.225482, 0.534397, 0, -0.123311, 0.98947, 0.069106],
+              "fit_max_error": 4.656613e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 136,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.974247, 0.225483, 0.897398, 0, -0.229006, -0.98947, -0.016221],
+              "fit_max_error": 9.313226e-10,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 160,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.524595, 0.225482, 0.229944, 0, -0.123311, 0.98947, -0.174213],
+              "fit_max_error": 1.387779e-17,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 184,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.524595, 0.225483, 0.590603, 0, -0.123311, -0.98947, 0.069106],
+              "fit_max_error": 6.984919e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 208,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.974247, 0.225482, 0.227602, 0, -0.229006, 0.98947, -0.016221],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "uv_shift_px_u": [-1.996, -0.996, 1.996, 2.002, 2.006, 2.996, 3.998, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-12.975, -4, -0.996, 0, 2.996, 12.975],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 232,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.524595, 0.225483, 0.895056, 0, -0.123311, -0.98947, -0.174213],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:block/deployer/hand_pointing",
+              "start": 256,
+              "count": 168,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.032055, 0, 0, -1, 0.494367],
+              "fit_max_error": 2.373372e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/cog",
+              "start": 424,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            }
+          ]
+        },
+        {
+          "context": "ground",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 520,
+          "parts": [
+            {
+              "name": "item_original create:extendo_grip",
+              "start": 0,
+              "count": 112,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 112,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.524595, 0.225482, 0.534397, 0, -0.123311, 0.98947, 0.069106],
+              "fit_max_error": 4.656613e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 136,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.974247, 0.225483, 0.897398, 0, -0.229006, -0.98947, -0.016221],
+              "fit_max_error": 9.313226e-10,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 160,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.524595, 0.225482, 0.229944, 0, -0.123311, 0.98947, -0.174213],
+              "fit_max_error": 1.387779e-17,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 184,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.524595, 0.225483, 0.590603, 0, -0.123311, -0.98947, 0.069106],
+              "fit_max_error": 6.984919e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 208,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.974247, 0.225482, 0.227602, 0, -0.229006, 0.98947, -0.016221],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "uv_shift_px_u": [-1.996, -0.996, 1.996, 2.002, 2.006, 2.996, 3.998, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-12.975, -4, -0.996, 0, 2.996, 12.975],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 232,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.524595, 0.225483, 0.895056, 0, -0.123311, -0.98947, -0.174213],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:block/deployer/hand_pointing",
+              "start": 256,
+              "count": 168,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.032055, 0, 0, -1, 0.494367],
+              "fit_max_error": 2.373372e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/cog",
+              "start": 424,
+              "count": 96,
+              "matrix_3x4_row_major": [0.891006, 0.453991, 0, -0.200873, -0.453991, 0.891007, 0, 0.288304, 0, 0, 1, 0],
+              "fit_max_error": 3.614544e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            }
+          ]
+        },
+        {
+          "context": "fixed",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 520,
+          "parts": [
+            {
+              "name": "item_original create:extendo_grip",
+              "start": 0,
+              "count": 112,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 112,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.524595, 0.225482, 0.534397, 0, -0.123311, 0.98947, 0.069106],
+              "fit_max_error": 4.656613e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 136,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.974247, 0.225483, 0.897398, 0, -0.229006, -0.98947, -0.016221],
+              "fit_max_error": 9.313226e-10,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 160,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.524595, 0.225482, 0.229944, 0, -0.123311, 0.98947, -0.174213],
+              "fit_max_error": 1.387779e-17,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 184,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.524595, 0.225483, 0.590603, 0, -0.123311, -0.98947, 0.069106],
+              "fit_max_error": 6.984919e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 208,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.974247, 0.225482, 0.227602, 0, -0.229006, 0.98947, -0.016221],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "uv_shift_px_u": [-1.996, -0.996, 1.996, 2.002, 2.006, 2.996, 3.998, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-12.975, -4, -0.996, 0, 2.996, 12.975],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 232,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.524595, 0.225483, 0.895056, 0, -0.123311, -0.98947, -0.174213],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:block/deployer/hand_pointing",
+              "start": 256,
+              "count": 168,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.032055, 0, 0, -1, 0.494367],
+              "fit_max_error": 2.373372e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/cog",
+              "start": 424,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            }
+          ]
+        },
+        {
+          "context": "fixed",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 520,
+          "parts": [
+            {
+              "name": "item_original create:extendo_grip",
+              "start": 0,
+              "count": 112,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 112,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.524595, 0.225482, 0.534397, 0, -0.123311, 0.98947, 0.069106],
+              "fit_max_error": 4.656613e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 136,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.974247, 0.225483, 0.897398, 0, -0.229006, -0.98947, -0.016221],
+              "fit_max_error": 9.313226e-10,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 160,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.524595, 0.225482, 0.229944, 0, -0.123311, 0.98947, -0.174213],
+              "fit_max_error": 1.387779e-17,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 184,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.524595, 0.225483, 0.590603, 0, -0.123311, -0.98947, 0.069106],
+              "fit_max_error": 6.984919e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 208,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.974247, 0.225482, 0.227602, 0, -0.229006, 0.98947, -0.016221],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "uv_shift_px_u": [-1.996, -0.996, 1.996, 2.002, 2.006, 2.996, 3.998, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-12.975, -4, -0.996, 0, 2.996, 12.975],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 232,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.524595, 0.225483, 0.895056, 0, -0.123311, -0.98947, -0.174213],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:block/deployer/hand_pointing",
+              "start": 256,
+              "count": 168,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.032055, 0, 0, -1, 0.494367],
+              "fit_max_error": 2.373372e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/cog",
+              "start": 424,
+              "count": 96,
+              "matrix_3x4_row_major": [0.891006, 0.453991, 0, -0.200873, -0.453991, 0.891007, 0, 0.288304, 0, 0, 1, 0],
+              "fit_max_error": 3.614544e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            }
+          ]
+        },
+        {
+          "context": "head",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 520,
+          "parts": [
+            {
+              "name": "item_original create:extendo_grip",
+              "start": 0,
+              "count": 112,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 112,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.524595, 0.225482, 0.534397, 0, -0.123311, 0.98947, 0.069106],
+              "fit_max_error": 4.656613e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 136,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.974247, 0.225483, 0.897398, 0, -0.229006, -0.98947, -0.016221],
+              "fit_max_error": 9.313226e-10,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 160,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.524595, 0.225482, 0.229944, 0, -0.123311, 0.98947, -0.174213],
+              "fit_max_error": 1.387779e-17,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 184,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.524595, 0.225483, 0.590603, 0, -0.123311, -0.98947, 0.069106],
+              "fit_max_error": 6.984919e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 208,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.974247, 0.225482, 0.227602, 0, -0.229006, 0.98947, -0.016221],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "uv_shift_px_u": [-1.996, -0.996, 1.996, 2.002, 2.006, 2.996, 3.998, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-12.975, -4, -0.996, 0, 2.996, 12.975],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 232,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.524595, 0.225483, 0.895056, 0, -0.123311, -0.98947, -0.174213],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:block/deployer/hand_pointing",
+              "start": 256,
+              "count": 168,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.032055, 0, 0, -1, 0.494367],
+              "fit_max_error": 2.373372e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/cog",
+              "start": 424,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            }
+          ]
+        },
+        {
+          "context": "head",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 520,
+          "parts": [
+            {
+              "name": "item_original create:extendo_grip",
+              "start": 0,
+              "count": 112,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 112,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.524595, 0.225482, 0.534397, 0, -0.123311, 0.98947, 0.069106],
+              "fit_max_error": 4.656613e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 136,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.974247, 0.225483, 0.897398, 0, -0.229006, -0.98947, -0.016221],
+              "fit_max_error": 9.313226e-10,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 160,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.524595, 0.225482, 0.229944, 0, -0.123311, 0.98947, -0.174213],
+              "fit_max_error": 1.387779e-17,
+              "fit_ok": true,
+              "uv_shift_px_u": [2, 2.006, 3, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-5.996, -3.98, -2.004, 1, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 184,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.524595, 0.225483, 0.590603, 0, -0.123311, -0.98947, 0.069106],
+              "fit_max_error": 6.984919e-10,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 208,
+              "count": 24,
+              "matrix_3x4_row_major": [0.5, 0, 0, 0.25, 0, 0.974247, 0.225482, 0.227602, 0, -0.229006, 0.98947, -0.016221],
+              "fit_max_error": 1.490116e-08,
+              "fit_ok": true,
+              "uv_shift_px_u": [-1.996, -0.996, 1.996, 2.002, 2.006, 2.996, 3.998, 4.002, 5.998, 7.994],
+              "uv_shift_px_v": [-12.975, -4, -0.996, 0, 2.996, 12.975],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/wide_long",
+              "start": 232,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.524595, 0.225483, 0.895056, 0, -0.123311, -0.98947, -0.174213],
+              "fit_max_error": 7.450581e-09,
+              "fit_ok": true,
+              "uv_shift_px_u": [1.004, 2, 2.008, 4.996, 6, 9.992],
+              "uv_shift_px_v": [-7.996, -6, -5.994, -4.004, -3.98, -0.006, 3.006, 8.994, 15.98],
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:block/deployer/hand_pointing",
+              "start": 256,
+              "count": 168,
+              "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.032055, 0, 0, -1, 0.494367],
+              "fit_max_error": 2.373372e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/extendo_grip/cog",
+              "start": 424,
+              "count": 96,
+              "matrix_3x4_row_major": [0.891006, 0.453991, 0, -0.200873, -0.453991, 0.891007, 0, 0.288304, 0, 0, 1, 0],
+              "fit_max_error": 3.614544e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            }
+          ]
+        }
+      ]
+    },
+    "create:handheld_worldshaper": {
+      "renderer": "com.simibubi.create.content.equipment.zapper.terrainzapper.WorldshaperItemRenderer",
+      "frames": [
+        {
+          "context": "gui",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 492,
+          "parts": [
+            {
+              "name": "item_original create:handheld_worldshaper",
+              "start": 0,
+              "count": 312,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core",
+              "start": 312,
+              "count": 36,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core_glow",
+              "start": 348,
+              "count": 48,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/accelerator",
+              "start": 396,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "gui",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 492,
+          "parts": [
+            {
+              "name": "item_original create:handheld_worldshaper",
+              "start": 0,
+              "count": 312,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core",
+              "start": 312,
+              "count": 36,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core_glow",
+              "start": 348,
+              "count": 48,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/accelerator",
+              "start": 396,
+              "count": 96,
+              "matrix_3x4_row_major": [0.95694, 0.290285, 0, -0.078618, -0.290285, 0.95694, 0, 0.159998, 0, 0, 1, 0],
+              "fit_max_error": 5.300016e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "firstperson_righthand",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 492,
+          "parts": [
+            {
+              "name": "item_original create:handheld_worldshaper",
+              "start": 0,
+              "count": 312,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core",
+              "start": 312,
+              "count": 36,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core_glow",
+              "start": 348,
+              "count": 48,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/accelerator",
+              "start": 396,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "firstperson_righthand",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 492,
+          "parts": [
+            {
+              "name": "item_original create:handheld_worldshaper",
+              "start": 0,
+              "count": 312,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core",
+              "start": 312,
+              "count": 36,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core_glow",
+              "start": 348,
+              "count": 48,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/accelerator",
+              "start": 396,
+              "count": 96,
+              "matrix_3x4_row_major": [0.95694, 0.290285, 0, -0.078618, -0.290285, 0.95694, 0, 0.159998, 0, 0, 1, 0],
+              "fit_max_error": 5.300016e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "thirdperson_righthand",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 492,
+          "parts": [
+            {
+              "name": "item_original create:handheld_worldshaper",
+              "start": 0,
+              "count": 312,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core",
+              "start": 312,
+              "count": 36,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core_glow",
+              "start": 348,
+              "count": 48,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/accelerator",
+              "start": 396,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "thirdperson_righthand",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 492,
+          "parts": [
+            {
+              "name": "item_original create:handheld_worldshaper",
+              "start": 0,
+              "count": 312,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core",
+              "start": 312,
+              "count": 36,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core_glow",
+              "start": 348,
+              "count": 48,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/accelerator",
+              "start": 396,
+              "count": 96,
+              "matrix_3x4_row_major": [0.95694, 0.290285, 0, -0.078618, -0.290285, 0.95694, 0, 0.159998, 0, 0, 1, 0],
+              "fit_max_error": 5.300016e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "ground",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 492,
+          "parts": [
+            {
+              "name": "item_original create:handheld_worldshaper",
+              "start": 0,
+              "count": 312,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core",
+              "start": 312,
+              "count": 36,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core_glow",
+              "start": 348,
+              "count": 48,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/accelerator",
+              "start": 396,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "ground",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 492,
+          "parts": [
+            {
+              "name": "item_original create:handheld_worldshaper",
+              "start": 0,
+              "count": 312,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core",
+              "start": 312,
+              "count": 36,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core_glow",
+              "start": 348,
+              "count": 48,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/accelerator",
+              "start": 396,
+              "count": 96,
+              "matrix_3x4_row_major": [0.95694, 0.290285, 0, -0.078618, -0.290285, 0.95694, 0, 0.159998, 0, 0, 1, 0],
+              "fit_max_error": 5.300016e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "fixed",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 492,
+          "parts": [
+            {
+              "name": "item_original create:handheld_worldshaper",
+              "start": 0,
+              "count": 312,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core",
+              "start": 312,
+              "count": 36,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core_glow",
+              "start": 348,
+              "count": 48,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/accelerator",
+              "start": 396,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "fixed",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 492,
+          "parts": [
+            {
+              "name": "item_original create:handheld_worldshaper",
+              "start": 0,
+              "count": 312,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core",
+              "start": 312,
+              "count": 36,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core_glow",
+              "start": 348,
+              "count": 48,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/accelerator",
+              "start": 396,
+              "count": 96,
+              "matrix_3x4_row_major": [0.95694, 0.290285, 0, -0.078618, -0.290285, 0.95694, 0, 0.159998, 0, 0, 1, 0],
+              "fit_max_error": 5.300016e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "head",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 492,
+          "parts": [
+            {
+              "name": "item_original create:handheld_worldshaper",
+              "start": 0,
+              "count": 312,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core",
+              "start": 312,
+              "count": 36,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core_glow",
+              "start": 348,
+              "count": 48,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/accelerator",
+              "start": 396,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "head",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 492,
+          "parts": [
+            {
+              "name": "item_original create:handheld_worldshaper",
+              "start": 0,
+              "count": 312,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_solid"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core",
+              "start": 312,
+              "count": 36,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/core_glow",
+              "start": 348,
+              "count": 48,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 4.440892e-16,
+              "fit_ok": true,
+              "light": [0, 64],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/handheld_worldshaper/accelerator",
+              "start": 396,
+              "count": 96,
+              "matrix_3x4_row_major": [0.95694, 0.290285, 0, -0.078618, -0.290285, 0.95694, 0, 0.159998, 0, 0, 1, 0],
+              "fit_max_error": 5.300016e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        }
+      ]
+    },
+    "create:linked_controller": {
+      "renderer": "com.simibubi.create.content.redstone.link.controller.LinkedControllerItemRenderer",
+      "frames": [
+        {
+          "context": "gui",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 168,
+          "parts": [
+            {
+              "name": "item_original create:linked_controller",
+              "start": 0,
+              "count": 168,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "gui",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 168,
+          "parts": [
+            {
+              "name": "item_original create:linked_controller",
+              "start": 0,
+              "count": 168,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "firstperson_righthand",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 168,
+          "parts": [
+            {
+              "name": "item_original create:linked_controller",
+              "start": 0,
+              "count": 168,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "firstperson_righthand",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 168,
+          "parts": [
+            {
+              "name": "item_original create:linked_controller",
+              "start": 0,
+              "count": 168,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "thirdperson_righthand",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 168,
+          "parts": [
+            {
+              "name": "item_original create:linked_controller",
+              "start": 0,
+              "count": 168,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "thirdperson_righthand",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 168,
+          "parts": [
+            {
+              "name": "item_original create:linked_controller",
+              "start": 0,
+              "count": 168,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "ground",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 168,
+          "parts": [
+            {
+              "name": "item_original create:linked_controller",
+              "start": 0,
+              "count": 168,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "ground",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 168,
+          "parts": [
+            {
+              "name": "item_original create:linked_controller",
+              "start": 0,
+              "count": 168,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "fixed",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 168,
+          "parts": [
+            {
+              "name": "item_original create:linked_controller",
+              "start": 0,
+              "count": 168,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "fixed",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 168,
+          "parts": [
+            {
+              "name": "item_original create:linked_controller",
+              "start": 0,
+              "count": 168,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "head",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 168,
+          "parts": [
+            {
+              "name": "item_original create:linked_controller",
+              "start": 0,
+              "count": 168,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "head",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 168,
+          "parts": [
+            {
+              "name": "item_original create:linked_controller",
+              "start": 0,
+              "count": 168,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 6.106227e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        }
+      ]
+    },
+    "create:potato_cannon": {
+      "renderer": "com.simibubi.create.content.equipment.potatoCannon.PotatoCannonItemRenderer",
+      "frames": [
+        {
+          "context": "gui",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 248,
+          "parts": [
+            {
+              "name": "item_original create:potato_cannon",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/potato_cannon/cog",
+              "start": 152,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 5.551115e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "gui",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 248,
+          "parts": [
+            {
+              "name": "item_original create:potato_cannon",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/potato_cannon/cog",
+              "start": 152,
+              "count": 96,
+              "matrix_3x4_row_major": [0.83147, 0.55557, 0, -0.210882, -0.55557, 0.83147, 0, 0.367317, 0, 0, 1, 0],
+              "fit_max_error": 3.792423e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "firstperson_righthand",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 248,
+          "parts": [
+            {
+              "name": "item_original create:potato_cannon",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/potato_cannon/cog",
+              "start": 152,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 5.551115e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "firstperson_righthand",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 248,
+          "parts": [
+            {
+              "name": "item_original create:potato_cannon",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/potato_cannon/cog",
+              "start": 152,
+              "count": 96,
+              "matrix_3x4_row_major": [0.83147, 0.55557, 0, -0.210882, -0.55557, 0.83147, 0, 0.367317, 0, 0, 1, 0],
+              "fit_max_error": 3.792423e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "thirdperson_righthand",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 248,
+          "parts": [
+            {
+              "name": "item_original create:potato_cannon",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/potato_cannon/cog",
+              "start": 152,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 5.551115e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "thirdperson_righthand",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 248,
+          "parts": [
+            {
+              "name": "item_original create:potato_cannon",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/potato_cannon/cog",
+              "start": 152,
+              "count": 96,
+              "matrix_3x4_row_major": [0.83147, 0.55557, 0, -0.210882, -0.55557, 0.83147, 0, 0.367317, 0, 0, 1, 0],
+              "fit_max_error": 3.792423e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "ground",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 248,
+          "parts": [
+            {
+              "name": "item_original create:potato_cannon",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/potato_cannon/cog",
+              "start": 152,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 5.551115e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "ground",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 248,
+          "parts": [
+            {
+              "name": "item_original create:potato_cannon",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/potato_cannon/cog",
+              "start": 152,
+              "count": 96,
+              "matrix_3x4_row_major": [0.83147, 0.55557, 0, -0.210882, -0.55557, 0.83147, 0, 0.367317, 0, 0, 1, 0],
+              "fit_max_error": 3.792423e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "fixed",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 248,
+          "parts": [
+            {
+              "name": "item_original create:potato_cannon",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/potato_cannon/cog",
+              "start": 152,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 5.551115e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "fixed",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 248,
+          "parts": [
+            {
+              "name": "item_original create:potato_cannon",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/potato_cannon/cog",
+              "start": 152,
+              "count": 96,
+              "matrix_3x4_row_major": [0.83147, 0.55557, 0, -0.210882, -0.55557, 0.83147, 0, 0.367317, 0, 0, 1, 0],
+              "fit_max_error": 3.792423e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "head",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 248,
+          "parts": [
+            {
+              "name": "item_original create:potato_cannon",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/potato_cannon/cog",
+              "start": 152,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 5.551115e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "head",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 248,
+          "parts": [
+            {
+              "name": "item_original create:potato_cannon",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/potato_cannon/cog",
+              "start": 152,
+              "count": 96,
+              "matrix_3x4_row_major": [0.83147, 0.55557, 0, -0.210882, -0.55557, 0.83147, 0, 0.367317, 0, 0, 1, 0],
+              "fit_max_error": 3.792423e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        }
+      ]
+    },
+    "create:red_sand_paper": {
+      "renderer": "com.simibubi.create.content.equipment.sandPaper.SandPaperItemRenderer",
+      "frames": [
+        {
+          "context": "gui",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:red_sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "gui",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:red_sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "firstperson_righthand",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:red_sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "firstperson_righthand",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:red_sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "thirdperson_righthand",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:red_sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "thirdperson_righthand",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:red_sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "ground",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:red_sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "ground",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:red_sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "fixed",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:red_sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "fixed",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:red_sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "head",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:red_sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "head",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:red_sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        }
+      ]
+    },
+    "create:sand_paper": {
+      "renderer": "com.simibubi.create.content.equipment.sandPaper.SandPaperItemRenderer",
+      "frames": [
+        {
+          "context": "gui",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "gui",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "firstperson_righthand",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "firstperson_righthand",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "thirdperson_righthand",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "thirdperson_righthand",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "ground",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "ground",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "fixed",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "fixed",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "head",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "head",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 120,
+          "parts": [
+            {
+              "name": "item_original create:sand_paper",
+              "start": 0,
+              "count": 120,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        }
+      ]
+    },
+    "create:wand_of_symmetry": {
+      "renderer": "com.simibubi.create.content.equipment.symmetryWand.SymmetryWandItemRenderer",
+      "frames": [
+        {
+          "context": "gui",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 296,
+          "parts": [
+            {
+              "name": "item_original create:wand_of_symmetry",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core",
+              "start": 152,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core_glow",
+              "start": 176,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/bits",
+              "start": 200,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            }
+          ]
+        },
+        {
+          "context": "gui",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 296,
+          "parts": [
+            {
+              "name": "item_original create:wand_of_symmetry",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core",
+              "start": 152,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core_glow",
+              "start": 176,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/bits",
+              "start": 200,
+              "count": 96,
+              "matrix_3x4_row_major": [0.993068, 0, -0.117537, 0.062235, 0, 1, 0, 0.031243, 0.117537, 0, 0.993069, -0.055303],
+              "fit_max_error": 3.753993e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            }
+          ]
+        },
+        {
+          "context": "firstperson_righthand",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 296,
+          "parts": [
+            {
+              "name": "item_original create:wand_of_symmetry",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core",
+              "start": 152,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core_glow",
+              "start": 176,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/bits",
+              "start": 200,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            }
+          ]
+        },
+        {
+          "context": "firstperson_righthand",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 296,
+          "parts": [
+            {
+              "name": "item_original create:wand_of_symmetry",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core",
+              "start": 152,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core_glow",
+              "start": 176,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/bits",
+              "start": 200,
+              "count": 96,
+              "matrix_3x4_row_major": [0.993068, 0, -0.117537, 0.062235, 0, 1, 0, 0.031243, 0.117537, 0, 0.993069, -0.055303],
+              "fit_max_error": 3.753993e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            }
+          ]
+        },
+        {
+          "context": "thirdperson_righthand",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 296,
+          "parts": [
+            {
+              "name": "item_original create:wand_of_symmetry",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core",
+              "start": 152,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core_glow",
+              "start": 176,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/bits",
+              "start": 200,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            }
+          ]
+        },
+        {
+          "context": "thirdperson_righthand",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 296,
+          "parts": [
+            {
+              "name": "item_original create:wand_of_symmetry",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core",
+              "start": 152,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core_glow",
+              "start": 176,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/bits",
+              "start": 200,
+              "count": 96,
+              "matrix_3x4_row_major": [0.993068, 0, -0.117537, 0.062235, 0, 1, 0, 0.031243, 0.117537, 0, 0.993069, -0.055303],
+              "fit_max_error": 3.753993e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            }
+          ]
+        },
+        {
+          "context": "ground",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 296,
+          "parts": [
+            {
+              "name": "item_original create:wand_of_symmetry",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core",
+              "start": 152,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core_glow",
+              "start": 176,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/bits",
+              "start": 200,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            }
+          ]
+        },
+        {
+          "context": "ground",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 296,
+          "parts": [
+            {
+              "name": "item_original create:wand_of_symmetry",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core",
+              "start": 152,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core_glow",
+              "start": 176,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/bits",
+              "start": 200,
+              "count": 96,
+              "matrix_3x4_row_major": [0.993068, 0, -0.117537, 0.062235, 0, 1, 0, 0.031243, 0.117537, 0, 0.993069, -0.055303],
+              "fit_max_error": 3.753993e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            }
+          ]
+        },
+        {
+          "context": "fixed",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 296,
+          "parts": [
+            {
+              "name": "item_original create:wand_of_symmetry",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core",
+              "start": 152,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core_glow",
+              "start": 176,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/bits",
+              "start": 200,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            }
+          ]
+        },
+        {
+          "context": "fixed",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 296,
+          "parts": [
+            {
+              "name": "item_original create:wand_of_symmetry",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core",
+              "start": 152,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core_glow",
+              "start": 176,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/bits",
+              "start": 200,
+              "count": 96,
+              "matrix_3x4_row_major": [0.993068, 0, -0.117537, 0.062235, 0, 1, 0, 0.031243, 0.117537, 0, 0.993069, -0.055303],
+              "fit_max_error": 3.753993e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            }
+          ]
+        },
+        {
+          "context": "head",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 296,
+          "parts": [
+            {
+              "name": "item_original create:wand_of_symmetry",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core",
+              "start": 152,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core_glow",
+              "start": 176,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/bits",
+              "start": 200,
+              "count": 96,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 0,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            }
+          ]
+        },
+        {
+          "context": "head",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 296,
+          "parts": [
+            {
+              "name": "item_original create:wand_of_symmetry",
+              "start": 0,
+              "count": 152,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core",
+              "start": 152,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/core_glow",
+              "start": 176,
+              "count": 24,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 2.220446e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            },
+            {
+              "name": "baked create:item/wand_of_symmetry/bits",
+              "start": 200,
+              "count": 96,
+              "matrix_3x4_row_major": [0.993068, 0, -0.117537, 0.062235, 0, 1, 0, 0.031243, 0.117537, 0, 0.993069, -0.055303],
+              "fit_max_error": 3.753993e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "create"
+            }
+          ]
+        }
+      ]
+    },
+    "create:wrench": {
+      "renderer": "com.simibubi.create.content.equipment.wrench.WrenchItemRenderer",
+      "frames": [
+        {
+          "context": "gui",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 260,
+          "parts": [
+            {
+              "name": "item_original create:wrench",
+              "start": 0,
+              "count": 164,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 9.436896e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wrench/gear",
+              "start": 164,
+              "count": 96,
+              "matrix_3x4_row_major": [0.942641, 0, 0.333807, -0.134639, 0, 1, 0, 0, -0.333807, 0, 0.942641, 0.216446],
+              "fit_max_error": 4.710606e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "gui",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 260,
+          "parts": [
+            {
+              "name": "item_original create:wrench",
+              "start": 0,
+              "count": 164,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 9.436896e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wrench/gear",
+              "start": 164,
+              "count": 96,
+              "matrix_3x4_row_major": [0.941176, 0, 0.337917, -0.13587, 0, 1, 0, 0, -0.337917, 0, 0.941176, 0.21949],
+              "fit_max_error": 5.348240e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "firstperson_righthand",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 260,
+          "parts": [
+            {
+              "name": "item_original create:wrench",
+              "start": 0,
+              "count": 164,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 9.436896e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wrench/gear",
+              "start": 164,
+              "count": 96,
+              "matrix_3x4_row_major": [0.942641, 0, 0.333807, -0.134639, 0, 1, 0, 0, -0.333807, 0, 0.942641, 0.216446],
+              "fit_max_error": 4.710606e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "firstperson_righthand",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 260,
+          "parts": [
+            {
+              "name": "item_original create:wrench",
+              "start": 0,
+              "count": 164,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 9.436896e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wrench/gear",
+              "start": 164,
+              "count": 96,
+              "matrix_3x4_row_major": [0.941176, 0, 0.337917, -0.13587, 0, 1, 0, 0, -0.337917, 0, 0.941176, 0.21949],
+              "fit_max_error": 5.348240e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "thirdperson_righthand",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 260,
+          "parts": [
+            {
+              "name": "item_original create:wrench",
+              "start": 0,
+              "count": 164,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 9.436896e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wrench/gear",
+              "start": 164,
+              "count": 96,
+              "matrix_3x4_row_major": [0.942641, 0, 0.333807, -0.134639, 0, 1, 0, 0, -0.333807, 0, 0.942641, 0.216446],
+              "fit_max_error": 4.710606e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "thirdperson_righthand",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 260,
+          "parts": [
+            {
+              "name": "item_original create:wrench",
+              "start": 0,
+              "count": 164,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 9.436896e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wrench/gear",
+              "start": 164,
+              "count": 96,
+              "matrix_3x4_row_major": [0.941176, 0, 0.337917, -0.13587, 0, 1, 0, 0, -0.337917, 0, 0.941176, 0.21949],
+              "fit_max_error": 5.348240e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "ground",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 260,
+          "parts": [
+            {
+              "name": "item_original create:wrench",
+              "start": 0,
+              "count": 164,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 9.436896e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wrench/gear",
+              "start": 164,
+              "count": 96,
+              "matrix_3x4_row_major": [0.942641, 0, 0.333807, -0.134639, 0, 1, 0, 0, -0.333807, 0, 0.942641, 0.216446],
+              "fit_max_error": 4.710606e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "ground",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 260,
+          "parts": [
+            {
+              "name": "item_original create:wrench",
+              "start": 0,
+              "count": 164,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 9.436896e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wrench/gear",
+              "start": 164,
+              "count": 96,
+              "matrix_3x4_row_major": [0.941176, 0, 0.337917, -0.13587, 0, 1, 0, 0, -0.337917, 0, 0.941176, 0.21949],
+              "fit_max_error": 5.348240e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "fixed",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 260,
+          "parts": [
+            {
+              "name": "item_original create:wrench",
+              "start": 0,
+              "count": 164,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 9.436896e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wrench/gear",
+              "start": 164,
+              "count": 96,
+              "matrix_3x4_row_major": [0.942641, 0, 0.333807, -0.134639, 0, 1, 0, 0, -0.333807, 0, 0.942641, 0.216446],
+              "fit_max_error": 4.710606e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "fixed",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 260,
+          "parts": [
+            {
+              "name": "item_original create:wrench",
+              "start": 0,
+              "count": 164,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 9.436896e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wrench/gear",
+              "start": 164,
+              "count": 96,
+              "matrix_3x4_row_major": [0.941176, 0, 0.337917, -0.13587, 0, 1, 0, 0, -0.337917, 0, 0.941176, 0.21949],
+              "fit_max_error": 5.348240e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "head",
+          "ticks": 0,
+          "partial": 0,
+          "vertex_count": 260,
+          "parts": [
+            {
+              "name": "item_original create:wrench",
+              "start": 0,
+              "count": 164,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 9.436896e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wrench/gear",
+              "start": 164,
+              "count": 96,
+              "matrix_3x4_row_major": [0.942641, 0, 0.333807, -0.134639, 0, 1, 0, 0, -0.333807, 0, 0.942641, 0.216446],
+              "fit_max_error": 4.710606e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        },
+        {
+          "context": "head",
+          "ticks": 13,
+          "partial": 0.5,
+          "vertex_count": 260,
+          "parts": [
+            {
+              "name": "item_original create:wrench",
+              "start": 0,
+              "count": 164,
+              "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+              "fit_max_error": 9.436896e-16,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            },
+            {
+              "name": "baked create:item/wrench/gear",
+              "start": 164,
+              "count": 96,
+              "matrix_3x4_row_major": [0.941176, 0, 0.337917, -0.13587, 0, 1, 0, 0, -0.337917, 0, 0.941176, 0.21949],
+              "fit_max_error": 5.348240e-08,
+              "fit_ok": true,
+              "light": [240, 240],
+              "color0": [255, 255, 255, 255],
+              "layer": "entity_translucent_cull"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "templates": {},
+  "sprites": []
+}

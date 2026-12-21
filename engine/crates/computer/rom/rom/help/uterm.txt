@@ -1,0 +1,9 @@
+uterm.write(text)
+uterm.writeAt(x, y, text)
+uterm.print(text)
+uterm.clear()
+uterm.sync()
+
+Displays Chinese and other Unicode text in an enhanced system computer terminal.
+Each non-ASCII glyph occupies two CC terminal cells. uterm.clear() also resets the
+128-glyph dynamic mapping for the current screen.

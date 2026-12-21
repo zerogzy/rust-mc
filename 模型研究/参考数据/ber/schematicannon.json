@@ -1,0 +1,62 @@
+{
+  "type": "create:schematicannon",
+  "renderer": "com.simibubi.create.content.schematics.cannon.SchematicannonRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/schematicannon/connector": {
+      "vertex_count": 64,
+      "sprites": ["minecraft:block/spruce_log", "minecraft:block/spruce_log_top"],
+      "bounds": [
+        [0.0625, 0.4375, 0],
+        [0.9375, 1.25, 1]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/schematicannon/pipe": {
+      "vertex_count": 96,
+      "sprites": ["create:block/schematicannon", "minecraft:block/anvil"],
+      "bounds": [
+        [0.21875, 0.625, -0.09375],
+        [0.78125, 2, 1.09375]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:schematicannon",
+      "state": "",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 160,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/schematicannon/connector",
+          "start": 0,
+          "count": 64,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 7.344449e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/schematicannon/pipe",
+          "start": 64,
+          "count": 96,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0.642788, 0.766044, 0, -0.10206, -0.766044, 0.642788, 0, 0.280409],
+          "fit_max_error": 8.509435e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

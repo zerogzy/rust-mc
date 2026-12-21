@@ -1,0 +1,199 @@
+{
+  "type": "create:steam_whistle",
+  "renderer": "com.simibubi.create.content.decoration.steamWhistle.WhistleRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/steam_whistle/large_mouth": {
+      "vertex_count": 76,
+      "sprites": ["create:block/whistle"],
+      "bounds": [
+        [0.15625, 0.3125, 0.15625],
+        [0.84375, 0.75, 0.84375]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/steam_whistle/medium_mouth": {
+      "vertex_count": 76,
+      "sprites": ["create:block/whistle"],
+      "bounds": [
+        [0.21875, 0.3125, 0.21875],
+        [0.78125, 0.75, 0.78125]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/steam_whistle/small_mouth": {
+      "vertex_count": 76,
+      "sprites": ["create:block/whistle"],
+      "bounds": [
+        [0.28125, 0.3125, 0.28125],
+        [0.71875, 0.75, 0.71875]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:steam_whistle",
+      "state": "facing=north,powered=false,size=medium,wall=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 76,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/steam_whistle/medium_mouth",
+          "start": 0,
+          "count": 76,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 5.551115e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:steam_whistle",
+      "state": "facing=south,powered=false,size=medium,wall=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 76,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/steam_whistle/medium_mouth",
+          "start": 0,
+          "count": 76,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.498002e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:steam_whistle",
+      "state": "facing=west,powered=false,size=medium,wall=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 76,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/steam_whistle/medium_mouth",
+          "start": 0,
+          "count": 76,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 7.867468e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:steam_whistle",
+      "state": "facing=east,powered=false,size=medium,wall=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 76,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/steam_whistle/medium_mouth",
+          "start": 0,
+          "count": 76,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.159456e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:steam_whistle",
+      "state": "facing=north,powered=true,size=medium,wall=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 76,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/steam_whistle/medium_mouth",
+          "start": 0,
+          "count": 76,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 5.551115e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:steam_whistle",
+      "state": "facing=north,powered=false,size=small,wall=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 76,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/steam_whistle/small_mouth",
+          "start": 0,
+          "count": 76,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:steam_whistle",
+      "state": "facing=north,powered=false,size=large,wall=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 76,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/steam_whistle/large_mouth",
+          "start": 0,
+          "count": 76,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:steam_whistle",
+      "state": "facing=north,powered=false,size=medium,wall=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 76,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/steam_whistle/medium_mouth",
+          "start": 0,
+          "count": 76,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 5.551115e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

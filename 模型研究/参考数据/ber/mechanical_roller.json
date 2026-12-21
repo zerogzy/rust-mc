@@ -1,0 +1,279 @@
+{
+  "type": "create:mechanical_roller",
+  "renderer": "com.simibubi.create.content.contraptions.actors.roller.RollerRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/mechanical_roller/frame": {
+      "vertex_count": 96,
+      "sprites": ["create:block/roller_metal"],
+      "bounds": [
+        [-0.125, -0.6035534, -0.5486358],
+        [1.125, 0.9874368, 0.953966]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/mechanical_roller/wheel": {
+      "vertex_count": 160,
+      "sprites": ["create:block/portable_storage_interface", "create:block/roller_metal", "create:block/roller_wheel"],
+      "bounds": [
+        [-0.25, -0.25, 0.125],
+        [1.25, 1.25, 0.875]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:mechanical_roller",
+      "state": "facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 256,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_roller/wheel",
+          "start": 0,
+          "count": 160,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, -0.75, 1, 0, 0, -0.5625],
+          "fit_max_error": 2.317215e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_roller/frame",
+          "start": 160,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 4.350098e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_roller",
+      "state": "facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 256,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_roller/wheel",
+          "start": 0,
+          "count": 160,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, -0.75, 1, 0, 0, -0.5625],
+          "fit_max_error": 2.317215e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_roller/frame",
+          "start": 160,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 4.350098e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_roller",
+      "state": "facing=south,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 256,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_roller/wheel",
+          "start": 0,
+          "count": 160,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, -0.75, -1, 0, 0, 1.5625],
+          "fit_max_error": 5.541979e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_roller/frame",
+          "start": 160,
+          "count": 96,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.115085e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_roller",
+      "state": "facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 256,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_roller/wheel",
+          "start": 0,
+          "count": 160,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, -0.75, -1, 0, 0, 1.5625],
+          "fit_max_error": 5.541979e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_roller/frame",
+          "start": 160,
+          "count": 96,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 2.115085e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_roller",
+      "state": "facing=west,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 256,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_roller/wheel",
+          "start": 0,
+          "count": 160,
+          "matrix_3x4_row_major": [1, 0, 0, -0.5625, 0, 1, 0, -0.75, 0, 0, 1, 0],
+          "fit_max_error": 4.092535e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_roller/frame",
+          "start": 160,
+          "count": 96,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 4.666142e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_roller",
+      "state": "facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 256,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_roller/wheel",
+          "start": 0,
+          "count": 160,
+          "matrix_3x4_row_major": [1, 0, 0, -0.5625, 0, 1, 0, -0.75, 0, 0, 1, 0],
+          "fit_max_error": 4.092535e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_roller/frame",
+          "start": 160,
+          "count": 96,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 4.666142e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_roller",
+      "state": "facing=east,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 256,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_roller/wheel",
+          "start": 0,
+          "count": 160,
+          "matrix_3x4_row_major": [-1, 0, 0, 1.5625, 0, 1, 0, -0.75, 0, 0, -1, 1],
+          "fit_max_error": 6.295742e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_roller/frame",
+          "start": 160,
+          "count": 96,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 8.820352e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:mechanical_roller",
+      "state": "facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 256,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_roller/wheel",
+          "start": 0,
+          "count": 160,
+          "matrix_3x4_row_major": [-1, 0, 0, 1.5625, 0, 1, 0, -0.75, 0, 0, -1, 1],
+          "fit_max_error": 6.295742e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/mechanical_roller/frame",
+          "start": 160,
+          "count": 96,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 8.820352e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    }
+  ]
+}

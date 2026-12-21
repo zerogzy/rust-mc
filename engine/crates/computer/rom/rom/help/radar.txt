@@ -1,0 +1,12 @@
+CC: Sable Radar API:
+
+radar.position()
+radar.entities(range)
+radar.entitiesSky(range)
+radar.players(range)
+radar.monsters(range)
+radar.structures(range)
+radar.structuresSky(range)
+
+Range is limited to 1..256. Structures are live Synaxis/Sable physics bodies.
+This API does not expose terrain, voxel, chunk surface, chunk volume, or map scans.

@@ -1,0 +1,1232 @@
+//! 菜单：标题画面、暂停、设置、按键绑定、世界列表……（布局、贴图、操作照原版 26.3 的 Screen / AbstractWidget / AbstractSelectionList）。
+//!
+//! 做法：页面是一个栈；当前页面的控件每次用之前按设置重新摆一遍（pages.rs），不留旧状态。
+//! 菜单自己只改 Options 和自己的输入框，其余的事（开世界、换窗口模式、放声音）以 Cmd 交给 main。
+
+pub mod edit;
+mod pages;
+
+use std::path::Path;
+use std::time::Instant;
+
+use winit::keyboard::KeyCode;
+use winit::window::CursorIcon;
+
+use super::Gui;
+use super::canvas::Canvas;
+use crate::options::{Act, Bind, Opt, Options};
+use crate::save;
+use edit::{Edit, Reply};
+
+pub const SAVES: &str = "saves";
+const BACKUPS: &str = "backups";
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Page {
+    Title,
+    Pause,
+    Options,
+    Video,
+    Sound,
+    Controls,
+    Mouse,
+    Keys,
+    Access,
+    Language,
+    Skin,
+    RealCamera,
+    World,
+    Worlds,
+    Create,
+    Edit,
+    Delete,
+    Message,
+}
+
+impl Page {
+    /// --ui-test 用的名字。
+    pub fn parse(s: &str) -> Option<Self> {
+        use Page::*;
+        let all = [Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, RealCamera, World, Worlds, Create, Edit, Delete];
+        all.into_iter().find(|p| format!("{p:?}").eq_ignore_ascii_case(s))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Field {
+    Search,
+    Name,
+    Seed,
+    Lat,
+    Lon,
+    LangSearch,
+}
+
+/// 控件做什么；也当控件的身份用（焦点、悬停）。
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Do {
+    None,
+    Open(Page),
+    Back,
+    Resume,
+    QuitToTitle,
+    Quit,
+    ShaderPanel,
+    Opt(Opt),
+    Field(Field),
+    Bind(Act),
+    ResetBind(Act),
+    ResetAllKeys,
+    Lang(usize),
+    ApplyLang,
+    World(usize),
+    Play,
+    NewWorld,
+    Recreate,
+    EditWorld,
+    AskDelete,
+    Delete,
+    Tab(u8),
+    GameMode,
+    MapType,
+    Place,
+    Create,
+    SaveName,
+    OpenFolder,
+    Backup,
+    BackupFolder,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Align {
+    Left,
+    Center,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum KeyLook {
+    Plain,
+    /// 正在等按键。
+    Capturing,
+    /// 和别的键重了。
+    Clash,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Text(u32, Align),
+    Header,
+    Button,
+    Icon(&'static str),
+    Slider(Opt),
+    Key(KeyLook),
+    Edit(Field),
+    Tab(bool),
+    Lang,
+    World(usize),
+}
+
+struct Widget {
+    id: Do,
+    kind: Kind,
+    label: String,
+    /// x y w h；列表里的是没滚动时的位置。
+    r: [f32; 4],
+    active: bool,
+    tip: Option<String>,
+    list: bool,
+    /// 滑块位置。
+    value: f32,
+}
+
+impl Widget {
+    fn usable(&self) -> bool {
+        self.active && !matches!(self.kind, Kind::Text(..) | Kind::Header)
+    }
+}
+
+/// 滚动列表（AbstractSelectionList）。
+struct List {
+    y0: f32,
+    y1: f32,
+    /// 行的右边；滚动条在它右边 8 像素。
+    right: f32,
+    content: f32,
+    rate: f32,
+}
+
+impl List {
+    fn max_scroll(&self) -> f32 {
+        (self.content - (self.y1 - self.y0)).max(0.0)
+    }
+
+    fn thumb(&self) -> f32 {
+        let h = self.y1 - self.y0;
+        (h * h / self.content).floor().clamp(32.0, (h - 8.0).max(32.0))
+    }
+}
+
+pub struct NewWorld {
+    pub name: String,
+    pub seed: u32,
+    pub creative: bool,
+    /// 真实地球的选地；None = 超平坦。
+    pub earth: Option<save::EarthData>,
+}
+
+/// 交给 main 做的事。
+pub enum Cmd {
+    Click,
+    Resume,
+    QuitToTitle,
+    Quit,
+    ShaderPanel,
+    /// 打开世界（目录名）；new = 新建。
+    Open { dir: String, new: Option<NewWorld> },
+    /// 设置改了，马上生效。
+    Changed(Opt),
+    /// 存设置文件。
+    Save,
+    /// 换了语言。
+    Language,
+    Copy(String),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Drag {
+    Slider(Opt),
+    Scroll,
+    Select(Field),
+}
+
+pub struct Menu {
+    pub in_world: bool,
+    pages: Vec<(Page, f32)>,
+    widgets: Vec<Widget>,
+    list: Option<List>,
+    focus: Option<Do>,
+    /// 键盘选中滑块后按回车才能用方向键调（AbstractSliderButton.canChangeValue）。
+    slider_edit: bool,
+    drag: Option<Drag>,
+    /// 等着绑的键。
+    capture: Option<Act>,
+    last_click: Option<(Do, Instant)>,
+    opened: Instant,
+    pub cmds: Vec<Cmd>,
+    devices: Vec<String>,
+    /// 视距这类拖动时不马上生效，松手才算。
+    pending: Option<Opt>,
+
+    worlds: Vec<save::Info>,
+    selected: Option<usize>,
+    search: Edit,
+    name: Edit,
+    seed: Edit,
+    /// 地图类型是真实地球。
+    earth: bool,
+    lat: Edit,
+    lon: Edit,
+    creative: bool,
+    tab: u8,
+    langs: Vec<(String, String)>,
+    lang: usize,
+    lang_search: Edit,
+    message: (String, String),
+    splash: String,
+    /// 游戏标题大字。
+    logo: String,
+}
+
+impl Menu {
+    /// 标题画面；fade = 控件淡入（只有启动后第一次）。
+    pub fn title(g: &mut Gui, o: &Options, fade: bool) -> Self {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as usize / 1000);
+        let s = g.splashes();
+        let mut m = Self::new(Page::Title, false);
+        m.splash = if o.hide_splash || s.is_empty() { String::new() } else { s[t % s.len()].clone() };
+        m.logo = o.game_title.clone();
+        if !fade && let Some(t) = m.opened.checked_sub(std::time::Duration::from_secs(5)) {
+            m.opened = t;
+        }
+        m
+    }
+
+    pub fn pause() -> Self {
+        Self::new(Page::Pause, true)
+    }
+
+    fn new(page: Page, in_world: bool) -> Self {
+        Self {
+            in_world,
+            pages: vec![(page, 0.0)],
+            widgets: Vec::new(),
+            list: None,
+            focus: None,
+            slider_edit: false,
+            drag: None,
+            capture: None,
+            last_click: None,
+            opened: Instant::now(),
+            cmds: Vec::new(),
+            devices: Vec::new(),
+            pending: None,
+            worlds: Vec::new(),
+            selected: None,
+            search: Edit::new("", 100),
+            name: Edit::new("", 32),
+            seed: Edit::new("", 32),
+            earth: true,
+            lat: Edit::new(&earth::PLACES[0].1.to_string(), 12),
+            lon: Edit::new(&earth::PLACES[0].2.to_string(), 12),
+            creative: false,
+            tab: 0,
+            langs: Vec::new(),
+            lang: 0,
+            lang_search: Edit::new("", 50),
+            message: Default::default(),
+            splash: String::new(),
+            logo: String::new(),
+        }
+    }
+
+    pub fn page(&self) -> Page {
+        self.pages.last().map_or(Page::Title, |p| p.0)
+    }
+
+    /// 打开一个子页面。
+    pub fn open(&mut self, p: Page, g: &Gui, o: &Options) {
+        self.pages.push((p, 0.0));
+        (self.focus, self.slider_edit, self.drag, self.last_click) = (None, false, None, None);
+        match p {
+            Page::Worlds => {
+                self.reload_worlds();
+                self.focus = Some(Do::Field(Field::Search));
+                if self.worlds.is_empty() {
+                    // 一个世界都没有：直接去新建（取消就回标题画面）
+                    self.pages.pop();
+                    self.new_world(g, o);
+                }
+            }
+            Page::Create => {
+                if self.name.text().is_empty() {
+                    self.name = Edit::new(&g.tr("selectWorld.newWorld"), 32);
+                }
+                self.tab = 0;
+                self.focus = Some(Do::Field(Field::Name));
+            }
+            Page::Edit => {
+                let n = self.selected.and_then(|i| self.worlds.get(i)).map_or("", |w| w.name.as_str());
+                self.name = Edit::new(n, 32);
+                self.focus = Some(Do::Field(Field::Name));
+            }
+            Page::Sound => self.devices = audio::Audio::devices(),
+            Page::Language => {
+                self.langs = g.languages();
+                self.lang = self.langs.iter().position(|l| l.0 == o.language).unwrap_or(0);
+                self.lang_search = Edit::new("", 50);
+                self.focus = Some(Do::Field(Field::LangSearch));
+                self.show_row(self.lang, 18.0, g.size.1 - 89.0);
+            }
+            _ => {}
+        }
+    }
+
+    fn new_world(&mut self, g: &Gui, o: &Options) {
+        self.name = Edit::new("", 32);
+        self.seed = Edit::new("", 32);
+        self.earth = true;
+        self.set_place(earth::PLACES[0].1, earth::PLACES[0].2);
+        self.creative = false;
+        self.open(Page::Create, g, o);
+    }
+
+    fn set_place(&mut self, lat: f64, lon: f64) {
+        (self.lat, self.lon) = (Edit::new(&lat.to_string(), 12), Edit::new(&lon.to_string(), 12));
+    }
+
+    /// 填的经纬度；不是数字或者出了范围就是 None。
+    fn place(&self) -> Option<save::EarthData> {
+        let (a, o) = (self.lat.text().trim().parse::<f64>().ok()?, self.lon.text().trim().parse::<f64>().ok()?);
+        ((-80.0..=80.0).contains(&a) && (-180.0..=180.0).contains(&o)).then(|| save::EarthData::new(a, o))
+    }
+
+    /// 现在填的是地点表里的第几个。
+    fn known_place(&self) -> Option<usize> {
+        let p = self.place()?;
+        earth::PLACES.iter().position(|q| q.1 == p.lat && q.2 == p.lon)
+    }
+
+    fn reload_worlds(&mut self) {
+        let keep = self.selected.and_then(|i| self.worlds.get(i)).map(|w| w.dir.clone());
+        self.worlds = save::list(Path::new(SAVES));
+        self.selected = keep.and_then(|d| self.worlds.iter().position(|w| w.dir == d));
+    }
+
+    /// 滚到第 i 行在中间。
+    fn show_row(&mut self, i: usize, row: f32, view: f32) {
+        if let Some(p) = self.pages.last_mut() {
+            p.1 = (i as f32 * row + row / 2.0 - view / 2.0).max(0.0);
+        }
+    }
+
+    /// 弹一页提示（打不开世界之类）。
+    pub fn say(&mut self, title: String, body: String) {
+        self.message = (title, body);
+        self.pages.push((Page::Message, 0.0));
+        (self.focus, self.drag) = (None, None);
+    }
+
+    fn scroll(&self) -> f32 {
+        self.pages.last().map_or(0.0, |p| p.1)
+    }
+
+    fn set_scroll(&mut self, s: f32) {
+        let max = self.list.as_ref().map_or(0.0, |l| l.max_scroll());
+        if let Some(p) = self.pages.last_mut() {
+            p.1 = s.clamp(0.0, max);
+        }
+    }
+
+    fn clamp_scroll(&mut self) {
+        // 界面还没有大小时先别动（打开页面时就定好的滚动位置会丢）
+        if self.list.as_ref().is_some_and(|l| l.y1 > l.y0) {
+            self.set_scroll(self.scroll());
+        }
+    }
+
+    /// 控件现在在屏幕上的位置。
+    fn rect(&self, w: &Widget) -> [f32; 4] {
+        let s = if w.list { self.scroll().floor() } else { 0.0 };
+        [w.r[0], w.r[1] - s, w.r[2], w.r[3]]
+    }
+
+    fn hit(&self, mx: f32, my: f32) -> Option<usize> {
+        self.widgets.iter().position(|w| {
+            let [x, y, ww, h] = self.rect(w);
+            let seen = !w.list || self.list.as_ref().is_some_and(|l| my >= l.y0 && my < l.y1);
+            seen && !matches!(w.kind, Kind::Text(..) | Kind::Header) && mx >= x && mx < x + ww && my >= y && my < y + h
+        })
+    }
+
+    fn on_scrollbar(&self, mx: f32, my: f32) -> bool {
+        self.list.as_ref().is_some_and(|l| l.max_scroll() > 0.0 && mx >= l.right + 8.0 && mx < l.right + 14.0 && my >= l.y0 && my < l.y1)
+    }
+
+    fn edit(&mut self, f: Field) -> &mut Edit {
+        match f {
+            Field::Search => &mut self.search,
+            Field::Name => &mut self.name,
+            Field::Seed => &mut self.seed,
+            Field::Lat => &mut self.lat,
+            Field::Lon => &mut self.lon,
+            Field::LangSearch => &mut self.lang_search,
+        }
+    }
+
+    fn focused_field(&self) -> Option<Field> {
+        match self.focus {
+            Some(Do::Field(f)) => Some(f),
+            _ => None,
+        }
+    }
+
+    /// 正在打字（要开输入法，快捷键先别抢）。
+    pub fn typing(&self) -> bool {
+        self.focused_field().is_some()
+    }
+
+    /// 正在打字的框（输入法候选框放旁边）。
+    pub fn field_rect(&self) -> Option<[f32; 4]> {
+        self.widgets.iter().find(|w| matches!(w.kind, Kind::Edit(_)) && Some(w.id) == self.focus).map(|w| self.rect(w))
+    }
+
+    pub fn capturing(&self) -> bool {
+        self.capture.is_some()
+    }
+
+    /// 鼠标指针的样子。
+    pub fn cursor(&self, g: &Gui) -> CursorIcon {
+        let (mx, my) = g.mouse;
+        if self.drag == Some(Drag::Scroll) || (self.drag.is_none() && self.on_scrollbar(mx, my)) {
+            return CursorIcon::NsResize;
+        }
+        if matches!(self.drag, Some(Drag::Slider(_))) {
+            return CursorIcon::EwResize;
+        }
+        match self.hit(mx, my).map(|i| &self.widgets[i]) {
+            Some(w) if !w.active => CursorIcon::NotAllowed,
+            Some(w) => match w.kind {
+                Kind::Edit(_) => CursorIcon::Text,
+                Kind::Lang | Kind::World(_) => CursorIcon::Default,
+                _ => CursorIcon::Pointer,
+            },
+            None => CursorIcon::Default,
+        }
+    }
+
+    // ---------- 输入 ----------
+
+    pub fn mouse_down(&mut self, g: &mut Gui, o: &mut Options, button: u16, shift: bool) {
+        self.layout(g, o);
+        if let Some(a) = self.capture.take() {
+            self.bind(o, a, Bind::Mouse(button));
+            return;
+        }
+        if button != 0 {
+            return;
+        }
+        let (mx, my) = g.mouse;
+        if self.on_scrollbar(mx, my) {
+            self.drag = Some(Drag::Scroll);
+            return;
+        }
+        let Some(i) = self.hit(mx, my).filter(|&i| self.widgets[i].active) else {
+            self.focus = None;
+            return;
+        };
+        let [x, _, ww, _] = self.rect(&self.widgets[i]);
+        let (id, kind) = (self.widgets[i].id, self.widgets[i].kind);
+        self.focus = Some(id);
+        self.slider_edit = false;
+        let double = self.last_click.is_some_and(|(d, t)| d == id && t.elapsed().as_millis() < 250);
+        self.last_click = Some((id, Instant::now()));
+        match kind {
+            Kind::Slider(op) => {
+                self.drag = Some(Drag::Slider(op));
+                self.slide(o, op, (mx - x - 4.0) / (ww - 8.0));
+            }
+            Kind::Edit(f) => {
+                self.edit(f).click(g, mx - x - 4.0, shift);
+                self.drag = Some(Drag::Select(f));
+            }
+            Kind::World(_) => {
+                self.activate(g, o, id, shift);
+                if double || mx < x + 2.0 + 32.0 {
+                    self.cmds.push(Cmd::Click);
+                    self.activate(g, o, Do::Play, false);
+                }
+            }
+            Kind::Lang => {
+                self.activate(g, o, id, shift);
+                if double {
+                    self.cmds.push(Cmd::Click);
+                    self.activate(g, o, Do::ApplyLang, false);
+                }
+            }
+            _ => {
+                self.cmds.push(Cmd::Click);
+                self.activate(g, o, id, shift);
+            }
+        }
+    }
+
+    pub fn mouse_move(&mut self, g: &mut Gui, o: &mut Options, dy: f32) {
+        let (mx, _) = g.mouse;
+        match self.drag {
+            Some(Drag::Slider(op)) => {
+                if let Some(w) = self.widgets.iter().find(|w| w.id == Do::Opt(op)) {
+                    let s = (mx - w.r[0] - 4.0) / (w.r[2] - 8.0);
+                    self.slide(o, op, s);
+                }
+            }
+            Some(Drag::Scroll) => {
+                if let Some(l) = &self.list {
+                    let k = (l.max_scroll() / (l.y1 - l.y0 - l.thumb()).max(1.0)).max(1.0);
+                    self.set_scroll(self.scroll() + dy * k);
+                }
+            }
+            Some(Drag::Select(f)) => {
+                if let Some(x) = self.widgets.iter().find(|w| w.id == Do::Field(f)).map(|w| w.r[0]) {
+                    self.edit(f).click(g, mx - x - 4.0, true);
+                }
+            }
+            None => {}
+        }
+    }
+
+    pub fn mouse_up(&mut self) {
+        if let Some(Drag::Slider(_)) = self.drag.take() {
+            self.cmds.push(Cmd::Click);
+            self.commit();
+        }
+    }
+
+    pub fn wheel(&mut self, dy: f32) {
+        if let Some(l) = &self.list {
+            let s = self.scroll() - dy * l.rate;
+            self.set_scroll(s);
+        }
+    }
+
+    pub fn ime(&mut self, t: &str) {
+        if let Some(f) = self.focused_field() {
+            self.edit(f).insert(t);
+            self.edited(f);
+        }
+    }
+
+    /// 输入法还没选定的字（拼音），先显示在光标处。
+    pub fn preedit(&mut self, t: &str) {
+        if let Some(f) = self.focused_field() {
+            self.edit(f).preedit = t.into();
+        }
+    }
+
+    /// 输入框内容变了。
+    fn edited(&mut self, f: Field) {
+        if matches!(f, Field::Search | Field::LangSearch) {
+            self.set_scroll(0.0);
+        }
+    }
+
+    /// 视距这类要重新加载地形的，松手才生效。
+    fn slide(&mut self, o: &mut Options, op: Opt, s: f32) {
+        if o.set_slider(op, s) {
+            match op {
+                Opt::RenderDistance | Opt::LodLevels => self.pending = Some(op),
+                _ => self.cmds.push(Cmd::Changed(op)),
+            }
+        }
+    }
+
+    fn commit(&mut self) {
+        if let Some(op) = self.pending.take() {
+            self.cmds.push(Cmd::Changed(op));
+        }
+        self.cmds.push(Cmd::Save);
+    }
+
+    fn bind(&mut self, o: &mut Options, a: Act, b: Bind) {
+        o.set_bind(a, b);
+        self.cmds.push(Cmd::Save);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn key(&mut self, g: &mut Gui, o: &mut Options, code: KeyCode, text: Option<&str>, shift: bool, ctrl: bool, repeat: bool, paste: &mut dyn FnMut() -> Option<String>) {
+        self.layout(g, o);
+        if let Some(a) = self.capture {
+            if !repeat {
+                self.capture = None;
+                self.bind(o, a, if code == KeyCode::Escape { Bind::None } else { Bind::Key(code) });
+            }
+            return;
+        }
+        if code == KeyCode::Escape {
+            if !repeat {
+                self.back();
+            }
+            return;
+        }
+        if let Some(f) = self.focused_field() {
+            match self.edit(f).key(code, text, shift, ctrl, paste) {
+                Reply::Ignored => {}
+                Reply::Moved => return,
+                Reply::Changed => return self.edited(f),
+                Reply::Copy(s) => return self.cmds.push(Cmd::Copy(s)),
+                Reply::Cut(s) => {
+                    self.cmds.push(Cmd::Copy(s));
+                    return self.edited(f);
+                }
+            }
+        }
+        match code {
+            KeyCode::Tab => self.step_focus(if shift { -1 } else { 1 }),
+            KeyCode::ArrowLeft | KeyCode::ArrowRight if self.slider_edit => {
+                if let Some(Do::Opt(op)) = self.focus {
+                    let w = self.widgets.iter().find(|w| w.id == Do::Opt(op)).map_or(150.0, |w| w.r[2]);
+                    if o.nudge(op, if code == KeyCode::ArrowLeft { -1 } else { 1 }, w) {
+                        self.cmds.push(Cmd::Changed(op));
+                        self.cmds.push(Cmd::Save);
+                    }
+                }
+            }
+            KeyCode::ArrowUp => self.move_focus(g, o, 0.0, -1.0),
+            KeyCode::ArrowDown => self.move_focus(g, o, 0.0, 1.0),
+            KeyCode::ArrowLeft => self.move_focus(g, o, -1.0, 0.0),
+            KeyCode::ArrowRight => self.move_focus(g, o, 1.0, 0.0),
+            KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space if !repeat => {
+                let Some(w) = self.focus.and_then(|f| self.widgets.iter().find(|w| w.id == f && w.usable())) else {
+                    return;
+                };
+                let (id, kind) = (w.id, w.kind);
+                match kind {
+                    Kind::Slider(_) => self.slider_edit = !self.slider_edit,
+                    // 搜索框里按回车没事做；起名字时回车 = 确定
+                    Kind::Edit(Field::Name) if self.page() == Page::Create => self.press(g, o, Do::Create),
+                    Kind::Edit(Field::Name) if !self.name.text().trim().is_empty() => self.press(g, o, Do::SaveName),
+                    Kind::Edit(_) => {}
+                    Kind::World(_) => self.press(g, o, Do::Play),
+                    Kind::Lang => self.press(g, o, Do::ApplyLang),
+                    _ => {
+                        self.cmds.push(Cmd::Click);
+                        self.activate(g, o, id, shift);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn press(&mut self, g: &mut Gui, o: &mut Options, id: Do) {
+        self.cmds.push(Cmd::Click);
+        self.activate(g, o, id, false);
+    }
+
+    /// Tab：按顺序走。
+    fn step_focus(&mut self, dir: i32) {
+        let ids: Vec<Do> = self.widgets.iter().filter(|w| w.usable()).map(|w| w.id).collect();
+        if ids.is_empty() {
+            return;
+        }
+        let n = ids.len() as i32;
+        let at = self.focus.and_then(|f| ids.iter().position(|&d| d == f)).map(|i| i as i32);
+        let i = at.map_or(if dir > 0 { 0 } else { n - 1 }, |i| (i + dir).rem_euclid(n));
+        self.set_focus(ids[i as usize]);
+    }
+
+    /// 方向键：往那个方向找最近的。
+    fn move_focus(&mut self, g: &mut Gui, o: &mut Options, dx: f32, dy: f32) {
+        let center = |r: [f32; 4]| (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+        let cur = self.focus.and_then(|f| self.widgets.iter().find(|w| w.id == f)).map(|w| self.rect(w));
+        let Some(cur) = cur else { return self.step_focus(1) };
+        let (cx, cy) = center(cur);
+        let mut best: Option<(f32, Do)> = None;
+        for w in self.widgets.iter().filter(|w| w.usable() && Some(w.id) != self.focus) {
+            let r = self.rect(w);
+            let (x, y) = center(r);
+            let along = (x - cx) * dx + (y - cy) * dy;
+            let across = if dx != 0.0 { (y - cy).abs() } else { (x - cx).abs() };
+            // 左右走只在同一行里找
+            if along <= 1.0 || (dx != 0.0 && across > cur[3]) {
+                continue;
+            }
+            let score = along * 4.0 + across;
+            if best.is_none_or(|b| score < b.0) {
+                best = Some((score, w.id));
+            }
+        }
+        if let Some((_, id)) = best {
+            self.set_focus(id);
+            if matches!(id, Do::World(_) | Do::Lang(_)) {
+                self.activate(g, o, id, false);
+            }
+        }
+    }
+
+    fn set_focus(&mut self, id: Do) {
+        self.focus = Some(id);
+        self.slider_edit = false;
+        if let Do::Field(f) = id {
+            self.edit(f).focus();
+        }
+        // 列表里的滚到看得见
+        if let (Some(l), Some(w)) = (&self.list, self.widgets.iter().find(|w| w.id == id && w.list)) {
+            let (top, bottom, s) = (w.r[1] - l.y0 - 4.0, w.r[1] + w.r[3] - l.y1 + 4.0, self.scroll());
+            let s = if s > top { top } else { s.max(bottom) };
+            self.set_scroll(s);
+        }
+    }
+
+    pub fn back(&mut self) {
+        self.capture = None;
+        match self.page() {
+            Page::Title => {}
+            Page::Pause => self.cmds.push(Cmd::Resume),
+            _ => {
+                self.pages.pop();
+                (self.focus, self.slider_edit, self.drag) = (None, false, None);
+                self.commit();
+            }
+        }
+    }
+
+    fn activate(&mut self, g: &mut Gui, o: &mut Options, id: Do, shift: bool) {
+        let root = Path::new(SAVES);
+        let chosen = self.selected.and_then(|i| self.worlds.get(i)).filter(|w| w.broken.is_none()).map(|w| w.dir.clone());
+        match id {
+            Do::None | Do::Field(_) => {}
+            Do::Open(p) => self.open(p, g, o),
+            Do::Back => self.back(),
+            Do::Resume => self.cmds.push(Cmd::Resume),
+            Do::QuitToTitle => self.cmds.push(Cmd::QuitToTitle),
+            Do::Quit => self.cmds.push(Cmd::Quit),
+            Do::ShaderPanel => self.cmds.push(Cmd::ShaderPanel),
+            Do::Opt(op) => {
+                let max = super::canvas::gui_scale(0, (g.size.0 * g.scale as f32) as u32, (g.size.1 * g.scale as f32) as u32);
+                o.cycle(op, if shift { -1 } else { 1 }, max, &self.devices);
+                self.cmds.push(Cmd::Changed(op));
+                self.cmds.push(Cmd::Save);
+            }
+            Do::Bind(a) => self.capture = Some(a),
+            Do::ResetBind(a) => self.bind(o, a, a.def().default),
+            Do::ResetAllKeys => {
+                o.keys.clear();
+                self.cmds.push(Cmd::Save);
+            }
+            Do::Lang(i) => self.lang = i,
+            Do::ApplyLang => {
+                if let Some(l) = self.langs.get(self.lang)
+                    && l.0 != o.language
+                {
+                    o.language = l.0.clone();
+                    self.cmds.push(Cmd::Language);
+                }
+                self.back();
+            }
+            Do::World(i) => self.selected = Some(i),
+            Do::Play => {
+                if let Some(dir) = chosen {
+                    self.cmds.push(Cmd::Open { dir, new: None });
+                }
+            }
+            Do::NewWorld => self.new_world(g, o),
+            Do::Recreate => {
+                if let Some(w) = self.selected.and_then(|i| self.worlds.get(i)) {
+                    self.name = Edit::new(&w.name, 32);
+                    self.seed = Edit::new(&w.seed.to_string(), 32);
+                    self.creative = w.mode != "survival";
+                    let e = w.earth;
+                    self.earth = e.is_some();
+                    let (lat, lon) = e.map_or((earth::PLACES[0].1, earth::PLACES[0].2), |e| (e.lat, e.lon));
+                    self.set_place(lat, lon);
+                    self.open(Page::Create, g, o);
+                }
+            }
+            Do::EditWorld => self.open(Page::Edit, g, o),
+            Do::AskDelete => self.open(Page::Delete, g, o),
+            Do::Delete => {
+                let dir = self.selected.and_then(|i| self.worlds.get(i)).map(|w| w.dir.clone());
+                self.pages.pop();
+                self.focus = None;
+                if let Some(Err(e)) = dir.map(|d| save::delete(root, &d)) {
+                    self.say(g.tr("selectWorld.delete_failure"), e);
+                }
+                self.selected = None;
+                self.reload_worlds();
+            }
+            Do::Tab(t) => {
+                self.tab = t;
+                self.focus = Some(id);
+            }
+            Do::GameMode => self.creative = !self.creative,
+            Do::MapType => self.earth = !self.earth,
+            Do::Place => {
+                let i = self.known_place().map_or(0, |i| (i + 1) % earth::PLACES.len());
+                self.set_place(earth::PLACES[i].1, earth::PLACES[i].2);
+            }
+            Do::Create if self.earth && self.place().is_none() => self.tab = 1, // 经纬度没填对
+            Do::Create => {
+                let typed = self.name.text().trim().to_string();
+                let name = if typed.is_empty() { g.tr("selectWorld.newWorld") } else { typed };
+                let dir = save::free_dir(root, &name);
+                self.cmds.push(Cmd::Open { dir, new: Some(NewWorld { name, seed: save::seed_of(&self.seed.text()), creative: self.creative, earth: if self.earth { self.place() } else { None } }) });
+            }
+            Do::SaveName => {
+                if let Some(dir) = chosen {
+                    let r = save::rename(root, &dir, &self.name.text());
+                    self.pages.pop();
+                    self.focus = None;
+                    self.reload_worlds();
+                    if let Err(e) = r {
+                        self.say("改名失败".into(), e);
+                    }
+                }
+            }
+            Do::OpenFolder => {
+                if let Some(dir) = chosen {
+                    open_folder(&root.join(dir));
+                }
+            }
+            Do::Backup => {
+                if let Some(dir) = chosen {
+                    let fmt = crate::options::format;
+                    match save::backup(root, Path::new(BACKUPS), &dir) {
+                        Ok((name, n)) => {
+                            let size = format!("{:.2}", n as f64 / 1048576.0);
+                            self.say(fmt(&g.tr("selectWorld.edit.backupCreated"), &[&name]), fmt(&g.tr("selectWorld.edit.backupSize"), &[&size]));
+                        }
+                        Err(e) => self.say(g.tr("selectWorld.edit.backupFailed"), e),
+                    }
+                }
+            }
+            Do::BackupFolder => {
+                let _ = std::fs::create_dir_all(BACKUPS);
+                open_folder(Path::new(BACKUPS));
+            }
+        }
+    }
+
+    // ---------- 画 ----------
+
+    /// 画在模糊层下面的（标题画面的全景图暗角）。
+    pub fn draw_behind(&self, g: &mut Gui, cv: &mut Canvas) {
+        if !self.in_world
+            && let Some(r) = g.tex("gui/title/background/panorama_overlay")
+        {
+            cv.blit(r, 0.0, 0.0, g.size.0, g.size.1);
+        }
+    }
+
+    /// 标题画面本身不模糊。
+    pub fn blurred(&self) -> bool {
+        self.page() != Page::Title
+    }
+
+    fn tex(&self, g: &mut Gui, name: &str) -> Option<super::atlas::Rect> {
+        g.tex(&format!("gui/{}{name}", if self.in_world { "inworld_" } else { "" }))
+    }
+
+    pub fn draw(&mut self, g: &mut Gui, cv: &mut Canvas, o: &Options) {
+        self.layout(g, o);
+        let (w, h) = g.size;
+        let page = self.page();
+        if page == Page::Title {
+            self.draw_title(g, cv);
+            let ms = self.opened.elapsed().as_secs_f32() / 2.0;
+            cv.alpha = ((ms - 0.5) * 2.0).clamp(0.0, 1.0);
+        } else if let Some(r) = self.tex(g, "menu_background") {
+            cv.tile(r, 0.0, 0.0, w, h, 32.0, 32.0, 0.0);
+        }
+        if page == Page::Create {
+            self.draw_tab_bar(g, cv);
+        }
+        let scroll = self.scroll().floor();
+        let hover = if self.drag.is_none() { self.hit(g.mouse.0, g.mouse.1) } else { None };
+        let widgets = std::mem::take(&mut self.widgets);
+        let list = self.list.take();
+        if let Some(l) = &list {
+            if let Some(r) = self.tex(g, "menu_list_background") {
+                cv.tile(r, 0.0, l.y0, w, l.y1 - l.y0, 32.0, 32.0, scroll);
+            }
+            let old = cv.clip(0.0, l.y0, w, l.y1);
+            for (i, wd) in widgets.iter().enumerate().filter(|(_, wd)| wd.list) {
+                let y = wd.r[1] - scroll;
+                if y + 40.0 > l.y0 && y - 20.0 < l.y1 {
+                    self.draw_widget(g, cv, wd, [wd.r[0], y, wd.r[2], wd.r[3]], hover == Some(i));
+                }
+            }
+            cv.unclip(old);
+            for (n, y) in [("header_separator", l.y0 - 2.0), ("footer_separator", l.y1)] {
+                if let Some(r) = self.tex(g, n) {
+                    cv.tile(r, 0.0, y, w, 2.0, 32.0, 2.0, 0.0);
+                }
+            }
+            if l.max_scroll() > 0.0 {
+                let (x, t) = (l.right + 8.0, l.thumb());
+                if let Some(r) = g.sprite("widget/scroller_background") {
+                    cv.nine_slice(r, x, l.y0, 6.0, l.y1 - l.y0, [1.0; 4], 0xFFFF_FFFF, false);
+                }
+                let y = l.y0 + (self.scroll() * (l.y1 - l.y0 - t) / l.max_scroll()).floor();
+                if let Some(r) = g.sprite("widget/scroller") {
+                    cv.nine_slice(r, x, y, 6.0, t, [1.0; 4], 0xFFFF_FFFF, false);
+                }
+            }
+        }
+        self.list = list;
+        for (i, wd) in widgets.iter().enumerate().filter(|(_, wd)| !wd.list) {
+            self.draw_widget(g, cv, wd, wd.r, hover == Some(i));
+        }
+        cv.alpha = 1.0;
+        // 提示框：鼠标下面的；没有就看键盘选中的
+        let tip = hover.map(|i| (&widgets[i], g.mouse)).filter(|t| t.0.tip.is_some()).or_else(|| {
+            let wd = widgets.iter().find(|wd| Some(wd.id) == self.focus && self.slider_edit)?;
+            let y = wd.r[1] - if wd.list { scroll } else { 0.0 };
+            Some((wd, (wd.r[0], y + 36.0)))
+        });
+        if let Some((wd, (mx, my))) = tip
+            && let Some(t) = &wd.tip
+        {
+            let lines: Vec<(String, u32)> = g.wrap(t, 170.0).into_iter().map(|l| (l, 0xFFFF_FFFF)).collect();
+            super::screen::tooltip(g, cv, &lines, mx, my, false);
+        }
+        self.widgets = widgets;
+    }
+
+    /// 标题大字 + 歪着的标语（LogoRenderer / SplashRenderer 的位置和动作）。
+    fn draw_title(&self, g: &mut Gui, cv: &mut Canvas) {
+        use glam::{Affine2, Vec2};
+        let s = cv.scale;
+        let cx = (g.size.0 / 2.0).floor();
+        // 叫 Minecraft 就画原版大字（从用户自己的 jar 读，LogoRenderer：256×44，顶边 30）；别的名字用字体写
+        let image = if self.logo == "Minecraft" { g.tex("gui/title/minecraft") } else { None };
+        let half = if let Some(r) = image {
+            let (w, h) = (r.w as f32, r.h as f32);
+            cv.blit_sub(r, cx - 128.0, 30.0, 256.0, 44.0, 0.0, 0.0, w, h * 44.0 / 64.0, 0xFFFF_FFFF);
+            0.0
+        } else {
+            let tw = g.text_width(&self.logo).max(1.0);
+            let k = 4f32.min(256.0 / tw).min((g.size.0 - 20.0) / tw);
+            cv.xf = Some(Affine2::from_scale_angle_translation(Vec2::splat(k), 0.0, Vec2::new((cx - tw * k / 2.0) * s, (52.0 - 4.0 * k) * s)));
+            g.text(cv, &self.logo, 0.0, 0.0, 0xFFFF_FFFF, true);
+            tw * k / 2.0
+        };
+        if !self.splash.is_empty() {
+            let w = g.text_width(&self.splash);
+            let ms = (self.opened.elapsed().as_millis() % 1000) as f32 / 1000.0;
+            let k = (1.8 - ((ms * std::f32::consts::TAU).sin() * 0.1).abs()) * 100.0 / (w + 32.0);
+            let at = Vec2::new((cx + 123f32.max(half + 24.0)) * s, 69.0 * s);
+            cv.xf = Some(Affine2::from_scale_angle_translation(Vec2::splat(k), -20f32.to_radians(), at));
+            g.text(cv, &self.splash, -(w / 2.0).floor(), -8.0, 0xFFFF_FF00, true);
+        }
+        cv.xf = None;
+    }
+
+    /// 新建世界的页签条背景和两边的分隔线（MenuTabBar）。
+    fn draw_tab_bar(&self, g: &mut Gui, cv: &mut Canvas) {
+        let w = g.size.0;
+        if let Some(r) = g.tex("gui/tab_header_background") {
+            cv.tile(r, 0.0, 0.0, w, 24.0, 16.0, 16.0, 0.0);
+        }
+        let x = |f: fn(f32, f32) -> f32, z: f32, right: bool| self.widgets.iter().filter(|t| matches!(t.kind, Kind::Tab(_))).map(|t| t.r[0] + if right { t.r[2] } else { 0.0 }).fold(z, f);
+        let (x0, x1) = (x(f32::min, w, false), x(f32::max, 0.0, true));
+        if let Some(r) = g.tex("gui/header_separator") {
+            cv.tile(r, 0.0, 22.0, x0, 2.0, 32.0, 2.0, 0.0);
+            cv.tile(r, x1, 22.0, w - x1, 2.0, 32.0, 2.0, 0.0);
+        }
+        if let Some(r) = g.tex("gui/footer_separator") {
+            cv.tile(r, 0.0, g.size.1 - 35.0, w, 2.0, 32.0, 2.0, 0.0);
+        }
+    }
+
+    /// 居中的文字；放不下就来回滚（ActiveTextCollector.defaultScrollingHelper）。
+    fn label(&self, g: &mut Gui, cv: &mut Canvas, s: &str, x0: f32, x1: f32, y: f32, color: u32) {
+        let w = g.text_width(s);
+        let room = x1 - x0;
+        if w <= room {
+            let x = (x0 + x1) / 2.0 - w / 2.0;
+            g.text(cv, s, x.floor(), y, color, true);
+            return;
+        }
+        let over = w - room;
+        let period = (over * 0.5).max(3.0) as f64;
+        let t = self.opened.elapsed().as_secs_f64();
+        let k = (std::f64::consts::FRAC_PI_2 * (std::f64::consts::TAU * t / period).cos()).sin() / 2.0 + 0.5;
+        let old = cv.clip(x0, y - 4.0, x1, y + 14.0);
+        g.text(cv, s, x0 - (k * over as f64) as f32, y, color, true);
+        cv.unclip(old);
+    }
+
+    fn draw_widget(&mut self, g: &mut Gui, cv: &mut Canvas, wd: &Widget, r: [f32; 4], hover: bool) {
+        let [x, y, w, h] = r;
+        let focused = self.focus == Some(wd.id) && wd.id != Do::None;
+        let lit = hover || focused;
+        let ty = y + ((h - 9.0) / 2.0).floor() + 1.0;
+        let color = if wd.active { 0xFFFF_FFFF } else { 0xFFA0_A0A0 };
+        let button = |g: &mut Gui, cv: &mut Canvas| {
+            let n = match (wd.active, lit) {
+                (false, _) => "widget/button_disabled",
+                (_, true) => "widget/button_highlighted",
+                _ => "widget/button",
+            };
+            if let Some(s) = g.sprite(n) {
+                cv.nine_slice(s, x, y, w, h, [3.0; 4], 0xFFFF_FFFF, false);
+            }
+        };
+        match wd.kind {
+            Kind::Text(c, a) => {
+                let x = if a == Align::Center { x - (g.text_width(&wd.label) / 2.0).floor() } else { x };
+                g.text(cv, &wd.label, x, y, c, true);
+            }
+            Kind::Header => {
+                let Gui { font, atlas, .. } = g;
+                font.draw_header(cv, atlas, &wd.label, x, y, 0xFFFF_FFFF);
+            }
+            Kind::Button => {
+                button(g, cv);
+                self.label(g, cv, &wd.label, x + 2.0, x + w - 2.0, ty, color);
+            }
+            Kind::Icon(s) => {
+                button(g, cv);
+                if let Some(s) = g.sprite(s) {
+                    let o = ((20.0 - pages::ICON) / 2.0).floor();
+                    cv.blit_c(s, x + o, y + o, pages::ICON, pages::ICON, if wd.active { 0xFFFF_FFFF } else { 0x80FF_FFFF });
+                }
+            }
+            Kind::Key(look) => {
+                button(g, cv);
+                let (s, c) = match look {
+                    KeyLook::Plain => (wd.label.clone(), color),
+                    KeyLook::Capturing => (format!("> {} <", wd.label), 0xFFFF_FF55),
+                    KeyLook::Clash => {
+                        cv.fill(x - 6.0, y - 1.0, x - 3.0, y + h, 0xFFFF_FF55);
+                        (format!("[ {} ]", wd.label), 0xFFFF_FF55)
+                    }
+                };
+                self.label(g, cv, &s, x + 2.0, x + w - 2.0, ty, c);
+            }
+            Kind::Slider(op) => {
+                let v = wd.value;
+                let edit = self.drag == Some(Drag::Slider(op)) || (focused && self.slider_edit);
+                if let Some(s) = g.sprite(if focused && !edit { "widget/slider_highlighted" } else { "widget/slider" }) {
+                    cv.nine_slice(s, x, y, w, h, [1.0; 4], 0xFFFF_FFFF, false);
+                }
+                if let Some(s) = g.sprite(if hover || edit { "widget/slider_handle_highlighted" } else { "widget/slider_handle" }) {
+                    cv.nine_slice(s, x + (v * (w - 8.0)).floor(), y, 8.0, h, [2.0, 2.0, 2.0, 3.0], 0xFFFF_FFFF, false);
+                }
+                self.label(g, cv, &wd.label, x + 2.0, x + w - 2.0, ty, color);
+            }
+            Kind::Edit(f) => self.edit(f).draw(g, cv, r, focused, &wd.label),
+            Kind::Tab(sel) => {
+                let n = match (sel, lit) {
+                    (true, true) => "widget/tab_selected_highlighted",
+                    (true, _) => "widget/tab_selected",
+                    (_, true) => "widget/tab_highlighted",
+                    _ => "widget/tab",
+                };
+                if let Some(s) = g.sprite(n) {
+                    cv.nine_slice(s, x, y, w, h, [2.0, 2.0, 2.0, 0.0], 0xFFFF_FFFF, false);
+                }
+                if sel {
+                    if let Some(s) = g.tex("gui/menu_background") {
+                        cv.tile(s, x + 2.0, y + 2.0, w - 4.0, h - 2.0, 32.0, 32.0, 0.0);
+                    }
+                    let lw = g.text_width(&wd.label).min(w - 4.0);
+                    let lx = x + ((w - lw) / 2.0).floor();
+                    cv.fill(lx, y + h - 2.0, lx + lw, y + h - 1.0, 0xFFFF_FFFF);
+                }
+                let top = if sel { 0.0 } else { 3.0 };
+                let ty = y + ((top + h - 9.0) / 2.0).floor() + 1.0;
+                self.label(g, cv, &wd.label, x + 1.0, x + w - 1.0, ty, 0xFFFF_FFFF);
+            }
+            Kind::Lang => {
+                if wd.id == Do::Lang(self.lang) {
+                    outline(cv, r, focused);
+                }
+                let tw = g.text_width(&wd.label);
+                g.text(cv, &wd.label, (x + w / 2.0 - tw / 2.0).floor(), y + 5.0, 0xFFFF_FFFF, true);
+            }
+            Kind::World(i) => self.draw_world(g, cv, r, i, hover, focused),
+        }
+    }
+
+    /// 世界列表的一行（WorldSelectionList.WorldListEntry）。
+    fn draw_world(&self, g: &mut Gui, cv: &mut Canvas, r: [f32; 4], i: usize, hover: bool, focused: bool) {
+        let [x, y, w, _] = r;
+        let Some(info) = self.worlds.get(i) else { return };
+        if self.selected == Some(i) {
+            outline(cv, r, focused);
+        }
+        let (cx, cy) = (x + 2.0, y + 2.0);
+        if let Some(s) = g.tex("misc/unknown_server") {
+            cv.blit(s, cx, cy, 32.0, 32.0);
+        }
+        let t = save::local_time(info.played);
+        let date = format!("{} ({}/{}/{} {:02}:{:02})", info.dir, t[0], t[1], t[2], t[3], t[4]);
+        let (line, c) = match &info.broken {
+            Some(e) => (format!("{}：{e}", g.tr("selectWorld.unable_to_load")), 0xFFFF_5555),
+            None => (g.tr(&format!("gameMode.{}", info.mode)), 0xFF80_8080),
+        };
+        let old = cv.clip(x, y, x + w - 2.0, y + 36.0);
+        g.text(cv, &info.name, cx + 35.0, cy + 1.0, 0xFFFF_FFFF, true);
+        g.text(cv, &date, cx + 35.0, cy + 12.0, 0xFF80_8080, true);
+        g.text(cv, &line, cx + 35.0, cy + 21.0, c, true);
+        cv.unclip(old);
+        if hover {
+            cv.fill(cx, cy, cx + 32.0, cy + 32.0, 0xA090_9090);
+            let n = match (info.broken.is_some(), g.mouse.0 < cx + 32.0) {
+                (true, true) => "world_list/error_highlighted",
+                (true, false) => "world_list/error",
+                (_, true) => "world_list/join_highlighted",
+                _ => "world_list/join",
+            };
+            if let Some(s) = g.sprite(n) {
+                cv.blit(s, cx, cy, 32.0, 32.0);
+            }
+        }
+    }
+}
+
+/// 选中的行：外框 + 黑底（AbstractSelectionList.extractSelection）。
+fn outline(cv: &mut Canvas, [x, y, w, h]: [f32; 4], focused: bool) {
+    cv.fill(x, y, x + w, y + h, if focused { 0xFFFF_FFFF } else { 0xFF80_8080 });
+    cv.fill(x + 1.0, y + 1.0, x + w - 1.0, y + h - 1.0, 0xFF00_0000);
+}
+
+fn open_folder(p: &Path) {
+    let Ok(p) = std::path::absolute(p) else { return };
+    let cmd = if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    if let Err(e) = std::process::Command::new(cmd).arg(p).spawn() {
+        eprintln!("打不开文件夹：{e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setup() -> (Gui, Options, Menu) {
+        let mut g = Gui::new(None, None, "zh_cn");
+        g.resize(1280, 720);
+        let o = Options::default();
+        let m = Menu::title(&mut g, &o, false);
+        (g, o, m)
+    }
+
+    fn find(m: &Menu, id: Do) -> [f32; 4] {
+        m.widgets.iter().find(|w| w.id == id).map(|w| m.rect(w)).unwrap()
+    }
+
+    fn click(g: &mut Gui, o: &mut Options, m: &mut Menu, id: Do) {
+        m.layout(g, o);
+        let r = find(m, id);
+        g.mouse = (r[0] + r[2] - 5.0, r[1] + r[3] / 2.0);
+        m.mouse_down(g, o, 0, false);
+        m.mouse_up();
+    }
+
+    #[test]
+    fn walk_through_pages() {
+        let (mut g, mut o, mut m) = setup();
+        click(&mut g, &mut o, &mut m, Do::Open(Page::Options));
+        click(&mut g, &mut o, &mut m, Do::Opt(Opt::Fov));
+        assert!(o.fov > 100);
+        assert!(m.cmds.iter().any(|c| matches!(c, Cmd::Changed(Opt::Fov))));
+        click(&mut g, &mut o, &mut m, Do::Open(Page::Controls));
+        click(&mut g, &mut o, &mut m, Do::Open(Page::Keys));
+        click(&mut g, &mut o, &mut m, Do::Bind(Act::Forward));
+        m.key(&mut g, &mut o, KeyCode::ArrowUp, None, false, false, false, &mut || None);
+        assert_eq!(o.bind(Act::Forward), Bind::Key(KeyCode::ArrowUp));
+        click(&mut g, &mut o, &mut m, Do::ResetAllKeys);
+        assert!(o.is_default(Act::Forward));
+        for _ in 0..5 {
+            m.key(&mut g, &mut o, KeyCode::Escape, None, false, false, false, &mut || None);
+        }
+        assert_eq!(m.page(), Page::Title);
+    }
+
+    #[test]
+    fn view_distance_waits_for_release() {
+        let (mut g, mut o, mut m) = setup();
+        g.max_scale = 1; // 全部选项都看得见
+        g.resize(1280, 720);
+        m.open(Page::Video, &g, &o);
+        m.layout(&mut g, &o);
+        let r = find(&m, Do::Opt(Opt::RenderDistance));
+        g.mouse = (r[0] + 4.0, r[1] + 5.0);
+        m.mouse_down(&mut g, &mut o, 0, false);
+        assert_eq!(o.render_distance, 2);
+        assert!(!m.cmds.iter().any(|c| matches!(c, Cmd::Changed(_))));
+        m.mouse_up();
+        assert!(m.cmds.iter().any(|c| matches!(c, Cmd::Changed(Opt::RenderDistance))));
+    }
+
+    #[test]
+    fn every_page_lays_out_at_minimum_size() {
+        let (mut g, o, mut m) = setup();
+        g.resize(320, 240);
+        for p in ["pause", "options", "video", "sound", "controls", "mouse", "keys", "access", "skin", "create", "edit", "delete"] {
+            m.open(Page::parse(p).unwrap(), &g, &o);
+            m.layout(&mut g, &o);
+            for w in m.widgets.iter().filter(|w| !w.list && w.r[2] > 0.0) {
+                let r = w.r;
+                assert!(r[0] >= 0.0 && r[1] >= 0.0 && r[0] + r[2] <= 320.0 && r[1] + r[3] <= 240.0, "{p}: {:?} {r:?}", w.id);
+            }
+        }
+    }
+}

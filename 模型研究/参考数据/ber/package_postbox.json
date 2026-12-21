@@ -1,0 +1,5143 @@
+{
+  "type": "create:package_postbox",
+  "renderer": "com.simibubi.create.content.logistics.packagePort.postbox.PostboxRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/package_postbox/flag": {
+      "vertex_count": 32,
+      "sprites": ["create:block/post_box/post_box_white"],
+      "bounds": [
+        [0.0625, 0.25, 0.0625],
+        [0.125, 0.6875, 0.9375]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:white_postbox",
+      "state": "facing=north,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:white_postbox",
+      "state": "facing=north,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:white_postbox",
+      "state": "facing=north,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:white_postbox",
+      "state": "facing=north,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:white_postbox",
+      "state": "facing=south,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:white_postbox",
+      "state": "facing=south,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:white_postbox",
+      "state": "facing=south,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:white_postbox",
+      "state": "facing=south,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:white_postbox",
+      "state": "facing=west,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:white_postbox",
+      "state": "facing=west,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:white_postbox",
+      "state": "facing=west,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:white_postbox",
+      "state": "facing=west,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:white_postbox",
+      "state": "facing=east,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:white_postbox",
+      "state": "facing=east,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:white_postbox",
+      "state": "facing=east,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:white_postbox",
+      "state": "facing=east,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_postbox",
+      "state": "facing=north,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_postbox",
+      "state": "facing=north,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_postbox",
+      "state": "facing=north,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_postbox",
+      "state": "facing=north,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_postbox",
+      "state": "facing=south,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_postbox",
+      "state": "facing=south,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_postbox",
+      "state": "facing=south,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_postbox",
+      "state": "facing=south,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_postbox",
+      "state": "facing=west,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_postbox",
+      "state": "facing=west,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_postbox",
+      "state": "facing=west,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_postbox",
+      "state": "facing=west,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_postbox",
+      "state": "facing=east,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_postbox",
+      "state": "facing=east,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_postbox",
+      "state": "facing=east,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_postbox",
+      "state": "facing=east,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_postbox",
+      "state": "facing=north,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_postbox",
+      "state": "facing=north,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_postbox",
+      "state": "facing=north,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_postbox",
+      "state": "facing=north,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_postbox",
+      "state": "facing=south,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_postbox",
+      "state": "facing=south,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_postbox",
+      "state": "facing=south,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_postbox",
+      "state": "facing=south,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_postbox",
+      "state": "facing=west,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_postbox",
+      "state": "facing=west,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_postbox",
+      "state": "facing=west,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_postbox",
+      "state": "facing=west,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_postbox",
+      "state": "facing=east,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_postbox",
+      "state": "facing=east,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_postbox",
+      "state": "facing=east,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_postbox",
+      "state": "facing=east,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_postbox",
+      "state": "facing=north,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_postbox",
+      "state": "facing=north,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_postbox",
+      "state": "facing=north,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_postbox",
+      "state": "facing=north,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_postbox",
+      "state": "facing=south,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_postbox",
+      "state": "facing=south,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_postbox",
+      "state": "facing=south,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_postbox",
+      "state": "facing=south,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_postbox",
+      "state": "facing=west,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_postbox",
+      "state": "facing=west,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_postbox",
+      "state": "facing=west,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_postbox",
+      "state": "facing=west,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_postbox",
+      "state": "facing=east,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_postbox",
+      "state": "facing=east,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_postbox",
+      "state": "facing=east,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_postbox",
+      "state": "facing=east,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_postbox",
+      "state": "facing=north,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_postbox",
+      "state": "facing=north,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_postbox",
+      "state": "facing=north,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_postbox",
+      "state": "facing=north,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_postbox",
+      "state": "facing=south,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_postbox",
+      "state": "facing=south,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_postbox",
+      "state": "facing=south,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_postbox",
+      "state": "facing=south,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_postbox",
+      "state": "facing=west,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_postbox",
+      "state": "facing=west,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_postbox",
+      "state": "facing=west,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_postbox",
+      "state": "facing=west,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_postbox",
+      "state": "facing=east,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_postbox",
+      "state": "facing=east,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_postbox",
+      "state": "facing=east,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_postbox",
+      "state": "facing=east,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_postbox",
+      "state": "facing=north,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_postbox",
+      "state": "facing=north,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_postbox",
+      "state": "facing=north,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_postbox",
+      "state": "facing=north,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_postbox",
+      "state": "facing=south,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_postbox",
+      "state": "facing=south,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_postbox",
+      "state": "facing=south,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_postbox",
+      "state": "facing=south,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_postbox",
+      "state": "facing=west,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_postbox",
+      "state": "facing=west,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_postbox",
+      "state": "facing=west,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_postbox",
+      "state": "facing=west,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_postbox",
+      "state": "facing=east,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_postbox",
+      "state": "facing=east,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_postbox",
+      "state": "facing=east,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_postbox",
+      "state": "facing=east,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_postbox",
+      "state": "facing=north,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_postbox",
+      "state": "facing=north,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_postbox",
+      "state": "facing=north,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_postbox",
+      "state": "facing=north,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_postbox",
+      "state": "facing=south,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_postbox",
+      "state": "facing=south,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_postbox",
+      "state": "facing=south,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_postbox",
+      "state": "facing=south,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_postbox",
+      "state": "facing=west,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_postbox",
+      "state": "facing=west,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_postbox",
+      "state": "facing=west,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_postbox",
+      "state": "facing=west,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_postbox",
+      "state": "facing=east,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_postbox",
+      "state": "facing=east,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_postbox",
+      "state": "facing=east,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_postbox",
+      "state": "facing=east,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_postbox",
+      "state": "facing=north,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_postbox",
+      "state": "facing=north,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_postbox",
+      "state": "facing=north,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_postbox",
+      "state": "facing=north,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_postbox",
+      "state": "facing=south,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_postbox",
+      "state": "facing=south,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_postbox",
+      "state": "facing=south,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_postbox",
+      "state": "facing=south,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_postbox",
+      "state": "facing=west,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_postbox",
+      "state": "facing=west,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_postbox",
+      "state": "facing=west,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_postbox",
+      "state": "facing=west,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_postbox",
+      "state": "facing=east,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_postbox",
+      "state": "facing=east,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_postbox",
+      "state": "facing=east,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_postbox",
+      "state": "facing=east,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_postbox",
+      "state": "facing=north,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_postbox",
+      "state": "facing=north,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_postbox",
+      "state": "facing=north,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_postbox",
+      "state": "facing=north,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_postbox",
+      "state": "facing=south,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_postbox",
+      "state": "facing=south,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_postbox",
+      "state": "facing=south,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_postbox",
+      "state": "facing=south,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_postbox",
+      "state": "facing=west,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_postbox",
+      "state": "facing=west,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_postbox",
+      "state": "facing=west,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_postbox",
+      "state": "facing=west,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_postbox",
+      "state": "facing=east,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_postbox",
+      "state": "facing=east,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_postbox",
+      "state": "facing=east,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_postbox",
+      "state": "facing=east,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_postbox",
+      "state": "facing=north,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_postbox",
+      "state": "facing=north,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_postbox",
+      "state": "facing=north,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_postbox",
+      "state": "facing=north,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_postbox",
+      "state": "facing=south,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_postbox",
+      "state": "facing=south,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_postbox",
+      "state": "facing=south,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_postbox",
+      "state": "facing=south,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_postbox",
+      "state": "facing=west,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_postbox",
+      "state": "facing=west,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_postbox",
+      "state": "facing=west,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_postbox",
+      "state": "facing=west,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_postbox",
+      "state": "facing=east,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_postbox",
+      "state": "facing=east,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_postbox",
+      "state": "facing=east,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_postbox",
+      "state": "facing=east,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_postbox",
+      "state": "facing=north,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_postbox",
+      "state": "facing=north,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_postbox",
+      "state": "facing=north,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_postbox",
+      "state": "facing=north,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_postbox",
+      "state": "facing=south,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_postbox",
+      "state": "facing=south,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_postbox",
+      "state": "facing=south,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_postbox",
+      "state": "facing=south,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_postbox",
+      "state": "facing=west,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_postbox",
+      "state": "facing=west,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_postbox",
+      "state": "facing=west,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_postbox",
+      "state": "facing=west,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_postbox",
+      "state": "facing=east,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_postbox",
+      "state": "facing=east,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_postbox",
+      "state": "facing=east,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_postbox",
+      "state": "facing=east,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_postbox",
+      "state": "facing=north,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_postbox",
+      "state": "facing=north,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_postbox",
+      "state": "facing=north,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_postbox",
+      "state": "facing=north,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_postbox",
+      "state": "facing=south,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_postbox",
+      "state": "facing=south,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_postbox",
+      "state": "facing=south,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_postbox",
+      "state": "facing=south,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_postbox",
+      "state": "facing=west,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_postbox",
+      "state": "facing=west,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_postbox",
+      "state": "facing=west,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_postbox",
+      "state": "facing=west,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_postbox",
+      "state": "facing=east,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_postbox",
+      "state": "facing=east,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_postbox",
+      "state": "facing=east,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_postbox",
+      "state": "facing=east,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_postbox",
+      "state": "facing=north,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_postbox",
+      "state": "facing=north,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_postbox",
+      "state": "facing=north,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_postbox",
+      "state": "facing=north,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_postbox",
+      "state": "facing=south,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_postbox",
+      "state": "facing=south,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_postbox",
+      "state": "facing=south,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_postbox",
+      "state": "facing=south,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_postbox",
+      "state": "facing=west,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_postbox",
+      "state": "facing=west,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_postbox",
+      "state": "facing=west,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_postbox",
+      "state": "facing=west,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_postbox",
+      "state": "facing=east,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_postbox",
+      "state": "facing=east,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_postbox",
+      "state": "facing=east,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_postbox",
+      "state": "facing=east,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:green_postbox",
+      "state": "facing=north,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:green_postbox",
+      "state": "facing=north,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:green_postbox",
+      "state": "facing=north,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:green_postbox",
+      "state": "facing=north,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:green_postbox",
+      "state": "facing=south,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:green_postbox",
+      "state": "facing=south,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:green_postbox",
+      "state": "facing=south,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:green_postbox",
+      "state": "facing=south,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:green_postbox",
+      "state": "facing=west,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:green_postbox",
+      "state": "facing=west,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:green_postbox",
+      "state": "facing=west,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:green_postbox",
+      "state": "facing=west,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:green_postbox",
+      "state": "facing=east,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:green_postbox",
+      "state": "facing=east,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:green_postbox",
+      "state": "facing=east,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:green_postbox",
+      "state": "facing=east,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:red_postbox",
+      "state": "facing=north,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:red_postbox",
+      "state": "facing=north,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:red_postbox",
+      "state": "facing=north,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:red_postbox",
+      "state": "facing=north,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:red_postbox",
+      "state": "facing=south,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:red_postbox",
+      "state": "facing=south,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:red_postbox",
+      "state": "facing=south,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:red_postbox",
+      "state": "facing=south,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:red_postbox",
+      "state": "facing=west,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:red_postbox",
+      "state": "facing=west,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:red_postbox",
+      "state": "facing=west,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:red_postbox",
+      "state": "facing=west,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:red_postbox",
+      "state": "facing=east,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:red_postbox",
+      "state": "facing=east,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:red_postbox",
+      "state": "facing=east,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:red_postbox",
+      "state": "facing=east,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:black_postbox",
+      "state": "facing=north,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:black_postbox",
+      "state": "facing=north,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:black_postbox",
+      "state": "facing=north,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:black_postbox",
+      "state": "facing=north,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:black_postbox",
+      "state": "facing=south,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:black_postbox",
+      "state": "facing=south,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:black_postbox",
+      "state": "facing=south,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:black_postbox",
+      "state": "facing=south,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:black_postbox",
+      "state": "facing=west,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:black_postbox",
+      "state": "facing=west,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:black_postbox",
+      "state": "facing=west,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:black_postbox",
+      "state": "facing=west,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 9.734250e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:black_postbox",
+      "state": "facing=east,open=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:black_postbox",
+      "state": "facing=east,open=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:black_postbox",
+      "state": "facing=east,open=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    },
+    {
+      "block": "create:black_postbox",
+      "state": "facing=east,open=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 32,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/package_postbox/flag",
+          "start": 0,
+          "count": 32,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 1.476008e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout"
+        }
+      ]
+    }
+  ]
+}

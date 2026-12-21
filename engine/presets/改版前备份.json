@@ -1,0 +1,171 @@
+{
+  "modules": [
+    {
+      "enabled": true,
+      "file": "lighting.wgsl",
+      "params": {
+        "albedo_boost": 1.0,
+        "cloud_shadow": 1.0,
+        "ground_bounce": 0.30000001192092896,
+        "min_light": 0.0020000000949949026,
+        "min_tint": [
+          0.699999988079071,
+          0.800000011920929,
+          1.0
+        ],
+        "moon_strength": 0.15000000596046448,
+        "moon_tint": [
+          0.6000000238418579,
+          0.699999988079071,
+          1.0
+        ],
+        "saturation": 1.0,
+        "sky_ambient": 1.0,
+        "sun_strength": 1.0,
+        "sun_tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "vanilla_shade": 0.0,
+        "wrap": 0.0
+      }
+    },
+    {
+      "enabled": true,
+      "file": "sky.wgsl",
+      "params": {
+        "atmo_height": 100.0,
+        "ground_albedo": 0.30000001192092896,
+        "haze": 0.0,
+        "haze_dist": 20000.0,
+        "height_scale": 1.0,
+        "mie_absorb": 4.400000095367432,
+        "mie_g": 0.800000011920929,
+        "mie_height": 1.2000000476837158,
+        "mie_strength": 3.996000051498413,
+        "moon_bright": 0.6000000238418579,
+        "moon_color": [
+          0.8500000238418579,
+          0.8999999761581421,
+          1.0
+        ],
+        "moon_size": 0.6000000238418579,
+        "night_color": [
+          0.25,
+          0.3499999940395355,
+          0.6000000238418579
+        ],
+        "night_sky": 0.019999999552965164,
+        "ozone": 1.0,
+        "ozone_center": 25.0,
+        "ozone_width": 15.0,
+        "planet_radius": 6360.0,
+        "ray_color": [
+          0.1753000020980835,
+          0.40959998965263367,
+          1.0
+        ],
+        "ray_height": 8.0,
+        "ray_strength": 33.099998474121094,
+        "sea_level": 64.0,
+        "star_bright": 1.0,
+        "star_density": 0.004000000189989805,
+        "sun_color": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "sun_disk": 30.0,
+        "sun_illum": 10.0,
+        "sun_size": 0.5299999713897705
+      }
+    },
+    {
+      "enabled": true,
+      "file": "clouds.wgsl",
+      "params": {
+        "absorb": 1.0,
+        "ambient": 1.0,
+        "ambient_bottom": 0.4000000059604645,
+        "clip": 3.0,
+        "color": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "curvature": 6360000.0,
+        "g_back": -0.25,
+        "g_forward": 0.6000000238418579,
+        "l1_bottom": 1200.0,
+        "l1_cover": 0.44999998807907104,
+        "l1_density": 0.019999999552965164,
+        "l1_detail": 0.3499999940395355,
+        "l1_detail_scale": 400.0,
+        "l1_evolve": 0.0020000000949949026,
+        "l1_on": true,
+        "l1_scale": 3000.0,
+        "l1_thick": 1200.0,
+        "l1_type": 0.800000011920929,
+        "l1_weather": 0.00004999999873689376,
+        "l1_weather_var": 0.800000011920929,
+        "l1_wind": 10.0,
+        "l1_wind_dir": 30.0,
+        "l2_bottom": 6000.0,
+        "l2_cover": 0.3499999940395355,
+        "l2_density": 0.004000000189989805,
+        "l2_detail": 0.5,
+        "l2_detail_scale": 1500.0,
+        "l2_evolve": 0.0010000000474974513,
+        "l2_on": false,
+        "l2_scale": 8000.0,
+        "l2_thick": 300.0,
+        "l2_type": 0.10000000149011612,
+        "l2_weather": 0.000029999999242136255,
+        "l2_weather_var": 1.0,
+        "l2_wind": 25.0,
+        "l2_wind_dir": 60.0,
+        "light_steps": 6,
+        "max_dist": 60000.0,
+        "moon_light": 1.0,
+        "powder": 0.5,
+        "shadow_extent": 6000.0,
+        "shadow_on": true,
+        "shadow_strength": 0.800000011920929,
+        "silver": 0.30000001192092896,
+        "steps": 48,
+        "temporal": 0.949999988079071
+      }
+    },
+    {
+      "enabled": true,
+      "file": "tonemap.wgsl",
+      "params": {
+        "adapt_down": 1.0,
+        "adapt_up": 2.0,
+        "auto_exp": true,
+        "contrast": 1.0,
+        "ev": 0.0,
+        "gain": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "gamma": 1.0,
+        "key": 0.18000000715255737,
+        "lift": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "manual": 1.0,
+        "max_exp": 50.0,
+        "min_exp": 0.05000000074505806,
+        "op": 3,
+        "saturation": 1.0,
+        "vignette": 0.0,
+        "white": 4.0
+      }
+    }
+  ]
+}

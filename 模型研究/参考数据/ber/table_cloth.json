@@ -1,0 +1,299 @@
+{
+  "type": "create:table_cloth",
+  "renderer": "com.simibubi.create.content.logistics.tableCloth.TableClothRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {},
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:white_table_cloth",
+      "state": "entity=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:white_table_cloth",
+      "state": "entity=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:orange_table_cloth",
+      "state": "entity=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:orange_table_cloth",
+      "state": "entity=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:magenta_table_cloth",
+      "state": "entity=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:magenta_table_cloth",
+      "state": "entity=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:light_blue_table_cloth",
+      "state": "entity=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:light_blue_table_cloth",
+      "state": "entity=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:yellow_table_cloth",
+      "state": "entity=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:yellow_table_cloth",
+      "state": "entity=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:lime_table_cloth",
+      "state": "entity=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:lime_table_cloth",
+      "state": "entity=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:pink_table_cloth",
+      "state": "entity=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:pink_table_cloth",
+      "state": "entity=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:gray_table_cloth",
+      "state": "entity=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:gray_table_cloth",
+      "state": "entity=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:light_gray_table_cloth",
+      "state": "entity=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:light_gray_table_cloth",
+      "state": "entity=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:cyan_table_cloth",
+      "state": "entity=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:cyan_table_cloth",
+      "state": "entity=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:purple_table_cloth",
+      "state": "entity=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:purple_table_cloth",
+      "state": "entity=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:blue_table_cloth",
+      "state": "entity=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:blue_table_cloth",
+      "state": "entity=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:brown_table_cloth",
+      "state": "entity=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:brown_table_cloth",
+      "state": "entity=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:green_table_cloth",
+      "state": "entity=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:green_table_cloth",
+      "state": "entity=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:red_table_cloth",
+      "state": "entity=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:red_table_cloth",
+      "state": "entity=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:black_table_cloth",
+      "state": "entity=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:black_table_cloth",
+      "state": "entity=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:andesite_table_cloth",
+      "state": "entity=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:andesite_table_cloth",
+      "state": "entity=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:brass_table_cloth",
+      "state": "entity=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:brass_table_cloth",
+      "state": "entity=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:copper_table_cloth",
+      "state": "entity=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:copper_table_cloth",
+      "state": "entity=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    }
+  ]
+}

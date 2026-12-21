@@ -1,0 +1,34 @@
+[package]
+name = "client"
+version.workspace = true
+edition.workspace = true
+
+[features]
+tracy = ["profile/tracy"]
+
+[dependencies]
+image-webp = "0.2"
+gfx.workspace = true
+audio = { path = "../audio" }
+geo = { path = "../geo" }
+world.workspace = true
+earth = { path = "../earth" }
+assets.workspace = true
+sim.workspace = true
+phys = { path = "../phys" }
+computer = { path = "../computer" }
+ab_glyph = "0.2"
+glam.workspace = true
+jobs.workspace = true
+profile.workspace = true
+winit = { workspace = true, features = ["serde"] }
+egui = "0.36"
+egui-winit = { version = "0.36", default-features = false, features = ["clipboard", "links"] }
+serde.workspace = true
+serde_json.workspace = true
+zip.workspace = true
+png.workspace = true
+rayon.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Time"] }

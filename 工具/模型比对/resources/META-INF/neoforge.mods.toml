@@ -1,0 +1,23 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="modelref"
+version="1.0.0"
+displayName="Model Reference Dump"
+description="Dumps reference render data from the original mods. Idle unless started with -Dmodelref.run"
+
+[[dependencies.modelref]]
+modId="create"
+type="required"
+versionRange="[6.0,)"
+ordering="AFTER"
+side="CLIENT"
+
+[[dependencies.modelref]]
+modId="simulated"
+type="required"
+versionRange="[1.3,)"
+ordering="AFTER"
+side="CLIENT"

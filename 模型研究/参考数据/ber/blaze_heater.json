@@ -1,0 +1,683 @@
+{
+  "type": "create:blaze_heater",
+  "renderer": "com.simibubi.create.content.processing.burner.BlazeBurnerRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/idle": {
+      "vertex_count": 24,
+      "sprites": ["create:block/blaze_idle"],
+      "bounds": [
+        [0.25, 0.375, 0.25],
+        [0.75, 0.875, 0.75]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/inert": {
+      "vertex_count": 24,
+      "sprites": ["create:block/blaze_inert"],
+      "bounds": [
+        [0.3125, 0.375, 0.3125],
+        [0.6875, 0.75, 0.6875]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/super": {
+      "vertex_count": 24,
+      "sprites": ["create:block/blaze_super"],
+      "bounds": [
+        [0.25, 0.375, 0.25],
+        [0.75, 0.875, 0.75]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/blaze_burner/rods_large": {
+      "vertex_count": 96,
+      "sprites": ["create:block/blaze_active"],
+      "bounds": [
+        [0.09375, 0.5, 0.09375],
+        [0.90625, 1, 0.90625]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/blaze_burner/rods_small": {
+      "vertex_count": 96,
+      "sprites": ["create:block/blaze_active"],
+      "bounds": [
+        [0.09375, 0.28125, 0.09375],
+        [0.90625, 0.53125, 0.90625]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/blaze_burner/superheated_rods_large": {
+      "vertex_count": 96,
+      "sprites": ["create:block/blaze_super"],
+      "bounds": [
+        [0.09375, 0.5, 0.09375],
+        [0.90625, 1, 0.90625]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/blaze_burner/superheated_rods_small": {
+      "vertex_count": 96,
+      "sprites": ["create:block/blaze_super"],
+      "bounds": [
+        [0.09375, 0.28125, 0.09375],
+        [0.90625, 0.53125, 0.90625]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:blaze_burner",
+      "state": "blaze=none,facing=north",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:blaze_burner",
+      "state": "blaze=none,facing=south",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:blaze_burner",
+      "state": "blaze=none,facing=west",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:blaze_burner",
+      "state": "blaze=none,facing=east",
+      "ticks": 13,
+      "partial": 0.5,
+      "no_block_entity": true
+    },
+    {
+      "block": "create:blaze_burner",
+      "state": "blaze=smouldering,facing=north",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/inert",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.017114, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:blaze_burner",
+      "state": "blaze=smouldering,facing=south",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/inert",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.018343, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:blaze_burner",
+      "state": "blaze=smouldering,facing=west",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/inert",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.034309, -1, 0, 0, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:blaze_burner",
+      "state": "blaze=smouldering,facing=east",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 24,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/inert",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.033224, 1, 0, 0, 0],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:blaze_burner",
+      "state": "blaze=fading,facing=north",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 216,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/idle",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.008577, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/rods_small",
+          "start": 24,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.116423, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/rods_large",
+          "start": 120,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, -0.20056, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:blaze_burner",
+      "state": "blaze=fading,facing=south",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 216,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/idle",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, -0.01549, 0, 0, -1, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/rods_small",
+          "start": 24,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.14049, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/rods_large",
+          "start": 120,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, -0.185454, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:blaze_burner",
+      "state": "blaze=fading,facing=west",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 216,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/idle",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, -0.015445, -1, 0, 0, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/rods_small",
+          "start": 24,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.140445, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/rods_large",
+          "start": 120,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, -0.189864, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:blaze_burner",
+      "state": "blaze=fading,facing=east",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 216,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/idle",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, -0.010334, 1, 0, 0, 0],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/rods_small",
+          "start": 24,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.135335, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/rods_large",
+          "start": 120,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, -0.175781, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:blaze_burner",
+      "state": "blaze=kindled,facing=north",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 216,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/idle",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.008306, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/rods_small",
+          "start": 24,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.116694, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/rods_large",
+          "start": 120,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, -0.174266, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:blaze_burner",
+      "state": "blaze=kindled,facing=south",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 216,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/idle",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.008306, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/rods_small",
+          "start": 24,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.116694, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/rods_large",
+          "start": 120,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, -0.174266, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:blaze_burner",
+      "state": "blaze=kindled,facing=west",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 216,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/idle",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.015624, -1, 0, 0, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/rods_small",
+          "start": 24,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.109376, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/rods_large",
+          "start": 120,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, -0.18734, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:blaze_burner",
+      "state": "blaze=kindled,facing=east",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 216,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/idle",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.008577, 1, 0, 0, 0],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/rods_small",
+          "start": 24,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.116423, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/rods_large",
+          "start": 120,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, -0.20056, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:blaze_burner",
+      "state": "blaze=seething,facing=north",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 216,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/super",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.004586, 0, 0, 1, 0],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/superheated_rods_small",
+          "start": 24,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.120414, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/superheated_rods_large",
+          "start": 120,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, -0.202437, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:blaze_burner",
+      "state": "blaze=seething,facing=south",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 216,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/super",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.015047, 0, 0, -1, 1],
+          "fit_max_error": 5.551115e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/superheated_rods_small",
+          "start": 24,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.109953, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/superheated_rods_large",
+          "start": 120,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, -0.191712, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:blaze_burner",
+      "state": "blaze=seething,facing=west",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 216,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/super",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.015047, -1, 0, 0, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/superheated_rods_small",
+          "start": 24,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.109953, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/superheated_rods_large",
+          "start": 120,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, -0.191712, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:blaze_burner",
+      "state": "blaze=seething,facing=east",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 216,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/blaze/super",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.004586, 1, 0, 0, 0],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/superheated_rods_small",
+          "start": 24,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.120414, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/blaze_burner/superheated_rods_large",
+          "start": 120,
+          "count": 96,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, -0.202437, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

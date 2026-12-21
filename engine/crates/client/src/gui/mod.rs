@@ -1,0 +1,546 @@
+//! 游戏界面（照原版 26.3，见 原版交互参考.md 第 6–10 章）：快捷栏、物品栏、创造模式物品栏、文字、物品图标、提示框。
+//! 坐标全是 GUI 像素（屏幕像素 / GUI 缩放），颜色是 ARGB（sRGB 数值）。
+
+pub mod atlas;
+pub mod canvas;
+pub mod chat;
+pub mod death;
+pub mod font;
+pub mod icons;
+pub mod jei;
+pub mod menu;
+pub mod preview;
+pub mod raster;
+pub mod recipe_book;
+pub mod screen;
+pub mod sign;
+pub mod vitals;
+
+use std::collections::HashMap;
+
+use atlas::{Atlas, Rect};
+use canvas::Canvas;
+use world::BlockId;
+
+use crate::inventory::{Inventory, Stack};
+
+const WHITE: u32 = 0xFFFF_FFFF;
+
+/// 多饱：0 空腹（≤ 两成）1 有点饿（≤ 一半）2 正常（≤ 八成）3 饱腹（HungerDisplayBand）。
+pub fn hunger_band(food: u32, full: u32) -> usize {
+    (food * 5 > full) as usize + (food * 2 > full) as usize + (food * 5 > full * 4) as usize
+}
+
+pub fn hunger_color(food: u32, full: u32) -> u32 {
+    [0xFFFF_5555, 0xFFFF_FF55, WHITE, 0xFF55_FF55][hunger_band(food, full)]
+}
+
+pub struct Gui {
+    pub atlas: Atlas,
+    pub font: font::Font,
+    pub icons: icons::Icons,
+    jar: Option<assets::Jar>,
+    index: Option<assets::AssetIndex>,
+    sprites: HashMap<String, Option<Rect>>,
+    /// CC 平滑字体画好的字（字、GUI 缩放）。
+    pub cc_glyphs: HashMap<(char, u32), Option<crate::home::cc::Glyph>>,
+    lang: HashMap<String, String>,
+    /// Hud.toolHighlightTimer 和上一刻手上的物品。
+    tool_timer: i32,
+    last_tool: Option<(BlockId, u32)>,
+    pub message: (String, i32),
+    /// 头一次遇到某件事的提示，一条一条来：(折好的行, 还显示几刻)。
+    tips: std::collections::VecDeque<(String, i32)>,
+    pub meters: vitals::Meters,
+    /// 死亡界面。
+    pub death: Option<death::Death>,
+    /// 正在写的告示牌。
+    pub sign: Option<sign::SignEdit>,
+    pub chat: chat::Chat,
+    pub screen: Option<screen::Screen>,
+    /// 改枪、打印机的界面。
+    pub page: Option<crate::guns::ui::Page>,
+    /// Shift 按着（说明文字用）。
+    pub shift: bool,
+    pub ctrl: bool,
+    /// 物品列表和配方查看；画的时候暂时拿出去。
+    pub jei: Option<jei::Jei>,
+    /// 鼠标位置（GUI 像素）。
+    pub mouse: (f32, f32),
+    pub scale: u32,
+    /// 界面尺寸选项（0 = 自动）。
+    pub max_scale: u32,
+    pub size: (f32, f32),
+    /// 玩家皮肤的 CPU 副本（预览用）。
+    pub skin: Option<(u32, u32, Vec<u8>)>,
+    pub preview: Option<preview::Preview>,
+    /// 鸡笼界面里的鸡：(宽, 高, 在图集哪)。
+    hen: Option<(u32, u32, Rect)>,
+    /// 创造模式物品栏上次停在的页（原版是静态变量，关掉再开保留）。
+    pub creative_tab: screen::Tab,
+    /// 世界时间（提示框里热菜还能热多久）。
+    pub time: u64,
+}
+
+impl Gui {
+    pub fn new(mut jar: Option<assets::Jar>, index: Option<&assets::AssetIndex>, lang: &str) -> Self {
+        let atlas = Atlas::new();
+        let font = match jar.as_mut() {
+            Some(j) => font::Font::load(j, index),
+            None => font::Font::load_empty(),
+        };
+        let mut g = Self {
+            atlas,
+            font,
+            icons: icons::Icons::default(),
+            jar,
+            index: index.cloned(),
+            sprites: HashMap::new(),
+            cc_glyphs: HashMap::new(),
+            lang: HashMap::new(),
+            max_scale: 0,
+            tool_timer: 0,
+            last_tool: None,
+            message: (String::new(), 0),
+            tips: Default::default(),
+            meters: Default::default(),
+            death: None,
+            sign: None,
+            chat: Default::default(),
+            page: None,
+            shift: false,
+            ctrl: false,
+            screen: None,
+            jei: None,
+            mouse: (0.0, 0.0),
+            scale: 1,
+            size: (0.0, 0.0),
+            skin: None,
+            preview: Some(preview::Preview::new()),
+            hen: None,
+            creative_tab: screen::Tab::Items(0),
+            time: 0,
+        };
+        g.load_lang(lang);
+        g
+    }
+
+    /// 换语言：英文（jar 里）垫底，再盖上选的语言。
+    pub fn load_lang(&mut self, code: &str) {
+        self.lang.clear();
+        let en = self.jar.as_mut().and_then(|j| j.read("assets/minecraft/lang/en_us.json").ok());
+        let own = (code != "en_us").then(|| self.index.as_ref().and_then(|i| i.read(&format!("minecraft/lang/{code}.json")))).flatten();
+        for b in [en, own].into_iter().flatten() {
+            if let Ok(m) = serde_json::from_slice::<HashMap<String, String>>(&b) {
+                self.lang.extend(m);
+            }
+        }
+        for &(name, _, _, zh, en) in world::extra::ITEMS.iter().filter(|i| !i.3.is_empty()) {
+            self.lang.insert(format!("item.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
+        }
+        for &(name, _, zh, en) in world::guns::ITEMS {
+            self.lang.insert(format!("item.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
+        }
+        for (name, zh, en) in world::farm::NAMES {
+            self.lang.insert(format!("block.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
+        }
+        for &(name, zh, en) in world::furniture::names() {
+            let kind = if world::reg().find(name).is_some() || world::reg().item(name).is_some_and(|i| i < world::blocks::ITEM_BASE) { "block" } else { "item" };
+            self.lang.insert(format!("{kind}.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
+        }
+        for &(name, zh, en) in world::food::names().iter().chain(world::tech::names()) {
+            let kind = if world::reg().find(name).is_some() || world::reg().item(name).is_some_and(|i| i < world::blocks::ITEM_BASE) { "block" } else { "item" };
+            self.lang.insert(format!("{kind}.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
+        }
+        for &(key, zh, en, _) in world::food::tabs().iter().chain(world::tech::tabs()) {
+            self.lang.insert(key.into(), if code.starts_with("zh") { zh } else { en }.into());
+        }
+        for (file, what) in [("food_lang.json", "食物模组"), ("furniture_lang.json", "家具"), ("backpack_lang.json", "精妙背包"), ("warborn_lang.json", "WarBorn"), ("tech_lang.json", "科技模组")] {
+            let own: HashMap<String, [String; 2]> = serde_json::from_slice(assets::extra(file).unwrap_or(b"{}")).unwrap_or_else(|_| panic!("{what}的文字坏了"));
+            self.lang.extend(own.into_iter().map(|(k, [zh, en])| (k, if code.starts_with("zh") { zh } else { en })));
+        }
+        let farm = if code.starts_with("zh") { include_str!("../../data/farm/zh.json") } else { include_str!("../../data/farm/en.json") };
+        let guns = if code.starts_with("zh") { include_str!("../../data/guns/zh.json") } else { include_str!("../../data/guns/en.json") };
+        let ftb = if code.starts_with("zh") { include_str!("../../data/ftb/zh.json") } else { include_str!("../../data/ftb/en.json") };
+        let eff = if code.starts_with("zh") { include_str!("../../data/effortless/zh.json") } else { include_str!("../../data/effortless/en.json") };
+        for t in [jei::lang(code.starts_with("zh")), crate::curio::lang(code.starts_with("zh")), farm, guns, ftb, eff] {
+            let own: HashMap<String, String> = serde_json::from_str(t).expect("自带的文字坏了");
+            self.lang.extend(own);
+        }
+        // ParCool 的死亡消息（摩擦烧伤）
+        let wall = if code.starts_with("zh") { "%1$s 无法承受因摩擦产生热量所带来的烧伤" } else { "%1$s couldn't bear the burns caused by the frictional heat." };
+        self.lang.insert("death.attack.parcool.wall_slide".into(), wall.into());
+        if let Some(j) = &mut self.jei {
+            j.forget_names();
+        }
+    }
+
+    /// 所有语言：(代码, "名字 (地区)")，按代码排（资源索引的 pack.mcmeta）。
+    pub fn languages(&self) -> Vec<(String, String)> {
+        let v = self.index.as_ref().and_then(|i| i.read("pack.mcmeta")).and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+        let mut out: Vec<(String, String)> = Vec::new();
+        for (k, l) in v.as_ref().and_then(|v| v.get("language")).and_then(|l| l.as_object()).into_iter().flatten() {
+            let s = |n: &str| l.get(n).and_then(|x| x.as_str()).unwrap_or("?");
+            out.push((k.clone(), format!("{} ({})", s("name"), s("region"))));
+        }
+        if !out.iter().any(|l| l.0 == "en_us") {
+            out.push(("en_us".into(), "English (US)".into()));
+        }
+        out.sort();
+        out
+    }
+
+    /// 标题画面的标语（splashes.txt）。
+    pub fn splashes(&mut self) -> Vec<String> {
+        let b = self.jar.as_mut().and_then(|j| j.read("assets/minecraft/texts/splashes.txt").ok());
+        let b = b.or_else(|| self.index.as_ref()?.read("minecraft/texts/splashes.txt"));
+        let s = b.map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        s.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()
+    }
+
+    /// 折行（GUI 像素宽）：\n 处必断，空格处优先断，没有空格（中文）就按字断。
+    pub fn wrap(&mut self, s: &str, width: f32) -> Vec<String> {
+        let mut out = Vec::new();
+        for para in s.split('\n') {
+            let mut line = String::new();
+            for c in para.chars() {
+                line.push(c);
+                if self.text_width(&line) > width && line.chars().count() > 1 {
+                    let cut = match line.rfind(' ') {
+                        Some(i) if i > 0 && c != ' ' && c.is_ascii() => i,
+                        _ => line.len() - c.len_utf8(),
+                    };
+                    let rest = line[cut..].trim_start().to_string();
+                    line.truncate(cut);
+                    out.push(std::mem::replace(&mut line, rest));
+                }
+            }
+            out.push(line);
+        }
+        out
+    }
+
+    pub fn tr(&self, key: &str) -> String {
+        self.lang.get(key).cloned().unwrap_or_else(|| key.to_string())
+    }
+
+    /// 动物叫什么。
+    pub fn mob_name(&self, name: &str) -> String {
+        if let Some(n) = self.lang.get(&format!("entity.minecraft.{name}")) {
+            return n.clone();
+        }
+        let egg = self.tr(&format!("item.minecraft.{name}_spawn_egg"));
+        egg.trim_end_matches("刷怪蛋").trim_end_matches(" Spawn Egg").into()
+    }
+
+    pub fn item_name(&self, id: BlockId) -> String {
+        let Some(it) = world::blocks::reg().item_of(id) else { return String::new() };
+        let k = ["item", "block"].iter().find_map(|k| self.lang.get(&format!("{k}.minecraft.{}", it.name)));
+        k.cloned().unwrap_or_else(|| it.name.to_string())
+    }
+
+    /// 一叠东西显示的名字：起过名的用那个名字（斜体）。
+    pub fn stack_name(&self, s: &Stack) -> String {
+        let n = if s.title != 0 && s.name() != "package" { sim::item::title_text(s.title).to_string() } else { self.item_name(s.id) };
+        // BlockItemBalloon.getName：带高度的后面写 (+n)
+        match sim::tech::balloon::offset(s) {
+            0 => n,
+            k => format!("{n} (+{k})"),
+        }
+    }
+
+    /// 读一张界面贴图（textures/<name>.png），第一次用时放进图集。
+    pub fn tex(&mut self, name: &str) -> Option<Rect> {
+        if let Some(r) = self.sprites.get(name) {
+            return *r;
+        }
+        // 资源索引里有的优先：同名的在 jar 里只是占位小图
+        let img = name.strip_prefix("jei/").and_then(jei::png);
+        let img = img.or_else(|| name.strip_prefix("curios/").and_then(crate::curio::png));
+        let img = img.or_else(|| name.strip_prefix("polymorph/").and_then(screen::choice_png));
+        let img = img.or_else(|| name.strip_prefix("map/").and_then(crate::map::picture));
+        let img = img.or_else(|| name.strip_prefix("effortless/").and_then(crate::effortless::draw::png));
+        let img = img.or_else(|| (name == "parcool/stamina_bar").then(|| assets::decode_png(include_bytes!("../../data/parcool/stamina_bar.png")).ok()).flatten());
+        let img = img.or_else(|| name.strip_prefix("guns/").and_then(|_| assets::decode_png(assets::extra(&format!("{name}.png"))?).ok()));
+        let img = img.or_else(|| self.index.as_ref().and_then(|i| i.texture(name)));
+        let img = img.or_else(|| self.jar.as_mut().and_then(|j| j.texture(name).ok()));
+        let r = img.map(|img| self.atlas.add_raw(img.width, img.height, img.pixels));
+        self.sprites.insert(name.to_string(), r);
+        r
+    }
+
+    /// 界面贴图的像素（不进图集；CC 口袋电脑在手上的屏幕自己拼图用）。
+    pub fn texture_pixels(&mut self, name: &str) -> Option<assets::Rgba> {
+        self.index.as_ref().and_then(|i| i.texture(name)).or_else(|| self.jar.as_mut().and_then(|j| j.texture(name).ok()))
+    }
+
+    pub fn sprite(&mut self, name: &str) -> Option<Rect> {
+        self.tex(&format!("gui/sprites/{name}"))
+    }
+
+    /// 每游戏刻（Hud.tick 的物品名计时）。
+    pub fn tick(&mut self, held: Option<Stack>) {
+        let id = held.map(|s| (s.id, s.title));
+        match id {
+            None => self.tool_timer = 0,
+            Some(_) if id != self.last_tool => self.tool_timer = 40,
+            Some(_) => {
+                if self.tool_timer > 0 {
+                    self.tool_timer -= 1;
+                }
+            }
+        }
+        self.last_tool = id;
+        self.message.1 = (self.message.1 - 1).max(0);
+        if let Some(t) = self.tips.front_mut() {
+            t.1 -= 1;
+            if t.1 <= 0 {
+                self.tips.pop_front();
+            }
+        }
+        if let Some(d) = &mut self.death {
+            d.ticks += 1;
+        }
+    }
+
+    /// 画一格物品（16×16）和数量。pop = 拾取弹跳（popTime − partialTick）。
+    pub fn item(&mut self, cv: &mut Canvas, s: Stack, x: f32, y: f32, pop: f32) {
+        let r = if s.broken() {
+            self.icons.item_as(s.id, 1 + world::visual::BROKEN_ELYTRA as u32, self.scale, &mut self.atlas)
+        } else if s.tag != 0 && (s.name() == "skewer_plate" || !crate::grilling::spice(s.id, s.tag).is_empty()) || s.name() == "signature_cocktail" || s.name() == "coresample" {
+            self.icons.tagged(s.id, s.tag, self.scale, &mut self.atlas)
+        } else if let Some(a) = oily(s) {
+            self.icons.item_as(s.id, 1 + a as u32, self.scale, &mut self.atlas)
+        } else if sim::backpack::is_backpack(s.id) {
+            self.icons.backpack(s.id, s.tag, self.scale, &mut self.atlas)
+        } else {
+            self.icons.item(s.id, self.scale, &mut self.atlas)
+        };
+        if pop > 0.0 {
+            // 以 (x+8, y+12) 为中心缩放：sx = 1/(1+pop/5)，sy = ((1+pop/5)+1)/2
+            let k = 1.0 + pop / 5.0;
+            let (sx, sy) = (1.0 / k, (k + 1.0) / 2.0);
+            let (cx, cy) = (x + 8.0, y + 12.0);
+            let (x0, y0) = (cx + (x - cx) * sx, cy + (y - cy) * sy);
+            let (x1, y1) = (cx + (x + 16.0 - cx) * sx, cy + (y + 16.0 - cy) * sy);
+            cv.blit(r, x0, y0, x1 - x0, y1 - y0);
+        } else {
+            cv.blit(r, x, y, 16.0, 16.0);
+        }
+        crate::guns::ui::badge(self, cv, s.id, x, y);
+        if s.tag != 0 && s.name() == "door_mat" {
+            crate::home::mat(cv, s.tag, x, y);
+        }
+        // 耐久条（GuiGraphics.itemBar）；森罗烧烤特制调料按用了几次（SeasoningItem.isBarVisible：没用过、用完都不画）
+        let spice = (s.name() == "special_seasoning").then(|| kg_rec(s.tag).uses.min(16) as f32).filter(|&u| u > 0.0);
+        if s.damage > 0 || spice.is_some() {
+            let left = spice.map_or(1.0 - s.damage as f32 / s.durability().max(1) as f32, |u| 1.0 - u / 16.0);
+            let w = (left * 13.0).round();
+            // hsv(left / 3, 1, 1)：绿 → 黄 → 红
+            let (r, g) = ((2.0 - left * 2.0).min(1.0), (left * 2.0).min(1.0));
+            cv.fill(x + 2.0, y + 13.0, x + 15.0, y + 15.0, 0xFF00_0000);
+            cv.fill(x + 2.0, y + 13.0, x + 2.0 + w, y + 14.0, 0xFF00_0000 | ((r * 255.0) as u32) << 16 | ((g * 255.0) as u32) << 8);
+        }
+        self.count(cv, s.count, x, y, 0xFFFF_FFFF);
+    }
+
+    /// 数量文字：右边缘在 x+17，顶边 y+9，白色带阴影（数量为 1 不画）。
+    pub fn count(&mut self, cv: &mut Canvas, n: u8, x: f32, y: f32, color: u32) {
+        if n == 1 {
+            return;
+        }
+        let t = n.to_string();
+        let w = self.font.width(&t, &mut self.atlas);
+        self.font.draw(cv, &mut self.atlas, &t, x + 17.0 - w, y + 9.0, color, true);
+    }
+
+    /// 换一张鸡的图。
+    pub fn hen(&mut self, w: u32, h: u32, px: Vec<u8>) {
+        match self.hen {
+            Some((a, b, r)) if (a, b) == (w, h) => self.atlas.update(r, px),
+            _ => self.hen = Some((w, h, self.atlas.add_raw(w, h, px))),
+        }
+    }
+
+    /// 指着蜂箱时准星下面的三行（BeeHiveTargetHudMixin）。
+    pub fn hive_care(&mut self, cv: &mut Canvas, [bees, honey, ration]: [u32; 3]) {
+        let y = (self.size.1 / 2.0).floor() + 14.0;
+        let rows = [("bee_count", bees, WHITE), ("bee_honey", honey, WHITE), ("bee_colony_hunger", ration, hunger_color(ration, 5))];
+        for (k, (key, n, c)) in rows.into_iter().enumerate() {
+            let s = self.fill(&format!("farm.gui.{key}"), &[&n.to_string()]);
+            let w = self.text_width(&s);
+            self.text(cv, &s, (self.size.0 / 2.0).floor() - (w / 2.0).floor(), y + k as f32 * 12.0, c, true);
+        }
+    }
+
+    /// 语言文件里的一句，按顺序填上参数（%s、%1$s）。
+    pub fn fill(&self, key: &str, args: &[&str]) -> String {
+        let mut s = self.tr(key);
+        for (i, a) in args.iter().enumerate() {
+            s = s.replace(&format!("%{}$s", i + 1), a);
+            s = s.replacen("%s", a, 1);
+        }
+        s
+    }
+
+    /// 带参数的一行提示；@ 开头的参数也是语言文件里的键。
+    pub fn note(&mut self, key: &str, args: &[String]) {
+        let args: Vec<String> = args.iter().map(|a| a.strip_prefix('@').map_or_else(|| a.clone(), |k| self.tr(k))).collect();
+        let args: Vec<&str> = args.iter().map(|a| a.as_str()).collect();
+        let s = self.fill(key, &args);
+        let ticks = 60 + s.chars().count() as i32 * 2;
+        self.message = (s, ticks);
+    }
+
+    /// 排一条头一次的提示。字多的多留一会。
+    pub fn tip(&mut self, key: &str) {
+        let s = self.tr(key);
+        let ticks = 80 + s.chars().count() as i32 * 3;
+        self.tips.push_back((s, ticks));
+    }
+
+    pub fn forget_tips(&mut self) {
+        self.tips.clear();
+    }
+
+    /// 原版按钮，文字居中。返回鼠标在不在上面。
+    pub fn button(&mut self, cv: &mut Canvas, label: &str, [x, y, w, h]: [f32; 4]) -> bool {
+        let over = self.mouse.0 >= x && self.mouse.1 >= y && self.mouse.0 < x + w && self.mouse.1 < y + h;
+        if let Some(r) = self.sprite(if over { "widget/button_highlighted" } else { "widget/button" }) {
+            cv.nine_slice(r, x, y, w, h, [3.0; 4], 0xFFFF_FFFF, false);
+        }
+        let tw = self.text_width(label);
+        self.text(cv, label, x + ((w - tw) / 2.0).floor(), y + ((h - 8.0) / 2.0).floor(), 0xFFFF_FFFF, true);
+        over
+    }
+
+    pub fn text(&mut self, cv: &mut Canvas, s: &str, x: f32, y: f32, color: u32, shadow: bool) {
+        self.font.draw(cv, &mut self.atlas, s, x, y, color, shadow);
+    }
+
+    pub fn text_width(&mut self, s: &str) -> f32 {
+        self.font.width(s, &mut self.atlas)
+    }
+
+    /// 快捷栏 HUD（Hud.extractHotbarAndDecorations + 物品名）。
+    pub fn hud(&mut self, cv: &mut Canvas, inv: &Inventory, creative: bool, spectator: bool, pt: f32) {
+        if let Some((s, left)) = self.tips.front().cloned() {
+            let a = ((left as f32 - pt) * 255.0 / 20.0).clamp(0.0, 255.0) as u32;
+            let lines = self.wrap(&s, (self.size.0 - 40.0).min(320.0));
+            let y0 = self.size.1 - 86.0 - lines.len() as f32 * 10.0;
+            for (k, l) in lines.iter().enumerate().filter(|_| a > 8) {
+                let w = self.text_width(l);
+                self.text(cv, l, ((self.size.0 - w) / 2.0).floor(), y0 + k as f32 * 10.0, a << 24 | 0xFF_AA00, true);
+            }
+        }
+        if self.message.1 > 0 {
+            let a = ((self.message.1 as f32 - pt) * 255.0 / 20.0).clamp(0.0, 255.0) as u32;
+            let s = self.message.0.clone();
+            let w = self.text_width(&s);
+            if a > 8 {
+                self.text(cv, &s, ((self.size.0 - w) / 2.0).floor(), self.size.1 - 72.0, a << 24 | 0xFF_FFFF, true);
+            }
+        }
+        if spectator {
+            return;
+        }
+        let cx = (self.size.0 / 2.0).floor();
+        let h = self.size.1;
+        if let Some(r) = self.sprite("hud/hotbar") {
+            cv.blit(r, cx - 91.0, h - 22.0, 182.0, 22.0);
+        }
+        if let Some(r) = self.sprite("hud/hotbar_selection") {
+            cv.blit(r, cx - 92.0 + inv.selected as f32 * 20.0, h - 23.0, 24.0, 23.0);
+        }
+        if let Some(off) = inv.offhand {
+            if let Some(r) = self.sprite("hud/hotbar_offhand_left") {
+                cv.blit(r, cx - 120.0, h - 23.0, 29.0, 24.0);
+            }
+            self.item(cv, off, cx - 117.0, h - 19.0, 0.0);
+        }
+        for i in 0..9 {
+            if let Some(s) = inv.items[i] {
+                let pop = inv.pop[i] as f32 - pt;
+                self.item(cv, s, cx - 88.0 + 20.0 * i as f32, h - 19.0, pop);
+            }
+        }
+        // 选中物品名：40 刻，最后 10 刻淡出；生存在 h−59，创造下移 14
+        if self.tool_timer > 0
+            && let Some(s) = inv.selected_stack()
+        {
+            let name = self.stack_name(&s);
+            let alpha = ((self.tool_timer * 256 / 10) as u32).min(255);
+            if alpha > 0 {
+                let w = self.text_width(&name);
+                let x = ((self.size.0 - w) / 2.0).floor();
+                let y = h - 59.0 + if creative { 14.0 } else { 0.0 };
+                self.font.draw_as(cv, &mut self.atlas, &name, x, y, (alpha << 24) | 0xFF_FFFF, true, s.title != 0);
+            }
+        }
+    }
+
+    /// 屏幕大小变了。
+    pub fn resize(&mut self, w: u32, h: u32) {
+        self.scale = canvas::gui_scale(self.max_scale, w, h);
+        self.size = ((w as f32 / self.scale as f32).ceil(), (h as f32 / self.scale as f32).ceil());
+    }
+}
+
+/// 正在吃的串咬到第几口：物品编号 << 4 | 咬了几口（0 = 没在吃）。
+pub static BITE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// 正在拉的面团画哪一张（0 = 没在拉）。
+pub static PULL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// 看 tag 换模型的物品：蘸了油的厨房铲（KitchenShovelItem has_oil）、记了菜的菜谱（RecipeItem has_recipe）。
+/// Level.packs 的镜像（只增不改）：提示框看袋子里装了啥、调料瓶按装的调料换模型和颜色用。
+/// 游戏时间（刻），给没有 Gui 的地方看热食凉没凉。
+pub static NOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub static PACKS: std::sync::RwLock<Vec<Vec<crate::inventory::Slot>>> = std::sync::RwLock::new(Vec::new());
+
+/// 物品的烧烤数据（串、调料瓶、热菜）。
+pub fn kg_rec(tag: u32) -> sim::food::kg::Rec {
+    if tag == 0 {
+        return Default::default();
+    }
+    sim::food::kg::rec_of(&PACKS.read().unwrap(), tag)
+}
+
+pub fn oily(s: Stack) -> Option<usize> {
+    match s.name() {
+        "kitchen_shovel" if s.tag & 1 != 0 => world::food::model_alt("kitchen_shovel_has_oil"),
+        "recipe_item" if s.tag != 0 => world::food::model_alt("recipe_item_has_recipe"),
+        // 通用机械：编过的合成公式
+        "crafting_formula" if s.tag != 0 => world::tech::model_alt("mek/item/crafting_formula_encoded"),
+        // 森罗烧烤调料瓶：装了几样（seasoning_fill）、还剩几次 × 哪种瓶子（seasoning_remaining、seasoning_variant）
+        "empty_seasoning_bottle" | "pending_seasoning" => match kg_rec(s.tag).season.len().min(8) {
+            0 => None,
+            k => world::food::model_alt(&format!("seasoning_states/pending_{k}")),
+        },
+        "special_seasoning" => {
+            let r = kg_rec(s.tag);
+            match ((16 - r.uses.min(16) as usize + 1) / 2).min(8) {
+                0 => world::food::model_alt("seasoning_special_states/remaining_0"),
+                k => world::food::model_alt(&format!("seasoning_special_states/remaining_{k}_variant_{}", r.look.min(7))),
+            }
+        }
+        // CC 口袋电脑：开着 / 光标在闪（computercraft:state）
+        "system_pocket_computer" => match crate::home::cc::pocket_look(&s) {
+            1 => world::tech::model_alt("cc/item/pocket_computer_advanced_on"),
+            2 => world::tech::model_alt("cc/item/pocket_computer_advanced_blinking"),
+            _ => None,
+        },
+        "transmutation_lunch_bag" if s.tag != 0 => world::food::model_alt("transmutation_lunch_bag_has_items"),
+        // 森罗烧烤：正在吃的串换成咬过的样子
+        _ if BITE.load(std::sync::atomic::Ordering::Relaxed) >> 4 == s.id as u32 && BITE.load(std::sync::atomic::Ordering::Relaxed) & 15 > 0 => {
+            crate::grilling::bite_model(s.name(), (BITE.load(std::sync::atomic::Ordering::Relaxed) & 15) as usize)
+        }
+        // 正在拉的面团（RawDoughItem pull：0.1 / 1 / 2 / 3 → 1..4）
+        "raw_dough" => match PULL.load(std::sync::atomic::Ordering::Relaxed) {
+            0 => None,
+            k => world::food::model_alt(&format!("raw_dough_{k}")),
+        },
+        _ => None,
+    }
+}

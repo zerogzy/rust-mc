@@ -1,0 +1,1646 @@
+{
+  "type": "create:lectern_controller",
+  "renderer": "com.simibubi.create.content.redstone.link.controller.LecternControllerRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {},
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:lectern_controller",
+      "state": "facing=north,has_book=true,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "kind": "other",
+          "start": 0,
+          "count": 4,
+          "sprites": ["create:item/linked_controller"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 4,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 6.499999, -0.109375, -1.498426, 0.927184, 0, 1.303066, -3.708735, -0.374607, 0, 1.3579],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-3.985, -1.989, 8.989, 9.004, 10.985, 11, 12.996],
+          "uv_shift_px_v": [-12.99, -10.994, -5.006, -4.999, -4.001, -3.01, -3],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "kind": "other",
+          "start": 24,
+          "count": 24,
+          "sprites": ["create:block/redstone_antenna"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 48,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.5, -0.374607, 0.927185, 0, 1.033234, -0.927184, -0.374607, 0, 0.523201],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 68,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.5, -0.374606, 0.927184, 0, 1.126885, -0.927184, -0.374607, 0, 0.754997],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 88,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.625, -0.374607, 0.927185, 0, 1.08006, -0.927184, -0.374607, 0, 0.639099],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 108,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.375, -0.374607, 0.927185, 0, 1.08006, -0.927184, -0.374607, 0, 0.639099],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 128,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.1875, -0.374606, 0.927184, 0, 1.056647, -0.927184, -0.374607, 0, 0.58115],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 148,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.1875, -0.374607, 0.927184, 0, 1.103473, -0.927184, -0.374607, 0, 0.697048],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        }
+      ]
+    },
+    {
+      "block": "create:lectern_controller",
+      "state": "facing=north,has_book=true,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "kind": "other",
+          "start": 0,
+          "count": 4,
+          "sprites": ["create:item/linked_controller"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 4,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 6.499999, -0.109375, -1.498426, 0.927184, 0, 1.303066, -3.708735, -0.374607, 0, 1.3579],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-3.985, -1.989, 8.989, 9.004, 10.985, 11, 12.996],
+          "uv_shift_px_v": [-12.99, -10.994, -5.006, -4.999, -4.001, -3.01, -3],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "kind": "other",
+          "start": 24,
+          "count": 24,
+          "sprites": ["create:block/redstone_antenna"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 48,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.5, -0.374607, 0.927185, 0, 1.033234, -0.927184, -0.374607, 0, 0.523201],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 68,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.5, -0.374606, 0.927184, 0, 1.126885, -0.927184, -0.374607, 0, 0.754997],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 88,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.625, -0.374607, 0.927185, 0, 1.08006, -0.927184, -0.374607, 0, 0.639099],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 108,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.375, -0.374607, 0.927185, 0, 1.08006, -0.927184, -0.374607, 0, 0.639099],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 128,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.1875, -0.374606, 0.927184, 0, 1.056647, -0.927184, -0.374607, 0, 0.58115],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 148,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.1875, -0.374607, 0.927184, 0, 1.103473, -0.927184, -0.374607, 0, 0.697048],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        }
+      ]
+    },
+    {
+      "block": "create:lectern_controller",
+      "state": "facing=north,has_book=false,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "kind": "other",
+          "start": 0,
+          "count": 4,
+          "sprites": ["create:item/linked_controller"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 4,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 6.499999, -0.109375, -1.498426, 0.927184, 0, 1.303066, -3.708735, -0.374607, 0, 1.3579],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-3.985, -1.989, 8.989, 9.004, 10.985, 11, 12.996],
+          "uv_shift_px_v": [-12.99, -10.994, -5.006, -4.999, -4.001, -3.01, -3],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "kind": "other",
+          "start": 24,
+          "count": 24,
+          "sprites": ["create:block/redstone_antenna"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 48,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.5, -0.374607, 0.927185, 0, 1.033234, -0.927184, -0.374607, 0, 0.523201],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 68,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.5, -0.374606, 0.927184, 0, 1.126885, -0.927184, -0.374607, 0, 0.754997],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 88,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.625, -0.374607, 0.927185, 0, 1.08006, -0.927184, -0.374607, 0, 0.639099],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 108,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.375, -0.374607, 0.927185, 0, 1.08006, -0.927184, -0.374607, 0, 0.639099],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 128,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.1875, -0.374606, 0.927184, 0, 1.056647, -0.927184, -0.374607, 0, 0.58115],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 148,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.1875, -0.374607, 0.927184, 0, 1.103473, -0.927184, -0.374607, 0, 0.697048],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        }
+      ]
+    },
+    {
+      "block": "create:lectern_controller",
+      "state": "facing=north,has_book=false,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "kind": "other",
+          "start": 0,
+          "count": 4,
+          "sprites": ["create:item/linked_controller"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 4,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 6.499999, -0.109375, -1.498426, 0.927184, 0, 1.303066, -3.708735, -0.374607, 0, 1.3579],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-3.985, -1.989, 8.989, 9.004, 10.985, 11, 12.996],
+          "uv_shift_px_v": [-12.99, -10.994, -5.006, -4.999, -4.001, -3.01, -3],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "kind": "other",
+          "start": 24,
+          "count": 24,
+          "sprites": ["create:block/redstone_antenna"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 48,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.5, -0.374607, 0.927185, 0, 1.033234, -0.927184, -0.374607, 0, 0.523201],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 68,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.5, -0.374606, 0.927184, 0, 1.126885, -0.927184, -0.374607, 0, 0.754997],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 88,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.625, -0.374607, 0.927185, 0, 1.08006, -0.927184, -0.374607, 0, 0.639099],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 108,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.375, -0.374607, 0.927185, 0, 1.08006, -0.927184, -0.374607, 0, 0.639099],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 128,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.1875, -0.374606, 0.927184, 0, 1.056647, -0.927184, -0.374607, 0, 0.58115],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 148,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0.1875, -0.374607, 0.927184, 0, 1.103473, -0.927184, -0.374607, 0, 0.697048],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        }
+      ]
+    },
+    {
+      "block": "create:lectern_controller",
+      "state": "facing=south,has_book=true,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "kind": "other",
+          "start": 0,
+          "count": 4,
+          "sprites": ["create:item/linked_controller"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 4,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -6.499999, 1.109375, -1.498426, 0.927184, 0, 1.303066, 3.708735, 0.374607, 0, -0.3579],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-3.985, -1.989, 8.989, 9.004, 10.985, 11, 12.996],
+          "uv_shift_px_v": [-12.99, -10.994, -5.006, -4.999, -4.001, -3.01, -3],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "kind": "other",
+          "start": 24,
+          "count": 24,
+          "sprites": ["create:block/redstone_antenna"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 48,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.5, -0.374607, 0.927185, 0, 1.033234, 0.927184, 0.374606, 0, 0.476799],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 68,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.5, -0.374606, 0.927184, 0, 1.126885, 0.927184, 0.374606, 0, 0.245003],
+          "fit_max_error": 8.940697e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 88,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.375, -0.374607, 0.927185, 0, 1.08006, 0.927184, 0.374607, 0, 0.360901],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 108,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.625, -0.374607, 0.927185, 0, 1.08006, 0.927184, 0.374607, 0, 0.360901],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 128,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.8125, -0.374606, 0.927184, 0, 1.056647, 0.927183, 0.374606, 0, 0.41885],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 148,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.8125, -0.374607, 0.927184, 0, 1.103473, 0.927184, 0.374606, 0, 0.302952],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        }
+      ]
+    },
+    {
+      "block": "create:lectern_controller",
+      "state": "facing=south,has_book=true,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "kind": "other",
+          "start": 0,
+          "count": 4,
+          "sprites": ["create:item/linked_controller"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 4,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -6.499999, 1.109375, -1.498426, 0.927184, 0, 1.303066, 3.708735, 0.374607, 0, -0.3579],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-3.985, -1.989, 8.989, 9.004, 10.985, 11, 12.996],
+          "uv_shift_px_v": [-12.99, -10.994, -5.006, -4.999, -4.001, -3.01, -3],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "kind": "other",
+          "start": 24,
+          "count": 24,
+          "sprites": ["create:block/redstone_antenna"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 48,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.5, -0.374607, 0.927185, 0, 1.033234, 0.927184, 0.374606, 0, 0.476799],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 68,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.5, -0.374606, 0.927184, 0, 1.126885, 0.927184, 0.374606, 0, 0.245003],
+          "fit_max_error": 8.940697e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 88,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.375, -0.374607, 0.927185, 0, 1.08006, 0.927184, 0.374607, 0, 0.360901],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 108,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.625, -0.374607, 0.927185, 0, 1.08006, 0.927184, 0.374607, 0, 0.360901],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 128,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.8125, -0.374606, 0.927184, 0, 1.056647, 0.927183, 0.374606, 0, 0.41885],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 148,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.8125, -0.374607, 0.927184, 0, 1.103473, 0.927184, 0.374606, 0, 0.302952],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        }
+      ]
+    },
+    {
+      "block": "create:lectern_controller",
+      "state": "facing=south,has_book=false,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "kind": "other",
+          "start": 0,
+          "count": 4,
+          "sprites": ["create:item/linked_controller"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 4,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -6.499999, 1.109375, -1.498426, 0.927184, 0, 1.303066, 3.708735, 0.374607, 0, -0.3579],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-3.985, -1.989, 8.989, 9.004, 10.985, 11, 12.996],
+          "uv_shift_px_v": [-12.99, -10.994, -5.006, -4.999, -4.001, -3.01, -3],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "kind": "other",
+          "start": 24,
+          "count": 24,
+          "sprites": ["create:block/redstone_antenna"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 48,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.5, -0.374607, 0.927185, 0, 1.033234, 0.927184, 0.374606, 0, 0.476799],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 68,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.5, -0.374606, 0.927184, 0, 1.126885, 0.927184, 0.374606, 0, 0.245003],
+          "fit_max_error": 8.940697e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 88,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.375, -0.374607, 0.927185, 0, 1.08006, 0.927184, 0.374607, 0, 0.360901],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 108,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.625, -0.374607, 0.927185, 0, 1.08006, 0.927184, 0.374607, 0, 0.360901],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 128,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.8125, -0.374606, 0.927184, 0, 1.056647, 0.927183, 0.374606, 0, 0.41885],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 148,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.8125, -0.374607, 0.927184, 0, 1.103473, 0.927184, 0.374606, 0, 0.302952],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        }
+      ]
+    },
+    {
+      "block": "create:lectern_controller",
+      "state": "facing=south,has_book=false,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "kind": "other",
+          "start": 0,
+          "count": 4,
+          "sprites": ["create:item/linked_controller"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 4,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -6.499999, 1.109375, -1.498426, 0.927184, 0, 1.303066, 3.708735, 0.374607, 0, -0.3579],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "uv_shift_px_u": [-3.985, -1.989, 8.989, 9.004, 10.985, 11, 12.996],
+          "uv_shift_px_v": [-12.99, -10.994, -5.006, -4.999, -4.001, -3.01, -3],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "kind": "other",
+          "start": 24,
+          "count": 24,
+          "sprites": ["create:block/redstone_antenna"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 48,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.5, -0.374607, 0.927185, 0, 1.033234, 0.927184, 0.374606, 0, 0.476799],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 68,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.5, -0.374606, 0.927184, 0, 1.126885, 0.927184, 0.374606, 0, 0.245003],
+          "fit_max_error": 8.940697e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 88,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.375, -0.374607, 0.927185, 0, 1.08006, 0.927184, 0.374607, 0, 0.360901],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 108,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.625, -0.374607, 0.927185, 0, 1.08006, 0.927184, 0.374607, 0, 0.360901],
+          "fit_max_error": 3.576279e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 128,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.8125, -0.374606, 0.927184, 0, 1.056647, 0.927183, 0.374606, 0, 0.41885],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 148,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 0.8125, -0.374607, 0.927184, 0, 1.103473, 0.927184, 0.374606, 0, 0.302952],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        }
+      ]
+    },
+    {
+      "block": "create:lectern_controller",
+      "state": "facing=west,has_book=true,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "kind": "other",
+          "start": 0,
+          "count": 4,
+          "sprites": ["create:item/linked_controller"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 4,
+          "count": 20,
+          "matrix_3x4_row_major": [-3.708735, -0.374607, 0, 1.3579, -1.498426, 0.927184, 0, 1.303066, 0, 0, -6.5, 1.109375],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "uv_shift_px_u": [-3.985, -1.989, 8.989, 9.004, 10.985, 11, 12.996],
+          "uv_shift_px_v": [-12.99, -10.994, -5.006, -4.999, -4.001, -3.01, -3],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "kind": "other",
+          "start": 24,
+          "count": 24,
+          "sprites": ["create:block/redstone_antenna"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 48,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.523201, -0.374606, 0.927184, 0, 1.033234, 0, 0, -1, 0.5],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 68,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.754997, -0.374606, 0.927184, 0, 1.126885, 0, 0, -1, 0.5],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 88,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.639099, -0.374607, 0.927184, 0, 1.08006, 0, 0, -1, 0.375],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 108,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.639099, -0.374607, 0.927184, 0, 1.08006, 0, 0, -1, 0.625],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 128,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.58115, -0.374606, 0.927184, 0, 1.056647, 0, 0, -1, 0.8125],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 148,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.697048, -0.374607, 0.927184, 0, 1.103473, 0, 0, -1, 0.8125],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        }
+      ]
+    },
+    {
+      "block": "create:lectern_controller",
+      "state": "facing=west,has_book=true,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "kind": "other",
+          "start": 0,
+          "count": 4,
+          "sprites": ["create:item/linked_controller"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 4,
+          "count": 20,
+          "matrix_3x4_row_major": [-3.708735, -0.374607, 0, 1.3579, -1.498426, 0.927184, 0, 1.303066, 0, 0, -6.5, 1.109375],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "uv_shift_px_u": [-3.985, -1.989, 8.989, 9.004, 10.985, 11, 12.996],
+          "uv_shift_px_v": [-12.99, -10.994, -5.006, -4.999, -4.001, -3.01, -3],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "kind": "other",
+          "start": 24,
+          "count": 24,
+          "sprites": ["create:block/redstone_antenna"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 48,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.523201, -0.374606, 0.927184, 0, 1.033234, 0, 0, -1, 0.5],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 68,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.754997, -0.374606, 0.927184, 0, 1.126885, 0, 0, -1, 0.5],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 88,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.639099, -0.374607, 0.927184, 0, 1.08006, 0, 0, -1, 0.375],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 108,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.639099, -0.374607, 0.927184, 0, 1.08006, 0, 0, -1, 0.625],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 128,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.58115, -0.374606, 0.927184, 0, 1.056647, 0, 0, -1, 0.8125],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 148,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.697048, -0.374607, 0.927184, 0, 1.103473, 0, 0, -1, 0.8125],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        }
+      ]
+    },
+    {
+      "block": "create:lectern_controller",
+      "state": "facing=west,has_book=false,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "kind": "other",
+          "start": 0,
+          "count": 4,
+          "sprites": ["create:item/linked_controller"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 4,
+          "count": 20,
+          "matrix_3x4_row_major": [-3.708735, -0.374607, 0, 1.3579, -1.498426, 0.927184, 0, 1.303066, 0, 0, -6.5, 1.109375],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "uv_shift_px_u": [-3.985, -1.989, 8.989, 9.004, 10.985, 11, 12.996],
+          "uv_shift_px_v": [-12.99, -10.994, -5.006, -4.999, -4.001, -3.01, -3],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "kind": "other",
+          "start": 24,
+          "count": 24,
+          "sprites": ["create:block/redstone_antenna"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 48,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.523201, -0.374606, 0.927184, 0, 1.033234, 0, 0, -1, 0.5],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 68,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.754997, -0.374606, 0.927184, 0, 1.126885, 0, 0, -1, 0.5],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 88,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.639099, -0.374607, 0.927184, 0, 1.08006, 0, 0, -1, 0.375],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 108,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.639099, -0.374607, 0.927184, 0, 1.08006, 0, 0, -1, 0.625],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 128,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.58115, -0.374606, 0.927184, 0, 1.056647, 0, 0, -1, 0.8125],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 148,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.697048, -0.374607, 0.927184, 0, 1.103473, 0, 0, -1, 0.8125],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        }
+      ]
+    },
+    {
+      "block": "create:lectern_controller",
+      "state": "facing=west,has_book=false,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "kind": "other",
+          "start": 0,
+          "count": 4,
+          "sprites": ["create:item/linked_controller"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 4,
+          "count": 20,
+          "matrix_3x4_row_major": [-3.708735, -0.374607, 0, 1.3579, -1.498426, 0.927184, 0, 1.303066, 0, 0, -6.5, 1.109375],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "uv_shift_px_u": [-3.985, -1.989, 8.989, 9.004, 10.985, 11, 12.996],
+          "uv_shift_px_v": [-12.99, -10.994, -5.006, -4.999, -4.001, -3.01, -3],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "kind": "other",
+          "start": 24,
+          "count": 24,
+          "sprites": ["create:block/redstone_antenna"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 48,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.523201, -0.374606, 0.927184, 0, 1.033234, 0, 0, -1, 0.5],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 68,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.754997, -0.374606, 0.927184, 0, 1.126885, 0, 0, -1, 0.5],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 88,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.639099, -0.374607, 0.927184, 0, 1.08006, 0, 0, -1, 0.375],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 108,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.639099, -0.374607, 0.927184, 0, 1.08006, 0, 0, -1, 0.625],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 128,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.58115, -0.374606, 0.927184, 0, 1.056647, 0, 0, -1, 0.8125],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 148,
+          "count": 20,
+          "matrix_3x4_row_major": [-0.927184, -0.374607, 0, 0.697048, -0.374607, 0.927184, 0, 1.103473, 0, 0, -1, 0.8125],
+          "fit_max_error": 4.440892e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        }
+      ]
+    },
+    {
+      "block": "create:lectern_controller",
+      "state": "facing=east,has_book=true,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "kind": "other",
+          "start": 0,
+          "count": 4,
+          "sprites": ["create:item/linked_controller"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 4,
+          "count": 20,
+          "matrix_3x4_row_major": [3.708735, 0.374607, -1.000000e-06, -0.3579, -1.498426, 0.927184, 0, 1.303066, 1.000000e-06, 0, 6.5, -0.109375],
+          "fit_max_error": 7.823110e-09,
+          "fit_ok": true,
+          "uv_shift_px_u": [-3.985, -1.989, 8.989, 9.004, 10.985, 11, 12.996],
+          "uv_shift_px_v": [-12.99, -10.994, -5.006, -4.999, -4.001, -3.01, -3],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "kind": "other",
+          "start": 24,
+          "count": 24,
+          "sprites": ["create:block/redstone_antenna"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 48,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927184, 0.374606, 0, 0.476799, -0.374606, 0.927184, 0, 1.033234, 0, 0, 1, 0.5],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 68,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927184, 0.374607, 0, 0.245003, -0.374606, 0.927184, 0, 1.126885, 0, 0, 1, 0.5],
+          "fit_max_error": 2.533197e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 88,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927184, 0.374606, 0, 0.360901, -0.374607, 0.927184, 0, 1.08006, 0, 0, 1, 0.625],
+          "fit_max_error": 2.682209e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 108,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927183, 0.374606, 0, 0.360901, -0.374607, 0.927184, 0, 1.08006, 0, 0, 1, 0.375],
+          "fit_max_error": 5.066395e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 128,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927184, 0.374606, 0, 0.41885, -0.374606, 0.927184, 0, 1.056647, 0, 0, 1, 0.1875],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 148,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927184, 0.374606, 0, 0.302952, -0.374607, 0.927184, 0, 1.103473, 0, 0, 1, 0.1875],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        }
+      ]
+    },
+    {
+      "block": "create:lectern_controller",
+      "state": "facing=east,has_book=true,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "kind": "other",
+          "start": 0,
+          "count": 4,
+          "sprites": ["create:item/linked_controller"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 4,
+          "count": 20,
+          "matrix_3x4_row_major": [3.708735, 0.374607, -1.000000e-06, -0.3579, -1.498426, 0.927184, 0, 1.303066, 1.000000e-06, 0, 6.5, -0.109375],
+          "fit_max_error": 7.823110e-09,
+          "fit_ok": true,
+          "uv_shift_px_u": [-3.985, -1.989, 8.989, 9.004, 10.985, 11, 12.996],
+          "uv_shift_px_v": [-12.99, -10.994, -5.006, -4.999, -4.001, -3.01, -3],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "kind": "other",
+          "start": 24,
+          "count": 24,
+          "sprites": ["create:block/redstone_antenna"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 48,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927184, 0.374606, 0, 0.476799, -0.374606, 0.927184, 0, 1.033234, 0, 0, 1, 0.5],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 68,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927184, 0.374607, 0, 0.245003, -0.374606, 0.927184, 0, 1.126885, 0, 0, 1, 0.5],
+          "fit_max_error": 2.533197e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 88,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927184, 0.374606, 0, 0.360901, -0.374607, 0.927184, 0, 1.08006, 0, 0, 1, 0.625],
+          "fit_max_error": 2.682209e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 108,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927183, 0.374606, 0, 0.360901, -0.374607, 0.927184, 0, 1.08006, 0, 0, 1, 0.375],
+          "fit_max_error": 5.066395e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 128,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927184, 0.374606, 0, 0.41885, -0.374606, 0.927184, 0, 1.056647, 0, 0, 1, 0.1875],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 148,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927184, 0.374606, 0, 0.302952, -0.374607, 0.927184, 0, 1.103473, 0, 0, 1, 0.1875],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        }
+      ]
+    },
+    {
+      "block": "create:lectern_controller",
+      "state": "facing=east,has_book=false,powered=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "kind": "other",
+          "start": 0,
+          "count": 4,
+          "sprites": ["create:item/linked_controller"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 4,
+          "count": 20,
+          "matrix_3x4_row_major": [3.708735, 0.374607, -1.000000e-06, -0.3579, -1.498426, 0.927184, 0, 1.303066, 1.000000e-06, 0, 6.5, -0.109375],
+          "fit_max_error": 7.823110e-09,
+          "fit_ok": true,
+          "uv_shift_px_u": [-3.985, -1.989, 8.989, 9.004, 10.985, 11, 12.996],
+          "uv_shift_px_v": [-12.99, -10.994, -5.006, -4.999, -4.001, -3.01, -3],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "kind": "other",
+          "start": 24,
+          "count": 24,
+          "sprites": ["create:block/redstone_antenna"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 48,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927184, 0.374606, 0, 0.476799, -0.374606, 0.927184, 0, 1.033234, 0, 0, 1, 0.5],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 68,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927184, 0.374607, 0, 0.245003, -0.374606, 0.927184, 0, 1.126885, 0, 0, 1, 0.5],
+          "fit_max_error": 2.533197e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 88,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927184, 0.374606, 0, 0.360901, -0.374607, 0.927184, 0, 1.08006, 0, 0, 1, 0.625],
+          "fit_max_error": 2.682209e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 108,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927183, 0.374606, 0, 0.360901, -0.374607, 0.927184, 0, 1.08006, 0, 0, 1, 0.375],
+          "fit_max_error": 5.066395e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 128,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927184, 0.374606, 0, 0.41885, -0.374606, 0.927184, 0, 1.056647, 0, 0, 1, 0.1875],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 148,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927184, 0.374606, 0, 0.302952, -0.374607, 0.927184, 0, 1.103473, 0, 0, 1, 0.1875],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        }
+      ]
+    },
+    {
+      "block": "create:lectern_controller",
+      "state": "facing=east,has_book=false,powered=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 168,
+      "parts": [
+        {
+          "kind": "other",
+          "start": 0,
+          "count": 4,
+          "sprites": ["create:item/linked_controller"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 4,
+          "count": 20,
+          "matrix_3x4_row_major": [3.708735, 0.374607, -1.000000e-06, -0.3579, -1.498426, 0.927184, 0, 1.303066, 1.000000e-06, 0, 6.5, -0.109375],
+          "fit_max_error": 7.823110e-09,
+          "fit_ok": true,
+          "uv_shift_px_u": [-3.985, -1.989, 8.989, 9.004, 10.985, 11, 12.996],
+          "uv_shift_px_v": [-12.99, -10.994, -5.006, -4.999, -4.001, -3.01, -3],
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "kind": "other",
+          "start": 24,
+          "count": 24,
+          "sprites": ["create:block/redstone_antenna"],
+          "layers": ["entity_translucent_cull"]
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 48,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927184, 0.374606, 0, 0.476799, -0.374606, 0.927184, 0, 1.033234, 0, 0, 1, 0.5],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 68,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927184, 0.374607, 0, 0.245003, -0.374606, 0.927184, 0, 1.126885, 0, 0, 1, 0.5],
+          "fit_max_error": 2.533197e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 88,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927184, 0.374606, 0, 0.360901, -0.374607, 0.927184, 0, 1.08006, 0, 0, 1, 0.625],
+          "fit_max_error": 2.682209e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 108,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927183, 0.374606, 0, 0.360901, -0.374607, 0.927184, 0, 1.08006, 0, 0, 1, 0.375],
+          "fit_max_error": 5.066395e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 128,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927184, 0.374606, 0, 0.41885, -0.374606, 0.927184, 0, 1.056647, 0, 0, 1, 0.1875],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        },
+        {
+          "name": "baked create:item/linked_controller/button",
+          "start": 148,
+          "count": 20,
+          "matrix_3x4_row_major": [0.927184, 0.374606, 0, 0.302952, -0.374607, 0.927184, 0, 1.103473, 0, 0, 1, 0.1875],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "entity_translucent_cull"
+        }
+      ]
+    }
+  ]
+}

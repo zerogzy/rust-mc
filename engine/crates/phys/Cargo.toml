@@ -1,0 +1,12 @@
+[package]
+name = "phys"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+glam.workspace = true
+world = { path = "../world" }
+rayon.workspace = true
+profile.workspace = true
+serde.workspace = true
+serde_json.workspace = true

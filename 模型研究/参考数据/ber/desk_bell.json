@@ -1,0 +1,499 @@
+{
+  "type": "create:desk_bell",
+  "renderer": "com.simibubi.create.content.redstone.deskBell.DeskBellRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/desk_bell/bell": {
+      "vertex_count": 24,
+      "sprites": ["create:block/desk_bell"],
+      "bounds": [
+        [0.25, 0.1875, 0.25],
+        [0.75, 0.5625, 0.75]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/desk_bell/plunger": {
+      "vertex_count": 24,
+      "sprites": ["create:block/desk_bell"],
+      "bounds": [
+        [0.40625, 0.5625, 0.40625],
+        [0.59375, 0.625, 0.59375]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:desk_bell",
+      "state": "facing=north,powered=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/plunger",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 7.012313e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/bell",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.995, 0, 0, 0.9975, 0, 0, -0.995, 0.9975, 0, -0.995, 0, 0.9975],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=north,powered=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/plunger",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 7.012313e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/bell",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [-0.995, 0, 0, 0.9975, 0, 0, -0.995, 0.9975, 0, -0.995, 0, 0.9975],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=north,powered=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=north,powered=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=east,powered=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/plunger",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0, 0, -1, 1, -1, 0, 0, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/bell",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0.995, 0, 0.0025, 0, 0, -0.995, 0.9975, -0.995, 0, 0, 0.9975],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=east,powered=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/plunger",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0, 0, -1, 1, -1, 0, 0, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/bell",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, 0.995, 0, 0.0025, 0, 0, -0.995, 0.9975, -0.995, 0, 0, 0.9975],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=east,powered=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=east,powered=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=south,powered=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/plunger",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 7.012313e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/bell",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0.995, 0, 0, 0.0025, 0, 0, -0.995, 0.9975, 0, 0.995, 0, 0.0025],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=south,powered=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/plunger",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 7.012313e-09,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/bell",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0.995, 0, 0, 0.0025, 0, 0, -0.995, 0.9975, 0, 0.995, 0, 0.0025],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=south,powered=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=south,powered=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=west,powered=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/plunger",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, -1, 1, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/bell",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, -0.995, 0, 0.9975, 0, 0, -0.995, 0.9975, 0.995, 0, 0, 0.0025],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=west,powered=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/plunger",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, -1, 1, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/bell",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0, -0.995, 0, 0.9975, 0, 0, -0.995, 0.9975, 0.995, 0, 0, 0.0025],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=west,powered=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=west,powered=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=up,powered=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/plunger",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/bell",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0.995, 0, 0, 0.0025, 0, 0.995, 0, 0.0025, 0, 0, 0.995, 0.0025],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=up,powered=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/plunger",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/bell",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0.995, 0, 0, 0.0025, 0, 0.995, 0, 0.0025, 0, 0, 0.995, 0.0025],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=up,powered=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=up,powered=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=down,powered=true,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/plunger",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -1, 0, 1, 0, 0, -1, 1],
+          "fit_max_error": 2.220446e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/bell",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0.995, 0, 0, 0.0025, 0, -0.995, 0, 0.9975, 0, 0, -0.995, 0.9975],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=down,powered=true,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 48,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/plunger",
+          "start": 0,
+          "count": 24,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -1, 0, 1, 0, 0, -1, 1],
+          "fit_max_error": 2.220446e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/desk_bell/bell",
+          "start": 24,
+          "count": 24,
+          "matrix_3x4_row_major": [0.995, 0, 0, 0.0025, 0, -0.995, 0, 0.9975, 0, 0, -0.995, 0.9975],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=down,powered=false,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:desk_bell",
+      "state": "facing=down,powered=false,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    }
+  ]
+}

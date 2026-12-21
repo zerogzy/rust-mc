@@ -1,0 +1,10 @@
+[package]
+name = "computer"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mlua = { version = "0.10", features = ["lua52", "vendored"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Time"] }

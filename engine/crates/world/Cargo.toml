@@ -1,0 +1,10 @@
+[package]
+name = "world"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+glam.workspace = true
+earth = { path = "../earth" }
+jobs.workspace = true
+profile.workspace = true

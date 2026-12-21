@@ -1,0 +1,163 @@
+{
+  "type": "create:pulse_repeater",
+  "renderer": "com.simibubi.create.content.redstone.diodes.BrassDiodeRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/diodes/indicator": {
+      "vertex_count": 20,
+      "sprites": ["create:block/diodes/pulse_repeater/idle"],
+      "bounds": [
+        [0.2480469, 0.1230469, 0.2480469],
+        [0.7519531, 0.1875, 0.7519531]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:pulse_repeater",
+      "state": "facing=north,inverted=false,powered=false,powering=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 20,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/diodes/indicator",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [44, 3, 0, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:pulse_repeater",
+      "state": "facing=south,inverted=false,powered=false,powering=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 20,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/diodes/indicator",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [44, 3, 0, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:pulse_repeater",
+      "state": "facing=west,inverted=false,powered=false,powering=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 20,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/diodes/indicator",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [44, 3, 0, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:pulse_repeater",
+      "state": "facing=east,inverted=false,powered=false,powering=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 20,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/diodes/indicator",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [44, 3, 0, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:pulse_repeater",
+      "state": "facing=north,inverted=true,powered=false,powering=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 20,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/diodes/indicator",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [44, 3, 0, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:pulse_repeater",
+      "state": "facing=north,inverted=false,powered=true,powering=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 20,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/diodes/indicator",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [44, 3, 0, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:pulse_repeater",
+      "state": "facing=north,inverted=false,powered=false,powering=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 20,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/diodes/indicator",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [44, 3, 0, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

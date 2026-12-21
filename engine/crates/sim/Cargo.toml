@@ -1,0 +1,11 @@
+[package]
+name = "sim"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+glam.workspace = true
+world = { path = "../world" }
+computer = { path = "../computer" }
+serde.workspace = true
+serde_json.workspace = true

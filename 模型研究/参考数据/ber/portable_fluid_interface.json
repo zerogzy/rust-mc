@@ -1,0 +1,217 @@
+{
+  "type": "create:portable_fluid_interface",
+  "renderer": "com.simibubi.create.content.contraptions.actors.psi.PortableStorageInterfaceRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/portable_fluid_interface/block_middle": {
+      "vertex_count": 20,
+      "sprites": ["create:block/fluid_chute_unpowered", "create:block/portable_fluid_interface"],
+      "bounds": [
+        [0.125, 0, 0.125],
+        [0.875, 0.5625, 0.875]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/portable_fluid_interface/block_top": {
+      "vertex_count": 60,
+      "sprites": ["create:block/portable_fluid_interface"],
+      "bounds": [
+        [0.0625, 0.4375, 0.0625],
+        [0.9375, 1, 0.9375]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:portable_fluid_interface",
+      "state": "facing=north",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 80,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/portable_fluid_interface/block_middle",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 0.625],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/portable_fluid_interface/block_top",
+          "start": 20,
+          "count": 60,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0, -1, 1, 0, -1, 0, 1],
+          "fit_max_error": 1.881386e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:portable_fluid_interface",
+      "state": "facing=east",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 80,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/portable_fluid_interface/block_middle",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 1, 0, 0.375, 0, 0, -1, 1, -1, 0, 0, 1],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/portable_fluid_interface/block_top",
+          "start": 20,
+          "count": 60,
+          "matrix_3x4_row_major": [0, 1, 0, 0, 0, 0, -1, 1, -1, 0, 0, 1],
+          "fit_max_error": 2.844078e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:portable_fluid_interface",
+      "state": "facing=south",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 80,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/portable_fluid_interface/block_middle",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0.375],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/portable_fluid_interface/block_top",
+          "start": 20,
+          "count": 60,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 0],
+          "fit_max_error": 1.881386e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:portable_fluid_interface",
+      "state": "facing=west",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 80,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/portable_fluid_interface/block_middle",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [0, -1, 0, 0.625, 0, 0, -1, 1, 1, 0, 0, 0],
+          "fit_max_error": 1.110223e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [126, 126, 126, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/portable_fluid_interface/block_top",
+          "start": 20,
+          "count": 60,
+          "matrix_3x4_row_major": [0, -1, 0, 1, 0, 0, -1, 1, 1, 0, 0, 0],
+          "fit_max_error": 2.844078e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:portable_fluid_interface",
+      "state": "facing=up",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 80,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/portable_fluid_interface/block_middle",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.375, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [255, 255, 255, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/portable_fluid_interface/block_top",
+          "start": 20,
+          "count": 60,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:portable_fluid_interface",
+      "state": "facing=down",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 80,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/portable_fluid_interface/block_middle",
+          "start": 0,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -1, 0, 0.625, 0, 0, -1, 1],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/portable_fluid_interface/block_top",
+          "start": 20,
+          "count": 60,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -1, 0, 1, 0, 0, -1, 1],
+          "fit_max_error": 2.029335e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [188, 188, 188, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

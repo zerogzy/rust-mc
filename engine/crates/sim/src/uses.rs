@@ -1,0 +1,1140 @@
+//! 右键方块有什么反应（各方块类的 useItemOn / useWithoutItem）、工具和物品点方块（Item.useOn）、桶，还有玩家挖掉方块。
+
+use crate::item::{Slot, Stack};
+use crate::level::{Kind, Sign, kind};
+use crate::place::{DOWN, Edits, HORIZONTAL, UP, Use, base, cycle_num, face, facing_of, from_yaw, is, num, on, tag, vec, with, withb};
+use crate::redstone::sound_set;
+use crate::rules::{can_harvest, rules};
+use glam::{DVec3, IVec3};
+use world::blocks::{DIR_NAMES, flag, opposite, reg};
+use world::{AIR, BlockId};
+
+/// 打开哪个界面。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Menu {
+    /// 箱子、木桶、潜影盒（第二个 = 双箱子的另一半）。
+    Chest(IVec3, Option<IVec3>),
+    Ender(IVec3),
+    Furnace(IVec3),
+    Craft(IVec3),
+    Cutter(IVec3),
+    Hopper(IVec3),
+    /// 发射器、投掷器。
+    Dispenser(IVec3),
+    Crafter(IVec3),
+    Anvil(IVec3),
+    /// 鸡笼。
+    Cage(IVec3),
+    /// 武器打印机。
+    Print(IVec3),
+    /// 告示牌（反面？）。
+    Sign(IVec3, bool),
+    /// 家具模组的机器：发电机、炉灶、冷冻室、微波炉、回收桶、工作站、邮筒（看那格是什么）。
+    Device(IVec3),
+    Computer(IVec3),
+    /// 给新门垫画画；给新邮箱、门铃起名。
+    Paint(IVec3),
+    Name(IVec3),
+    /// 放在地上的精妙背包。
+    Pack(IVec3),
+    /// 森罗酒馆的黑板、立牌：写字（存字的那格）。
+    Text(IVec3),
+    /// 沉浸工程用螺丝刀开的设置界面（红石接线器、红石探针）。
+    Config(IVec3),
+    /// CC 电脑（那格、电脑编号）。
+    Cc(IVec3, u32),
+}
+
+impl Menu {
+    pub fn pos(&self) -> IVec3 {
+        match *self {
+            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Cage(p) | Menu::Print(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Computer(p) | Menu::Paint(p) | Menu::Name(p) | Menu::Pack(p) | Menu::Text(p) | Menu::Config(p) | Menu::Cc(p, _) => p,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Did {
+    /// 没反应，接着走下一步。
+    Pass,
+    Done,
+    Open(Menu),
+    /// 睡觉（床头的位置）。
+    Bed(IVec3),
+    /// 坐下：坐在 `pos` 这件家具上，屁股在 `at`，脸朝 `yaw`（None = 随便转）。
+    Sit { pos: IVec3, at: DVec3, yaw: Option<f32> },
+}
+
+/// 拿着东西的那只手。
+/// 提示里填的东西：物品（显示它的名字）或数。
+#[derive(Clone, Debug)]
+pub enum Arg {
+    Item(BlockId),
+    Num(i32),
+    /// 带一位小数的数（Java float 的 %s：4.0、2.5），存的是十倍。
+    Tenths(i32),
+    /// 另一句翻译（森罗酒馆的“酿造等级”）。
+    Key(&'static str),
+    /// 原样的字（剩多久 mm:ss）。
+    Text(String),
+}
+
+pub struct Hand<'a> {
+    pub held: &'a mut Slot,
+    pub creative: bool,
+    /// 还吃得下（Player.canEat）。
+    pub hungry: bool,
+    /// 吃了方块（蛋糕）：(营养, 饱和系数)。
+    pub ate: Option<crate::vitals::Food>,
+    /// 玩家眼睛（告示牌分正反面）。
+    pub eye: DVec3,
+    /// 换出来的东西。
+    pub give: Vec<Stack>,
+    /// 快捷栏（通电的架子整排换；主手才有）。
+    pub hotbar: Option<[Slot; 9]>,
+    /// 坐着（坐着能吃盘子里的东西）；吃掉的那个。
+    pub seated: bool,
+    pub meal: Option<Stack>,
+    /// 主背包 36 格（森罗菜谱一键下料从这里扣；None = 拿不到）。
+    pub bag: Option<[Slot; 36]>,
+    /// 潜行着（isSecondaryUseActive）。
+    pub shift: bool,
+    /// 快捷栏上面要显示的提示（翻译键 + 依次填进 %s / %d 的东西）。
+    pub say: Option<(&'static str, Vec<Arg>)>,
+    /// 碰伤了：原因和扣多少血（烫手 inFire、锯木机）。0 = 没事。
+    pub hurt: (crate::vitals::Cause, f32),
+    /// 主手是背包第几格（bag 里找料时跳过它；usize::MAX = 没有）。
+    pub sel: usize,
+    /// 玩家身上要加的效果（屠宰工艺：肉钩、屠宰台宰一刀沾上的）：(效果, 刻, 等级)。
+    pub effects: Vec<(crate::vitals::Effect, i32, u8)>,
+}
+
+impl Hand<'_> {
+    fn name(&self) -> &'static str {
+        self.held.map_or("", |s| s.name())
+    }
+
+    /// 用掉一个。
+    pub fn spend(&mut self) {
+        if !self.creative
+            && let Some(s) = *self.held
+        {
+            *self.held = s.with(s.count - 1);
+        }
+    }
+
+    /// 工具磨损一点；用坏了返回 true。
+    pub fn wear(&mut self) -> bool {
+        if self.creative {
+            return false;
+        }
+        let Some(s) = *self.held else { return false };
+        *self.held = s.wear(1);
+        self.held.is_none()
+    }
+
+    /// ItemUtils.createFilledResult：用一个换一个。
+    pub fn trade(&mut self, s: Slot) {
+        let Some(s) = s else { return };
+        if self.creative {
+            return;
+        }
+        self.spend();
+        if self.held.is_none() {
+            *self.held = Some(s);
+        } else {
+            self.give.push(s);
+        }
+    }
+}
+
+pub const DYES: [&str; 16] =
+    ["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"];
+
+/// 点在书架 / 架子正面的哪一格：(列, 行) 按 cols × rows 分。
+fn hit_cell(u: &Use, id: BlockId, cols: i32, rows: i32) -> Option<usize> {
+    if u.face != facing_of(id) {
+        return None;
+    }
+    let q = u.point - u.pos.as_dvec3();
+    let x = match DIR_NAMES[u.face] {
+        "north" => 1.0 - q.x,
+        "south" => q.x,
+        "west" => q.z,
+        _ => 1.0 - q.z,
+    };
+    let c = ((x * cols as f64) as i32).clamp(0, cols - 1);
+    let r = (((1.0 - q.y) * rows as f64) as i32).clamp(0, rows - 1);
+    Some((c + r * cols) as usize)
+}
+
+impl Edits<'_> {
+    fn pitch(&mut self) -> f32 {
+        self.float() * 0.1 + 0.9
+    }
+
+    /// 方块自己的反应。`off` = 副手。
+    pub fn use_block(&mut self, u: &Use, h: &mut Hand) -> Did {
+        let d = self.use_inner(u, h);
+        self.flush();
+        d
+    }
+
+    fn use_inner(&mut self, u: &Use, h: &mut Hand) -> Did {
+        let r = reg();
+        let p = u.pos;
+        let id = self.get(p);
+        let b = r.block(id);
+        let held = h.name();
+        if let Some(d) = self.use_kc_crop(p, id, h) {
+            return d;
+        }
+        match kind(id) {
+            Kind::Door | Kind::Trapdoor => {
+                if b.name.starts_with("iron_") {
+                    return Did::Pass;
+                }
+                let now = !on(id, "open");
+                let pitch = self.pitch();
+                self.set(p, withb(id, "open", now));
+                self.lv.sound(p, format!("{}.{}", sound_set(id), if now { "open" } else { "close" }), 1.0, pitch);
+                Did::Done
+            }
+            Kind::Gate => {
+                let now = !on(id, "open");
+                let f = from_yaw(u.yaw);
+                let s = if now && facing_of(id) == opposite(f) { face(id, f) } else { id };
+                let pitch = self.pitch();
+                self.set(p, withb(s, "open", now));
+                self.lv.sound(p, format!("{}.{}", sound_set(id), if now { "open" } else { "close" }), 1.0, pitch);
+                Did::Done
+            }
+            Kind::Lever => {
+                let now = !on(id, "powered");
+                self.set(p, withb(id, "powered", now));
+                self.lv.sound(p, "block.lever.click", 0.3, if now { 0.6 } else { 0.5 });
+                Did::Done
+            }
+            Kind::Button => {
+                if !on(id, "powered") {
+                    self.set(p, withb(id, "powered", true));
+                    self.lv.schedule(p, if b.name.contains("stone") { 20 } else { 30 }, 0, false);
+                    self.lv.sound(p, format!("{}.click_on", sound_set(id)), 1.0, 1.0);
+                } else {
+                    // 读档时已经按着的
+                    self.lv.schedule(p, 1, 0, false);
+                }
+                Did::Done
+            }
+            Kind::Pot => self.use_pot(p, id, h),
+            Kind::IeCatwalk | Kind::IeCatwalkStairs if self.catwalk_dye(p, id, h.name()) => Did::Done,
+            Kind::Cake | Kind::CandleCake if let Some(did) = self.knife_cake(p, id, h) => did,
+            Kind::Cake => {
+                if num(id, "bites") == 0
+                    && let Some(cake) = held.ends_with("candle").then(|| r.default_of(&format!("{held}_cake"))).flatten()
+                {
+                    self.set(p, cake);
+                    h.spend();
+                    self.lv.sound(p, "block.cake.add_candle", 1.0, 1.0);
+                    return Did::Done;
+                }
+                self.eat_cake(p, id, h)
+            }
+            Kind::CandleCake => {
+                if held == "flint_and_steel" {
+                    return Did::Pass;
+                }
+                if on(id, "lit") && u.point.y - p.y as f64 > 0.5 && h.held.is_none() {
+                    self.snuff(p, id);
+                    return Did::Done;
+                }
+                let did = self.eat_cake(p, base("cake"), h);
+                if did == Did::Done
+                    && let Some(c) = r.item(b.name.trim_end_matches("_cake"))
+                {
+                    self.pop(p, Stack::new(c, 1));
+                }
+                did
+            }
+            Kind::Candle if h.held.is_none() && on(id, "lit") => {
+                self.snuff(p, id);
+                Did::Done
+            }
+            Kind::Repeater => {
+                self.set(p, cycle_num(id, "delay", 4, 1));
+                Did::Done
+            }
+            Kind::Comparator => {
+                let sub = r.is(id, "mode", "compare");
+                self.set(p, with(id, "mode", if sub { "subtract" } else { "compare" }));
+                self.lv.sound(p, "block.comparator.click", 0.3, if sub { 0.55 } else { 0.5 });
+                self.lv.mark(p);
+                Did::Done
+            }
+            Kind::Daylight => {
+                self.set(p, withb(id, "inverted", !on(id, "inverted")));
+                Did::Done
+            }
+            Kind::Wire => {
+                let sides = HORIZONTAL.map(|d| !r.is(id, DIR_NAMES[d], "none"));
+                let (cross, dot) = (sides == [true; 4], sides == [false; 4]);
+                if cross || dot {
+                    let keep = r.get(id, "power").unwrap_or("0");
+                    let s = self.wire_state(if cross { with(base("redstone_wire"), "power", keep) } else { with(Self::wire_cross(), "power", keep) }, p);
+                    if s != id {
+                        self.set(p, s);
+                        return Did::Done;
+                    }
+                }
+                Did::Pass
+            }
+            Kind::Statue if h.held.is_none() => {
+                const POSES: [&str; 4] = ["standing", "sitting", "running", "star"];
+                let k = POSES.iter().position(|q| r.is(id, "copper_golem_pose", q)).unwrap_or(0);
+                self.set(p, with(id, "copper_golem_pose", POSES[(k + 1) % 4]));
+                self.lv.sound(p, "entity.copper_golem.become_statue", 1.0, 1.0);
+                Did::Done
+            }
+            Kind::Note => {
+                if u.face == UP && (held.ends_with("_head") || held.ends_with("_skull")) {
+                    return Did::Pass;
+                }
+                let s = cycle_num(self.note_state(p, id), "note", 24, 0);
+                self.set(p, s);
+                self.play_note(p, s);
+                Did::Done
+            }
+            Kind::Bell => {
+                if u.face / 2 == 1 || u.point.y - p.y as f64 > 0.8124 {
+                    return Did::Pass;
+                }
+                self.lv.sound(p, "block.bell.use", 2.0, 1.0);
+                self.lv.events.push(crate::level::Event::Ring { pos: p, dir: u.face });
+                Did::Done
+            }
+            Kind::Chest | Kind::TrappedChest => {
+                let (a, b) = self.chest_halves(p, id);
+                let blocked = |q: IVec3| r.state(self.get(q + vec(UP))).flag(flag::CONDUCTOR);
+                if blocked(a) || b.is_some_and(blocked) {
+                    return Did::Done;
+                }
+                Did::Open(Menu::Chest(a, b))
+            }
+            Kind::Barrel => Did::Open(Menu::Chest(p, None)),
+            // BackpackBlock.useWithoutItem：潜行空手收回手上，不然打开
+            Kind::Backpack => {
+                if u.shift && h.held.is_none() {
+                    let s = self.lv.entities.remove(&p).and_then(|b| b.items.first().copied().flatten());
+                    let rest = if r.state(id).water() { reg().default_of("water").unwrap_or(world::AIR) } else { world::AIR };
+                    self.set(p, rest);
+                    *h.held = s;
+                    return Did::Done;
+                }
+                Did::Open(Menu::Pack(p))
+            }
+            Kind::Shulker => {
+                // 盖子那边得有半格空
+                let q = p + vec(facing_of(id));
+                let n = self.get(q);
+                if r.state(n).flag(flag::COLLISION_FULL) { Did::Done } else { Did::Open(Menu::Chest(p, None)) }
+            }
+            Kind::EnderChest => {
+                if r.state(self.get(p + vec(UP))).flag(flag::CONDUCTOR) { Did::Done } else { Did::Open(Menu::Ender(p)) }
+            }
+            Kind::Furnace => Did::Open(Menu::Furnace(p)),
+            Kind::CraftingTable => Did::Open(Menu::Craft(p)),
+            Kind::Stonecutter => Did::Open(Menu::Cutter(p)),
+            Kind::Hopper => Did::Open(Menu::Hopper(p)),
+            Kind::Dispenser | Kind::Dropper => Did::Open(Menu::Dispenser(p)),
+            Kind::Crafter => Did::Open(Menu::Crafter(p)),
+            Kind::Anvil => Did::Open(Menu::Anvil(p)),
+            Kind::Printer if r.block(id).name == "printer" => Did::Open(Menu::Print(p)),
+            Kind::Sign => self.use_sign(p, id, h),
+            Kind::Bed => {
+                let f = facing_of(id);
+                let head = if r.is(id, "part", "head") { p } else { p + vec(f) };
+                if !r.same_block(self.get(head), id) { Did::Done } else { Did::Bed(head) }
+            }
+            Kind::Campfire => {
+                let Some((s, (_, time))) = h.held.and_then(|s| Some((s, rules().campfire(s.id)?))) else { return Did::Pass };
+                let be = self.entity(p);
+                let Some(i) = be.items.iter().position(|x| x.is_none()) else { return Did::Done };
+                be.items[i] = Some(Stack { count: 1, ..s });
+                (be.data[i], be.total[i]) = (0, time);
+                h.spend();
+                Did::Done
+            }
+            Kind::Books => {
+                let Some(i) = hit_cell(u, id, 3, 2) else { return Did::Pass };
+                let have = self.entity(p).items[i];
+                let book = h.held.filter(|s| rules().tag("bookshelf_books").contains(&s.id));
+                match (have, book) {
+                    (None, Some(s)) => {
+                        let be = self.entity(p);
+                        be.items[i] = Some(Stack { count: 1, ..s });
+                        be.data[0] = i as u16 + 1;
+                        h.spend();
+                        self.lv.sound(p, "block.chiseled_bookshelf.insert", 1.0, 1.0);
+                    }
+                    (Some(s), _) => {
+                        let be = self.entity(p);
+                        be.items[i] = None;
+                        be.data[0] = i as u16 + 1;
+                        h.give.push(s);
+                        self.lv.sound(p, "block.chiseled_bookshelf.pickup", 1.0, 1.0);
+                    }
+                    _ => return Did::Done,
+                }
+                self.inventory_changed(p);
+                Did::Done
+            }
+            Kind::Shelf => self.use_shelf(u, p, id, h),
+            Kind::Composter => self.use_composter(p, id, h),
+            Kind::Cauldron => self.use_cauldron(p, id, h),
+            Kind::Berry => {
+                let age = num(id, "age");
+                if age < 2 || held == "bone_meal" && age < 3 {
+                    return Did::Pass;
+                }
+                let n = 1 + self.int(2) as u8 + (age == 3) as u8;
+                if let Some(s) = Stack::named("sweet_berries", n) {
+                    self.pop(p, s);
+                }
+                let pitch = 0.8 + self.float() * 0.4;
+                self.lv.sound(p, "block.sweet_berry_bush.pick_berries", 1.0, pitch);
+                self.set(p, with(id, "age", "1"));
+                Did::Done
+            }
+            // PepperLeavesBlock.useWithoutItem：挂着花椒就摘 1~2 个（手里拿什么都行，物品自己没用上才轮到这里）
+            Kind::Leaves if on(id, "has_pepper") => {
+                if let Some(s) = Stack::named("sichuan_pepper", 1 + self.int(2) as u8) {
+                    self.pop(p, s);
+                }
+                self.set(p, withb(id, "has_pepper", false));
+                let pitch = 0.8 + self.float() * 0.4;
+                self.lv.sound(p, "block.sweet_berry_bush.pick_berries", 1.0, pitch);
+                Did::Done
+            }
+            Kind::CaveVines | Kind::CaveVinesBody if on(id, "berries") => {
+                if let Some(s) = Stack::named("glow_berries", 1) {
+                    self.pop(p, s);
+                }
+                let pitch = 0.8 + self.float() * 0.4;
+                self.lv.sound(p, "block.cave_vines.pick_berries", 1.0, pitch);
+                self.set(p, withb(id, "berries", false));
+                Did::Done
+            }
+            Kind::Pumpkin if held == "shears" => {
+                let f = if u.face / 2 == 1 { opposite(from_yaw(u.yaw)) } else { u.face };
+                self.set(p, face(base("carved_pumpkin"), f));
+                if let Some(s) = Stack::named("pumpkin_seeds", 4) {
+                    self.pop(p, s);
+                }
+                self.lv.sound(p, "block.pumpkin.carve", 1.0, 1.0);
+                h.wear();
+                Did::Done
+            }
+            Kind::Beehive if num(id, "honey_level") >= 5 && matches!(held, "shears" | "glass_bottle") => {
+                if held == "shears" {
+                    if let Some(s) = Stack::named("honeycomb", 3) {
+                        self.pop(p, s);
+                    }
+                    h.wear();
+                } else {
+                    h.trade(Stack::named("honey_bottle", 1));
+                }
+                self.lv.sound(p, if held == "shears" { "block.beehive.shear" } else { "item.bottle.fill" }, 1.0, 1.0);
+                self.set(p, with(id, "honey_level", "0"));
+                if !crate::mob::bee::smoky(|q| self.get(q), p) {
+                    self.lv.events.push(crate::level::Event::Rouse { pos: p });
+                }
+                Did::Done
+            }
+            Kind::RedstoneOre => {
+                self.glow_ore(p, id);
+                Did::Pass
+            }
+            Kind::Tnt if held == "flint_and_steel" => {
+                self.ignite(p);
+                h.wear();
+                self.lv.sound(p, "item.flintandsteel.use", 1.0, 1.0);
+                Did::Done
+            }
+            Kind::Trough | Kind::Cage | Kind::Feeder | Kind::Bucket => self.use_farm(p, id, u, h),
+            k if crate::food::is_food(k) => self.use_fd(p, id, u, h),
+            Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Desk => Did::Open(Menu::Device(self.desk_use(p, id))),
+            // CircuitTableMenu.instruction 只在界面里：每回打开都是空的
+            Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::CircuitTable => {
+                let m = Self::desk_master(id, p);
+                self.table_set(m, None, "");
+                Did::Open(Menu::Device(m))
+            }
+            Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::LogicUnit => Did::Open(Menu::Device(p)),
+            // IInteractionObjectIE.getGuiMaster：开主方块的界面
+            Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Cloche => Did::Open(Menu::Device(self.cloche_master(p, id))),
+            // MachineInterfaceBlockEntity.interact：开界面（不是容器）
+            Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::MachineInterface => Did::Open(Menu::Config(p)),
+            Kind::Tech if crate::tech::crates::is_crate(id) => self.crate_use(p, h),
+            Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Toolbox => self.toolbox_use(p, h),
+            Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::CraftTable => {
+                self.craft_table_update(p);
+                Did::Open(Menu::Device(p))
+            }
+            // IInteractionObjectIE：分拣器开界面
+            Kind::Tech if matches!(crate::tech::tk(id), crate::tech::Tk::Sorter | crate::tech::Tk::FluidSorter | crate::tech::Tk::Batcher) => Did::Open(Menu::Device(p)),
+            Kind::Tech if matches!(crate::tech::tk(id), crate::tech::Tk::Mek(_)) => self.mek_use(u, h),
+            // AbstractComputerBlock.useWithoutItem：潜行不开
+            Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Computer => {
+                if h.shift {
+                    Did::Pass
+                } else {
+                    Did::Open(Menu::Cc(p, self.cc_use(p)))
+                }
+            }
+            Kind::Tech => match self.ie_use(u, h) {
+                Some(true) => Did::Done,
+                _ => Did::Pass,
+            },
+            Kind::IeMultiblock => self.ie_mb_use(u, h).unwrap_or(Did::Pass),
+            _ => self.use_home(p, id, u, h),
+        }
+    }
+
+    fn snuff(&mut self, p: IVec3, id: BlockId) {
+        self.set(p, withb(id, "lit", false));
+        self.lv.sound(p, "block.candle.extinguish", 1.0, 1.0);
+    }
+
+    fn eat_cake(&mut self, p: IVec3, id: BlockId, h: &mut Hand) -> Did {
+        if !h.hungry {
+            return Did::Pass;
+        }
+        h.ate = Some(crate::vitals::Food::plain(2, 0.1));
+        let n = num(id, "bites");
+        self.lv.sound(p, "entity.generic.eat", 0.5, 1.0);
+        if n < 6 {
+            self.set(p, with(id, "bites", &(n + 1).to_string()));
+        } else {
+            self.set(p, AIR);
+        }
+        Did::Done
+    }
+
+    pub fn glow_ore(&mut self, p: IVec3, id: BlockId) {
+        if kind(id) == Kind::RedstoneOre && !on(id, "lit") {
+            self.set(p, withb(id, "lit", true));
+            self.flush();
+        }
+    }
+
+    fn use_pot(&mut self, p: IVec3, id: BlockId, h: &mut Hand) -> Did {
+        let r = reg();
+        let content = |n: &str| match n {
+            "azalea" => "potted_azalea_bush".to_string(),
+            "flowering_azalea" => "potted_flowering_azalea_bush".to_string(),
+            n => format!("potted_{n}"),
+        };
+        let name = r.block(id).name;
+        // FlowerPotBlock 按物品放下去的方块找盆栽（大麻种子 → 大麻 → potted_hemp）
+        let plant = |s: crate::item::Stack| r.item_of(s.id).and_then(|i| i.block).map_or(s.name(), |b| r.blocks[b as usize].name);
+        let into = h.held.and_then(|s| r.default_of(&content(plant(s))));
+        match (into, name == "flower_pot") {
+            (Some(s), true) => {
+                self.set(p, s);
+                h.spend();
+            }
+            (Some(_), false) | (None, true) => {}
+            (None, false) => {
+                let give = r.blocks.iter().find(|q| !q.name.starts_with("potted_") && content(q.name) == name).and_then(|q| r.item_id(q.base));
+                if let Some(g) = give.filter(|_| !h.creative || h.held.is_none()) {
+                    h.give.push(Stack::new(g, 1));
+                }
+                self.set(p, base("flower_pot"));
+            }
+        }
+        Did::Done
+    }
+
+    fn use_sign(&mut self, p: IVec3, id: BlockId, h: &mut Hand) -> Did {
+        let back = !self.sign_front(p, id, h.eye);
+        let held = h.name();
+        let side = back as usize;
+        let sign = self.entity(p).sign.get_or_insert_with(|| new_sign(id));
+        if sign.waxed {
+            self.lv.sound(p, "block.sign.waxed_interact_fail", 1.0, 1.0);
+            return if h.held.is_some() { Did::Pass } else { Did::Done };
+        }
+        let written = sign.text[side].iter().any(|l| !l.is_empty());
+        let dye = held.strip_suffix("_dye").and_then(|c| DYES.iter().position(|d| *d == c)).map(|c| c as u8);
+        let sound = match held {
+            "honeycomb" => {
+                sign.waxed = true;
+                "item.honeycomb.wax_on"
+            }
+            "glow_ink_sac" if written && !sign.glow[side] => {
+                sign.glow[side] = true;
+                "item.glow_ink_sac.use"
+            }
+            "ink_sac" if written && sign.glow[side] => {
+                sign.glow[side] = false;
+                "item.ink_sac.use"
+            }
+            _ => match dye {
+                Some(c) if written && sign.color[side] != c => {
+                    sign.color[side] = c;
+                    "item.dye.use"
+                }
+                _ => return Did::Open(Menu::Sign(p, back)),
+            },
+        };
+        h.spend();
+        self.lv.sound(p, sound, 1.0, 1.0);
+        Did::Done
+    }
+
+    /// SignBlockEntity.isFacingFrontText。
+    pub fn sign_front(&self, p: IVec3, id: BlockId, eye: DVec3) -> bool {
+        let d = eye - (p.as_dvec3() + 0.5);
+        let angle = d.z.atan2(d.x).to_degrees() as f32 - 90.0;
+        let diff = (angle - sign_yaw(id)).rem_euclid(360.0);
+        diff.min(360.0 - diff) <= 90.0
+    }
+
+    /// 写好告示牌。
+    /// 铁砧用了一次：12% 的机会变旧，最旧的碎掉。
+    pub fn wear_anvil(&mut self, p: IVec3, creative: bool) {
+        let id = self.get(p);
+        if kind(id) != Kind::Anvil {
+            return;
+        }
+        if creative || self.float() >= 0.12 {
+            self.lv.sound(p, "block.anvil.use", 1.0, 1.0);
+            return;
+        }
+        let next = match reg().block(id).name {
+            "anvil" => "chipped_anvil",
+            "chipped_anvil" => "damaged_anvil",
+            _ => "",
+        };
+        match reg().default_of(next) {
+            Some(n) => {
+                self.set(p, reg().copy_props(id, n));
+                self.lv.sound(p, "block.anvil.use", 1.0, 1.0);
+            }
+            None => {
+                self.set(p, AIR);
+                self.lv.sound(p, "block.anvil.destroy", 1.0, 1.0);
+            }
+        }
+    }
+
+    /// 打开 / 关上一个界面：盖子的声音、木桶开合、陷阱箱的信号。
+    pub fn view(&mut self, m: &Menu, open: bool) {
+        let p = m.pos();
+        let id = self.get(p);
+        if matches!(m, Menu::Chest(..) | Menu::Device(_)) && crate::furniture::has_entity(kind(id)) {
+            let be = self.entity(p);
+            let was = be.viewers;
+            be.viewers = if open { was + 1 } else { was.saturating_sub(1) };
+            if (was > 0) != (be.viewers > 0) && reg().get(id, "open").is_some() {
+                self.home_door(p, id, open);
+            }
+            self.flush();
+            return;
+        }
+        let (p, b) = match *m {
+            Menu::Chest(a, b) => (a, b),
+            Menu::Ender(p) => (p, None),
+            _ => return,
+        };
+        let word = if open { "open" } else { "close" };
+        let mut name = "block.ender_chest".to_string();
+        if matches!(m, Menu::Ender(_)) {
+            self.lv.events.push(crate::level::Event::Lid { pos: p, open });
+        }
+        if !matches!(m, Menu::Ender(_)) {
+            for q in [Some(p), b].into_iter().flatten() {
+                let id = self.get(q);
+                if crate::level::slots(kind(id)) == 0 {
+                    return; // 已经拆了
+                }
+                let be = self.entity(q);
+                be.viewers = if open { be.viewers + 1 } else { be.viewers.saturating_sub(1) };
+                let busy = be.viewers > 0;
+                if !matches!(kind(id), Kind::Barrel | Kind::FdCabinet | Kind::FdBasket) {
+                    self.lv.events.push(crate::level::Event::Lid { pos: q, open: busy });
+                }
+                let n = reg().block(id).name;
+                name = match kind(id) {
+                    Kind::Barrel => {
+                        self.set(q, withb(id, "open", open));
+                        "block.barrel".into()
+                    }
+                    Kind::FdCabinet => {
+                        self.set(q, withb(id, "open", busy));
+                        "fd.block.cabinet".into()
+                    }
+                    // 篮子开关没声音
+                    Kind::FdBasket => return,
+                    Kind::Shulker => "block.shulker_box".into(),
+                    _ if n.contains("copper_chest") => "block.copper_chest".into(),
+                    _ => "block.chest".into(),
+                };
+                if kind(id) == Kind::TrappedChest {
+                    for d in 0..6 {
+                        self.lv.mark(q + vec(d));
+                        (0..6).for_each(|e| self.lv.mark(q + vec(d) + vec(e)));
+                    }
+                }
+            }
+        }
+        let pitch = self.lv.float() * 0.1 + 0.9;
+        self.lv.sound(p, format!("{name}.{word}"), 0.5, pitch);
+    }
+
+    pub fn write_sign(&mut self, p: IVec3, back: bool, lines: [String; 4]) {
+        let id = self.get(p);
+        if kind(id) == Kind::Sign {
+            let s: &mut Sign = self.entity(p).sign.get_or_insert_with(|| new_sign(id));
+            s.text[back as usize] = lines;
+        }
+    }
+
+    fn use_shelf(&mut self, u: &Use, p: IVec3, id: BlockId, h: &mut Hand) -> Did {
+        let Some(i) = hit_cell(u, id, 3, 1) else { return Did::Pass };
+        if !on(id, "powered") {
+            let had = self.entity(p).items[i];
+            if had.is_none() && h.held.is_none() {
+                return Did::Pass;
+            }
+            let put = *h.held;
+            self.entity(p).items[i] = put;
+            *h.held = if h.creative && had.is_none() { put } else { had };
+            self.lv.sound(p, if had.is_none() { "block.shelf.place_item" } else if put.is_none() { "block.shelf.take_item" } else { "block.shelf.single_swap" }, 1.0, 1.0);
+            self.inventory_changed(p);
+            return Did::Done;
+        }
+        // 通电：整排和快捷栏右边对齐着换
+        let Some(mut bar) = h.hotbar else { return Did::Pass };
+        let row = self.shelf_row(p, id);
+        let start = 9 - row.len() * 3;
+        for (k, &q) in row.iter().enumerate() {
+            for j in 0..3 {
+                let slot = &mut bar[start + k * 3 + j];
+                std::mem::swap(slot, &mut self.entity(q).items[j]);
+            }
+            self.inventory_changed(q);
+        }
+        h.hotbar = Some(bar);
+        self.lv.sound(p, "block.shelf.multi_swap", 1.0, 1.0);
+        Did::Done
+    }
+
+    fn use_composter(&mut self, p: IVec3, id: BlockId, h: &mut Hand) -> Did {
+        let n = num(id, "level");
+        if n == 8 {
+            if let Some(s) = Stack::named("mature_compost", 1) {
+                self.pop(p, s);
+            }
+            self.set(p, with(id, "level", "0"));
+            self.lv.sound(p, "block.composter.empty", 1.0, 1.0);
+            return Did::Done;
+        }
+        let Some(chance) = h.held.and_then(|s| rules().compost(s.id)) else { return Did::Pass };
+        if n < 7 {
+            let up = n == 0 || self.int(100) < chance as i32;
+            if up {
+                self.set(p, with(id, "level", &(n + 1).to_string()));
+                if n + 1 == 7 {
+                    self.lv.schedule(p, 20, 0, false);
+                }
+            }
+            h.spend();
+            self.lv.sound(p, if up { "block.composter.fill_success" } else { "block.composter.fill" }, 1.0, 1.0);
+            self.lv.puff("composter", p.as_dvec3() + DVec3::new(0.5, 0.3 + n as f64 * 0.1, 0.5), DVec3::new(0.3, 0.1, 0.3), 10);
+        }
+        Did::Done
+    }
+
+    fn use_cauldron(&mut self, p: IVec3, id: BlockId, h: &mut Hand) -> Did {
+        let n = reg().block(id).name;
+        let level = num(id, "level");
+        let full = |name: &str| with(base(name), "level", "3");
+        let held = h.name();
+        let (state, back, sound) = match held {
+            "water_bucket" => (full("water_cauldron"), "bucket", "item.bucket.empty"),
+            "lava_bucket" => (base("lava_cauldron"), "bucket", "item.bucket.empty_lava"),
+            "powder_snow_bucket" => (full("powder_snow_cauldron"), "bucket", "item.bucket.empty_powder_snow"),
+            "bucket" => match n {
+                "lava_cauldron" => (base("cauldron"), "lava_bucket", "item.bucket.fill_lava"),
+                "water_cauldron" if level == 3 => (base("cauldron"), "water_bucket", "item.bucket.fill"),
+                "powder_snow_cauldron" if level == 3 => (base("cauldron"), "powder_snow_bucket", "item.bucket.fill_powder_snow"),
+                _ => return Did::Pass,
+            },
+            _ => {
+                // 洗掉潜影盒的颜色
+                if n == "water_cauldron"
+                    && held.ends_with("_shulker_box")
+                    && let Some(s) = *h.held
+                {
+                    h.trade(Some(Stack { id: base("shulker_box"), ..s }));
+                    self.set(p, if level > 1 { with(id, "level", &(level - 1).to_string()) } else { base("cauldron") });
+                    self.lv.sound(p, "entity.generic.splash", 0.5, 1.2);
+                    return Did::Done;
+                }
+                return Did::Pass;
+            }
+        };
+        h.trade(Stack::named(back, 1));
+        self.set(p, state);
+        self.lv.sound(p, sound, 1.0, 1.0);
+        Did::Done
+    }
+
+    // ---------------- 物品点方块 ----------------
+
+    /// Item.useOn：工具、骨粉、打火石、蜂巢。方块物品和桶另外走。
+    pub fn use_item_on(&mut self, u: &Use, h: &mut Hand) -> Did {
+        // ConnectorRedstoneBlockEntity / ConnectorProbeBlockEntity.screwdriverUseSide：开设置界面
+        if h.name() == "screwdriver" && crate::tech::ie::has_config(self.get(u.pos)) {
+            return Did::Open(Menu::Config(u.pos));
+        }
+        let ok = self.item_inner(u, h);
+        self.flush();
+        if ok { Did::Done } else { Did::Pass }
+    }
+
+    fn item_inner(&mut self, u: &Use, h: &mut Hand) -> bool {
+        let p = u.pos;
+        let id = self.get(p);
+        let name = reg().block(id).name;
+        let held = h.name();
+        let above = self.get(p + vec(UP));
+        // 森罗酒馆 DrinkBlockItem.tryIncreaseCount：点同一种酒，没摆满就加一瓶
+        if kind(id) == Kind::KtDrink && self.kt_add_drink(p, id, h) {
+            return true;
+        }
+        // HammerItem.onItemUseFirst：工程师锤先试成形多方块
+        if held == "hammer" && (self.post_hammer(u) || self.catwalk_hammer(u) || self.ie_hammer(u) || self.ie_hammer_use(u, h)) {
+            return true;
+        }
+        // 线圈接线（WireCoilItem.useOn）、剪线钳（WirecutterItem.useOn）、螺丝刀（IScrewdriverInteraction）
+        if let Some(r) = self.ie_coil(u, h) {
+            return r;
+        }
+        if held == "wirecutter"
+            && let Some(r) = self.ie_cut(u, h, h.eye - DVec3::Y * 1.62)
+        {
+            return r;
+        }
+        if held == "screwdriver" && self.ie_screwdriver(u, h) {
+            return true;
+        }
+        // CoresampleItem.useOn：潜行放成岩芯样本方块
+        if held == "coresample" && u.shift {
+            return self.coresample_place(u, h);
+        }
+        // 沉浸原油 OilCanItem.useOn
+        // 沉浸原油 ProjectorItem.useOn
+        if held == "projector"
+            && let Some(r) = self.projector_use_on(u, h)
+        {
+            return r;
+        }
+        if held == "oil_can" {
+            return self.oil_can_use(u, h);
+        }
+        match held {
+            "shaker" if name == "empty_glassware" && self.kt_pour(p, id, h) => return true,
+            "recipe_item" if self.use_recipe_item(p, id, h) => return true,
+            "sickle" => return self.kc_sickle(p, h),
+            "transmutation_lunch_bag" if kind(id) == Kind::KcFruit => return self.lunch_on_basket(p, h),
+            // 森罗烧烤 OilResidueItem：一次顶两次骨粉
+            "oil_residue" => {
+                let ok = self.bone_meal(p, u.face) | self.bone_meal(p, u.face);
+                if ok {
+                    h.spend();
+                }
+                return ok;
+            }
+            "bone_meal" => {
+                let ok = self.bone_meal(p, u.face);
+                if ok {
+                    h.spend();
+                }
+                return ok;
+            }
+            "flint_and_steel" => {
+                let lights = matches!(kind(id), Kind::Campfire | Kind::Candle | Kind::CandleCake) && !on(id, "lit") && !on(id, "waterlogged");
+                let q = if lights { p } else { p + vec(u.face) };
+                if !lights && self.get(q) != AIR || !self.ignite(q) {
+                    return false;
+                }
+                let pitch = self.float() * 0.4 + 0.8;
+                self.lv.sound(q, "item.flintandsteel.use", 1.0, pitch);
+                h.wear();
+                return true;
+            }
+            "honeycomb" => {
+                let Some(to) = rules().wax(name) else { return false };
+                self.swap_block(p, id, base(to));
+                self.lv.sound(p, "item.honeycomb.wax_on", 1.0, 1.0);
+                self.lv.puff("wax_on", p.as_dvec3() + 0.5, DVec3::splat(0.6), 15);
+                h.spend();
+                return true;
+            }
+            "shears" => {
+                if !matches!(kind(id), Kind::Kelp | Kind::CaveVines) || num(id, "age") >= 25 {
+                    return false;
+                }
+                self.set(p, with(id, "age", "25"));
+                self.lv.sound(p, "block.growing_plant.crop", 1.0, 1.0);
+                h.wear();
+                return true;
+            }
+            _ => {}
+        }
+        if self.farm_item(u, held, h) {
+            return true;
+        }
+        let Some((_, tool)) = held.split_once('_') else { return false };
+        if h.held.is_none_or(|s| s.durability() == 0) {
+            return false;
+        }
+        match tool {
+            "axe" => {
+                let Some((to, sound)) = rules().axe(name) else { return false };
+                self.swap_block(p, id, base(to));
+                self.lv.sound(p, sound, 1.0, 1.0);
+                if sound != "item.axe.strip" {
+                    self.lv.puff(if sound.ends_with("scrape") { "scrape" } else { "wax_off" }, p.as_dvec3() + 0.5, DVec3::splat(0.6), 15);
+                }
+            }
+            "shovel" => {
+                if kind(id) == Kind::Campfire && on(id, "lit") {
+                    self.set(p, withb(id, "lit", false));
+                    self.lv.sound(p, "entity.generic.extinguish_fire", 0.5, 2.6);
+                } else if u.face != DOWN && above == AIR && tag(id, "turns_into_dirt_path") {
+                    self.set(p, base("dirt_path"));
+                    self.lv.sound(p, "item.shovel.flatten", 1.0, 1.0);
+                } else {
+                    return false;
+                }
+            }
+            "hoe" => {
+                if name == "rooted_dirt" {
+                    self.set(p, world::DIRT);
+                    if let Some(s) = Stack::named("hanging_roots", 1) {
+                        self.pop(p + vec(u.face), s);
+                    }
+                } else if u.face == DOWN || above != AIR {
+                    return false;
+                } else if name == "coarse_dirt" {
+                    self.set(p, world::DIRT);
+                } else if matches!(name, "grass_block" | "dirt_path" | "dirt") {
+                    self.set(p, base("farmland"));
+                } else if name == "rich_soil" {
+                    self.set(p, base("rich_soil_farmland"));
+                } else {
+                    return false;
+                }
+                self.lv.sound(p, "item.hoe.till", 1.0, 1.0);
+            }
+            _ => return false,
+        }
+        h.wear();
+        true
+    }
+
+    /// BucketItem.use。`hit` = 视线碰到的格子和那一面（空桶要算流体源头）。
+    pub fn use_bucket(&mut self, hit: IVec3, normal: IVec3, h: &mut Hand) -> bool {
+        let name = h.name();
+        let ok = match name {
+            "bucket" => {
+                let got = self.scoop(hit);
+                let ok = got.is_some();
+                if ok {
+                    h.trade(got);
+                }
+                ok
+            }
+            // 玻璃瓶从水里装一瓶（水不会少）
+            "glass_bottle" => {
+                let ok = kind(self.get(hit)) == Kind::Liquid && self.water_at(hit);
+                if ok {
+                    h.trade(Stack::named("water_bottle", 1));
+                    self.lv.sound(hit, "item.bottle.fill", 1.0, 1.0);
+                }
+                ok
+            }
+            "water_bucket" | "lava_bucket" => {
+                let id = self.get(hit);
+                // 含水方块：水直接灌进去
+                let into = name == "water_bucket" && reg().block(id).has("waterlogged") && !on(id, "waterlogged") && !reg().is(id, "type", "double");
+                let q = if into || kind(id) == Kind::Liquid { hit } else { hit + normal };
+                let ok = self.pour(q, name) || into && self.pour(hit + normal, name);
+                if ok {
+                    h.trade(Stack::named("bucket", 1));
+                }
+                ok
+            }
+            _ => false,
+        };
+        self.flush();
+        ok
+    }
+
+    // ---------------- 挖 ----------------
+
+    /// 左键敲一下（不管挖没挖掉）。
+    pub fn attack(&mut self, p: IVec3) {
+        let id = self.get(p);
+        match kind(id) {
+            Kind::Note => self.play_note(p, id),
+            Kind::RedstoneOre => self.glow_ore(p, id),
+            _ => {}
+        }
+        self.flush();
+    }
+
+    /// 玩家挖掉一格。
+    pub fn dig(&mut self, p: IVec3, tool: Slot, creative: bool) {
+        let id = self.get(p);
+        if id == AIR {
+            return;
+        }
+        let k = kind(id);
+        // 树在创造模式里也掉东西（用户要的）
+        let creative = creative && !matches!(k, Kind::Branch | Kind::Leaves);
+        if creative {
+            self.quiet = Some(reg().state(id).block);
+            // 冰箱的上半截：连着冷冻室一起不掉
+            if is(id, "FridgeBlock") && !is(id, "FreezerBlock") {
+                self.quiet = Some(reg().state(self.get(p + vec(DOWN))).block);
+            }
+        }
+        // 森罗酒馆 BarrelBlock.playerWillDestroy：拆一格整个桶都拆了
+        if k == Kind::KtBarrel || k == Kind::KtChalk {
+            if k == Kind::KtBarrel { self.kt_barrel_remove(p, id, !creative) } else { self.kt_chalk_remove(p, id, !creative) }
+            self.flush();
+            self.quiet = None;
+            return;
+        }
+        // 剪刀剪绊线：先解除再拆
+        if k == Kind::Tripwire && tool.is_some_and(|t| t.name() == "shears") {
+            self.put(p, withb(id, "disarmed", true));
+        }
+        // 敲活塞头：底座一起没
+        if k == Kind::PistonHead {
+            let q = p + vec(opposite(facing_of(id)));
+            let b = self.get(q);
+            if kind(b) == Kind::Piston && on(b, "extended") {
+                self.destroy(q, b, tool, !creative);
+            }
+        }
+        let full = creative && k == Kind::Shulker && self.lv.entities.get(&p).is_some_and(|b| b.items.iter().any(|s| s.is_some()))
+            // 电脑的战利品表：有名字或有编号时创造模式也掉（AbstractComputerBlock.playerWillDestroy）
+            || creative && crate::tech::tk(id) == crate::tech::Tk::Computer && self.lv.entities.get(&p).is_some_and(|b| b.title != 0 || b.tech.as_ref().is_some_and(|t| t.v[0] > 0));
+        let harvest = !creative && can_harvest(tool, id);
+        if self.get(p) != AIR {
+            if matches!(k, Kind::TurtleEgg | Kind::LaidEgg) && num(id, "eggs") > 1 {
+                if k == Kind::LaidEgg && harvest {
+                    self.pop(p, Stack::named("egg", 1).unwrap());
+                }
+                self.lv.events.push(crate::level::Event::Broke { pos: p, id });
+                self.set(p, with(id, "eggs", &(num(id, "eggs") - 1).to_string()));
+            } else {
+                self.destroy(p, id, tool, harvest || full);
+                if k == Kind::Ice && !creative && {
+                    let below = self.get(p + vec(DOWN));
+                    reg().state(below).flag(flag::BLOCKS_MOTION) || kind(below) == Kind::Liquid
+                } {
+                    self.set(p, base("water"));
+                }
+                if harvest {
+                    self.reaped(p, id);
+                }
+                // CropDropHandler.onBlockBreak：戴草帽割矮草，三样各 1/8 掉一个（没有时运）
+                if self.hat && !creative && reg().block(id).name == "short_grass" {
+                    for n in ["canola_seeds", "sweet_potato", "onion"] {
+                        if self.float() < 0.125
+                            && let Some(s) = Stack::named(n, 1)
+                        {
+                            self.pop(p, s);
+                        }
+                    }
+                }
+            }
+        }
+        self.flush();
+        self.quiet = None;
+    }
+}
+
+/// 告示牌正面朝哪（角度，跟玩家 yaw 一样的算法）。
+pub fn sign_yaw(id: BlockId) -> f32 {
+    if reg().block(id).has("rotation") {
+        num(id, "rotation") as f32 * 22.5
+    } else {
+        match DIR_NAMES[facing_of(id)] {
+            "south" => 0.0,
+            "west" => 90.0,
+            "north" => 180.0,
+            _ => 270.0,
+        }
+    }
+}
+
+// ---------------- 床 ----------------
+
+/// 从床上起来站哪（AbstractBedBlock.findStandUpPosition）。`get` = 世界，`fits(位置)` = 玩家站得下。
+pub fn bed_exit(get: &dyn Fn(IVec3) -> BlockId, head: IVec3, yaw: f32, fits: &dyn Fn(DVec3) -> bool) -> Option<DVec3> {
+    let f = facing_of(get(head));
+    let fv = vec(f);
+    let right = crate::place::cw(f);
+    let rv = vec(right);
+    // 面朝右边就从左边下
+    let rad = yaw.to_radians();
+    let side = if rv.x as f32 * -rad.sin() + rv.z as f32 * rad.cos() > 0.0 { -rv } else { rv };
+    let around = [side, side - fv, side - fv * 2, -fv * 2, -side - fv * 2, -side - fv, -side, -side + fv, fv, side + fv];
+    let floor = |q: IVec3| -> Option<DVec3> {
+        // 脚下那格的顶面，高出 1 格以上不算
+        let top = |id: BlockId| reg().collision(id).iter().map(|b| b[4]).fold(0.0f32, f32::max) as f64;
+        let here = top(get(q));
+        let y = if here > 0.0 { if here > 1.0 { return None } else { q.y as f64 + here } } else { q.y as f64 - 1.0 + top(get(q - IVec3::Y)) };
+        if here <= 0.0 && top(get(q - IVec3::Y)) <= 0.0 {
+            return None;
+        }
+        Some(DVec3::new(q.x as f64 + 0.5, y, q.z as f64 + 0.5))
+    };
+    let all = around.iter().copied().chain([IVec3::ZERO, -fv]);
+    for o in all {
+        for dy in [0, -1, 1] {
+            let q = head + o + IVec3::Y * dy;
+            if let Some(v) = floor(q).filter(|&v| fits(v)) {
+                return Some(v);
+            }
+        }
+    }
+    None
+}
+
+/// 床头旁边一格有没有挡住（睡不下）。
+pub fn bed_blocked(get: &dyn Fn(IVec3) -> BlockId, head: IVec3) -> bool {
+    let f = facing_of(get(head));
+    let solid = |q: IVec3| reg().state(get(q)).flag(flag::SUFFOCATING);
+    solid(head + IVec3::Y) || solid(head - vec(f) + IVec3::Y)
+}
+
+/// 新告示牌的字。农夫乐事深色帆布（gray/purple/blue/brown/green/red/black）默认白字：立着、贴墙的只正面，吊着的两面。
+fn new_sign(id: BlockId) -> Box<Sign> {
+    let mut s = Box::<Sign>::default();
+    let n = reg().block(id).name;
+    if n.contains("canvas_sign") && ["gray_", "purple_", "blue_", "brown_", "green_", "red_", "black_"].iter().any(|d| n.starts_with(d) && !n.starts_with("light_")) {
+        s.color[0] = 0;
+        if n.contains("hanging") {
+            s.color[1] = 0;
+        }
+    }
+    s
+}

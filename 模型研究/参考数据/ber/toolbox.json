@@ -1,0 +1,5527 @@
+{
+  "type": "create:toolbox",
+  "renderer": "com.simibubi.create.content.equipment.toolbox.ToolboxRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/toolbox/drawer": {
+      "vertex_count": 20,
+      "sprites": ["create:block/toolbox/brown"],
+      "bounds": [
+        [0.125, 0.0625, 0.25],
+        [0.875, 0.1875, 0.625]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/toolbox/lid/black": {
+      "vertex_count": 80,
+      "sprites": ["create:block/toolbox/black"],
+      "bounds": [
+        [0.0625, 0.3125, 0.1875],
+        [0.9375, 0.6875, 0.75]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/toolbox/lid/blue": {
+      "vertex_count": 80,
+      "sprites": ["create:block/toolbox/blue"],
+      "bounds": [
+        [0.0625, 0.3125, 0.1875],
+        [0.9375, 0.6875, 0.75]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/toolbox/lid/brown": {
+      "vertex_count": 80,
+      "sprites": ["create:block/toolbox/brown"],
+      "bounds": [
+        [0.0625, 0.3125, 0.1875],
+        [0.9375, 0.6875, 0.75]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/toolbox/lid/cyan": {
+      "vertex_count": 80,
+      "sprites": ["create:block/toolbox/cyan"],
+      "bounds": [
+        [0.0625, 0.3125, 0.1875],
+        [0.9375, 0.6875, 0.75]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/toolbox/lid/gray": {
+      "vertex_count": 80,
+      "sprites": ["create:block/toolbox/gray"],
+      "bounds": [
+        [0.0625, 0.3125, 0.1875],
+        [0.9375, 0.6875, 0.75]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/toolbox/lid/green": {
+      "vertex_count": 80,
+      "sprites": ["create:block/toolbox/green"],
+      "bounds": [
+        [0.0625, 0.3125, 0.1875],
+        [0.9375, 0.6875, 0.75]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/toolbox/lid/light_blue": {
+      "vertex_count": 80,
+      "sprites": ["create:block/toolbox/light_blue"],
+      "bounds": [
+        [0.0625, 0.3125, 0.1875],
+        [0.9375, 0.6875, 0.75]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/toolbox/lid/light_gray": {
+      "vertex_count": 80,
+      "sprites": ["create:block/toolbox/light_gray"],
+      "bounds": [
+        [0.0625, 0.3125, 0.1875],
+        [0.9375, 0.6875, 0.75]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/toolbox/lid/lime": {
+      "vertex_count": 80,
+      "sprites": ["create:block/toolbox/lime"],
+      "bounds": [
+        [0.0625, 0.3125, 0.1875],
+        [0.9375, 0.6875, 0.75]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/toolbox/lid/magenta": {
+      "vertex_count": 80,
+      "sprites": ["create:block/toolbox/magenta"],
+      "bounds": [
+        [0.0625, 0.3125, 0.1875],
+        [0.9375, 0.6875, 0.75]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/toolbox/lid/orange": {
+      "vertex_count": 80,
+      "sprites": ["create:block/toolbox/orange"],
+      "bounds": [
+        [0.0625, 0.3125, 0.1875],
+        [0.9375, 0.6875, 0.75]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/toolbox/lid/pink": {
+      "vertex_count": 80,
+      "sprites": ["create:block/toolbox/pink"],
+      "bounds": [
+        [0.0625, 0.3125, 0.1875],
+        [0.9375, 0.6875, 0.75]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/toolbox/lid/purple": {
+      "vertex_count": 80,
+      "sprites": ["create:block/toolbox/purple"],
+      "bounds": [
+        [0.0625, 0.3125, 0.1875],
+        [0.9375, 0.6875, 0.75]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/toolbox/lid/red": {
+      "vertex_count": 80,
+      "sprites": ["create:block/toolbox/red"],
+      "bounds": [
+        [0.0625, 0.3125, 0.1875],
+        [0.9375, 0.6875, 0.75]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/toolbox/lid/white": {
+      "vertex_count": 80,
+      "sprites": ["create:block/toolbox/white"],
+      "bounds": [
+        [0.0625, 0.3125, 0.1875],
+        [0.9375, 0.6875, 0.75]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/toolbox/lid/yellow": {
+      "vertex_count": 80,
+      "sprites": ["create:block/toolbox/yellow"],
+      "bounds": [
+        [0.0625, 0.3125, 0.1875],
+        [0.9375, 0.6875, 0.75]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:white_toolbox",
+      "state": "facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/white",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:white_toolbox",
+      "state": "facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/white",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:white_toolbox",
+      "state": "facing=south,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/white",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:white_toolbox",
+      "state": "facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/white",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:white_toolbox",
+      "state": "facing=west,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/white",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:white_toolbox",
+      "state": "facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/white",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:white_toolbox",
+      "state": "facing=east,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/white",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:white_toolbox",
+      "state": "facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/white",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_toolbox",
+      "state": "facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/orange",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_toolbox",
+      "state": "facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/orange",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_toolbox",
+      "state": "facing=south,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/orange",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_toolbox",
+      "state": "facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/orange",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_toolbox",
+      "state": "facing=west,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/orange",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_toolbox",
+      "state": "facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/orange",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_toolbox",
+      "state": "facing=east,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/orange",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:orange_toolbox",
+      "state": "facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/orange",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_toolbox",
+      "state": "facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/magenta",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_toolbox",
+      "state": "facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/magenta",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_toolbox",
+      "state": "facing=south,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/magenta",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_toolbox",
+      "state": "facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/magenta",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_toolbox",
+      "state": "facing=west,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/magenta",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_toolbox",
+      "state": "facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/magenta",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_toolbox",
+      "state": "facing=east,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/magenta",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:magenta_toolbox",
+      "state": "facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/magenta",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_toolbox",
+      "state": "facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/light_blue",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_toolbox",
+      "state": "facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/light_blue",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_toolbox",
+      "state": "facing=south,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/light_blue",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_toolbox",
+      "state": "facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/light_blue",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_toolbox",
+      "state": "facing=west,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/light_blue",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_toolbox",
+      "state": "facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/light_blue",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_toolbox",
+      "state": "facing=east,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/light_blue",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:light_blue_toolbox",
+      "state": "facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/light_blue",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_toolbox",
+      "state": "facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/yellow",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_toolbox",
+      "state": "facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/yellow",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_toolbox",
+      "state": "facing=south,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/yellow",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_toolbox",
+      "state": "facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/yellow",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_toolbox",
+      "state": "facing=west,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/yellow",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_toolbox",
+      "state": "facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/yellow",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_toolbox",
+      "state": "facing=east,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/yellow",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:yellow_toolbox",
+      "state": "facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/yellow",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_toolbox",
+      "state": "facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/lime",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_toolbox",
+      "state": "facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/lime",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_toolbox",
+      "state": "facing=south,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/lime",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_toolbox",
+      "state": "facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/lime",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_toolbox",
+      "state": "facing=west,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/lime",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_toolbox",
+      "state": "facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/lime",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_toolbox",
+      "state": "facing=east,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/lime",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:lime_toolbox",
+      "state": "facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/lime",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_toolbox",
+      "state": "facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/pink",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_toolbox",
+      "state": "facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/pink",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_toolbox",
+      "state": "facing=south,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/pink",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_toolbox",
+      "state": "facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/pink",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_toolbox",
+      "state": "facing=west,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/pink",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_toolbox",
+      "state": "facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/pink",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_toolbox",
+      "state": "facing=east,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/pink",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:pink_toolbox",
+      "state": "facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/pink",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_toolbox",
+      "state": "facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/gray",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_toolbox",
+      "state": "facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/gray",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_toolbox",
+      "state": "facing=south,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/gray",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_toolbox",
+      "state": "facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/gray",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_toolbox",
+      "state": "facing=west,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/gray",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_toolbox",
+      "state": "facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/gray",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_toolbox",
+      "state": "facing=east,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/gray",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:gray_toolbox",
+      "state": "facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/gray",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_toolbox",
+      "state": "facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/light_gray",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_toolbox",
+      "state": "facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/light_gray",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_toolbox",
+      "state": "facing=south,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/light_gray",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_toolbox",
+      "state": "facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/light_gray",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_toolbox",
+      "state": "facing=west,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/light_gray",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_toolbox",
+      "state": "facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/light_gray",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_toolbox",
+      "state": "facing=east,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/light_gray",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:light_gray_toolbox",
+      "state": "facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/light_gray",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_toolbox",
+      "state": "facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/cyan",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_toolbox",
+      "state": "facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/cyan",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_toolbox",
+      "state": "facing=south,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/cyan",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_toolbox",
+      "state": "facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/cyan",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_toolbox",
+      "state": "facing=west,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/cyan",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_toolbox",
+      "state": "facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/cyan",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_toolbox",
+      "state": "facing=east,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/cyan",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:cyan_toolbox",
+      "state": "facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/cyan",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_toolbox",
+      "state": "facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/purple",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_toolbox",
+      "state": "facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/purple",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_toolbox",
+      "state": "facing=south,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/purple",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_toolbox",
+      "state": "facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/purple",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_toolbox",
+      "state": "facing=west,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/purple",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_toolbox",
+      "state": "facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/purple",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_toolbox",
+      "state": "facing=east,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/purple",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:purple_toolbox",
+      "state": "facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/purple",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_toolbox",
+      "state": "facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/blue",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_toolbox",
+      "state": "facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/blue",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_toolbox",
+      "state": "facing=south,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/blue",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_toolbox",
+      "state": "facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/blue",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_toolbox",
+      "state": "facing=west,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/blue",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_toolbox",
+      "state": "facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/blue",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_toolbox",
+      "state": "facing=east,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/blue",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:blue_toolbox",
+      "state": "facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/blue",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_toolbox",
+      "state": "facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/brown",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_toolbox",
+      "state": "facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/brown",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_toolbox",
+      "state": "facing=south,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/brown",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_toolbox",
+      "state": "facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/brown",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_toolbox",
+      "state": "facing=west,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/brown",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_toolbox",
+      "state": "facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/brown",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_toolbox",
+      "state": "facing=east,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/brown",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:brown_toolbox",
+      "state": "facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/brown",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:green_toolbox",
+      "state": "facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/green",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:green_toolbox",
+      "state": "facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/green",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:green_toolbox",
+      "state": "facing=south,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/green",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:green_toolbox",
+      "state": "facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/green",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:green_toolbox",
+      "state": "facing=west,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/green",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:green_toolbox",
+      "state": "facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/green",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:green_toolbox",
+      "state": "facing=east,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/green",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:green_toolbox",
+      "state": "facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/green",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:red_toolbox",
+      "state": "facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/red",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:red_toolbox",
+      "state": "facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/red",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:red_toolbox",
+      "state": "facing=south,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/red",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:red_toolbox",
+      "state": "facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/red",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:red_toolbox",
+      "state": "facing=west,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/red",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:red_toolbox",
+      "state": "facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/red",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:red_toolbox",
+      "state": "facing=east,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/red",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:red_toolbox",
+      "state": "facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/red",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:black_toolbox",
+      "state": "facing=north,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/black",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:black_toolbox",
+      "state": "facing=north,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/black",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.775558e-17,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0.125, 0, 0, 1, 0],
+          "fit_max_error": 0,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:black_toolbox",
+      "state": "facing=south,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/black",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:black_toolbox",
+      "state": "facing=south,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/black",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 6.661338e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0.125, 0, 0, -1, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:black_toolbox",
+      "state": "facing=west,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/black",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:black_toolbox",
+      "state": "facing=west,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/black",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.958747e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0.125, -1, 0, 0, 1],
+          "fit_max_error": 3.330669e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:black_toolbox",
+      "state": "facing=east,waterlogged=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/black",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    },
+    {
+      "block": "create:black_toolbox",
+      "state": "facing=east,waterlogged=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 120,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/lid/black",
+          "start": 0,
+          "count": 80,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.186786e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 80,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/toolbox/drawer",
+          "start": 100,
+          "count": 20,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0.125, 1, 0, 0, 0],
+          "fit_max_error": 2.220446e-16,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "cutout_mipped"
+        }
+      ]
+    }
+  ]
+}

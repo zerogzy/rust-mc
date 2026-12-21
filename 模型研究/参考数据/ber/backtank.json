@@ -1,0 +1,3119 @@
+{
+  "type": "create:backtank",
+  "renderer": "com.simibubi.create.content.equipment.armor.BacktankRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {
+    "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs": {
+      "vertex_count": 192,
+      "sprites": ["create:block/copper_backtank"],
+      "bounds": [
+        [0.3125, 0.25, 0.53125],
+        [0.6875, 0.5625, 0.84375]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input": {
+      "vertex_count": 40,
+      "sprites": ["create:block/copper_backtank"],
+      "bounds": [
+        [0.375, 0.75, 0.375],
+        [0.625, 1, 0.625]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs": {
+      "vertex_count": 192,
+      "sprites": ["create:block/netherite_backtank"],
+      "bounds": [
+        [0.3125, 0.25, 0.53125],
+        [0.6875, 0.5625, 0.84375]
+      ]
+    },
+    "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input": {
+      "vertex_count": 40,
+      "sprites": ["create:block/netherite_backtank"],
+      "bounds": [
+        [0.375, 0.75, 0.375],
+        [0.625, 1, 0.625]
+      ]
+    }
+  },
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=north,waterlogged=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.412042e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=north,waterlogged=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.412042e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=north,waterlogged=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.412042e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=north,waterlogged=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 2.099709e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.309017, -0.951057, 1.18564, 0, 0.951057, -0.309017, 0.513583],
+          "fit_max_error": 7.338596e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [222, 222, 222, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=north,waterlogged=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.412042e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=north,waterlogged=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 2.717734e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.809017, -0.587785, 0.481689, 0, 0.587785, 0.809017, -0.107487],
+          "fit_max_error": 6.192842e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=north,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.412042e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=north,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.412042e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=north,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.412042e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=north,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 2.099709e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.309017, -0.951057, 1.18564, 0, 0.951057, -0.309017, 0.513583],
+          "fit_max_error": 7.338596e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [222, 222, 222, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=north,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.412042e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=north,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 2.717734e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.809017, -0.587785, 0.481689, 0, 0.587785, 0.809017, -0.107487],
+          "fit_max_error": 6.192842e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=south,waterlogged=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.774758e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=south,waterlogged=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.774758e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=south,waterlogged=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.774758e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=south,waterlogged=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 2.099709e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, -0.309017, -0.951057, 1.18564, 0, -0.951057, 0.309017, 0.486418],
+          "fit_max_error": 4.819726e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [222, 222, 222, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=south,waterlogged=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.774758e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=south,waterlogged=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 2.717734e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.809017, -0.587785, 0.481689, 0, -0.587785, -0.809017, 1.107487],
+          "fit_max_error": 4.369506e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=south,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.774758e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=south,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.774758e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=south,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.774758e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=south,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 2.099709e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, -0.309017, -0.951057, 1.18564, 0, -0.951057, 0.309017, 0.486418],
+          "fit_max_error": 4.819726e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [222, 222, 222, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=south,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.774758e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=south,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 2.717734e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.809017, -0.587785, 0.481689, 0, -0.587785, -0.809017, 1.107487],
+          "fit_max_error": 4.369506e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=west,waterlogged=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=west,waterlogged=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=west,waterlogged=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=west,waterlogged=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 2.099709e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0.951056, -0.309017, 0.513582, 0, -0.309017, -0.951056, 1.185639, -1, 0, 0, 1],
+          "fit_max_error": 4.631275e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [178, 178, 178, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=west,waterlogged=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=west,waterlogged=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 2.717734e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0.587785, 0.809017, -0.107487, 0, 0.809017, -0.587785, 0.481689, -1, 0, 0, 1],
+          "fit_max_error": 3.249841e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=west,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=west,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=west,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=west,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 2.099709e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0.951056, -0.309017, 0.513582, 0, -0.309017, -0.951056, 1.185639, -1, 0, 0, 1],
+          "fit_max_error": 4.631275e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [178, 178, 178, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=west,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=west,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 2.717734e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0.587785, 0.809017, -0.107487, 0, 0.809017, -0.587785, 0.481689, -1, 0, 0, 1],
+          "fit_max_error": 3.249841e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=east,waterlogged=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 3.330669e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=east,waterlogged=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 3.330669e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=east,waterlogged=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 3.330669e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=east,waterlogged=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 2.099709e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, -0.951056, 0.309017, 0.486418, 0, -0.309017, -0.951056, 1.185639, 1, 0, 0, 0],
+          "fit_max_error": 4.631275e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [178, 178, 178, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=east,waterlogged=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 3.330669e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=east,waterlogged=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 2.717734e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, -0.587785, -0.809017, 1.107487, 0, 0.809017, -0.587785, 0.481689, 1, 0, 0, 0],
+          "fit_max_error": 3.123190e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=east,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 3.330669e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=east,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 3.330669e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=east,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 3.330669e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=east,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 2.099709e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, -0.951056, 0.309017, 0.486418, 0, -0.309017, -0.951056, 1.185639, 1, 0, 0, 0],
+          "fit_max_error": 4.631275e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [178, 178, 178, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=east,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 3.330669e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:copper_backtank",
+      "state": "facing=east,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 2.717734e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/copper_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, -0.587785, -0.809017, 1.107487, 0, 0.809017, -0.587785, 0.481689, 1, 0, 0, 0],
+          "fit_max_error": 3.123190e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=north,waterlogged=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.412042e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=north,waterlogged=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.412042e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=north,waterlogged=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.412042e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=north,waterlogged=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 2.099709e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.309017, -0.951057, 1.18564, 0, 0.951057, -0.309017, 0.513583],
+          "fit_max_error": 7.338596e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [222, 222, 222, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=north,waterlogged=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.412042e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=north,waterlogged=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 2.717734e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.809017, -0.587785, 0.481689, 0, 0.587785, 0.809017, -0.107487],
+          "fit_max_error": 6.192842e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=north,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.412042e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=north,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.412042e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=north,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.412042e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=north,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 2.099709e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, -0.309017, -0.951057, 1.18564, 0, 0.951057, -0.309017, 0.513583],
+          "fit_max_error": 7.338596e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [222, 222, 222, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=north,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+          "fit_max_error": 2.412042e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=north,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 2.717734e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [1, 0, 0, 0, 0, 0.809017, -0.587785, 0.481689, 0, 0.587785, 0.809017, -0.107487],
+          "fit_max_error": 6.192842e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=south,waterlogged=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.774758e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=south,waterlogged=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.774758e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=south,waterlogged=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.774758e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=south,waterlogged=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 2.099709e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, -0.309017, -0.951057, 1.18564, 0, -0.951057, 0.309017, 0.486418],
+          "fit_max_error": 4.819726e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [222, 222, 222, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=south,waterlogged=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.774758e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=south,waterlogged=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 2.717734e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.809017, -0.587785, 0.481689, 0, -0.587785, -0.809017, 1.107487],
+          "fit_max_error": 4.369506e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=south,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.774758e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=south,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.774758e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=south,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.774758e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=south,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 2.099709e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, -0.309017, -0.951057, 1.18564, 0, -0.951057, 0.309017, 0.486418],
+          "fit_max_error": 4.819726e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [222, 222, 222, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=south,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 1],
+          "fit_max_error": 3.774758e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=south,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 2.717734e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [-1, 0, 0, 1, 0, 0.809017, -0.587785, 0.481689, 0, -0.587785, -0.809017, 1.107487],
+          "fit_max_error": 4.369506e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=west,waterlogged=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=west,waterlogged=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=west,waterlogged=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=west,waterlogged=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 2.099709e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0.951056, -0.309017, 0.513582, 0, -0.309017, -0.951056, 1.185639, -1, 0, 0, 1],
+          "fit_max_error": 4.631275e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [178, 178, 178, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=west,waterlogged=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=west,waterlogged=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 2.717734e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0.587785, 0.809017, -0.107487, 0, 0.809017, -0.587785, 0.481689, -1, 0, 0, 1],
+          "fit_max_error": 3.249841e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=west,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=west,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=west,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=west,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 2.099709e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0.951056, -0.309017, 0.513582, 0, -0.309017, -0.951056, 1.185639, -1, 0, 0, 1],
+          "fit_max_error": 4.631275e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [178, 178, 178, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=west,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1],
+          "fit_max_error": 1.788139e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=west,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 2.717734e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0.587785, 0.809017, -0.107487, 0, 0.809017, -0.587785, 0.481689, -1, 0, 0, 1],
+          "fit_max_error": 3.249841e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=east,waterlogged=true",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 3.330669e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=east,waterlogged=true",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 3.330669e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=east,waterlogged=true",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 3.330669e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=east,waterlogged=true",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 2.099709e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, -0.951056, 0.309017, 0.486418, 0, -0.309017, -0.951056, 1.185639, 1, 0, 0, 0],
+          "fit_max_error": 4.631275e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [178, 178, 178, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=east,waterlogged=true",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 3.330669e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=east,waterlogged=true",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 2.717734e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, -0.587785, -0.809017, 1.107487, 0, 0.809017, -0.587785, 0.481689, 1, 0, 0, 0],
+          "fit_max_error": 3.123190e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=east,waterlogged=false",
+      "rpm": 0,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 3.330669e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=east,waterlogged=false",
+      "rpm": 0,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 3.330669e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=east,waterlogged=false",
+      "rpm": 32,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 3.330669e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=east,waterlogged=false",
+      "rpm": 32,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [-0.883766, 0, 0.46793, 0.707918, 0, 1, 0, 0, -0.46793, 0, -0.883766, 1.175848],
+          "fit_max_error": 2.099709e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, -0.951056, 0.309017, 0.486418, 0, -0.309017, -0.951056, 1.185639, 1, 0, 0, 0],
+          "fit_max_error": 4.631275e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [178, 178, 178, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=east,waterlogged=false",
+      "rpm": -96,
+      "ticks": 0,
+      "partial": 0,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.923879, 0, 0.382683, -0.153281, 0, 1, 0, 0, -0.382683, 0, 0.923879, 0.229402],
+          "fit_max_error": 1.950754e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [172, 172, 172, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, 0, -1, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "fit_max_error": 3.330669e-15,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    },
+    {
+      "block": "create:netherite_backtank",
+      "state": "facing=east,waterlogged=false",
+      "rpm": -96,
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 232,
+      "parts": [
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_shaft_input",
+          "start": 0,
+          "count": 40,
+          "matrix_3x4_row_major": [0.993961, 0, -0.109734, 0.057887, 0, 1, 0, 0, 0.109734, 0, 0.993961, -0.051848],
+          "fit_max_error": 2.717734e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [190, 190, 190, 255],
+          "layer": "cutout_mipped"
+        },
+        {
+          "name": "CachedBuffers.PARTIAL create:block/netherite_backtank/block_cogs",
+          "start": 40,
+          "count": 192,
+          "matrix_3x4_row_major": [0, -0.587785, -0.809017, 1.107487, 0, 0.809017, -0.587785, 0.481689, 1, 0, 0, 0],
+          "fit_max_error": 3.123190e-08,
+          "fit_ok": true,
+          "light": [240, 240],
+          "color0": [102, 102, 102, 255],
+          "layer": "solid"
+        }
+      ]
+    }
+  ]
+}

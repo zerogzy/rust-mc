@@ -1,0 +1,28 @@
+# 编译产物
+/engine/target/
+/工具/模型比对/build/
+__pycache__/
+
+# 第三方 / 原版的东西（只读参考，不进仓库；仓库只在本机，不要推到任何远端）
+/原版源码-26.3/
+/参考光影/
+/参考/原版源码-26.3/
+/参考/参考光影/
+/工具/模型比对/libs/
+/工具/模型比对/原版客户端/
+/engine/shaders/vanilla/
+
+# 运行时数据（游戏自己产生的）
+/engine/saves/
+/engine/options.json
+/engine/bench-results/
+/engine/screenshots/
+/engine/presets/上次.json
+/运行/saves/
+/运行/options.json
+/运行/options.json.tmp
+/运行/bench-results/
+/运行/screenshots/
+/运行/presets/上次.json
+/engine/crates/phys/bench-results/
+*.log

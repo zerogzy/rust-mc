@@ -1,0 +1,59 @@
+{
+ "loose": [
+  [["bear_skin_brown|bear_skin_black|bear_skin_kermode|wolf_pelt_snowy|wolf_pelt_timber|wolf_pelt_black|wolf_pelt_arctic|wolf_pelt_brown|wolf_pelt_red", "bear_skin_brown|bear_skin_black|bear_skin_kermode|wolf_pelt_snowy|wolf_pelt_timber|wolf_pelt_black|wolf_pelt_arctic|wolf_pelt_brown|wolf_pelt_red"], "leather", 2, "misc", "leather"],
+  [["bear_skin_brown"], "brown_wool", 1, "building", "wool"],
+  [["bear_skin_black"], "black_wool", 1, "building", "wool"],
+  [["bear_skin_kermode"], "white_wool", 1, "building", "wool"],
+  [["wolf_pelt_snowy"], "white_wool", 1, "building", "wool"],
+  [["wolf_pelt_timber"], "light_gray_wool", 1, "building", "wool"],
+  [["wolf_pelt_black"], "black_wool", 1, "building", "wool"],
+  [["wolf_pelt_arctic"], "white_wool", 1, "building", "wool"],
+  [["wolf_pelt_brown"], "brown_wool", 1, "building", "wool"],
+  [["wolf_pelt_red"], "red_wool", 1, "building", "wool"],
+  [["antler"], "bone_meal", 3, "misc", "bonemeal"],
+  [["gunpowder", "paper"], "firework_rocket", 3, "misc", ""],
+  [["item_frame", "glow_ink_sac"], "glow_item_frame", 1, "misc", ""],
+  [["charcoal|coal", "bone_meal", "clay_ball"], "gunpowder", 3, "misc", ""],
+  [["#wool"], "string", 2, "misc", ""],
+  [["sugar", "water_bottle"], "sugar_syrup", 1, "misc", ""]
+ ],
+ "smelt": [
+  ["venison_raw", "venison_cooked", 200, "food", ""],
+  ["pheasant_raw", "pheasant_cooked", 200, "food", ""],
+  ["turkey_leg_raw", "turkey_leg_cooked", 200, "food", ""],
+  ["turkey_raw", "turkey_cooked", 200, "food", ""],
+  ["egg", "fried_egg", 200, "food", ""]
+ ],
+ "campfire": [
+  ["venison_raw", "venison_cooked", 600, "food", ""],
+  ["pheasant_raw", "pheasant_cooked", 600, "food", ""],
+  ["turkey_leg_raw", "turkey_leg_cooked", 600, "food", ""],
+  ["turkey_raw", "turkey_cooked", 600, "food", ""]
+ ],
+ "shaped": [
+  [3, ["feather", "string", "feather", "feather", "leather", "feather", "feather", "", "feather"], "elytra", 1, "equipment", ""],
+  [3, ["", "iron_ingot", "", "iron_ingot", "redstone", "iron_ingot", "", "iron_ingot", ""], "compass", 1, "equipment", ""],
+  [3, ["", "gold_ingot", "", "gold_ingot", "redstone", "gold_ingot", "", "gold_ingot", ""], "clock", 1, "equipment", ""],
+  [3, ["paper", "paper", "paper", "paper", "compass", "paper", "paper", "paper", "paper"], "map", 1, "misc", ""],
+  [3, ["stick", "stick", "stick", "stick", "leather", "stick", "stick", "stick", "stick"], "item_frame", 1, "misc", ""],
+  [3, ["stick", "stick", "stick", "", "stick", "", "stick", "smooth_stone_slab", "stick"], "armor_stand", 1, "misc", ""],
+  [3, ["string", "string", "", "string", "string", "", "", "", "string"], "lead", 2, "equipment", ""],
+  [3, ["", "leather", "", "leather", "iron_ingot", "leather"], "saddle", 1, "equipment", ""],
+  [2, ["stick", "", "string", "carrot"], "carrot_on_a_stick", 1, "equipment", ""],
+  [3, ["#wooden_slabs", "#wooden_slabs", "#wooden_slabs", "glass_pane", "string", "glass_pane", "#planks", "#planks", "#planks"], "bee_feeder", 1, "misc", ""],
+  [3, ["stick", "#wooden_trapdoors", "stick", "stick", "stick", "stick", "stick", "chest", "stick"], "chicken_cage", 1, "misc", ""],
+  [3, ["", "carved_pumpkin", "", "oak_fence", "hay_block", "oak_fence", "", "oak_fence", ""], "scarecrow", 1, "misc", ""],
+  [3, ["", "stick", "stick", "", "", "stick", "", "stick", ""], "shepherd_staff", 1, "equipment", ""],
+  [3, ["#wooden_stairs", "", "#wooden_stairs", "#wooden_slabs", "#wooden_slabs", "#wooden_slabs"], "trough", 1, "misc", ""],
+  [3, ["", "#planks", "#planks", "#planks", "", "", "stick", "", ""], "wooden_sickle", 1, "equipment", ""],
+  [3, ["", "#stone_tool_materials", "#stone_tool_materials", "#stone_tool_materials", "", "", "stick", "", ""], "stone_sickle", 1, "equipment", ""],
+  [3, ["", "copper_ingot", "copper_ingot", "copper_ingot", "", "", "stick", "", ""], "copper_sickle", 1, "equipment", ""],
+  [3, ["", "iron_ingot", "iron_ingot", "iron_ingot", "", "", "stick", "", ""], "iron_sickle", 1, "equipment", ""],
+  [3, ["", "gold_ingot", "gold_ingot", "gold_ingot", "", "", "stick", "", ""], "golden_sickle", 1, "equipment", ""],
+  [3, ["", "diamond", "diamond", "diamond", "", "", "stick", "", ""], "diamond_sickle", 1, "equipment", ""]
+ ],
+ "tags": {"wooden_stairs": ["oak_stairs", "spruce_stairs", "birch_stairs", "jungle_stairs", "acacia_stairs", "dark_oak_stairs", "pale_oak_stairs", "mangrove_stairs", "bamboo_stairs", "cherry_stairs", "poplar_stairs"], "wooden_trapdoors": ["oak_trapdoor", "spruce_trapdoor", "birch_trapdoor", "jungle_trapdoor", "acacia_trapdoor", "dark_oak_trapdoor", "pale_oak_trapdoor", "mangrove_trapdoor", "bamboo_trapdoor", "cherry_trapdoor", "poplar_trapdoor"]},
+ "compost": {"dung_block": 100},
+ "remain": {"water_bottle": "glass_bottle", "sugar_syrup": "glass_bottle", "milk_bottle": "glass_bottle"},
+ "loot": {"dung_block": [{"e": [{"item": "dung_block"}]}], "trough": [{"e": [{"item": "trough"}]}], "chicken_cage": [{"e": [{"item": "chicken_cage"}]}], "bee_feeder": [{"e": [{"item": "bee_feeder"}]}], "laid_chicken_egg": [{"e": [{"item": "egg"}]}], "short_weeds": [], "fern_weeds": [], "placed_bucket": []}
+}

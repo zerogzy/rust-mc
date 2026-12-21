@@ -1,0 +1,33 @@
+//! 客户端和服务器共用的模拟代码（移动物理、碰撞、方块更新、红石、流体、生长）。两边必须用同一份，联机时预测才对得上。
+//!
+//! 全部照原版 26.3 的源码写（反编译源码在 `MC-从零重写\原版源码-26.3\`），
+//! 每个函数注释里写了对应的原版方法。
+
+pub mod backpack;
+pub mod collide;
+pub mod control;
+pub mod farm;
+pub mod firework;
+pub mod food;
+pub mod fluid;
+pub mod furniture;
+pub mod grow;
+pub mod haul;
+pub mod item;
+pub mod level;
+pub mod map;
+pub mod mob;
+pub mod piston;
+pub mod place;
+pub mod player;
+pub mod redstone;
+pub mod rules;
+pub mod tech;
+pub mod things;
+pub mod timber;
+pub mod tree;
+pub mod uses;
+pub mod vitals;
+pub mod weather;
+
+pub use collide::{Aabb, Blocks};

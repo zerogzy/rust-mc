@@ -1,0 +1,206 @@
+{
+  "type": "create:fluid_tank",
+  "renderer": "com.simibubi.create.content.fluids.tank.FluidTankRenderer",
+  "rpms": [0, 32, -96],
+  "times": [
+    [0, 0],
+    [13, 0.5]
+  ],
+  "light_passed_to_renderer": 15728880,
+  "templates": {},
+  "sprites": [],
+  "frames": [
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=true,shape=plain,top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=true,shape=plain,top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=true,shape=window,top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=true,shape=window,top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=true,shape=window_nw,top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=true,shape=window_nw,top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=true,shape=window_sw,top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=true,shape=window_sw,top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=true,shape=window_ne,top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=true,shape=window_ne,top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=true,shape=window_se,top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=true,shape=window_se,top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=false,shape=plain,top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=false,shape=plain,top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=false,shape=window,top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=false,shape=window,top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=false,shape=window_nw,top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=false,shape=window_nw,top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=false,shape=window_sw,top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=false,shape=window_sw,top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=false,shape=window_ne,top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=false,shape=window_ne,top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=false,shape=window_se,top=true",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    },
+    {
+      "block": "create:fluid_tank",
+      "state": "bottom=false,shape=window_se,top=false",
+      "ticks": 13,
+      "partial": 0.5,
+      "vertex_count": 0,
+      "parts": []
+    }
+  ]
+}

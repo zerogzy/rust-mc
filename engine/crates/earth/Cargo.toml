@@ -1,0 +1,11 @@
+[package]
+name = "earth"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+ureq = "2"
+png.workspace = true
+image-webp = "0.2"
+flate2 = "1"
+weezl = "0.1"

@@ -1,0 +1,1643 @@
+//! 世界里会自己动的东西：计划刻、邻居更新、随机刻、箱子熔炉里的东西、下落的沙子、点燃的 TNT、正在推的活塞。
+//!
+//! 每个游戏刻调用一次 `Level::tick`，改动攒成一批交回去，外面一次写进区块（一刻只重建一次网格）。
+//! 一次操作（放方块、拉拉杆、计划刻）内部：`Edits::set` 改方块并让形状跟着变 → 受影响的格子进 `dirty` 队列 →
+//! `Edits::flush` 逐个处理到没有为止（红石线整张网一起算，见 redstone.rs）。
+
+use crate::collide::{Aabb, Blocks, Ctx, collect, collide_with_shapes};
+use crate::item::{Slot, Stack};
+use crate::place::{DOWN, Edits, HORIZONTAL, UP, base, facing_of, named, num, on, vec, with, withb};
+use crate::rules::{Loot, rules};
+use glam::{DVec3, IVec3};
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, VecDeque};
+
+use world::fast::{Map, Set};
+use std::sync::LazyLock;
+use world::blocks::{fluid, flag, opposite, reg};
+use world::climate::Climate;
+use world::{AIR, BlockId, WORLD_HEIGHT};
+
+/// 世界里现在是什么。
+pub trait View {
+    fn block(&self, p: IVec3) -> BlockId;
+    /// (天空光, 方块光)。
+    fn light(&self, _p: IVec3) -> [u8; 2] {
+        [15, 0]
+    }
+    /// 这一列（区块坐标）能不能动。
+    fn loaded(&self, _cx: i32, _cz: i32) -> bool {
+        true
+    }
+    /// 这一列哪些区段里有会随机长的东西（按位）。
+    fn growing(&self, _cx: i32, _cz: i32) -> u128 {
+        0
+    }
+    /// 从天上往下第一个挡东西的方块（或水面）上面一格的 y。
+    fn roof(&self, x: i32, z: i32) -> i32 {
+        (0..WORLD_HEIGHT)
+            .rev()
+            .find(|&y| {
+                let s = reg().state(self.block(IVec3::new(x, y, z)));
+                s.flag(flag::BLOCKS_MOTION) || s.fluid != 0
+            })
+            .map_or(0, |y| y + 1)
+    }
+    fn climate(&self, _x: i32, _z: i32) -> Climate {
+        Climate::PLAINS
+    }
+    /// 这一列的生物群系标签（world::terrain_gen::biome）；None = 还不知道。
+    fn biomes(&self, _x: i32, _z: i32) -> Option<u16> {
+        Some(world::terrain_gen::biome::CLAY_PAN)
+    }
+    /// 这一列天然长着的蜂巢。
+    fn nests(&self, _cx: i32, _cz: i32) -> Vec<IVec3> {
+        Vec::new()
+    }
+}
+
+impl<F: Fn(IVec3) -> BlockId> View for F {
+    fn block(&self, p: IVec3) -> BlockId {
+        self(p)
+    }
+}
+
+/// 方块按行为分的类。每种方块开机时算一次，运行时查表。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[rustfmt::skip]
+pub enum Kind {
+    Plain, Liquid, Wire, Repeater, Comparator, Torch, WallTorch, Lever, Button, Plate, Weighted, Hook, Tripwire, Observer,
+    RedstoneBlock, Daylight, Target, DetectorRail, PoweredRail, TrappedChest, Sculk, Calibrated, Rod, Lamp, Bulb,
+    Dispenser, Dropper, Crafter, Hopper, Piston, PistonHead, Moving, Door, Trapdoor, Gate, Tnt, Note, Bell, Shelf, BigDripleaf,
+    Chest, Barrel, Shulker, EnderChest, Furnace, Campfire, Books, Sign, CraftingTable, Stonecutter, Anvil, Bed, Cake, CandleCake, Candle,
+    Composter, Cauldron, Pot, Statue, RedstoneOre, Leaves, Falling, ConcretePowder, Fire, Sponge, Coral, Farmland,
+    Crop, IeHemp, IePost, IeCatwalk, IeCatwalkStairs, IeSlope, Pitcher, Stem, Cane, Cactus, BambooSapling, Bamboo, Kelp, CaveVines, CaveVinesBody, Vine, Grass, Sapling, Propagule, Cocoa, Berry,
+    Mushroom, Chorus, Budding, Eyeblossom, Snow, Ice, TurtleEgg, Dripstone, Lichen, Copper, Beehive, Pumpkin, Branch,
+    Weed, Dung, Trough, Cage, LaidEgg, Feeder, Bucket, Printer,
+    // 精妙背包放在地上
+    Backpack,
+    // 重制版家具
+    Chair, Stool, Sofa, Toilet, Tank, Drawer, Cupboard, MailBox, PostBox, Dish, Jar, Trampoline, Fan, Light, Switch, Doorbell, Mat,
+    Generator, Workbench, Stove, Freezer, Microwave, Toaster, Pan, Grill, Board, Recycle, Tv, Computer,
+    // 农夫乐事
+    FdBudding, FdTomato, FdRice, FdColony, FdRichSoil, FdCompost, FdWild, FdWildRice, FdShrub, FdRope, FdNet, FdFeast, FdPie,
+    FdStove, FdPot, FdSkillet, FdBoard, FdBasket, FdCabinet, CdCorn, KcRice, KcTea, KcPot, KcStove, KcOilPot, KcBasin, KcBite, KcBite2, KcBite9, KcStockpot, KcSteamer, KcMill, KcRistra, KcStool, KcBench, KcChair, KcTable, KcEight, KcPlate, KcStack, KcCup, KcTeacup, KcMilkTea, KcBoard, KcTray, KcFruit, KcRacks, KcSpit, KcTeapot, KcTrash, KcBanner, KcRecipe, KgGrill, KgBottle, KgPress, KgVat, KgPlate, KgRecipe, KgRack, KtDrink, KtBottle, KtGlass, KtBarrel, KtTub, KtTap, KtSignature, KtShaker, KtTrellis, KtVineTrellis, KtGrape, KtWildVine, KtWildVineBody, KtHolder, KtTilted, KtCircular, KtCellar, KtBarCab, KtGlassHolder, KtSofa, KtStool, KtChalk, KtTable, KtSandwich, KtLights, KtPainting, KtLamp, KtIncense, KtCounter, KtLadder, BcHook, BcBlock, BcGrinder, BcHide, BcHead, BcWallHead,
+    // 沉浸工程 / 沉浸原油：成形后的多方块
+    IeMultiblock,
+    /// 科技方块（种类细分见 tech::Tk）。
+    Tech,
+}
+
+static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
+    use Kind::*;
+    #[rustfmt::skip]
+    let table: &[(&str, Kind)] = &[
+        ("LiquidBlock", Liquid), ("RedstoneWireBlock", Wire), ("RepeaterBlock", Repeater), ("ComparatorBlock", Comparator),
+        ("RedstoneWallTorchBlock", WallTorch), ("RedstoneTorchBlock", Torch), ("LeverBlock", Lever), ("ButtonBlock", Button),
+        ("PressurePlateBlock", Plate), ("WeightedPressurePlateBlock", Weighted), ("TripWireHookBlock", Hook), ("TripWireBlock", Tripwire),
+        ("ObserverBlock", Observer), ("PoweredBlock", RedstoneBlock), ("DaylightDetectorBlock", Daylight), ("TargetBlock", Target),
+        ("DetectorRailBlock", DetectorRail), ("PoweredRailBlock", PoweredRail), ("TrappedChestBlock", TrappedChest),
+        ("CalibratedSculkSensorBlock", Calibrated), ("SculkSensorBlock", Sculk), ("LightningRodBlock", Rod), ("RedstoneLampBlock", Lamp),
+        ("CopperBulbBlock", Bulb), ("DropperBlock", Dropper), ("DispenserBlock", Dispenser), ("CrafterBlock", Crafter), ("HopperBlock", Hopper),
+        ("PistonBaseBlock", Piston), ("PistonHeadBlock", PistonHead), ("MovingPistonBlock", Moving), ("DoorBlock", Door), ("TrapDoorBlock", Trapdoor),
+        ("FenceGateBlock", Gate), ("TntBlock", Tnt), ("NoteBlock", Note), ("BellBlock", Bell), ("ShelfBlock", Shelf), ("BigDripleafBlock", BigDripleaf),
+        ("ChestBlock", Chest), ("BarrelBlock", Barrel), ("ShulkerBoxBlock", Shulker), ("EnderChestBlock", EnderChest), ("AbstractFurnaceBlock", Furnace),
+        ("CampfireBlock", Campfire), ("ChiseledBookShelfBlock", Books), ("SignBlock", Sign), ("CraftingTableBlock", CraftingTable),
+        ("StonecutterBlock", Stonecutter), ("AnvilBlock", Anvil), ("AbstractBedBlock", Bed), ("CakeBlock", Cake), ("CandleCakeBlock", CandleCake),
+        ("CandleBlock", Candle), ("ComposterBlock", Composter), ("AbstractCauldronBlock", Cauldron), ("FlowerPotBlock", Pot),
+        ("CopperGolemStatueBlock", Statue), ("RedStoneOreBlock", RedstoneOre), ("LeavesBlock", Leaves), ("ConcretePowderBlock", ConcretePowder),
+        ("FallingBlock", Falling), ("BaseFireBlock", Fire), ("SpongeBlock", Sponge), ("FarmlandBlock", Farmland),
+        ("PitcherCropBlock", Pitcher), ("IeHempBlock", IeHemp), ("IePostBlock", IePost), ("IeCatwalkStairsBlock", IeCatwalkStairs), ("IeCatwalkBlock", IeCatwalk), ("IeStructuralArmBlock", IeSlope), ("CropBlock", Crop), ("StemBlock", Stem), ("SugarCaneBlock", Cane), ("CactusBlock", Cactus),
+        ("BambooSaplingBlock", BambooSapling), ("BambooStalkBlock", Bamboo), ("KelpBlock", Kelp), ("CaveVinesBlock", CaveVines),
+        ("CaveVinesPlantBlock", CaveVinesBody), ("VineBlock", Vine), ("SpreadingSnowyBlock", Grass), ("MangrovePropaguleBlock", Propagule),
+        ("SaplingBlock", Sapling), ("CocoaBlock", Cocoa), ("SweetBerryBushBlock", Berry), ("MushroomBlock", Mushroom), ("ChorusFlowerBlock", Chorus),
+        ("BuddingAmethystBlock", Budding), ("EyeblossomBlock", Eyeblossom), ("SnowLayerBlock", Snow), ("IceBlock", Ice), ("TurtleEggBlock", TurtleEgg),
+        ("PointedDripstoneBlock", Dripstone), ("GlowLichenBlock", Lichen), ("BeehiveBlock", Beehive), ("PumpkinBlock", Pumpkin),
+        ("WeatheringCopperFullBlock", Copper), ("BranchBlock", Branch), ("WeedBlock", Weed), ("DungBlock", Dung), ("TroughBlock", Trough),
+        ("ChickenCageBlock", Cage), ("LaidEggBlock", LaidEgg), ("BeeFeederBlock", Feeder), ("PlacedBucketBlock", Bucket), ("PrinterBlock", Printer), ("WorkstationBlock", Printer), ("BackpackBlock", Backpack),
+        ("ChairBlock", Chair), ("StoolBlock", Stool), ("SofaBlock", Sofa), ("ToiletBlock", Toilet), ("KitchenSinkBlock", Tank), ("BasinBlock", Tank),
+        ("BathBlock", Tank), ("DrawerBlock", Drawer), ("KitchenDrawerBlock", Drawer), ("CoolerBlock", Drawer), ("StorageCabinetBlock", Cupboard),
+        ("CrateBlock", Cupboard), ("FreezerBlock", Freezer), ("FridgeBlock", Cupboard), ("MailboxBlock", MailBox), ("PostBoxBlock", PostBox),
+        ("PlateBlock", Dish), ("StorageJarBlock", Jar), ("TrampolineBlock", Trampoline), ("CeilingFanBlock", Fan), ("LampBlock", Light),
+        ("CeilingLightBlock", Light), ("RangeHoodBlock", Light), ("LightswitchBlock", Switch), ("DoorbellBlock", Doorbell), ("DoorMatBlock", Mat),
+        ("ElectricityGeneratorBlock", Generator), ("WorkbenchBlock", Workbench), ("StoveBlock", Stove), ("MicrowaveBlock", Microwave),
+        ("ToasterBlock", Toaster), ("FryingPanBlock", Pan), ("GrillBlock", Grill), ("CuttingBoardBlock", Board), ("RecycleBinBlock", Recycle),
+        ("TelevisionBlock", Tv), ("ComputerBlock", Computer),
+        ("FdBuddingBushBlock", FdBudding), ("FdTomatoBlock", FdTomato), ("FdRiceBlock", FdRice), ("FdMushroomColonyBlock", FdColony),
+        ("FdRichSoilBlock", FdRichSoil), ("FdOrganicCompostBlock", FdCompost), ("FdWildCropBlock", FdWild), ("FdWildRiceBlock", FdWildRice),
+        ("FdSandyShrubBlock", FdShrub), ("FdRopeBlock", FdRope), ("FdSafetyNetBlock", FdNet), ("FdFeastBlock", FdFeast), ("FdPieBlock", FdPie),
+        ("FdStoveBlock", FdStove), ("FdCookingPotBlock", FdPot), ("FdSkilletBlock", FdSkillet), ("FdCuttingBoardBlock", FdBoard),
+        ("FdBasketBlock", FdBasket), ("FdCabinetBlock", FdCabinet), ("CdHighCropBlock", CdCorn), ("KcRiceCropBlock", KcRice), ("KcTeaTreeBlock", KcTea), ("KcPotBlock", KcPot), ("KcStoveBlock", KcStove), ("KcOilPotBlock", KcOilPot), ("KcEnamelBasinBlock", KcBasin), ("KcFoodBiteOneByTwoBlock", KcBite2), ("KcFoodBiteThreeByThreeBlock", KcBite9), ("KcFoodBiteBlock", KcBite), ("KcStockpotBlock", KcStockpot), ("KcSteamerBlock", KcSteamer), ("KcMillstoneBlock", KcMill), ("KcChiliRistraBlock", KcRistra), ("KcStrungMushroomsBlock", KcRistra), ("KcCookStoolBlock", KcStool), ("KcLongBenchBlock", KcBench), ("KcChairBlock", KcChair), ("KcTableBlock", KcTable), ("KcEightImmortalsTableBlock", KcEight), ("KcPlateBlock", KcPlate), ("KcStackableFoodBlock", KcStack), ("KcEmptyCupBlock", KcCup), ("KcTeacupBlock", KcTeacup), ("KcClayPotMilkTeaBlock", KcMilkTea), ("KcChoppingBoardBlock", KcBoard), ("KcBambooTrayBlock", KcTray), ("KcFruitBasketBlock", KcFruit), ("KcKitchenwareRacksBlock", KcRacks), ("KcShawarmaSpitBlock", KcSpit), ("KcTeapotBlock", KcTeapot), ("KcTrashCanBlock", KcTrash), ("KcTeaBannerBlock", KcBanner), ("KcRecipeBlock", KcRecipe), ("KgGrillBlock", KgGrill), ("KgSeasoningBottleBlock", KgBottle), ("KgOilPressBlock", KgPress), ("KgBigVatBlock", KgVat), ("KgSkewerPlateBlock", KgPlate), ("KgSkewerRecipeBlock", KgRecipe), ("KgAdvancedRackBlock", KgRack), ("KgPepperSaplingBlock", Sapling), ("KtDrinkBlock", KtDrink), ("KtBottleBlock", KtBottle), ("KtGlasswareBlock", KtGlass), ("KtBarrelBlock", KtBarrel), ("KtPressingTubBlock", KtTub), ("KtTapBlock", KtTap), ("KtSignatureCocktailBlock", KtSignature), ("KtShakerBlock", KtShaker), ("KtTrellisBlock", KtTrellis), ("KtGrapevineTrellisBlock", KtVineTrellis), ("KtGrapeCropBlock", KtGrape), ("KtWildGrapevineBlock", KtWildVine), ("KtWildGrapevinePlantBlock", KtWildVineBody), ("KtHolderBlock", KtHolder), ("KtTiltedRackBlock", KtTilted), ("KtCircularRackBlock", KtCircular), ("KtCellarCabinetBlock", KtCellar), ("KtBarCabinetBlock", KtBarCab), ("KtGlasswareHolderBlock", KtGlassHolder), ("KtSofaBlock", KtSofa), ("KtBarStoolBlock", KtStool), ("KtChalkboardBlock", KtChalk), ("KtTableBlock", KtTable), ("KtSandwichBoardBlock", KtSandwich), ("KtStringLightsBlock", KtLights), ("KtPaintingBlock", KtPainting), ("KtPendantLampBlock", KtLamp), ("KtIncenseBlock", KtIncense), ("KtBarCounterBlock", KtCounter), ("KtStepladderBlock", KtLadder), ("BcMeatHookBlock", BcHook), ("BcButcherBlockBlock", BcBlock), ("BcGrinderBlock", BcGrinder), ("BcHideBlock", BcHide), ("BcAnimalHeadBlock", BcHead), ("BcAnimalWallHeadBlock", BcWallHead), ("IeMultiblockPartBlock", IeMultiblock),
+    ];
+    reg()
+        .blocks
+        .iter()
+        .map(|b| {
+            if crate::tech::tk_named(&b.name) != crate::tech::Tk::None {
+                return Tech;
+            }
+            if let Some(k) = b.class.split('>').find_map(|c| table.iter().find(|t| t.0 == c)) {
+                return k.1;
+            }
+            if b.class.contains("Coral") && !b.name.starts_with("dead_") { Coral } else { Plain }
+        })
+        .collect()
+});
+
+#[inline]
+pub fn kind(id: BlockId) -> Kind {
+    KINDS[reg().state(id).block as usize]
+}
+
+/// 箱子、熔炉、告示牌……里存的东西。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BlockEntity {
+    pub items: Vec<Slot>,
+    /// 熔炉：剩余燃烧、这份燃料总共、烧了多久、要多久。漏斗：冷却。比较器：输出。营火：四格各烤了多久（总时长在 total）。
+    /// 合成器：停用的格子（按位）。书架：最后动的那格 + 1。鸡笼：饱几分、血 ×2；还有多久饿、掉血、下蛋（total）。
+    pub data: [u16; 4],
+    pub total: [u16; 4],
+    pub sign: Option<Box<Sign>>,
+    /// 起过名的箱子、熔炉……（Stack::title）。
+    pub title: u32,
+    /// 有几个人开着。
+    pub viewers: u8,
+    /// 家具：电线、水、画……（furniture::Home）。
+    pub home: Option<Box<crate::furniture::Home>>,
+    /// 科技方块：电、各自的字段（tech::Tech）。
+    pub tech: Option<Box<crate::tech::Tech>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sign {
+    /// 正面、背面。
+    pub text: [[String; 4]; 2],
+    pub color: [u8; 2],
+    pub glow: [bool; 2],
+    pub waxed: bool,
+}
+
+impl Default for Sign {
+    fn default() -> Self {
+        Self { text: Default::default(), color: [15; 2], glow: [false; 2], waxed: false }
+    }
+}
+
+/// 每种方块有几格。
+pub fn slots(k: Kind) -> usize {
+    match k {
+        Kind::Chest | Kind::TrappedChest | Kind::Barrel | Kind::Shulker => 27,
+        Kind::Dispenser | Kind::Dropper | Kind::Crafter => 9,
+        Kind::Books => 6,
+        Kind::Hopper => 5,
+        Kind::Campfire => 4,
+        Kind::Furnace | Kind::Shelf | Kind::Cage => 3,
+        // 放着那件背包物品
+        Kind::Backpack => 1,
+        _ => crate::furniture::slots(k),
+    }
+}
+
+/// 这个方块（不只看种类）有几格：沉浸工程的多方块按机器算。
+pub fn slot_count(id: BlockId) -> usize {
+    match kind(id) {
+        Kind::IeMultiblock => crate::tech::machine::mb_slots(id),
+        Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Desk => crate::tech::workbench::slots(),
+        Kind::Tech if matches!(crate::tech::tk(id), crate::tech::Tk::Crate { .. }) => crate::tech::crates::SLOTS,
+        Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Charger => 1,
+        Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Seismic && !crate::place::on(id, "slave") => 1,
+        Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Toolbox => crate::tech::toolbox::SLOTS,
+        Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::CraftTable => crate::tech::craftingtable::SLOTS,
+        Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Sorter => crate::tech::sorter::FILTERS,
+        Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Batcher => crate::tech::batcher::SLOTS,
+        Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::LogicUnit => crate::tech::logic::UNIT_SLOTS,
+        Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::CircuitTable => crate::tech::logic::TABLE_SLOTS,
+        Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Cloche && !crate::place::on(id, "multiblockslave") => crate::tech::cloche::SLOTS,
+        Kind::Tech if matches!(crate::tech::tk(id), crate::tech::Tk::Conveyor(_)) => 1,
+        Kind::Tech if matches!(crate::tech::tk(id), crate::tech::Tk::Mek(_)) => crate::tech::mek::kind(id).map_or(0, crate::tech::mek::slots),
+        k => slots(k),
+    }
+}
+
+/// 有东西要存 / 每刻要动的方块。
+pub(crate) fn has_entity(k: Kind) -> bool {
+    slots(k) > 0 || matches!(k, Kind::Sign | Kind::Comparator | Kind::Daylight | Kind::Printer | Kind::KcOilPot | Kind::KcBite9 | Kind::KcBanner | Kind::KgPress | Kind::KgVat | Kind::KtTap | Kind::BcHead | Kind::BcWallHead | Kind::Tech) || crate::furniture::has_entity(k)
+}
+
+fn ticks(k: Kind) -> bool {
+    matches!(k, Kind::Furnace | Kind::Hopper | Kind::Campfire | Kind::Daylight | Kind::Tech | Kind::IeMultiblock) || crate::furniture::ticks(k) || crate::food::ticks(k)
+}
+
+fn fresh(id: BlockId) -> BlockEntity {
+    let k = kind(id);
+    // 多方块的格子由 mb_prepare 在主方块上开
+    let n = if k == Kind::IeMultiblock { 0 } else { slot_count(id) };
+    BlockEntity { items: vec![None; n], home: crate::furniture::fresh(k), ..Default::default() }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Falling {
+    /// 底面中心。
+    pub pos: DVec3,
+    pub old: DVec3,
+    pub vel: DVec3,
+    pub id: BlockId,
+    pub time: u32,
+    /// 一共掉了多远。
+    pub fall: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tnt {
+    pub pos: DVec3,
+    pub old: DVec3,
+    pub vel: DVec3,
+    pub fuse: i32,
+    /// 沉浸工程的火药桶（GunpowderBarrelEntity）：画成桶，炸法是 DirectionalMiningExplosion。
+    pub barrel: bool,
+}
+
+/// 正在被活塞推的一格（原版 PistonMovingBlockEntity）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Moving {
+    pub id: BlockId,
+    /// 移动方向。
+    pub dir: usize,
+    /// 推出去（false = 缩回来）。
+    pub extending: bool,
+    /// 活塞自己的头 / 底座，不是被推的方块。
+    pub source: bool,
+    pub progress: f32,
+    pub old: f32,
+}
+
+impl Moving {
+    /// 现在画在离目的地多远的地方。
+    pub fn offset(&self, pt: f32) -> DVec3 {
+        let p = self.old + (self.progress - self.old) * pt;
+        // 缩回的底座不动，动的是头
+        vec(self.dir).as_dvec3() * (p as f64 - 1.0)
+    }
+}
+
+/// 会踩压力板、被活塞推的东西。
+#[derive(Clone, Copy, Debug)]
+pub struct Body {
+    pub bbox: Aabb,
+    pub living: bool,
+    pub shift: bool,
+    pub on_ground: bool,
+    /// 鸡：踩不碎蛋。
+    pub hen: bool,
+}
+
+/// 地上的掉落物（漏斗吸、烧掉、压力板）。
+#[derive(Clone, Copy, Debug)]
+pub struct Loose {
+    pub pos: DVec3,
+    pub stack: Slot,
+}
+
+#[derive(Clone, Debug)]
+pub enum Event {
+    /// 碎了：声音和碎屑。
+    Broke { pos: IVec3, id: BlockId },
+    /// 掉东西（随机弹一下）。
+    Pop { pos: IVec3, stack: Stack },
+    /// 扔出去（投掷器……）。
+    Throw { pos: DVec3, vel: DVec3, stack: Stack },
+    Sound { pos: DVec3, name: String, volume: f32, pitch: f32 },
+    /// 动物的声音。
+    Cry { pos: DVec3, name: &'static str, volume: f32, pitch: f32 },
+    /// 物品的碎渣（蛋摔碎）。
+    Bits { id: BlockId, pos: DVec3, count: u32 },
+    /// 放下的声音（下落方块落地、脚手架……）。
+    Placed { pos: IVec3, id: BlockId },
+    /// 粒子：(种类, 中心, 散开多大, 几个)。
+    Puff { kind: &'static str, pos: DVec3, spread: DVec3, count: u32 },
+    /// 地震勘测仪开了一枪（烟一圈；离得近的玩家晃一下）。dist = 玩家离多远。
+    Survey { pos: IVec3, dist: f32 },
+    /// 活塞推到了第几个 Body。
+    Push { body: usize, delta: DVec3, launch: Option<usize> },
+    /// seen = 第 0 个 Body 有多少露在爆炸面前（0..1）。
+    Explode { pos: DVec3, power: f32, seen: f32, loud: f32 },
+    /// 火药桶的定向采矿爆炸（DirectionalMiningExplosion）：intensity = 冲击波 / 8，伤害、击退照它的 damageEntities。
+    Mine { pos: DVec3, intensity: f32 },
+    /// 铁砧砸到了第 0 个 Body。
+    Squash { damage: f32 },
+    /// 闪电劈到了第几个 Body。
+    Zap { body: usize },
+    /// 倒下的树砸到了第几个 Body。
+    Crush { body: usize, damage: f32 },
+    /// 树砸到地上：枝干、树叶各在哪（方块中心）。
+    Crash { wood: Vec<(DVec3, BlockId)>, leaves: Vec<(DVec3, BlockId)> },
+    /// 箱子、潜影盒的盖子该开还是该关。
+    Lid { pos: IVec3, open: bool },
+    /// 钟敲响了，往 dir 摆。
+    Ring { pos: IVec3, dir: usize },
+    /// 烟花火箭屁股后面的火花。
+    Trail { pos: DVec3, vel: DVec3 },
+    /// 烟花炸开（item::firework 的编号）。
+    Firework { pos: DVec3, vel: DVec3, tag: u32 },
+    /// 掏了蜂巢，又没有烟熏着。
+    Rouse { pos: IVec3 },
+    /// 放出一只养着的鸡、孵出一只小鸡。
+    Hen { pos: DVec3, food: u8, health: f32 },
+    Chick { pos: DVec3 },
+    /// 物品栏上面的一行字（语言文件里的键；参数以 @ 开头的也是键）。
+    Note { key: &'static str, args: Vec<String> },
+    /// 头一次遇到某件事的提示，一个世界只说一次。pos = 玩家离这儿多近才说。
+    Tip { key: &'static str, pos: Option<(IVec3, f64)> },
+    /// 烟花炸到了第几个 Body。
+    Burst { body: usize, damage: f32 },
+    /// 吊扇打到了第几个 Body。
+    Slice { body: usize, damage: f32 },
+    /// 锅铲给平底锅、烤架上第几个翻了个面。
+    Flip { pos: IVec3, i: u8 },
+    /// 水龙头开了一下（水存在这格）。
+    Tap { pos: IVec3 },
+    /// 马桶冲走这一块里的掉落物。
+    Swallow { min: DVec3, max: DVec3 },
+    /// 扔出去的酒碎了（ThrownPotion.onHit）：效果按离多远打折；direct = 正砸在玩家身上。
+    Splash { pos: DVec3, stack: Stack, direct: bool },
+    /// 焚油烟囱烧到了第几个 Body（点着 15 刻 + 伤害）。
+    Flare { body: usize, damage: f32 },
+    /// 别的方块伤到了第几个 Body（聚变反应堆里面、激光……）。
+    Harm { body: usize, cause: crate::vitals::Cause, damage: f32 },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Tick {
+    pub at: u64,
+    pub prio: i8,
+    pub seq: u64,
+    pub pos: IVec3,
+    pub fluid: bool,
+}
+
+impl Ord for Tick {
+    fn cmp(&self, o: &Self) -> std::cmp::Ordering {
+        (self.at, self.prio, self.seq).cmp(&(o.at, o.prio, o.seq))
+    }
+}
+
+impl PartialOrd for Tick {
+    fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
+}
+
+pub struct Level {
+    /// 游戏刻。
+    pub time: u64,
+    /// 一天里的时刻 0..24000。
+    pub day: f64,
+    rng: u64,
+    seq: u64,
+    heap: BinaryHeap<Reverse<Tick>>,
+    pending: Set<(IVec3, bool)>,
+    /// 到点了但那一列没加载的。
+    asleep: Vec<Tick>,
+    pub entities: Map<IVec3, BlockEntity>,
+    pub(crate) tickers: Set<IVec3>,
+    /// 通用机械多方块：每格属于哪个主方块（multi.rs；不存档，读档后主方块重新成形）。
+    pub mek_parts: std::collections::HashMap<IVec3, IVec3>,
+    pub(crate) sensors: Set<IVec3>,
+    pub(crate) rods: Set<IVec3>,
+    pub weather: crate::weather::Weather,
+    pub bolts: Vec<crate::weather::Bolt>,
+    /// 区块加载器强制加载的区块：主方块 → [x0, x1) × [z0, z1)。
+    pub forced: HashMap<IVec3, [i32; 4]>,
+    /// 无线电塔登记表（WirelessRedstoneHandler）：发射点 → 主方块。不存档，塔走刻时自己登记。
+    pub radios: HashMap<IVec3, IVec3>,
+    /// 潜影盒拿在手里时装着的东西；Stack::tag = 下标 + 1。
+    pub packs: Vec<Vec<Slot>>,
+    /// 精妙背包：背包物品的 tag 指这里（sim::backpack）。
+    pub backpacks: Vec<crate::backpack::Pack<Stack>>,
+    /// 升级卡的设置：升级卡的 tag 指这里。
+    pub upgrades: Vec<crate::backpack::Upgrade<Stack>>,
+    pub ender: Vec<Slot>,
+    pub maps: Vec<crate::map::Map>,
+    pub moving: Map<IVec3, Moving>,
+    pub falling: Vec<Falling>,
+    pub tnt: Vec<Tnt>,
+    pub rockets: Vec<crate::firework::Rocket>,
+    /// 扔出去的酒瓶、燃烧瓶。
+    pub thrown: Vec<crate::food::kt::Thrown>,
+    /// 这一刻通了电的刀片刺网那一片（insertEnergy 的范围；客户端拿去电身子碰到的活物，用完清空）。
+    pub razor_shocks: Vec<crate::collide::Aabb>,
+    /// 这一刻吸东西的电磁铁（客户端拿去拉掉落物，用完清空）。
+    pub magnets: Vec<crate::tech::magnet::Magnet>,
+    /// 多方块机器上次的比较器读数（主方块 → 各口，ComparatorManager.lastValue；不存档）。
+    pub(crate) mb_cmp: Map<IVec3, Vec<u8>>,
+    pub frames: Vec<crate::things::Frame>,
+    pub stands: Vec<crate::things::Stand>,
+    pub timber: Vec<crate::timber::Timber>,
+    pub(crate) next_timber: u32,
+    /// 刚断掉的枝干。
+    pub(crate) cut: Vec<IVec3>,
+    pub events: Vec<Event>,
+    pub bodies: Vec<Body>,
+    pub loose: Vec<Loose>,
+    pub(crate) dirty: VecDeque<IVec3>,
+    dirty_set: Set<IVec3>,
+    pub(crate) wires: Vec<IVec3>,
+    pub(crate) wires_off: bool,
+    /// 施过熟肥的耕地。
+    pub fertile: Set<IVec3>,
+    /// 电线、开关、发电机变了，电网要重算；没加载所以还没改亮灭的电器。
+    pub power: bool,
+    pub(crate) unlit: Vec<IVec3>,
+    /// 沉浸工程的电线（全世界一张）。
+    pub wirenet: crate::tech::wire::Net,
+    /// 沉浸工程的矿脉，和已经试过放矿脉的区块。
+    pub veins: Vec<crate::tech::mineral::Vein>,
+    pub vein_chunks: Set<(i32, i32)>,
+    /// 世界种子（沉浸原油的油藏噪声用）。
+    pub seed: u64,
+    /// 沉浸原油的地下油藏，和已经扫过的区块（tech::reservoir）。
+    pub reservoirs: Vec<crate::tech::reservoir::Reservoir>,
+    pub res_chunks: Set<(i32, i32)>,
+    pub(crate) res_noise: std::sync::OnceLock<crate::tech::mineral::Simplex>,
+    /// 扫过了还是没有油藏的列（不存档）。
+    pub(crate) res_none: Set<(i32, i32)>,
+    /// 液体管道网：从某根管子能送到的接口（indirectConnections，管道一变就清空）。
+    pub(crate) pipe_nets: HashMap<IVec3, std::sync::Arc<Vec<crate::tech::pipes::Out>>>,
+    /// 探照灯还没放 / 拆完的假光源。不存档。
+    pub(crate) flood: crate::tech::lights::FloodPending,
+    /// 泵、放液器找液体 / 空位时的进度（不存档）。
+    pub(crate) fluid_search: HashMap<IVec3, crate::tech::pipes::Search>,
+    /// 通用机械的传输网络（不存档，各段存自己那份）。
+    pub mek_nets: crate::tech::mek::net::Nets,
+    /// 物流管道往各箱子“在路上”的东西（TransporterManager.flowingStacks）：(编号, 东西, 进哪面)。不存档。
+    pub mek_flow: std::collections::HashMap<IVec3, Vec<(u64, crate::item::Stack, usize)>>,
+    pub mek_flow_uid: u64,
+    /// CC 电脑（第一次用到才开线程）；存电脑文件的目录（<世界>/computercraft，客户端填）。
+    pub cc: Option<Box<crate::tech::cc::Cc>>,
+    pub cc_dir: Option<std::path::PathBuf>,
+    /// 不取余的 dayTime（CC 的 os.time / os.day，客户端每刻填）。
+    pub clock: i64,
+}
+
+impl Level {
+    pub fn new(seed: u64) -> Self {
+        Self {
+            time: 0,
+            day: 6000.0,
+            rng: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1,
+            seq: 0,
+            heap: BinaryHeap::new(),
+            pending: Default::default(),
+            asleep: Vec::new(),
+            entities: Default::default(),
+            tickers: Default::default(),
+            mek_parts: Default::default(),
+            sensors: Default::default(),
+            rods: Default::default(),
+            weather: Default::default(),
+            bolts: Vec::new(),
+            forced: HashMap::new(),
+            radios: HashMap::new(),
+            packs: Vec::new(),
+            backpacks: Vec::new(),
+            upgrades: Vec::new(),
+            ender: vec![None; 27],
+            maps: Vec::new(),
+            moving: Default::default(),
+            falling: Vec::new(),
+            tnt: Vec::new(),
+            rockets: Vec::new(),
+            thrown: Vec::new(),
+            razor_shocks: Vec::new(),
+            magnets: Vec::new(),
+            mb_cmp: Default::default(),
+            frames: Vec::new(),
+            stands: Vec::new(),
+            timber: Vec::new(),
+            next_timber: 0,
+            cut: Vec::new(),
+            events: Vec::new(),
+            bodies: Vec::new(),
+            loose: Vec::new(),
+            dirty: VecDeque::new(),
+            dirty_set: Default::default(),
+            wires: Vec::new(),
+            wires_off: false,
+            fertile: Default::default(),
+            power: false,
+            unlit: Vec::new(),
+            wirenet: Default::default(),
+            veins: Vec::new(),
+            pipe_nets: HashMap::new(),
+            flood: HashMap::new(),
+            fluid_search: HashMap::new(),
+            mek_nets: Default::default(),
+            mek_flow: Default::default(),
+            mek_flow_uid: 0,
+            vein_chunks: Default::default(),
+            seed,
+            reservoirs: Vec::new(),
+            res_chunks: Default::default(),
+            res_noise: Default::default(),
+            res_none: Default::default(),
+            cc: None,
+            cc_dir: None,
+            clock: 6000,
+        }
+    }
+
+    pub fn random(&mut self) -> u32 {
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 7;
+        self.rng ^= self.rng << 17;
+        (self.rng >> 32) as u32
+    }
+
+    pub fn float(&mut self) -> f32 {
+        (self.random() >> 8) as f32 / (1u32 << 24) as f32
+    }
+
+    /// 0..n。
+    pub fn int(&mut self, n: i32) -> i32 {
+        if n <= 1 { 0 } else { (self.random() as u64 * n as u64 >> 32) as i32 }
+    }
+
+    /// 天黑了多少（Level.getSkyDarken）。
+    pub fn sky_darken(&self) -> u8 {
+        let t = (self.day / 24000.0 - 0.25).rem_euclid(1.0);
+        let t = t + ((0.5 - (t * std::f64::consts::PI).cos() / 2.0) - t) / 3.0;
+        let b = ((t * std::f64::consts::TAU).cos() * 2.0 + 0.2).clamp(0.0, 1.0);
+        (15.0 - self.dim(15.0 - (1.0 - b as f32) * 11.0)) as u8
+    }
+
+    pub fn is_night(&self) -> bool {
+        self.sky_darken() >= 4
+    }
+
+    pub fn schedule(&mut self, pos: IVec3, delay: u64, prio: i8, fluid: bool) {
+        if self.pending.insert((pos, fluid)) {
+            self.seq += 1;
+            self.heap.push(Reverse(Tick { at: self.time + delay, prio, seq: self.seq, pos, fluid }));
+        }
+    }
+
+    pub fn scheduled(&self, pos: IVec3) -> bool {
+        self.pending.contains(&(pos, false))
+    }
+
+    /// 还没到点的（存档用）：(还差几刻, 优先级, 位置, 流体)。
+    pub fn waiting(&self) -> Vec<(u64, i8, IVec3, bool)> {
+        let mut v: Vec<Tick> = self.heap.iter().map(|t| t.0).chain(self.asleep.iter().copied()).collect();
+        v.sort();
+        v.iter().map(|t| (t.at.saturating_sub(self.time), t.prio, t.pos, t.fluid)).collect()
+    }
+
+    /// 读档放回一个方块实体。
+    pub fn restore(&mut self, pos: IVec3, k: Kind, mut be: BlockEntity) {
+        match (&mut be.home, crate::furniture::fresh(k)) {
+            (Some(h), Some(f)) => (h.node, h.letters) = (f.node, f.letters),
+            (h, f) => *h = f,
+        }
+        self.power |= be.home.as_ref().is_some_and(|h| h.node > 0);
+        if ticks(k) {
+            self.tickers.insert(pos);
+        }
+        self.entities.insert(pos, be);
+    }
+
+    /// 读档：这一格是什么方块，要不要登记（潜声传感器，或者老存档里没有方块实体的漏斗、熔炉）。
+    pub fn adopt(&mut self, pos: IVec3, id: BlockId) {
+        let k = kind(id);
+        if matches!(k, Kind::Sculk | Kind::Calibrated) {
+            self.sensors.insert(pos);
+        }
+        if k == Kind::Rod {
+            self.rods.insert(pos);
+        }
+        // 穿墙接线器的中间那格：网格化时画被穿过的方块
+        if k == Kind::Tech && crate::tech::tk(id) == crate::tech::Tk::Feedthrough {
+            crate::tech::feedthrough::skin(pos, id, self.entities.get(&pos).and_then(|b| b.tech.as_deref()));
+        }
+        if has_entity(k) && !self.entities.contains_key(&pos) {
+            self.restore(pos, k, fresh(id));
+        } else if ticks(k) && !(k == Kind::IeMultiblock && reg().is(id, "multiblockslave", "true")) {
+            self.tickers.insert(pos);
+        }
+    }
+
+    pub fn mark(&mut self, p: IVec3) {
+        if self.dirty_set.insert(p) {
+            self.dirty.push_back(p);
+        }
+    }
+
+    pub fn sound(&mut self, p: IVec3, name: impl Into<String>, volume: f32, pitch: f32) {
+        self.events.push(Event::Sound { pos: p.as_dvec3() + 0.5, name: name.into(), volume, pitch });
+    }
+
+    pub fn sound_at(&mut self, pos: DVec3, name: impl Into<String>, volume: f32, pitch: f32) {
+        self.events.push(Event::Sound { pos, name: name.into(), volume, pitch });
+    }
+
+    pub fn puff(&mut self, kind: &'static str, pos: DVec3, spread: DVec3, count: u32) {
+        self.events.push(Event::Puff { kind, pos, spread, count });
+    }
+
+    /// 把一堆东西存成一包，返回编号（都是空的返回 0）。
+    pub fn pack(&mut self, items: Vec<Slot>) -> u32 {
+        if items.iter().all(|s| s.is_none()) {
+            return 0;
+        }
+        if let Some(i) = self.packs.iter().position(|p| *p == items) {
+            return i as u32 + 1;
+        }
+        self.packs.push(items);
+        self.packs.len() as u32
+    }
+
+    /// 走一刻。`center` = 玩家所在的格子（随机刻在它周围 `radius` 个区块里）。返回这一刻的全部改动。
+    /// 区块加载器要一直加载的列。
+    pub fn forced_columns(&self) -> std::collections::HashSet<(i32, i32)> {
+        self.forced.values().flat_map(|&[x0, x1, z0, z1]| (x0..x1).flat_map(move |x| (z0..z1).map(move |z| (x, z)))).collect()
+    }
+
+    pub fn tick(&mut self, view: &dyn View, center: IVec3, radius: i32) -> Vec<([i32; 3], BlockId)> {
+        self.time += 1;
+        self.advance_weather();
+        let mut e = Edits::new(view, self);
+        e.run_ticks();
+        e.bodies();
+        e.random_ticks(center, radius);
+        e.precipitation(center, radius);
+        e.tick_bolts();
+        e.update_power();
+        e.block_entities();
+        e.tick_wires();
+        e.tick_mek_nets();
+        e.cc_world_tick();
+        e.move_pistons();
+        e.tick_falling();
+        e.tick_tnt();
+        e.tick_rockets();
+        e.tick_thrown();
+        e.tick_things();
+        e.tick_timber();
+        e.flush();
+        e.finish()
+    }
+}
+
+impl Blocks for Edits<'_> {
+    fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
+        self.get(IVec3::new(x, y, z))
+    }
+    fn column_loaded(&self, x: i32, z: i32) -> bool {
+        self.world.loaded(x >> 4, z >> 4)
+    }
+}
+
+impl Edits<'_> {
+    pub(crate) fn int(&mut self, n: i32) -> i32 {
+        self.lv.int(n)
+    }
+
+    pub(crate) fn float(&mut self) -> f32 {
+        self.lv.float()
+    }
+
+    pub fn loaded_at(&self, p: IVec3) -> bool {
+        self.world.loaded(p.x >> 4, p.z >> 4)
+    }
+
+    /// getRawBrightness(pos, 0)。
+    pub fn raw_light(&self, p: IVec3) -> u8 {
+        let [s, b] = self.world.light(p);
+        s.max(b)
+    }
+
+    /// getMaxLocalRawBrightness：算上天黑。
+    pub fn light(&self, p: IVec3) -> u8 {
+        let [s, b] = self.world.light(p);
+        s.saturating_sub(self.lv.sky_darken()).max(b)
+    }
+
+    pub fn fluid_at(&self, p: IVec3) -> u8 {
+        reg().state(self.get(p)).fluid
+    }
+
+    pub fn water_at(&self, p: IVec3) -> bool {
+        self.fluid_at(p) & fluid::WATER != 0
+    }
+
+    /// 方块没了以后那一格剩下什么（含水的留下水）。
+    pub fn leftover(&self, id: BlockId) -> BlockId {
+        let f = reg().state(id).fluid;
+        if f & fluid::WATER != 0 && kind(id) != Kind::Liquid { base("water") } else { AIR }
+    }
+
+    /// 写进一格之后的全部后果，除了形状更新（Edits::set 里接着做）。
+    pub(crate) fn changed(&mut self, p: IVec3, was: BlockId, id: BlockId) {
+        self.put(p, id);
+        let r = reg();
+        let (a, b) = (*r.state(was), *r.state(id));
+        let same = a.block == b.block;
+        let k = kind(id);
+        if !same {
+            // MultiblockPartBlock.onRemove：多方块少了一格，整台拆回模板方块
+            if kind(was) == Kind::IeMultiblock && !self.ie_undo {
+                self.ie_undo = true;
+                self.ie_disassemble(p, was);
+                self.ie_undo = false;
+            }
+            // 接线的方块没了：线全拆（ConnectorBlockEntityHelper.remove）；变压器、电流表的其余格子一起没（breakDummies）
+            if kind(was) == Kind::Tech {
+                // FluidPipeBlockEntity.setRemovedIE：管网重算
+                if crate::tech::tk(was) == crate::tech::Tk::Pipe {
+                    self.lv.pipe_nets.clear();
+                }
+                // FeedthroughBlock.onRemove：另外两格先还原、线先挪走（在方块实体拆线之前）
+                if crate::tech::tk(was) == crate::tech::Tk::Feedthrough && !self.ie_undo {
+                    self.ie_undo = true;
+                    self.feedthrough_removed(p, was);
+                    self.ie_undo = false;
+                }
+                if crate::tech::connectable(was) {
+                    self.ie_removed(p, was);
+                }
+                if let crate::tech::Tk::Mek(_) = crate::tech::tk(was) {
+                    self.mek_removed(p, was);
+                }
+                if crate::tech::tk(was) == crate::tech::Tk::Floodlight {
+                    let ext = self.lv.entities.get(&p).and_then(|b| b.tech.as_ref()).map_or_else(Vec::new, |t| t.ext.clone());
+                    self.floodlight_removed(p, &ext);
+                }
+                if !self.ie_undo {
+                    self.ie_undo = true;
+                    self.ie_break_dummies(p, was);
+                    self.ie_undo = false;
+                }
+                self.lv.wirenet.touch();
+            }
+            if let Some(be) = self.lv.entities.remove(&p) {
+                self.lv.tickers.remove(&p);
+                if kind(was) == Kind::Cage && on(was, "occupied") {
+                    self.free_hen(p, &be);
+                }
+                let mut items = be.items;
+                if let Some(h) = be.home {
+                    items.extend(h.queue.into_iter().map(Some));
+                    for l in h.links {
+                        self.lv.unlink(p, IVec3::from(l));
+                    }
+                }
+                // 森罗的炒锅打了什么都不掉；汤锅掉锅盖，料只在还没炖的时候掉（StockpotBlock.getDrops）
+                match kind(was) {
+                    // 森罗酒馆 BarrelBlock.getDrops：只掉酒桶，桶里的原料、酒都没了
+                    Kind::KcPot | Kind::KcTeapot | Kind::KtBarrel => items.clear(),
+                    // 屠宰工艺：肉钩、屠宰台打掉，挂着 / 摆着的东西没了（原版 onRemove 不撒）
+                    Kind::BcHook | Kind::BcBlock => items.clear(),
+                    // 工程师工作台：蓝图能做的那些格子只是显示
+                    Kind::Tech if crate::tech::tk(was) == crate::tech::Tk::Desk => items.truncate(crate::tech::workbench::INPUTS),
+                    // 电路台的产物格只是显示；逻辑单元的板记在掉的方块上
+                    Kind::Tech if crate::tech::tk(was) == crate::tech::Tk::CircuitTable => items.truncate(crate::tech::logic::TABLE_OUT),
+                    // 工作台的产物格只是显示（getDroppedItems：合成格 + 存的）
+                    Kind::Tech if crate::tech::tk(was) == crate::tech::Tk::CraftTable => items.truncate(crate::tech::craftingtable::OUT),
+                    Kind::Tech if crate::tech::tk(was) == crate::tech::Tk::LogicUnit => items.clear(),
+                    // 分拣器的过滤格、计量分配器的过滤格只是样子
+                    Kind::Tech if crate::tech::tk(was) == crate::tech::Tk::Sorter => items.clear(),
+                    Kind::Tech if crate::tech::tk(was) == crate::tech::Tk::Batcher => {
+                        items.drain(..9.min(items.len()));
+                    }
+                    // ChoppingBoardBlock.getDrops：切过的不还；ShawarmaSpitBlock：没烤好掉生的，烤好了掉熟的
+                    Kind::KcBoard if be.data[0] != 0 => items.clear(),
+                    Kind::KcSpit => items = if items.first().copied().flatten().is_some() { items.into_iter().take(1).collect() } else { items.into_iter().skip(1).collect() },
+                    Kind::KcStockpot => {
+                        let keep = be.data[0] == 1;
+                        items = items.into_iter().enumerate().filter(|(i, _)| *i == 10 || *i < 9 && keep).map(|x| x.1).collect();
+                    }
+                    _ => {}
+                }
+                if kind(was) != Kind::Shulker {
+                    for s in items.into_iter().flatten() {
+                        self.lv.events.push(Event::Pop { pos: p, stack: s });
+                    }
+                }
+            }
+            if kind(was) == Kind::Moving && k != Kind::Moving {
+                self.lv.moving.remove(&p);
+            }
+            if has_entity(k) {
+                self.entity(p);
+            }
+            match k {
+                Kind::Cage => self.lv.schedule(p, 100, 0, false),
+                Kind::LaidEgg => self.lv.schedule(p, 24000, 0, false),
+                _ => {}
+            }
+            // 枝干断了，或者树根底下的地没了
+            if k != Kind::Branch && (kind(was) == Kind::Branch || r.collision(id).is_empty() && kind(self.get(p + vec(UP))) == Kind::Branch) {
+                self.lv.cut.push(p);
+            }
+            if matches!(k, Kind::Sculk | Kind::Calibrated) {
+                self.lv.sensors.insert(p);
+            }
+            if k == Kind::Rod {
+                self.lv.rods.insert(p);
+            }
+            self.home_changed(p, was, id);
+            self.bc_removed(p, was);
+            if kind(was) == Kind::IePost && kind(id) != Kind::IePost {
+                self.post_removed(p, was);
+            }
+            if k == Kind::Tech {
+                self.lv.wirenet.touch();
+            }
+            self.lv.mark(p);
+        }
+        // WireCollisions.notifyBlockUpdate
+        self.ie_wire_blocked(p, id);
+        if b.fluid != 0 {
+            self.lv.mark(p);
+        }
+        for d in 0..6 {
+            self.lv.mark(p + vec(d));
+        }
+        if (a.flags | b.flags) & flag::SIGNAL_SOURCE != 0 {
+            // 强充能会透过实心方块传一格
+            for d in 0..6 {
+                let n = p + vec(d);
+                if r.state(self.get(n)).flag(flag::CONDUCTOR) {
+                    for k in 0..6 {
+                        self.lv.mark(n + vec(k));
+                    }
+                }
+            }
+        }
+        if (a.flags | b.flags) & flag::ANALOG != 0 {
+            self.analog_changed(p);
+        }
+    }
+
+    /// Level.updateNeighbourForOutputSignal：旁边（或隔一个实心方块）的比较器重算。
+    pub fn analog_changed(&mut self, p: IVec3) {
+        for d in HORIZONTAL {
+            let n = p + vec(d);
+            let id = self.get(n);
+            if kind(id) == Kind::Comparator {
+                self.lv.mark(n);
+            } else if reg().state(id).flag(flag::CONDUCTOR) && kind(self.get(n + vec(d))) == Kind::Comparator {
+                self.lv.mark(n + vec(d));
+            }
+        }
+    }
+
+    /// 观察者看着的那格变了。
+    pub(crate) fn observe(&mut self, p: IVec3, id: BlockId, d: usize) {
+        if kind(id) == Kind::Observer && facing_of(id) == d && !on(id, "powered") {
+            self.lv.schedule(p, 2, 0, false);
+        }
+    }
+
+    /// 取（没有就新建）这一格的方块实体。
+    pub fn entity(&mut self, p: IVec3) -> &mut BlockEntity {
+        let id = self.get(p);
+        if ticks(kind(id)) {
+            self.lv.tickers.insert(p);
+        }
+        self.lv.entities.entry(p).or_insert_with(|| fresh(id))
+    }
+
+    /// 处理完所有受影响的格子。
+    pub fn flush(&mut self) {
+        loop {
+            while let Some(p) = self.lv.dirty.pop_front() {
+                self.lv.dirty_set.remove(&p);
+                if self.budget == 0 {
+                    continue;
+                }
+                self.budget -= 1;
+                self.neighbor_changed(p);
+            }
+            if !self.lv.wires.is_empty() {
+                self.update_wires();
+            } else if !self.lv.cut.is_empty() {
+                self.fell();
+            } else {
+                return;
+            }
+        }
+    }
+
+    /// 这个方块现在敲掉会掉什么。
+    pub fn drops(&mut self, p: IVec3, id: BlockId, tool: Slot) -> Vec<Stack> {
+        let title = self.lv.entities.get(&p).map_or(0, |b| b.title);
+        if kind(id) == Kind::Shulker {
+            // 东西装进物品里，方块实体里清空（不然拆的时候又撒一地）；掉下去的蒸笼没走这里，东西直接撒出来
+            let items = self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default();
+            let tag = self.lv.pack(items);
+            return reg().item_id(id).map(|i| Stack { tag, title, ..Stack::new(i, 1) }).into_iter().collect();
+        }
+        if let Some((c, n)) = crate::farm::placed(id) {
+            // 连桶带里面的一起
+            return Stack::named(crate::farm::bucket_name(c, n), 1).into_iter().collect();
+        }
+        // RiceCropBlock.getDrops：三格的森罗水稻只有最下格掉东西
+        // 多格的菜只有一格掉东西（FoodBiteOneByTwoBlock / ThreeByThree.getDrops）
+        if kind(id) == Kind::KcBite2 && num(id, "position") == 0 || matches!(kind(id), Kind::KcBite9 | Kind::KcMill) && !reg().is(id, "part", "center") {
+            return Vec::new();
+        }
+        // MillstoneBlock.handleRemove：没有战利品表，掉一个石磨（磨盘里的东西跟着方块实体撒出来）
+        if kind(id) == Kind::KcMill {
+            return Stack::named("millstone", 1).into_iter().collect();
+        }
+        // 屠宰工艺：肉钩、屠宰台的占位格什么都不掉（原版掉一个肉钩 / 屠宰台，能无限复制）
+        if kind(id) == Kind::BcHook && num(id, "dummy") != 0 || kind(id) == Kind::BcBlock && on(id, "dummy") {
+            return Vec::new();
+        }
+        if crate::tech::tk(id) == crate::tech::Tk::Feedthrough {
+            return self.feedthrough_drops(p, id, tool);
+        }
+        // MultiblockDropsLootContainer：多方块的一格掉它原来那块方块的东西
+        if kind(id) == Kind::Tech
+            && let Some(v) = self.ie_drop(p, id)
+        {
+            return v;
+        }
+        if kind(id) == Kind::IeMultiblock {
+            return match self.ie_original(p, id) {
+                Some(o) if o != AIR => self.drops(p, o, tool),
+                _ => Vec::new(),
+            };
+        }
+        if kind(id) == Kind::KcTeapot {
+            return self.teapot_drops(p);
+        }
+        if kind(id) == Kind::KcBanner {
+            return self.banner_drops(p);
+        }
+        if kind(id) == Kind::KgGrill {
+            return self.grill_drops(p);
+        }
+        // SkewerRecipeBlock.getDrops：挂着的串谱
+        if kind(id) == Kind::KgRecipe {
+            return self.lv.entities.get_mut(&p).and_then(|b| b.items.first_mut()?.take()).into_iter().collect();
+        }
+        // SkewerPlateBlock.getDrops：盘子连串一起（空盘子什么都不掉）
+        if kind(id) == Kind::KgPlate {
+            let items: Vec<Slot> = self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default().into_iter().filter(|s| s.is_some()).collect();
+            if items.is_empty() {
+                return Vec::new();
+            }
+            let tag = self.lv.pack(items);
+            return Stack::named("skewer_plate", 1).map(|s| Stack { tag, ..s }).into_iter().collect();
+        }
+        // AdvancedRackBlock.getDrops：架子连里面的东西、记住的过滤一起
+        if kind(id) == Kind::KgRack {
+            let items = self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default();
+            let tag = if items.iter().any(|s| s.is_some()) { self.lv.pack(items) } else { 0 };
+            return Stack::named("advanced_rack", 1).map(|s| Stack { tag, ..s }).into_iter().collect();
+        }
+        // OilPressBlock.getDrops：榨油机 + 放进去的油饼
+        if kind(id) == Kind::KgPress {
+            let cakes = self.lv.entities.get(&p).map_or(0, |b| b.data[0]);
+            return [Stack::named("oil_press", 1), Stack::named("oil_cake", cakes as u8)].into_iter().flatten().collect();
+        }
+        // BigVatBlock.getDrops：大缸连里面的东西一起
+        if kind(id) == Kind::KgVat {
+            let tag = self.lv.entities.get(&p).map_or(0, |b| b.data[0] as u32 | (b.data[1] as u32) << 16);
+            return Stack::named("big_vat", 1).map(|s| Stack { tag, ..s }).into_iter().collect();
+        }
+        // 森罗酒馆 DrinkBlock.getDrops：战利品表是空的，掉摆着的那几瓶（各带等级）；PressingTubBlock.getDrops：桶 + 里面的东西
+        if kind(id) == Kind::KtDrink {
+            return self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default().into_iter().flatten().collect();
+        }
+        // 森罗酒馆 人字梯、立牌、黑板、吊灯 getDrops：只有下面那格掉
+        if matches!(kind(id), Kind::KtLadder | Kind::KtSandwich | Kind::KtChalk) && reg().is(id, "half", "top") || kind(id) == Kind::KtLamp && reg().is(id, "half", "upper") {
+            return Vec::new();
+        }
+        // GrapeCropBlock.getDrops：没熟什么都不掉
+        if kind(id) == Kind::KtGrape && num(id, "age") < 5 {
+            return Vec::new();
+        }
+        // SignatureCocktailBlock / ShakerBlock.getDrops：连调出来的效果、颜色（三样料）/ 杯里的东西一起
+        if matches!(kind(id), Kind::KtSignature | Kind::KtShaker) {
+            let items = self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default();
+            let tag = self.lv.pack(items);
+            let n = if kind(id) == Kind::KtShaker { "shaker" } else { "signature_cocktail" };
+            return Stack::named(n, 1).map(|s| Stack { tag, ..s }).into_iter().collect();
+        }
+        // SeasoningBottleBlock.playerWillDestroy：瓶子一个个掉出来（空了的调料瓶有底料就成了待摇匀的）
+        if kind(id) == Kind::KgBottle {
+            return self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default().into_iter().flatten().map(|s| crate::food::kg::bottle_pickup(self.lv, s)).collect();
+        }
+        // RecipeBlock：战利品表是空的，只掉贴着的那张菜谱
+        if kind(id) == Kind::KcRecipe {
+            return self.lv.entities.get_mut(&p).and_then(|b| b.items.first_mut()?.take()).into_iter().collect();
+        }
+        // ShawarmaSpitBlock.getDrops：上半截不掉自己（串着的东西跟着方块实体撒）
+        if kind(id) == Kind::KcSpit && reg().is(id, "half", "upper") {
+            return Vec::new();
+        }
+        if kind(id) == Kind::KcRice && num(id, "location") != 0 {
+            return Vec::new();
+        }
+        if let Some(b) = world::branch::of(id) {
+            let luck = self.float();
+            return crate::timber::drops(id, b, luck).into_iter().collect();
+        }
+        let near: Vec<BlockId> = (-1..=1).map(|d| self.get(p + IVec3::new(0, d, 0))).collect();
+        let lv = &mut *self.lv;
+        let mut out = rules().drops(Loot { block: id, tool, above: &|d| near.get((d + 1) as usize).copied().unwrap_or(AIR), random: &mut || lv.float() as f64 });
+        crate::food::fd::extra_drops(id, tool, &mut || lv.float() as f64, &mut out);
+        if title != 0 {
+            out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title);
+        }
+        // SteamerBlockEntity.dropAsItem：一层一个蒸笼，各带着各的东西
+        if kind(id) == Kind::KcSteamer {
+            // 拿出来（不然拆方块时方块实体还会再撒一遍）
+            let items = self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default();
+            let layer = |k: usize| -> Vec<crate::item::Slot> { (0..4).map(|i| items.get(k * 4 + i).copied().flatten()).collect() };
+            let n = if on(id, "half") { 1 } else { 2 };
+            return (0..n)
+                .filter_map(|k| {
+                    let tag = self.lv.pack(layer(k));
+                    Stack::named("steamer", 1).map(|s| Stack { tag, ..s })
+                })
+                .collect();
+        }
+        // FruitBasketBlock.getDrops：篮子带着里面的东西
+        if kind(id) == Kind::KcFruit {
+            let items = self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default();
+            let tag = if items.iter().any(|s| s.is_some()) { self.lv.pack(items) } else { 0 };
+            out.iter_mut().filter(|s| s.name() == "fruit_basket").for_each(|s| s.tag = tag);
+        }
+        if kind(id) == Kind::KcOilPot {
+            let tag = self.lv.entities.get(&p).map_or(0, |b| crate::food::kg::oil_tag(b.data[0], b.data[1] as u8));
+            out.iter_mut().filter(|s| s.name() == "oil_pot").for_each(|s| s.tag = tag);
+        }
+        if kind(id) == Kind::Mat {
+            let tag = self.mat_tag(p);
+            out.iter_mut().for_each(|s| s.tag = tag);
+        }
+        out
+    }
+
+    /// Level.destroyBlock：碎掉，按需要掉东西。
+    pub fn destroy(&mut self, p: IVec3, id: BlockId, tool: Slot, drop: bool) {
+        if drop {
+            let mut list = self.drops(p, id, tool);
+            let name = reg().block(id).name;
+            if self.smelt > 0 && (name.ends_with("_ore") || name == "ancient_debris") {
+                list = smelted(list, self.smelt);
+            }
+            for stack in list {
+                self.lv.events.push(Event::Pop { pos: p, stack });
+            }
+        }
+        if kind(id) != Kind::Fire {
+            self.lv.events.push(Event::Broke { pos: p, id });
+        }
+        let left = self.leftover(id);
+        self.set(p, left);
+    }
+
+    pub fn pop(&mut self, p: IVec3, stack: Stack) {
+        self.lv.events.push(Event::Pop { pos: p, stack });
+    }
+
+    // ---------------- 计划刻 ----------------
+
+    fn run_ticks(&mut self) {
+        if self.lv.time % 20 == 0 && !self.lv.asleep.is_empty() {
+            for t in std::mem::take(&mut self.lv.asleep) {
+                self.lv.heap.push(Reverse(t));
+            }
+        }
+        for _ in 0..65536 {
+            match self.lv.heap.peek() {
+                Some(t) if t.0.at <= self.lv.time => {}
+                _ => break,
+            }
+            let t = self.lv.heap.pop().unwrap().0;
+            if !self.loaded_at(t.pos) {
+                self.lv.asleep.push(t);
+                continue;
+            }
+            self.lv.pending.remove(&(t.pos, t.fluid));
+            if t.fluid {
+                self.tick_fluid(t.pos);
+            } else {
+                self.block_tick(t.pos);
+            }
+            self.flush();
+        }
+    }
+
+    // ---------------- 下落的方块 ----------------
+
+    /// FallingBlock.isFree。
+    pub(crate) fn falls_through(&self, p: IVec3) -> bool {
+        let id = self.get(p);
+        id == AIR || matches!(kind(id), Kind::Fire | Kind::Liquid) || reg().state(id).flag(flag::REPLACEABLE)
+    }
+
+    /// 掉得下去就变成实体。
+    pub(crate) fn start_falling(&mut self, p: IVec3) {
+        if p.y <= 0 || !self.falls_through(p + vec(DOWN)) {
+            return;
+        }
+        let id = self.get(p);
+        let left = self.leftover(id);
+        self.set(p, left);
+        let pos = p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+        self.lv.falling.push(Falling { pos, old: pos, vel: DVec3::ZERO, id: withb(id, "waterlogged", false), time: 0, fall: 0.0 });
+    }
+
+    /// 实体的简单移动：返回 (落地了, 实际移动后的位置)。
+    fn fall_move(&self, pos: DVec3, w: f64, vel: &mut DVec3) -> (bool, DVec3) {
+        let bb = Aabb::at_feet(pos, w, w);
+        let mut boxes = Vec::new();
+        collect(self, &bb.expand_towards(*vel), Ctx::default(), &mut boxes);
+        let m = collide_with_shapes(*vel, &bb, &boxes);
+        let ground = m.y != vel.y && vel.y < 0.0;
+        for a in 0..3 {
+            if m[a] != vel[a] {
+                vel[a] = 0.0;
+            }
+        }
+        (ground, pos + m)
+    }
+
+    fn tick_falling(&mut self) {
+        if self.lv.falling.is_empty() {
+            return;
+        }
+        for mut f in std::mem::take(&mut self.lv.falling) {
+            let cell = f.pos.floor().as_ivec3();
+            f.old = f.pos;
+            if !self.loaded_at(cell) {
+                self.lv.falling.push(f);
+                continue;
+            }
+            f.time += 1;
+            f.vel.y -= 0.04;
+            let (ground, pos) = self.fall_move(f.pos, 0.98, &mut f.vel);
+            f.fall += (f.pos.y - pos.y).max(0.0);
+            f.pos = pos;
+            let cell = (f.pos + DVec3::new(0.0, 1e-4, 0.0)).floor().as_ivec3();
+            let powder = kind(f.id) == Kind::ConcretePowder;
+            let wet = powder && self.water_at(cell);
+            if ground || wet {
+                let here = self.get(cell);
+                // FallingBlockEntity.causeFallDamage：铁砧每格 2 点，最多 40；自己也可能变旧
+                let n = (f.fall - 1.0).ceil();
+                if ground && kind(f.id) == Kind::Anvil && n > 0.0 {
+                    let bb = Aabb::at_feet(f.pos, 0.98, 0.98);
+                    if self.lv.bodies.first().is_some_and(|b| b.living && b.bbox.intersects(&bb)) {
+                        self.lv.events.push(Event::Squash { damage: (n as f32 * 2.0).min(40.0) });
+                    }
+                    if self.float() < 0.05 + n as f32 * 0.05 {
+                        let next = match reg().block(f.id).name {
+                            "anvil" => "chipped_anvil",
+                            "chipped_anvil" => "damaged_anvil",
+                            _ => {
+                                self.lv.sound(cell, "block.anvil.destroy", 1.0, 1.0);
+                                continue;
+                            }
+                        };
+                        f.id = reg().default_of(next).map_or(f.id, |id| reg().copy_props(f.id, id));
+                    }
+                }
+                if kind(here) == Kind::Moving {
+                    self.lv.falling.push(f);
+                    continue;
+                }
+                let free = here == AIR || kind(here) == Kind::Liquid || kind(here) == Kind::Fire || reg().state(here).flag(flag::REPLACEABLE);
+                if free && !(self.falls_through(cell + vec(DOWN)) && !wet) && self.survives(f.id, cell) {
+                    let id = if powder && (wet || self.touches_water(cell)) { concrete(f.id) } else { f.id };
+                    if here != AIR && kind(here) != Kind::Liquid {
+                        self.destroy(cell, here, None, true);
+                    }
+                    self.set(cell, id);
+                    if kind(id) == Kind::Anvil {
+                        self.lv.sound(cell, "block.anvil.land", 0.3, 1.0);
+                    }
+                } else if let Some(i) = reg().item_id(f.id) {
+                    self.pop(cell, Stack::new(i, 1));
+                }
+                self.flush();
+                continue;
+            }
+            if f.pos.y < -64.0 || f.time > 600 {
+                if let Some(i) = reg().item_id(f.id).filter(|_| f.pos.y > -1.0) {
+                    self.pop(cell, Stack::new(i, 1));
+                }
+                continue;
+            }
+            f.vel *= 0.98;
+            self.lv.falling.push(f);
+        }
+    }
+
+    /// 混凝土粉末挨着水（下面不算）。
+    pub(crate) fn touches_water(&self, p: IVec3) -> bool {
+        self.water_at(p) || [UP].iter().chain(&HORIZONTAL).any(|&d| self.water_at(p + vec(d)) && !reg().state(self.get(p + vec(d))).sturdy(opposite(d), world::blocks::Support::Full))
+    }
+
+    // ---------------- TNT 和爆炸 ----------------
+
+    /// 点着：id = 原来那个方块（火药桶生成 GunpowderBarrelEntity：放在格子正中、不往上蹦）。
+    pub fn prime(&mut self, p: IVec3, id: BlockId, fuse: i32) {
+        let barrel = reg().block(id).name == "gunpowder_barrel";
+        let (pos, vel) = if barrel {
+            (p.as_dvec3() + 0.5, DVec3::ZERO)
+        } else {
+            let a = self.float() as f64 * std::f64::consts::TAU;
+            (p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), DVec3::new(-a.sin() * 0.02, 0.2, -a.cos() * 0.02))
+        };
+        self.lv.tnt.push(Tnt { pos, old: pos, vel, fuse, barrel });
+        self.lv.sound(p, "entity.tnt.primed", 1.0, 1.0);
+    }
+
+    fn tick_tnt(&mut self) {
+        if self.lv.tnt.is_empty() {
+            return;
+        }
+        for mut t in std::mem::take(&mut self.lv.tnt) {
+            t.old = t.pos;
+            if !self.loaded_at(t.pos.floor().as_ivec3()) {
+                self.lv.tnt.push(t);
+                continue;
+            }
+            t.vel.y -= 0.04;
+            let (ground, pos) = self.fall_move(t.pos, 0.98, &mut t.vel);
+            t.pos = pos;
+            t.vel *= 0.98;
+            if ground {
+                t.vel *= DVec3::new(0.7, -0.5, 0.7);
+            }
+            t.fuse -= 1;
+            if t.barrel {
+                // GunpowderBarrelEntity.tick：fuse < 0 才炸，冒烟在 y + 0.5
+                if t.fuse < 0 {
+                    self.mining_explode(t.pos);
+                    self.flush();
+                } else {
+                    self.lv.puff("smoke", t.pos + DVec3::new(0.0, 0.5, 0.0), DVec3::ZERO, 1);
+                    self.lv.tnt.push(t);
+                }
+            } else if t.fuse <= 0 {
+                self.explode(t.pos + DVec3::new(0.0, 0.98 * 0.0625, 0.0), 4.0);
+                self.flush();
+            } else {
+                self.lv.puff("smoke", t.pos + DVec3::new(0.0, 1.0, 0.0), DVec3::ZERO, 1);
+                self.lv.tnt.push(t);
+            }
+        }
+    }
+
+    /// ServerExplosion.getSeenPercent。
+    fn seen_percent(&self, c: DVec3, b: &Aabb) -> f32 {
+        let step = ((b.max - b.min) * 2.0 + 1.0).recip();
+        let n = step.recip().floor();
+        let off = (1.0 - n * step) / 2.0;
+        let n = n.as_ivec3();
+        let (mut hits, mut all) = (0, 0);
+        for x in 0..=n.x {
+            for y in 0..=n.y {
+                for z in 0..=n.z {
+                    let t = IVec3::new(x, y, z).as_dvec3() * step;
+                    let p = b.min + (b.max - b.min) * t + DVec3::new(off.x, 0.0, off.z);
+                    all += 1;
+                    hits += crate::collide::raycast(self, p, c).is_none() as i32;
+                }
+            }
+        }
+        hits as f32 / all as f32
+    }
+
+    /// ServerExplosion：从中心往 16×16×16 的外壳各打一条线，威力沿途被方块削弱。
+    pub fn explode(&mut self, c: DVec3, power: f32) {
+        self.explode_loud(c, power, 4.0);
+    }
+
+    /// loud：多响（平常 4；别的是榴弹、火箭，画面特效由枪那边放）。
+    pub fn explode_loud(&mut self, c: DVec3, power: f32, loud: f32) {
+        let r = reg();
+        let mut hit: Set<IVec3> = Default::default();
+        for x in 0..16 {
+            for y in 0..16 {
+                for z in 0..16 {
+                    if !([x, y, z].iter().any(|v| *v == 0 || *v == 15)) {
+                        continue;
+                    }
+                    let dir = (DVec3::new(x as f64, y as f64, z as f64) / 15.0 * 2.0 - 1.0).normalize();
+                    let mut left = power * (0.7 + self.float() * 0.6);
+                    let mut q = c;
+                    while left > 0.0 {
+                        let p = q.floor().as_ivec3();
+                        let id = self.get(p);
+                        if !(0..WORLD_HEIGHT).contains(&p.y) {
+                            break;
+                        }
+                        if id != AIR {
+                            let wet = if r.state(id).fluid != 0 { 100.0 } else { 0.0 };
+                            left -= (r.block(id).resistance.max(wet) + 0.3) * 0.3;
+                        }
+                        if left > 0.0 && id != AIR {
+                            hit.insert(p);
+                        }
+                        q += dir * 0.3;
+                        left -= 0.225_000_01;
+                    }
+                }
+            }
+        }
+        let seen = self.lv.bodies.first().map(|b| b.bbox).map_or(0.0, |b| self.seen_percent(c, &b));
+        self.lv.events.push(Event::Explode { pos: c, power, seen, loud });
+        self.blast_things(c, power as f64 * 1.5);
+        let mut hit: Vec<IVec3> = hit.into_iter().collect();
+        hit.sort_by_key(|p| (p.y, p.x, p.z));
+        let mut loot: Vec<(Stack, IVec3)> = Vec::new();
+        for p in hit {
+            let id = self.get(p);
+            if id == AIR || kind(id) == Kind::Liquid {
+                continue;
+            }
+            if kind(id) == Kind::Tnt {
+                self.set(p, AIR);
+                let f = self.int(20) + 10;
+                self.prime(p, id, f);
+                continue;
+            }
+            for s in self.drops(p, id, Stack::named("iron_pickaxe", 1)) {
+                match loot.iter_mut().find(|(l, _)| l.same(&s) && l.count + s.count <= 16.min(l.max())) {
+                    Some((l, _)) => l.count += s.count,
+                    None => loot.push((s, p)),
+                }
+            }
+            let left = self.leftover(id);
+            self.set(p, left);
+        }
+        for (s, p) in loot {
+            self.pop(p, s);
+        }
+    }
+
+    // ---------------- 方块实体 ----------------
+
+    fn block_entities(&mut self) {
+        if self.lv.tickers.is_empty() {
+            return;
+        }
+        let mut list: Vec<IVec3> = self.lv.tickers.iter().copied().collect();
+        list.sort_by_key(|p| (p.y, p.x, p.z));
+        for p in list {
+            if !self.loaded_at(p) {
+                continue;
+            }
+            let id = self.get(p);
+            match kind(id) {
+                Kind::Furnace => self.tick_furnace(p, id),
+                Kind::Hopper => self.tick_hopper(p, id),
+                Kind::Campfire => self.tick_campfire(p, id),
+                Kind::Daylight => {
+                    if self.lv.time % 20 == 0 {
+                        self.daylight(p, id);
+                    }
+                }
+                Kind::Generator => self.tick_generator(p, id),
+                Kind::Stove => self.tick_stove(p, id),
+                Kind::Freezer | Kind::Microwave => self.tick_processor(p, id),
+                Kind::Toaster => self.tick_toaster(p, id),
+                Kind::Grill => self.tick_grill(p),
+                Kind::Recycle => self.tick_recycle(p),
+                Kind::MailBox => self.tick_mail(p, id),
+                Kind::Tv => self.tick_tv(p, id),
+                Kind::Fan => self.tick_fan(p, id),
+                k if crate::food::ticks(k) => self.tick_food(p, id, k),
+                Kind::Tech => {
+                    if !self.tick_tech(p, id) {
+                        self.lv.tickers.remove(&p);
+                    }
+                }
+                Kind::IeMultiblock => {
+                    if !self.tick_mb(p, id) {
+                        self.lv.tickers.remove(&p);
+                    }
+                }
+                _ => {
+                    self.lv.tickers.remove(&p);
+                    self.lv.entities.remove(&p);
+                }
+            }
+            self.flush();
+        }
+    }
+
+    fn tick_furnace(&mut self, p: IVec3, id: BlockId) {
+        let be = self.entity(p);
+        if be.data[0] == 0 && be.data[2] == 0 && (be.items[0].is_none() || be.items[1].is_none()) {
+            return;
+        }
+        let was_lit = be.data[0] > 0;
+        let mut dirty = false;
+        if was_lit {
+            be.data[0] -= 1;
+        }
+        let out = be.items[0].and_then(|s| rules().smelt_in(reg().block(id).name, s.id));
+        let fits = out.filter(|o| be.items[2].is_none_or(|s| s.id == o.0 && s.count < s.max()));
+        if be.data[0] > 0 || be.items[1].is_some() && be.items[0].is_some() {
+            if be.data[0] == 0 && fits.is_some() {
+                let fuel = be.items[1].unwrap();
+                let t = rules().fuel(fuel.id);
+                (be.data[0], be.data[1]) = (t, t);
+                if t > 0 {
+                    dirty = true;
+                    be.items[1] = fuel.with(fuel.count - 1).or_else(|| rules().remainder(fuel.id));
+                }
+            }
+            match fits {
+                Some((o, time)) if be.data[0] > 0 => {
+                    be.data[3] = time;
+                    be.data[2] += 1;
+                    if be.data[2] >= time {
+                        be.data[2] = 0;
+                        let s = be.items[0].unwrap();
+                        // 湿海绵烘干时，燃料格里的空桶变成水桶
+                        if s.name() == "wet_sponge" && be.items[1].is_some_and(|f| f.name() == "bucket" && f.count == 1) {
+                            be.items[1] = Stack::named("water_bucket", 1);
+                        }
+                        be.items[0] = s.with(s.count - 1);
+                        let n = be.items[2].map_or(0, |x| x.count);
+                        be.items[2] = Some(Stack::new(o, n + 1));
+                        dirty = true;
+                    }
+                }
+                _ => be.data[2] = 0,
+            }
+        } else if be.data[2] > 0 {
+            be.data[2] = be.data[2].saturating_sub(2);
+        }
+        let lit = be.data[0] > 0;
+        if lit != was_lit {
+            self.set(p, withb(id, "lit", lit));
+            dirty = true;
+        }
+        if dirty {
+            self.analog_changed(p);
+        }
+        if lit && self.int(200) == 0 {
+            self.lv.sound(p, "block.furnace.fire_crackle", 1.0, 1.0);
+        }
+    }
+
+    fn tick_campfire(&mut self, p: IVec3, id: BlockId) {
+        let lit = on(id, "lit");
+        let mut done = Vec::new();
+        let be = self.entity(p);
+        for i in 0..4 {
+            if let Some(s) = be.items[i] {
+                if lit {
+                    be.data[i] += 1;
+                    if be.data[i] >= be.total[i] {
+                        done.push(rules().campfire(s.id).map_or(s, |o| Stack::new(o.0, 1)));
+                        be.items[i] = None;
+                    }
+                } else {
+                    be.data[i] = be.data[i].saturating_sub(2);
+                }
+            }
+        }
+        for s in done {
+            self.pop(p, s);
+        }
+        if lit {
+            let above = p.as_dvec3() + DVec3::new(0.5, 0.6, 0.5);
+            if self.float() < 0.11 {
+                self.lv.puff("campfire", above, DVec3::new(0.25, 0.1, 0.25), 1);
+            }
+            if self.int(200) == 0 {
+                self.lv.sound(p, "block.campfire.crackle", 0.8, 1.0);
+            }
+        }
+    }
+
+    fn daylight(&mut self, p: IVec3, id: BlockId) {
+        // getEffectiveSkyBrightness × 太阳角度
+        let mut v = self.world.light(p)[0].saturating_sub(self.lv.sky_darken()) as i32;
+        if on(id, "inverted") {
+            v = 15 - v;
+        } else if v > 0 {
+            let t = (self.lv.day / 24000.0 - 0.25).rem_euclid(1.0);
+            let mut a = (t + ((0.5 - (t * std::f64::consts::PI).cos() / 2.0) - t) / 3.0) * std::f64::consts::TAU;
+            let to = if a < std::f64::consts::PI { 0.0 } else { std::f64::consts::TAU };
+            a += (to - a) * 0.2;
+            v = (v as f64 * a.cos()).round() as i32;
+        }
+        let v = v.clamp(0, 15) as u32;
+        if num(id, "power") != v {
+            self.set(p, with(id, "power", &v.to_string()));
+        }
+    }
+
+    // ---------------- 踩上去 ----------------
+
+    fn bodies(&mut self) {
+        self.trample();
+        let mut cells: Vec<(IVec3, usize)> = Vec::new();
+        for (i, b) in self.lv.bodies.iter().enumerate() {
+            let (lo, hi) = ((b.bbox.min + 1e-7).floor().as_ivec3(), (b.bbox.max - 1e-7).floor().as_ivec3());
+            for x in lo.x..=hi.x {
+                for y in lo.y..=hi.y {
+                    for z in lo.z..=hi.z {
+                        cells.push((IVec3::new(x, y, z), i));
+                    }
+                }
+            }
+        }
+        for l in &self.lv.loose {
+            if l.stack.is_some() {
+                cells.push(((l.pos + DVec3::new(0.0, 0.01, 0.0)).floor().as_ivec3(), usize::MAX));
+            }
+        }
+        for (p, i) in cells {
+            let id = self.get(p);
+            if id == AIR {
+                continue;
+            }
+            match kind(id) {
+                Kind::Plate | Kind::Weighted => self.check_plate(p, id, true),
+                Kind::Tripwire if !on(id, "powered") => self.check_tripwire(p, id),
+                Kind::BigDripleaf if reg().is(id, "tilt", "none") && self.lv.bodies.get(i).is_some_and(|b| b.on_ground && b.bbox.min.y > p.y as f64 + 0.6875) && !self.powered(p) => {
+                    self.set(p, with(id, "tilt", "unstable"));
+                    self.lv.schedule(p, 10, 0, false);
+                }
+                _ => {}
+            }
+        }
+        self.kc_trash_suck();
+        self.flush();
+    }
+
+    /// 实体从高处落到农田上踩坏（生物；掉 0.5 格以上按概率）。
+    /// 摔进森罗的垃圾桶会坐进去（返回 Did::Sit）。
+    pub fn fall_on(&mut self, p: IVec3, distance: f64) -> Option<crate::uses::Did> {
+        let id = self.get(p);
+        let sit = self.kc_trash_fall(p, id, distance);
+        // 森罗酒馆 PressingTubBlock.fallOn：摔上去踩一下
+        if kind(id) == Kind::KtTub {
+            self.kt_tub_press(p, id, distance);
+        }
+        // 沃土耕地踩不坏（RichSoilFarmlandBlock.fallOn）
+        if kind(id) == Kind::Farmland && !named(id, "rich_soil_farmland") && (self.float() as f64) < distance - 0.5 {
+            self.set(p, world::DIRT);
+        }
+        // StrawBlocks.fallOn：草垛摔上去沙沙响，掉 3 格以上按高度可能摔散（不掉自己，给稻穗和稻种）
+        if named(id, "straw_block") {
+            self.lv.sound(p, "block.grass.fall", 1.0, 1.0);
+            if distance >= 3.0 && (self.float() as f64) < (distance / 30.0).clamp(0.0, 1.0) {
+                self.destroy(p, id, None, false);
+                for (n, k) in [("cookery_rice_panicle", 5), ("cookery_rice", 4)] {
+                    if let Some(s) = crate::item::Stack::named(n, k) {
+                        self.pop(p, s);
+                    }
+                }
+                self.lv.puff("campfire", p.as_dvec3() + 0.5, glam::DVec3::splat(0.1), 10);
+            }
+        }
+        if self.int(3) == 0 {
+            self.crush_egg(p);
+        }
+        self.flush();
+        sit
+    }
+}
+
+/// InstantSmeltingEffect.onGetDrops：前 n 个掉落物换成熔炼结果，剩下的照掉。
+fn smelted(mut list: Vec<Stack>, n: u8) -> Vec<Stack> {
+    let mut left = n;
+    let mut out = Vec::new();
+    for s in &mut list {
+        if left == 0 {
+            break;
+        }
+        if let Some((r, _)) = crate::rules::rules().smelt(s.id) {
+            let k = left.min(s.count);
+            s.count -= k;
+            left -= k;
+            out.push(Stack::new(r, k));
+        }
+    }
+    if out.is_empty() {
+        return list;
+    }
+    out.extend(list.into_iter().filter(|s| s.count > 0));
+    out
+}
+
+/// 混凝土粉末 → 混凝土。
+pub(crate) fn concrete(id: BlockId) -> BlockId {
+    base(reg().block(id).name.trim_end_matches("_powder"))
+}
+
