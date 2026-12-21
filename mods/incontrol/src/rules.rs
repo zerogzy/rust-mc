@@ -295,6 +295,10 @@ const FILES: [&str; 7] = ["spawn", "loot", "breakevents", "placeevents", "leftcl
 /// 返回读到的规则和要打印的信息（写坏的文件、不生效的规则，每条含文件名；规则还写明第几条，从 1 数）。
 pub fn load(dir: &Path) -> (Rules, Vec<String>) {
     let mut said = Vec::new();
+    // 没给规则目录（`Env::default()` 的空路径）：没有规则，也不在当前目录建文件
+    if dir.as_os_str().is_empty() {
+        return (Rules::default(), said);
+    }
     if !dir.exists() {
         let _ = std::fs::create_dir_all(dir);
         for f in FILES {
@@ -601,6 +605,13 @@ mod tests {
 
     fn ask<'a, 'w>(pos: IVec3, held: Option<&'static str>, ctx: &'a mut Ctx<'w>) -> Ask<'a, 'w> {
         Ask { pos, spot: pos, mob: Some(("cow", false)), player: Some((DVec3::ZERO, held, None, [None; 4])), placing: None, ctx }
+    }
+
+    #[test]
+    fn empty_dir_creates_nothing() {
+        let (r, said) = load(Path::new(""));
+        assert!(r.breaks.is_empty() && said.is_empty());
+        assert!(!Path::new("breakevents.json").exists());
     }
 
     /// 写坏的值：这一条报错（跳过），不崩，也不悄悄换成默认值。
