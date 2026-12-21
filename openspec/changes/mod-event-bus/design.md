@@ -154,7 +154,7 @@ ctx.cmds (按交出顺序)
 ### D10 InControl 成为第一个模组
 
 - 文件：`sim/src/control.rs` → `mods/incontrol/src/rules.rs`（规则的解析和匹配）；`client/src/control.rs` 里执行动作的部分改写成 D6 的玩家命令执行，留在 client；其余删掉。移动单独提交，见 tasks.md。
-- `init`：从 `Registrar` 拿规则目录（client 传入 `paths::rules()`），读 7 个文件，用 `Arc<Rules>` 订阅 7 个事件，优先级都是 `Normal`。
+- `init`：从 `Registrar` 拿规则目录（client 传入 `paths::rules()`），读 7 个文件，用 `Arc<Rules>` 订阅 7 个事件，优先级都是 `Normal`。某个文件没有规则（`[]`）时不订阅对应的事件：行为一样，那个事件就没有处理器，事件总线直接跳过（D5）。写坏的文件和规则由 `rules::load` 返回要打印的信息，`init` 打印出来，测试也能直接断言这些信息。
 - 动作对应的命令：`message` → `Message`，`give` → `Give`，`drop` → `Drop`，`damage` → `Damage`，`fire` → `Fire`，`potion` → `Potion`，`setblock` → `SetBlock`。`healthset` / `healthmultiply` / `healthadd` / `nodespawn` 改 `MobSpawn` 事件的字段；`item` / `remove` / `removeall` 改 `MobDrops` 的掉落列表。
 - 和改写前有意不同的地方。现在 `rules/` 下 7 个文件都是 `[]`，玩家眼下感觉不到这些差别：
   1. 放置规则只在方块真正放下时判断，不再连带挡住方块自己的右键反应。原模组用的是 `BlockEvent.EntityPlaceEvent`，只在放下时触发，所以改写后更接近原模组。
