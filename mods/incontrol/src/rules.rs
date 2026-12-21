@@ -231,7 +231,8 @@ impl Ask<'_, '_> {
 impl Rule {
     pub fn matches(&self, a: &mut Ask) -> bool {
         let (time, days) = (a.ctx.time(), a.ctx.days());
-        let light = a.ctx.light(a.pos);
+        // 光照只在规则里有光照条件时才查
+        let light = if self.checks.iter().any(|c| matches!(c, Check::Light(_) | Check::MinLight(_) | Check::MaxLight(_) | Check::MinSky(_) | Check::MaxSky(_) | Check::MinFull(_) | Check::MaxFull(_))) { a.ctx.light(a.pos) } else { [0, 0] };
         let held = |a: &Ask, i: usize| a.player.as_ref().and_then(|p| [p.1, p.2][i]);
         self.checks.iter().all(|c| match c {
             Check::Mob(l) => a.mob.is_some_and(|m| l.iter().any(|n| n == m.0)),
