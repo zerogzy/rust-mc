@@ -14,7 +14,7 @@
 - [x] 2.1 主代理写接口定义：`crates/sim/src/hooks/mod.rs` 里的 `ModDef`、`Registrar`（`on`、`rules_dir`）、`Prio`、`Hooks`（`Hooks::empty()`）、`Env`、`build(mods, env) -> Result<Hooks, String>`，函数体写 `todo!()`；新建 `crates/modapi`（重新导出这些）和 `crates/modlist`（`pub static ALL`，先为空）。验证：`cargo build --workspace` 通过。
 - [x] 2.2 派子代理按 `specs/mod-loading` 写场景测试 `crates/sim/tests/scenario_mod_loading.rs`，测试用的模组定义在测试文件里。覆盖除「游戏装载的模组列表」以外的全部场景；那两个场景放到第 8 组，写在 `crates/modlist/tests/scenario_mod_loading.rs`。验证：测试能编译，运行时因为 `todo!()` 而失败。
 - [x] 2.3 实现 `build` 的启动检查：id 格式照 `Identifier.isValidNamespace`、不许 `minecraft`、不重复、依赖存在且在前。实现按列表顺序初始化、处理器按（优先级，模组位置，注册顺序）排序后冻结。在 `hooks/mod.rs` 里写 id 格式的单元测试，逐个对照原版允许和不允许的字符。验证：`cargo test -p sim --test scenario_mod_loading` 全部通过，`cargo test -p sim` 通过。
-- [ ] 2.4 文档：`README.md` 的模块表加上 `modapi`、`modlist` 两行；`crates/modapi/src/lib.rs` 开头写清楚"模组只依赖这个 crate，不够用往这里加"，并列出重新导出的清单。验证：`README.md` 里有这两行；`cargo doc -p modapi --no-deps` 退出码为 0。
+- [x] 2.4 文档：`README.md` 的模块表加上 `modapi`、`modlist` 两行；`crates/modapi/src/lib.rs` 开头写清楚"模组只依赖这个 crate，不够用往这里加"，并列出重新导出的清单。验证：`README.md` 里有这两行；`cargo doc -p modapi --no-deps` 退出码为 0。
 
 ## 3. client 的测试辅助（测试工具，不写场景测试：只搬现有的测试代码）
 
