@@ -1,0 +1,11 @@
+[package]
+name = "modtest"
+version.workspace = true
+edition.workspace = true
+
+# 模组测试用的辅助（design.md D13）。只给 mods/* 做 dev-dependency，游戏本身不依赖它。
+
+[dependencies]
+sim.workspace = true
+world.workspace = true
+glam.workspace = true

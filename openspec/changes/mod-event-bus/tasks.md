@@ -52,7 +52,7 @@
 
 ## 7. 模组的测试辅助 `crates/modtest`（测试工具，不写场景测试：它是给第 8 组用的工具）
 
-- [ ] 7.1 新建 `crates/modtest`（只给 `mods/*` 做 dev-dependency），内容照 design.md D13：测试世界、用一组 `ModDef` 和规则目录建 `Level` + `Mobs` + `Hooks`、挖 / 放 / 爆炸 / 刷怪蛋 / 杀生物的辅助函数、直接触发 client 那几个事件并返回"是否取消 + 交出的命令"、临时规则目录 `rmc-test-<进程号>-<序号>-rules`（系统临时目录下，测完自动删除）。写单元测试：临时目录在 drop 后不存在；用空模组列表挖石头掉 1 个圆石。验证：`cargo test -p modtest` 通过。
+- [x] 7.1 新建 `crates/modtest`（只给 `mods/*` 做 dev-dependency），内容照 design.md D13：测试世界、用一组 `ModDef` 和规则目录建 `Level` + `Mobs` + `Hooks`、挖 / 放 / 爆炸 / 刷怪蛋 / 杀生物的辅助函数、直接触发 client 那几个事件并返回"是否取消 + 交出的命令"、临时规则目录 `rmc-test-<进程号>-<序号>-rules`（系统临时目录下，测完自动删除）。写单元测试：临时目录在 drop 后不存在；用空模组列表挖石头掉 1 个圆石。验证：`cargo test -p modtest` 通过。
 
 ## 8. InControl 成为第一个模组（能力 `incontrol-rules`，以及 `mod-loading` 的「游戏装载的模组列表」）
 

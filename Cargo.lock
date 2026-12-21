@@ -1564,6 +1564,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "modtest"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "sim",
+ "world",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
