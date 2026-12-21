@@ -115,11 +115,13 @@ ctx.cmds (按交出顺序)
    +-- SetBlock / Break / Drop          --> sim 在触发处执行（Edits）
    +-- Give / Damage / Fire / Potion /  --> 交给持有玩家数据的一方：
        Message                              sim 里触发的事件 -> lv.events 里的玩家命令 -> client 每刻取出执行
-                                            client 里触发的事件 -> client 当场执行
+                                            client 里触发的事件 -> 这一刻交互结束时执行
 ```
 
 - `Ctx` 带：只读的 `View`、从 `Level` 来的世界信息（D9）、随机数（D12）、命令列表、当前嵌套层数。
 - 被取消的事件交出的命令照样执行，这是 InControl 的语义（拒绝时动作照做）。
+- 执行时机：破坏方块、放置事件没被取消时，交出的命令等挖掉、放下以后再执行（掉落按原来的方块算，换上的方块不会被挖掉或盖掉，和 NeoForge 先记下原状态、改写前在这一刻末尾执行一致）；被取消时当场执行。其他事件在所有处理器跑完后执行。client 里触发的事件，命令放进 `lv.events`，在这一刻交互结束时（`Interact::tick` 末尾）执行。
+- 每个 `Edits` 另有命令总数上限（10 万条），防止每层交出大量命令时层数上限挡不住总量；超了同样丢掉、只警告一次。
 - 命令执行引起的事件在"层数 + 1"上触发。层数超过 8 时，交出的命令丢掉；每次玩家操作只打印一次警告。
 - 玩家命令在 client 只有一个执行函数：由 `client/src/control.rs` 的 `apply` 改写而来，放在 `client/src/hooks.rs`。`Give` 放不下的掉在玩家脚下；`Drop` 从格子中心往上 0.2 扔出；`Damage` 按魔法伤害；`Fire` 取较长的着火时间；`Potion` 是（效果，刻，等级）；`Message` 写进快捷栏上方的提示。
 
@@ -137,6 +139,8 @@ ctx.cmds (按交出顺序)
 | `MobSpawn` | `Mobs::populate`（自然生成）；新的 `Mobs::spawn_egg`（刷怪蛋） | sim | `interact.rs` 里刷怪蛋放生物的代码挪进 `spawn_egg`，取消时返回 `None`，client 不扣刷怪蛋 |
 | `MobDrops` | `Mobs::loot` | sim | 改成先收集掉落列表、触发事件，再按列表掉出 |
 | `PlayerTick` | `camera.rs` 现在调用 `control::effects` 的位置 | client | 活着、没在睡觉时 |
+
+没接上事件的分支（以后按需要再接）：`dig` 里森罗酒馆桶和黑板的拆除、海龟蛋和鸡蛋减一个、敲活塞头连带的底座，不触发方块被破坏事件或不带玩家；Effortless 建造的批量挖、放走 `dig_quiet` / `place`，不触发事件（改写前 InControl 也不管它们）。
 
 左键、右键、使用物品和玩家每刻在 client 触发，原因是交互的编排（哪只手、潜行绕过、右键延迟）现在都在 client。这和 NeoForge 一样：`RightClickBlock` 这类事件在客户端和服务器两边都触发。以后服务器有了自己的交互编排，在同样的位置也调用触发。
 
