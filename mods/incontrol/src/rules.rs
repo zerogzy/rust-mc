@@ -256,8 +256,8 @@ impl Rule {
             Check::Height(e) => e.test(a.pos.y as i64),
             Check::MinHeight(h) => a.pos.y as i64 >= *h,
             Check::MaxHeight(h) => a.pos.y as i64 <= *h,
-            Check::MinDist(d) => a.player.as_ref().is_none_or(|p| p.0.floor().as_ivec3().distance_squared(a.pos) as f64 >= d * d),
-            Check::MaxDist(d) => a.player.as_ref().is_some_and(|p| p.0.floor().as_ivec3().distance_squared(a.pos) as f64 <= d * d),
+            Check::MinDist(d) => a.player.as_ref().is_none_or(|p| p.0.floor().distance_squared(a.pos.as_dvec3()) >= d * d),
+            Check::MaxDist(d) => a.player.as_ref().is_some_and(|p| p.0.floor().distance_squared(a.pos.as_dvec3()) <= d * d),
             Check::Block(l, off) => l.block(a.block(a.spot + *off)),
             Check::Held(l, lack) => l.item(held(a, 0)) != *lack,
             Check::Off(l, lack) => l.item(held(a, 1)) != *lack,
@@ -390,7 +390,13 @@ fn expr(v: &Value) -> Result<Expr, String> {
 /// "minecraft:diamond" / "3 minecraft:diamond" / {"item": ..., "count": n}
 fn stack(v: &Value) -> Result<(String, u8), String> {
     let (n, k) = match v {
-        Value::Object(o) => (o.get("item").and_then(Value::as_str).unwrap_or("").to_string(), o.get("count").and_then(num).unwrap_or(1.0) as u8),
+        Value::Object(o) => {
+            let k = match o.get("count") {
+                None => 1,
+                Some(c) => num(c).filter(|f| (1.0..=64.0).contains(f)).ok_or_else(|| format!("count {c} 要是 1 到 64"))? as u8,
+            };
+            (o.get("item").and_then(Value::as_str).unwrap_or("").to_string(), k)
+        }
         _ => {
             let s = v.as_str().ok_or_else(|| format!("{v} 不是物品"))?.trim();
             match s.split_once(' ') {
@@ -435,7 +441,16 @@ fn parse(v: &Value) -> Result<Rule, String> {
     let o = v.as_object().ok_or("不是 {…}")?;
     let mut r = Rule { checks: Vec::new(), result: Verdict::Default, cont: false, timeout: 20, acts: Acts::default() };
     let off = match o.get("blockoffset") {
-        Some(b) => IVec3::new(b.get("x").and_then(num).unwrap_or(0.0) as i32, b.get("y").and_then(num).unwrap_or(0.0) as i32, b.get("z").and_then(num).unwrap_or(0.0) as i32),
+        Some(b) => {
+            // 不写的轴是 0；写了就要是 -64..=64 的数（再远的格子本来也不在附近）
+            let axis = |k: &str| -> Result<i32, String> {
+                match b.get(k) {
+                    None => Ok(0),
+                    Some(v) => num(v).filter(|f| (-64.0..=64.0).contains(f)).map(|f| f as i32).ok_or_else(|| format!("blockoffset.{k} 要是 -64 到 64 的数")),
+                }
+            };
+            IVec3::new(axis("x")?, axis("y")?, axis("z")?)
+        }
         None => IVec3::ZERO,
     };
     let a = &mut r.acts;
@@ -502,36 +517,55 @@ fn parse(v: &Value) -> Result<Rule, String> {
                 }
             }
             "continue" => r.cont = flag(v)?,
-            "timeout" => r.timeout = int(v)?.max(1) as u32,
+            "timeout" => r.timeout = int(v)?.clamp(1, u32::MAX as i64) as u32,
             "message" => a.message = Some(v.as_str().ok_or("message 要是字")?.to_string()),
             "give" => a.give = list(v).into_iter().map(stack).collect::<Result<_, _>>()?,
             "drop" => a.drop = list(v).into_iter().map(stack).collect::<Result<_, _>>()?,
-            "damage" => a.damage = v.as_str().and_then(|s| s.split('=').next_back()).and_then(|s| s.trim().parse().ok()).or_else(|| num(v).map(|f| f as f32)).ok_or("damage 认不出")?,
+            "damage" => a.damage = v.as_str().and_then(|s| s.split('=').next_back()).and_then(|s| s.trim().parse().ok()).or_else(|| num(v).map(|f| f as f32)).filter(|d: &f32| d.is_finite()).ok_or("damage 认不出")?,
             "fire" => a.fire = int(v)? as i32,
             "potion" | "potionnoparticles" => {
                 for p in list(v) {
                     let s = p.as_str().ok_or("potion 要是字")?;
-                    // 效果,时长(刻),等级
+                    // 效果,时长(刻),等级；时长不写是 20，等级不写是 0；写了就要是数
                     let f: Vec<&str> = s.split(',').collect();
-                    let name = f[0].strip_prefix("minecraft:").unwrap_or(f[0]).to_string();
-                    a.potion.push((name, f.get(1).and_then(|t| t.trim().parse().ok()).unwrap_or(20), f.get(2).and_then(|t| t.trim().parse().ok()).unwrap_or(0)));
+                    let name = f[0].trim().strip_prefix("minecraft:").unwrap_or(f[0].trim()).to_string();
+                    if modapi::Effect::parse(&name).is_none() {
+                        return Err(format!("没有效果 {name}"));
+                    }
+                    let ticks = match f.get(1) {
+                        None => 20,
+                        Some(t) => t.trim().parse::<i32>().ok().filter(|&t| t > 0).ok_or_else(|| format!("potion 时长 {t} 要是正整数"))?,
+                    };
+                    let amp = match f.get(2) {
+                        None => 0,
+                        Some(t) => t.trim().parse::<u8>().ok().filter(|&a| a <= 127).ok_or_else(|| format!("potion 等级 {t} 要是 0 到 127"))?,
+                    };
+                    a.potion.push((name, ticks, amp));
                 }
             }
             "setblock" => {
                 let s = v.as_str().or_else(|| v.get("block").and_then(Value::as_str)).ok_or("setblock 认不出")?;
                 a.set_block = Some(world::id_of(s.strip_prefix("minecraft:").unwrap_or(s)).ok_or_else(|| format!("没有方块 {s}"))?);
             }
-            "healthset" => a.health[0] = Some(num(v).ok_or("healthset")? as f32),
-            "healthmultiply" => a.health[1] = Some(num(v).ok_or("healthmultiply")? as f32),
-            "healthadd" => a.health[2] = Some(num(v).ok_or("healthadd")? as f32),
+            "healthset" => a.health[0] = Some(num(v).map(|f| f as f32).filter(|f| f.is_finite()).ok_or("healthset 要是数")?),
+            "healthmultiply" => a.health[1] = Some(num(v).map(|f| f as f32).filter(|f| f.is_finite()).ok_or("healthmultiply 要是数")?),
+            "healthadd" => a.health[2] = Some(num(v).map(|f| f as f32).filter(|f| f.is_finite()).ok_or("healthadd 要是数")?),
             "nodespawn" => a.keep = flag(v)?,
             "item" => {
-                let span = o.get("itemcount").and_then(Value::as_str).and_then(|s| s.split('/').next()).map(|s| {
-                    let mut p = s.split('-').map(|x| x.trim().parse::<u8>().unwrap_or(1));
-                    let a = p.next().unwrap_or(1);
-                    (a, p.next().unwrap_or(a))
-                });
-                let (lo, hi) = span.unwrap_or((1, 1));
+                // itemcount："2-5"（2 到 5 个）或 "3"；按抢夺分档的 "/" 后面几档不认，只取第一档
+                let (lo, hi) = match o.get("itemcount") {
+                    None => (1, 1),
+                    Some(c) => {
+                        let s = c.as_str().ok_or("itemcount 要是字，比如 \"2-5\"")?;
+                        let first = s.split('/').next().unwrap_or("");
+                        let n: Vec<u8> = first.split('-').map(|x| x.trim().parse::<u8>()).collect::<Result<_, _>>().map_err(|_| format!("itemcount {s} 认不出"))?;
+                        match n.as_slice() {
+                            [a] => (*a, *a),
+                            [a, b] => (*a, *b),
+                            _ => return Err(format!("itemcount {s} 认不出")),
+                        }
+                    }
+                };
                 for s in list(v) {
                     let (n, _) = stack(s)?;
                     a.add.push((n, lo, hi.max(lo)));
@@ -566,6 +600,33 @@ mod tests {
 
     fn ask<'a, 'w>(pos: IVec3, held: Option<&'static str>, ctx: &'a mut Ctx<'w>) -> Ask<'a, 'w> {
         Ask { pos, spot: pos, mob: Some(("cow", false)), player: Some((DVec3::ZERO, held, None, [None; 4])), placing: None, ctx }
+    }
+
+    /// 写坏的值：这一条报错（跳过），不崩，也不悄悄换成默认值。
+    #[test]
+    fn bad_values_rejected() {
+        let one = |j: &str| parse(&serde_json::from_str::<Value>(j).unwrap());
+        // timeout 截成 u32 以后不能变成 0（每刻 tick % 0 会崩）
+        assert!(one(r#"{"timeout": 4294967296, "give": "minecraft:diamond"}"#).unwrap().timeout > 0);
+        assert_eq!(one(r#"{"timeout": -5}"#).unwrap().timeout, 1);
+        for bad in [
+            r#"{"potion": "minecraft:absorption,100,255"}"#,
+            r#"{"potion": "minecraft:speed,abc,0"}"#,
+            r#"{"potion": "minecraft:no_such_effect,100,0"}"#,
+            r#"{"item": "minecraft:diamond", "itemcount": "a-b"}"#,
+            r#"{"item": "minecraft:diamond", "itemcount": 3}"#,
+            r#"{"give": {"item": "minecraft:diamond", "count": "x"}}"#,
+            r#"{"healthset": "NaN"}"#,
+            r#"{"healthadd": 1e40}"#,
+            r#"{"damage": "inf"}"#,
+            r#"{"block": "minecraft:dirt", "blockoffset": {"y": 10000000000}}"#,
+            r#"{"block": "minecraft:dirt", "blockoffset": {"y": "abc"}}"#,
+        ] {
+            assert!(one(bad).is_err(), "应报错：{bad}");
+        }
+        let ok = one(r#"{"potion": "minecraft:speed,100,1", "item": "minecraft:diamond", "itemcount": "2-5"}"#).unwrap();
+        assert_eq!(ok.acts.potion, [("speed".to_string(), 100, 1)]);
+        assert_eq!(ok.acts.add, [("diamond".to_string(), 2, 5)]);
     }
 
     #[test]
