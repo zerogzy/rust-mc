@@ -669,6 +669,44 @@ mod tests {
         assert_eq!(take_log().len(), 8);
     }
 
+    fn init_fan(r: &mut Registrar) {
+        r.on::<BlockBroken>(Prio::Normal, |ev, ctx| {
+            log("broken");
+            // 6 个邻格都填上石头再拆：每层分 6 叉，层数上限挡不住总量（6^8 次）
+            for d in [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_Z] {
+                ctx.cmd(Cmd::SetBlock(ev.pos + d, STONE));
+                ctx.cmd(Cmd::Break(ev.pos + d));
+            }
+        });
+    }
+
+    /// 命令总数上限（D6）：一次交很多条只执行 MAX_CMDS 条；分叉的连锁也能结束，执行的命令不超过上限，只警告一次。
+    #[test]
+    fn commands_stop_at_max_cmds() {
+        use crate::place::MAX_CMDS;
+        let mut lv = Level::new(1);
+        let air = |_: IVec3| AIR;
+        let mut e = Edits::new(&air, &mut lv);
+        e.run((0..MAX_CMDS + 500).map(|i| Cmd::Message(i.to_string())).collect());
+        assert!(e.warned);
+        assert_eq!(e.spent, MAX_CMDS);
+        drop(e);
+        assert_eq!(lv.events.iter().filter(|ev| matches!(ev, crate::level::Event::Cmd(_))).count(), MAX_CMDS as usize);
+
+        const M: ModDef = ModDef { id: "m", deps: &[], init: init_fan };
+        let mut lv = Level::new(1);
+        lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+        let ground = |p: IVec3| if p.y < 64 { STONE } else { AIR };
+        take_log();
+        let mut e = Edits::new(&ground, &mut lv);
+        e.run(vec![Cmd::Break(IVec3::new(0, 60, 0))]);
+        assert!(e.warned, "应碰到上限");
+        assert_eq!(e.spent, MAX_CMDS, "执行的命令不超过上限");
+        drop(e);
+        // 每次拆掉触发一次 BlockBroken，拆的次数不超过执行的命令数
+        assert!(take_log().len() <= MAX_CMDS as usize);
+    }
+
     fn init_swap(r: &mut Registrar) {
         let gold = || world::blocks::reg().default_of("gold_block").unwrap();
         r.on::<BreakBlock>(Prio::Normal, move |ev, ctx| ctx.cmd(Cmd::SetBlock(ev.pos, gold())));

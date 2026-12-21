@@ -14,13 +14,12 @@ use world::{AIR, BlockId, WORLD_HEIGHT};
 
 pub const E: usize = 0;
 pub const W: usize = 1;
-/// 一个 `Edits` 里最多执行几条事件交出的命令（design.md D6）。
-pub const MAX_CMDS: u32 = 100_000;
-
 pub const UP: usize = 2;
 pub const DOWN: usize = 3;
 pub const S: usize = 4;
 pub const N: usize = 5;
+/// 一个 `Edits` 里最多执行几条事件交出的命令（design.md D6）。
+pub const MAX_CMDS: u32 = 100_000;
 pub(crate) const HORIZONTAL: [usize; 4] = [N, E, S, W];
 /// 邻居更新的顺序（BlockBehaviour.UPDATE_SHAPE_ORDER）。
 const UPDATE_ORDER: [usize; 6] = [W, E, N, S, DOWN, UP];
@@ -173,7 +172,7 @@ pub struct Edits<'a> {
     /// 这次操作已经警告过命令嵌套太深了。
     pub(crate) warned: bool,
     /// 这批改动里已经执行了几条事件命令（总数上限 `MAX_CMDS`）。
-    spent: u32,
+    pub(crate) spent: u32,
 }
 
 /// 处理器看到的世界：先看这批改过的。
@@ -396,14 +395,14 @@ impl<'a> Edits<'a> {
         let keep = std::mem::replace(&mut self.depth, layer);
         for c in cmds {
             // 总数上限：每层交很多条时，层数上限挡不住总量
-            self.spent += 1;
-            if self.spent > MAX_CMDS {
+            if self.spent >= MAX_CMDS {
                 if !self.warned {
                     self.warned = true;
                     eprintln!("事件处理器交出的命令超过 {MAX_CMDS} 条，后面的丢掉了");
                 }
                 break;
             }
+            self.spent += 1;
             match c {
                 Cmd::SetBlock(p, id) => self.set(p, id),
                 Cmd::Break(p) => {
