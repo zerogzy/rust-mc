@@ -418,6 +418,27 @@ fn use_on_cancel_chest_stays_closed() {
     assert!(!g.opened(), "箱子的界面不应打开");
 }
 
+/// 潜行空手右键 (0,64,1) 的箱子，返回有没有抱起来。
+fn sneak_lift_chest(mods: &[&ModDef]) -> bool {
+    let mut g = Rig::on_stone(mods);
+    g.chest_at(IVec3::new(0, 64, 1));
+    g.p.x_rot = 48.0;
+    g.inv.items = [None; 36];
+    g.inv.offhand = None;
+    g.it.press_use();
+    g.it.tick(&mut g.p, true, &mut g.inv, &mut g.w, &mut g.lv, &mut nobody(&mut g.mobs));
+    g.inv.carry.is_some()
+}
+
+// mod-events / 右键方块事件：在主手和副手处理之前触发，取消了这次右键什么都不做（Carry On 搬方块也算在内）
+#[test]
+fn use_on_cancel_stops_carry_on_lift() {
+    clear_all();
+    assert!(sneak_lift_chest(&[]), "前提：没有处理器时潜行空手右键能抱起箱子");
+    assert!(!sneak_lift_chest(&[&NO_USE_ON]), "右键方块事件取消后不应抱起箱子");
+    assert_eq!(count("use_on"), 1, "右键方块事件应触发一次");
+}
+
 fn record_use_on(r: &mut Registrar) {
     r.on::<UseItemOn>(Prio::Normal, |ev, _| {
         bump("use_on");

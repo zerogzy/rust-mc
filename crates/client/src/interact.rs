@@ -1433,6 +1433,16 @@ impl Interact {
             self.put(p, shift, inv, w, lv, b);
             return;
         }
+        // 规则 rightclicks.json / placeevents.json
+        // 右键方块事件：在主手、副手之前触发一次，取消了两只手都不处理。
+        // NeoForge 的 RightClickBlock 在物品 useOn 之前，所以也在搬方块、扳手拉线、拴绳点栅栏之前；
+        // 指着动物、展示框这些时 hit_block 是 None，不触发
+        if let Some(h) = self.hit_block(w) {
+            let mut ev = sim::hooks::UseItemOn { pos: h.pos, state: at(w, h.pos), face: h.normal, actor: &crate::hooks::actor(p, inv), cancel: false };
+            if crate::hooks::fire::<sim::hooks::UseItemOn>(lv, w, &mut ev) {
+                return;
+            }
+        }
         if shift && inv.selected_stack().is_none() && inv.offhand.is_none() && !p.riding && self.lift(p, inv, w, lv, b) {
             self.right_click_delay = 6;
             return;
@@ -1466,14 +1476,6 @@ impl Interact {
         {
             self.events.push(Event::Swing);
             return;
-        }
-        // 规则 rightclicks.json / placeevents.json
-        // 右键方块事件：在主手、副手之前触发一次，取消了两只手都不处理
-        if let Some(h) = hit {
-            let mut ev = sim::hooks::UseItemOn { pos: h.pos, state: at(w, h.pos), face: h.normal, actor: &crate::hooks::actor(p, inv), cancel: false };
-            if crate::hooks::fire::<sim::hooks::UseItemOn>(lv, w, &mut ev) {
-                return;
-            }
         }
         // 使用物品事件：没指着方块、手里有东西时触发一次（主手有东西算主手，否则算副手），取消了这次不用
         if hit.is_none()
