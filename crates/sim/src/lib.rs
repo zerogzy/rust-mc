@@ -5,7 +5,6 @@
 
 pub mod backpack;
 pub mod collide;
-pub mod control;
 pub mod farm;
 pub mod firework;
 pub mod food;

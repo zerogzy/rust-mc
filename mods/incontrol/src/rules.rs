@@ -5,14 +5,13 @@
 //! 原版有、这里没有的条件（生物群系、结构、维度、难度、季节、阶段……）写了就整条规则不生效，启动时打印出来。
 //! 没写规则时什么也不做：每个钩子先看列表是不是空的。
 
-use crate::item::Stack;
-use glam::{DVec3, IVec3};
+use modapi::{DVec3, IVec3, Stack};
 use serde_json::Value;
 use std::path::Path;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
-use world::BlockId;
-use world::blocks::reg;
+use modapi::world::{self, BlockId};
+use modapi::world::blocks::reg;
 
 /// 结果：允许、不许、照常。
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
