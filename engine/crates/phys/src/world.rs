@@ -393,6 +393,12 @@ impl World {
         self.step_with(&Empty);
     }
 
+    /// 有新的地形加载进来了：扔掉缓存里"没加载"的记录，下一步所有物体重查一遍（压在上面等着的物体就能接着动）。
+    pub fn terrain_loaded(&mut self) {
+        self.cache.forget_unloaded();
+        self.recheck = true;
+    }
+
     /// 地形在区段 s 里变了：作废缓存，叫醒挨着它的物体。
     pub fn terrain_changed(&mut self, s: IVec3) {
         self.cache.invalidate(s);
@@ -484,7 +490,8 @@ impl World {
                 continue;
             }
             let inside = self.reach[i].is_some_and(|(lo, hi)| tight.0.cmpge(lo).all() && tight.1.cmple(hi).all());
-            let moved = !inside || self.pinned[i] || self.recheck;
+            // 压在没加载地形上的物体不动，不每步重取：等 terrain_loaded 再查。
+            let moved = !inside || self.recheck;
             if !moved && (now + i as u64) % STAMP_EVERY != 0 {
                 continue;
             }

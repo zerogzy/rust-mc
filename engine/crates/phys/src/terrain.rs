@@ -95,6 +95,11 @@ impl TerrainCache {
         }
     }
 
+    /// 扔掉"没加载"的记录（地形加载进来以后重查）。
+    pub fn forget_unloaded(&mut self) {
+        self.sections.retain(|_, t| t.is_some());
+    }
+
     pub fn clear(&mut self) {
         self.sections.clear();
         self.stamps.clear();

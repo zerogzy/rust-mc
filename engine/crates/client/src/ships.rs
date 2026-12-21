@@ -1,4 +1,4 @@
-//! 船（物理结构，`crates\phys`）接进客户端：物理线程、地形镜像、出网格和光照、每帧的变换（P5，见 P5接入方案.md）。
+//! 船（物理结构，`crates\phys`）接进客户端：物理线程、地形镜像、出网格和光照、每帧的变换（P5，见 `文档\物理\P5接入方案.md`）。
 //!
 //! - 物理线程（`phys::runner`）读地形用 `Cols`：客户端加载着的列的镜像（共享 `Arc<Column>`，不复制方块）。
 //!   每 8 帧按视距对一遍；改方块的区段（`Streamer::changed`）当帧更新并通知物理。没加载的列返回 None（物理当"还没加载"，不当空气）。
@@ -173,6 +173,7 @@ impl Ships {
         if self.frame % 8 == 0 {
             let r = streamer.view + 2;
             let mut g = self.cols.0.write().unwrap();
+            let mut loaded = false;
             g.retain(|k, _| (k.0 - cam_col.0).abs() <= r && (k.1 - cam_col.1).abs() <= r);
             for dz in -r..=r {
                 for dx in -r..=r {
@@ -180,7 +181,7 @@ impl Ships {
                     match streamer.column(k.0, k.1) {
                         Some(col) => {
                             if g.get(&k).is_none_or(|old| !Arc::ptr_eq(old, &col)) {
-                                g.insert(k, col);
+                                loaded |= g.insert(k, col).is_none();
                             }
                         }
                         None => {
@@ -188,6 +189,10 @@ impl Ships {
                         }
                     }
                 }
+            }
+            drop(g);
+            if loaded {
+                runner.send(|w| w.terrain_loaded());
             }
         }
         self.snap = runner.snapshot();
