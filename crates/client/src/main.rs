@@ -936,6 +936,7 @@ impl App {
                     use sim::mob::{flag, kind::ALL};
                     let c = &mut self.camera;
                     c.mobs = sim::mob::Mobs::new(5);
+                    c.mobs.set_hooks(hooks::shared());
                     c.mobs.freeze = true;
                     for (i, k) in ALL.into_iter().enumerate() {
                         for row in 0..4 {
@@ -1942,6 +1943,7 @@ impl App {
             c.lv.stands.push(Stand { pos, old: pos, vel: DVec3::ZERO, yaw: 180.0 + i as f32 * 45.0, gear, hit: 0, on_ground: true });
         }
         c.mobs = sim::mob::Mobs::new(5);
+        c.mobs.set_hooks(hooks::shared());
         c.mobs.freeze = what != "ride";
         let post = IVec3::new(7, 64, 4);
         self.streamer.set_block(post.x, post.y, post.z, r.default_of("oak_fence").unwrap());
@@ -2208,6 +2210,7 @@ impl App {
             (b.items[0], b.items[1], b.items[2]) = (Stack::named("wheat_seeds", 12), Stack::named("egg", 3), Stack::named("dung_block", 5));
         }
         c.mobs = sim::mob::Mobs::new(5);
+        c.mobs.set_hooks(hooks::shared());
         c.mobs.freeze = true;
         c.mobs.add_hive(IVec3::new(0, 65, 1));
         let kinds = [Kind::Cow, Kind::Pig, Kind::Sheep, Kind::Chicken, Kind::Rat, Kind::Rat, Kind::Sparrow, Kind::Sparrow, Kind::Sparrow, Kind::Sparrow, Kind::Scarecrow];
