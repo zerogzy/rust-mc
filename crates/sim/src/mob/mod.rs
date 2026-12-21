@@ -401,8 +401,8 @@ pub struct Mobs {
     pub cages: Vec<IVec3>,
     /// 放过的蜜蜂喂食器。
     pub feeders: HashSet<IVec3>,
-    /// 玩家在哪、两只手拿着什么（规则 loot.json 用）。
-    hand: (DVec3, Option<&'static str>, Option<&'static str>),
+    /// 玩家在哪、两只手拿着什么、身上穿着什么（生物掉落事件的 near 用）。
+    hand: (DVec3, Option<&'static str>, Option<&'static str>, [Option<&'static str>; 4]),
     /// 屠宰刀宰的（ButcherKnifeItem.killAndDrop：mob.lootTable 换成这张）。
     butcher: Option<&'static str>,
     /// 屠宰工艺 AnimalCare 的营养：原版把一个 AnimalCareProvider 实例注册给所有牛，所有牛共用这一个值，也不存档（每次进游戏回到 0.3）。
@@ -458,7 +458,7 @@ impl Mobs {
             stores: Vec::new(),
             cages: Vec::new(),
             feeders: HashSet::new(),
-            hand: (DVec3::ZERO, None, None),
+            hand: (DVec3::ZERO, None, None, [None; 4]),
             butcher: None,
             cow_care: 0.3,
             spent: HashMap::new(),
@@ -770,7 +770,7 @@ impl Mobs {
                     i += 1;
                 }
             }
-            let near = (by == PLAYER).then_some(crate::hooks::Who { pos: self.hand.0, held: self.hand.1, off: self.hand.2, worn: [None; 4] });
+            let near = (by == PLAYER).then_some(crate::hooks::Who { pos: self.hand.0, held: self.hand.1, off: self.hand.2, worn: self.hand.3 });
             let mut ev = crate::hooks::MobDrops { kind: m.kind, baby: m.baby(), pos: m.pos, by_player: by == PLAYER, near, drops };
             self.fire::<crate::hooks::MobDrops>(v, &mut ev, false);
             for stack in ev.drops {
@@ -915,7 +915,7 @@ impl Mobs {
 
     /// 走一刻。做了什么写在 self.out 里，调用方取走。
     pub fn tick(&mut self, v: &impl View, env: &Env) {
-        self.hand = (env.pos, env.held, env.off);
+        self.hand = (env.pos, env.held, env.off, env.worn);
         self.world = world_of(env);
         if self.freeze {
             return;
@@ -1439,7 +1439,7 @@ impl Mobs {
             }
             let baby = i > 0 && self.f() < if kind.bear() { 0.6 } else { 0.1 };
             let pos = DVec3::new(x as f64 + 0.5, y as f64, z as f64 + 0.5);
-            let near = Some(crate::hooks::Who { pos: env.pos, held: env.held, off: env.off, worn: [None; 4] });
+            let near = Some(crate::hooks::Who { pos: env.pos, held: env.held, off: env.off, worn: env.worn });
             let mut ev = crate::hooks::MobSpawn { kind, pos, baby, why: crate::hooks::Why::Natural, health: kind.spec().hp, keep: false, near, cancel: false };
             self.fire::<crate::hooks::MobSpawn>(v, &mut ev, true);
             if ev.cancel {
