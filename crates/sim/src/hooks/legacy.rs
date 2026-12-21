@@ -11,8 +11,14 @@ use world::blocks::reg;
 
 /// 注册瞬间熔炼和草帽两个处理器。
 pub fn register(r: &mut Registrar) {
-    r.on::<BlockDrops>(Prio::First, instant_smelting);
-    r.on::<BlockDrops>(Prio::First, straw_hat);
+    // 合成一个处理器：每次掉落少一次间接调用；不是玩家挖的（爆炸、命令）第一行就返回
+    r.on::<BlockDrops>(Prio::First, |ev, ctx| {
+        if ev.actor.is_none() {
+            return;
+        }
+        instant_smelting(ev, ctx);
+        straw_hat(ev, ctx);
+    });
 }
 
 /// 森罗厨房 InstantSmeltingEffect.onGetDrops：带瞬间熔炼（等级 a）挖矿，掉落里前 a+1 个能烧的换成熔炼结果。
