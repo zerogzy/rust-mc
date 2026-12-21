@@ -1,0 +1,11 @@
+--- a/crates/client/src/gui/screen.rs
++++ b/crates/client/src/gui/screen.rs
+@@ -96,7 +96,7 @@
+     fn key(self) -> &'static str {
+         match self {
+             Tab::Items(i) if i >= world::food::FIRST_TAB => world::food::mod_tab(i - world::food::FIRST_TAB).0,
+-            Tab::Items(i) => ["itemGroup.buildingBlocks", "itemGroup.coloredBlocks", "itemGroup.natural", "itemGroup.functional", "itemGroup.redstone", "itemGroup.tools", "itemGroup.combat", "itemGroup.foodAndDrink", "itemGroup.ingredients", "itemGroup.spawnEggs", "itemGroup.guns", "furniture.itemGroup"][i],
++            Tab::Items(i) => ["itemGroup.buildingBlocks", "itemGroup.coloredBlocks", "itemGroup.natural", "itemGroup.functional", "itemGroup.redstone", "itemGroup.tools", "itemGroup.combat", "itemGroup.foodAndDrink", "itemGroup.ingredients", "itemGroup.spawnEggs", "itemGroup.guns", "furniture.itemGroup.refurbished_furniture"][i],
+             Tab::Search => "itemGroup.search",
+             Tab::Inventory => "itemGroup.inventory",
+         }

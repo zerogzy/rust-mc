@@ -1,0 +1,15 @@
+--- a/tools/食物导出/导出.py
++++ b/tools/食物导出/导出.py
+@@ -169,8 +169,12 @@
+             m = jread(ns, f"assets/{ns}/textures/{p}.png.mcmeta")
+             if m: files[key + ".mcmeta"] = m
+     return t
++# 模组自己引用错的模型：玉米乐事 nachos_block 吃剩那格写的是 shepherds_pie_block_leftover，农夫乐事里叫 ..._leftovers
++#（原版游戏里这格也是紫黑缺模型；这里指向它本来想要的那个）
++MODEL_FIX = {"farmersdelight:block/shepherds_pie_block_leftover": "farmersdelight:block/shepherds_pie_block_leftovers"}
+ def model(ref):
+     """写出模型，返回咱们的路径"""
++    ref = MODEL_FIX.get(ref, ref)
+     m = res(ref, "models")
+     if m is None: missing.add(ref); return ref
+     ns = ref.split(":", 1)[0] if ":" in ref else "minecraft"
