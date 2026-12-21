@@ -287,6 +287,7 @@ fn cancel_dig() {
     g.inv.items[0] = Some(stack("iron_pickaxe", 1));
     g.p.x_rot = 90.0;
     g.lv.events.clear();
+    let tired = g.p.vitals.exhaustion;
     g.it.press_attack();
     g.it.attack_down = true;
     let mut n = 0;
@@ -301,6 +302,8 @@ fn cancel_dig() {
     assert!(pops(&g.lv.events).is_empty() && throws(&g.lv.events).is_empty(), "不应有掉落：{:?}", pops(&g.lv.events));
     let pick = g.inv.items[0].expect("铁镐应还在");
     assert_eq!((pick.name(), pick.damage), ("iron_pickaxe", 0), "铁镐耐久不变");
+    // 规格：玩家不因此消耗饥饿
+    assert_eq!(g.p.vitals.exhaustion, tired, "取消挖掘不应加疲劳");
 }
 
 // ---------------- 放置事件 ----------------
