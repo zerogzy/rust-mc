@@ -28,7 +28,7 @@ cargo test -p sim          # 测某个 crate
 | `docs\交接单\` | 每批搬运模组的进度、偏差和测试办法：科技、食物、材质包、WarBorn、精妙背包 | 进 |
 | `reference\` | 只读的参考资料：原版 26.3 反编译源码、参考光影包（Derivative、iterationT）、从原版整理出来的交互参考和渲染参考 | 只有那两份 .md 进 |
 | `tools\` | 从原版或模组导出数据的脚本（`*导出\`），生成 `crates\*\data\` 里的 .bin；`模型比对\` 是比对原版模型的工具 | 进；第三方 jar 和原版客户端不进 |
-| `docs\` 根下 | `review-and-testing.md`（测试和审查规则）、`lessons.md` / `lessons-summary.md`（踩坑记录） | 进 |
+| `docs\` 根下 | `待办.md`（留着以后研究的事）、`review-and-testing.md`（测试和审查规则）、`lessons.md` / `lessons-summary.md`（踩坑记录） | 进 |
 | `openspec\` | OpenSpec：`specs\` 是已定的需求，`changes\` 是进行中和归档的变更 | 进 |
 | `research\` | 模型研究的成果：要搬的模组的模型、动画怎么搬才不出错，含清单、标准答案、审查报告 | 进 |
 
