@@ -512,9 +512,14 @@ impl Mobs {
     /// 交出的命令放进 out.events（Event::Cmd），由 client 执行（方块命令交给 Edits::run）。
     #[inline]
     fn fire<E: crate::hooks::Event>(&mut self, v: &dyn View, ev: &mut E::Of<'_>, now: bool) {
-        if !self.hooks.has::<E>() {
-            return;
+        if self.hooks.has::<E>() {
+            self.fire_slow::<E>(v, ev, now);
         }
+    }
+
+    /// fire 的冷路径：没人订阅时调用点只剩一次判断，不内联这一大段。
+    #[inline(never)]
+    fn fire_slow<E: crate::hooks::Event>(&mut self, v: &dyn View, ev: &mut E::Of<'_>, now: bool) {
         if now {
             count_alive(&self.list, &mut self.tally);
         }
