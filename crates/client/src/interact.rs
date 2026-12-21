@@ -1433,19 +1433,20 @@ impl Interact {
             self.put(p, shift, inv, w, lv, b);
             return;
         }
+        if shift && inv.selected_stack().is_none() && inv.offhand.is_none() && !p.riding && self.lift(p, inv, w, lv, b) {
+            self.right_click_delay = 6;
+            return;
+        }
         // 规则 rightclicks.json / placeevents.json
         // 右键方块事件：在主手、副手之前触发一次，取消了两只手都不处理。
-        // NeoForge 的 RightClickBlock 在物品 useOn 之前，所以也在搬方块、扳手拉线、拴绳点栅栏之前；
+        // NeoForge 的 RightClickBlock 在物品 useOn 之前，所以在扳手拉线、拴绳点栅栏之前；
+        // Carry On 以 HIGH 优先级订阅同一事件、搬成了就取消，所以放下、抱起在它之前（搬成了不触发）。
         // 指着动物、展示框这些时 hit_block 是 None，不触发
         if let Some(h) = self.hit_block(w) {
             let mut ev = sim::hooks::UseItemOn { pos: h.pos, state: at(w, h.pos), face: h.normal, actor: &crate::hooks::actor(p, inv), cancel: false };
             if crate::hooks::fire::<sim::hooks::UseItemOn>(lv, w, &mut ev) {
                 return;
             }
-        }
-        if shift && inv.selected_stack().is_none() && inv.offhand.is_none() && !p.riding && self.lift(p, inv, w, lv, b) {
-            self.right_click_delay = 6;
-            return;
         }
         let eye = p.pos + DVec3::new(0.0, p.eye_height_target() as f64, 0.0);
         if let Some(Wire::Node(q)) = self.wire {

@@ -430,13 +430,13 @@ fn sneak_lift_chest(mods: &[&ModDef]) -> bool {
     g.inv.carry.is_some()
 }
 
-// mod-events / 右键方块事件：在主手和副手处理之前触发，取消了这次右键什么都不做（Carry On 搬方块也算在内）
+// design.md D7：Carry On 和原模组一样先于右键方块事件处理，搬成了就不触发事件，取消事件挡不住搬运
 #[test]
-fn use_on_cancel_stops_carry_on_lift() {
+fn carry_on_lift_before_use_on() {
     clear_all();
     assert!(sneak_lift_chest(&[]), "前提：没有处理器时潜行空手右键能抱起箱子");
-    assert!(!sneak_lift_chest(&[&NO_USE_ON]), "右键方块事件取消后不应抱起箱子");
-    assert_eq!(count("use_on"), 1, "右键方块事件应触发一次");
+    assert!(sneak_lift_chest(&[&NO_USE_ON]), "右键方块事件的处理器取消时，仍应抱起箱子");
+    assert_eq!(count("use_on"), 0, "抱起成功时不应触发右键方块事件");
 }
 
 fn record_use_on(r: &mut Registrar) {
