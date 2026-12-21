@@ -1,0 +1,37 @@
+schema: spec-driven
+
+context: |
+  Language: 简体中文
+  All artifacts must be written in 简体中文.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+
+  项目：rust-mc。用 Rust + Vulkan 从头写的 MC 式游戏：性能优先，不兼容原版，要联机，光影做在游戏里、参数可调。
+  贴图、模型、声音在首次运行时从本机的官方 jar 读取，不随程序分发。
+  - 仓库根目录是 Cargo 工作区，模块在 crates/：client（游戏本体：窗口、输入、界面、玩法和模组的客户端部分）、server（专用服务器）、
+    sim（客户端和服务器共用的模拟）、world（方块、区块、地形、网格化、光照）、gfx（Vulkan 渲染和光影）、assets（从 jar 读取并烘焙资源）、
+    phys（方块搭的刚体物理）、geo（GeckoLib 模型动画）、computer（ComputerCraft 的 Lua 电脑）、earth、audio、jobs、profile。
+  - shaders/ 光影着色器，rules/ 玩法规则 json，run/ 游戏运行时写的东西（存档、设置、预设、截图、跑分），路径统一从 crates/client/src/paths.rs 取。
+  - tools/ 从原版或模组导出数据的脚本，生成 crates/*/data/ 里的数据文件。
+
+  关键约束：
+  - 原版玩法照原版 26.3 的源码写（reference/原版源码-26.3/），模组照模组源码搬；和原版、模组不一致的地方要在设计里写明是有意的偏差。
+  - 每个阶段都要有基准测试数字（帧率、帧时间、启动时间），影响性能的变更要给改前改后的数字。
+  - 原版和模组的资源、源码不进仓库，仓库只在本机，不推到任何远端。
+
+  总体设计以 docs/总纲/计划.md 为准，原版内容的取舍以 docs/总纲/内容取舍.md 为准。参考资料在 reference/（只读）。
+
+# 测试和审查的规则在 docs/review-and-testing.md，写计划时按它把测试和审查排进 tasks.md。
+rules:
+  specs:
+    - 先读 docs/review-and-testing.md 的「写进 OpenSpec 计划的要求」。每个场景写明能观察到的结果，能直接写成测试。
+  design:
+    - 先读 docs/review-and-testing.md 的「写进 OpenSpec 计划的要求」。本变更需要新的测试手段（测试世界、测试视图、截图比对、基准场景）时写成设计决策。
+  tasks:
+    - 先读 docs/review-and-testing.md 的「写进 OpenSpec 计划的要求」，按它排场景测试、实现和单元测试、统一审查、全量测试、端到端测试和收尾任务。每个任务都写"验证："。
+
+operations:
+  apply:
+    guidance:
+      - 按 tasks.md 的顺序逐组做。每组的场景测试、实现和单元测试在单项测试通过后一起提交，tasks.md 的勾选随这次提交，然后接着做下一组，不等审查。
+      - 开发中只跑单项测试。统一审查、全量测试和端到端测试按 tasks.md 最后一组的任务做。
+      - tasks.md 没写到的测试或审查情况，查 docs/review-and-testing.md。
