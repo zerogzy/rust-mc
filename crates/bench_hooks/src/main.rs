@@ -1,6 +1,6 @@
 //! 事件总线的改前改后基准（openspec 变更 mod-event-bus，design.md D13）。属于端到端这一档，不进 `cargo test`。
 //!
-//! `cargo run --release -p sim --bin bench_hooks`
+//! `cargo run --release -p bench_hooks`
 //!
 //! 测三项，每项先预热一轮，再跑 5 轮取中位数：
 //! 1. 填满石头的测试世界里用 `Edits::dig` 挖 10 万格，每格耗时；
