@@ -680,7 +680,7 @@ mod tests {
         });
     }
 
-    /// 命令总数上限（D6）：一次交很多条只执行 MAX_CMDS 条；分叉的连锁也能结束，执行的命令不超过上限，只警告一次。
+    /// 命令总数上限（D6）：一次交很多条只执行 MAX_CMDS 条；分叉的连锁（层数上限挡不住总量）也停在 MAX_CMDS 条。
     #[test]
     fn commands_stop_at_max_cmds() {
         use crate::place::MAX_CMDS;
@@ -700,11 +700,13 @@ mod tests {
         take_log();
         let mut e = Edits::new(&ground, &mut lv);
         e.run(vec![Cmd::Break(IVec3::new(0, 60, 0))]);
-        assert!(e.warned, "应碰到上限");
-        assert_eq!(e.spent, MAX_CMDS, "执行的命令不超过上限");
+        assert!(e.warned, "应有警告（层数或总数上限，先碰到哪个算哪个）");
+        assert_eq!(e.spent, MAX_CMDS, "分叉的连锁应正好停在命令总数上限");
         drop(e);
-        // 每次拆掉触发一次 BlockBroken，拆的次数不超过执行的命令数
-        assert!(take_log().len() <= MAX_CMDS as usize);
+        // 每次拆掉触发一次 BlockBroken；每个事件交 6 条换石头、6 条拆，执行的命令里大约一半是拆
+        let broken = take_log().len();
+        assert!(broken <= MAX_CMDS as usize);
+        assert!(broken >= MAX_CMDS as usize / 4, "拆方块命令应接着触发方块被破坏事件，只拆了 {broken} 次");
     }
 
     fn init_swap(r: &mut Registrar) {
