@@ -134,7 +134,7 @@ ctx.cmds (按交出顺序)
 | `BlockBroken` | `Edits::destroy`、爆炸的移除处、`Break` 命令 | sim | 方块改掉以后触发 |
 | `PlaceBlock` | `Edits::place`（`place.rs`），`plan` 之后、`put_placed` 之前 | sim | 取消就返回 `None`，调用方照旧不扣物品 |
 | `LeftClickBlock` | `interact.rs` `start_destroy()`，条件和现在一样 | client | |
-| `UseItemOn` | `interact.rs` 右键流程开头（现在 rightclicks 检查的位置），主手副手之前 | client | |
+| `UseItemOn` | `interact.rs` 右键流程开头：手上搬着东西时放下的分支之后，Carry On 搬方块、扳手拉线、拴绳点栅栏和主手副手之前（NeoForge 的 RightClickBlock 在物品 useOn 之前）；指着动物、展示框这些时不触发 | client | |
 | `UseItem` | `interact.rs` 没指着方块的右键使用处，主手副手之前 | client | |
 | `MobSpawn` | `Mobs::populate`（自然生成）；新的 `Mobs::spawn_egg`（刷怪蛋） | sim | `interact.rs` 里刷怪蛋放生物的代码挪进 `spawn_egg`，取消时返回 `None`，client 不扣刷怪蛋 |
 | `MobDrops` | `Mobs::loot` | sim | 改成先收集掉落列表、触发事件，再按列表掉出 |
