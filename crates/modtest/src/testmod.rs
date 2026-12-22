@@ -214,6 +214,17 @@ pub(crate) fn register(r: &mut Registrar) {
     r.block_item(b, item());
     r.attachment(COUNTER_PATH, AttachmentType::builder(|| 0u32).serialize().copy_on_death().build());
     r.attachment(SCRATCH_PATH, AttachmentType::builder(|| 0u32).build());
+    r.attachment(SAVES_PATH, AttachmentType::builder(|| 0u32).serialize().build());
+}
+
+const SAVES_PATH: &str = "saves";
+
+/// 附件类型 `rmc_test_a:saves`：`u32`，默认 0，随存档保存（规格 mod-events「世界保存事件」）。
+pub const SAVES: &str = "rmc_test_a:saves";
+
+/// 这份事件总线里的 [`SAVES`]。没装 `rmc_test_a` 时 panic。
+pub fn saves(h: &Hooks) -> AttachKey<u32> {
+    h.attachment(SAVES).expect("这份事件总线没装 rmc_test_a")
 }
 
 const COUNTER_PATH: &str = "counter";

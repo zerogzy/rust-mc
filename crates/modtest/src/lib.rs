@@ -12,7 +12,7 @@
 pub use sim;
 
 pub mod testmod;
-pub use testmod::{COUNTER, Call, SCRATCH, calls, clear_calls, counter, scratch, toggle_also_sets};
+pub use testmod::{COUNTER, Call, SAVES, SCRATCH, calls, clear_calls, counter, saves, scratch, toggle_also_sets};
 
 use glam::{DVec3, IVec3};
 use sim::behavior::Plain;
@@ -71,7 +71,8 @@ impl Drop for RulesDir {
 
 /// 测试模组 `rmc_test_a`：注册整格方块 `widget`（没有属性）和它的同名方块物品 `rmc_test_a:widget`；还有规格 block-behavior
 /// 用的 `toggle`、`keyhole`、`facing`、`picky`、`watcher`、`needs_floor`、`ticker`、`delay`、`tall` 和它们的方块物品（见 [`testmod`]）；
-/// 规格 mod-attachments 用的附件类型 [`COUNTER`]（`u32`，默认 0，随存档、死后保留）和 [`SCRATCH`]（`u32`，默认 0，不存档、死后不留）。
+/// 规格 mod-attachments 用的附件类型 [`COUNTER`]（`u32`，默认 0，随存档、死后保留）和 [`SCRATCH`]（`u32`，默认 0，不存档、死后不留）；
+/// 规格 mod-events 世界事件用的 [`SAVES`]（`u32`，默认 0，随存档）。
 pub static TEST_A: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_a };
 
 /// 测试模组 `rmc_test_b`：注册整格方块 `gadget`（没有属性）和它的同名方块物品 `rmc_test_b:gadget`。

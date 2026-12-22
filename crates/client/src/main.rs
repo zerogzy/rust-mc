@@ -4580,6 +4580,7 @@ impl App {
             eye: self.args.eye,
             start: self.args.start,
             time: self.args.time,
+            hooks: hooks::shared(),
         };
         let o = session::open(&cfg, loaded, new.as_ref(), dir, &mut self.fx.world);
         let sv = o.save;

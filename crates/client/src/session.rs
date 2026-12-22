@@ -31,6 +31,8 @@ pub struct Config<'a> {
     pub start: Option<[f64; 5]>,
     /// 固定时间（`--time`）。
     pub time: Option<f64>,
+    /// 这个世界用的事件总线（游戏里是 `hooks::shared()`；测试用自己的模组列表建的）。
+    pub hooks: Arc<sim::hooks::Hooks>,
 }
 
 /// 打开好的世界。
@@ -85,7 +87,7 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         lv.cc_dir = Some(cfg.root.join(dir).join("computercraft"));
     }
     // 先装事件总线：读档时模组的附件按它认附件类型
-    lv.set_hooks(crate::hooks::shared());
+    lv.set_hooks(cfg.hooks.clone());
     if let Some(w) = &saved {
         w.level.restore(&mut lv, &edits);
     }
@@ -101,7 +103,7 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     camera.apply_options(cfg.options);
     camera.lv = lv;
     camera.mobs = sim::mob::Mobs::new(seed as u64);
-    camera.mobs.set_hooks(crate::hooks::shared());
+    camera.mobs.set_hooks(cfg.hooks.clone());
     if let Some(w) = &saved {
         w.restore_mobs(&mut camera.mobs);
         camera.told = w.told();
@@ -121,7 +123,7 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     }
     // 模组挂在玩家上的数据：跳到指定位置（--start、跑分）时也要恢复
     if let Some(w) = &saved {
-        w.player.restore_attachments(&mut camera.player, &crate::hooks::shared());
+        w.player.restore_attachments(&mut camera.player, &cfg.hooks);
     }
     if let Some(w) = &saved {
         for s in w.player.restore(&mut camera.inv) {
@@ -130,7 +132,17 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         w.restore_drops(ents);
     }
     let time = cfg.time.or(saved.as_ref().map(|w| w.time)).unwrap_or(if new.is_some() { 0.0 } else { 3000.0 });
-    Opened { save: sv, seed, name, earth, bare, terrain, streamer, lod, camera, time }
+    let mut o = Opened { save: sv, seed, name, earth, bare, terrain, streamer, lod, camera, time };
+    if o.camera.lv.hooks.has::<sim::hooks::LevelLoad>() {
+        fire_load(&mut o);
+    }
+    o
+}
+
+/// 世界加载事件（design.md D8）：恢复完以后、第一刻之前触发，交出的命令照常执行。
+fn fire_load(o: &mut Opened) {
+    let _ = o;
+    todo!()
 }
 
 /// 存档里世界的名字、种子这些。
@@ -157,6 +169,15 @@ pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, cam
     data.bare = info.bare.to_vec();
     data.ess = camera.ess.clone();
     sv.submit(streamer, data);
+    if camera.lv.hooks.has::<sim::hooks::LevelSave>() {
+        fire_save(streamer, lod, camera);
+    }
+}
+
+/// 世界保存事件：这次要写的已经交出去了，交出的命令照常执行，改的东西进下一次保存。
+fn fire_save(streamer: &mut Streamer, lod: &LodStreamer, camera: &mut Controller) {
+    let _ = (streamer, lod, camera);
+    todo!()
 }
 
 /// 关闭世界：最后保存一次（有存档时），等后台线程写完。回到标题画面和在世界里退出游戏都调它。
@@ -167,4 +188,13 @@ pub fn close(sv: &mut Option<save::Save>, streamer: &mut Streamer, lod: &LodStre
     if let Some(mut s) = sv.take() {
         s.finish();
     }
+    if camera.lv.hooks.has::<sim::hooks::LevelUnload>() {
+        fire_unload(streamer, lod, camera);
+    }
+}
+
+/// 世界卸载事件：最后一次保存以后触发，交出的命令丢掉。
+fn fire_unload(streamer: &mut Streamer, lod: &LodStreamer, camera: &mut Controller) {
+    let _ = (streamer, lod, camera);
+    todo!()
 }

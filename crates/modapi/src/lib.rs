@@ -9,7 +9,7 @@
 //! - 注册内容（mod-registry）：[`BlockKey`]、[`ItemKey`]、[`BlockProps`]、[`ItemProps`]、[`Property`]、[`SoundType`]、[`Push`]、[`CreativeTab`]、
 //!   方块行为 [`BlockBehaviour`]（形状用 [`StateView`]、[`Box6`]、[`Shapes`]；游戏里调的方法用 [`BlockCtx`]、[`BlockView`]、[`PlaceCtx`]、[`Hit`]、[`InteractionResult`]），名字 [`Identifier`]
 //! - 事件：[`BreakBlock`]、[`BlockDrops`]、[`BlockBroken`]、[`PlaceBlock`]、[`LeftClickBlock`]、[`UseItemOn`]、[`UseItem`]、
-//!   [`MobSpawn`]（原因 [`Why`]）、[`MobDrops`]、[`PlayerTick`]，以及 [`Event`]、[`Cancel`] 两个 trait
+//!   [`MobSpawn`]（原因 [`Why`]）、[`MobDrops`]、[`PlayerTick`]、[`LevelLoad`]、[`LevelSave`]、[`LevelUnload`]，以及 [`Event`]、[`Cancel`] 两个 trait
 //! - 处理器用的：[`Ctx`]、[`World`]、[`Cmd`]、[`Actor`]、[`Who`]、[`MAX_DEPTH`]
 //!
 //! 另外（规则解析、匹配用）：物品 [`Stack`]、[`Slot`]，生物种类 [`Kind`]，药水效果 [`Effect`]，坐标 [`IVec3`]、[`DVec3`]，方块 [`BlockId`]、[`AIR`]、按名字查方块 [`id_of`]、方块注册表 [`reg`]（名字、标签）。
@@ -17,7 +17,7 @@
 //! 「现在重新导出的」里事件和处理器用的来自 `sim::hooks`；注册内容的来自 `sim::hooks`、`sim::behavior`、`world::blocks`；后面这些来自 `sim` 和 `world`。
 
 pub use sim::hooks::{
-    Actor, AnyKey, AttachData, AttachKey, AttachmentType, Attachments, Holder, Shared, Sources, BlockBroken, BlockDrops, BlockKey, BreakBlock, Built, Cancel, Cmd, Ctx, Env, Event, Hooks, ItemKey, LeftClickBlock, MAX_DEPTH, MobDrops, MobSpawn, ModDef, PlaceBlock, PlayerTick, Prio, Registrar, UseItem, UseItemOn, Who, Why, World,
+    Actor, AnyKey, AttachData, AttachKey, AttachmentType, Attachments, Holder, Shared, Sources, BlockBroken, BlockDrops, BlockKey, BreakBlock, Built, Cancel, Cmd, Ctx, Env, Event, Hooks, ItemKey, LeftClickBlock, LevelLoad, LevelSave, LevelUnload, MAX_DEPTH, MobDrops, MobSpawn, ModDef, PlaceBlock, PlayerTick, Prio, Registrar, UseItem, UseItemOn, Who, Why, World,
     build, build_all,
 };
 pub use sim::behavior::{BlockBehaviour, BlockCtx, BlockView, Box6, Hit, InteractionResult, PlaceCtx, Shapes, StateView, UPDATE_ALL, UPDATE_CLIENTS, UPDATE_IMMEDIATE, UPDATE_INVISIBLE, UPDATE_KNOWN_SHAPE, UPDATE_MOVE_BY_PISTON, UPDATE_NEIGHBORS, UPDATE_SKIP_ON_PLACE, UPDATE_SUPPRESS_DROPS};

@@ -67,7 +67,7 @@
 ## 9. 世界事件（能力 `mod-events` 的「世界加载事件」「世界保存事件」「世界卸载事件」）
 
 - [x] 9.1 把 `main.rs` 的 `start_world`、`save_world`、`close_world` 和退出时保存里不依赖窗口和 GPU 的部分搬进 `crates/client/src/session.rs`（design.md D8），一个函数一个提交，只搬不改行为；回到标题和退出两条路都调 `session::close`。验证：每个提交 `cargo test -p client` 通过；`client.exe --offscreen --world rmc-test-session --bench 5 --preset 上次` 退出码为 0，存档目录里有 `world.json`，测完删掉这个世界。
-- [ ] 9.2 主代理写接口定义：`LevelLoad`、`LevelSave`、`LevelUnload` 三个事件类型和 `session` 里的触发点，函数体写 `todo!()`。验证：`cargo check --workspace --all-targets` 通过。
+- [x] 9.2 主代理写接口定义：`LevelLoad`、`LevelSave`、`LevelUnload` 三个事件类型和 `session` 里的触发点，函数体写 `todo!()`。验证：`cargo check --workspace --all-targets` 通过。
 - [ ] 9.3 派子代理在 `crates/client/src/scenario_mod_events.rs` 加三个需求的 6 个场景，用 `session` 的函数在 `rmc-test-*` 临时世界里打开、保存、关闭。验证：测试能编译，运行时因为 `todo!()` 而失败。
 - [ ] 9.4 实现触发：`open` 恢复完以后、第一刻之前触发加载；`save` 在 `capture` 之后触发保存；`close` 最后一次保存以后触发卸载、丢掉命令。验证：本组场景测试通过；`cargo test -p client` 通过。
 

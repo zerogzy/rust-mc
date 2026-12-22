@@ -328,6 +328,9 @@ pub struct Hooks {
     mob_spawn: Vec<Entry<MobSpawn>>,
     mob_drops: Vec<Entry<MobDrops>>,
     player_tick: Vec<Entry<PlayerTick<'static>>>,
+    level_load: Vec<Entry<LevelLoad<'static>>>,
+    level_save: Vec<Entry<LevelSave<'static>>>,
+    level_unload: Vec<Entry<LevelUnload<'static>>>,
     /// 注册过的附件类型，按注册顺序。
     attachments: Vec<&'static crate::attach::Meta>,
 }
@@ -392,6 +395,9 @@ impl Hooks {
         sort::<MobSpawn>(self);
         sort::<MobDrops>(self);
         sort::<PlayerTick>(self);
+        sort::<LevelLoad>(self);
+        sort::<LevelSave>(self);
+        sort::<LevelUnload>(self);
     }
 }
 
@@ -433,6 +439,9 @@ event!(use_item, UseItem<'_>, |e| Some(e.actor));
 event!(mob_spawn, MobSpawn);
 event!(mob_drops, MobDrops);
 event!(player_tick, PlayerTick<'_>, |e| Some(e.actor));
+event!(level_load, LevelLoad<'_>, |_e| None);
+event!(level_save, LevelSave<'_>, |_e| None);
+event!(level_unload, LevelUnload<'_>, |_e| None);
 
 // ---------------- 事件上下文和命令 ----------------
 
@@ -751,6 +760,21 @@ pub struct PlayerTick<'a> {
     pub tick: u64,
 }
 
+/// 世界打开了（新建或读档）：方块、方块实体、玩家、附件都恢复好以后、第一刻之前（NeoForge `LevelEvent.Load`）。不能取消。
+pub struct LevelLoad<'a> {
+    pub level: &'a crate::level::Level,
+}
+
+/// 世界保存了：这次要写的内容取好以后（`LevelEvent.Save`，在 `ServerLevel#save` 末尾），改的东西进下一次保存。不能取消。
+pub struct LevelSave<'a> {
+    pub level: &'a crate::level::Level,
+}
+
+/// 世界关闭了：最后一次保存以后（`LevelEvent.Unload`）。不能取消；交出的命令不执行。
+pub struct LevelUnload<'a> {
+    pub level: &'a crate::level::Level,
+}
+
 macro_rules! cancel {
     ($($ty:ty),*) => { $(impl Cancel for $ty { fn cancelled(&self) -> bool { self.cancel } })* };
 }
@@ -759,6 +783,9 @@ impl Cancel for BlockDrops<'_> {}
 impl Cancel for BlockBroken<'_> {}
 impl Cancel for MobDrops {}
 impl Cancel for PlayerTick<'_> {}
+impl Cancel for LevelLoad<'_> {}
+impl Cancel for LevelSave<'_> {}
+impl Cancel for LevelUnload<'_> {}
 
 #[cfg(test)]
 mod tests {
