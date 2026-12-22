@@ -17,11 +17,12 @@
 
 ## 2. 改动前的基线和测试数据（测试工具和测试数据，不写场景测试：它们是后面各组的输入）
 
-- [ ] 2.1 跑分项（单独提交，只加计时、不改行为）：`crates/bench_hooks` 加第 5 项「随机刻」（design.md D12）；client 跑分报告加 `enter_ms`（进世界：从开始打开世界到进世界后第一帧）。验证：`cargo run --release -p bench_hooks` 输出 5 项数字；`client.exe --offscreen --bench 10 --preset 上次` 的报告里有 `enter_ms`。
-- [ ] 2.2 量带窗户绝对线的现状：main（cherry-pick 2.1 的提交到 main 的 worktree 上编译，不提交到 main）的 release 客户端跑 3 次，记 `startup_ms`、`enter_ms`。验证：`bench.md` 里有这 6 个数字；任何一次启动到标题不少于 2000 毫秒或进世界不少于 1000 毫秒时，已报告用户，等用户定了再继续本变更的性能验收部分。
-- [ ] 2.3 导出改动前的全部名字（design.md D13）：在 main 的 worktree 里导出每个方块状态的 `full_name`、属性和值，每个物品的名字和最大堆叠数，存成 `crates/world/tests/data/names-v2.tsv`（单独提交，只有本项目的名字）。验证：文件行数等于 main 上方块状态数加物品数；`git show --stat HEAD` 只有这个文件。
-- [ ] 2.4 版本 2 的旧存档样本（design.md D13）：在 main 的 worktree 里用一次性的测试代码建 `rmc-test-` 世界（原版带属性的方块、`ie_workbench`、装着 `cookery_tomato` 的箱子、玩家物品栏、一个下落方块），保存，连同读回来的结果 `expect.json` 一起放进 `crates/client/tests/data/save-v2/`（单独提交，一次性代码不提交）。验证：`world.json` 里 `version` 是 2；`expect.json` 列出的每一格、每一格物品都在；临时世界已删。
-- [ ] 2.5 手写认不得名字的存档样本 `crates/client/tests/data/save-unknown/`：区域文件名表含 `minecraft:not_a_block`（用在 (0,64,0)）、`minecraft:stone`（(1,64,0)）、`mcwwindows:oak_window`；`world.json` 玩家物品栏第 0 格 `rmc_test_missing:thing`、第 1 格 1 个 `minecraft:stone`；世界附件里有 `rmc_test_a:counter`（单独提交）。验证：用 main 的程序读它不崩（名字认不得的变成空气或丢掉）。
+- [x] 2.1 跑分项（单独提交，只加计时、不改行为）：`crates/bench_hooks` 加第 5 项「随机刻」（design.md D12）；client 跑分报告加 `enter_ms`（进世界：从开始打开世界到进世界后第一帧）。验证：`cargo run --release -p bench_hooks` 输出 5 项数字；`client.exe --offscreen --bench 10 --preset 上次` 的报告里有 `enter_ms`。
+- [x] 2.2 量带窗户绝对线的现状：main（cherry-pick 2.1 的提交到 main 的 worktree 上编译，不提交到 main）的 release 客户端跑 3 次，记 `startup_ms`、`enter_ms`。验证：`bench.md` 里有这 6 个数字；任何一次启动到标题不少于 2000 毫秒或进世界不少于 1000 毫秒时，已报告用户，等用户定了再继续本变更的性能验收部分。
+  - 结果（2026-12-22）：main 启动到第一帧 2085.5 / 1955.0 / 2021.0 ms，进世界 42.8 / 31.5 / 32.8 ms；两次不少于 2000 毫秒，已报告用户，性能验收部分等用户定（`bench.md` 第 2 节）。
+- [x] 2.3 导出改动前的全部名字（design.md D13）：在 main 的 worktree 里导出每个方块状态的 `full_name`、属性和值，每个物品的名字和最大堆叠数，存成 `crates/world/tests/data/names-v2.tsv`（单独提交，只有本项目的名字）。验证：文件行数等于 main 上方块状态数加物品数；`git show --stat HEAD` 只有这个文件。
+- [x] 2.4 版本 2 的旧存档样本（design.md D13）：在 main 的 worktree 里用一次性的测试代码建 `rmc-test-` 世界（原版带属性的方块、`ie_workbench`、装着 `cookery_tomato` 的箱子、玩家物品栏、一个下落方块），保存，连同读回来的结果 `expect.json` 一起放进 `crates/client/tests/data/save-v2/`（单独提交，一次性代码不提交）。验证：`world.json` 里 `version` 是 2；`expect.json` 列出的每一格、每一格物品都在；临时世界已删。
+- [x] 2.5 手写认不得名字的存档样本 `crates/client/tests/data/save-unknown/`：区域文件名表含 `minecraft:not_a_block`（用在 (0,64,0)）、`minecraft:stone`（(1,64,0)）、`mcwwindows:oak_window`；`world.json` 玩家物品栏第 0 格 `rmc_test_missing:thing`、第 1 格 1 个 `minecraft:stone`；世界附件里有 `rmc_test_a:counter`（单独提交）。验证：用 main 的程序读它不崩（名字认不得的变成空气或丢掉）。
 - [x] 2.6 窗户 jar（需用户）：用户把 `mcw-windows-2.4.3-mc26.3neoforge.jar` 放进 `run/mods/`，或同意主代理把已经下载的那份（sha1 `24c3cf603bba458f2b8dc06e3739cb9dc755b6cf`）复制进去；`.gitignore` 加上 `/run/mods/`，jar 不进仓库。验证：`run/mods/` 里有这个文件，sha1 和上面一样；`git status` 里没有它。
   - 结果（2026-12-22）：用户让主代理放。原来的 `.gitignore` 只忽略 `run/` 下的几个子目录，先加了 `/run/mods/`（94e1a16），再复制 jar；sha1 一致，`git check-ignore` 确认被忽略。
 
