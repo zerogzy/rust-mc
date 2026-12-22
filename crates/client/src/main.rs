@@ -59,6 +59,7 @@ mod gui;
 mod fx;
 mod fireworks;
 mod save;
+mod session;
 mod entities;
 mod foliage;
 mod glass;
@@ -4572,97 +4573,38 @@ impl App {
 
     /// 进入一个世界。loaded = None：不读写存档（基准、自测）。
     fn start_world(&mut self, loaded: Option<save::Loaded>, new: Option<NewWorld>, dir: &str) {
-        let loaded_or_new = loaded.is_some() || new.is_some();
         self.map.reset(loaded.is_some().then(|| paths::saves().join(dir)).as_deref());
-        let (sv, saved, edits) = match loaded {
-            Some(l) => (Some(l.save), l.world, l.edits),
-            None => (None, None, Default::default()),
-        };
-        self.seed = saved.as_ref().map(|w| w.seed).or(new.as_ref().map(|n| n.seed)).unwrap_or(self.args.seed);
-        self.world_name = match (&saved, &new) {
-            (Some(w), _) if !w.name.is_empty() => w.name.clone(),
-            (None, Some(n)) => n.name.clone(),
-            _ => dir.into(),
-        };
-        self.earth = match (&saved, &new) {
-            (Some(w), _) => w.earth,
-            (_, Some(n)) => n.earth,
-            _ => self.args.earth.map(|(a, o)| save::EarthData::new(a, o)),
-        };
-        earth::net::cancel();
-        self.bare = saved.as_ref().map(|w| w.bare.clone()).unwrap_or_default();
-        let terrain = save::terrain(self.earth, &self.bare);
-        // 跑分：等数据下到，镜头放在地面上方
-        let bench_y = self.args.bench.map(|_| loop {
-            match terrain.grounds(0, 0, 1, 1) {
-                Some(g) => break g[0].top.max(g[0].water) as f64 + self.args.eye,
-                None => std::thread::sleep(std::time::Duration::from_millis(50)),
-            }
-        });
         self.light_window = 0;
-        self.tint = tint::ClimateTint::new(&terrain);
-        self.streamer = Streamer::new(terrain.clone(), self.view, self.pools.clone());
-        let mut lv = sim::level::Level::new(self.seed as u64);
-        // CC 电脑的硬盘、ids.json（<世界>/computercraft）；不存档的自测世界用临时目录
-        if loaded_or_new {
-            lv.cc_dir = Some(paths::saves().join(dir).join("computercraft"));
-        }
-        // 先装事件总线：读档时模组的附件按它认附件类型
-        lv.set_hooks(hooks::shared());
-        if let Some(w) = &saved {
-            w.level.restore(&mut lv, &edits);
-        }
-        self.streamer.load_edits(edits);
-        self.lod = LodStreamer::new(terrain, ((self.view - 1) * 16) as f32, self.lod_levels, self.pools.clone());
-        let mode = match (&saved, &new) {
-            _ if self.args.bench.is_some() => GameMode::Spectator,
-            (Some(w), _) => w.player.game_mode(),
-            (_, Some(n)) if !n.creative => GameMode::Survival,
-            _ => GameMode::Creative,
-        };
-        let mut camera = Controller::new(glam::DVec3::new(0.5, 150.0, 0.5), mode);
-        camera.apply_options(&self.options);
-        camera.lv = lv;
-        camera.mobs = sim::mob::Mobs::new(self.seed as u64);
-        camera.mobs.set_hooks(hooks::shared());
         self.maps.forget();
         if let Some(g) = self.gui.as_mut() {
             g.forget_tips();
         }
-        if let Some(w) = &saved {
-            w.restore_mobs(&mut camera.mobs);
-            camera.told = w.told();
-            camera.ess = w.ess.clone();
-        }
-        camera.spawn = saved.as_ref().and_then(|w| w.level.spawn).map(|(p, y)| (p.into(), y));
-        if let Some([x, y, z, yaw, pitch]) = self.args.start {
-            camera.place(glam::DVec3::new(x, y, z), yaw as f32, pitch as f32);
-        } else if let Some(y) = bench_y {
-            camera.place(glam::DVec3::new(0.5, y, 0.5), 0.0, 20.0);
-        } else if let Some(w) = &saved {
-            camera.place(w.player.pos.into(), w.player.yaw, w.player.pitch);
-            camera.player.flying = w.player.flying;
-            w.player.restore_vitals(&mut camera.player);
-        } else if self.earth.is_some() {
-            camera.player.y_rot = 90.0; // 朝西：默认地点的雪山在那边
-        }
-        // 模组挂在玩家上的数据：跳到指定位置（--start、跑分）时也要恢复
-        if let Some(w) = &saved {
-            w.player.restore_attachments(&mut camera.player, &hooks::shared());
-        }
         self.fx.reset();
-        if let Some(w) = &saved {
-            for s in w.player.restore(&mut camera.inv) {
-                self.fx.world.spawn_item(w.player.pos.into(), glam::DVec3::ZERO, s, 10);
-            }
-            w.restore_drops(&mut self.fx.world);
-        }
-        self.camera = camera;
+        let root = paths::saves();
+        let cfg = session::Config {
+            root: &root,
+            view: self.view,
+            lod_levels: self.lod_levels,
+            pools: self.pools.clone(),
+            options: &self.options,
+            seed: self.args.seed,
+            earth: self.args.earth,
+            bench: self.args.bench.is_some(),
+            eye: self.args.eye,
+            start: self.args.start,
+            time: self.args.time,
+        };
+        let o = session::open(&cfg, loaded, new.as_ref(), dir, &mut self.fx.world);
+        let sv = o.save;
+        (self.seed, self.world_name, self.earth, self.bare) = (o.seed, o.name, o.earth, o.bare);
+        self.tint = tint::ClimateTint::new(&o.terrain);
+        (self.streamer, self.lod) = (o.streamer, o.lod);
+        self.camera = o.camera;
         if let Some(g) = self.gui.as_mut() {
             g.chat.clear();
         }
         self.grant_kits();
-        self.time.ticks = self.args.time.or(saved.as_ref().map(|w| w.time)).unwrap_or(if new.is_some() { 0.0 } else { 3000.0 });
+        self.time.ticks = o.time;
         self.time.paused = self.args.time.is_some();
         self.flicker.1 = i64::MIN;
         self.frozen_cull = None;
