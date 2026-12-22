@@ -11,7 +11,7 @@ cargo build --release      # 产物在 target\release\client.exe
 cargo test -p sim          # 测某个 crate
 ```
 
-工具链锁在 `rust-toolchain.toml`。编好后双击桌面的「从零重写」快捷方式（指向 `target\release\client.exe`）。
+工具链锁在 `rust-toolchain.toml`。链接器在 `.cargo\config.toml` 里设成了工具链自带的 rust-lld，链接出问题时删掉那一节就退回 MSVC 的 link.exe。编好后双击桌面的「从零重写」快捷方式（指向 `target\release\client.exe`）。
 从哪个目录启动都可以：路径由 `crates\client\src\paths.rs` 统一管理。
 
 ## 目录
