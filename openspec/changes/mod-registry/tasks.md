@@ -36,7 +36,7 @@
 
 - [x] 4.1 主代理写接口定义（design.md D3、D4）：`world::blocks` 的 `Builder`、`install`、`OnceLock` 版的 `reg()`；`Registrar::block`、`item`、`block_item`、`alias`、`creative_tab`，`BlockProps`、`ItemProps`、属性声明、`BlockKey`、`ItemKey`；`sim::behavior::BlockBehaviour` 里本组要用的形状三个方法（其余方法第 7 组加）；`modtest::install_mods`。函数体写 `todo!()`。验证：`cargo check --workspace --all-targets` 通过。
 - [x] 4.2 派子代理写场景测试 `crates/sim/tests/scenario_content_registry.rs`：「模组的内容挂在自己的命名空间下」（2 个）、「重复注册报错」、「注册顺序和编号」的"模组按列表顺序排"、「注册表冻结」、「别名」（6 个）、「按名字查方块状态」（2 个）；`crates/sim/tests/scenario_mod_loading.rs` 加「按列表顺序各初始化一次」的"初始化时注册的内容在冻结后查得到"（附件类型那半句等第 8 组接口有了再补断言，本组先断言方块）。"装模组不改原版和老模块的编号"放第 10 组。验证：测试能编译，运行时因为 `todo!()` 而失败。
-- [ ] 4.3 实现 `Builder`：原版和老模块按现在的顺序 `append`（编号不变），模组按列表顺序；每个状态的形状在建表时算一次；短名表、完整 id 表、别名表（照 `BaseMappedRegistry#addAlias` / `resolve`）；`install` 第二次报"冻结"。单元测试：编号和改动前一致（对照 `names-v2.tsv` 的顺序）、别名链、查找不分配内存。验证：`cargo test -p world` 通过。
+- [x] 4.3 实现 `Builder`：原版和老模块按现在的顺序 `append`（编号不变），模组按列表顺序；每个状态的形状在建表时算一次；短名表、完整 id 表、别名表（照 `BaseMappedRegistry#addAlias` / `resolve`）；`install` 第二次报"冻结"。单元测试：编号和改动前一致（对照 `names-v2.tsv` 的顺序）、别名链、查找不分配内存。验证：`cargo test -p world` 通过。
 - [ ] 4.4 实现 `Registrar` 的注册方法和 `hooks::build` 里的建表、冻结；`modtest::install_mods`。验证：4.2 的场景测试通过，`cargo test -p sim`、`cargo test -p modtest` 通过。
 - [ ] 4.5 client 启动顺序（design.md D3）：新增 `modlist::start(only, env)`（按 `--mods` 过滤 → `build` → `install`），`main.rs` 最先调它，`map::tool::run` 挪到它后面；`install` 失败时报错写明先碰注册表的调用栈。在 `crates/modlist/tests/startup.rs`（独立的测试二进制）里走一遍 `start`，确认 `install` 成功。验证：`cargo test -p modlist` 通过；`client.exe --offscreen --ui-test title --out <临时文件>` 退出码为 0。
 

@@ -8,7 +8,7 @@ use crate::BlockId;
 use std::collections::HashMap;
 
 mod builder;
-pub use builder::{BlockProps, Builder, CreativeTab, ItemProps, Property, RegCell, Shapes, SoundType, StateView, during_init, install};
+pub use builder::{BlockProps, Builder, CreativeTab, ItemProps, ModTab, Property, RegCell, Shapes, SoundType, StateView, during_init, install};
 
 static DATA: &[u8] = include_bytes!("../data/blocks.bin");
 
@@ -178,6 +178,7 @@ impl State {
 pub type Box6 = [f32; 6];
 
 /// 特殊模型（箱子、旗帜、头颅……）的一个面。
+#[derive(Clone)]
 pub struct SpecialQuad {
     pub tex: &'static str,
     /// 染色 RGB，-1 = 不染。
@@ -187,6 +188,7 @@ pub struct SpecialQuad {
     pub normal: [f32; 3],
 }
 
+#[derive(Clone)]
 pub struct Item {
     pub name: &'static str,
     /// 放下去是哪个方块；None = 不是方块（工具、锭……）。
@@ -203,6 +205,7 @@ pub struct Item {
     pub durability: u16,
 }
 
+#[derive(Clone)]
 pub struct Registry {
     pub blocks: Vec<Block>,
     pub states: Vec<State>,
@@ -215,9 +218,18 @@ pub struct Registry {
     /// 建筑、染色、自然、功能、红石、工具、战斗、食物、原料。
     pub tabs: Vec<Vec<u16>>,
     tags: HashMap<&'static str, u16>,
+    /// 短名 → 方块下标：原版是路径，老模块是改动前的名字，模组是完整 id（design.md D5）。
     by_name: HashMap<&'static str, u16>,
+    /// 完整 id → 方块下标（原版的不在这里，按路径查短名表）。
+    by_id: HashMap<&'static str, u16>,
+    /// 方块的别名：完整 id → 完整 id（NeoForge `BaseMappedRegistry#addAlias`）。
+    block_alias: HashMap<&'static str, &'static str>,
     item_of: Vec<u16>,
     item_names: HashMap<&'static str, u16>,
+    item_ids: HashMap<&'static str, u16>,
+    item_alias: HashMap<&'static str, &'static str>,
+    /// 模组注册的创造模式物品页。
+    pub mod_tabs: Vec<ModTab>,
     /// ITEM_BASE 起的物品 → items 下标。
     extra: Vec<u16>,
     /// 圆枝干从哪个编号开始（branch.rs）。
@@ -507,7 +519,28 @@ fn load() -> Registry {
     }
     let item_names = items.iter().enumerate().map(|(i, it)| (it.name, i as u16)).collect();
     let by_name = blocks.iter().enumerate().map(|(i, b)| (b.name, i as u16)).collect();
-    Registry { blocks, states, shapes, face_shapes, only_first, covers, specials, items, tabs, tags, by_name, item_of, item_names, extra, branch_base }
+    Registry {
+        blocks,
+        states,
+        shapes,
+        face_shapes,
+        only_first,
+        covers,
+        specials,
+        items,
+        tabs,
+        tags,
+        by_name,
+        by_id: HashMap::new(),
+        block_alias: HashMap::new(),
+        item_of,
+        item_names,
+        item_ids: HashMap::new(),
+        item_alias: HashMap::new(),
+        mod_tabs: Vec::new(),
+        extra,
+        branch_base,
+    }
 }
 
 impl Registry {
@@ -521,8 +554,9 @@ impl Registry {
         &self.blocks[self.states[id as usize].block as usize]
     }
 
+    /// 按名字找方块：短名、完整 id（没写命名空间的当 `minecraft`）或别名（design.md D5）。
     pub fn find(&self, name: &str) -> Option<&Block> {
-        self.by_name.get(name).map(|&i| &self.blocks[i as usize])
+        self.block_index(name).map(|i| &self.blocks[i as usize])
     }
 
     /// 某个方块的默认状态。
@@ -609,9 +643,9 @@ impl Registry {
         self.item_of(id).map(|i| i.id)
     }
 
-    /// 物品名字 → 背包编号。
+    /// 物品名字 → 背包编号。名字的规则同 [`Self::find`]。
     pub fn item(&self, name: &str) -> Option<BlockId> {
-        self.item_names.get(name).map(|&i| self.items[i as usize].id)
+        self.item_index(name).map(|i| self.items[i as usize].id)
     }
 
     /// 背包里这个编号放下去是什么方块；不是方块返回 None。

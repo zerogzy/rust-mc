@@ -7,7 +7,8 @@
 //! - 名字和 NeoForge / 26.3 的对照见 design.md D11：[`BlockProps`] ↔ `BlockBehaviour.Properties`，
 //!   [`ItemProps`] ↔ `Item.Properties`，[`Builder::alias`] ↔ `BaseMappedRegistry#addAlias`。
 
-use super::{Box6, Prop, Push, Registry};
+use super::{Block, Box6, Item, Prop, Push, Registry, State, flag};
+use std::collections::HashMap;
 use crate::id::Identifier;
 use crate::BlockId;
 use std::sync::OnceLock;
@@ -32,8 +33,8 @@ impl Property {
 
     /// 整数属性：取值 `min..=max`。
     pub fn int(name: &'static str, min: i32, max: i32) -> Self {
-        let _ = (name, min, max);
-        todo!()
+        // 取值要 &'static str：建表一次只建几个整数属性，留着不放
+        Self { name, values: (min..=max).map(|i| &*Box::leak(i.to_string().into_boxed_str())).collect() }
     }
 
     /// 枚举属性：取值按给的顺序（写 26.3 `getSerializedName` 的小写名字）。
@@ -51,6 +52,11 @@ pub struct SoundType {
     pub hit: &'static str,
     pub volume: f32,
     pub pitch: f32,
+}
+
+impl SoundType {
+    /// 26.3 `SoundType.STONE`（`Properties.of()` 的默认声音）。
+    pub const STONE: SoundType = SoundType { break_sound: "block.stone.break", step: "block.stone.step", place: "block.stone.place", hit: "block.stone.hit", volume: 1.0, pitch: 1.0 };
 }
 
 /// 注册方块时给的属性，照 26.3 `BlockBehaviour.Properties`（方法名 snake_case）。
@@ -257,20 +263,19 @@ pub struct StateView<'a> {
 impl<'a> StateView<'a> {
     /// 属性 `prop` 的值；没有这个属性是 None。
     pub fn get(&self, prop: &str) -> Option<&'static str> {
-        let _ = prop;
-        todo!()
+        let p = self.props.iter().find(|p| p.name == prop)?;
+        Some(p.values[(self.index / p.stride) as usize % p.values.len()])
     }
 
     /// 布尔属性的值；没有这个属性时 panic，信息里写属性名。
     pub fn bool(&self, prop: &str) -> bool {
-        let _ = prop;
-        todo!()
+        self.get(prop).unwrap_or_else(|| panic!("方块没有属性 {prop}")) == "true"
     }
 
     /// 整数属性的值；没有这个属性时 panic，信息里写属性名。
     pub fn int(&self, prop: &str) -> i32 {
-        let _ = prop;
-        todo!()
+        let v = self.get(prop).unwrap_or_else(|| panic!("方块没有属性 {prop}"));
+        v.parse().unwrap_or_else(|_| panic!("属性 {prop} 不是整数：{v}"))
     }
 }
 
@@ -282,54 +287,329 @@ pub struct Shapes {
     pub occlusion: Vec<Box6>,
 }
 
+const FULL: Box6 = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+
 // ---------------- 建表 ----------------
 
 /// 建注册表：原版加老模块起头，再按顺序追加模组的内容。
 pub struct Builder {
     reg: Registry,
-    /// 别名：方块、物品各一张（NeoForge 每个注册表一张），完整 id → 完整 id。
-    block_alias: std::collections::HashMap<Identifier, Identifier>,
-    item_alias: std::collections::HashMap<Identifier, Identifier>,
+    /// 形状 → 形状表下标，第一次追加模组方块时才建（只看原版的不用）。
+    shape_index: Option<HashMap<Vec<[u32; 6]>, u16>>,
+}
+
+/// 形状按位比较的键（f32 不能直接当键）。
+fn shape_key(s: &[Box6]) -> Vec<[u32; 6]> {
+    s.iter().map(|b| b.map(f32::to_bits)).collect()
 }
 
 impl Builder {
-    /// 原版和还没迁成模组的老模块，编号和改动前一样。
+    /// 原版和还没迁成模组的老模块，编号和改动前一样。初始化期间的临时表已经有了时复制它，不再解析一遍。
     pub fn vanilla() -> Self {
-        todo!()
+        let reg = match GLOBAL.provisional.get() {
+            Some(r) => r.clone(),
+            None => super::load(),
+        };
+        Self { reg, shape_index: None }
+    }
+
+    fn shape(&mut self, s: &[Box6]) -> Result<u16, String> {
+        let shapes = &mut self.reg.shapes;
+        let map = self.shape_index.get_or_insert_with(|| shapes.iter().enumerate().map(|(i, s)| (shape_key(s), i as u16)).rev().collect());
+        let key = shape_key(s);
+        if let Some(&i) = map.get(&key) {
+            return Ok(i);
+        }
+        let i = u16::try_from(shapes.len()).map_err(|_| "形状表超过 65536 种".to_string())?;
+        shapes.push(s.to_vec());
+        map.insert(key, i);
+        Ok(i)
     }
 
     /// 追加一个方块，返回它的默认状态。`shapes` 对每个状态调一次（参数是状态视图），结果写进形状表。
     ///
     /// id 已经有了（方块或别名之外的同名方块）时报错，报错里含有 id。
     pub fn block(&mut self, id: Identifier, props: &BlockProps, shapes: &mut dyn FnMut(&StateView) -> Shapes) -> Result<BlockId, String> {
-        let _ = (id, props, shapes);
-        todo!()
+        if self.reg.registered_block(id.as_str()).is_some() {
+            return Err(format!("方块 {id} 重复注册"));
+        }
+        // 属性：默认值排到第一个（本项目的约定：第一个值是默认值，见 Prop），其余按 26.3 的顺序
+        let mut list: Vec<Prop> = Vec::with_capacity(props.props.len());
+        for p in &props.props {
+            if p.values.is_empty() || list.iter().any(|q| q.name == p.name) {
+                return Err(format!("方块 {id} 的属性 {} 没有取值或重复", p.name));
+            }
+            list.push(Prop { name: p.name, values: p.values.clone(), stride: 1 });
+        }
+        for &(name, value) in &props.defaults {
+            let Some(p) = list.iter_mut().find(|p| p.name == name) else { return Err(format!("方块 {id} 的默认状态写了没有的属性 {name}")) };
+            let Some(k) = p.values.iter().position(|v| *v == value) else { return Err(format!("方块 {id} 的属性 {name} 没有取值 {value}")) };
+            let v = p.values.remove(k);
+            p.values.insert(0, v);
+        }
+        let mut count: BlockId = 1;
+        for p in list.iter_mut().rev() {
+            p.stride = count;
+            count = count.checked_mul(p.values.len() as BlockId).ok_or_else(|| format!("方块 {id} 的状态太多"))?;
+        }
+        let at = u16::try_from(self.reg.blocks.len()).map_err(|_| "方块超过 65536 种".to_string())?;
+        let base = self.reg.states.len() as BlockId;
+        if base as u64 + count as u64 >= super::ITEM_BASE as u64 {
+            return Err(format!("方块 {id}：方块状态超过上限 {}", super::ITEM_BASE));
+        }
+        // 形状对每个状态算一次（design.md D4）；遮挡、挡光、支撑面在第 7 组按 26.3 补齐
+        let mut states = Vec::with_capacity(count as usize);
+        for i in 0..count {
+            let s = shapes(&StateView { props: &list, index: i });
+            let collision: &[Box6] = if props.collision { &s.collision } else { &[] };
+            let mut flags = 0;
+            if props.occlusion {
+                flags |= flag::CAN_OCCLUDE;
+            }
+            if collision == [FULL] {
+                flags |= flag::COLLISION_FULL;
+            }
+            if props.random_ticks {
+                flags |= flag::RANDOM_TICK;
+            }
+            if props.ignited_by_lava {
+                flags |= flag::LAVA_IGNITES;
+            }
+            let (collision, outline) = (self.shape(collision)?, self.shape(&s.outline)?);
+            states.push(State { block: at, collision, outline, light: props.light, dampen: 0, flags, fluid: 0, occ: [0; 6], sturdy: 0, special: 0 });
+        }
+        self.reg.states.extend(states);
+        let s = props.sound.unwrap_or(SoundType::STONE);
+        self.reg.blocks.push(Block {
+            name: id.as_str(),
+            class: "ModBlock",
+            props: list,
+            base,
+            count,
+            hardness: props.hardness,
+            needs_tool: props.requires_correct_tool,
+            friction: props.friction,
+            speed: props.speed_factor,
+            jump: props.jump_factor,
+            volume: s.volume,
+            pitch: s.pitch,
+            sounds: [s.break_sound, s.step, s.place, s.hit],
+            offset: 0,
+            max_h: 0.0,
+            max_v: 0.0,
+            tags: Vec::new(),
+            push: props.push,
+            instrument: props.instrument,
+            ignite: 0,
+            burn: 0,
+            resistance: props.resistance,
+        });
+        self.reg.item_of.push(u16::MAX);
+        self.reg.by_name.insert(id.as_str(), at);
+        self.reg.by_id.insert(id.as_str(), at);
+        Ok(base)
     }
 
     /// 追加一个物品，返回它在背包里的编号。`block` 给了就是方块物品（放下去是那个方块，编号是方块的默认状态）。
     ///
     /// id 已经有了时报错，报错里含有 id。
     pub fn item(&mut self, id: Identifier, props: &ItemProps, block: Option<BlockId>) -> Result<BlockId, String> {
-        let _ = (id, props, block);
-        todo!()
+        if self.reg.registered_item(id.as_str()).is_some() {
+            return Err(format!("物品 {id} 重复注册"));
+        }
+        let r = &mut self.reg;
+        let k = u16::try_from(r.items.len()).map_err(|_| "物品超过 65536 种".to_string())?;
+        let block = match block {
+            Some(b) if (b as usize) < r.states.len() => Some(r.states[b as usize].block),
+            Some(b) => return Err(format!("物品 {id} 的方块编号 {b} 不存在")),
+            None => None,
+        };
+        let inv = match block {
+            Some(b) => {
+                if r.item_of[b as usize] == u16::MAX {
+                    r.item_of[b as usize] = k;
+                }
+                r.blocks[b as usize].base
+            }
+            None => {
+                r.extra.push(k);
+                super::ITEM_BASE + r.extra.len() as BlockId - 1
+            }
+        };
+        let class = if block.is_some() { "BlockItem" } else { "Item" };
+        r.items.push(Item { name: id.as_str(), block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability });
+        r.item_names.insert(id.as_str(), k);
+        r.item_ids.insert(id.as_str(), k);
+        Ok(inv)
     }
 
     /// 登记别名 `from` → `to`，方块和物品两张表都登记，照 NeoForge `BaseMappedRegistry#addAlias`：
     /// 指向自己的不起作用；`from` 已经指向别的目标时报错；会成环时报错；报错里含有出问题的 id。
     pub fn alias(&mut self, from: Identifier, to: Identifier) -> Result<(), String> {
-        let _ = (from, to);
-        todo!()
+        if from == to {
+            return Ok(());
+        }
+        let (f, t) = (from.as_str(), to.as_str());
+        for items in [false, true] {
+            let (map, resolved) = if items {
+                (&self.reg.item_alias, self.reg.resolve_id(t, |r, s| r.registered_item(s).is_some(), &self.reg.item_alias))
+            } else {
+                (&self.reg.block_alias, self.reg.resolve_id(t, |r, s| r.registered_block(s).is_some(), &self.reg.block_alias))
+            };
+            if let Some(old) = map.get(f)
+                && *old != t
+            {
+                return Err(format!("别名 {from} 已经指向 {old}，又要指向 {to}"));
+            }
+            if resolved == f {
+                return Err(format!("别名成环：{from} → {to}"));
+            }
+        }
+        self.reg.block_alias.insert(f, t);
+        self.reg.item_alias.insert(f, t);
+        Ok(())
     }
 
     /// 加一个创造模式物品页，排在已有的页后面。id 重复时报错。
     pub fn creative_tab(&mut self, id: Identifier, tab: CreativeTab) -> Result<(), String> {
-        let _ = (id, tab);
-        todo!()
+        if self.reg.mod_tabs.iter().any(|t| t.id == id) {
+            return Err(format!("创造模式物品页 {id} 重复注册"));
+        }
+        let r = &self.reg;
+        let index = |inv: BlockId| -> Result<u16, String> {
+            let k = if inv >= super::ITEM_BASE { r.extra.get((inv - super::ITEM_BASE) as usize).copied() } else { r.states.get(inv as usize).map(|s| r.item_of[s.block as usize]) };
+            k.filter(|&k| k != u16::MAX).ok_or_else(|| format!("创造模式物品页 {id} 里的编号 {inv} 不是物品"))
+        };
+        let items = tab.items.iter().map(|&i| index(i)).collect::<Result<Vec<u16>, String>>()?;
+        index(tab.icon)?;
+        let at = self.reg.tabs.len();
+        self.reg.tabs.push(items);
+        self.reg.mod_tabs.push(ModTab { id, title: tab.title, icon: tab.icon, index: at });
+        Ok(())
     }
 
-    /// 建好：补齐查找表。
+    /// 建好。
     pub fn finish(self) -> Result<Registry, String> {
-        todo!()
+        Ok(self.reg)
+    }
+}
+
+/// 模组注册的创造模式物品页：`tabs[index]` 是它的物品。
+#[derive(Clone, Debug)]
+pub struct ModTab {
+    pub id: Identifier,
+    pub title: String,
+    pub icon: BlockId,
+    pub index: usize,
+}
+
+// ---------------- 查找（design.md D5：不分配内存） ----------------
+
+/// 把 `ns:path` 拼进栈上的缓冲区；太长时退回堆上。
+enum Joined {
+    Stack([u8; 160], usize),
+    Heap(String),
+}
+
+impl Joined {
+    fn new(ns: &str, path: &str) -> Self {
+        let n = ns.len() + 1 + path.len();
+        if n <= 160 {
+            let mut b = [0u8; 160];
+            b[..ns.len()].copy_from_slice(ns.as_bytes());
+            b[ns.len()] = b':';
+            b[ns.len() + 1..n].copy_from_slice(path.as_bytes());
+            Joined::Stack(b, n)
+        } else {
+            Joined::Heap(format!("{ns}:{path}"))
+        }
+    }
+
+    fn as_str(&self) -> &str {
+        match self {
+            // 两段都是 &str，中间一个 ':'，拼起来还是合法的 UTF-8
+            Joined::Stack(b, n) => std::str::from_utf8(&b[..*n]).unwrap_or(""),
+            Joined::Heap(s) => s,
+        }
+    }
+}
+
+/// 照 `Identifier` 的规则切开：第一个 `:` 处断开，没有 `:` 或 `:` 在开头时命名空间是 `minecraft`。
+fn split(name: &str) -> (&str, &str) {
+    match name.split_once(':') {
+        Some(("", p)) => ("minecraft", p),
+        Some((ns, p)) => (ns, p),
+        None => ("minecraft", name),
+    }
+}
+
+impl Registry {
+    /// 完整 id（`ns:path` 写全的）注册过的方块下标：完整 id 表，或者命名空间是 `minecraft` 时按路径查短名表。
+    fn registered_block(&self, full: &str) -> Option<u16> {
+        if let Some(&i) = self.by_id.get(full) {
+            return Some(i);
+        }
+        match full.split_once(':') {
+            Some(("minecraft", p)) if !p.contains(':') => self.by_name.get(p).copied(),
+            _ => None,
+        }
+    }
+
+    fn registered_item(&self, full: &str) -> Option<u16> {
+        if let Some(&i) = self.item_ids.get(full) {
+            return Some(i);
+        }
+        match full.split_once(':') {
+            Some(("minecraft", p)) if !p.contains(':') => self.item_names.get(p).copied(),
+            _ => None,
+        }
+    }
+
+    /// NeoForge `resolve`：注册过的就是它自己，否则顺着别名找，找不下去时是最后那个名字。
+    fn resolve_id<'a>(&'a self, mut full: &'a str, registered: impl Fn(&Self, &str) -> bool, alias: &'a HashMap<&'static str, &'static str>) -> &'a str {
+        loop {
+            if registered(self, full) {
+                return full;
+            }
+            match alias.get(full) {
+                Some(&next) => full = next,
+                None => return full,
+            }
+        }
+    }
+
+    /// 按名字找：短名（没 `:`）先查短名表；写了 `:` 的查完整 id；都没有就按 `Identifier` 的规则补全后走别名链。
+    fn lookup(&self, name: &str, short: &HashMap<&'static str, u16>, registered: impl Fn(&Self, &str) -> Option<u16>, alias: &HashMap<&'static str, &'static str>) -> Option<u16> {
+        if !name.contains(':') {
+            if let Some(&i) = short.get(name) {
+                return Some(i);
+            }
+        } else if let Some(i) = registered(self, name) {
+            return Some(i);
+        }
+        if alias.is_empty() {
+            return None;
+        }
+        let (ns, path) = split(name);
+        let j = Joined::new(ns, path);
+        let mut full = j.as_str();
+        // 成环在登记时就挡掉了，这里一定走得完
+        loop {
+            if let Some(i) = registered(self, full) {
+                return Some(i);
+            }
+            full = alias.get(full)?;
+        }
+    }
+
+    /// 名字 → 方块下标。名字可以是短名（原版路径、老模块的旧名字）、完整 id 或别名。
+    pub(crate) fn block_index(&self, name: &str) -> Option<u16> {
+        self.lookup(name, &self.by_name, |r, s| r.registered_block(s), &self.block_alias)
+    }
+
+    /// 名字 → 物品下标，规则同 [`Self::block_index`]。
+    pub(crate) fn item_index(&self, name: &str) -> Option<u16> {
+        self.lookup(name, &self.item_names, |r, s| r.registered_item(s), &self.item_alias)
     }
 }
 
@@ -340,17 +620,31 @@ pub struct RegCell {
     cell: OnceLock<Registry>,
     /// 第一次没经 `install` 就被取用时（自动装了只有原版和老模块的表）记下的调用栈，`install` 失败时写进报错。
     touched: OnceLock<String>,
+    /// 模组初始化期间给的临时表（不冻结），见 [`during_init`]。
+    provisional: OnceLock<Registry>,
+}
+
+thread_local! {
+    /// 本线程在不在模组初始化里（嵌套的层数）。
+    static IN_INIT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 impl RegCell {
     pub const fn new() -> Self {
-        Self { cell: OnceLock::new(), touched: OnceLock::new() }
+        Self { cell: OnceLock::new(), touched: OnceLock::new(), provisional: OnceLock::new() }
     }
 
     /// 装上 `r`。已经装过（包括被自动装过）时报错，报错里含有"冻结"；已经装的不变。
     pub fn install(&self, r: Registry) -> Result<&Registry, String> {
-        let _ = r;
-        todo!()
+        let mut slot = Some(r);
+        let got = self.cell.get_or_init(|| slot.take().expect("只取一次"));
+        if slot.is_none() {
+            return Ok(got);
+        }
+        Err(match self.touched.get() {
+            Some(bt) => format!("注册表已经冻结：模组初始化之前就有代码取用了注册表，自动装了只有原版和老模块的表。那次取用的调用栈：\n{bt}"),
+            None => "注册表已经冻结：已经装过一次，不能再装".into(),
+        })
     }
 
     /// 装好的注册表；还没装时是 None。
@@ -359,11 +653,26 @@ impl RegCell {
     }
 
     /// 取注册表；还没装时自动装一份只有原版和老模块的，并记下这次调用的调用栈。
+    /// 模组初始化期间（[`during_init`]）不自动装，给不冻结的临时表。
     #[inline]
     pub fn get_or_default(&self) -> &Registry {
+        match self.cell.get() {
+            Some(r) => r,
+            None => self.first_touch(),
+        }
+    }
+
+    #[cold]
+    fn first_touch(&self) -> &Registry {
+        if IN_INIT.with(|c| c.get()) > 0 {
+            return self.provisional.get_or_init(super::load);
+        }
         self.cell.get_or_init(|| {
             let _ = self.touched.set(std::backtrace::Backtrace::force_capture().to_string());
-            super::load()
+            match self.provisional.get() {
+                Some(r) => r.clone(),
+                None => super::load(),
+            }
         })
     }
 }
@@ -379,12 +688,243 @@ pub(super) static GLOBAL: RegCell = RegCell::new();
 /// 在 `f` 里（模组初始化期间），全局注册表还没装时，本线程的 [`super::reg`] 给一份不冻结的临时表（原版加老模块），
 /// 不触发自动装（design.md D3）。
 pub fn during_init<R>(f: impl FnOnce() -> R) -> R {
-    let _ = f;
-    todo!()
+    struct Leave;
+    impl Drop for Leave {
+        fn drop(&mut self) {
+            IN_INIT.with(|c| c.set(c.get() - 1));
+        }
+    }
+    IN_INIT.with(|c| c.set(c.get() + 1));
+    let _leave = Leave;
+    f()
 }
 
 /// 装全局注册表，只能成功一次（design.md D3）。之前已经有代码取用过 [`super::reg`] 时也失败，
 /// 报错里写明那次取用的调用栈。
 pub fn install(r: Registry) -> Result<&'static Registry, String> {
     GLOBAL.install(r)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    // ---------- 数分配：只数本线程的 ----------
+
+    struct Counting;
+    thread_local! {
+        static ALLOCS: Cell<usize> = const { Cell::new(0) };
+    }
+    unsafe impl std::alloc::GlobalAlloc for Counting {
+        unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 {
+            let _ = ALLOCS.try_with(|c| c.set(c.get() + 1));
+            unsafe { std::alloc::System.alloc(l) }
+        }
+        unsafe fn dealloc(&self, p: *mut u8, l: std::alloc::Layout) {
+            unsafe { std::alloc::System.dealloc(p, l) }
+        }
+    }
+    #[global_allocator]
+    static COUNTING: Counting = Counting;
+
+    fn id(s: &str) -> Identifier {
+        Identifier::parse(s).unwrap()
+    }
+
+    fn full(_: &StateView) -> Shapes {
+        Shapes { outline: vec![FULL], collision: vec![FULL], occlusion: vec![FULL] }
+    }
+
+    /// 原版加一个模组方块 `rmc_test_a:widget`（带方块物品）。
+    fn with_widget() -> Builder {
+        let mut b = Builder::vanilla();
+        let w = b.block(id("rmc_test_a:widget"), &BlockProps::of(), &mut full).unwrap();
+        b.item(id("rmc_test_a:widget"), &ItemProps::of(), Some(w)).unwrap();
+        b
+    }
+
+    #[test]
+    fn ids_same_as_before() {
+        // 改动前（main 86e9f11）导出的全部方块状态名和物品名，按编号逐个查
+        let r = Builder::vanilla().finish().unwrap();
+        let data = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/names-v2.tsv")).unwrap();
+        let (mut blocks, mut items) = (0, 0);
+        for line in data.lines() {
+            let f: Vec<&str> = line.split('\t').collect();
+            let n: BlockId = f[1].parse().unwrap();
+            match f[0] {
+                "b" => {
+                    assert_eq!(r.parse(f[2]), Some(n), "方块状态 {}", f[2]);
+                    blocks += 1;
+                }
+                "i" => {
+                    assert_eq!(r.item(f[2]), Some(n), "物品 {}", f[2]);
+                    items += 1;
+                }
+                k => panic!("names-v2.tsv 里认不得的行 {k}"),
+            }
+        }
+        assert_eq!(blocks, r.states.len(), "方块状态数");
+        assert_eq!(items, r.items.len(), "物品数");
+    }
+
+    #[test]
+    fn mod_blocks_after_vanilla() {
+        let n = Builder::vanilla().finish().unwrap().states.len() as BlockId;
+        let mut b = Builder::vanilla();
+        let p = BlockProps::of().prop(Property::bool("open")).prop(Property::of("facing", &["north", "south", "west", "east"])).default_value("open", "false");
+        let a = b.block(id("rmc_test_a:door"), &p, &mut full).unwrap();
+        let c = b.block(id("rmc_test_b:gadget"), &BlockProps::of(), &mut full).unwrap();
+        let r = b.finish().unwrap();
+        assert_eq!(a, n, "模组方块排在原版和老模块后面");
+        assert_eq!(c, n + 8);
+        assert_eq!(r.default_of("rmc_test_a:door"), Some(a));
+        assert_eq!(r.get(a, "open"), Some("false"), "默认状态照 default_value");
+        assert_eq!(r.get(a, "facing"), Some("north"), "没写的取第一个值");
+        assert_eq!(r.full_name(a), "rmc_test_a:door");
+        let s = r.parse("rmc_test_a:door[open=true,facing=east]").unwrap();
+        assert_eq!((r.get(s, "open"), r.get(s, "facing")), (Some("true"), Some("east")));
+        assert_eq!(r.default_of("door"), None);
+        assert_eq!(r.default_of("minecraft:door").is_some(), Builder::vanilla().finish().unwrap().default_of("door").is_some());
+    }
+
+    #[test]
+    fn shapes_once_per_state() {
+        let mut b = Builder::vanilla();
+        let mut seen = Vec::new();
+        let p = BlockProps::of().prop(Property::int("level", 0, 3));
+        let base = b
+            .block(id("rmc_test_a:slab"), &p, &mut |s| {
+                let h = (s.int("level") + 1) as f32 / 4.0;
+                seen.push(s.int("level"));
+                Shapes { outline: vec![[0.0, 0.0, 0.0, 1.0, h, 1.0]], collision: vec![[0.0, 0.0, 0.0, 1.0, h, 1.0]], occlusion: vec![] }
+            })
+            .unwrap();
+        assert_eq!(seen, [0, 1, 2, 3]);
+        let r = b.finish().unwrap();
+        assert_eq!(r.outline(base + 1), [[0.0, 0.0, 0.0, 1.0, 0.5, 1.0]]);
+        assert!(r.state(base + 3).flag(flag::COLLISION_FULL));
+        assert!(!r.state(base).flag(flag::COLLISION_FULL));
+        // 和原版同样的形状共用一项
+        let stone = r.default_of("stone").unwrap();
+        assert_eq!(r.state(base + 3).outline, r.state(stone).outline);
+    }
+
+    #[test]
+    fn no_collision_clears_collision() {
+        let mut b = Builder::vanilla();
+        let x = b.block(id("rmc_test_a:ghost"), &BlockProps::of().no_collision(), &mut full).unwrap();
+        let r = b.finish().unwrap();
+        assert!(r.collision(x).is_empty());
+        assert_eq!(r.outline(x), [FULL]);
+        assert!(!r.state(x).flag(flag::CAN_OCCLUDE));
+    }
+
+    #[test]
+    fn duplicates_rejected() {
+        let mut b = with_widget();
+        let e = b.block(id("rmc_test_a:widget"), &BlockProps::of(), &mut full).unwrap_err();
+        assert!(e.contains("rmc_test_a:widget"), "{e}");
+        let e = b.item(id("rmc_test_a:widget"), &ItemProps::of(), None).unwrap_err();
+        assert!(e.contains("rmc_test_a:widget"), "{e}");
+        let e = b.block(id("minecraft:stone"), &BlockProps::of(), &mut full).unwrap_err();
+        assert!(e.contains("minecraft:stone"), "{e}");
+    }
+
+    #[test]
+    fn block_item_places_block() {
+        let r = with_widget().finish().unwrap();
+        let w = r.default_of("rmc_test_a:widget").unwrap();
+        assert_eq!(r.item("rmc_test_a:widget"), Some(w));
+        assert_eq!(r.item_of(w).map(|i| i.name), Some("rmc_test_a:widget"));
+        assert_eq!(r.item_of(w).and_then(|i| i.block), Some(r.state(w).block));
+    }
+
+    #[test]
+    fn alias_chain() {
+        let mut b = with_widget();
+        b.alias(id("rmc_test_a:x"), id("rmc_test_a:y")).unwrap();
+        b.alias(id("rmc_test_a:y"), id("rmc_test_a:widget")).unwrap();
+        b.alias(id("rmc_test_a:x"), id("rmc_test_a:y")).unwrap(); // 同一个目标再登记一次：不报错
+        b.alias(id("rmc_test_a:z"), id("rmc_test_a:z")).unwrap(); // 指向自己：不起作用
+        b.alias(id("old_stone"), id("stone")).unwrap(); // 没写命名空间的当 minecraft
+        let e = b.alias(id("rmc_test_a:x"), id("rmc_test_a:widget")).unwrap_err();
+        assert!(e.contains("rmc_test_a:x"), "{e}");
+        let e = b.alias(id("rmc_test_a:q"), id("rmc_test_a:x")).map(|_| b.alias(id("rmc_test_a:y"), id("rmc_test_a:q")));
+        // q → x → y → widget，widget 注册过，y → q 不成环（resolve(q) 停在 widget）……但 y 已经指向 widget，是一个别名两个目标
+        assert!(e.unwrap().unwrap_err().contains("rmc_test_a:y"));
+        let r = b.finish().unwrap();
+        let w = r.default_of("rmc_test_a:widget");
+        assert!(w.is_some());
+        assert_eq!(r.default_of("rmc_test_a:x"), w);
+        assert_eq!(r.item("rmc_test_a:x"), w, "物品表也登记了");
+        assert_eq!(r.default_of("rmc_test_a:z"), None);
+        assert_eq!(r.default_of("old_stone"), r.default_of("stone"));
+        assert_eq!(r.default_of("minecraft:old_stone"), r.default_of("stone"));
+    }
+
+    #[test]
+    fn alias_loop_rejected() {
+        let mut b = Builder::vanilla();
+        b.alias(id("rmc_test_a:x"), id("rmc_test_a:y")).unwrap();
+        let e = b.alias(id("rmc_test_a:y"), id("rmc_test_a:x")).unwrap_err();
+        assert!(e.contains("rmc_test_a:y") || e.contains("rmc_test_a:x"), "{e}");
+    }
+
+    #[test]
+    fn registered_wins_over_alias() {
+        let mut b = with_widget();
+        b.block(id("rmc_test_a:other"), &BlockProps::of(), &mut full).unwrap();
+        b.alias(id("rmc_test_a:widget"), id("rmc_test_a:other")).unwrap();
+        let r = b.finish().unwrap();
+        assert_ne!(r.default_of("rmc_test_a:widget"), r.default_of("rmc_test_a:other"));
+        assert_eq!(r.find("rmc_test_a:widget").map(|b| b.name), Some("rmc_test_a:widget"));
+    }
+
+    #[test]
+    fn lookups_do_not_allocate() {
+        let mut b = with_widget();
+        b.alias(id("rmc_test_a:old_widget"), id("rmc_test_a:widget")).unwrap();
+        let r = b.finish().unwrap();
+        let names = ["stone", "minecraft:stone", ":stone", "rmc_test_a:widget", "rmc_test_a:old_widget", "not_a_block", "minecraft:not_a_block", "oak_log[axis=x]", "rmc_test_a:old_widget[]"];
+        let before = ALLOCS.with(Cell::get);
+        let mut found = 0;
+        for n in names {
+            found += r.parse(n).is_some() as u32;
+            found += r.find(n).is_some() as u32;
+            found += r.item(n).is_some() as u32;
+        }
+        assert_eq!(ALLOCS.with(Cell::get), before, "查找分配了内存");
+        assert!(found >= 12);
+    }
+
+    #[test]
+    fn install_freezes() {
+        let cell = RegCell::new();
+        let a = with_widget().finish().unwrap();
+        assert!(cell.install(a).is_ok());
+        let mut b = Builder::vanilla();
+        b.block(id("rmc_test_b:gadget"), &BlockProps::of(), &mut full).unwrap();
+        let e = cell.install(b.finish().unwrap()).err().expect("第二次应报错");
+        assert!(e.contains("冻结"), "{e}");
+        let r = cell.get().unwrap();
+        assert!(r.find("rmc_test_a:widget").is_some());
+        assert!(r.find("rmc_test_b:gadget").is_none());
+    }
+
+    #[test]
+    fn touched_before_install() {
+        let cell = RegCell::new();
+        // 模组初始化期间取用：给临时表，不冻结
+        let n = during_init(|| cell.get_or_default().states.len());
+        assert!(n > 0);
+        assert!(cell.get().is_none());
+        assert!(cell.install(with_widget().finish().unwrap()).is_ok());
+        // 初始化以外先取用：自动装上，之后 install 报错，报错里有那次取用的调用栈
+        let cell = RegCell::new();
+        cell.get_or_default();
+        let e = cell.install(with_widget().finish().unwrap()).err().expect("应报错");
+        assert!(e.contains("冻结") && e.contains("touched_before_install"), "{e}");
+    }
 }
