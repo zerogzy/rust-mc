@@ -503,12 +503,13 @@ impl Builder {
     ///
     /// id 已经有了（方块或别名之外的同名方块）时报错，报错里含有 id。
     pub fn block(&mut self, id: Identifier, props: &BlockProps, shapes: &mut dyn FnMut(&StateView) -> Shapes) -> Result<BlockId, String> {
-        self.block_lit(id, props, &mut |s| (shapes(s), None))
+        self.block_lit(id, props, &mut |s| (shapes(s), None, 0))
     }
 
-    /// 同 [`Self::block`]，另外每个状态给出挡光多少（26.3 `getLightDampening`）；None 照 26.3 的默认算法：
-    /// 遮挡形状是整格（`isSolidRender`）挡 15，否则轮廓不是整格（`propagatesSkylightDown`）挡 0，再否则挡 1。
-    pub fn block_lit(&mut self, id: Identifier, props: &BlockProps, shapes: &mut dyn FnMut(&StateView) -> (Shapes, Option<u8>)) -> Result<BlockId, String> {
+    /// 同 [`Self::block`]，另外每个状态给出挡光多少（26.3 `getLightDampening`）和流体（26.3 `getFluidState`，写法同
+    /// [`State::fluid`]，0 = 没有）。挡光 None 照 26.3 的默认算法：遮挡形状是整格（`isSolidRender`）挡 15，否则轮廓
+    /// 不是整格又没有流体（`propagatesSkylightDown`）挡 0，再否则挡 1。
+    pub fn block_lit(&mut self, id: Identifier, props: &BlockProps, shapes: &mut dyn FnMut(&StateView) -> (Shapes, Option<u8>, u8)) -> Result<BlockId, String> {
         if self.reg.registered_block(id.as_str()).is_some() {
             return Err(format!("方块 {id} 重复注册"));
         }
@@ -539,7 +540,7 @@ impl Builder {
         // 形状对每个状态算一次（design.md D4）；遮挡、挡光、支撑面照 26.3 BlockStateBase.initCache 的默认算法算好
         let mut states = Vec::with_capacity(count as usize);
         for i in 0..count {
-            let (s, dampen) = shapes(&StateView { props: &list, index: i });
+            let (s, dampen, fluid) = shapes(&StateView { props: &list, index: i });
             let collision: &[Box6] = if props.collision { &s.collision } else { &[] };
             let mut flags = 0;
             // canOcclude 为假时遮挡形状是空的
@@ -556,8 +557,8 @@ impl Builder {
             if solid {
                 flags |= flag::SOLID_RENDER;
             }
-            // propagatesSkylightDown：轮廓不是整格（模组方块现在没有流体）
-            let sky_down = !is_full(&s.outline);
+            // propagatesSkylightDown：轮廓不是整格，而且没有流体
+            let sky_down = !is_full(&s.outline) && fluid == 0;
             if sky_down {
                 flags |= flag::SKY_DOWN;
             }
@@ -590,7 +591,7 @@ impl Builder {
                 flags |= flag::LAVA_IGNITES;
             }
             let (collision, outline) = (self.shape(collision)?, self.shape(&s.outline)?);
-            states.push(State { block: at, collision, outline, light: props.light, dampen, flags, fluid: 0, occ, sturdy, special: 0 });
+            states.push(State { block: at, collision, outline, light: props.light, dampen, flags, fluid, occ, sturdy, special: 0 });
         }
         self.reg.states.extend(states);
         let s = props.sound.unwrap_or(SoundType::STONE);
@@ -1292,7 +1293,8 @@ mod tests {
         let half = b.block(id("rmc_test_a:half"), &BlockProps::of(), &mut |_| shapes(slab)).unwrap();
         let clear = b.block(id("rmc_test_a:clear"), &BlockProps::of().no_occlusion(), &mut |_| shapes(FULL)).unwrap();
         let tall = b.block(id("rmc_test_a:tall"), &BlockProps::of(), &mut |_| shapes([0.0, 0.0, 0.0, 1.0, 1.5, 1.0])).unwrap();
-        let lit = b.block_lit(id("rmc_test_a:lit"), &BlockProps::of().no_occlusion(), &mut |_| (shapes(FULL), Some(3))).unwrap();
+        let lit = b.block_lit(id("rmc_test_a:lit"), &BlockProps::of().no_occlusion(), &mut |_| (shapes(FULL), Some(3), 0)).unwrap();
+        let wet = b.block_lit(id("rmc_test_a:wet"), &BlockProps::of().no_occlusion(), &mut |_| (shapes(slab), None, crate::blocks::WATERLOGGED)).unwrap();
         let r = b.finish().unwrap();
         let s = |id: BlockId| *r.state(id);
         // 整格不透明：挡 15，六面遮挡，六面都能支撑
@@ -1311,5 +1313,10 @@ mod tests {
         assert!(!s(tall).flag(flag::COLLISION_FULL));
         // 注册时给了挡光的照给的
         assert_eq!(s(lit).dampen, 3);
+        // 给了流体的写进状态；有流体时天光不再直透（propagatesSkylightDown 要求没有流体），挡 1
+        assert!(s(wet).water() && s(wet).fluid_amount() == 8 && s(wet).fluid == crate::blocks::WATERLOGGED);
+        assert!(!s(wet).flag(flag::SKY_DOWN));
+        assert_eq!(s(wet).dampen, 1);
+        assert_eq!(s(half).fluid, 0);
     }
 }

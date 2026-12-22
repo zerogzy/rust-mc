@@ -270,6 +270,36 @@ pub trait BlockBehaviour: Send + Sync + 'static {
         let _ = s;
         None
     }
+
+    /// 这个状态里的流体（`getFluidState`）。注册时每个状态调一次，写进状态表；之后流体的流动、拆掉后留下的水、
+    /// 邻居变化时排的流体计划刻都走原版泡水方块的代码（design.md D6）。默认没有。
+    fn get_fluid_state(&self, s: &StateView) -> FluidState {
+        let _ = s;
+        FluidState::Empty
+    }
+}
+
+/// 一个状态里的流体（26.3 `getFluidState` 的结果）。原版泡水方块用的就是静止的水源。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FluidState {
+    #[default]
+    Empty,
+    /// 静止的水源（`Fluids.WATER.getSource(false)`）。
+    Water,
+    /// 静止的岩浆源。
+    Lava,
+}
+
+impl FluidState {
+    /// 写进 `world::blocks::State::fluid` 的值。
+    pub fn bits(self) -> u8 {
+        use world::blocks::fluid::{LAVA, SOURCE, WATER};
+        match self {
+            Self::Empty => 0,
+            Self::Water => WATER | SOURCE | 8,
+            Self::Lava => LAVA | SOURCE | 8,
+        }
+    }
 }
 
 /// 什么也不做的行为：整格方块。
@@ -430,6 +460,15 @@ mod tests {
             assert!(of(i as u16).is_none(), "{}", b.name);
         }
         assert!(!any());
+    }
+
+    /// 水源和原版泡水方块带的水一样：水、静止的源、量 8。
+    #[test]
+    fn fluid_state_bits() {
+        use world::blocks::fluid::{LAVA, SOURCE, WATER};
+        assert_eq!(FluidState::Empty.bits(), 0);
+        assert_eq!(FluidState::Water.bits(), WATER | SOURCE | 8);
+        assert_eq!(FluidState::Lava.bits(), LAVA | SOURCE | 8);
     }
 
     #[test]
