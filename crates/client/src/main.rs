@@ -149,6 +149,18 @@ struct Args {
     phys_sea: bool,
 }
 
+/// `--mods <id,id,…>`：只装这些模组（跑分、测试对照"不装某个模组"用，specs/mod-loading）。要在装模组之前读，
+/// 所以不放进 [`parse_args`]。
+fn mods_arg() -> Option<String> {
+    let mut it = std::env::args().skip(1);
+    while let Some(a) = it.next() {
+        if a == "--mods" {
+            return Some(it.next().unwrap_or_default());
+        }
+    }
+    None
+}
+
 fn parse_args() -> Args {
     let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, minimap: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, phys_ships: None, phys_sea: false };
     let mut it = std::env::args().skip(1);
@@ -172,6 +184,8 @@ fn parse_args() -> Args {
             "--time" => a.time = it.next().and_then(|s| s.parse().ok()),
             "--preset" => a.preset = it.next(),
             "--world" => a.world = it.next(),
+            // 启动时 mods_arg 已经读过
+            "--mods" => drop(it.next()),
             "--phys-ships" => a.phys_ships = it.next().and_then(|s| s.parse().ok()),
             "--phys-sea" => a.phys_sea = true,
             "--offscreen" => a.offscreen = true,
@@ -6837,7 +6851,9 @@ fn main() {
     let process_start = Instant::now();
     profile::init();
     // 模组（modlist::ALL）：初始化、建注册表并冻结，必须是第一件碰注册表的事（design.md D3）；模组列表有错就不启动
-    if let Err(e) = hooks::load(&paths::rules()) {
+    let only = mods_arg();
+    let only: Option<Vec<&str>> = only.as_deref().map(|s| s.split(',').map(str::trim).filter(|s| !s.is_empty()).collect());
+    if let Err(e) = hooks::load(&paths::rules(), only.as_deref()) {
         eprintln!("模组加载失败：{e}");
         std::process::exit(1);
     }

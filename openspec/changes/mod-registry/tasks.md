@@ -74,8 +74,8 @@
 ## 10. 窗户模组的方块和物品（`mcwwindows` 的注册部分，`mod-loading` 的「游戏装载的模组列表」「测试时只装一部分模组」）
 
 - [x] 10.1 新建 `mods/mcwwindows`（只依赖 `modapi`），照 26.3 jar 的 `BlockInit` / `ItemInit` 注册 346 个方块（属性、硬度、抗爆、声音、地图颜色、每个状态的形状）、351 个物品、创造模式物品页；`modlist::ALL` 加上它；`README.md` 目录表加 `mods\mcwwindows`、`run\mods\`。文件头写来源。验证：`cargo build --workspace` 通过；`README.md` 里有这两行。
-- [ ] 10.2 派子代理写场景测试：`crates/modlist/tests/scenario_mod_loading.rs` 加"列表里有窗户"、「测试时只装一部分模组」（2 个）；`mods/mcwwindows/tests/scenario_content_registry.rs` 写"装模组不改原版和老模块的编号"；`mods/mcwwindows/tests/scenario_mcwwindows.rs` 写 `specs/mcwwindows` 里只靠注册就能验证的场景（「方块和物品」的"数量"，「平开窗的外形」的两个走路场景），"创造模式物品页"放 `crates/client/src/scenario_mcwwindows.rs`（`#[cfg(test)]`，第 11 组有了语言文件才能通过，到时一起提交），其余场景在第 12 组写。验证：测试能编译，运行时失败。
-- [ ] 10.3 实现 `--mods` 参数和 `modlist::start` 的过滤；补齐注册表里窗户方块的形状和属性。验证：本组场景测试通过；`cargo test -p modlist`、`cargo test -p mcwwindows` 通过。
+- [x] 10.2 派子代理写场景测试：`crates/modlist/tests/scenario_mod_loading.rs` 加"列表里有窗户"、「测试时只装一部分模组」（2 个）；`mods/mcwwindows/tests/scenario_content_registry.rs` 写"装模组不改原版和老模块的编号"；`mods/mcwwindows/tests/scenario_mcwwindows.rs` 写 `specs/mcwwindows` 里只靠注册就能验证的场景（「方块和物品」的"数量"，「平开窗的外形」的两个走路场景），"创造模式物品页"放 `crates/client/src/scenario_mcwwindows.rs`（`#[cfg(test)]`，第 11 组有了语言文件才能通过，到时一起提交），其余场景在第 12 组写。验证：测试能编译，运行时失败。
+- [x] 10.3 实现 `--mods` 参数和 `modlist::start` 的过滤；补齐注册表里窗户方块的形状和属性。验证：本组场景测试通过；`cargo test -p modlist`、`cargo test -p mcwwindows` 通过。
 
 ## 11. 模组 jar 的资源和数据（能力 `mod-resources`）
 
