@@ -13,7 +13,7 @@ use crate::entities::World as Entities;
 use crate::inventory::{Inventory, Slot, Stack};
 use glam::IVec3;
 use serde::{Deserialize, Serialize};
-use sim::level::{BlockEntity, Falling, Level, Moving, Sign, TICK_UNKNOWN, TICK_VANILLA, Tnt};
+use sim::level::{BlockEntity, Falling, Level, Moving, Sign, TICK_UNKNOWN, Tnt};
 use sim::haul::Load;
 use sim::mob::{Mob, Tie, bee};
 use sim::things::{Frame, Stand};
@@ -1488,6 +1488,7 @@ pub(crate) mod testkit {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sim::level::TICK_VANILLA;
 
     fn sample() ->Vec<(Col, Arc<ColumnEdits>)> {
         let a: ColumnEdits = [(0, 1u32), (65535, 0), (2000 << 8 | 7, 4)].into_iter().collect();
