@@ -107,3 +107,31 @@ fn neighbor_changing_the_cell_keeps_shape_update() {
         calls()
     );
 }
+
+/// 模组方块排的计划刻，到点前这一格换成了原版方块：照 26.3 `state.is(tick.type())` 什么都不调，原版方块的分支也不走
+/// （统一审查第 3 轮 C10）。中继器到点时会自己点亮，这里应保持不亮。
+#[test]
+fn mod_tick_on_replaced_cell_runs_nothing() {
+    clear_calls();
+    let (mut g, _r) = game();
+    g.apply(vec![Cmd::SetBlock(P0, block("rmc_test_a:delay"))]);
+    let repeater = block("minecraft:repeater");
+    g.world.set(P0, repeater);
+    // 第 5 刻到点；中继器要是点亮了，第 7 刻会自己熄灭，所以只走 6 刻
+    g.tick(6);
+    assert_eq!(g.world.block(P0), repeater, "delay 排的计划刻不该让中继器走它的计划刻");
+}
+
+/// 同一格先排着原版方块的计划刻，模组方块再排自己的：26.3 按位置和排刻方块去重，两个都在；原版的到点时这一格是模组方块，
+/// 不调；模组方块自己的照它排的时间调（统一审查第 3 轮 C11、S14）。
+#[test]
+fn mod_tick_not_merged_into_vanilla_tick() {
+    clear_calls();
+    let (mut g, _r) = game();
+    let t0 = g.lv.time;
+    g.lv.schedule(P0, 2, 0, false);
+    g.apply(vec![Cmd::SetBlock(P0, block("rmc_test_a:delay"))]);
+    g.tick(8);
+    let times: Vec<u64> = calls().into_iter().filter_map(|c| if let Call::Tick { time, .. } = c { Some(time) } else { None }).collect();
+    assert_eq!(times, vec![t0 + 5], "delay 的 tick 应只在它排的第 5 刻调一次");
+}

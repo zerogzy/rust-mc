@@ -13,7 +13,7 @@ use crate::entities::World as Entities;
 use crate::inventory::{Inventory, Slot, Stack};
 use glam::IVec3;
 use serde::{Deserialize, Serialize};
-use sim::level::{BlockEntity, Falling, Level, Moving, Sign, Tnt};
+use sim::level::{BlockEntity, Falling, Level, Moving, Sign, TICK_UNKNOWN, TICK_VANILLA, Tnt};
 use sim::haul::Load;
 use sim::mob::{Mob, Tie, bee};
 use sim::things::{Frame, Stand};
@@ -201,16 +201,16 @@ pub struct Drop {
 pub struct LevelData {
     time: u64,
     blocks: Vec<Inside>,
-    /// (还有几刻, 优先级, 位置, 是不是液体)
+    /// 原版方块、老模块排的计划刻和液体计划刻：(还有几刻, 优先级, 位置, 是不是液体)
     ticks: Vec<(u64, i8, [i32; 3], bool)>,
-    /// 记了排刻的方块（26.3 `SavedTick` 的 `type`）。旧存档没有这项（false）：读进来的方块计划刻不知道是谁排的。
+    /// 记了排刻的方块（26.3 `SavedTick` 的 `type`）。旧存档没有这项（false）：`ticks` 里的方块计划刻不知道是谁排的。
     tick_types: bool,
-    /// 模组方块排的计划刻：(位置, 排刻方块的完整 id)。`ticks` 里别的方块计划刻是原版方块和老模块排的。
+    /// 记了排刻方块的方块计划刻（模组方块排的）：(还有几刻, 优先级, 位置, 排刻方块的完整 id)。
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    tick_blocks: Vec<([i32; 3], String)>,
-    /// 从旧存档读进来、到现在还没到点的方块计划刻（不知道是谁排的，到点时是模组方块就调）。
+    tick_blocks: Vec<(u64, i8, [i32; 3], String)>,
+    /// 从旧存档读进来、到现在还没到点的方块计划刻（不知道是谁排的，到点时是模组方块就调）：(还有几刻, 优先级, 位置)。
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    tick_unknown: Vec<[i32; 3]>,
+    tick_unknown: Vec<(u64, i8, [i32; 3])>,
     packs: Vec<Vec<Option<Item>>>,
     /// 精妙背包：每个背包装的东西和设置、每张升级卡的设置（物品的 tag 指这里）。
     backpacks: Vec<sim::backpack::Pack<Item>>,
@@ -367,6 +367,7 @@ fn no_data(v: &[u16; 4]) -> bool {
 impl LevelData {
     pub fn capture(lv: &Level, spawn: Option<(IVec3, f32)>) -> Self {
         let items = |v: &[Slot]| v.iter().map(|&s| pack(s)).collect::<Vec<_>>();
+        let waiting = lv.waiting();
         let mut blocks: Vec<Inside> = lv
             .entities
             .iter()
@@ -379,10 +380,10 @@ impl LevelData {
         Self {
             time: lv.time,
             blocks,
-            ticks: lv.waiting().into_iter().map(|(d, p, at, f)| (d, p, at.to_array(), f)).collect(),
+            ticks: waiting.iter().filter(|t| t.4 == TICK_VANILLA).map(|&(d, p, at, f, _)| (d, p, at.to_array(), f)).collect(),
             tick_types: true,
-            tick_blocks: lv.tick_owners().into_iter().map(|(p, b)| (p.to_array(), world::reg().blocks[b as usize].ident.as_str().to_string())).collect(),
-            tick_unknown: lv.unknown_tick_owners().into_iter().map(|p| p.to_array()).collect(),
+            tick_blocks: waiting.iter().filter(|t| t.4 < TICK_UNKNOWN).map(|&(d, p, at, _, b)| (d, p, at.to_array(), world::reg().blocks[b as usize].ident.as_str().to_string())).collect(),
+            tick_unknown: waiting.iter().filter(|t| t.4 == TICK_UNKNOWN).map(|&(d, p, at, _, _)| (d, p, at.to_array())).collect(),
             packs: lv.packs.iter().map(|v| items(v)).collect(),
             backpacks: lv.backpacks.iter().map(|p| p.map(&mut |s| pack(Some(*s)).unwrap())).collect(),
             upgrades: lv.upgrades.iter().map(|u| u.map(&mut |s| pack(Some(*s)).unwrap())).collect(),
@@ -463,16 +464,20 @@ impl LevelData {
                 lv.schedule_saved(at.into(), d, p, f);
             }
         }
-        if self.tick_types {
-            // 排刻的方块已经没有了（删掉的模组）：不记，到点时这一格是什么都不调它的 tick
-            for (at, name) in &self.tick_blocks {
-                if let Some(id) = world::reg().default_of(name) {
-                    lv.set_tick_owner((*at).into(), world::reg().state(id).block);
-                }
+        // 排刻的方块已经没有了（删掉的模组）：这个计划刻丢掉，写一条错误（26.3 SerializableChunkData 用 resultOrPartial 读
+        // block_ticks，认不出 type 的那几条解析失败、其余照读）
+        let mut gone: std::collections::BTreeMap<&str, usize> = Default::default();
+        for (d, p, at, name) in &self.tick_blocks {
+            match world::reg().default_of(name) {
+                Some(id) => lv.schedule_by((*at).into(), *d, *p, false, world::reg().state(id).block),
+                None => *gone.entry(name.as_str()).or_default() += 1,
             }
-            for &at in &self.tick_unknown {
-                lv.set_tick_owner_unknown(at.into());
-            }
+        }
+        for (name, n) in gone {
+            world::log::warn(format!("存档里 {n} 个计划刻的排刻方块 {name} 不存在，丢掉"));
+        }
+        for &(d, p, at) in &self.tick_unknown {
+            lv.schedule_saved(at.into(), d, p, false);
         }
         for (p, v, id, t) in &self.falling {
             if let Some(id) = block_named(id, "下落方块") {
@@ -1491,18 +1496,20 @@ mod tests {
         vec![((-33, 40), Arc::new(a)), ((5, -1), Arc::new(b))]
     }
 
-    /// 计划刻随存档记下排刻的方块（26.3 `SavedTick` 的 `type`，统一审查第 2 轮 C9）：模组方块排的读回来还是它排的，原版排的
-    /// 读回来不当成"不知道是谁排的"；旧存档（没有 tick_types）读进来的都不知道是谁排的，再存一次也还是。
+    /// 计划刻随存档记下排刻的方块（26.3 `SavedTick` 的 `type`，统一审查第 2 轮 C9、第 3 轮 C10/C11/S14）：模组方块排的读回来
+    /// 还是它排的，原版排的读回来不当成"不知道是谁排的"，同一格的两个都留着；旧存档（没有 tick_types）读进来的方块计划刻都
+    /// 不知道是谁排的，再存一次也还是；排刻方块认不出来的丢掉、写一条错误，其余照读。
     #[test]
     fn tick_owners_saved() {
         crate::testkit::with_test_mods(concat!(module_path!(), "::tick_owners_saved"), || {
             let delay = world::reg().state(world::reg().default_of("rmc_test_a:delay").unwrap()).block;
             let (a, b, c) = (IVec3::new(0, 70, 0), IVec3::new(1, 70, 0), IVec3::new(2, 70, 0));
             let mut lv = Level::new(1);
-            lv.schedule(a, 5, 0, false);
-            lv.set_tick_owner(a, delay);
-            lv.schedule(b, 5, 0, false);
-            lv.schedule_saved(c, 5, 0, false);
+            lv.schedule_by(a, 5, 0, false, delay);
+            lv.schedule(a, 6, 0, false);
+            lv.schedule(b, 7, -1, false);
+            lv.schedule(b, 3, 0, true);
+            lv.schedule_saved(c, 8, 0, false);
             let back = |j: &serde_json::Value| {
                 let d: LevelData = serde_json::from_value(j.clone()).unwrap();
                 let mut n = Level::new(1);
@@ -1510,20 +1517,25 @@ mod tests {
                 n
             };
             let j = serde_json::to_value(LevelData::capture(&lv, None)).unwrap();
+            let want = vec![(3, 0, b, true, TICK_VANILLA), (5, 0, a, false, delay), (6, 0, a, false, TICK_VANILLA), (7, -1, b, false, TICK_VANILLA), (8, 0, c, false, TICK_UNKNOWN)];
+            assert_eq!(lv.waiting(), want);
             let n = back(&j);
-            assert_eq!(n.tick_owners(), vec![(a, delay)]);
-            assert_eq!(n.unknown_tick_owners(), vec![c]);
+            assert_eq!(n.waiting(), want);
             // 再存一次还是一样
-            let n = back(&serde_json::to_value(LevelData::capture(&n, None)).unwrap());
-            assert_eq!((n.tick_owners(), n.unknown_tick_owners()), (vec![(a, delay)], vec![c]));
-            // 旧存档：三个都不知道是谁排的
+            assert_eq!(back(&serde_json::to_value(LevelData::capture(&n, None)).unwrap()).waiting(), want);
+            // 旧存档：方块计划刻都不知道是谁排的（旧存档里没有 tick_blocks，这里只剩 ticks 里的）
             let mut old = j.clone();
             for k in ["tick_types", "tick_blocks", "tick_unknown"] {
                 old.as_object_mut().unwrap().remove(k);
             }
-            let n = back(&old);
-            assert!(n.tick_owners().is_empty());
-            assert_eq!(n.unknown_tick_owners(), vec![a, b, c]);
+            assert_eq!(back(&old).waiting(), vec![(3, 0, b, true, TICK_VANILLA), (6, 0, a, false, TICK_UNKNOWN), (7, -1, b, false, TICK_UNKNOWN)]);
+            // 排刻方块不存在（删掉的模组）：那一个丢掉，写一条错误
+            let mut gone = j.clone();
+            gone["tick_blocks"][0][3] = serde_json::Value::String("rmc_test_gone:thing".into());
+            let log = world::log::Capture::start();
+            let n = back(&gone);
+            assert_eq!(n.waiting(), want.iter().copied().filter(|t| t.4 != delay).collect::<Vec<_>>());
+            assert!(log.lines().iter().any(|l| l.contains("rmc_test_gone:thing")), "{:#?}", log.lines());
         });
     }
 
@@ -1665,7 +1677,7 @@ mod tests {
         let mut b = Level::new(1);
         d.restore(&mut b, &edits);
         assert_eq!(b.entities[&p].items, items);
-        assert_eq!(b.waiting(), vec![(9, -1, p, true)]);
+        assert_eq!(b.waiting(), vec![(9, -1, p, true, TICK_VANILLA)]);
         assert_eq!(d.spawn, Some((p.to_array(), 90.0)));
     }
 

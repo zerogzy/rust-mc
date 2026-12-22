@@ -372,6 +372,11 @@ pub enum Event {
     Cmd(crate::hooks::Cmd),
 }
 
+/// 计划刻的排刻方块（[`Tick::owner`]）：原版方块和老模块排的（不记是哪个方块）。
+pub const TICK_VANILLA: u16 = u16::MAX;
+/// 计划刻的排刻方块：从不记排刻方块的旧存档读进来的方块计划刻，不知道是谁排的，到点时是模组方块就调。
+pub const TICK_UNKNOWN: u16 = u16::MAX - 1;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Tick {
     pub at: u64,
@@ -379,6 +384,8 @@ pub struct Tick {
     pub seq: u64,
     pub pos: IVec3,
     pub fluid: bool,
+    /// 排刻的方块（下标，26.3 `ScheduledTick.type`）：到点时这一格不是这个方块就不调；或者 [`TICK_VANILLA`]、[`TICK_UNKNOWN`]。
+    pub owner: u16,
 }
 
 impl Ord for Tick {
@@ -401,13 +408,8 @@ pub struct Level {
     rng: u64,
     seq: u64,
     heap: BinaryHeap<Reverse<Tick>>,
-    pending: Set<(IVec3, bool)>,
-    /// 模组方块排下的计划刻是哪个方块的（方块下标）：到点时这一格换了方块就不调 `tick`（26.3 `scheduleTick(pos, block, delay)`）。
-    /// 随存档（[`Level::tick_owners`]、[`Level::set_tick_owner`]，26.3 `SavedTick` 的 `type`）。
-    pub(crate) mod_ticks: std::collections::HashMap<IVec3, u16>,
-    /// 从不记排刻方块的旧存档读进来的方块计划刻在哪些格子（[`Level::schedule_saved`]）：不知道是谁排的，到点时是模组方块就调；
-    /// 别的没有 `mod_ticks` 记录的（原版方块排的）到点时这一格换成了模组方块，不调（26.3 按 `state.is(tick.type())`）。
-    pub(crate) saved_ticks: Set<IVec3>,
+    /// 排着的计划刻（位置, 流体, 排刻方块）：同一格同一个排刻方块只排一个（26.3 `LevelTicks` 按位置和 type 去重）。
+    pending: Set<(IVec3, bool, u16)>,
     /// 到点了但那一列没加载的。
     asleep: Vec<Tick>,
     pub entities: Map<IVec3, BlockEntity>,
@@ -508,8 +510,6 @@ impl Level {
             seq: 0,
             heap: BinaryHeap::new(),
             pending: Default::default(),
-            mod_ticks: Default::default(),
-            saved_ticks: Default::default(),
             asleep: Vec::new(),
             entities: Default::default(),
             tickers: Default::default(),
@@ -646,54 +646,35 @@ impl Level {
         self.sky_darken() >= 4
     }
 
+    /// 原版方块和老模块排计划刻（排刻方块记成 [`TICK_VANILLA`]）。
     pub fn schedule(&mut self, pos: IVec3, delay: u64, prio: i8, fluid: bool) {
-        if self.pending.insert((pos, fluid)) {
+        self.schedule_by(pos, delay, prio, fluid, TICK_VANILLA);
+    }
+
+    /// 排一个计划刻，排刻方块是 `owner`（方块下标，或者 [`TICK_VANILLA`]、[`TICK_UNKNOWN`]）。这一格已经排着同一个排刻方块的
+    /// 就不再排（26.3 `LevelTicks.schedule`）。
+    pub fn schedule_by(&mut self, pos: IVec3, delay: u64, prio: i8, fluid: bool, owner: u16) {
+        if self.pending.insert((pos, fluid, owner)) {
             self.seq += 1;
-            self.heap.push(Reverse(Tick { at: self.time + delay, prio, seq: self.seq, pos, fluid }));
+            self.heap.push(Reverse(Tick { at: self.time + delay, prio, seq: self.seq, pos, fluid, owner }));
         }
     }
 
-    /// 读档时恢复一个计划刻（同 [`Level::schedule`]，另外记下它是读档带来的，见 `saved_ticks`）。
+    /// 从不记排刻方块的旧存档恢复一个计划刻：方块计划刻记成 [`TICK_UNKNOWN`]。
     pub fn schedule_saved(&mut self, pos: IVec3, delay: u64, prio: i8, fluid: bool) {
-        if !fluid {
-            self.saved_ticks.insert(pos);
-        }
-        self.schedule(pos, delay, prio, fluid);
+        self.schedule_by(pos, delay, prio, fluid, if fluid { TICK_VANILLA } else { TICK_UNKNOWN });
     }
 
-    /// 存档用：还在等的模组方块计划刻是哪个方块排的（位置, 方块下标），按位置排好。
-    pub fn tick_owners(&self) -> Vec<(IVec3, u16)> {
-        let mut v: Vec<(IVec3, u16)> = self.mod_ticks.iter().filter(|(p, _)| self.scheduled(**p)).map(|(&p, &b)| (p, b)).collect();
-        v.sort_by_key(|(p, _)| p.to_array());
-        v
-    }
-
-    /// 存档用：还在等的、从旧存档读进来不知道是谁排的方块计划刻（见 `saved_ticks`），按位置排好。
-    pub fn unknown_tick_owners(&self) -> Vec<IVec3> {
-        let mut v: Vec<IVec3> = self.saved_ticks.iter().copied().filter(|&p| self.scheduled(p)).collect();
-        v.sort_by_key(|p| p.to_array());
-        v
-    }
-
-    /// 读档用：`pos` 的方块计划刻不知道是谁排的（见 `saved_ticks`）。
-    pub fn set_tick_owner_unknown(&mut self, pos: IVec3) {
-        self.saved_ticks.insert(pos);
-    }
-
-    /// 读档用：`pos` 的方块计划刻是方块 `block`（下标）排的。
-    pub fn set_tick_owner(&mut self, pos: IVec3, block: u16) {
-        self.mod_ticks.insert(pos, block);
-    }
-
+    /// `pos` 排着原版方块（或老模块）的方块计划刻。
     pub fn scheduled(&self, pos: IVec3) -> bool {
-        self.pending.contains(&(pos, false))
+        self.pending.contains(&(pos, false, TICK_VANILLA))
     }
 
-    /// 还没到点的（存档用）：(还差几刻, 优先级, 位置, 流体)。
-    pub fn waiting(&self) -> Vec<(u64, i8, IVec3, bool)> {
+    /// 还没到点的（存档用）：(还差几刻, 优先级, 位置, 流体, 排刻方块)。
+    pub fn waiting(&self) -> Vec<(u64, i8, IVec3, bool, u16)> {
         let mut v: Vec<Tick> = self.heap.iter().map(|t| t.0).chain(self.asleep.iter().copied()).collect();
         v.sort();
-        v.iter().map(|t| (t.at.saturating_sub(self.time), t.prio, t.pos, t.fluid)).collect()
+        v.iter().map(|t| (t.at.saturating_sub(self.time), t.prio, t.pos, t.fluid, t.owner)).collect()
     }
 
     /// 读档放回一个方块实体。
@@ -1245,11 +1226,11 @@ impl Edits<'_> {
                 self.lv.asleep.push(t);
                 continue;
             }
-            self.lv.pending.remove(&(t.pos, t.fluid));
+            self.lv.pending.remove(&(t.pos, t.fluid, t.owner));
             if t.fluid {
                 self.tick_fluid(t.pos);
             } else {
-                self.block_tick(t.pos);
+                self.block_tick(t.pos, t.owner);
             }
             self.flush();
         }

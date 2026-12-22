@@ -561,12 +561,15 @@ impl Edits<'_> {
 
     // ---------------- 到点了 ----------------
 
-    pub(crate) fn block_tick(&mut self, p: IVec3) {
+    /// 方块计划刻到点。`owner` 是排刻的方块（[`crate::level::Tick::owner`]）：记了方块的，这一格现在不是它就什么都不调
+    /// （26.3 `LevelTicks.runCollectedTicks` 之前按 `state.is(tick.type())` 过滤）。
+    pub(crate) fn block_tick(&mut self, p: IVec3, owner: u16) {
         let id = self.get(p);
-        let mod_block = if self.lv.mod_ticks.is_empty() { None } else { self.lv.mod_ticks.remove(&p) };
-        let saved = !self.lv.saved_ticks.is_empty() && self.lv.saved_ticks.remove(&p);
+        if owner < crate::level::TICK_UNKNOWN && world::blocks::reg().state(id).block != owner {
+            return;
+        }
         match kind(id) {
-            Kind::Mod => self.mod_tick(p, id, mod_block, saved),
+            Kind::Mod => self.mod_tick(p, id, owner),
             Kind::KcTeapot => self.teapot_drip_fill(p),
             Kind::KtTap => self.kt_tap_done(p, id),
             Kind::Torch | Kind::WallTorch => {

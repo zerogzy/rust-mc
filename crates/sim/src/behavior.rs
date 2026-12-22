@@ -164,8 +164,7 @@ impl BlockCtx<'_, '_> {
     /// 排一个计划刻（26.3 `scheduleTick(pos, block, delay)`）：`delay` 刻以后这一格还是同一个方块时调它的 `tick`。随存档。
     pub fn schedule(&mut self, p: IVec3, delay: u64) {
         let block = world::blocks::reg().state(self.e.get(p)).block;
-        self.e.lv.mod_ticks.insert(p, block);
-        self.e.lv.schedule(p, delay, 0, false);
+        self.e.lv.schedule_by(p, delay, 0, false, block);
     }
 
     /// 在格子中心播放声音（26.3 `playSound`，声音名是完整 id，例如 `minecraft:block.wooden_door.open`）。
@@ -448,16 +447,14 @@ impl Edits<'_> {
         }
     }
 
-    /// 计划刻到点的模组分支。`scheduled` 是模组方块排的时候这一格的方块（下标）；`saved` = 这个刻是读档带来的（没有记录）。
-    /// 照 26.3 `state.is(tick.type())`：排刻的方块不是这一格现在的方块就不调；没有记录、又不是读档带来的（原版方块排的，
-    /// 到点前这一格换成了模组方块）也不调。
-    pub(crate) fn mod_tick(&mut self, p: IVec3, id: BlockId, scheduled: Option<u16>, saved: bool) {
-        let block = world::blocks::reg().state(id).block;
-        match scheduled {
-            Some(s) if s != block => return,
-            None if !saved => return,
-            _ => {}
+    /// 计划刻到点的模组分支。`owner` 是排刻的方块，排刻方块不是这一格的已经在 `block_tick` 里滤掉了；原版方块排的
+    /// （[`crate::level::TICK_VANILLA`]，到点前这一格换成了模组方块）不调（26.3 `state.is(tick.type())`）；旧存档读进来、
+    /// 不知道是谁排的（[`crate::level::TICK_UNKNOWN`]）调。
+    pub(crate) fn mod_tick(&mut self, p: IVec3, id: BlockId, owner: u16) {
+        if owner == crate::level::TICK_VANILLA {
+            return;
         }
+        let block = world::blocks::reg().state(id).block;
         if let Some(b) = of(block) {
             b.tick(&mut BlockCtx { e: self }, id, p);
         }
