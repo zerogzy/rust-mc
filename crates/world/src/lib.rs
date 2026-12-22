@@ -51,9 +51,9 @@ pub const BEDROCK: BlockId = 6;
 pub use blocks::reg;
 pub use id::{IdError, Identifier};
 
-/// 存档用的名字（带属性），和它的反查。
+/// 存档用的名字（`命名空间:路径[属性]`，见 [`blocks::Registry::full_id`]），和它的反查。
 pub fn name_of(id: BlockId) -> String {
-    reg().full_name(id)
+    reg().full_id(id)
 }
 
 pub fn id_of(name: &str) -> Option<BlockId> {

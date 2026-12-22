@@ -48,8 +48,8 @@
 
 ## 6. 存档写全名和旧存档（能力 `content-registry` 的「存档写全名」「旧存档能读」「认不得的名字」）
 
-- [ ] 6.1 派子代理写 client 层场景测试 `crates/client/src/scenario_content_registry.rs`（`#[cfg(test)]` 挂进 `main.rs`），用第 2 组的 `save-v2`、`save-unknown` 样本，世界目录用系统临时目录下的 `rmc-test-*`。覆盖「存档写全名」（4 个）、「旧存档能读」（3 个）、「认不得的名字」的"认不得的方块""认不得的物品"；"模组没装时它的方块"用 `save-unknown` 里的 `mcwwindows:oak_window` 测（这个测试二进制不装窗户模组）。日志警告用测试里装的日志收集器断言。验证：测试能编译，运行时失败。
-- [ ] 6.2 实现：`VERSION = 3`；方块名表、物品 `id`、下落 / 推动 / 搬运的方块名、`options.json` 里的物品名都写完整 id；读时按名字解析和别名找，认不得的写警告。验证：本组场景测试通过（`cargo test -p client scenario_content_registry`）；`cargo test -p client` 的存档测试全部通过（写进去读回来一样）。
+- [x] 6.1 派子代理写 client 层场景测试 `crates/client/src/scenario_content_registry.rs`（`#[cfg(test)]` 挂进 `main.rs`），用第 2 组的 `save-v2`、`save-unknown` 样本，世界目录用系统临时目录下的 `rmc-test-*`。覆盖「存档写全名」（4 个）、「旧存档能读」（3 个）、「认不得的名字」的"认不得的方块""认不得的物品"；"模组没装时它的方块"用 `save-unknown` 里的 `mcwwindows:oak_window` 测（这个测试二进制不装窗户模组）。日志警告用测试里装的日志收集器断言。验证：测试能编译，运行时失败。
+- [x] 6.2 实现：`VERSION = 3`；方块名表、物品 `id`、下落 / 推动 / 搬运的方块名、`options.json` 里的物品名都写完整 id；读时按名字解析和别名找，认不得的写警告。验证：本组场景测试通过（`cargo test -p client scenario_content_registry`）；`cargo test -p client` 的存档测试全部通过（写进去读回来一样）。
 
 ## 7. 方块行为（能力 `block-behavior`）
 

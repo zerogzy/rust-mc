@@ -522,6 +522,13 @@ impl Options {
         o.real_camera.clamp();
         o.blur = o.blur.clamp(0, 10);
         o.sprint_window = o.sprint_window.clamp(0, 10);
+        // JEI 书签里的物品写完整 id：旧设置里的旧名字按别名找到（design.md D5），下次写出时就是全名；
+        // "页/配方"形式的是配方书签，不动；认不得的原样留着（读书签时跳过）。
+        for n in o.jei.list.iter_mut().filter(|n| !n.contains('/')) {
+            if let Some(id) = world::blocks::reg().item(n) {
+                *n = crate::save::item_name(id);
+            }
+        }
         Ok(o)
     }
 

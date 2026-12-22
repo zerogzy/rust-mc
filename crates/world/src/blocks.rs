@@ -693,6 +693,19 @@ impl Registry {
         (id < ITEM_BASE).then(|| self.block(id))
     }
 
+    /// 存档用的名字：方块写 `命名空间:路径[属性=值,…]`（只写和默认值不同的属性），不是方块的物品写物品的完整 id
+    /// （design.md D5，存档版本 3）。读回来用 [`Self::parse`]。
+    pub fn full_id(&self, id: BlockId) -> String {
+        if id as usize >= self.states.len() {
+            return self.item_of(id).map_or(String::new(), |i| i.ident.as_str().into());
+        }
+        let short = self.full_name(id);
+        let b = self.block(id);
+        match short.find('[') {
+            Some(i) => format!("{}{}", b.ident.as_str(), &short[i..]),
+            None => b.ident.as_str().to_string(),
+        }
+    }
     /// 完整名字：`oak_stairs[facing=east,half=top]`，只写和默认值不同的属性。
     pub fn full_name(&self, id: BlockId) -> String {
         if id as usize >= self.states.len() {
@@ -807,6 +820,15 @@ mod tests {
             let id = id as BlockId;
             assert_eq!(r.parse(&r.full_name(id)), Some(id));
         }
+        // 存档名：每个状态都带命名空间、读得回来
+        for id in 0..r.states.len() as BlockId {
+            let n = r.full_id(id);
+            assert!(n.split('[').next().unwrap().contains(':') && r.parse(&n) == Some(id), "{n}");
+        }
+        for i in &r.items {
+            assert_eq!(r.item(i.ident.as_str()), Some(i.id), "{}", i.ident.as_str());
+        }
+        assert_eq!(r.full_id(r.parse("oak_log[axis=x]").unwrap()), "minecraft:oak_log[axis=x]");
         let s = r.default_of("oak_stairs").unwrap();
         let t = r.with(s, "half", "top");
         assert_ne!(s, t);

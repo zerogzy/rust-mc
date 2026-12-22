@@ -26,8 +26,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 use world::stream::ColumnEdits;
 
-/// 1 = 世界高 256，列内下标是 u16；2 = 高 2048，下标 u32。
-const VERSION: u32 = 2;
+/// 1 = 世界高 256，列内下标是 u16；2 = 高 2048，下标 u32；3 = 方块和物品写完整 id（`命名空间:路径`，
+/// design.md D5），读 1、2 时旧名字按别名找到新的 id。
+const VERSION: u32 = 3;
 const MAGIC: &[u8; 4] = b"MCSV";
 /// 地形生成器的名字和版本；以后改地形时换掉，读到旧的就知道这个世界是按老地形建的。
 const FLAT: &str = "flat-1";
@@ -125,7 +126,7 @@ pub(crate) fn pack(s: Slot) -> Option<Item> {
         } else {
             s.tag
         };
-        Item { id: world::name_of(s.id), count: s.count, damage: s.damage as u32, tag, title: sim::item::title_text(s.title).into(), firework, gun, mat, colors, tech }
+        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: sim::item::title_text(s.title).into(), firework, gun, mat, colors, tech }
     })
 }
 
@@ -151,12 +152,38 @@ fn tag_of(i: &Item) -> u32 {
     crate::guns::stack::read(&i.gun).map_or(i.tag, |b| crate::guns::stack::tag(&b))
 }
 
+/// 存档里的方块名 → 编号：完整 id 或旧名字（按别名找，design.md D5）。认不得的写一条警告，返回 None。
+fn block_named(name: &str, at: &str) -> Option<world::BlockId> {
+    let id = world::id_of(name);
+    if id.is_none() {
+        world::log::warn(format!("存档（{at}）里的方块 {name} 认不得"));
+    }
+    id
+}
+
+/// 存档里的物品名 → 背包编号。版本 3 写的是物品的完整 id；版本 2 写的是方块状态的名字（方块物品）或物品名，
+/// 先按物品找，找不到再按方块名找它的物品。认不得的写一条警告，返回 None。
+pub(crate) fn item_named(name: &str) -> Option<world::BlockId> {
+    let r = world::blocks::reg();
+    let id = r.item(name).or_else(|| world::id_of(name).and_then(|b| r.item_id(b)));
+    if id.is_none() {
+        world::log::warn(format!("存档里的物品 {name} 认不得，丢掉"));
+    }
+    id
+}
+
+/// 物品写进存档的名字：物品的完整 id。
+pub(crate) fn item_name(id: world::BlockId) -> String {
+    world::blocks::reg().item_ident(id).map_or_else(|| world::name_of(id), |i| i.as_str().to_string())
+}
+
 pub(crate) fn unpack(i: &Option<Item>) -> Slot {
     let i = i.as_ref()?;
-    match world::id_of(&i.id) {
-        Some(id) if i.count > 0 => Some(Stack { damage: i.damage as u16, tag: tag_of(i), title: sim::item::title_id(&i.title), ..Stack::new(id, i.count) }),
-        _ => None,
+    if i.count == 0 {
+        return None;
     }
+    let id = item_named(&i.id)?;
+    Some(Stack { damage: i.damage as u16, tag: tag_of(i), title: sim::item::title_id(&i.title), ..Stack::new(id, i.count) })
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -407,7 +434,7 @@ impl LevelData {
             lv.schedule(at.into(), d, p, f);
         }
         for (p, v, id, t) in &self.falling {
-            if let Some(id) = world::id_of(id) {
+            if let Some(id) = block_named(id, "下落方块") {
                 lv.falling.push(Falling { pos: (*p).into(), old: (*p).into(), vel: (*v).into(), id, time: *t, fall: 0.0 });
             }
         }
@@ -427,7 +454,7 @@ impl LevelData {
             lv.tnt.push(Tnt { pos: p.into(), old: p.into(), vel: v.into(), fuse, barrel });
         }
         for (p, id, dir, extending, source, progress, old) in &self.moving {
-            if let Some(id) = world::id_of(id) {
+            if let Some(id) = block_named(id, "推动中的方块") {
                 lv.moving.insert((*p).into(), Moving { id, dir: (*dir).min(5), extending: *extending, source: *source, progress: *progress, old: *old });
             }
         }
@@ -713,7 +740,7 @@ impl PlayerData {
         }
         inv.carry = self.carry.as_ref().and_then(|c| match c {
             CarryData::Block { id, inside, hive } => {
-                let id = world::id_of(id)?;
+                let id = block_named(id, "搬运的方块")?;
                 Some(Load::Block { id, inside: inside.as_ref().map(|b| b.back(id)), hive: hive.as_ref().map(HiveData::back) })
             }
             CarryData::Beast(d) => MobData::back(d).map(|m| Load::Beast(Box::new(m))),
@@ -869,12 +896,7 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
     let lock = lock(&dir.join("lock")).map_err(|_| "这个世界正被另一个窗口打开".to_string())?;
 
     let wpath = dir.join("world.json");
-    let mut world = read(&wpath, |b| serde_json::from_slice::<WorldData>(b).map_err(|e| e.to_string()))?;
-    if let Some(w) = &world
-        && w.version > VERSION
-    {
-        return Err("这个存档是更新版本的游戏建的".into());
-    }
+    let mut world = read(&wpath, parse_world)?;
     if let Some(w) = &world
         && w.terrain != if w.earth.is_some() { EARTH } else { FLAT }
         && !(w.earth.is_some() && w.terrain == EARTH_BARE)
@@ -1037,7 +1059,8 @@ pub fn rename(root: &Path, dir: &str, name: &str) -> Result<(), String> {
     let d = world_dir(root, dir)?;
     let _lock = lock(&d.join("lock")).map_err(|_| BUSY)?;
     let p = d.join("world.json");
-    let mut w = read(&p, |b| serde_json::from_slice::<WorldData>(b).map_err(|e| e.to_string()))?.ok_or("找不到这个世界")?;
+    // 更新版本的存档不改：照这个版本的结构写回去会丢掉认不得的字段
+    let mut w = read(&p, parse_world)?.ok_or("找不到这个世界")?;
     w.name = name.trim().into();
     write(&p, &serde_json::to_vec_pretty(&w).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
@@ -1146,8 +1169,38 @@ fn write(p: &Path, data: &[u8]) -> std::io::Result<()> {
     fs::rename(&tmp, p)
 }
 
+/// 读文件失败的两种：文件坏了（试备份），或者是更新版本的游戏写的（不试备份、不动文件，直接拒绝）。
+#[derive(Debug)]
+enum Fail {
+    Damaged(String),
+    Newer(String),
+}
+
+impl From<String> for Fail {
+    fn from(e: String) -> Self {
+        Fail::Damaged(e)
+    }
+}
+
+impl From<&str> for Fail {
+    fn from(e: &str) -> Self {
+        Fail::Damaged(e.into())
+    }
+}
+
+fn newer(version: u32) -> Fail {
+    Fail::Newer(format!("这个存档是更新版本的游戏建的（存档版本 {version}，这个游戏只认到 {VERSION}）"))
+}
+
+/// 读 `world.json`：版本比游戏新的拒绝。
+fn parse_world(b: &[u8]) -> Result<WorldData, Fail> {
+    let w = serde_json::from_slice::<WorldData>(b).map_err(|e| e.to_string())?;
+    if w.version > VERSION { Err(newer(w.version)) } else { Ok(w) }
+}
+
 /// 先读正式文件，不行读备份。都没有 = None；有但都坏了：改名留着，报错（不覆盖）。
-fn read<T>(p: &Path, parse: impl Fn(&[u8]) -> Result<T, String>) -> Result<Option<T>, String> {
+/// 版本比游戏新的直接报错，不读备份、不改名。
+fn read<T>(p: &Path, parse: impl Fn(&[u8]) -> Result<T, Fail>) -> Result<Option<T>, String> {
     let bak = suffix(p, ".bak");
     let mut why = None;
     for f in [p, &bak] {
@@ -1161,7 +1214,8 @@ fn read<T>(p: &Path, parse: impl Fn(&[u8]) -> Result<T, String>) -> Result<Optio
                     }
                     return Ok(Some(v));
                 }
-                Err(e) => why = Some(e),
+                Err(Fail::Newer(e)) => return Err(e),
+                Err(Fail::Damaged(e)) => why = Some(e),
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(format!("读不了 {}：{e}", f.display())),
@@ -1217,7 +1271,7 @@ fn encode(cols: &[(Col, Arc<ColumnEdits>)]) -> Vec<u8> {
     o
 }
 
-fn decode(b: &[u8]) -> Result<Vec<(Col, ColumnEdits)>, String> {
+fn decode(b: &[u8]) -> Result<Vec<(Col, ColumnEdits)>, Fail> {
     if b.len() < 20 || &b[..4] != MAGIC {
         return Err("不是存档文件".into());
     }
@@ -1226,8 +1280,8 @@ fn decode(b: &[u8]) -> Result<Vec<(Col, ColumnEdits)>, String> {
         return Err("校验不对".into());
     }
     let mut at = 4usize;
-    let mut take = |n: usize| -> Result<&[u8], String> {
-        let s = body.get(at..at + n).ok_or("文件不完整")?;
+    let mut take = |n: usize| -> Result<&[u8], Fail> {
+        let s = body.get(at..at + n).ok_or(Fail::from("文件不完整"))?;
         at += n;
         Ok(s)
     };
@@ -1238,15 +1292,15 @@ fn decode(b: &[u8]) -> Result<Vec<(Col, ColumnEdits)>, String> {
     }
     let version = num!(u32);
     if version > VERSION {
-        return Err("版本比游戏新".into());
+        return Err(newer(version));
     }
     let n = num!(u32);
     let mut ids = Vec::new();
     for _ in 0..n {
         let l = num!(u16) as usize;
         let s = String::from_utf8_lossy(take(l)?).to_string();
-        // 已经去掉的方块当空气，别让整个世界打不开
-        ids.push(world::id_of(&s).unwrap_or(world::AIR));
+        // 认不得的方块（去掉了的、模组没装的）当空气，写一条警告，别让整个世界打不开
+        ids.push(block_named(&s, "区域文件，当空气读").unwrap_or(world::AIR));
     }
     let mut out = Vec::new();
     for _ in 0..num!(u32) {
@@ -1255,7 +1309,7 @@ fn decode(b: &[u8]) -> Result<Vec<(Col, ColumnEdits)>, String> {
         let mut m = ColumnEdits::default();
         for _ in 0..cnt {
             let k = if version == 1 { num!(u16) as u32 } else { num!(u32) };
-            let id = ids.get(num!(u16) as usize).ok_or("方块序号超出名表")?;
+            let id = ids.get(num!(u16) as usize).ok_or(Fail::from("方块序号超出名表"))?;
             m.insert(k, *id);
         }
         out.push((c, m));
