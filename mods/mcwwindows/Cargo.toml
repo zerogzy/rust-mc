@@ -10,3 +10,7 @@ modapi = { path = "../../crates/modapi" }
 
 [dev-dependencies]
 modtest = { path = "../../crates/modtest" }
+# 任务 11.7 的 jar_coverage：烘焙 jar 里的模型、读方块状态（assets）、注册表和日志（world）、读 json
+assets = { workspace = true }
+world = { workspace = true }
+serde_json.workspace = true

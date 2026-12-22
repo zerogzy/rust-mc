@@ -1517,8 +1517,11 @@ dependencies = [
 name = "mcwwindows"
 version = "0.1.0"
 dependencies = [
+ "assets",
  "modapi",
  "modtest",
+ "serde_json",
+ "world",
 ]
 
 [[package]]
