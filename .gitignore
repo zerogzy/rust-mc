@@ -10,6 +10,7 @@ __pycache__/
 /tools/模型比对/libs/
 /tools/模型比对/原版客户端/
 /shaders/vanilla/
+/run/mods/
 
 # 运行时数据（游戏自己产生的）
 /run/saves/
