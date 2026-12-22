@@ -122,8 +122,8 @@ impl Registrar<'_> {
 ```rust
 // crates/sim/src/behavior.rs
 pub trait BlockBehaviour: Send + Sync + 'static {
-    fn use_item_on(&self, c: &mut BlockCtx, stack: Slot, state: BlockId, pos: IVec3, hit: Hit) -> InteractionResult { InteractionResult::TryEmptyHand }
-    fn use_without_item(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, hit: Hit) -> InteractionResult { InteractionResult::Pass }
+    fn use_item_on(&self, c: &mut BlockCtx, stack: Slot, state: BlockId, pos: IVec3, player: &Player, hit: Hit) -> InteractionResult { InteractionResult::TryEmptyHand }
+    fn use_without_item(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, player: &Player, hit: Hit) -> InteractionResult { InteractionResult::Pass }
     fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> { Some(c.default) }
     fn set_placed_by(&self, c: &mut BlockCtx, pos: IVec3, state: BlockId) {}
     fn update_shape(&self, c: &BlockView, state: BlockId, pos: IVec3, dir: usize, neighbor: BlockId) -> BlockId { state }
@@ -141,7 +141,8 @@ pub trait BlockBehaviour: Send + Sync + 'static {
 
 - 方法名、参数、默认返回值照 26.3 `BlockBehaviour` / `Block`（snake_case）；`InteractionResult` 照 26.3 的 `Success`、`Consume`、`Fail`、`Pass`、`TryEmptyHand`。右键的先后照 26.3 `ServerPlayerGameMode#useItemOn`：右键方块事件 → （没潜行或两手空）`use_item_on` → （`TryEmptyHand` 且主手）`use_without_item` → 物品自己的使用。
 - 派发：`level.rs` 的 `Kind` 加 `Kind::Mod`，模组方块的状态在 `KINDS` 表里都是它；`BEHAVIORS: OnceLock<Vec<Option<Box<dyn BlockBehaviour>>>>` 按方块下标，随注册表一起装。各派发点加一个 `Kind::Mod =>` 分支：`use_block`、`Edits::set` 之后的形状更新（在按类名字符串匹配之前先看 `Kind`）、`changed` → 邻居变化、`grow.rs` 随机刻、计划刻、放置。原版方块走到的还是原来的分支，多出来的只有 `match` 的一个分支。
-- `BlockCtx` 包着 `&mut Edits`：`get`、`set_block(pos, state, flags)`（标志位照 26.3 `Block.UPDATE_NEIGHBORS`=1、`UPDATE_CLIENTS`=2、`UPDATE_KNOWN_SHAPE`=16 等：有 1 时邻居收到邻居变化，没有 16 时邻居收到形状更新；窗户用到 2、3、10）、`set`（= flag 3，原版 `setBlockAndUpdate`）、`schedule`（计划刻，复用 `Level::schedule`，随存档）、`sound`（`Level::sound`，声音名是 `Identifier`）、`drop`、读写附件。行为方法直接改世界，不走命令：它是方块自己的逻辑，对应原版 `Block` 里的代码；命令是事件处理器（别的模组插手）的规矩。
+- 右键的两个方法带做这件事的玩家 `&Player`，参数顺序照 26.3（`stack, state, level, pos, player, hand, hit`，`level` 换成 `c`）。`Player` 现在只有 `crouching`（`isCrouching`，取自右键时按没按潜行），窗户的窗帘蹲着点往回换；`hand`（`InteractionHand`）还没有模组用到，不加，要用时再加。
+- `BlockCtx` 包着 `&mut Edits`：`get`、`set_block(pos, state, flags)`（标志位照 26.3 `Block.UPDATE_NEIGHBORS`=1、`UPDATE_CLIENTS`=2、`UPDATE_KNOWN_SHAPE`=16 等：有 1 时邻居收到邻居变化，没有 16 时邻居收到形状更新；窗户用到 2、3、10）、`set`（= flag 3，原版 `setBlockAndUpdate`）、`schedule`（计划刻，复用 `Level::schedule`，随存档）、`sound`（`Level::sound`，声音名是 `Identifier`）、`drop`、随机数 `random(n)` 和 `random_float()`（`RandomSource.nextInt(n)`、`nextFloat()`，窗户的声音音调用后者）、读写附件。行为方法直接改世界，不走命令：它是方块自己的逻辑，对应原版 `Block` 里的代码；命令是事件处理器（别的模组插手）的规矩。
 - `on_place` 和 `affect_neighbors_after_removal` 在 `Edits::set` 里，只在新旧方块有一个是 `Kind::Mod` 时才查行为表（查 `KINDS` 是一次下标）。
 - 考虑过：每个方块都走 trait（原版也包成行为对象）。原版方块现在的分支派发已经写好、测好，热路径上换成虚调用会变慢，收益要等迁老模块时才有。
 
