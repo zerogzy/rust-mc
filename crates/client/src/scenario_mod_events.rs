@@ -735,6 +735,15 @@ mod level_events {
     }
     const SAVE_UNLOAD_REC: ModDef = ModDef { id: "rmc_test_save_unload_rec", deps: &[], init: record_save_unload };
 
+    /// 世界卸载事件：记下事件名，世界的附件（键见 [`KEY`]）加 1。
+    fn bump_on_unload(r: &mut Registrar) {
+        r.on::<LevelUnload>(Prio::Normal, |_, ctx| {
+            note(UNLOAD);
+            bump_level(ctx);
+        });
+    }
+    const BUMP_ON_UNLOAD: ModDef = ModDef { id: "rmc_test_bump_on_unload", deps: &[], init: bump_on_unload };
+
     // ---------------- 测试世界 ----------------
 
     /// 存档根目录下的世界目录名。
@@ -927,7 +936,10 @@ mod level_events {
         assert_eq!(log(), vec![SAVE, UNLOAD], "记录应依次是世界保存事件、世界卸载事件，各一次");
     }
 
-    // mod-events / 世界卸载事件 / 在世界里退出游戏（client 里在世界里退出游戏也调 `session::close`，和回到标题画面同一条路，design.md D8）
+    // mod-events / 世界卸载事件 / 在世界里退出游戏
+    // 和「回到标题画面」一样只调 `session::close`，依据是 design.md D8（「`main.rs` 里回到标题和退出游戏两条路都调
+    // `session::close`」）。已对照 `main.rs`：在世界里退出游戏走 `App::exiting`，它先关掉开着的界面和页面，
+    // 再调 `end_session`，`end_session` 调 `session::close`；之后只存设置和光影预设，不再碰世界的保存和卸载。
     #[test]
     fn 在世界里退出游戏() {
         clear();
@@ -935,5 +947,31 @@ mod level_events {
         g.create();
         g.close();
         assert_eq!(log(), vec![SAVE, UNLOAD], "记录应依次是世界保存事件、世界卸载事件，各一次");
+    }
+
+    // mod-events / 世界卸载事件 / 需求正文，规格没有单列场景：「之后世界不再保存，处理器交出的命令 SHALL NOT 执行」
+    // 世界加载事件和世界卸载事件的处理器都交 `SetData` 把世界的 `rmc_test_a:counter` 加 1。
+    // 打开后是 1（对照：加载事件交的同一种命令照常执行）；关闭以后内存里的世界仍是 1（卸载事件交的没执行），
+    // 重新打开读到的存档值也是 1（关闭时最后一次保存写的是卸载之前的值，加载事件再加 1 成 2）。
+    // 用世界附件、不用 `SetBlock`：打开世界时还没有加载好的列，`SetBlock` 在没加载的列上本来就不起作用，分辨不出执行了没有。
+    // 关闭以后直接看内存里的世界：最后一次保存在卸载事件之前，只看存档也分辨不出。
+    #[test]
+    fn 卸载事件交出的命令不执行() {
+        with_test_mods(concat!(module_path!(), "::卸载事件交出的命令不执行"), || {
+            clear();
+            let mut g = Rig::new("lv-unload-cmd", &[&TEST_A, &COUNT_OPENS, &BUMP_ON_UNLOAD]);
+            let k = counter(&g.hooks);
+            set_key(k);
+            g.create();
+            assert_eq!(g.opened().camera.lv.attachments.get(k).copied(), Some(1), "前提：加载事件交的命令应执行，打开后世界的 rmc_test_a:counter 是 1");
+            // 和 `Rig::close` 一样调 `session::close`，但留下世界，关闭以后还能看内存里的 Level
+            let mut o = g.o.take().expect("世界没打开");
+            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &g.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, time: o.time, bare: &o.bare });
+            assert_eq!(count(UNLOAD), 1, "前提：世界卸载事件应触发 1 次：{:?}", log());
+            assert_eq!(o.camera.lv.attachments.get(k).copied(), Some(1), "卸载事件交的命令不应执行，关闭后世界的 rmc_test_a:counter 应还是 1");
+            drop(o);
+            g.reopen();
+            assert_eq!(g.opened().camera.lv.attachments.get(k).copied(), Some(2), "重新打开：存档里是 1，加载事件再加 1，应是 2");
+        });
     }
 }
