@@ -93,7 +93,10 @@ fn game_list_passes_check() {
 #[test]
 fn 只装_incontrol() {
     in_child("只装_incontrol", || {
+        // InControl 只给写了规则的事件订阅（规则文件为空就不订阅），先写一条有效的挖方块规则，
+        // 让它确实订阅了挖方块事件；三份对照用同一个规则目录。规则写法照 mods/incontrol/tests/scenario_incontrol_rules.rs。
         let rules = RulesDir::new();
+        rules.write("breakevents.json", r#"[{"random": 1, "result": "deny"}]"#);
         let env = Env { rules_dir: rules.path().to_path_buf() };
         let hooks = modlist::start(Some(&["incontrol"]), &env).unwrap_or_else(|e| panic!("带 --mods incontrol 应能启动：{e}"));
 
