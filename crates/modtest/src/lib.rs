@@ -18,13 +18,18 @@ pub const WINDOWS_JAR: &str = "mcw-windows-2.4.3-mc26.3neoforge.jar";
 
 /// 本机 `run/mods/` 里窗户 jar 的路径（[`windows_jar_in`] 找 `run/mods`）。
 pub fn windows_jar() -> std::path::PathBuf {
-    todo!("任务 11.3")
+    // 本 crate 在 crates/modtest
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("仓库根目录");
+    windows_jar_in(&root.join("run").join("mods"))
 }
 
 /// 目录 `dir` 里窗户 jar 的路径。jar 不在时 panic，信息里写明缺 [`WINDOWS_JAR`]、要放到 `run/mods`（和找的是哪个目录）。
 pub fn windows_jar_in(dir: &std::path::Path) -> std::path::PathBuf {
-    let _ = dir;
-    todo!("任务 11.3")
+    let p = dir.join(WINDOWS_JAR);
+    if !p.is_file() {
+        panic!("缺窗户模组的 jar：把 {WINDOWS_JAR} 放到仓库的 run/mods 目录里（jar 不随程序分发，找的是 {}）", dir.display());
+    }
+    p
 }
 
 pub mod testmod;

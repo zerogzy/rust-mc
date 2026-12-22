@@ -27,7 +27,7 @@ pub fn rules() -> PathBuf {
 
 /// 模组 jar：`run\mods\*.jar`（自己放进来，不进 git；mod-resources）。不自动建目录，没有就当没有模组 jar。
 pub fn mods() -> PathBuf {
-    todo!("任务 11.3")
+    ROOT.join("run").join("mods")
 }
 
 /// 存档：`run\saves\<世界名>\`。

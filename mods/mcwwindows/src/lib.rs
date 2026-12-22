@@ -14,6 +14,8 @@ pub static MOD: ModDef = ModDef { id: "mcwwindows", deps: &[], init };
 
 /// 注册 346 个方块、351 个物品和创造模式物品页 `mcwwindows:mcwwindows`（标题 `itemGroup.mcwwindows`）。
 pub fn init(r: &mut Registrar) {
+    // 资源和数据从 run/mods/ 里的 jar 读，移植时对照的是 2.4.3
+    r.resources_from_jar("2.4.3");
     let mut blocks: HashMap<&str, BlockKey> = HashMap::with_capacity(table::BLOCKS.len());
     for d in &table::BLOCKS {
         let mut p = BlockProps::of().map_color(d.map_color).sound(d.sound).strength(d.hardness, d.resistance);

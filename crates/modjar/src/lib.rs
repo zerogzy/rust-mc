@@ -9,7 +9,11 @@
 //!   `rmc-test-*` 临时目录建自己的，不装全局。
 //! - 警告都走 `world::log::warn`（测试用 `world::log::Capture` 收）。
 
+use std::fs::File;
+use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use world::log::warn;
 
 /// 一个模组 jar。
 pub struct ModJar {
@@ -20,19 +24,50 @@ pub struct ModJar {
     pub mod_id: String,
     /// `[[mods]]` 下第一个 `version`。
     pub version: String,
+    /// zip 目录已经读好；条目用到时才解压。读的时候锁住（模组 jar 的条目不多，不按线程分读取器）。
+    zip: Mutex<zip::ZipArchive<BufReader<File>>>,
+    /// 全部条目名，按名字排序（不含目录）。
+    names: Vec<String>,
 }
 
 impl ModJar {
+    /// 打开 `path`，读 zip 目录和 `neoforge.mods.toml`。
+    fn open(path: &Path) -> Result<Self, String> {
+        let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let f = File::open(path).map_err(|e| format!("打不开模组 jar {file_name}：{e}"))?;
+        let mut zip = zip::ZipArchive::new(BufReader::new(f)).map_err(|e| format!("模组 jar {file_name} 不是有效的 zip：{e}"))?;
+        let mut names: Vec<String> = zip.file_names().filter(|n| !n.ends_with('/')).map(str::to_string).collect();
+        names.sort();
+        let toml = {
+            let mut e = zip.by_name("META-INF/neoforge.mods.toml").map_err(|_| format!("模组 jar {file_name} 里没有 META-INF/neoforge.mods.toml"))?;
+            let mut s = String::new();
+            e.read_to_string(&mut s).map_err(|e| format!("模组 jar {file_name} 的 neoforge.mods.toml 读不出来：{e}"))?;
+            s
+        };
+        let Some((mod_id, version)) = parse_mods_toml(&toml).into_iter().next() else {
+            return Err(format!("模组 jar {file_name} 的 neoforge.mods.toml 里没有 [[mods]] 的 modId"));
+        };
+        Ok(Self { file_name, path: path.to_path_buf(), mod_id, version, zip: Mutex::new(zip), names })
+    }
+
     /// 读 jar 里的条目 `name`（相对 jar 根目录，例如 `assets/mcwwindows/blockstates/oak_window.json`）；没有这个条目是 None。
     pub fn read(&self, name: &str) -> Option<Vec<u8>> {
-        let _ = name;
-        todo!("任务 11.3")
+        let mut z = self.zip.lock().unwrap_or_else(|e| e.into_inner());
+        let mut e = z.by_name(name).ok()?;
+        let mut buf = Vec::with_capacity(e.size() as usize);
+        match e.read_to_end(&mut buf) {
+            Ok(_) => Some(buf),
+            Err(err) => {
+                warn(format!("模组 jar {} 的 {name} 读不出来：{err}", self.file_name));
+                None
+            }
+        }
     }
 
     /// jar 里以 `prefix` 开头的全部条目名（不含目录本身），按名字排序。
     pub fn list(&self, prefix: &str) -> Vec<String> {
-        let _ = prefix;
-        todo!("任务 11.3")
+        let start = self.names.partition_point(|n| n.as_str() < prefix);
+        self.names[start..].iter().take_while(|n| n.starts_with(prefix)).cloned().collect()
     }
 }
 
@@ -51,21 +86,40 @@ impl Jars {
     /// 扫目录 `dir` 里的 `*.jar`（不进子目录）。目录不存在时当作空目录。坏 jar 跳过并写一条含文件名的警告；
     /// 两个 jar 的 modId 相同时返回错误，报错里含有两个文件名（NeoForge 对重复模组的处理）。
     pub fn scan(dir: &Path) -> Result<Self, String> {
-        let _ = dir;
-        todo!("任务 11.3")
+        let Ok(rd) = std::fs::read_dir(dir) else { return Ok(Self::empty()) };
+        let mut paths: Vec<PathBuf> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("jar")))
+            .collect();
+        paths.sort();
+        let mut jars: Vec<ModJar> = Vec::new();
+        for p in paths {
+            match ModJar::open(&p) {
+                Ok(j) => {
+                    if let Some(other) = jars.iter().find(|o| o.mod_id == j.mod_id) {
+                        return Err(format!("模组 {} 有两个 jar：{} 和 {}（只能放一个）", j.mod_id, other.file_name, j.file_name));
+                    }
+                    jars.push(j);
+                }
+                Err(e) => warn(format!("{e}，跳过")),
+            }
+        }
+        Ok(Self { jars })
     }
 
     /// modId 为 `id` 的 jar。
     pub fn by_mod(&self, id: &str) -> Option<&ModJar> {
-        let _ = id;
-        todo!("任务 11.3")
+        self.jars.iter().find(|j| j.mod_id == id)
     }
 
     /// 读命名空间 `ns` 的资源：到 modId 为 `ns` 的 jar 里读条目 `name`（相对 jar 根目录）。`ns` 是 `minecraft`、
     /// 或者没有这个模组的 jar 时是 None。
     pub fn read(&self, ns: &str, name: &str) -> Option<Vec<u8>> {
-        let _ = (ns, name);
-        todo!("任务 11.3")
+        if ns == "minecraft" {
+            return None;
+        }
+        self.by_mod(ns)?.read(name)
     }
 
     /// 所有 jar 里 `data/<任意命名空间>/<dir>/` 下的 `.json` 文件，按 jar 的顺序、jar 里按名字排：
@@ -73,8 +127,18 @@ impl Jars {
     /// `data/minecraft/tags/block/mineable/axe.json` 是 (`minecraft`, `mineable/axe`, …)。数据文件不分是不是 `minecraft`
     /// 命名空间都读（只有 `assets/minecraft/` 不读）。
     pub fn data_files(&self, dir: &str) -> Vec<DataFile> {
-        let _ = dir;
-        todo!("任务 11.3")
+        let dir = dir.trim_matches('/');
+        let mut out = Vec::new();
+        for j in &self.jars {
+            for name in j.list("data/") {
+                let Some((ns, rest)) = name["data/".len()..].split_once('/') else { continue };
+                let Some(path) = rest.strip_prefix(dir).and_then(|r| r.strip_prefix('/')).and_then(|r| r.strip_suffix(".json")) else { continue };
+                if let Some(bytes) = j.read(&name) {
+                    out.push(DataFile { namespace: ns.to_string(), path: path.to_string(), jar: j.file_name.clone(), bytes });
+                }
+            }
+        }
+        out
     }
 
     /// 启动时检查（装好模组列表以后调）：
@@ -84,8 +148,28 @@ impl Jars {
     ///
     /// 不在 `mods` 里的 jar 从表里拿掉，之后 [`Self::read`] 读不到它。
     pub fn check(&mut self, mods: &[&str], wanted: &[(&str, &str)]) {
-        let _ = (mods, wanted);
-        todo!("任务 11.3")
+        self.jars.retain(|j| {
+            let ok = mods.contains(&j.mod_id.as_str());
+            if !ok {
+                warn(format!("模组 jar {} 的模组 {} 还没有移植（不在模组列表里），不读", j.file_name, j.mod_id));
+            }
+            ok
+        });
+        self.warn_wanted(wanted);
+    }
+
+    /// [`Self::check`] 的后一半：`wanted` 里找不到 jar、版本不同的写警告（不改表）。游戏启动时先用模组列表拿掉没移植的
+    /// jar、装进全局，建好注册表知道了各模组对照的版本以后再调它。
+    pub fn warn_wanted(&self, wanted: &[(&str, &str)]) {
+        for &(id, version) in wanted {
+            match self.by_mod(id) {
+                None => warn(format!("模组 {id} 要从 jar 读资源，但 run/mods 里没有它的 jar（移植时对照的是 {version} 版）：没有模型、名字、配方、掉落")),
+                Some(j) if j.version != version => {
+                    warn(format!("模组 {id} 的 jar {} 是 {} 版，移植时对照的是 {version} 版，照样读", j.file_name, j.version))
+                }
+                Some(_) => {}
+            }
+        }
     }
 }
 
@@ -100,8 +184,40 @@ pub struct DataFile {
 /// 解析 `neoforge.mods.toml`：`[[mods]]` 表里的 (`modId`, `version`)，按出现顺序。只认 `key="value"` 这种写法
 /// （手写的最小解析，design.md D9）。
 pub fn parse_mods_toml(text: &str) -> Vec<(String, String)> {
-    let _ = text;
-    todo!("任务 11.3")
+    let mut out = Vec::new();
+    // 当前 [[mods]] 表里读到的：(modId, version)
+    let mut cur: Option<(Option<String>, Option<String>)> = None;
+    let flush = |cur: &mut Option<(Option<String>, Option<String>)>, out: &mut Vec<(String, String)>| {
+        if let Some((Some(id), v)) = cur.take() {
+            out.push((id, v.unwrap_or_default()));
+        }
+    };
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            flush(&mut cur, &mut out);
+            if line == "[[mods]]" {
+                cur = Some((None, None));
+            }
+            continue;
+        }
+        let Some(m) = cur.as_mut() else { continue };
+        let Some((k, v)) = line.split_once('=') else { continue };
+        let v = v.trim();
+        // 值：双引号或单引号括起来的字符串，后面可以跟 # 注释
+        let q = v.chars().next();
+        let val = match q {
+            Some(c @ ('"' | '\'')) => v[1..].split(c).next().unwrap_or("").to_string(),
+            _ => continue,
+        };
+        match k.trim() {
+            "modId" => m.0 = Some(val),
+            "version" => m.1 = Some(val),
+            _ => {}
+        }
+    }
+    flush(&mut cur, &mut out);
+    out
 }
 
 /// 去掉 UTF-8 的 BOM（模组 jar 里有的 json 以 BOM 开头，serde_json 不认）。
@@ -120,4 +236,21 @@ pub fn install(j: Jars) -> Result<(), String> {
 pub fn get() -> &'static Jars {
     static EMPTY: Jars = Jars { jars: Vec::new() };
     GLOBAL.get().unwrap_or(&EMPTY)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn toml_reads_first_mods_table() {
+        let t = "modLoader=\"javafml\"\nlicense='x'\n[[mods]]\nmodId=\"a_mod\" # 注释\nversion='1.2'\n[[dependencies.a_mod]]\nmodId=\"neoforge\"\nversion=\"[1,)\"\n";
+        assert_eq!(parse_mods_toml(t), vec![("a_mod".to_string(), "1.2".to_string())]);
+    }
+
+    #[test]
+    fn bom_is_stripped() {
+        assert_eq!(strip_bom(b"\xEF\xBB\xBF{}"), b"{}");
+        assert_eq!(strip_bom(b"{}"), b"{}");
+    }
 }

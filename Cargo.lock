@@ -401,6 +401,7 @@ dependencies = [
  "glam",
  "image-webp",
  "jobs",
+ "modjar",
  "modlist",
  "modtest",
  "phys",

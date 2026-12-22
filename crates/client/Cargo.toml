@@ -16,6 +16,7 @@ earth = { path = "../earth" }
 assets.workspace = true
 sim.workspace = true
 modlist = { path = "../modlist" }
+modjar.workspace = true
 phys = { path = "../phys" }
 computer = { path = "../computer" }
 ab_glyph = "0.2"

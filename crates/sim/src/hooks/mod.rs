@@ -164,8 +164,10 @@ impl Registrar<'_> {
     /// 声明这个模组的资源和数据（方块状态、模型、贴图、物品模型、语言、声音、标签、配方、战利品表）从 `run/mods/` 里
     /// modId 相同的 jar 读（design.md D9）；`version` 是移植时对照的 jar 版本。找不到 jar、版本不同时只写警告、照常启动。
     pub fn resources_from_jar(&mut self, version: &'static str) {
-        let _ = version;
-        todo!("任务 11.3")
+        let id = self.mod_id;
+        if !self.hooks.jar_resources.iter().any(|j| j.0 == id) {
+            self.hooks.jar_resources.push((id, version));
+        }
     }
 
     /// 注册附件类型 `<模组 id>:<path>`（NeoForge `DeferredRegister<AttachmentType<?>>`，design.md D7）。
@@ -364,7 +366,7 @@ impl Hooks {
 
     /// 声明了要从 jar 读资源的模组：(modId, 移植时对照的 jar 版本)，按模组列表的顺序（[`Registrar::resources_from_jar`]）。
     pub fn jar_resources(&self) -> &[(&'static str, &'static str)] {
-        todo!("任务 11.3")
+        &self.jar_resources
     }
 
     /// 按完整 id 查注册过的附件类型（读档时用）。
