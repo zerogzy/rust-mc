@@ -4623,14 +4623,20 @@ impl App {
         }
     }
 
+    /// 关闭世界里不依赖窗口的部分：最后一次保存，等后台写完（回到标题和退出游戏都走这里）。
+    fn end_session(&mut self) {
+        if !self.in_world {
+            return;
+        }
+        let info = session::Info { name: &self.world_name, seed: self.seed, earth: self.earth, time: self.time.ticks, bare: &self.bare };
+        session::close(&mut self.save, &mut self.streamer, &self.lod, &mut self.camera, &self.fx.world, info);
+    }
+
     /// 存好并退出世界，回标题画面。
     fn close_world(&mut self) {
         self.map.close();
         self.map.reset(None);
-        self.save_world();
-        if let Some(mut s) = self.save.take() {
-            s.finish();
-        }
+        self.end_session();
         let old = (
             std::mem::replace(&mut self.streamer, Streamer::new(save::terrain(None, &[]), self.view, self.pools.clone())),
             std::mem::replace(&mut self.lod, LodStreamer::new(save::terrain(None, &[]), ((self.view - 1) * 16) as f32, self.lod_levels, self.pools.clone())),
@@ -6391,11 +6397,8 @@ impl ApplicationHandler for App {
             self.close_screen();
         }
         self.close_page();
-        self.save_world();
+        self.end_session();
         self.save_options();
-        if let Some(mut s) = self.save.take() {
-            s.finish();
-        }
         // 退出时自动保存光影设置。
         if let Some(r) = self.renderer.as_mut()
             && let Ok(s) = serde_json::to_string_pretty(&r.post().to_json())

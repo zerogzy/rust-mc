@@ -158,3 +158,13 @@ pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, cam
     data.ess = camera.ess.clone();
     sv.submit(streamer, data);
 }
+
+/// 关闭世界：最后保存一次（有存档时），等后台线程写完。回到标题画面和在世界里退出游戏都调它。
+pub fn close(sv: &mut Option<save::Save>, streamer: &mut Streamer, lod: &LodStreamer, camera: &mut Controller, ents: &crate::entities::World, info: Info) {
+    if let Some(s) = sv.as_mut() {
+        save(s, streamer, lod, camera, ents, info);
+    }
+    if let Some(mut s) = sv.take() {
+        s.finish();
+    }
+}
