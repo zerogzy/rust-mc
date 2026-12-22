@@ -29,9 +29,12 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 
 [profile.dev]
 opt-level = 1
+# 只留行号：panic 和回溯照样有文件名和行号，pdb 小很多，编译和链接快（fix/build-speed 实测）
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 3
+debug = false
 
 [profile.release]
 lto = "thin"
