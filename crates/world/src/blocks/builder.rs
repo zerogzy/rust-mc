@@ -623,7 +623,11 @@ impl Builder {
                 Some(&i) => i,
                 None => {
                     let i = r.tags.len() as u16;
-                    r.tags.insert(Box::leak(name.clone().into_boxed_str()), i);
+                    let full: &'static str = Box::leak(name.clone().into_boxed_str());
+                    r.tags.insert(full, i);
+                    if let Some(path) = full.strip_prefix("minecraft:") {
+                        r.short_tags.insert(path, i);
+                    }
                     i
                 }
             };
@@ -837,11 +841,15 @@ impl Registry {
 
     /// 标签名 → 标签下标；没写命名空间的当 `minecraft`，不分配内存。
     pub(crate) fn tag_index(&self, tag: &str) -> Option<u16> {
+        if !tag.contains(':') {
+            return self.short_tags.get(tag).copied();
+        }
         let (ns, path) = split(tag);
         if ns != crate::id::MINECRAFT || tag.starts_with("minecraft:") {
             return self.tags.get(tag).copied();
         }
-        self.tags.get(Joined::new(ns, path).as_str()).copied()
+        // ":logs"
+        self.short_tags.get(path).copied()
     }
 
     /// 名字 → 方块下标。名字可以是短名（原版路径、老模块的旧名字）、完整 id 或别名。

@@ -42,3 +42,14 @@ fn leading_colon_is_minecraft() {
     let r = build(&[file("rmc_test_a:colon", r#"{"values": [":stone"]}"#)]);
     assert!(has(&r, "minecraft:stone", "rmc_test_a:colon"));
 }
+
+/// 模组新加的 `minecraft` 命名空间标签，不写命名空间也查得到（`short_tags`，统一审查第 1 轮 W3）。
+#[test]
+fn new_minecraft_tag_by_path() {
+    let r = build(&[file("minecraft:rmc_test_new", r#"{"values": ["minecraft:stone"]}"#)]);
+    for name in ["minecraft:rmc_test_new", "rmc_test_new", ":rmc_test_new"] {
+        assert!(has(&r, "minecraft:stone", name), "{name}");
+    }
+    assert!(has(&r, "minecraft:oak_log", "logs") && has(&r, "minecraft:oak_log", "minecraft:logs"));
+    assert!(!has(&r, "minecraft:stone", "rmc_test_a:rmc_test_new"));
+}

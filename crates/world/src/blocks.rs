@@ -225,6 +225,8 @@ pub struct Registry {
     /// 建筑、染色、自然、功能、红石、工具、战斗、食物、原料。
     pub tabs: Vec<Vec<u16>>,
     tags: HashMap<&'static str, u16>,
+    /// `minecraft` 命名空间的标签按路径（`logs`）→ 下标：不写命名空间的查法直接查这张，不用拼 `minecraft:`。
+    short_tags: HashMap<&'static str, u16>,
     /// 短名 → 方块下标：原版是路径，老模块是改动前的名字，模组是完整 id（design.md D5）。
     by_name: HashMap<&'static str, u16>,
     /// 完整 id → 方块下标（原版的不在这里，按路径查短名表）。
@@ -547,7 +549,9 @@ fn load() -> Registry {
     };
     let (block_alias, item_alias) = (old(&legacy.blocks), old(&legacy.items));
     // 标签名换成完整 id（不带命名空间的是原版的）
-    let tags = tags.into_iter().map(|(t, i)| (crate::legacy::tag_ident(t).as_str(), i)).collect();    Registry {
+    let tags: HashMap<&'static str, u16> = tags.into_iter().map(|(t, i)| (crate::legacy::tag_ident(t).as_str(), i)).collect();
+    let short_tags = tags.iter().filter_map(|(&t, &i)| Some((t.strip_prefix("minecraft:")?, i))).collect();
+    Registry {
         blocks,
         states,
         shapes,
@@ -558,6 +562,7 @@ fn load() -> Registry {
         items,
         tabs,
         tags,
+        short_tags,
         by_name,
         by_id,
         block_alias,
