@@ -123,4 +123,4 @@
 
 - 现象：fix/build-speed 比较 link.exe 和 rust-lld 链接的 release `bench_hooks`，自然生成慢 2.7%、生物数量快照快 2.8%。审查指出两个 exe 不只差链接器：A 是 `cargo build --release -p bench_hooks` 单独编的，C 是 `cargo build --release --workspace` 编出来的；客户端 A 还是在测量脚本往 `lib.rs` 里加的标记函数没撤掉时编的。两边 sim、world、serde_json 等单元的哈希都不同，差别没法归到链接器上。
 - 原因：`-p` 选的包不同，cargo 合并出来的依赖特性就不同（memchr、log、smallvec、windows-sys 等），依赖的哈希、符号和代码布局跟着变；这类基准对布局敏感，2%～4% 的波动就来自这里。
-- 做法：只换一个变量做对照时，两边用同一份干净源码（`git status` 为空）、同一条 cargo 命令编，只多加那一个变量（例如 `--config` 指定链接器）。编完先比两边 `target\release\build\<包>\` 下最新的单元目录名，确认相同再跑分；跑分轮流 5～7 轮看中位数，3 轮分辨不了 2% 的差别。
+- 做法：只换一个变量做对照时，两边用同一份干净源码（`git status` 为空）、同一条 cargo 命令编，只多加那一个变量（例如 `--config` 指定链接器）。编完看两边要跑的 exe 实际来自哪个单元：`fsutil hardlink list target\release\<exe>` 会列出它在 `target\release\build\<包>\<哈希>\out\` 下的那份，比两边的哈希，相同才跑分（bin 的哈希里含依赖的哈希，bin 相同就说明依赖和特性一致）；需要时再看 PE 头的链接器版本（link.exe 14.44，lld 14.0）。不要按「修改时间最新的单元目录」判断：cargo 原地重编不更新目录的修改时间，单元没变时又会把旧单元的 exe 链回来，两个方向都会判错。跑分轮流 5～7 轮看中位数，3 轮分辨不了 2% 的差别；还要看逐轮配对的方向，每轮都同向的差别不是噪声。
