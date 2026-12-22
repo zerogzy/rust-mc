@@ -63,6 +63,19 @@ fn entry(e: &Value) -> Result<Entry, String> {
 }
 
 /// 解析一个标签文件（`json` 是整个文件）。不合格时返回原因，调用方写警告、跳过这个文件。
+/// 原版 26.3 标签的原样写法（`data/vanilla_tags.json`，`tools/方块导出/vanilla_tags.py` 从原版 jar 导出）：`block`、`item` 两段，
+/// 每段是 标签路径 → 标签文件。
+pub fn vanilla() -> &'static Value {
+    static V: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    V.get_or_init(|| serde_json::from_str(include_str!("../data/vanilla_tags.json")).expect("vanilla_tags.json 坏了"))
+}
+
+/// 本项目砍掉了一些原版方块和物品（docs/总纲/内容取舍.md）：原版标签和模组 jar 的标签里指向 `minecraft:` 的直接条目都当作
+/// 不必需的（26.3 里它们都在，标签照样加载）。
+pub fn vanilla_optional(list: Vec<Entry>) -> Vec<Entry> {
+    list.into_iter().map(|e| Entry { required: e.required && (e.tag || !e.id.starts_with("minecraft:")), ..e }).collect()
+}
+
 pub fn parse(json: &Value) -> Result<File, String> {
     let obj = json.as_object().ok_or("不是对象")?;
     let replace = match obj.get("replace") {

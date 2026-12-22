@@ -8,6 +8,7 @@
 
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
+use world::BlockId;
 use world::blocks::reg;
 use world::log::warn;
 
@@ -33,11 +34,13 @@ pub(super) fn merge(j: &mut Value, jars: &modjar::Jars) {
     loot(j, jars);
 }
 
-/// 物品标签（design.md D9）：和方块标签同一套（`world::tag`，照 26.3 `TagLoader`）。规则表里已有的标签当直接成员；jar 的文件
-/// 按顺序合并（解析失败只跳过这个文件，`replace` 为真时换掉之前的），再按依赖展开，引用的标签先建；必需的条目找不到时整个
-/// 标签不加载（规则表里原有的留成空表，项目自己的配方还引用着它）。写回规则表时标签名是短的，成员是完整 id。
+/// 物品标签（design.md D9）：和方块标签同一套（`world::tag`，照 26.3 `TagLoader`），来源也一样：原版物品标签的原样写法 +
+/// 规则表里的标签 + jar 的文件（按顺序合并，解析失败只跳过这个文件，`replace` 为真时换掉之前的），再按依赖展开，引用的标签
+/// 先建；必需的条目找不到时整个标签不加载（规则表里原有的留成空表，项目自己的配方还引用着它）。规则表里原版也有的标签，其中
+/// 不在 `minecraft` 命名空间的物品（老模块加的）展开以后原样并回去；原版没有的标签当直接条目。写回规则表时标签名是短的，成员
+/// 是完整 id。jar 里没有物品标签时规则表不动。
 fn item_tags(j: &mut Value, jars: &modjar::Jars) {
-    use world::tag::Entry;
+    use world::tag::{Entry, vanilla_optional};
     let files = jars.data_files("tags/item");
     if files.is_empty() {
         return;
@@ -45,11 +48,22 @@ fn item_tags(j: &mut Value, jars: &modjar::Jars) {
     let r = reg();
     let full = |s: &str| if s.contains(':') { s.to_string() } else { format!("minecraft:{s}") };
     let mut builders: HashMap<String, Vec<Entry>> = HashMap::new();
+    for (path, t) in world::tag::vanilla()["item"].as_object().into_iter().flatten() {
+        let f = world::tag::parse(t).unwrap_or_else(|e| panic!("vanilla_tags.json 的物品标签 {path} 坏了：{e}"));
+        builders.insert(format!("minecraft:{path}"), vanilla_optional(f.values));
+    }
     let mut existing: Vec<String> = Vec::new();
+    let mut late: Vec<(String, BlockId)> = Vec::new();
     for (k, v) in j["tags"].as_object().into_iter().flatten() {
-        let list = v.as_array().into_iter().flatten().filter_map(Value::as_str).map(|s| Entry { id: full(s), tag: false, required: false }).collect();
-        existing.push(full(k));
-        builders.insert(full(k), list);
+        let name = full(k);
+        // 规则表里老模块的物品写的是短名：先认出物品，按它真正的命名空间分
+        let members: Vec<BlockId> = v.as_array().into_iter().flatten().filter_map(Value::as_str).filter_map(|s| r.item(s)).collect();
+        if builders.contains_key(&name) {
+            late.extend(members.into_iter().filter(|&i| r.item_ident(i).is_some_and(|id| id.namespace() != "minecraft")).map(|i| (name.clone(), i)));
+        } else {
+            builders.insert(name.clone(), members.into_iter().filter_map(|i| r.item_ident(i)).map(|id| Entry { id: id.as_str().to_string(), tag: false, required: false }).collect());
+        }
+        existing.push(name);
     }
     for f in files {
         let name = format!("{}:{}", f.namespace, f.path);
@@ -66,10 +80,16 @@ fn item_tags(j: &mut Value, jars: &modjar::Jars) {
         if file.replace {
             list.clear();
         }
-        // 本项目砍掉的原版物品：指向 minecraft: 物品的直接条目当作不必需的（和方块标签一样）
-        list.extend(file.values.into_iter().map(|e| Entry { required: e.required && (e.tag || !e.id.starts_with("minecraft:")), ..e }));
+        list.extend(vanilla_optional(file.values));
     }
-    let built = world::tag::build(&builders, |id| r.item(id), "物品标签");
+    let mut built = world::tag::build(&builders, |id| r.item(id), "物品标签");
+    for (tag, i) in late {
+        if let Some(Some(v)) = built.get_mut(&tag)
+            && !v.contains(&i)
+        {
+            v.push(i);
+        }
+    }
     let tags = j["tags"].as_object_mut().expect("规则表没有 tags");
     for (name, members) in built {
         let list = match members {

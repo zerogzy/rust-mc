@@ -75,3 +75,38 @@ fn bad_only_file_still_makes_empty_tag() {
     ]);
     assert_eq!(names(&rules, "rmc_test_a:user"), ["minecraft:stick"]);
 }
+
+/// 原版物品标签从原版原样写法开始合并（统一审查第 2 轮 S10，design.md D9）：模组必需地引用规则表里原来没有的原版标签照样
+/// 加载；模组往被别的原版标签引用的原版标签里加东西，引用它的标签跟着有。
+#[test]
+fn vanilla_item_tags_from_raw_files() {
+    let rules = rules_with(&[
+        ("data/rmc_test_a/tags/item/needs_axes.json", r##"{"values": ["#minecraft:axes"]}"##),
+        ("data/minecraft/tags/item/logs_that_burn.json", r##"{"values": ["rmc_test_a:watcher"]}"##),
+    ]);
+    assert!(names(&rules, "rmc_test_a:needs_axes").contains(&"minecraft:iron_axe".to_string()), "{:?}", names(&rules, "rmc_test_a:needs_axes"));
+    assert!(names(&rules, "logs").contains(&"rmc_test_a:watcher".to_string()), "logs 引用了 #logs_that_burn：{:?}", names(&rules, "logs"));
+}
+
+/// 装了带物品标签的模组、但没改到的标签：规则表里原有的每个标签成员不变（和不装模组时一样；按集合比，规则表里原有的
+/// 重复成员不算）。
+#[test]
+fn untouched_item_tags_unchanged() {
+    modtest::install_test_mods();
+    let base = build(&Jars::empty());
+    let rules = rules_with(&[("data/rmc_test_a/tags/item/unrelated.json", r##"{"values": ["minecraft:stick"]}"##)]);
+    let mut diff = Vec::new();
+    for (t, a) in base.tags() {
+        let mut a = a.to_vec();
+        let mut b = rules.tag(t).to_vec();
+        a.sort();
+        a.dedup();
+        b.sort();
+        b.dedup();
+        if a != b {
+            diff.push(t.to_string());
+        }
+    }
+    assert!(diff.is_empty(), "这些标签的成员变了：{diff:?}");
+}
+

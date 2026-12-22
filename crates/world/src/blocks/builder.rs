@@ -555,12 +555,8 @@ impl Builder {
         let by_index: HashMap<u16, &'static str> = r.tags.iter().map(|(&n, &i)| (i, n)).collect();
         // 每个标签的条目（26.3 TagLoader.load）：先是原版的原样写法
         let mut builders: HashMap<String, Vec<Entry>> = HashMap::new();
-        let vanilla: serde_json::Value = serde_json::from_str(include_str!("../../data/vanilla_tags.json")).expect("vanilla_tags.json 坏了");
-        // 本项目砍掉了一些原版方块（docs/总纲/内容取舍.md）：原版标签和模组 jar 的标签里指向 minecraft: 方块的条目都当作不必需的，
-        // 在 26.3 里这些方块都在，标签照样加载
-        let vanilla_optional =
-            |list: Vec<Entry>| -> Vec<Entry> { list.into_iter().map(|e| Entry { required: e.required && (e.tag || !e.id.starts_with("minecraft:")), ..e }).collect() };
-        for (path, t) in vanilla["block"].as_object().into_iter().flatten() {
+        let vanilla_optional = crate::tag::vanilla_optional;
+        for (path, t) in crate::tag::vanilla()["block"].as_object().into_iter().flatten() {
             let f = crate::tag::parse(t).unwrap_or_else(|e| panic!("vanilla_tags.json 的标签 {path} 坏了：{e}"));
             builders.insert(format!("minecraft:{path}"), vanilla_optional(f.values));
         }
