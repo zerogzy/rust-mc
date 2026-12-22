@@ -812,14 +812,17 @@ impl Registry {
         }
     }
 
-    /// 按名字找：短名（没 `:`）先查短名表；写了 `:` 的查完整 id；都没有就按 `Identifier` 的规则补全后走别名链。
+    /// 按名字找：先查短名表；没查到、写了 `:` 的查完整 id；都没有就按 `Identifier` 的规则补全后走别名链。
+    /// 短名表里带 `:` 的只有模组的名字（短名就是完整 id，完整 id 表里也有），先查它和先查完整 id 结果一样；
+    /// 先查是为了挖方块、掉落这些热路径上的短名不用先扫一遍有没有 `:`（mod-registry bench.md 第 4 节）。
     fn lookup(&self, name: &str, short: &HashMap<&'static str, u16>, registered: impl Fn(&Self, &str) -> Option<u16>, alias: &HashMap<&'static str, &'static str>) -> Option<u16> {
-        if !name.contains(':') {
-            if let Some(&i) = short.get(name) {
+        if let Some(&i) = short.get(name) {
+            return Some(i);
+        }
+        if name.contains(':') {
+            if let Some(i) = registered(self, name) {
                 return Some(i);
             }
-        } else if let Some(i) = registered(self, name) {
-            return Some(i);
         }
         if alias.is_empty() {
             return None;
@@ -838,8 +841,12 @@ impl Registry {
 
     /// 标签名 → 标签下标；没写命名空间的当 `minecraft`，不分配内存。
     pub(crate) fn tag_index(&self, tag: &str) -> Option<u16> {
+        // 按路径的表里的键都不带 `:`，先直接查（热路径上的标签名都不写命名空间，不用先扫一遍有没有 `:`）
+        if let Some(&i) = self.short_tags.get(tag) {
+            return Some(i);
+        }
         if !tag.contains(':') {
-            return self.short_tags.get(tag).copied();
+            return None;
         }
         let (ns, path) = split(tag);
         if ns != crate::id::MINECRAFT || tag.starts_with("minecraft:") {
