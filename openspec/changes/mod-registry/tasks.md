@@ -95,7 +95,7 @@
 
 ## 13. 收尾
 
-- [ ] 13.1 端到端测试：client 加测试视图 `--ui-test windows`（design.md D13），在 `tools/` 写截图检查脚本：窗户所在的格子里没有缺失贴图的品红色；再写一个脚本用 `--world rmc-test-*` 开新世界、退出，检查 `world.json` 的版本是 3、区域文件名表里没有不带 `:` 的名字，跑完删掉世界。验证：两个脚本都能运行，产出截图和检查结果。
+- [x] 13.1 端到端测试：client 加测试视图 `--ui-test windows`（design.md D13），在 `tools/` 写截图检查脚本：窗户所在的格子里没有缺失贴图的品红色；再写一个脚本用 `--world rmc-test-*` 开新世界、退出，检查 `world.json` 的版本是 3、区域文件名表里没有不带 `:` 的名字，跑完删掉世界。验证：两个脚本都能运行，产出截图和检查结果。
 - [ ] 13.2 统一审查：按 `docs/review-and-testing.md`「审查循环」派功能审查和稳定性能审查，改动从提案提交算起；按模块拆（world 注册表、sim 行为和附件、client 存档和 session、assets / modjar、mods/mcwwindows）。稳定性能审查重点：旧存档和认不得的名字有没有丢数据或崩的路径；读 jar、读 json 时坏数据会不会崩；`Kind::Mod` 分支和 `Edits::set` 的检查是不是只多一次查表；名字查找有没有分配；注册表 `install` 的顺序。功能审查重点：每个场景都有测试，测试没被削弱；窗户的行为抽查和 26.3 字节码对不对得上。记录写进 `review.md`。验证：本轮审查没有采纳的意见。
 - [ ] 13.3 用 merge 把最新的 main 合进分支，跑 `cargo build --release --workspace` 和 `cargo test --workspace`。验证：全部通过。
 - [ ] 13.4 端到端：跑 13.1 的两个脚本；按本文件开头的对照方法跑 `mod-loading` 的「不装新模组时不变慢」（四项基准，客户端带 `--mods incontrol` 的跑分、启动、进世界）和「装上窗户以后的启动时间」。验证：截图检查和存档检查通过；`bench.md` 里各项数字都在规格写的范围里。
