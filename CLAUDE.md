@@ -72,7 +72,7 @@
 
 ### 参考代码
 
-- 参考资料在项目内的 `reference/`（不提交，只读）：`reference/原版源码-26.3`（原版 26.3 反编译源码）、`reference/参考光影`（Derivative、iterationT 光影包）。
+- 参考资料在项目内的 `reference/`（不提交，只读）：`reference/原版源码-26.3`（原版 26.3 反编译源码）、`reference/参考光影`（Derivative、iterationT 光影包）、`reference/NeoForge-26.3`（NeoForge 26.3.x 分支，commit `4dfee609`，2026-12-01；模组接口照它的命名和语义）。
 - 模组的源码和 jar 目前在项目外的 `C:\Users\12953\Desktop\MC-1.21.1-底层改写\`（`mod源码\`、`mods\`、`纯净版\`、`测试服\`），`tools/` 的导出脚本从那里读。只读，不改其中任何东西，也不在那里跑会写文件的命令。
 - 需要新的参考项目，clone 或复制到 `reference/` 下，并在本节记下版本（commit 或模组版本号）。
 - 照抄或摘用模组、光影包的代码时，在文件头写明来源，例如：
