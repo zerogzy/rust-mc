@@ -156,6 +156,9 @@ pub trait AttachData: Clone + Send + Sync + serde::Serialize + serde::de::Deseri
 - 照 NeoForge `AttachmentType.builder(Supplier)`、`serialize(...)`、`copyOnDeath()`。存档写法统一用 serde 转 JSON（相当于 `serialize(MapCodec)`），不存档的类型也要求能 Clone（命令里要传值）。
 - 持有者：`Level`、`sim::player::Player`、`BlockEntity` 各加一个 `Attachments`（按附件类型下标的小表，空的时候不分配）。附件类型表在 `Hooks` 里（随 `build` 建，不是全局），所以同一个进程里不同的模组列表可以各有各的附件类型，测试不受 D3 一个二进制一套方块的限制。
 - 读写：行为方法和世界事件的上下文 `data::<T>(holder)`（取时建默认值，照 `getData`）、`has_data`；事件处理器只读，改用命令 `Cmd::SetData { holder, key, value: Arc<dyn Any + Send + Sync> }`，执行时 clone 一份放进去（照 `setData`）。`Holder` 是 `Level`、`Player`（做这件事的玩家）、`BlockEntity(IVec3)`。`Cmd` 的 `PartialEq`、`Debug` 对这一种手写（比 `Arc` 指针、打印附件 id）。
+  - 事件上下文只读，`Ctx::data` 取不到时返回默认值、不存进持有者（存进去就是写世界，处理器要写只能交命令）；在持有者上直接调 `Attachments::get_data` 才建默认值。
+  - 上下文能读到哪些持有者：触发处用 `Ctx::with_data` 给世界的附件、方块实体表和做这件事的玩家（事件的 `actor`，`Event::actor` 取）。
+  - 附件类型登记在每份 `Hooks` 里，按完整 id 取键：`Hooks::attachment::<T>(id)`（值的类型对不上是 None）、读档用的 `attachment_type(id)`。
 - 存档：`world.json` 的 `level`、`player`、每个 `Inside` 加 `attachments: { "<id>": <JSON> }`，空的不写。方块实体只要有附件就要保存（`capture` 的过滤条件加上这一条）。读档时认不得的 id 警告后跳过，照 NeoForge `AttachmentHolder#deserializeAttachments`。
 - 玩家重生时去掉没标 `copy_on_death` 的附件。
 - 方块实体被拆掉时，附件跟着 `BlockEntity` 一起没了，不用另外处理。
