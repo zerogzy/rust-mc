@@ -1,0 +1,4 @@
+# 用 Rust 工具链自带的 rust-lld 链接，比 MSVC 的 link.exe 快（fix/build-speed 实测：dev 测试编译再快 5%～12%，release 没变化）。
+# 链接出问题要退回时删掉这一节即可。
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"
