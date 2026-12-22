@@ -15,6 +15,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use world::log::warn;
 
+/// jar 里一个条目解压后最多多大（64 MiB）：模组的贴图、模型、声音都远小于这个。
+pub const MAX_ENTRY: u64 = 64 << 20;
+
 /// 一个模组 jar。
 pub struct ModJar {
     /// 文件名（`mcw-windows-2.4.3-mc26.3neoforge.jar`），报错和警告里用。
@@ -51,11 +54,16 @@ impl ModJar {
     }
 
     /// 读 jar 里的条目 `name`（相对 jar 根目录，例如 `assets/mcwwindows/blockstates/oak_window.json`）；没有这个条目是 None。
+    /// 解压后超过 [`MAX_ENTRY`] 的写警告、当作读不出来（jar 是不可信的数据：zip 头里写的大小不当真，防解压炸弹）。
     pub fn read(&self, name: &str) -> Option<Vec<u8>> {
         let mut z = self.zip.lock().unwrap_or_else(|e| e.into_inner());
-        let mut e = z.by_name(name).ok()?;
-        let mut buf = Vec::with_capacity(e.size() as usize);
-        match e.read_to_end(&mut buf) {
+        let e = z.by_name(name).ok()?;
+        let mut buf = Vec::with_capacity(e.size().min(MAX_ENTRY) as usize);
+        match e.take(MAX_ENTRY + 1).read_to_end(&mut buf) {
+            Ok(_) if buf.len() as u64 > MAX_ENTRY => {
+                warn(format!("模组 jar {} 的 {name} 解压后超过 {} MiB，不读", self.file_name, MAX_ENTRY >> 20));
+                None
+            }
             Ok(_) => Some(buf),
             Err(err) => {
                 warn(format!("模组 jar {} 的 {name} 读不出来：{err}", self.file_name));
@@ -246,6 +254,37 @@ mod tests {
     fn toml_reads_first_mods_table() {
         let t = "modLoader=\"javafml\"\nlicense='x'\n[[mods]]\nmodId=\"a_mod\" # 注释\nversion='1.2'\n[[dependencies.a_mod]]\nmodId=\"neoforge\"\nversion=\"[1,)\"\n";
         assert_eq!(parse_mods_toml(t), vec![("a_mod".to_string(), "1.2".to_string())]);
+    }
+
+    /// 解压后超过 MAX_ENTRY 的条目不读（压缩后只有几十 KB 的一串 0，像解压炸弹），别的条目照读。
+    #[test]
+    fn oversized_entry_is_refused() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("rmc-test-modjar-big-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        {
+            let mut z = zip::ZipWriter::new(File::create(dir.join("big.jar")).unwrap());
+            let opt = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+            z.start_file("META-INF/neoforge.mods.toml", opt).unwrap();
+            z.write_all(b"[[mods]]\nmodId=\"rmc_test_big\"\nversion=\"1\"\n").unwrap();
+            z.start_file("small.txt", opt).unwrap();
+            z.write_all(b"ok").unwrap();
+            z.start_file("big.bin", opt).unwrap();
+            let chunk = vec![0u8; 1 << 20];
+            for _ in 0..=(MAX_ENTRY >> 20) {
+                z.write_all(&chunk).unwrap();
+            }
+            z.finish().unwrap();
+        }
+        let log = world::log::Capture::start();
+        let j = Jars::scan(&dir).unwrap();
+        let jar = j.by_mod("rmc_test_big").expect("应认出 jar");
+        assert_eq!(jar.read("small.txt").as_deref(), Some(&b"ok"[..]));
+        assert!(jar.read("big.bin").is_none());
+        assert!(log.lines().iter().any(|l| l.contains("big.bin") && l.contains("big.jar")), "{:#?}", log.lines());
+        drop(j);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
