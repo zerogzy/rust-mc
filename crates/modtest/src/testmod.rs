@@ -1,5 +1,5 @@
 //! 测试模组 `rmc_test_a` 的方块（规格 block-behavior 里的 `toggle`、`keyhole`、`facing`、`picky`、`watcher`、
-//! `needs_floor`、`ticker`、`delay`、`tall`，design.md D13）。每个方法把调用记进本线程的记录 [`calls`]，供断言。
+//! `needs_floor`、`ticker`、`delay`、`tall`，design.md D13；`shifty` 是审查后补的）。每个方法把调用记进本线程的记录 [`calls`]，供断言。
 //! 记录按线程分：一个测试在自己的线程里跑，并行的测试互不干扰。
 
 use sim::behavior::{BlockBehaviour, BlockCtx, BlockView, Box6, Hit, InteractionResult, PlaceCtx, Player, StateView};
@@ -182,6 +182,19 @@ impl BlockBehaviour for Delay {
     }
 }
 
+/// `shifty`：属性 `on`。`on_place` 时原来不是 `shifty` 就把自己改成 `on=true`（标志 2，像窗户模组的连体窗），记下
+/// `on_place`（审查意见 S2：本格被 `on_place` 改掉后，外层不再通知邻居）。
+struct Shifty;
+
+impl BlockBehaviour for Shifty {
+    fn on_place(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, old: BlockId) {
+        log(Call::OnPlace { block: "shifty", pos, old });
+        if !reg().same_block(old, state) {
+            c.set_block(pos, reg().with_bool(state, "on", true), 2);
+        }
+    }
+}
+
 /// `tall`：碰撞形状高 1.5 格（像栅栏），轮廓是整格。
 struct Tall;
 
@@ -211,6 +224,8 @@ pub(crate) fn register(r: &mut Registrar) {
     let b = r.block("delay", BlockProps::of(), Delay);
     r.block_item(b, item());
     let b = r.block("tall", BlockProps::of(), Tall);
+    r.block_item(b, item());
+    let b = r.block("shifty", BlockProps::of().prop(Property::bool("on")), Shifty);
     r.block_item(b, item());
     r.attachment(COUNTER_PATH, AttachmentType::builder(|| 0u32).serialize().copy_on_death().build());
     r.attachment(SCRATCH_PATH, AttachmentType::builder(|| 0u32).build());

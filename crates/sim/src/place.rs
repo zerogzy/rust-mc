@@ -468,6 +468,11 @@ impl<'a> Edits<'a> {
             return;
         }
         self.changed(p, was, id);
+        // 26.3 `Level.setBlock`：这一格已经不是刚写进去的状态（被模组方块的 onPlace 等改掉）就不做形状更新。
+        // 只在有模组方块参与时这样判断，原版和老模块的连带改动照旧
+        if self.get(p) != id && (crate::level::kind(was) == crate::level::Kind::Mod || crate::level::kind(id) == crate::level::Kind::Mod) {
+            return;
+        }
         // HangingTomatoBlock：吊着的番茄没了，绳子留下
         if named(was, "tomatoes_on_rope") && !reg().same_block(was, id) && (id == AIR || reg().state(id).water()) {
             let rope = self.rope_state(base("rope"), p, false);
