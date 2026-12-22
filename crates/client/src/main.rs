@@ -6892,6 +6892,11 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
 fn main() {
     let process_start = Instant::now();
     profile::init();
+    // 模组（modlist::ALL）：初始化、建注册表并冻结，必须是第一件碰注册表的事（design.md D3）；模组列表有错就不启动
+    if let Err(e) = hooks::load(&paths::rules()) {
+        eprintln!("模组加载失败：{e}");
+        std::process::exit(1);
+    }
     if map::tool::run(|| {
         let a = load_assets(None).terrain;
         [a.layers.into(), a.big.into()]
@@ -6899,11 +6904,6 @@ fn main() {
         return;
     }
     let args = parse_args();
-    // 模组（modlist::ALL）：模组列表有错就不启动
-    if let Err(e) = hooks::load(&paths::rules()) {
-        eprintln!("模组加载失败：{e}");
-        std::process::exit(1);
-    }
     let asset_index = assets::find_jar(args.jar.as_deref()).and_then(|j| assets::AssetIndex::find(&j));
 
     let topo = jobs::topology();

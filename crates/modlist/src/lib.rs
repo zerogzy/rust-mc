@@ -2,6 +2,15 @@
 //!
 //! 列表的顺序就是初始化顺序，也是同一优先级里处理器的先后；加一个模组就是这里加一行。
 
-use modapi::ModDef;
+use modapi::{Env, Hooks, ModDef};
 
 pub static ALL: &[&ModDef] = &[&incontrol::MOD];
+
+/// 启动：按 `--mods` 过滤模组列表（`only` 为 None 时装全部）→ 初始化、建事件总线和注册表 → 装上注册表（冻结）。
+/// 必须是进程里第一件碰注册表的事（design.md D3）；之前有代码碰过时报错，报错里有那次取用的调用栈。
+pub fn start(only: Option<&[&str]>, env: &Env) -> Result<Hooks, String> {
+    if only.is_some() {
+        todo!("--mods 过滤在任务 10.3 实现")
+    }
+    modapi::build_all(ALL, env)?.install()
+}

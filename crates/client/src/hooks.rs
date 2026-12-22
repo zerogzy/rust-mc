@@ -11,9 +11,10 @@ use std::sync::{Arc, OnceLock};
 
 static HOOKS: OnceLock<Arc<Hooks>> = OnceLock::new();
 
-/// 启动时调一次：用 `modlist::ALL` 和规则目录建事件总线。模组列表有错时返回出错信息。
+/// 启动时最先调一次（`modlist::start`）：用 `modlist::ALL` 和规则目录建事件总线和注册表，装上注册表（冻结）。
+/// 模组列表有错、或者之前有代码碰过注册表时返回出错信息。
 pub fn load(rules: &Path) -> Result<(), String> {
-    let hooks = sim::hooks::build(modlist::ALL, &sim::hooks::Env { rules_dir: rules.to_path_buf() })?;
+    let hooks = modlist::start(None, &sim::hooks::Env { rules_dir: rules.to_path_buf() })?;
     // 只在启动时调一次；再调（不会发生）就留着第一次的
     let _ = HOOKS.set(Arc::new(hooks));
     Ok(())
