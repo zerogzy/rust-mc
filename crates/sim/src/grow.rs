@@ -70,6 +70,7 @@ impl Edits<'_> {
             return;
         }
         match kind(id) {
+            Kind::Mod => self.mod_random_tick(p, id),
             Kind::Crop => {
                 // 甜菜和火把花有三分之一的机会不长
                 if matches!(b.name, "beetroots" | "torchflower_crop") && self.int(3) == 0 {

@@ -173,6 +173,8 @@ pub struct Edits<'a> {
     pub(crate) warned: bool,
     /// 这批改动里已经执行了几条事件命令（总数上限 `MAX_CMDS`）。
     pub(crate) spent: u32,
+    /// 模组方块 `set_block` 的标志位（`crate::behavior::UPDATE_*`），`changed` 里看；平常是 `UPDATE_ALL`。
+    pub(crate) set_flags: u32,
 }
 
 /// 处理器看到的世界：先看这批改过的。
@@ -339,7 +341,7 @@ fn growing(b: &Block) -> Option<(&'static str, &'static str, usize)> {
 
 impl<'a> Edits<'a> {
     pub fn new(world: &'a dyn View, lv: &'a mut Level) -> Self {
-        Self { world, lv, map: Default::default(), order: Vec::new(), budget: 200_000, quiet: None, placer_shift: false, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0 }
+        Self { world, lv, map: Default::default(), order: Vec::new(), budget: 200_000, quiet: None, placer_shift: false, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL }
     }
 
     /// 执行事件处理器交出的命令（client 触发的事件用；那些事件在第 1 层）：方块命令当场做，玩家命令放进 `lv.events`。
@@ -476,7 +478,11 @@ impl<'a> Edits<'a> {
                     let quiet = self.quiet == Some(reg().state(old).block);
                     self.destroy(n, old, None, !quiet);
                 } else {
+                    // 26.3 updateOrDestroy：形状更新引起的改动不通知邻居（标志位去掉 UPDATE_NEIGHBORS）
+                    let keep = self.set_flags;
+                    self.set_flags &= !crate::behavior::UPDATE_NEIGHBORS;
                     self.set(n, new);
+                    self.set_flags = keep;
                 }
             }
         }
@@ -907,6 +913,9 @@ impl<'a> Edits<'a> {
 
     /// `d` = 变了的那个邻居在哪个方向，`n` = 它现在是什么。
     pub(crate) fn update_shape(&mut self, id: BlockId, p: IVec3, d: usize, n: BlockId) -> BlockId {
+        if crate::level::kind(id) == crate::level::Kind::Mod {
+            return self.mod_update_shape(id, p, d, n);
+        }
         if let Some(s) = self.home_shape(id, p, d, n) {
             return s;
         }
@@ -1130,6 +1139,9 @@ impl<'a> Edits<'a> {
         let back = opposite(front);
         let here = self.get(p);
         // 放在水源里：能含水的就含水
+        if crate::level::kind(id) == crate::level::Kind::Mod {
+            return self.mod_placement(id, c);
+        }
         let wet = r.state(here).water() && r.state(here).fluid_amount() == 8;
         let id = withb(id, "waterlogged", wet);
         if let Some(s) = self.home_placement(id, c) {
@@ -1517,6 +1529,8 @@ impl<'a> Edits<'a> {
             self.ie_placed(p, state);
         } else if crate::level::kind(state) == crate::level::Kind::IePost {
             self.post_placed(p, state);
+        } else if crate::level::kind(state) == crate::level::Kind::Mod {
+            self.mod_placed_by(p);
         } else {
             self.home_rest(p, state);
         }

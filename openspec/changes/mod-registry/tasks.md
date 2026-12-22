@@ -54,8 +54,8 @@
 ## 7. 方块行为（能力 `block-behavior`）
 
 - [x] 7.1 主代理写接口定义（design.md D6）：`BlockBehaviour` 的其余方法、`InteractionResult`、`BlockCtx`、`PlaceCtx`、`BlockView`、`Hit`，`Kind::Mod`，行为表的安装；`modtest::Game` 补 `right_click`（走完整个右键）、`sneak`、`tick(n)`、`fill_section`（design.md D13）。函数体写 `todo!()`。验证：`cargo check --workspace --all-targets` 通过。
-- [ ] 7.2 派子代理写场景测试 `crates/sim/tests/scenario_block_behavior.rs`，覆盖「右键模组方块」（5 个）、「放置模组方块」（4 个）、「邻居变化」（3 个）、「放下和移除」（2 个）、「行为方法直接改世界」（2 个）、「随机刻」（2 个）、「计划刻」的前 2 个、「外形、遮挡和挡光在注册时定下」的 3 个走路场景；"不遮挡的方块不剔除邻居的面"放 `crates/world/tests/scenario_block_behavior.rs`（网格化）；"计划刻随存档"放 `crates/client/src/scenario_block_behavior.rs`。验证：测试能编译，运行时因为 `todo!()` 而失败。
-- [ ] 7.3 实现派发：右键（照 `ServerPlayerGameMode#useItemOn`）、放置、`Edits::set` 之后的形状更新和邻居变化、`on_place` / `affect_neighbors_after_removal`、随机刻、计划刻；`BlockCtx` 的读写、计划刻、声音、扔物品。单元测试：原版方块走不到 `Kind::Mod` 分支。验证：sim 层本组场景测试通过；`cargo test -p sim` 通过。
+- [x] 7.2 派子代理写场景测试 `crates/sim/tests/scenario_block_behavior.rs`，覆盖「右键模组方块」（5 个）、「放置模组方块」（4 个）、「邻居变化」（3 个）、「放下和移除」（2 个）、「行为方法直接改世界」（2 个）、「随机刻」（2 个）、「计划刻」的前 2 个、「外形、遮挡和挡光在注册时定下」的 3 个走路场景；"不遮挡的方块不剔除邻居的面"放 `crates/world/tests/scenario_block_behavior.rs`（网格化）；"计划刻随存档"放 `crates/client/src/scenario_block_behavior.rs`。验证：测试能编译，运行时因为 `todo!()` 而失败。
+- [x] 7.3 实现派发：右键（照 `ServerPlayerGameMode#useItemOn`）、放置、`Edits::set` 之后的形状更新和邻居变化、`on_place` / `affect_neighbors_after_removal`、随机刻、计划刻；`BlockCtx` 的读写、计划刻、声音、扔物品。单元测试：原版方块走不到 `Kind::Mod` 分支。验证：sim 层本组场景测试通过；`cargo test -p sim` 通过。
 - [ ] 7.4 实现注册时的外形、遮挡、挡光（挡光默认照 26.3 `getLightDampening`）。验证：本能力的全部场景测试通过（sim、world、client 三处）；`cargo test -p world`、`cargo test -p phys` 通过。
 
 ## 8. 数据附件（能力 `mod-attachments`，`mod-events` 的「处理器通过命令改动世界」）

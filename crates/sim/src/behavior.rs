@@ -51,7 +51,7 @@ pub enum InteractionResult {
 impl InteractionResult {
     /// 算不算"已处理"（26.3 `consumesAction`：`Success` 和 `Fail`）：是的话手里的物品不再被使用。
     pub fn consumes_action(self) -> bool {
-        todo!("任务 7.3")
+        matches!(self, Self::Success | Self::Consume | Self::Fail)
     }
 }
 
@@ -75,8 +75,7 @@ pub struct BlockView<'e> {
 
 impl BlockView<'_> {
     pub fn get(&self, p: IVec3) -> BlockId {
-        let _ = p;
-        todo!("任务 7.3")
+        self.v.block(p)
     }
 }
 
@@ -95,27 +94,29 @@ pub struct PlaceCtx<'e> {
     pub default: BlockId,
     /// 放之前的世界。
     pub view: BlockView<'e>,
+    /// `getNearestLookingDirections` 的结果（建的时候按点到的格子能不能替换算好）。
+    pub(crate) looking: [usize; 6],
 }
 
 impl PlaceCtx<'_> {
     /// 点到的面（`getClickedFace`）。
     pub fn clicked_face(&self) -> usize {
-        todo!("任务 7.3")
+        self.hit.face
     }
 
     /// 玩家水平朝着哪边（`getHorizontalDirection`）。
     pub fn horizontal_direction(&self) -> usize {
-        todo!("任务 7.3")
+        crate::place::from_yaw(self.yaw)
     }
 
     /// 玩家看的方向，从最近到最远（`getNearestLookingDirections`）。
     pub fn nearest_looking_directions(&self) -> [usize; 6] {
-        todo!("任务 7.3")
+        self.looking
     }
 
     /// 点到的点（`getClickLocation`）。
     pub fn click_location(&self) -> DVec3 {
-        todo!("任务 7.3")
+        self.hit.point
     }
 }
 
@@ -127,50 +128,56 @@ pub struct BlockCtx<'e, 'a> {
 impl BlockCtx<'_, '_> {
     /// 这一格现在是什么。
     pub fn get(&self, p: IVec3) -> BlockId {
-        let _ = p;
-        todo!("任务 7.3")
+        self.e.get(p)
     }
 
     /// 26.3 `Level.setBlock(pos, state, flags)`：标志位见本模块的 `UPDATE_*`。有 `UPDATE_NEIGHBORS` 时邻居收到
     /// 邻居变化；没有 `UPDATE_KNOWN_SHAPE` 时邻居收到形状更新。改了返回 true（原来就是这个状态返回 false）。
     pub fn set_block(&mut self, p: IVec3, state: BlockId, flags: u32) -> bool {
-        let _ = (p, state, flags);
-        todo!("任务 7.3")
+        if self.e.get(p) == state || !(0..world::WORLD_HEIGHT).contains(&p.y) {
+            return false;
+        }
+        let keep = std::mem::replace(&mut self.e.set_flags, flags);
+        if flags & UPDATE_KNOWN_SHAPE != 0 {
+            let was = self.e.get(p);
+            self.e.changed(p, was, state);
+        } else {
+            self.e.set(p, state);
+        }
+        self.e.set_flags = keep;
+        true
     }
 
     /// 26.3 `setBlockAndUpdate`：`set_block(p, state, UPDATE_ALL)`。
     pub fn set(&mut self, p: IVec3, state: BlockId) -> bool {
-        let _ = (p, state);
-        todo!("任务 7.3")
+        self.set_block(p, state, UPDATE_ALL)
     }
 
     /// 排一个计划刻（26.3 `scheduleTick(pos, block, delay)`）：`delay` 刻以后这一格还是同一个方块时调它的 `tick`。随存档。
     pub fn schedule(&mut self, p: IVec3, delay: u64) {
-        let _ = (p, delay);
-        todo!("任务 7.3")
+        let block = world::blocks::reg().state(self.e.get(p)).block;
+        self.e.lv.mod_ticks.insert(p, block);
+        self.e.lv.schedule(p, delay, 0, false);
     }
 
     /// 在格子中心播放声音（26.3 `playSound`，声音名是完整 id，例如 `minecraft:block.wooden_door.open`）。
     pub fn sound(&mut self, p: IVec3, name: Identifier, volume: f32, pitch: f32) {
-        let _ = (p, name, volume, pitch);
-        todo!("任务 7.3")
+        self.e.lv.sound(p, name.as_str(), volume, pitch);
     }
 
     /// 在格子里扔出一叠物品（26.3 `Block.popResource`）。
     pub fn drop(&mut self, p: IVec3, stack: Stack) {
-        let _ = (p, stack);
-        todo!("任务 7.3")
+        self.e.lv.events.push(crate::level::Event::Pop { pos: p, stack });
     }
 
     /// 世界走过的刻数（26.3 `getGameTime`）。
     pub fn game_time(&self) -> u64 {
-        todo!("任务 7.3")
+        self.e.lv.time
     }
 
     /// 随机数 0..n（26.3 `RandomSource.nextInt(n)`）。
     pub fn random(&mut self, n: i32) -> i32 {
-        let _ = n;
-        todo!("任务 7.3")
+        self.e.lv.int(n)
     }
 }
 
@@ -268,8 +275,13 @@ static BEHAVIORS: OnceLock<Vec<Option<Box<dyn BlockBehaviour>>>> = OnceLock::new
 
 /// 装行为表，只能一次；`hooks::Built::install` 装好注册表以后调。
 pub(crate) fn install(list: Vec<Option<Box<dyn BlockBehaviour>>>) -> Result<(), String> {
-    BEHAVIORS.set(list).map_err(|_| "方块行为表已经冻结：已经装过一次，不能再装".to_string())
+    let some = list.iter().any(Option::is_some);
+    BEHAVIORS.set(list).map_err(|_| "方块行为表已经冻结：已经装过一次，不能再装".to_string())?;
+    ANY.store(some, std::sync::atomic::Ordering::Relaxed);
+    Ok(())
 }
+
+static ANY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// 方块下标 `block` 的行为；不是模组方块、或者还没装时是 None。
 pub fn of(block: u16) -> Option<&'static dyn BlockBehaviour> {
@@ -278,12 +290,139 @@ pub fn of(block: u16) -> Option<&'static dyn BlockBehaviour> {
 
 /// 方块状态 `state` 的行为（[`of`] 按状态查）。
 pub fn of_state(state: BlockId) -> Option<&'static dyn BlockBehaviour> {
-    let _ = state;
-    todo!("任务 7.3")
+    of(world::blocks::reg().state(state).block)
 }
 
 /// 装了模组方块没有（没有时各派发点的模组分支一次判断就跳过，不查表）。
 #[inline]
 pub fn any() -> bool {
-    todo!("任务 7.3")
+    ANY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+// ---------------- 派发（design.md D6）：各派发点的 `Kind::Mod` 分支调到这里 ----------------
+
+impl Edits<'_> {
+    /// `Edits::update_shape` 的模组分支。
+    pub(crate) fn mod_update_shape(&mut self, id: BlockId, p: IVec3, d: usize, n: BlockId) -> BlockId {
+        match of_state(id) {
+            Some(b) => b.update_shape(&BlockView { v: &*self }, id, p, d, n),
+            None => id,
+        }
+    }
+
+    /// 放置的模组分支（`BlockItem.getPlacementState` → `getStateForPlacement`）。`id` 是方块的默认状态。
+    pub(crate) fn mod_placement(&mut self, id: BlockId, c: &crate::place::Ctx) -> Option<BlockId> {
+        let Some(b) = of_state(id) else { return Some(id) };
+        let u = c.u;
+        let looking = c.looking();
+        let pc = PlaceCtx {
+            pos: c.pos,
+            hit: Hit { pos: u.pos, face: u.face, point: u.point, inside: u.inside },
+            yaw: u.yaw,
+            pitch: u.pitch,
+            sneaking: u.shift,
+            default: id,
+            view: BlockView { v: &*self },
+            looking,
+        };
+        b.get_state_for_placement(&pc)
+    }
+
+    /// 玩家放好以后（`Block.setPlacedBy`）。
+    pub(crate) fn mod_placed_by(&mut self, p: IVec3) {
+        let state = self.get(p);
+        if let Some(b) = of_state(state) {
+            b.set_placed_by(&mut BlockCtx { e: self }, p, state);
+        }
+    }
+
+    /// 写进一格以后（`Edits::changed` 的最后，装了模组方块时才进来）：照 26.3 `LevelChunk.setBlockState` 和
+    /// `Level.setBlock` 的顺序，换了方块时先调原来方块的 `affect_neighbors_after_removal`，再调新方块的 `on_place`，
+    /// 再让六个邻居里的模组方块收到 `neighbor_changed`（有 `UPDATE_NEIGHBORS` 时）。形状更新在 `Edits::set` 里接着做。
+    pub(crate) fn mod_changed(&mut self, p: IVec3, was: BlockId, id: BlockId) {
+        use crate::level::{Kind, kind};
+        let r = world::blocks::reg();
+        let flags = self.set_flags;
+        if !r.same_block(was, id)
+            && flags & (UPDATE_NEIGHBORS | UPDATE_MOVE_BY_PISTON) != 0
+            && kind(was) == Kind::Mod
+            && let Some(b) = of_state(was)
+        {
+            b.affect_neighbors_after_removal(&mut BlockCtx { e: self }, was, p);
+        }
+        // 26.3：这一格已经不是新方块了（被上面改掉）就不调 onPlace
+        if flags & UPDATE_SKIP_ON_PLACE == 0
+            && kind(id) == Kind::Mod
+            && r.same_block(self.get(p), id)
+            && let Some(b) = of_state(id)
+        {
+            b.on_place(&mut BlockCtx { e: self }, id, p, was);
+        }
+        if flags & UPDATE_NEIGHBORS != 0 {
+            for d in 0..6 {
+                let n = p + crate::place::vec(d);
+                let s = self.get(n);
+                if kind(s) == Kind::Mod
+                    && let Some(b) = of_state(s)
+                {
+                    b.neighbor_changed(&mut BlockCtx { e: self }, s, n, p);
+                }
+            }
+        }
+    }
+
+    /// 右键的模组分支（26.3 `ServerPlayerGameMode#useItemOn` 里方块那一段）：先 `use_item_on`；交给空手处理而且是
+    /// 主手时再 `use_without_item`。"已处理"（`consumes_action`）时手里的物品不再使用。
+    pub(crate) fn mod_use(&mut self, u: &crate::place::Use, h: &mut crate::uses::Hand, id: BlockId) -> crate::uses::Did {
+        use crate::uses::Did;
+        let Some(b) = of_state(id) else { return Did::Pass };
+        let hit = Hit { pos: u.pos, face: u.face, point: u.point, inside: u.inside };
+        let mut c = BlockCtx { e: self };
+        let mut r = b.use_item_on(&mut c, *h.held, id, u.pos, hit);
+        // 主手才有快捷栏（Hand::hotbar）
+        if r == InteractionResult::TryEmptyHand && h.hotbar.is_some() {
+            r = b.use_without_item(&mut c, id, u.pos, hit);
+        }
+        if r.consumes_action() { Did::Done } else { Did::Pass }
+    }
+
+    /// 随机刻的模组分支（注册时标了 `random_ticks` 的才有 RANDOM_TICK，才走到这里）。
+    pub(crate) fn mod_random_tick(&mut self, p: IVec3, id: BlockId) {
+        if let Some(b) = of_state(id) {
+            b.random_tick(&mut BlockCtx { e: self }, id, p);
+        }
+    }
+
+    /// 计划刻到点的模组分支。`scheduled` 是排的时候这一格的方块（下标，读档后的没有记录）；换了方块就不调。
+    pub(crate) fn mod_tick(&mut self, p: IVec3, id: BlockId, scheduled: Option<u16>) {
+        let block = world::blocks::reg().state(id).block;
+        if scheduled.is_some_and(|s| s != block) {
+            return;
+        }
+        if let Some(b) = of(block) {
+            b.tick(&mut BlockCtx { e: self }, id, p);
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 原版和老模块的方块走不到 `Kind::Mod` 分支，也查不到行为（sim 的单元测试不装模组）。
+    #[test]
+    fn vanilla_never_mod() {
+        let r = world::blocks::reg();
+        for (i, b) in r.blocks.iter().enumerate() {
+            assert_ne!(crate::level::kind(b.base), crate::level::Kind::Mod, "{}", b.name);
+            assert!(of(i as u16).is_none(), "{}", b.name);
+        }
+        assert!(!any());
+    }
+
+    #[test]
+    fn consumes_action_like_26_3() {
+        use InteractionResult::*;
+        assert!(Success.consumes_action() && Consume.consumes_action() && Fail.consumes_action());
+        assert!(!Pass.consumes_action() && !TryEmptyHand.consumes_action());
+    }
 }

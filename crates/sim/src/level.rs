@@ -400,6 +400,9 @@ pub struct Level {
     seq: u64,
     heap: BinaryHeap<Reverse<Tick>>,
     pending: Set<(IVec3, bool)>,
+    /// 模组方块排下的计划刻是哪个方块的（方块下标）：到点时这一格换了方块就不调 `tick`（26.3 `scheduleTick(pos, block, delay)`）。
+    /// 不随存档：读档以后没有记录，到点时是模组方块就调。
+    pub(crate) mod_ticks: std::collections::HashMap<IVec3, u16>,
     /// 到点了但那一列没加载的。
     asleep: Vec<Tick>,
     pub entities: Map<IVec3, BlockEntity>,
@@ -498,6 +501,7 @@ impl Level {
             seq: 0,
             heap: BinaryHeap::new(),
             pending: Default::default(),
+            mod_ticks: Default::default(),
             asleep: Vec::new(),
             entities: Default::default(),
             tickers: Default::default(),
@@ -911,6 +915,9 @@ impl Edits<'_> {
         }
         if (a.flags | b.flags) & flag::ANALOG != 0 {
             self.analog_changed(p);
+        }
+        if crate::behavior::any() {
+            self.mod_changed(p, was, id);
         }
     }
 

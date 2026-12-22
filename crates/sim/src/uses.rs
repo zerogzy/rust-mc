@@ -190,6 +190,7 @@ impl Edits<'_> {
             return d;
         }
         match kind(id) {
+            Kind::Mod => self.mod_use(u, h, id),
             Kind::Door | Kind::Trapdoor => {
                 if b.name.starts_with("iron_") {
                     return Did::Pass;

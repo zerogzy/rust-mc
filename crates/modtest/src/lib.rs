@@ -112,6 +112,8 @@ pub fn install_test_mods() {
 pub struct Flat {
     over: RefCell<HashMap<IVec3, BlockId>>,
     light: HashMap<IVec3, [u8; 2]>,
+    /// 哪些区段里有会随机刻的方块（[`View::growing`]，按列、按位）；[`Game::fill_section`] 填。
+    grow: HashMap<(i32, i32), u128>,
     /// 地面换成草地：y < 63 是泥土，y = 63 是草方块（动物自然生成要站在草上）。
     pub grass: bool,
 }
@@ -145,6 +147,9 @@ impl View for Flat {
     }
     fn light(&self, p: IVec3) -> [u8; 2] {
         self.light.get(&p).copied().unwrap_or([15, 0])
+    }
+    fn growing(&self, cx: i32, cz: i32) -> u128 {
+        self.grow.get(&(cx, cz)).copied().unwrap_or(0)
     }
     fn roof(&self, x: i32, z: i32) -> i32 {
         let over = self.over.borrow();
@@ -194,6 +199,8 @@ pub struct Game {
     pub held: Slot,
     pub offhand: Slot,
     pub armor: [Slot; 4],
+    /// 玩家在潜行（[`Game::sneak`]）。
+    pub sneaking: bool,
 }
 
 impl Game {
@@ -211,7 +218,7 @@ impl Game {
         let mut mobs = Mobs::new(seed);
         mobs.set_hooks(hooks.clone());
         let player = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        Ok(Self { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4] })
+        Ok(Self { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false })
     }
 
     /// 事件里的玩家。
@@ -334,37 +341,99 @@ impl Game {
     /// （比如放方块）。主手、副手各走一遍。`face` 是点到的面（`sim::place` 的方向编号），`point` 是点到的点。
     /// 返回右键方块事件的结果。
     pub fn right_click(&mut self, pos: IVec3, face: usize, point: DVec3) -> Fired {
-        let _ = (pos, face, point);
-        todo!("任务 7.3")
+        use sim::uses::{Did, Hand};
+        let state = self.world.block(pos);
+        let fired = self.fire::<UseItemOn>(|actor| UseItemOn { pos, state, face: sim::place::vec(face), actor, cancel: false });
+        if fired.cancelled {
+            return fired;
+        }
+        let shift = self.sneaking;
+        let u = Use { pos, face, point, inside: false, yaw: self.player.y_rot, pitch: self.player.x_rot, shift };
+        // MultiPlayerGameMode.performUseItemOn：潜行且手里有东西时不理会方块自己的反应
+        let skip = shift && (self.held.is_some() || self.offhand.is_some());
+        let eye = self.player.pos + DVec3::new(0.0, 1.62, 0.0);
+        for off in [false, true] {
+            let mut held = if off { self.offhand } else { self.held };
+            let done = self.edit(|e, who| {
+                let mut hand = Hand {
+                    held: &mut held,
+                    creative: false,
+                    hungry: true,
+                    ate: None,
+                    eye,
+                    give: Vec::new(),
+                    hotbar: (!off).then_some([None; 9]),
+                    seated: false,
+                    meal: None,
+                    bag: None,
+                    shift,
+                    say: None,
+                    hurt: (sim::vitals::Cause::InFire, 0.0),
+                    sel: usize::MAX,
+                    effects: Vec::new(),
+                };
+                if !skip && (!off || hand.held.is_some()) && e.use_block(&u, &mut hand) != Did::Pass {
+                    return true;
+                }
+                let Some(s) = *hand.held else { return false };
+                if e.use_item_on(&u, &mut hand) != Did::Pass {
+                    return true;
+                }
+                // BlockItem.useOn：放方块；放不下也不再轮到副手（返回 FAIL）
+                if world::blocks::reg().as_block(s.id).is_some() {
+                    if e.place_as(s.id, u, who).is_some() {
+                        hand.spend();
+                    }
+                    return true;
+                }
+                false
+            });
+            if off { self.offhand = held } else { self.held = held }
+            if done {
+                break;
+            }
+        }
+        fired
     }
 
     /// 开关潜行（影响 [`Self::right_click`] 和放置）。
     pub fn sneak(&mut self, on: bool) {
-        let _ = on;
-        todo!("任务 7.3")
+        self.sneaking = on;
     }
 
-    /// 世界走 `n` 刻（`Level::tick`：计划刻、随机刻、方块实体……），改动写回测试世界。随机刻在玩家所在区块周围。
+    /// 世界走 `n` 刻（`Level::tick`：计划刻、随机刻、方块实体……），改动写回测试世界。随机刻在玩家所在区块周围 2 个区块内。
     pub fn tick(&mut self, n: u32) {
-        let _ = n;
-        todo!("任务 7.3")
+        for _ in 0..n {
+            let center = self.player.pos.floor().as_ivec3();
+            let l = self.lv.tick(&self.world, center, 2);
+            self.world.write(l);
+        }
     }
 
     /// 把区段 `section`（区段坐标：x、y、z 各除以 16）的 16×16×16 格全部填成 `state`；这个区段算作有随机刻的方块。
     pub fn fill_section(&mut self, section: IVec3, state: BlockId) {
-        let _ = (section, state);
-        todo!("任务 7.3")
+        let o = section * 16;
+        for y in 0..16 {
+            for z in 0..16 {
+                for x in 0..16 {
+                    self.world.set(o + IVec3::new(x, y, z), state);
+                }
+            }
+        }
+        *self.world.grow.entry((section.x, section.z)).or_default() |= 1u128 << section.y;
     }
 
     /// 玩家按着 `keys` 走 `n` 刻（`Player::tick` 的移动和碰撞，在测试世界里），朝向用 `player.y_rot`。
     pub fn walk(&mut self, keys: sim::player::Keys, n: u32) {
-        let _ = (keys, n);
-        todo!("任务 7.3")
+        let opts = sim::player::Options::default();
+        for _ in 0..n {
+            self.player.tick(&self.world, keys, &opts);
+        }
     }
 
     /// `lv.events` 里到现在为止发出的声音：(声音名, 位置)。
     pub fn sounds(&self) -> Vec<(String, DVec3)> {
-        todo!("任务 7.3")
+        self.lv.events.iter().filter_map(|e| if let Ev::Sound { name, pos, .. } = e { Some((name.clone(), *pos)) } else { None }).collect()
     }
 
     /// 使用物品事件（没指着方块时右键）。手里没东西时返回 None。
