@@ -99,6 +99,7 @@ impl Registrar<'_> {
 
 - 命名空间自动取模组 id，模组只给路径（`DeferredRegister.create(registry, modid)`）。路径不合法、重复都在 `build` 里报错，报错带模组 id 和路径。
 - `BlockProps` 照 26.3 `BlockBehaviour.Properties`：`strength`、`sound`、`map_color`、`no_occlusion`、`no_collision`、`requires_correct_tool`、`random_ticks`、`push_reaction`、`ignite`、`instrument`、`friction`、`light` 等；属性（`BooleanProperty`、`EnumProperty`、`IntegerProperty`）在 `BlockProps` 里声明，默认状态是每个属性的第一个值（照 `StateDefinition`）。
+- 模组方块的类名是 `ModBlock`。模组的类继承了原版类时（Java 里 `extends StainedGlassBlock` 之类），注册时用 `BlockProps::extends("<原版类链>")` 把那个原版类的继承链接在后面，写法同原版导出的类链，例如马赛克玻璃板是 `ModBlock>StainedGlassPaneBlock>IronBarsBlock>CrossCollisionBlock>Block>BlockBehaviour`。派发仍按排在最前面的 `ModBlock` 走 `Kind::Mod`、调模组的行为；原版里按类判断的地方（`Block::is`，相当于 `instanceof`：玻璃板、铁栏杆、墙连不连 `IronBarsBlock`，`IronBarsBlock` / `HalfTransparentBlock` 的同种相邻面剔除，`TransparentBlock` 的视线）照 26.3 认到它。
 - 每个状态的轮廓、碰撞、遮挡形状由行为的 `shape`、`collision_shape`、`occlusion_shape` 给出（照 26.3 的 `getShape` 等），**在 `build` 时对每个状态算一次**，写进现有的 `State` / `shapes` 表；挡光没给就照 26.3 `BlockBehaviour#getLightDampening` 的默认算法算。冻结以后，网格化、物理、光照都只查表，不调模组代码。
 - 物品的翻译键照 26.3 `Item.Properties#useBlockDescriptionPrefix`：`ItemProps` 默认用 `item.<命名空间>.<路径>`，标了才用 `block.<命名空间>.<路径>`。窗户 jar 的语言文件里方块物品用的是 `item.mcwwindows.*`，移植时照它的 `ItemInit` 不标。
 - 返回的 `BlockKey` / `ItemKey` 里直接是编号：原版和老模块先注册，模组注册时编号已经定了，不需要 `DeferredHolder` 那样延迟解析。
