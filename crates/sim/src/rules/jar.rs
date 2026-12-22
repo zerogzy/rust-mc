@@ -7,6 +7,7 @@
 //! - 物品标签：照 `TagLoader`，`replace`、`#引用`、`required`。
 
 use serde_json::{Map, Value, json};
+use std::collections::HashMap;
 use world::blocks::reg;
 use world::log::warn;
 
@@ -32,50 +33,50 @@ pub(super) fn merge(j: &mut Value, jars: &modjar::Jars) {
     loot(j, jars);
 }
 
-/// 物品标签：按文件顺序，`replace` 为真时换掉之前的；条目是 id 或 `#标签`（展开成现有的成员）；必需的条目找不到时
-/// 这个文件不加载，写一条含标签名和缺的条目的错误。
+/// 物品标签（design.md D9）：和方块标签同一套（`world::tag`，照 26.3 `TagLoader`）。规则表里已有的标签当直接成员；jar 的文件
+/// 按顺序合并（解析失败只跳过这个文件，`replace` 为真时换掉之前的），再按依赖展开，引用的标签先建；必需的条目找不到时整个
+/// 标签不加载（规则表里原有的留成空表，项目自己的配方还引用着它）。写回规则表时标签名是短的，成员是完整 id。
 fn item_tags(j: &mut Value, jars: &modjar::Jars) {
+    use world::tag::Entry;
+    let files = jars.data_files("tags/item");
+    if files.is_empty() {
+        return;
+    }
     let r = reg();
-    for f in jars.data_files("tags/item") {
+    let full = |s: &str| if s.contains(':') { s.to_string() } else { format!("minecraft:{s}") };
+    let mut builders: HashMap<String, Vec<Entry>> = HashMap::new();
+    let mut existing: Vec<String> = Vec::new();
+    for (k, v) in j["tags"].as_object().into_iter().flatten() {
+        let list = v.as_array().into_iter().flatten().filter_map(Value::as_str).map(|s| Entry { id: full(s), tag: false, required: false }).collect();
+        existing.push(full(k));
+        builders.insert(full(k), list);
+    }
+    for f in files {
         let name = format!("{}:{}", f.namespace, f.path);
         let Some(v) = parse(&f.bytes, &format!("物品标签 {name}"), &f.jar) else { continue };
-        let key = short(&name).to_string();
-        let mut add: Vec<Value> = Vec::new();
-        let mut missing = Vec::new();
-        for e in v["values"].as_array().into_iter().flatten() {
-            let (s, required) = match e {
-                Value::String(s) => (s.as_str(), true),
-                Value::Object(m) => (m.get("id").and_then(Value::as_str).unwrap_or(""), m.get("required").and_then(Value::as_bool).unwrap_or(true)),
-                _ => continue,
-            };
-            match s.strip_prefix('#') {
-                Some(t) => match j["tags"].get(short(t)).and_then(Value::as_array) {
-                    Some(l) => add.extend(l.iter().cloned()),
-                    None if required => missing.push(s.to_string()),
-                    None => {}
-                },
-                None => match r.item(s) {
-                    Some(_) => add.push(Value::String(s.to_string())),
-                    None if required => missing.push(s.to_string()),
-                    None => {}
-                },
+        let file = match world::tag::parse(&v) {
+            Ok(file) => file,
+            Err(e) => {
+                warn(format!("物品标签 {name} 读不出来（{}）：{e}", f.jar));
+                continue;
             }
+        };
+        let list = builders.entry(name).or_default();
+        if file.replace {
+            list.clear();
         }
-        if !missing.is_empty() {
-            warn(format!("物品标签 {name} 不加载：缺了这些条目：{}", missing.join(", ")));
-            continue;
-        }
-        let tags = j["tags"].as_object_mut().expect("规则表没有 tags");
-        let list = tags.entry(key).or_insert_with(|| Value::Array(Vec::new()));
-        if v["replace"].as_bool() == Some(true) {
-            *list = Value::Array(Vec::new());
-        }
-        let a = list.as_array_mut().expect("标签不是列表");
-        for x in add {
-            if !a.contains(&x) {
-                a.push(x);
-            }
-        }
+        // 本项目砍掉的原版物品：指向 minecraft: 物品的直接条目当作不必需的（和方块标签一样）
+        list.extend(file.values.into_iter().map(|e| Entry { required: e.required && (e.tag || !e.id.starts_with("minecraft:")), ..e }));
+    }
+    let built = world::tag::build(&builders, |id| r.item(id), "物品标签");
+    let tags = j["tags"].as_object_mut().expect("规则表没有 tags");
+    for (name, members) in built {
+        let list = match members {
+            Some(m) => m.into_iter().filter_map(|i| r.item_ident(i)).map(|i| Value::String(i.as_str().to_string())).collect(),
+            None if existing.contains(&name) => Vec::new(),
+            None => continue,
+        };
+        tags.insert(short(&name).to_string(), Value::Array(list));
     }
 }
 
