@@ -11,3 +11,7 @@ world.workspace = true
 glam.workspace = true
 modjar.workspace = true
 mcwwindows = { path = "../../mods/mcwwindows" }
+
+[dev-dependencies]
+# 场景测试 scenario_mod_resources 查仓库里的 jar 是不是模组 jar
+zip = { workspace = true }

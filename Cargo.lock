@@ -167,6 +167,7 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "modjar",
+ "modtest",
  "png 0.17.16",
  "rayon",
  "serde_json",
@@ -187,6 +188,7 @@ dependencies = [
  "cpal",
  "glam",
  "modjar",
+ "modtest",
  "serde_json",
  "symphonia",
 ]
@@ -1593,6 +1595,7 @@ dependencies = [
 name = "modjar"
 version = "0.1.0"
 dependencies = [
+ "modtest",
  "world",
  "zip",
 ]
@@ -1616,6 +1619,7 @@ dependencies = [
  "modjar",
  "sim",
  "world",
+ "zip",
 ]
 
 [[package]]
@@ -2615,6 +2619,7 @@ dependencies = [
  "serde",
  "serde_json",
  "world",
+ "zip",
 ]
 
 [[package]]
@@ -3793,6 +3798,7 @@ dependencies = [
  "earth",
  "glam",
  "jobs",
+ "modtest",
  "profile",
 ]
 

@@ -11,3 +11,7 @@ glam.workspace = true
 rayon.workspace = true
 world = { workspace = true }
 modjar = { workspace = true }
+
+[dev-dependencies]
+# 场景测试（tests/scenario_mod_resources.rs）：窗户 jar 的路径、带窗户模组的注册表（design.md D13）
+modtest = { path = "../modtest" }

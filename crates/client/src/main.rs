@@ -49,6 +49,8 @@ mod scenario_content_registry;
 mod scenario_block_behavior;
 #[cfg(test)]
 mod scenario_mod_attachments;
+#[cfg(test)]
+mod scenario_mod_resources;
 mod sound;
 mod inventory;
 mod curio;
