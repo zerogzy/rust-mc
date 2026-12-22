@@ -75,7 +75,7 @@ pub fn mb_of(id: BlockId) -> Option<Mb> {
         "advanced_blast_furnace" => Mb::AdvBlastFurnace,
         "alloy_smelter" => Mb::AlloySmelter,
         "metal_press" => Mb::MetalPress,
-        "ie_crusher" => Mb::Crusher,
+        "crusher" => Mb::Crusher,
         "sawmill" => Mb::Sawmill,
         "squeezer" => Mb::Squeezer,
         "fermenter" => Mb::Fermenter,

@@ -149,7 +149,7 @@ fn blast_furnace_makes_steel() {
     assert!(reg().is(s.map.block(m), "active", "true"), "没点着");
     assert_eq!(stack_of(&s, m, 1), Some(("coal_coke", 1)));
     s.tick(1200);
-    assert_eq!(stack_of(&s, m, 2).map(|x| x.0), Some("ie_ingot_steel"));
+    assert_eq!(stack_of(&s, m, 2).map(|x| x.0), Some("ingot_steel"));
     assert_eq!(stack_of(&s, m, 3).map(|x| x.0), Some("slag"));
     assert_eq!(stack_of(&s, m, 0), Some(("iron_ingot", 1)));
 }
@@ -183,7 +183,7 @@ fn advanced_blast_furnace_with_preheaters() {
     assert!(e0 <= 8000 - 32 * 195, "预热器没吃电：{e0}");
     s.lv.entities.get_mut(&m).unwrap().items[1] = Stack::named("coal_coke", 1);
     s.tick(700);
-    assert_eq!(stack_of(&s, m, 2).map(|x| x.0), Some("ie_ingot_steel"));
+    assert_eq!(stack_of(&s, m, 2).map(|x| x.0), Some("ingot_steel"));
     // 烧完：预热器停
     s.tick(5);
     assert_eq!(s.lv.entities[&heaters[0]].tech.as_ref().unwrap().v[0], 0);
@@ -242,7 +242,7 @@ fn metal_press_makes_plates() {
 #[test]
 fn crusher_grinds() {
     let mut s = Sim { map: Map::default(), lv: Level::new(1) };
-    let cells = build(&mut s, index("ie_crusher"), false, 0);
+    let cells = build(&mut s, index("crusher"), false, 0);
     let m = find_master(&s, &cells);
     let top = s.edit(|e| {
         let id = e.get(m);
@@ -459,7 +459,7 @@ fn arc_furnace_makes_steel() {
     }
     let items = &s.lv.entities[&m].items;
     let names: Vec<_> = items.iter().map(|x| x.map(|s| (s.name(), s.count))).collect();
-    assert!(names[16..22].iter().any(|x| *x == Some(("ie_ingot_steel", 1))), "{names:?}");
+    assert!(names[16..22].iter().any(|x| *x == Some(("ingot_steel", 1))), "{names:?}");
     assert!(names[16..22].iter().any(|x| matches!(x, Some(("iron_ingot", 1..=2)))), "{names:?}");
     assert_eq!(names[22], Some(("slag", 1)), "{names:?}");
     assert_eq!(names[12], None, "焦炭粉用掉");
@@ -1547,14 +1547,14 @@ fn slopes_join_and_split() {
 fn sawdust_layers() {
     let mut s = Sim { map: Map::default(), lv: Level::new(1) };
     let g = IVec3::new(0, 9, 0);
-    assert!(put(&mut s, "ie_sawdust", g, 2, 0.0));
+    assert!(put(&mut s, "sawdust", g, 2, 0.0));
     let p = g + IVec3::Y;
     for _ in 0..10 {
-        put(&mut s, "ie_sawdust", p, 2, 0.0);
+        put(&mut s, "sawdust", p, 2, 0.0);
     }
     assert_eq!(reg().get(s.map.block(p), "layers"), Some("9"));
-    assert_eq!(reg().block(s.map.block(p + IVec3::Y)).name, "ie_sawdust");
-    assert_eq!(reg().block(reg().default_of("ie_sawdust").unwrap()).ignite, 60);
+    assert_eq!(reg().block(s.map.block(p + IVec3::Y)).name, "sawdust");
+    assert_eq!(reg().block(reg().default_of("sawdust").unwrap()).ignite, 60);
     s.edit(|e| e.set(g, AIR));
     s.tick(2);
     assert_eq!(s.map.block(p), AIR);
@@ -1699,7 +1699,7 @@ fn multiblock_part_shapes() {
         ("metal_press", IVec3::new(0, 1, 0), [0.0, 0.0, 0.0, 1.0, 0.125, 1.0]),
         ("arc_furnace", IVec3::new(0, 1, 4), [0.0, 0.0, 0.5, 1.0, 1.0, 1.0]),
         ("auto_workbench", IVec3::new(2, 1, 0), [0.0, 0.0, 0.25, 0.875, 0.3125, 1.0]),
-        ("ie_crusher", IVec3::new(0, 1, 2), [0.0, 0.0, 0.5, 1.0, 1.0, 1.0]),
+        ("crusher", IVec3::new(0, 1, 2), [0.0, 0.0, 0.5, 1.0, 1.0, 1.0]),
     ];
     for (name, pos, b) in cases {
         for mirror in [false, true] {
@@ -1934,7 +1934,7 @@ fn hydrotreater_desulfurizes() {
     let t = s.lv.entities[&m].tech.as_ref().unwrap();
     assert_eq!((fluid_name(t.tanks[2].fluid), t.tanks[2].amount), ("immersivepetroleum:diesel", 1000), "{:?}", t.tanks);
     assert!(t.tanks[0].is_empty() && t.tanks[1].is_empty());
-    assert_eq!(thrown(&s, "ie_dust_sulfur"), 5);
+    assert_eq!(thrown(&s, "dust_sulfur"), 5);
 }
 
 /// 储油罐：桶倒进去；锤子敲可调口换进出；比较器按层。
@@ -2007,7 +2007,7 @@ fn mk(held: &mut Option<Stack>) -> sim::uses::Hand<'_> {
 #[test]
 fn auto_lubricator_and_oil_can() {
     let mut s = Sim { map: Map::default(), lv: Level::new(1) };
-    let cells = build(&mut s, index("ie_crusher"), false, 0);
+    let cells = build(&mut s, index("crusher"), false, 0);
     let m = find_master(&s, &cells);
     let (top, ghost) = s.edit(|e| {
         let id = e.get(m);
@@ -2059,7 +2059,7 @@ fn projector_places_multiblock() {
     for q in 0..4u8 {
         for mirror in [false, true] {
             let mut s = Sim { map: Map::default(), lv: Level::new(1) };
-            let st = Settings { mb: Some("ie_crusher".into()), pos: None, mode: 1, rot: q, mirror };
+            let st = Settings { mb: Some("crusher".into()), pos: None, mode: 1, rot: q, mirror };
             let click = IVec3::new(0, 9, 0);
             // 不潜行：记下位置（朝北看：往前挪半个结构）
             let mut held = Some(Stack { tag: st.tag(), ..Stack::named("projector", 1).unwrap() });
@@ -2077,7 +2077,7 @@ fn projector_places_multiblock() {
                 assert_eq!(e.use_item_on(&u, &mut h), sim::uses::Did::Done);
             });
             let cells: Vec<IVec3> = s.map.0.borrow().keys().copied().filter(|p| p.y >= 10).collect();
-            assert_eq!(cells.len(), templates()[index("ie_crusher")].blocks.len());
+            assert_eq!(cells.len(), templates()[index("crusher")].blocks.len());
             if q % 2 == 0 {
                 // 朝北看：结构的南边就在点的那格
                 assert_eq!(cells.iter().map(|p| p.z).max(), Some(0), "q={q} m={mirror}");
