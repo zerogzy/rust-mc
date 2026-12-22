@@ -183,7 +183,11 @@ pub trait AttachData: Clone + Send + Sync + serde::Serialize + serde::de::Deseri
     - 物品标签（`tags/item`）在规则表里（`sim` 的 `Rules::tag`），由 `sim` 读，见下一条。
   - `sim`：`RULES` 第一次建时读 `data/<ns>/recipe/`（`crafting_shaped`、`crafting_shapeless`，26.3 写法：材料是 id 字符串或 `#标签`，产出 `{id, count}`）；方块战利品表 `data/<ns>/loot_table/blocks/` 解析成按方块下标的表，只认 `minecraft:item` 条目和 `match_tool` 条件，其余写警告、那张表不掉东西。`match_tool` 的谓词照 26.3 `ItemPredicate` 的 codec：只认 `items`、`count`、`components`、`predicates`，其余键忽略（窗户的马赛克玻璃那 34 张表写的是旧的 `enchantments`，在 26.3 里因此变成空谓词，不用精准采集也掉；26.3 爆炸时工具参数是空物品，也满足）。
   - `assets`：资源按 `Identifier` 找来源（`minecraft` → 原版 jar 和 `EXTRA`，其余 → 那个模组的 jar），写死的 `assets/minecraft/` 全部改成按命名空间拼路径；模型父链、贴图引用跨命名空间；`render_type` 决定画在哪一层；物品模型按 `assets/<ns>/items/<path>.json`；语言先当前语言再 `en_us`。
+    - 模组命名空间的模型找不到时画成缺失贴图的方块（26.3 `MissingBlockModel`），贴图找不到、贴图键引用不到时用缺失贴图（`minecraft:missingno`，16×16 黑和品红的格子），写一条含那个引用的警告。`minecraft` 命名空间的（原版、老模块、材质包）照旧：找不到的模型当空模型、那个面不画，不写警告（现有的材质包、老模块里有十几处 `#missing` 和 3 处找不到的文件，换成缺失贴图会改现有的画面）。
+    - `render_type` 写了的照它（`translucent` 全部进半透明层，`cutout`、`cutout_mipped` 全部进镂空层，`solid` 都不进），没写的照旧按贴图里有没有透明像素分层。
+    - GUI 的语言：原版 `en_us` → 各模组 jar 的 `en_us` → 原版的当前语言（资源索引）→ 各模组 jar 的当前语言，之后才是老模块自带的文字。
   - `audio`：读模组 jar 的 `sounds.json` 和 `.ogg`，声音事件名用 `Identifier`。
+    - 同名事件照 26.3 `SoundManager`：`replace` 为真时换掉先前的声音，否则接在后面。client 里原版和老模块的事件表照旧（不带命名空间、后加的盖前面的），模组 jar 的事件带着命名空间另记，ogg 从那个模组的 jar 读。
 - 模组 jar 里 `assets/minecraft/` 下的文件不读（Non-Goals），有就写一条警告。
 - 贴图数组：窗户有 168 张贴图。实现时先数现有的层数，超了 4096 就是 Risks 里那条。
 
