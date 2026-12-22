@@ -1059,7 +1059,7 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
                     let es = special_quads(r, &tex, st.special).into_iter().map(|q| entry(&mut out, q, NONE, b.offset != 0)).collect();
                     parts.push(Choice { total: 1, list: vec![(1, out.model(es))] });
                 }
-                if parts.is_empty() { Look::None } else { Look::Parts { multi: bs.multi, parts } }
+                if parts.is_empty() { Look::None } else { Look::Parts { multi: bs.multi_at(&key.0), parts } }
             });
             let l = if matches!(look, Look::None) {
                 0

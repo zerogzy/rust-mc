@@ -28,6 +28,9 @@ pub struct BlockStates {
     /// multipart：满足条件的部分全都画；否则只用第一个满足的。
     pub multi: bool,
     pub parts: Vec<(When, Vec<Variant>)>,
+    /// `multi` 时前面这几部分是 `variants` 分到的（模组方块的文件 `variants`、`multipart` 都写了时，[`strict`]）：用到它们的状态
+    /// 照 26.3 按单个变体画（`WeightedVariants`，不按 `MultiPartModel` 先取 `nextLong`），见 [`BlockStates::multi_at`]。
+    pub variant_parts: usize,
 }
 
 fn parse_variants(v: &Value) -> Vec<Variant> {
@@ -91,7 +94,7 @@ impl When {
 
 pub fn parse(b: &Block, v: &Value) -> BlockStates {
     if let Some(list) = v["multipart"].as_array() {
-        return BlockStates { multi: true, parts: list.iter().map(|p| (parse_when(b, &p["when"]), parse_variants(&p["apply"]))).collect() };
+        return BlockStates { multi: true, variant_parts: 0, parts: list.iter().map(|p| (parse_when(b, &p["when"]), parse_variants(&p["apply"]))).collect() };
     }
     let parts = v["variants"]
         .as_object()
@@ -102,7 +105,7 @@ pub fn parse(b: &Block, v: &Value) -> BlockStates {
             (When::All(c), parse_variants(v))
         })
         .collect();
-    BlockStates { multi: false, parts }
+    BlockStates { multi: false, variant_parts: 0, parts }
 }
 
 /// 状态 `k`（从方块的第一个状态数起）各属性取的值的下标。
@@ -130,10 +133,10 @@ pub fn load(b: &Block, file: Option<&[u8]>) -> BlockStates {
         return parse(b, &file.map_or(Value::Null, crate::bake::parse_json));
     }
     let (mut bs, why) = match file.map(|f| strict(b, &crate::bake::parse_json(f), &variant_order(f))) {
-        None => (BlockStates { multi: false, parts: Vec::new() }, "没有方块状态文件".to_string()),
+        None => (BlockStates { multi: false, variant_parts: 0, parts: Vec::new() }, "没有方块状态文件".to_string()),
         Some(Err(e)) => {
             world::log::warn(format!("方块 {} 的方块状态文件不对（{e}），整个不用", b.name));
-            (BlockStates { multi: false, parts: Vec::new() }, "的方块状态文件不能用".to_string())
+            (BlockStates { multi: false, variant_parts: 0, parts: Vec::new() }, "的方块状态文件不能用".to_string())
         }
         Some(Ok(bs)) => (bs, String::new()),
     };
@@ -368,8 +371,8 @@ fn strict(b: &Block, v: &Value, order: &[String]) -> Result<BlockStates, String>
             continue;
         }
         for k in 0..n {
-            let vals = values_of(b, k as u32);
-            if !want.iter().all(|&(i, j)| vals[i] == j) {
+            // 第 k 个状态第 i 个属性的值（同 values_of，不分配）
+            if !want.iter().all(|&(i, j)| k / strides[i] % b.props[i].values.len() == j) {
                 continue;
             }
             let before = owner[k].replace(vi);
@@ -379,33 +382,40 @@ fn strict(b: &Block, v: &Value, order: &[String]) -> Result<BlockStates, String>
             }
         }
     }
-    let set_of = |pick: &dyn Fn(Option<usize>) -> bool| {
-        let mut set = vec![0u64; n.div_ceil(64)];
-        for (k, o) in owner.iter().enumerate() {
-            if pick(*o) {
-                set[k / 64] |= 1 << (k % 64);
+    // 每个变体分到的状态、没分到的状态，扫一遍建位集
+    let words = n.div_ceil(64);
+    let mut sets: Vec<Vec<u64>> = vec![Vec::new(); keyed.len()];
+    let mut free = vec![0u64; words];
+    let mut any_free = false;
+    for (k, o) in owner.iter().enumerate() {
+        let set = match o {
+            Some(vi) => &mut sets[*vi],
+            None => {
+                any_free = true;
+                &mut free
             }
+        };
+        if set.is_empty() {
+            set.resize(words, 0);
         }
-        When::States { strides: strides.clone(), set }
-    };
+        set[k / 64] |= 1 << (k % 64);
+    }
     let mut parts: Vec<(When, Vec<Variant>)> = Vec::new();
-    for (vi, (_, list)) in keyed.into_iter().enumerate() {
-        if owner.contains(&Some(vi)) {
-            parts.push((set_of(&|o| o == Some(vi)), list));
+    for ((_, list), set) in keyed.into_iter().zip(sets) {
+        if !set.is_empty() {
+            parts.push((When::States { strides: strides.clone(), set }, list));
         }
     }
-    if selectors.is_empty() {
-        return Ok(BlockStates { multi: false, parts });
+    let variant_parts = parts.len();
+    if selectors.is_empty() || !any_free {
+        return Ok(BlockStates { multi: false, variant_parts: 0, parts });
     }
-    let free = owner.iter().any(Option::is_none);
     for (when, apply) in selectors {
         let when = when.unwrap_or(When::All(Vec::new()));
-        let when = if owner.iter().any(Option::is_some) { When::Every(vec![when, set_of(&|o| o.is_none())]) } else { when };
-        if free {
-            parts.push((when, apply));
-        }
+        let when = if variant_parts > 0 { When::Every(vec![when, When::States { strides: strides.clone(), set: free.clone() }]) } else { when };
+        parts.push((when, apply));
     }
-    Ok(BlockStates { multi: true, parts })
+    Ok(BlockStates { multi: true, variant_parts, parts })
 }
 
 impl BlockStates {
@@ -413,6 +423,11 @@ impl BlockStates {
     pub fn matching(&self, vals: &[usize]) -> Vec<usize> {
         let mut hit = self.parts.iter().enumerate().filter(|(_, (w, _))| w.test(vals)).map(|(i, _)| i);
         if self.multi { hit.collect() } else { hit.next().into_iter().collect() }
+    }
+
+    /// 用到部分 `hit`（[`BlockStates::matching`] 的结果）的状态是不是按 multipart 画：变体分到的状态不是。
+    pub fn multi_at(&self, hit: &[usize]) -> bool {
+        self.multi && !hit.first().is_some_and(|&i| i < self.variant_parts)
     }
 }
 
@@ -555,5 +570,12 @@ mod tests {
         let bs = strict(b, &crate::bake::parse_json(file), &variant_order(file)).expect("应能用");
         let model = |a: &str| part_of(&bs, b, a).iter().map(|&i| bs.parts[i].1[0].model.clone()).collect::<Vec<_>>();
         assert_eq!((model("x"), model("y")), (vec!["block/a".to_string()], vec!["block/b".to_string()]));
+        // 变体分到的状态按单个变体画（26.3 WeightedVariants），没分到的按 multipart 画（统一审查第 4 轮 A24）
+        assert!(!bs.multi_at(&part_of(&bs, b, "x")) && bs.multi_at(&part_of(&bs, b, "y")));
+        // 变体把状态全分完了：multipart 用不上，整个方块按单个变体画
+        let file = br#"{"variants": {"": {"model": "block/a"}}, "multipart": [{"apply": {"model": "block/b"}}]}"#;
+        let bs = strict(b, &crate::bake::parse_json(file), &variant_order(file)).expect("应能用");
+        assert!(["x", "y", "z"].iter().all(|a| !bs.multi_at(&part_of(&bs, b, a))));
+        assert_eq!(bs.parts.len(), 1);
     }
 }
