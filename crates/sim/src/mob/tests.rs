@@ -15,7 +15,7 @@ impl View for Flat {
 }
 
 fn env(pos: DVec3) -> Env {
-    Env { pos, eye: pos + DVec3::Y * 1.62, bbox: Aabb::at_feet(pos, 0.6, 1.8), seen: true, prey: true, sneaking: false, held: None, off: None, worn: [None; 4], staff: false, day: 6000.0, radius: 8, rain: false }
+    Env { pos, eye: pos + DVec3::Y * 1.62, bbox: Aabb::at_feet(pos, 0.6, 1.8), seen: true, prey: true, sneaking: false, held: None, off: None, worn: [None; 4], staff: false, day: 6000.0, radius: 8, rain: false, thunder: false, clock: 6000 }
 }
 
 fn none(_: IVec3) -> BlockId {
@@ -112,7 +112,7 @@ fn breeding_shearing_taming() {
     assert!(!m.list[i].has(flag::SIT));
     // 打羊，狗上去帮忙
     let far = env(at(0.5, 0.5));
-    m.hurt(0, 1.0, PLAYER, None, 0.4);
+    m.hurt(&v, 0, 1.0, PLAYER, None, 0.4);
     for _ in 0..200 {
         m.tick(&v, &far);
     }
@@ -125,7 +125,7 @@ fn fights_back_and_drops() {
     let e = env(at(0.5, 0.5));
     m.spawn(Kind::Boar, at(3.5, 0.5), false, false);
     m.tick(&v, &e);
-    m.hurt(0, 2.0, PLAYER, Some(e.pos), 0.4);
+    m.hurt(&v, 0, 2.0, PLAYER, Some(e.pos), 0.4);
     let mut hits = 0;
     for _ in 0..200 {
         m.tick(&v, &e);
@@ -133,7 +133,7 @@ fn fights_back_and_drops() {
     }
     assert!(hits >= 3, "只咬了 {hits} 下");
     m.out.events.clear();
-    m.hurt(0, 99.0, PLAYER, Some(e.pos), 0.4);
+    m.hurt(&v, 0, 99.0, PLAYER, Some(e.pos), 0.4);
     assert!(m.out.events.iter().any(|e| matches!(e, Event::Throw { stack, .. } if stack.name() == "porkchop")));
     for _ in 0..25 {
         m.tick(&v, &e);
@@ -393,10 +393,10 @@ fn hens_lay_and_pests_steal() {
     let far = m.get(bird).unwrap().pos.distance(from);
     assert!(far > 50.0, "只躲了 {far}");
     let i = m.list.iter().position(|m| m.kind == Kind::Scarecrow).unwrap();
-    m.hurt(i, 1.0, PLAYER, None, 0.4);
+    m.hurt(&v, i, 1.0, PLAYER, None, 0.4);
     run(&mut v, &mut m, &e, 2);
     assert!(m.list.len() == 2);
-    m.hurt(i, 1.0, PLAYER, None, 0.4);
+    m.hurt(&v, i, 1.0, PLAYER, None, 0.4);
     run(&mut v, &mut m, &e, 1);
     assert!(m.list.len() == 1);
     // 老鼠翻箱子，猫抓老鼠

@@ -478,10 +478,12 @@ impl Controller {
                 // Minecraft.tick：先处理按键（交互），再跑世界（玩家、掉落物、粒子）。
                 let alive = self.player.alive();
                 self.player.vitals.asleep = self.sleep.is_some();
+                // 模组事件的世界信息：这一刻开始时的时刻和每种生物的数量
+                self.lv.clock = day.floor() as i64;
+                self.mobs.take_census(&mut self.lv);
                 if !alive {
                     self.interact.stop_eating(&mut self.player);
                 } else if self.sleep.is_none() {
-                    sim::control::set_world(day.max(0.0) as u64, self.lv.weather.is_raining(), self.lv.weather.is_thundering());
                     let env = self.mob_env(day);
                     let shift = self.keys.shift && self.ride.is_none() && self.seat.is_none();
                     self.eff_clicks_tick(shift, w);
@@ -522,7 +524,7 @@ impl Controller {
                     }
                     fx.event(&e);
                 }
-                crate::control::effects(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &self.mobs, &mut self.interact.note);
+                crate::hooks::player_tick(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
                 crate::backpack::work::tick(&mut self.pack_work, self.ticks, &mut self.player, &mut self.inv, &mut self.lv, &mut fx.world.items);
                 self.warborn.tick(&mut self.player, &self.inv, self.ticks);
                 if !alive && self.inv.carry.is_some() {
@@ -751,6 +753,8 @@ impl Controller {
             day: day.rem_euclid(24000.0),
             radius: self.sim_radius,
             rain: self.lv.weather.is_raining(),
+            thunder: self.lv.weather.is_thundering(),
+            clock: day.floor() as i64,
         }
     }
 
@@ -931,8 +935,10 @@ impl Controller {
     }
 
     /// 放出来的鸡、孵出来的小鸡、要说的话：从事件里挑出来。
-    fn hear(&mut self) {
+    fn hear(&mut self, w: &mut impl crate::interact::EditWorld) {
         use sim::level::Event as E;
+        // 生物、爆炸这些事件交出的命令
+        crate::hooks::drain(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
         let at = self.player.pos;
         for e in std::mem::take(&mut self.lv.events) {
             match e {
@@ -1005,7 +1011,7 @@ impl Controller {
                 let look = glam::DVec3::new(-yaw.sin() * pitch.cos(), 0.0, yaw.cos() * pitch.cos());
                 for d in crate::interact::edit(w, &mut self.lv, |e| e.ie_shock(body)) {
                     // 无敌时间里没扣血也照样被推开（原版 knockbackNoSource 不看 hurt 的结果）
-                    if !self.mobs.hurt(i, d, 0, Some(pos + look), d as f64 / 10.0) {
+                    if !self.mobs.hurt(&crate::interact::Sight(&*w), i, d, 0, Some(pos + look), d as f64 / 10.0) {
                         let m = &mut self.mobs.list[i];
                         let (v, k) = (m.vel, d as f64 / 10.0);
                         m.vel = glam::DVec3::new(v.x / 2.0 - look.x * k, if m.on_ground { (v.y / 2.0 + k).min(0.4) } else { v.y }, v.z / 2.0 - look.z * k);
@@ -1029,10 +1035,10 @@ impl Controller {
                 let m = &mut self.mobs.list[i];
                 m.vel.x /= 5.0;
                 m.vel.z /= 5.0;
-                self.mobs.hurt(i, sim::tech::razor::damage(0), 0, None, 0.0);
+                self.mobs.hurt(&crate::interact::Sight(&*w), i, sim::tech::razor::damage(0), 0, None, 0.0);
             }
             if shocked {
-                self.mobs.hurt(i, sim::tech::razor::SHOCK, 0, None, 0.0);
+                self.mobs.hurt(&crate::interact::Sight(&*w), i, sim::tech::razor::SHOCK, 0, None, 0.0);
             }
         }
         // 沉浸工程：动物掉进粉碎机
@@ -1043,7 +1049,7 @@ impl Controller {
             }
             let body = m.bbox();
             if let Some((_, d)) = crate::interact::edit(w, &mut self.lv, |e| e.mb_hurt(&body)) {
-                self.mobs.hurt(i, d, 0, None, 0.0);
+                self.mobs.hurt(&crate::interact::Sight(&*w), i, d, 0, None, 0.0);
             }
         }
         let out = std::mem::take(&mut self.mobs.out);
@@ -1162,17 +1168,17 @@ impl Controller {
                     }
                 }
                 E::Zap { body } if body > 0 && body <= self.mobs.list.len() => {
-                    self.mobs.hurt(body - 1, 5.0, 0, None, 0.0);
+                    self.mobs.hurt(&crate::interact::Sight(&*w), body - 1, 5.0, 0, None, 0.0);
                 }
                 E::Crush { body, damage } | E::Burst { body, damage } | E::Slice { body, damage } | E::Flare { body, damage } | E::Harm { body, damage, .. } if body > 0 && body <= self.mobs.list.len() => {
-                    self.mobs.hurt(body - 1, damage, 0, None, 0.0);
+                    self.mobs.hurt(&crate::interact::Sight(&*w), body - 1, damage, 0, None, 0.0);
                 }
                 E::Explode { pos, power, .. } => {
                     for i in 0..self.mobs.list.len() {
                         let d = self.mobs.list[i].pos.distance(pos) / (power as f64 * 2.0);
                         if d <= 1.0 {
                             let k = 1.0 - d;
-                            self.mobs.hurt(i, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32, 0, Some(pos), k);
+                            self.mobs.hurt(&crate::interact::Sight(&*w), i, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32, 0, Some(pos), k);
                         }
                     }
                 }
@@ -1185,7 +1191,7 @@ impl Controller {
             self.mobs.rouse(&crate::interact::Sight(&*w), &env, p);
         }
         self.lv.events.append(&mut self.mobs.out.events);
-        self.hear();
+        self.hear(w);
         fx.level(&mut self.lv, &mut self.player);
         self.player.rained = self.lv.weather.is_raining() && {
             let b = self.player.bbox();

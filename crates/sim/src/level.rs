@@ -364,6 +364,8 @@ pub enum Event {
     Flare { body: usize, damage: f32 },
     /// 别的方块伤到了第几个 Body（聚变反应堆里面、激光……）。
     Harm { body: usize, cause: crate::vitals::Cause, damage: f32 },
+    /// 事件处理器交出的命令：玩家命令（持有玩家数据的一方执行），或者 `Mobs` 里交出的方块命令（交给 `Edits::run`）。
+    Cmd(crate::hooks::Cmd),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -475,8 +477,14 @@ pub struct Level {
     /// CC 电脑（第一次用到才开线程）；存电脑文件的目录（<世界>/computercraft，客户端填）。
     pub cc: Option<Box<crate::tech::cc::Cc>>,
     pub cc_dir: Option<std::path::PathBuf>,
-    /// 不取余的 dayTime（CC 的 os.time / os.day，客户端每刻填）。
+    /// 不取余的 dayTime（CC 的 os.time / os.day、事件上下文的时刻和天数，客户端每刻填）。
     pub clock: i64,
+    /// 事件总线（建好以后冻结；默认是空的）。
+    pub hooks: std::sync::Arc<crate::hooks::Hooks>,
+    /// 这一刻开始时每种活着的生物几只（按 `mob::Kind as usize`；客户端每刻用 `take_census` 写）。
+    pub census: Vec<u32>,
+    /// 处理器用的随机数，和 `rng` 分开（design.md D12；不存档）。
+    pub hook_rng: u64,
 }
 
 impl Level {
@@ -543,7 +551,33 @@ impl Level {
             cc: None,
             cc_dir: None,
             clock: 6000,
+            hooks: crate::hooks::Hooks::shared_empty(),
+            census: Vec::new(),
+            hook_rng: crate::hooks::rng_seed(seed, 0x6A09_E667_F3BC_C909),
         }
+    }
+
+    /// 换上建好的事件总线。
+    pub fn set_hooks(&mut self, hooks: std::sync::Arc<crate::hooks::Hooks>) {
+        self.hooks = hooks;
+    }
+
+    /// 时间和天气（事件上下文用）。
+    pub fn world_info(&self) -> crate::hooks::World {
+        crate::hooks::World { clock: self.clock, rain: self.weather.is_raining(), thunder: self.weather.is_thundering() }
+    }
+
+    /// 在 sim 之外（client）触发事件：用 `view` 看世界，世界信息、生物数量、随机数从这里拿。返回交出的命令，由调用方执行
+    /// （方块命令交给 `Edits::run`，玩家命令自己执行）。没有处理器时什么也不做、不分配。
+    pub fn fire<E: crate::hooks::Event>(&mut self, view: &dyn View, ev: &mut E::Of<'_>) -> Vec<crate::hooks::Cmd> {
+        if !self.hooks.has::<E>() {
+            return Vec::new();
+        }
+        let mut ctx = crate::hooks::Ctx::new(view, self.world_info(), &self.census, self.hook_rng, 1);
+        self.hooks.fire::<E>(ev, &mut ctx);
+        let (rng, cmds) = ctx.finish();
+        self.hook_rng = rng;
+        cmds
     }
 
     pub fn random(&mut self) -> u32 {
@@ -1084,11 +1118,20 @@ impl Edits<'_> {
 
     /// Level.destroyBlock：碎掉，按需要掉东西。
     pub fn destroy(&mut self, p: IVec3, id: BlockId, tool: Slot, drop: bool) {
-        if drop {
-            let mut list = self.drops(p, id, tool);
-            let name = reg().block(id).name;
-            if self.smelt > 0 && (name.ends_with("_ore") || name == "ancient_debris") {
-                list = smelted(list, self.smelt);
+        self.destroy_by(p, id, tool, drop, None);
+    }
+
+    /// 同 `destroy`；who = 玩家亲手挖的（掉落事件、方块被破坏事件里带上）。
+    /// 掉东西时先算出列表、触发掉落事件，再按列表掉；方块改掉以后触发方块被破坏事件。
+    pub(crate) fn destroy_by(&mut self, p: IVec3, id: BlockId, tool: Slot, drop: bool, who: Option<&crate::hooks::Actor>) {
+        // 生存模式的玩家挖掉、工具采集不了本来不掉东西的，掉落事件也照样触发（列表为空，mod-events「掉落事件」）
+        let survival = who.is_some_and(|w| !w.creative());
+        if drop || survival {
+            let mut list = if drop { self.drops(p, id, tool) } else { Vec::new() };
+            if self.lv.hooks.has::<crate::hooks::BlockDrops>() {
+                let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, actor: who };
+                self.fire::<crate::hooks::BlockDrops>(&mut ev);
+                list = ev.drops;
             }
             for stack in list {
                 self.lv.events.push(Event::Pop { pos: p, stack });
@@ -1099,6 +1142,7 @@ impl Edits<'_> {
         }
         let left = self.leftover(id);
         self.set(p, left);
+        self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: who });
     }
 
     pub fn pop(&mut self, p: IVec3, stack: Stack) {
@@ -1370,7 +1414,13 @@ impl Edits<'_> {
                 self.prime(p, id, f);
                 continue;
             }
-            for s in self.drops(p, id, Stack::named("iron_pickaxe", 1)) {
+            let mut list = self.drops(p, id, Stack::named("iron_pickaxe", 1));
+            if self.lv.hooks.has::<crate::hooks::BlockDrops>() {
+                let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, actor: None };
+                self.fire::<crate::hooks::BlockDrops>(&mut ev);
+                list = ev.drops;
+            }
+            for s in list {
                 match loot.iter_mut().find(|(l, _)| l.same(&s) && l.count + s.count <= 16.min(l.max())) {
                     Some((l, _)) => l.count += s.count,
                     None => loot.push((s, p)),
@@ -1378,6 +1428,7 @@ impl Edits<'_> {
             }
             let left = self.leftover(id);
             self.set(p, left);
+            self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: None });
         }
         for (s, p) in loot {
             self.pop(p, s);
@@ -1612,28 +1663,6 @@ impl Edits<'_> {
         self.flush();
         sit
     }
-}
-
-/// InstantSmeltingEffect.onGetDrops：前 n 个掉落物换成熔炼结果，剩下的照掉。
-fn smelted(mut list: Vec<Stack>, n: u8) -> Vec<Stack> {
-    let mut left = n;
-    let mut out = Vec::new();
-    for s in &mut list {
-        if left == 0 {
-            break;
-        }
-        if let Some((r, _)) = crate::rules::rules().smelt(s.id) {
-            let k = left.min(s.count);
-            s.count -= k;
-            left -= k;
-            out.push(Stack::new(r, k));
-        }
-    }
-    if out.is_empty() {
-        return list;
-    }
-    out.extend(list.into_iter().filter(|s| s.count > 0));
-    out
 }
 
 /// 混凝土粉末 → 混凝土。

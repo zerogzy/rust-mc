@@ -201,6 +201,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
+name = "bench_hooks"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "incontrol",
+ "sim",
+ "world",
+]
+
+[[package]]
 name = "bit-set"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -386,6 +396,7 @@ dependencies = [
  "glam",
  "image-webp",
  "jobs",
+ "modlist",
  "phys",
  "png 0.17.16",
  "profile",
@@ -1229,6 +1240,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "incontrol"
+version = "0.1.0"
+dependencies = [
+ "modapi",
+ "modtest",
+ "serde_json",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1546,6 +1566,33 @@ dependencies = [
  "lua-src",
  "luajit-src",
  "pkg-config",
+]
+
+[[package]]
+name = "modapi"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "sim",
+ "world",
+]
+
+[[package]]
+name = "modlist"
+version = "0.1.0"
+dependencies = [
+ "incontrol",
+ "modapi",
+ "modtest",
+]
+
+[[package]]
+name = "modtest"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "sim",
+ "world",
 ]
 
 [[package]]

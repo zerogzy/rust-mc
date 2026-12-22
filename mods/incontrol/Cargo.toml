@@ -1,0 +1,13 @@
+[package]
+name = "incontrol"
+version.workspace = true
+edition.workspace = true
+
+# InControl 的规则（rules/*.json），本项目的第一个模组。只依赖 modapi。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+serde_json.workspace = true
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }

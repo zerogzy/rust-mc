@@ -27,3 +27,15 @@
 - 现象：在 Bash 工具里跑 `cargo build`，后台任务报 `cargo: command not found`，但因为管道接了 `tail`，退出码是 0，看起来像编译成功了。
 - 原因：cargo 在 `%USERPROFILE%\.cargo\bin`，不在 Git Bash 的 PATH 里；管道的退出码取的是最后一个命令。
 - 做法：cargo 用 PowerShell 跑，或者写全路径 `$USERPROFILE/.cargo/bin/cargo.exe`。看编译结果要看输出里的 `Finished`，不能只看退出码；Bash 里接管道时加 `set -o pipefail`。
+
+## 2026-12-22 客户端跑分退出时写了用户的光影预设
+
+- 现象：跑 `client.exe --offscreen --bench 30` 测改前改后数字，跑完发现 `run\presets\上次.json` 的修改时间变成了跑分结束的那一刻。用户明确说过 `run/presets/` 不能碰。
+- 原因：自动运行（跑分、自测、屏幕外）不读写设置和存档，但 `exiting` 里"退出时自动保存光影设置"只看有没有传 `--preset`，自动运行也会写 `上次.json`。启动时读的也是这个文件，所以多半是原样写回去的，但没有改前的副本，没法证明内容没变。
+- 做法：跑客户端（跑分、截图自测）一律带 `--preset 上次`（或者别的已有预设名）。传了 `--preset` 就只读不写。跑之前、跑之后各看一次 `run\presets\` 里文件的修改时间，确认没变。
+
+## 2026-12-22 用 worktree 编的 main 客户端，跑分条件和仓库里的不一样
+
+- 现象：拿 `git worktree` 检出 main、编出来的 release 客户端做对照，跑出 2380 fps，是分支版的 4 倍；把 exe 复制到仓库的 `target\release` 下再跑，结果还是一样。
+- 原因：`crates/client/src/paths.rs` 的根目录用的是编译时的 `CARGO_MANIFEST_DIR`，和 exe 放在哪、从哪个目录启动都无关。worktree 编出来的版本，`run\`、`shaders\`、`rules\` 都去 worktree 里找。那里没有用户的 `run\presets\上次.json`，用的是默认光影，画面负载不一样。
+- 做法：对照客户端时，把要用的预设复制到 worktree 的 `run\presets\` 下，两边都带同一个 `--preset <名字>`。跑完对一下输出里的「分段 GPU ms」（特别是光影那一段），确认两边负载一样，再比帧数。

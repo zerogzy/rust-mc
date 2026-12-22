@@ -1021,7 +1021,7 @@ fn watermill_dummies() {
     let n = (-2..=2).flat_map(|y| (-2..=2).map(move |x| p + IVec3::new(x, y, 0))).filter(|&q| sim::tech::tk(s.map.block(q)) == sim::tech::Tk::Watermill).count();
     assert_eq!(n, 21);
     s.tick(3);
-    s.edit(|e| e.dig(p + IVec3::new(2, 1, 0), Stack::named("diamond_axe", 1), false));
+    s.edit(|e| e.dig_quiet(p + IVec3::new(2, 1, 0), Stack::named("diamond_axe", 1), false));
     let left = (-2..=2).flat_map(|y| (-2..=2).map(move |x| p + IVec3::new(x, y, 0))).filter(|&q| s.map.block(q) != AIR).count();
     assert_eq!(left, 0);
 }

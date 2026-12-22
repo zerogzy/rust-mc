@@ -18,6 +18,8 @@ pub const UP: usize = 2;
 pub const DOWN: usize = 3;
 pub const S: usize = 4;
 pub const N: usize = 5;
+/// 一个 `Edits` 里最多执行几条事件交出的命令（design.md D6）。
+pub const MAX_CMDS: u32 = 100_000;
 pub(crate) const HORIZONTAL: [usize; 4] = [N, E, S, W];
 /// 邻居更新的顺序（BlockBehaviour.UPDATE_SHAPE_ORDER）。
 const UPDATE_ORDER: [usize; 6] = [W, E, N, S, DOWN, UP];
@@ -156,10 +158,6 @@ pub struct Edits<'a> {
     order: Vec<IVec3>,
     pub(crate) budget: u32,
     /// 创造模式拆两格的方块：另一半不掉东西。
-    /// 森罗“瞬间熔炼”：挖矿时有几份掉落直接烧好（效果等级 + 1；0 = 没有）。
-    pub smelt: u8,
-    /// 戴着森罗草帽：割草有机会掉菜籽、红薯、洋葱（森罗烧烤 CropDropHandler）。
-    pub hat: bool,
     pub quiet: Option<u16>,
     /// 放方块的人在潜行（森罗酒馆黑板潜行放不拼大块）。
     pub placer_shift: bool,
@@ -169,6 +167,31 @@ pub struct Edits<'a> {
     pub(crate) ie_undo: bool,
     /// 正在问这些接线器网里要多少电（getVisibleNetworkDemand 防绕圈）。
     pub(crate) querying: Vec<IVec3>,
+    /// 正在执行第几层事件交出的命令（0 = 不在执行命令；玩家的一次操作直接引起的事件是第 1 层）。
+    pub(crate) depth: u8,
+    /// 这次操作已经警告过命令嵌套太深了。
+    pub(crate) warned: bool,
+    /// 这批改动里已经执行了几条事件命令（总数上限 `MAX_CMDS`）。
+    pub(crate) spent: u32,
+}
+
+/// 处理器看到的世界：先看这批改过的。
+impl View for Edits<'_> {
+    fn block(&self, p: IVec3) -> BlockId {
+        self.get(p)
+    }
+    fn light(&self, p: IVec3) -> [u8; 2] {
+        self.world.light(p)
+    }
+    fn loaded(&self, cx: i32, cz: i32) -> bool {
+        self.world.loaded(cx, cz)
+    }
+    fn roof(&self, x: i32, z: i32) -> i32 {
+        self.world.roof(x, z)
+    }
+    fn climate(&self, x: i32, z: i32) -> world::climate::Climate {
+        self.world.climate(x, z)
+    }
 }
 
 pub(crate) fn is(id: BlockId, class: &str) -> bool {
@@ -316,7 +339,83 @@ fn growing(b: &Block) -> Option<(&'static str, &'static str, usize)> {
 
 impl<'a> Edits<'a> {
     pub fn new(world: &'a dyn View, lv: &'a mut Level) -> Self {
-        Self { world, lv, map: Default::default(), order: Vec::new(), budget: 200_000, quiet: None, smelt: 0, hat: false, placer_shift: false, placer_use: None, ie_undo: false, querying: Vec::new() }
+        Self { world, lv, map: Default::default(), order: Vec::new(), budget: 200_000, quiet: None, placer_shift: false, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0 }
+    }
+
+    /// 执行事件处理器交出的命令（client 触发的事件用；那些事件在第 1 层）：方块命令当场做，玩家命令放进 `lv.events`。
+    pub fn run(&mut self, cmds: Vec<crate::hooks::Cmd>) {
+        self.exec(cmds, 1);
+    }
+
+    /// 在这批改动上触发事件 `E`（处理器看到的世界先看这批改过的），再执行交出的命令。没有处理器时只是一次判空。
+    #[inline]
+    pub(crate) fn fire<E: crate::hooks::Event>(&mut self, ev: &mut E::Of<'_>) {
+        if !self.lv.hooks.has::<E>() {
+            return;
+        }
+        let (cmds, layer) = self.fire_slow::<E>(ev);
+        self.exec(cmds, layer);
+    }
+
+    /// 同 `fire`，但交出的命令先不执行，返回（命令, 层数），由调用方在动作做完以后交给 `exec`（design.md D6 的执行时机）。
+    #[inline]
+    pub(crate) fn fire_later<E: crate::hooks::Event>(&mut self, ev: &mut E::Of<'_>) -> (Vec<crate::hooks::Cmd>, u8) {
+        if !self.lv.hooks.has::<E>() {
+            return (Vec::new(), 0);
+        }
+        self.fire_slow::<E>(ev)
+    }
+
+    #[inline(never)]
+    fn fire_slow<E: crate::hooks::Event>(&mut self, ev: &mut E::Of<'_>) -> (Vec<crate::hooks::Cmd>, u8) {
+        let layer = self.depth + 1;
+        let (rng, cmds) = {
+            let mut ctx = crate::hooks::Ctx::new(&*self, self.lv.world_info(), &self.lv.census, self.lv.hook_rng, layer);
+            self.lv.hooks.fire::<E>(ev, &mut ctx);
+            ctx.finish()
+        };
+        self.lv.hook_rng = rng;
+        (cmds, layer)
+    }
+
+    /// 执行第 `layer` 层事件交出的命令（design.md D6）：方块命令在这里做，玩家命令放进 `lv.events`。
+    /// 命令引起的事件在 `layer + 1` 层；超过 `MAX_DEPTH` 层的命令丢掉，这次操作只警告一次。
+    pub(crate) fn exec(&mut self, cmds: Vec<crate::hooks::Cmd>, layer: u8) {
+        use crate::hooks::Cmd;
+        if cmds.is_empty() {
+            return;
+        }
+        if layer > crate::hooks::MAX_DEPTH {
+            if !self.warned {
+                self.warned = true;
+                eprintln!("事件处理器交出的命令嵌套超过 {} 层，后面的丢掉了", crate::hooks::MAX_DEPTH);
+            }
+            return;
+        }
+        let keep = std::mem::replace(&mut self.depth, layer);
+        for c in cmds {
+            // 总数上限：每层交很多条时，层数上限挡不住总量
+            if self.spent >= MAX_CMDS {
+                if !self.warned {
+                    self.warned = true;
+                    eprintln!("事件处理器交出的命令超过 {MAX_CMDS} 条，后面的丢掉了");
+                }
+                break;
+            }
+            self.spent += 1;
+            match c {
+                Cmd::SetBlock(p, id) => self.set(p, id),
+                Cmd::Break(p) => {
+                    let id = self.get(p);
+                    if id != AIR {
+                        self.destroy(p, id, None, true);
+                    }
+                }
+                Cmd::Drop(p, stack) => self.lv.events.push(crate::level::Event::Throw { pos: p.as_dvec3() + 0.5, vel: glam::DVec3::new(0.0, 0.2, 0.0), stack }),
+                c => self.lv.events.push(crate::level::Event::Cmd(c)),
+            }
+        }
+        self.depth = keep;
     }
 
     pub fn get(&self, p: IVec3) -> BlockId {
@@ -1334,6 +1433,25 @@ impl<'a> Edits<'a> {
         let (x, z) = (c.u.point.x - c.pos.x as f64, c.u.point.z - c.pos.z as f64);
         let left = (v.x >= 0 || z >= 0.5) && (v.x <= 0 || z <= 0.5) && (v.z >= 0 || x <= 0.5) && (v.z <= 0 || x >= 0.5);
         if left { "left" } else { "right" }
+    }
+
+    /// 玩家放方块：和 `place` 一样，另外在放成什么状态定了以后、写进世界之前触发放置事件；被取消返回 None。
+    /// 没被取消时，事件交出的命令等方块放下以后再执行（design.md D6）。
+    pub fn place_as(&mut self, item: BlockId, u: Use, who: &crate::hooks::Actor) -> Option<(IVec3, BlockId)> {
+        let (p, state) = self.plan(item, u, &who.player.bbox())?;
+        let mut ev = crate::hooks::PlaceBlock { pos: p, state, actor: who, cancel: false };
+        let (cmds, layer) = self.fire_later::<crate::hooks::PlaceBlock>(&mut ev);
+        if ev.cancel {
+            self.exec(cmds, layer);
+            self.flush();
+            return None;
+        }
+        self.placer_shift = u.shift;
+        self.placer_use = Some(u);
+        let r = self.put_placed(p, state);
+        self.placer_use = None;
+        self.exec(cmds, layer);
+        Some(r)
     }
 
     /// BlockItem.useOn：把手里的方块放下去。`player` = 玩家碰撞箱。成功返回 (位置, 状态)。

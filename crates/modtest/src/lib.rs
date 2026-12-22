@@ -1,0 +1,340 @@
+//! 模组测试用的辅助（design.md D13），只给 `mods/*` 做 dev-dependency。
+//!
+//! - [`Flat`]：y < 64 是石头的测试世界（`grass` 为真时 y < 63 是泥土、y = 63 是草方块，自然生成要用），可以写方块、改光照；
+//! - [`Game`]：用一组 `ModDef` 和规则目录建好的 `Level` + `Mobs` + `Hooks`，加一个玩家；
+//!   挖、放、爆炸、刷怪蛋、自然生成、杀生物走 `Edits` / `Mobs` 的真实入口；
+//!   client 触发的几个事件（左键、右键、使用物品、玩家每刻）直接触发，返回 [`Fired`]；
+//! - [`RulesDir`]：系统临时目录下的 `rmc-test-<进程号>-<序号>-rules`，drop 时删掉。
+
+/// 测试里要直接用 sim 的类型（`View`、`Kind`、`Event` 这些）时从这里拿：模组的 dev-dependency 只有 modtest。
+pub use sim;
+
+use glam::{DVec3, IVec3};
+use sim::hooks::{Actor, Cancel, Cmd, Env, Event, Hooks, LeftClickBlock, ModDef, PlayerTick, UseItem, UseItemOn, build};
+use sim::item::{Slot, Stack};
+use sim::level::{Event as Ev, Level, View};
+use sim::mob::{Kind, Mobs};
+use sim::place::{Edits, Use};
+use sim::player::{GameMode, Player};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use world::{AIR, BlockId, STONE};
+
+// ---------------- 临时规则目录 ----------------
+
+/// 临时规则目录：`<系统临时目录>/rmc-test-<进程号>-<序号>-rules`，drop 时连同里面的文件删掉。
+pub struct RulesDir(PathBuf);
+
+impl RulesDir {
+    pub fn new() -> Self {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        let p = std::env::temp_dir().join(format!("rmc-test-{}-{n}-rules", std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(&p).expect("建临时规则目录");
+        Self(p)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+
+    /// 写一个规则文件（例如 `breakevents.json`）。
+    pub fn write(&self, name: &str, json: &str) {
+        std::fs::write(self.0.join(name), json).expect("写规则文件");
+    }
+}
+
+impl Default for RulesDir {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for RulesDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+// ---------------- 测试世界 ----------------
+
+/// 测试世界：y < 64 是石头，其余空气；改过的格子和光照记在表里。
+#[derive(Default)]
+pub struct Flat {
+    over: RefCell<HashMap<IVec3, BlockId>>,
+    light: HashMap<IVec3, [u8; 2]>,
+    /// 地面换成草地：y < 63 是泥土，y = 63 是草方块（动物自然生成要站在草上）。
+    pub grass: bool,
+}
+
+impl Flat {
+    pub fn set(&self, p: IVec3, b: BlockId) {
+        self.over.borrow_mut().insert(p, b);
+    }
+
+    /// 改某一格的光照（天空光, 方块光）；没改过的是 (15, 0)。
+    pub fn set_light(&mut self, p: IVec3, l: [u8; 2]) {
+        self.light.insert(p, l);
+    }
+
+    fn write(&self, l: Vec<([i32; 3], BlockId)>) {
+        self.over.borrow_mut().extend(l.into_iter().map(|(p, b)| (IVec3::from(p), b)));
+    }
+}
+
+impl View for Flat {
+    fn block(&self, p: IVec3) -> BlockId {
+        if let Some(&b) = self.over.borrow().get(&p) {
+            return b;
+        }
+        match p.y {
+            ..63 if self.grass => block("dirt"),
+            63 if self.grass => block("grass_block"),
+            ..64 => STONE,
+            _ => AIR,
+        }
+    }
+    fn light(&self, p: IVec3) -> [u8; 2] {
+        self.light.get(&p).copied().unwrap_or([15, 0])
+    }
+    fn roof(&self, x: i32, z: i32) -> i32 {
+        let over = self.over.borrow();
+        let top = over.iter().filter(|(p, b)| p.x == x && p.z == z && **b != AIR).map(|(p, _)| p.y + 1).max();
+        top.map_or(64, |t| t.max(64))
+    }
+}
+
+/// 按名字取方块的默认状态。
+pub fn block(name: &str) -> BlockId {
+    world::blocks::reg().default_of(name).unwrap_or_else(|| panic!("没有方块 {name}"))
+}
+
+/// 按名字取物品。
+pub fn stack(name: &str, n: u8) -> Stack {
+    Stack::named(name, n).unwrap_or_else(|| panic!("没有物品 {name}"))
+}
+
+// ---------------- 游戏 ----------------
+
+/// client 那几个事件的触发结果。
+#[derive(Debug)]
+pub struct Fired {
+    pub cancelled: bool,
+    pub cmds: Vec<Cmd>,
+}
+
+/// 建好的一局：世界、`Level`、`Mobs`、事件总线和一个玩家（站在 (0.5, 64, 0.5)，生存模式，手上身上什么也没有）。
+pub struct Game {
+    pub world: Flat,
+    pub lv: Level,
+    pub mobs: Mobs,
+    pub hooks: Arc<Hooks>,
+    pub player: Player,
+    pub held: Slot,
+    pub offhand: Slot,
+    pub armor: [Slot; 4],
+}
+
+impl Game {
+    /// 用这组模组和规则目录建一局（种子 1）。模组列表通不过启动检查时返回出错信息。
+    pub fn new(mods: &[&ModDef], rules: &Path) -> Result<Self, String> {
+        Self::with_seed(mods, rules, 1)
+    }
+
+    pub fn with_seed(mods: &[&ModDef], rules: &Path, seed: u64) -> Result<Self, String> {
+        let hooks = Arc::new(build(mods, &Env { rules_dir: rules.to_path_buf() })?);
+        let mut lv = Level::new(seed);
+        lv.set_hooks(hooks.clone());
+        lv.clock = 6000;
+        let mut mobs = Mobs::new(seed);
+        mobs.set_hooks(hooks.clone());
+        let player = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+        Ok(Self { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4] })
+    }
+
+    /// 事件里的玩家。
+    pub fn actor(&self) -> Actor<'_> {
+        Actor { player: &self.player, held: self.held, offhand: self.offhand, armor: self.armor }
+    }
+
+    /// 生物那边的"玩家这一刻的样子"（位置、手上的东西、天气和时刻取自 `lv`）。
+    pub fn env(&self) -> sim::mob::Env {
+        let pos = self.player.pos;
+        let name = |s: Slot| s.map(|s| s.name());
+        sim::mob::Env {
+            pos,
+            eye: pos + DVec3::new(0.0, 1.62, 0.0),
+            bbox: sim::Aabb::at_feet(pos, 0.6, 1.8),
+            seen: true,
+            prey: false,
+            sneaking: false,
+            held: name(self.held),
+            off: name(self.offhand),
+            worn: self.armor.map(name),
+            staff: false,
+            day: self.lv.clock.rem_euclid(24000) as f64,
+            radius: 4,
+            rain: self.lv.weather.is_raining(),
+            thunder: self.lv.weather.is_thundering(),
+            clock: self.lv.clock,
+        }
+    }
+
+    /// 像 client 每刻开始时那样：数一遍生物写进 `lv.census`。
+    pub fn census(&mut self) {
+        self.mobs.take_census(&mut self.lv);
+    }
+
+    fn edit<R>(&mut self, f: impl FnOnce(&mut Edits, &Actor) -> R) -> R {
+        let who = Actor { player: &self.player, held: self.held, offhand: self.offhand, armor: self.armor };
+        let mut e = Edits::new(&self.world, &mut self.lv);
+        let r = f(&mut e, &who);
+        e.flush();
+        let l = e.finish();
+        drop(e);
+        self.world.write(l);
+        r
+    }
+
+    /// 玩家挖掉一格（`Edits::dig`）。被取消是 false。
+    pub fn dig(&mut self, p: IVec3) -> bool {
+        self.edit(|e, who| e.dig(p, who))
+    }
+
+    /// 玩家对着 `on` 的顶面放 `item`（`Edits::place_as`）。被取消或放不下是 None。
+    pub fn place(&mut self, item: BlockId, on: IVec3) -> Option<(IVec3, BlockId)> {
+        let u = Use { pos: on, face: sim::place::UP, point: on.as_dvec3() + DVec3::new(0.5, 1.0, 0.5), inside: false, yaw: 0.0, pitch: 90.0, shift: false };
+        self.edit(|e, who| e.place_as(item, u, who))
+    }
+
+    /// 爆炸（`Edits::explode`）。
+    pub fn explode(&mut self, c: DVec3, power: f32) {
+        self.edit(|e, _| e.explode(c, power));
+    }
+
+    /// 玩家用刷怪蛋放一只（`Mobs::spawn_egg`）。被取消是 None，否则是生物编号。
+    pub fn spawn_egg(&mut self, kind: Kind, pos: DVec3) -> Option<u32> {
+        let env = self.env();
+        let who = Actor { player: &self.player, held: self.held, offhand: self.offhand, armor: self.armor };
+        self.mobs.spawn_egg(&self.world, &env, &who, kind, pos, false)
+    }
+
+    /// 生物走 `n` 刻（包括自然生成）。
+    pub fn mob_ticks(&mut self, n: u32) {
+        for _ in 0..n {
+            let env = self.env();
+            self.mobs.tick(&self.world, &env);
+        }
+    }
+
+    /// 杀死编号 `id` 的生物（`by_player` = 玩家杀的），返回掉出来的东西。没有这只时返回空。
+    pub fn kill(&mut self, id: u32, by_player: bool) -> Vec<Stack> {
+        let Some(i) = self.mobs.find(id) else { return Vec::new() };
+        let by = if by_player { sim::mob::PLAYER } else { 0 };
+        let from = self.mobs.out.events.len();
+        self.mobs.hurt(&self.world, i, f32::MAX, by, None, 0.0);
+        let mut out = Vec::new();
+        let mut i = from;
+        while i < self.mobs.out.events.len() {
+            if let Ev::Throw { .. } | Ev::Pop { .. } = self.mobs.out.events[i] {
+                match self.mobs.out.events.remove(i) {
+                    Ev::Throw { stack, .. } | Ev::Pop { stack, .. } => out.push(stack),
+                    _ => unreachable!(),
+                }
+            } else {
+                i += 1;
+            }
+        }
+        out
+    }
+
+    fn fire<E: Event>(&mut self, make: impl for<'a> FnOnce(&'a Actor<'a>) -> E::Of<'a>) -> Fired {
+        let who = Actor { player: &self.player, held: self.held, offhand: self.offhand, armor: self.armor };
+        let mut ev = make(&who);
+        let cmds = self.lv.fire::<E>(&self.world, &mut ev);
+        Fired { cancelled: ev.cancelled(), cmds }
+    }
+
+    /// 左键方块事件（client 在开始挖时触发）。
+    pub fn left_click(&mut self, p: IVec3) -> Fired {
+        let state = self.world.block(p);
+        self.fire::<LeftClickBlock>(|actor| LeftClickBlock { pos: p, state, actor, cancel: false })
+    }
+
+    /// 右键方块事件（client 在两只手之前触发）。
+    pub fn right_click(&mut self, p: IVec3, face: IVec3) -> Fired {
+        let state = self.world.block(p);
+        self.fire::<UseItemOn>(|actor| UseItemOn { pos: p, state, face, actor, cancel: false })
+    }
+
+    /// 使用物品事件（没指着方块时右键）。手里没东西时返回 None。
+    pub fn use_item(&mut self, off: bool) -> Option<Fired> {
+        let item = if off { self.offhand } else { self.held }?;
+        Some(self.fire::<UseItem>(|actor| UseItem { off, item, actor, cancel: false }))
+    }
+
+    /// 玩家每刻事件。
+    pub fn player_tick(&mut self, tick: u64) -> Fired {
+        self.fire::<PlayerTick>(|actor| PlayerTick { actor, tick })
+    }
+
+    /// 取出 sim 里触发的事件交给玩家的命令（`lv.events` 和 `mobs.out.events` 里的 `Event::Cmd`），其余事件留着。
+    pub fn take_cmds(&mut self) -> Vec<Cmd> {
+        let mut out = Vec::new();
+        for list in [&mut self.lv.events, &mut self.mobs.out.events] {
+            let mut rest = Vec::new();
+            for e in std::mem::take(list) {
+                match e {
+                    Ev::Cmd(c) => out.push(c),
+                    e => rest.push(e),
+                }
+            }
+            *list = rest;
+        }
+        out
+    }
+
+    /// `lv.events` 里掉出来的东西（`Pop` 和 `Throw`）。
+    pub fn drops(&self) -> Vec<Stack> {
+        self.lv.events.iter().filter_map(|e| if let Ev::Pop { stack, .. } | Ev::Throw { stack, .. } = e { Some(*stack) } else { None }).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rules_dir_removed_on_drop() {
+        let d = RulesDir::new();
+        let p = d.path().to_path_buf();
+        assert!(p.file_name().unwrap().to_str().unwrap().starts_with("rmc-test-"));
+        d.write("breakevents.json", "[]");
+        assert!(p.join("breakevents.json").exists());
+        drop(d);
+        assert!(!p.exists());
+    }
+
+    #[test]
+    fn grass_ground() {
+        let w = Flat { grass: true, ..Default::default() };
+        assert_eq!(w.block(IVec3::new(3, 63, -2)), block("grass_block"));
+        assert_eq!(w.block(IVec3::new(3, 62, -2)), block("dirt"));
+        assert_eq!(w.block(IVec3::new(3, 64, -2)), AIR);
+    }
+
+    #[test]
+    fn no_mods_dig_stone_drops_cobblestone() {
+        let d = RulesDir::new();
+        let mut g = Game::new(&[], d.path()).unwrap();
+        g.held = Some(stack("wooden_pickaxe", 1));
+        assert!(g.dig(IVec3::new(0, 63, 0)));
+        assert_eq!(g.world.block(IVec3::new(0, 63, 0)), AIR);
+        let d = g.drops();
+        assert_eq!(d.iter().map(|s| (s.name(), s.count)).collect::<Vec<_>>(), [("cobblestone", 1)]);
+    }
+}

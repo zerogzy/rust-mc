@@ -310,7 +310,7 @@ impl crate::App {
                     return self.ftb("ftbessentials.teleport.on_cooldown", &[&s], WHITE);
                 }
                 self.ftb("ftbessentials.rtp.looking", &[], WHITE);
-                let (a, b) = (sim::control::roll() as f64, sim::control::roll() as f64);
+                let (a, b) = (roll() as f64, roll() as f64);
                 let dist = 500.0 + a * (25000.0 - 500.0);
                 let angle = b * std::f64::consts::TAU;
                 let p = self.camera.player.pos;
@@ -518,3 +518,15 @@ impl crate::App {
 pub const HERE: IVec3 = IVec3::new(i32::MIN, i32::MIN, i32::MIN);
 
 const GRAY_LIST: u32 = crate::gui::chat::GRAY;
+
+/// /rtp 用的骰子（0..1）：xorshift，和原来借用的 InControl 那个一样，换成自己的一路。
+fn roll() -> f32 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEED: AtomicU64 = AtomicU64::new(0x9E37_79B9_7F4A_7C15);
+    let mut x = SEED.load(Ordering::Relaxed);
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    SEED.store(x, Ordering::Relaxed);
+    (x >> 40) as f32 / (1u64 << 24) as f32
+}

@@ -44,14 +44,14 @@ fn creative_break_and_pick() {
     });
     // 没开过机（没编号）：中键是普通的，创造拆掉什么都不掉
     assert_eq!(lv.cc_clone(b, id).unwrap().tag, 0);
-    edit(&map, &mut lv, |e| e.dig(b, None, true));
+    edit(&map, &mut lv, |e| e.dig_quiet(b, None, true));
     assert!(pops(&mut lv).is_empty());
     // 开过机：中键带编号，创造拆掉也掉一个带编号的
     let cid = edit(&map, &mut lv, |e| e.cc_use(a));
     let s = lv.cc_clone(a, id).unwrap();
     assert_eq!(sim::tech::cc::item_state(&s).0, Some(cid));
     lv.events.clear();
-    edit(&map, &mut lv, |e| e.dig(a, None, true));
+    edit(&map, &mut lv, |e| e.dig_quiet(a, None, true));
     let p = pops(&mut lv);
     assert_eq!(p.len(), 1);
     assert_eq!(sim::tech::cc::item_state(&p[0]).0, Some(cid));

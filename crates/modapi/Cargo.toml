@@ -1,0 +1,9 @@
+[package]
+name = "modapi"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+sim = { path = "../sim" }
+world.workspace = true
+glam.workspace = true

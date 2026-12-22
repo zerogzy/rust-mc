@@ -1,0 +1,12 @@
+[package]
+name = "bench_hooks"
+version.workspace = true
+edition.workspace = true
+
+# 事件总线的改前改后基准（openspec 变更 mod-event-bus，design.md D13），不进 cargo test。
+
+[dependencies]
+sim.workspace = true
+world.workspace = true
+glam.workspace = true
+incontrol = { path = "../../mods/incontrol" }

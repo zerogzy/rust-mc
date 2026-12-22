@@ -34,6 +34,22 @@ pub enum Kind {
 use Kind::*;
 
 pub const ALL: [Kind; 23] = [Cow, Pig, Sheep, Chicken, Wolf, Fox, Cat, Deer, Reindeer, Gazelle, Boar, BrownBear, BlackBear, FeralWolf, Coyote, Badger, Squirrel, Pheasant, Turkey, Bee, Rat, Sparrow, Scarecrow];
+/// 是不是枚举里最后声明的种类。故意不写通配分支：加了种类不改这里就编译不过，改的时候把 true 给新的最后一个。
+const fn is_last(k: Kind) -> bool {
+    match k {
+        Cow | Pig | Sheep | Chicken | Wolf | Fox | Cat | Deer | Reindeer | Gazelle | Boar | BrownBear | BlackBear | FeralWolf | Coyote | Badger | Squirrel | Pheasant | Turkey | Bee | Rat | Sparrow => false,
+        Scarecrow => true,
+    }
+}
+// 生物计数按 `Kind as usize` 下标存（census），长度取 ALL.len()：ALL 要从 0 起连续、最后一个是最后的种类
+const _: () = assert!(is_last(ALL[ALL.len() - 1]));
+const _: () = {
+    let mut i = 0;
+    while i < ALL.len() {
+        assert!(ALL[i] as usize == i);
+        i += 1;
+    }
+};
 
 /// 怕人：多远就跑、远处的速度、近处的速度。
 #[derive(Clone, Copy)]

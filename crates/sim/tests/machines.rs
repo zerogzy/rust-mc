@@ -270,7 +270,7 @@ fn every_state_survives_poking() {
             s.edit(|e| e.bone_meal(IVec3::new(5, 12, 5), 2));
             s.set([5, 13, 5], "redstone_block");
             s.run(12);
-            s.edit(|e| e.dig(IVec3::new(5, 12, 5), Stack::named("diamond_pickaxe", 1), false));
+            s.edit(|e| e.dig_quiet(IVec3::new(5, 12, 5), Stack::named("diamond_pickaxe", 1), false));
             let _ = kind(id);
         }
     }
@@ -310,7 +310,7 @@ fn trees_grow_and_topple() {
         assert_eq!(s.lv.timber.len(), 0);
         for (x, z) in if big { vec![(0, 0), (1, 0), (0, 1), (1, 1)] } else { vec![(0, 0)] } {
             // 创造模式砍也要掉
-            s.edit(|e| e.dig(v([x, 10, z]), None, big));
+            s.edit(|e| e.dig_quiet(v([x, 10, z]), None, big));
         }
         let own = s.lv.events.iter().filter(|e| matches!(e, Event::Pop { stack, .. } if stack.name().ends_with("_log") || stack.name() == "stick")).count();
         assert!(!big || own >= 3, "{sapling}：只掉了 {own} 份");

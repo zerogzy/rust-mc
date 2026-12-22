@@ -1,0 +1,253 @@
+//! 事件总线的改前改后基准（openspec 变更 mod-event-bus，design.md D13）。属于端到端这一档，不进 `cargo test`。
+//!
+//! `cargo run --release -p bench_hooks`
+//!
+//! 测四项，每项先预热一轮，再跑 5 轮取中位数：
+//! 1. 填满石头的测试世界里用 `Edits::dig` 挖 10 万格，每格耗时；
+//! 2. 爆炸 1000 次，每次耗时；
+//! 3. 自然生成（`Mobs::tick`，玩家一直往前走、不停进新区块）跑 1000 刻，每刻耗时；
+//! 4. 生物数量快照（`Mobs::take_census`，300 只生物）每刻耗时。
+//!
+//! 分三种情况各跑一遍：没有处理器（`Level` / `Mobs` 默认的空事件总线）；InControl 用空规则；InControl 用 10 条规则。
+//! 后两种用 `build(&[&incontrol::MOD])` 建事件总线，所以也带着框架的两个遗留掉落处理器（游戏里就是这样）。
+//! 规则放在系统临时目录下的 `rmc-test-<进程号>-bench-*-rules`，跑完删掉。
+
+use glam::{DVec3, IVec3};
+use sim::Aabb;
+use sim::hooks::Actor;
+use sim::item::Stack;
+use sim::level::{Level, View};
+use sim::mob::{Env, Mobs};
+use sim::place::Edits;
+use sim::player::{GameMode, Player};
+use sim::hooks::{Env as HookEnv, Hooks, build};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+use world::blocks::reg;
+use world::fast::Map;
+use world::{AIR, BlockId, STONE};
+
+/// y < 64 是石头，改过的格子记在表里。
+#[derive(Default)]
+struct Stone(Map<IVec3, BlockId>);
+
+impl View for Stone {
+    fn block(&self, p: IVec3) -> BlockId {
+        self.0.get(&p).copied().unwrap_or(if p.y < 64 { STONE } else { AIR })
+    }
+    fn roof(&self, _x: i32, _z: i32) -> i32 {
+        64
+    }
+}
+
+impl Stone {
+    fn write(&mut self, l: Vec<([i32; 3], BlockId)>) {
+        self.0.extend(l.into_iter().map(|(p, id)| (IVec3::from(p), id)));
+    }
+}
+
+/// 草地：y = 63 是草方块，下面是泥土。
+struct Grass {
+    grass: BlockId,
+    dirt: BlockId,
+}
+
+impl View for Grass {
+    fn block(&self, p: IVec3) -> BlockId {
+        match p.y {
+            63 => self.grass,
+            ..63 => self.dirt,
+            _ => AIR,
+        }
+    }
+    fn roof(&self, _x: i32, _z: i32) -> i32 {
+        64
+    }
+}
+
+const DIGS: usize = 100_000;
+const BLASTS: usize = 1000;
+const TICKS: usize = 1000;
+const ROUNDS: usize = 5;
+const CENSUS: usize = 100_000;
+
+/// 10 条规则：都不挡挖石头、爆炸和生成，但每次都要一条条看过去。
+const TEN: [(&str, &str); 7] = [
+    ("breakevents.json", r##"[{"block": "minecraft:dirt", "result": "deny"}, {"block": "#minecraft:logs", "helditem": "minecraft:diamond_axe", "result": "deny", "message": "不许砍"}, {"time": "gt(23000)", "block": "minecraft:stone", "result": "deny"}]"##),
+    ("placeevents.json", r##"[{"block": "minecraft:tnt", "result": "deny"}]"##),
+    ("leftclicks.json", r##"[{"block": "minecraft:bedrock", "result": "deny"}]"##),
+    ("rightclicks.json", r##"[{"block": "minecraft:chest", "helditem": "minecraft:stick", "result": "deny"}]"##),
+    ("effects.json", r##"[{"timeout": 200, "helditem": "minecraft:golden_apple", "potion": "minecraft:speed,100,0"}]"##),
+    ("spawn.json", r##"[{"mob": "minecraft:cow", "maxcount": {"mob": "cow", "amount": 100}, "healthadd": 1, "continue": true}, {"mob": "minecraft:pig", "random": 0.01, "result": "deny"}]"##),
+    ("loot.json", r##"[{"mob": "minecraft:cow", "item": "minecraft:leather", "itemcount": "1-2"}]"##),
+];
+
+/// 一种情况：事件总线（None = 没有处理器）。
+static HOOKS: std::sync::OnceLock<Option<Arc<Hooks>>> = std::sync::OnceLock::new();
+
+fn hooks() -> Option<Arc<Hooks>> {
+    HOOKS.get().cloned().flatten()
+}
+
+fn level() -> Level {
+    let mut lv = Level::new(7);
+    if let Some(h) = hooks() {
+        lv.set_hooks(h);
+    }
+    lv
+}
+
+fn mobs() -> Mobs {
+    let mut m = Mobs::new(7);
+    if let Some(h) = hooks() {
+        m.set_hooks(h);
+    }
+    m
+}
+
+/// 挖 10 万格，返回每格的纳秒数。
+fn dig_round() -> f64 {
+    let mut w = Stone::default();
+    let mut lv = level();
+    let player = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+    let who = Actor::new(&player, Stack::named("iron_pickaxe", 1));
+    // 100 × 100 × 10 的一块，从上往下一层层挖
+    let start = Instant::now();
+    for i in 0..DIGS {
+        let p = IVec3::new((i % 100) as i32, 63 - (i / 10_000) as i32, ((i / 100) % 100) as i32);
+        let mut e = Edits::new(&w, &mut lv);
+        e.dig(p, &who);
+        let l = e.finish();
+        w.write(l);
+        lv.events.clear();
+    }
+    start.elapsed().as_nanos() as f64 / DIGS as f64
+}
+
+/// 爆炸 1000 次（各在一块没炸过的石头里），返回每次的纳秒数。
+fn blast_round() -> f64 {
+    let mut w = Stone::default();
+    let mut lv = level();
+    let start = Instant::now();
+    for i in 0..BLASTS {
+        let c = DVec3::new((i % 32) as f64 * 20.0 + 0.5, 60.5, (i / 32) as f64 * 20.0 + 0.5);
+        let mut e = Edits::new(&w, &mut lv);
+        e.explode(c, 4.0);
+        e.flush();
+        let l = e.finish();
+        w.write(l);
+        lv.events.clear();
+    }
+    start.elapsed().as_nanos() as f64 / BLASTS as f64
+}
+
+/// 自然生成跑 1000 刻，返回每刻的纳秒数。
+fn spawn_round() -> f64 {
+    let r = reg();
+    let v = Grass { grass: r.default_of("grass_block").unwrap(), dirt: r.default_of("dirt").unwrap() };
+    let mut m = mobs();
+    let start = Instant::now();
+    for t in 0..TICKS {
+        // 每刻往前走 4 格：不停有新区块进范围
+        let pos = DVec3::new(t as f64 * 4.0, 64.0, 0.5);
+        let env = Env {
+            pos,
+            eye: pos + DVec3::Y * 1.62,
+            bbox: Aabb::at_feet(pos, 0.6, 1.8),
+            seen: true,
+            prey: true,
+            sneaking: false,
+            held: None,
+            off: None,
+            worn: [None; 4],
+            staff: false,
+            day: 6000.0,
+            radius: 8,
+            rain: false,
+            thunder: false,
+            clock: 6000,
+        };
+        m.tick(&v, &env);
+        m.out = Default::default();
+    }
+    let ns = start.elapsed().as_nanos() as f64 / TICKS as f64;
+    assert!(m.count() > 0, "一只也没生成");
+    ns
+}
+
+/// 300 只生物时，数量快照每刻的纳秒数。
+fn census_round() -> f64 {
+    let mut m = mobs();
+    let mut lv = level();
+    let kinds = [sim::mob::Kind::Cow, sim::mob::Kind::Pig, sim::mob::Kind::Sheep, sim::mob::Kind::Chicken];
+    for i in 0..300 {
+        m.spawn(kinds[i % 4], DVec3::new((i % 20) as f64 * 2.0, 64.0, (i / 20) as f64 * 2.0), false, false);
+    }
+    let start = Instant::now();
+    for _ in 0..CENSUS {
+        m.take_census(&mut lv);
+    }
+    let ns = start.elapsed().as_nanos() as f64 / CENSUS as f64;
+    assert_eq!(lv.census.iter().sum::<u32>(), 300);
+    ns
+}
+
+fn median(f: fn() -> f64) -> f64 {
+    f();
+    let mut v: Vec<f64> = (0..ROUNDS).map(|_| f()).collect();
+    v.sort_by(f64::total_cmp);
+    v[ROUNDS / 2]
+}
+
+/// 临时规则目录，drop 时删掉。
+struct Rules(PathBuf);
+
+impl Rules {
+    fn new(name: &str, files: &[(&str, &str)]) -> Self {
+        let p = std::env::temp_dir().join(format!("rmc-test-{}-bench-{name}-rules", std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(&p).expect("建临时规则目录");
+        for f in ["spawn", "loot", "breakevents", "placeevents", "leftclicks", "rightclicks", "effects"] {
+            let text = files.iter().find(|x| x.0 == format!("{f}.json")).map_or("[]", |x| x.1);
+            std::fs::write(p.join(format!("{f}.json")), text).expect("写规则文件");
+        }
+        Self(p)
+    }
+}
+
+impl Drop for Rules {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn main() {
+    // 用法：bench_hooks [none|empty|ten]，不写就三种都跑（每种一个子进程，事件总线各建各的）
+    let arg = std::env::args().nth(1);
+    let Some(case) = arg else {
+        let me = std::env::current_exe().expect("找不到自己");
+        for c in ["none", "empty", "ten"] {
+            let ok = std::process::Command::new(&me).arg(c).status().expect("跑子进程").success();
+            assert!(ok, "{c} 这种情况失败了");
+        }
+        return;
+    };
+    let rules = match case.as_str() {
+        "none" => None,
+        "empty" => Some(Rules::new("empty", &[])),
+        "ten" => Some(Rules::new("ten", &TEN)),
+        c => panic!("不认识的情况 {c}（none / empty / ten）"),
+    };
+    let h = rules.as_ref().map(|r| Arc::new(build(&[&incontrol::MOD], &HookEnv { rules_dir: r.0.clone() }).expect("模组列表")));
+    HOOKS.set(h).ok();
+    let dig = median(dig_round);
+    let blast = median(blast_round);
+    let spawn = median(spawn_round);
+    let census = median(census_round);
+    println!("== {case} ==");
+    println!("dig      {:>10.0} ns/格   （{DIGS} 格，{ROUNDS} 轮中位数）", dig);
+    println!("explode  {:>10.0} ns/次   （{BLASTS} 次，{ROUNDS} 轮中位数）", blast);
+    println!("spawn    {:>10.0} ns/刻   （{TICKS} 刻，{ROUNDS} 轮中位数）", spawn);
+    println!("census   {:>10.1} ns/刻   （{CENSUS} 次，300 只，{ROUNDS} 轮中位数）", census);
+}

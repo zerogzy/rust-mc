@@ -166,7 +166,7 @@ fn update(op: &Op, state: Option<BlockId>, world: BlockId, who: &Who, hand_item:
         }
         let t = tool.and_then(|i| store.slots[i]);
         if real {
-            e.dig(op.pos, t, who.creative);
+            e.dig_quiet(op.pos, t, who.creative);
             if e.get(op.pos) != AIR && !r.state(e.get(op.pos)).flag(flag::REPLACEABLE) {
                 return Res::FailUnknown;
             }

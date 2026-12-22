@@ -112,7 +112,7 @@ pub fn strike<W: EditWorld>(f: &mut Field<W>, fx: &mut Effects, now: f64, hit: &
         let name = if head { "guns.hit_headshot" } else if damage < 15.0 { "guns.hit_light" } else { "guns.hit_heavy" };
         f.fx.sounds.play(SND_PLAYER, name, Some(pos.as_vec3()), 3.0, 1.0);
     }
-    f.mobs.shoot(i, damage as f32, from);
+    f.mobs.shoot(&crate::interact::Sight(&*f.w), i, damage as f32, from);
     if gore {
         fx.burst(now, "blood", hit.at, damage as f32);
         if f.mobs.get(id).is_none_or(|m| !m.alive()) {
@@ -220,7 +220,7 @@ impl Missile {
         let v = to - from;
         if let Some((i, _)) = at_mob(f.mobs, f.ride, from, to, 0.3, k) {
             if v.length_squared() > 0.01 {
-                f.mobs.shoot(i, 0.5, from);
+                f.mobs.shoot(&crate::interact::Sight(&*f.w), i, 0.5, from);
             }
             let a = v.abs();
             let axis = if a.x >= a.y && a.x >= a.z { IVec3::X } else if a.y >= a.z { IVec3::Y } else { IVec3::Z };

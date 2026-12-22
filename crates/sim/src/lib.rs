@@ -5,13 +5,13 @@
 
 pub mod backpack;
 pub mod collide;
-pub mod control;
 pub mod farm;
 pub mod firework;
 pub mod food;
 pub mod fluid;
 pub mod furniture;
 pub mod grow;
+pub mod hooks;
 pub mod haul;
 pub mod item;
 pub mod level;

@@ -34,11 +34,15 @@ mod kgrack;
 mod manual;
 mod survey;
 mod projector;
-mod control;
+mod hooks;
 mod panel;
 mod timeline;
 mod stars;
 mod interact;
+#[cfg(test)]
+mod testkit;
+#[cfg(test)]
+mod scenario_mod_events;
 mod sound;
 mod inventory;
 mod curio;
@@ -932,6 +936,7 @@ impl App {
                     use sim::mob::{flag, kind::ALL};
                     let c = &mut self.camera;
                     c.mobs = sim::mob::Mobs::new(5);
+                    c.mobs.set_hooks(hooks::shared());
                     c.mobs.freeze = true;
                     for (i, k) in ALL.into_iter().enumerate() {
                         for row in 0..4 {
@@ -1938,6 +1943,7 @@ impl App {
             c.lv.stands.push(Stand { pos, old: pos, vel: DVec3::ZERO, yaw: 180.0 + i as f32 * 45.0, gear, hit: 0, on_ground: true });
         }
         c.mobs = sim::mob::Mobs::new(5);
+        c.mobs.set_hooks(hooks::shared());
         c.mobs.freeze = what != "ride";
         let post = IVec3::new(7, 64, 4);
         self.streamer.set_block(post.x, post.y, post.z, r.default_of("oak_fence").unwrap());
@@ -2204,6 +2210,7 @@ impl App {
             (b.items[0], b.items[1], b.items[2]) = (Stack::named("wheat_seeds", 12), Stack::named("egg", 3), Stack::named("dung_block", 5));
         }
         c.mobs = sim::mob::Mobs::new(5);
+        c.mobs.set_hooks(hooks::shared());
         c.mobs.freeze = true;
         c.mobs.add_hive(IVec3::new(0, 65, 1));
         let kinds = [Kind::Cow, Kind::Pig, Kind::Sheep, Kind::Chicken, Kind::Rat, Kind::Rat, Kind::Sparrow, Kind::Sparrow, Kind::Sparrow, Kind::Sparrow, Kind::Scarecrow];
@@ -2257,7 +2264,7 @@ impl App {
         if cut {
             // 粗树干挖掉几块（看里面的木头），细的砍倒
             for p in [[0, 64, 14], [-16, 65, 20], [-16, 66, 20], [-15, 67, 20], [18, 65, 18], [19, 65, 18]] {
-                interact::edit(w, lv, |e| e.dig(IVec3::from(p), None, true));
+                interact::edit(w, lv, |e| e.dig_quiet(IVec3::from(p), None, true));
             }
             return;
         }
@@ -4592,8 +4599,10 @@ impl App {
         };
         let mut camera = Controller::new(glam::DVec3::new(0.5, 150.0, 0.5), mode);
         camera.apply_options(&self.options);
+        lv.set_hooks(hooks::shared());
         camera.lv = lv;
         camera.mobs = sim::mob::Mobs::new(self.seed as u64);
+        camera.mobs.set_hooks(hooks::shared());
         self.maps.forget();
         if let Some(g) = self.gui.as_mut() {
             g.forget_tips();
@@ -6864,8 +6873,11 @@ fn main() {
         return;
     }
     let args = parse_args();
-    // 规则（InControl）：rules\*.json
-    sim::control::load(&paths::rules());
+    // 模组（modlist::ALL）：模组列表有错就不启动
+    if let Err(e) = hooks::load(&paths::rules()) {
+        eprintln!("模组加载失败：{e}");
+        std::process::exit(1);
+    }
     let asset_index = assets::find_jar(args.jar.as_deref()).and_then(|j| assets::AssetIndex::find(&j));
 
     let topo = jobs::topology();

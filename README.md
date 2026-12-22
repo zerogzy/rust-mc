@@ -19,6 +19,7 @@ cargo test -p sim          # 测某个 crate
 | 目录 | 是什么 | 进不进 git |
 |---|---|---|
 | `Cargo.toml`、`crates\` | **全部代码**：Cargo 工作区，`crates\` 下是各个模块（见下表） | 进 |
+| `mods\` | 按统一接口写的模组：每个模组一个 crate（现在有 `incontrol`），只依赖 `modapi`，测试用 `modtest`；装哪些在 `crates\modlist` | 进 |
 | `shaders\` | 光影着色器（运行时热重载；`vanilla\` 是首次运行从 jar 提取的原版天空贴图） | 进；`vanilla\` 不进 |
 | `rules\` | 刷怪、掉落等玩法规则 json（InControl） | 进 |
 | `target\` | 编译产物 | 不进 |
@@ -39,6 +40,10 @@ cargo test -p sim          # 测某个 crate
 | `client` | 游戏本体：窗口、输入、界面、所有玩法和模组的客户端部分 |
 | `server` | 专用服务器（目前只是空架子，联机还没做） |
 | `sim` | 客户端和服务器共用的模拟：移动、碰撞、方块更新、红石、流体、机器 |
+| `modapi` | 模组的统一开发接口：模组只依赖它，它只重新导出模组能用的类型和函数（事件、命令、上下文等，实现在 `sim::hooks`） |
+| `modlist` | 游戏装载的模组列表（手写），客户端和服务器共用；顺序就是初始化顺序 |
+| `modtest` | 模组测试用的辅助（测试世界、建好的一局、临时规则目录），只给 `mods\*` 做 dev-dependency |
+| `bench_hooks` | 事件总线的基准程序（`cargo run --release -p bench_hooks`），不进 `cargo test` |
 | `world` | 方块、区块、地形生成、网格化、光照、区块流式加载 |
 | `earth` | 真实地球地形数据 |
 | `gfx` | Vulkan 渲染和光影模块 |

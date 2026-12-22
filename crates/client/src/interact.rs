@@ -235,11 +235,8 @@ pub struct Interact {
     /// 扳手：指着什么、正从哪个接线点往外拉线。
     pub wire: Option<Wire>,
     pub linking: Option<IVec3>,
-    /// 规则要做的事（等拿到可改的玩家再做）、规则的提示。
-    ruled: Vec<(&'static sim::control::Acts, IVec3)>,
+    /// 快捷栏上方的提示（模组命令 Message）。
     pub note: Option<String>,
-    /// 各种动物几只（规则的 mincount / maxcount）。
-    herd: Vec<(&'static str, usize)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -315,9 +312,7 @@ impl Default for Interact {
             strength_item: None,
             wire: None,
             linking: None,
-            ruled: Vec::new(),
             note: None,
-            herd: Vec::new(),
         }
     }
 }
@@ -379,6 +374,18 @@ impl Interact {
         self.pick_clicks += 1;
     }
 
+    /// 测试用：正在挖的那格的进度（0..1）、是不是正在挖。
+    #[cfg(test)]
+    pub(crate) fn digging(&self) -> (bool, f32) {
+        (self.destroying, self.progress)
+    }
+
+    /// 测试用：不等右键的 4 刻间隔，下一刻就能再右键。
+    #[cfg(test)]
+    pub(crate) fn ready_use(&mut self) {
+        self.right_click_delay = 0;
+    }
+
     pub fn release_all(&mut self) {
         self.attack_down = false;
         self.use_down = false;
@@ -399,7 +406,6 @@ impl Interact {
             self.right_click_delay -= 1;
         }
         self.tick_hit = pick(w, p, 1.0, self.look);
-        crate::control::census(b.mobs, &mut self.herd);
         self.aim(p, lv, b);
         self.aim_wire(p, inv, lv);
         self.strength += 1;
@@ -493,9 +499,8 @@ impl Interact {
             self.start_use(p, shift, inv, w, lv, b);
         }
         self.continue_attack(p, inv, w, lv, !instant && self.attack_down && inv.carry.is_none());
-        for (acts, at) in std::mem::take(&mut self.ruled) {
-            crate::control::apply(acts, at, p, inv, w, lv, &mut self.note);
-        }
+        // 事件交出的玩家命令（挖、放、左右键里触发的）
+        crate::hooks::drain(p, inv, w, lv, &mut self.note);
         if self.miss_time > 0 {
             self.miss_time -= 1;
         }
@@ -804,7 +809,7 @@ impl Interact {
                         if !(0.0..=32.0).contains(&dot) || (eye + look * dot).distance(c) > 1.0 + m.width() / 2.0 {
                             continue;
                         }
-                        if b.mobs.hurt(k, dmg, sim::mob::PLAYER, None, 0.0) {
+                        if b.mobs.hurt(&Sight(&*w), k, dmg, sim::mob::PLAYER, None, 0.0) {
                             b.mobs.list[k].vel += DVec3::new(flat.x * 0.63, 0.28, flat.z * 0.63);
                         }
                     }
@@ -925,7 +930,7 @@ impl Interact {
     }
 
     /// Player.attack：蓄力、暴击、疾跑击退、剑横扫、磨损。
-    fn strike(&mut self, p: &mut Player, inv: &mut Inventory, b: &mut Beasts, i: usize) {
+    fn strike(&mut self, p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, b: &mut Beasts, i: usize) {
         let tool = inv.selected_stack();
         let name = tool.map_or("", |t| t.name());
         if p.mode == GameMode::Creative && b.mobs.list[i].kind == sim::mob::Kind::Scarecrow {
@@ -941,7 +946,7 @@ impl Interact {
         let damage = damage + p.vitals.amp(sim::vitals::Effect::Strength).map_or(0.0, |a| 3.0 * (a as f32 + 1.0));
         let damage = damage * (0.2 + k * k * 0.8) * if crit { 1.5 } else { 1.0 };
         let (id, at) = (b.mobs.list[i].id, b.mobs.list[i].bbox());
-        if !b.mobs.hurt(i, damage, sim::mob::PLAYER, Some(p.pos), if dash { 0.9 } else { 0.4 }) {
+        if !b.mobs.hurt(&Sight(w), i, damage, sim::mob::PLAYER, Some(p.pos), if dash { 0.9 } else { 0.4 }) {
             p.sound("entity.player.attack.nodamage", 1.0, 1.0, 0.0);
             return;
         }
@@ -973,7 +978,7 @@ impl Interact {
             for j in 0..b.mobs.list.len() {
                 let o = &b.mobs.list[j];
                 if o.id != id && Some(o.id) != b.ride && !o.has(sim::mob::flag::TAME) && o.pos.distance_squared(p.pos) < 9.0 && o.bbox().intersects(&near) {
-                    if b.mobs.hurt(j, 1.0, sim::mob::PLAYER, Some(p.pos), 0.4) && p.vitals.has(sim::vitals::Effect::Hinder) {
+                    if b.mobs.hurt(&Sight(w), j, 1.0, sim::mob::PLAYER, Some(p.pos), 0.4) && p.vitals.has(sim::vitals::Effect::Hinder) {
                         b.mobs.list[j].slow = 100;
                     }
                 }
@@ -1049,7 +1054,7 @@ impl Interact {
     }
 
     /// 右键点动物。返回 true = 有反应，不再往下走。
-    fn touch(&mut self, p: &mut Player, inv: &mut Inventory, w: &impl Blocks, lv: &mut Level, b: &mut Beasts, i: usize) -> bool {
+    fn touch(&mut self, p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, lv: &mut Level, b: &mut Beasts, i: usize) -> bool {
         // TeapotItem.interactLivingEntity：煮着 / 煮好的茶、装着岩浆的壶往动物身上浇，烫 3 点
         for off in [false, true] {
             let Some(s) = *inv.hand(off) else { continue };
@@ -1064,7 +1069,7 @@ impl Interact {
             }
             let m = &b.mobs.list[i];
             let at = m.pos + DVec3::Y * (m.height() * 0.85 + 0.25);
-            b.mobs.hurt(i, 3.0, 0, None, 0.0);
+            b.mobs.hurt(&Sight(w), i, 3.0, 0, None, 0.0);
             p.sound("block.fire.extinguish", 1.0, 1.0, 0.0);
             lv.puff("lava", at, DVec3::splat(0.33), 10);
             self.events.push(Event::Swing);
@@ -1092,9 +1097,10 @@ impl Interact {
             // 点在没有碰撞的方块（草）上就放在那一格
             let c = if reg().collision(at(w, h.pos)).is_empty() { h.pos } else { h.pos + h.normal };
             let cold = w.climate(c.x, c.z).cold(c.y);
-            let id = b.mobs.spawn(kind, c.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), false, cold);
-            if let Some(i) = b.mobs.find(id) {
-                b.mobs.list[i].set(sim::mob::flag::KEEP, true);
+            // 生物生成事件（刷怪蛋）：取消了不放、不扣刷怪蛋
+            let who = crate::hooks::actor(p, inv);
+            if b.mobs.spawn_egg(&Sight(&*w), &b.env, &who, kind, c.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), cold).is_none() {
+                return false;
             }
         } else if s.name() == "scarecrow" {
             let Some(h) = hit else { return false };
@@ -1222,7 +1228,7 @@ impl Interact {
         if let Some(i) = self.tick_mob {
             // 精妙背包工具切换：拿着工具打生物换成剑
             crate::backpack::work::swap_for_mob(inv, lv);
-            self.strike(p, inv, b, i);
+            self.strike(p, inv, &*w, b, i);
             self.events.push(Event::ResetSwap);
             self.events.push(Event::Swing);
             return true;
@@ -1305,21 +1311,15 @@ impl Interact {
             return;
         }
         let creative = p.mode == GameMode::Creative;
-        // 规则 breakevents.json
-        let (ok, acts) = crate::control::check(&sim::control::rules().breaks, pos, p, inv, w, &self.herd, None);
-        self.ruled.extend(acts.map(|a| (a, pos)));
-        if !ok {
+        let tool = inv.selected_stack();
+        // 瞬间熔炼、草帽是掉落事件的处理器（sim::hooks 的遗留处理器），从 Actor 读效果和头盔格
+        let who = crate::hooks::actor(p, inv);
+        let dug = edit(w, lv, |e| e.dig(pos, &who));
+        // 破坏方块事件取消了：方块还在，不扣耐久、不加疲劳
+        if !dug {
             self.stop_destroy();
             return;
         }
-        let tool = inv.selected_stack();
-        let smelt = p.vitals.amp(sim::vitals::Effect::InstantSmelting).map_or(0, |a| a as u8 + 1);
-        let hat = inv.armor[3].is_some_and(|s| crate::warborn::straw_hat(s.id).is_some());
-        edit(w, lv, |e| {
-            e.smelt = smelt;
-            e.hat = hat;
-            e.dig(pos, tool, creative)
-        });
         if !creative && can_harvest(tool, id) {
             self.tired += 0.005;
         }
@@ -1338,11 +1338,11 @@ impl Interact {
 
     fn start_destroy(&mut self, p: &Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, h: BlockHit) {
         let pos = h.pos;
-        // 规则 leftclicks.json：只在刚按下时问
+        // 只在刚按下、或者换了目标时
         if !self.destroying || !self.same_target(inv, pos) {
-            let (ok, acts) = crate::control::check(&sim::control::rules().left, pos, p, inv, w, &self.herd, None);
-            self.ruled.extend(acts.map(|a| (a, pos)));
-            if !ok {
+            // 左键方块事件：取消了就不开始挖
+            let mut ev = sim::hooks::LeftClickBlock { pos, state: at(w, pos), actor: &crate::hooks::actor(p, inv), cancel: false };
+            if crate::hooks::fire::<sim::hooks::LeftClickBlock>(lv, w, &mut ev) {
                 return;
             }
         }
@@ -1437,6 +1437,17 @@ impl Interact {
             self.right_click_delay = 6;
             return;
         }
+        // 规则 rightclicks.json / placeevents.json
+        // 右键方块事件：在主手、副手之前触发一次，取消了两只手都不处理。
+        // NeoForge 的 RightClickBlock 在物品 useOn 之前，所以在扳手拉线、拴绳点栅栏之前；
+        // Carry On 以 HIGH 优先级订阅同一事件、搬成了就取消，所以放下、抱起在它之前（搬成了不触发）。
+        // 指着动物、展示框这些时 hit_block 是 None，不触发
+        if let Some(h) = self.hit_block(w) {
+            let mut ev = sim::hooks::UseItemOn { pos: h.pos, state: at(w, h.pos), face: h.normal, actor: &crate::hooks::actor(p, inv), cancel: false };
+            if crate::hooks::fire::<sim::hooks::UseItemOn>(lv, w, &mut ev) {
+                return;
+            }
+        }
         let eye = p.pos + DVec3::new(0.0, p.eye_height_target() as f64, 0.0);
         if let Some(Wire::Node(q)) = self.wire {
             use sim::furniture::power::Wired;
@@ -1467,23 +1478,13 @@ impl Interact {
             self.events.push(Event::Swing);
             return;
         }
-        // 规则 rightclicks.json / placeevents.json
-        if let Some(h) = hit {
-            let rules = sim::control::rules();
-            let (ok, acts) = crate::control::check(&rules.right, h.pos, p, inv, w, &self.herd, None);
-            self.ruled.extend(acts.map(|a| (a, h.pos)));
-            if !ok {
+        // 使用物品事件：没指着方块、手里有东西时触发一次（主手有东西算主手，否则算副手），取消了这次不用
+        if hit.is_none()
+            && let Some((off, item)) = inv.selected_stack().map(|s| (false, s)).or(inv.offhand.map(|s| (true, s)))
+        {
+            let mut ev = sim::hooks::UseItem { off, item, actor: &crate::hooks::actor(p, inv), cancel: false };
+            if crate::hooks::fire::<sim::hooks::UseItem>(lv, w, &mut ev) {
                 return;
-            }
-            if let Some(s) = inv.selected_stack().filter(|_| !rules.places.is_empty())
-                && let Some(id) = world::id_of(s.name()).filter(|&id| id < world::blocks::ITEM_BASE)
-            {
-                let q = if reg().state(at(w, h.pos)).flag(world::blocks::flag::REPLACEABLE) { h.pos } else { h.pos + h.normal };
-                let (ok, acts) = crate::control::check(&rules.places, q, p, inv, w, &self.herd, Some(id));
-                self.ruled.extend(acts.map(|a| (a, q)));
-                if !ok {
-                    return;
-                }
             }
         }
         let (yaw, pitch, look) = (p.y_rot, p.x_rot, self.look);
@@ -1509,6 +1510,8 @@ impl Interact {
             let mut open_pocket = false;
             let mut open_survey = None;
             let mut open_projector = false;
+            // 放置事件在 Edits::place_as 里触发
+            let who = crate::hooks::actor(p, inv);
             let did = edit(w, lv, |e| {
                 if let Some(h) = hit {
                     let u = make(h);
@@ -1553,7 +1556,7 @@ impl Interact {
                             _ => None,
                         }
                     {
-                        placed = e.place(b, u, &p.bbox());
+                        placed = e.place_as(b, u, &who);
                         if let Some((pos, _)) = placed {
                             e.lv.sound(pos, "block.glass.place", 1.0, 1.0);
                             hand.spend();
@@ -1569,7 +1572,7 @@ impl Interact {
                             *hand.held = Some(s);
                             return Some(Did::Done);
                         }
-                        placed = reg().default_of(s.name()).and_then(|b| e.place(b, u, &p.bbox()));
+                        placed = reg().default_of(s.name()).and_then(|b| e.place_as(b, u, &who));
                         let (pos, _) = placed?;
                         // 创造模式手上的不少：放下的是复制的一份（getBackpackCopy）
                         if creative {
@@ -1621,7 +1624,7 @@ impl Interact {
                         let drink = reg().default_of(s.name()).is_some_and(|b| sim::level::kind(b) == sim::level::Kind::KtDrink || reg().block(b).is("KtCocktailBlock"));
                         let teapot = (s.name() == "teapot" || cup || drink || s.name() == "pending_seasoning") && !shift;
                         if (powder || reg().as_block(item).is_some()) && !matches!(s.name(), "lily_pad" | "frogspawn") && !teapot {
-                            placed = e.place(item, u, &p.bbox());
+                            placed = e.place_as(item, u, &who);
                             if let Some((pos, _)) = placed {
                                 e.unpack(pos, s);
                                 if powder { hand.trade(Stack::named("bucket", 1)) } else { hand.spend() }
@@ -1869,7 +1872,7 @@ impl Interact {
                     return Some(if e.use_bucket(h.pos, h.normal, &mut hand) { Did::Done } else { Did::Pass });
                 }
                 let u = Use { pos: h.pos + IVec3::Y, ..make(h) };
-                placed = e.place(s.id, u, &p.bbox());
+                placed = e.place_as(s.id, u, &who);
                 if placed.is_some() {
                     hand.spend();
                 }
@@ -2109,30 +2112,7 @@ impl Interact {
 mod tests {
     use super::*;
     use crate::inventory::Stack;
-    use std::collections::HashMap;
-
-    /// y < 64 是石头。
-    #[derive(Default)]
-    struct Flat(HashMap<[i32; 3], BlockId>);
-    impl Blocks for Flat {
-        fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
-            self.0.get(&[x, y, z]).copied().unwrap_or(if y < 64 { world::STONE } else { AIR })
-        }
-        fn column_loaded(&self, _: i32, _: i32) -> bool {
-            true
-        }
-    }
-    impl EditWorld for Flat {
-        fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
-            self.0.extend(list.iter().copied());
-            !list.is_empty()
-        }
-    }
-
-    fn nobody(mobs: &mut sim::mob::Mobs) -> Beasts<'_> {
-        let env = sim::mob::Env { pos: DVec3::ZERO, eye: DVec3::ZERO, bbox: sim::Aabb::at_feet(DVec3::ZERO, 0.6, 1.8), seen: true, prey: true, sneaking: false, held: None, off: None, worn: [None; 4], staff: false, day: 0.0, radius: 8, rain: false };
-        Beasts { mobs, env, ride: None }
-    }
+    use crate::testkit::{Flat, nobody};
 
     #[test]
     fn carry_on() {
