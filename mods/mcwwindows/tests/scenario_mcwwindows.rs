@@ -510,7 +510,8 @@ fn 连体窗不看邻居的朝向() {
     let _l = oak_window_lock();
     let (mut g, _r) = game_away();
     // 别的测试可能留下了锤子的全局标记：先在远处朝北放一个同种窗把它清掉（规格「放下同种窗清掉标记」）。
-    // 待确认：规格没说朝东放下时会不会清标记、清在邻居重算之前还是之后，所以不靠下面那次朝东放下来清
+    // 不靠下面那次朝东放下来清：规格「锤子留下的全局标记」写明放下同种连体窗都会清标记，但只有朝北放下时
+    // 相邻的同种窗随之重算；标记还在时朝东放下，(0,64,0) 不会重算（见测试「朝东放下同种窗邻居不重算」）
     place(&mut g, "mcwwindows:oak_window", v(20, 64, 0), YAW_NORTH);
     // 规格没写 (0,64,0) 原来的 part：用 base（单独一格时的值）
     g.world.set(v(0, 64, 0), state("mcwwindows:oak_window[facing=north,part=base]"));
@@ -586,6 +587,31 @@ fn 放下同种窗清掉标记() {
     place(&mut g, "mcwwindows:oak_window", v(1, 64, 0), YAW_NORTH);
     assert_eq!(prop(&g, v(1, 64, 0), "part"), Some("single_l"));
     assert_eq!(prop(&g, v(0, 64, 0), "part"), Some("single_r"), "(0,64,0) 应被重算成 single_r");
+}
+
+// mcwwindows / 锤子留下的全局标记（照 26.3 原样） / 需求正文，规格没有单列场景：
+// 「连体窗的标记在之后放下一个同种连体窗时清掉，放下时朝向北的，相邻的同种窗随之重算」
+// ——标记还在时朝东放下同种窗，相邻的同种窗不随之重算；标记照样清掉，之后邻居变化又会重算。
+#[test]
+fn 朝东放下同种窗邻居不重算() {
+    let _l = oak_window_lock();
+    let (mut g, _r) = game_away();
+    // (0,64,0) 是 facing=north、base；(0,65,0) 是它上面的同种窗（直接写进世界，不触发重算）
+    g.world.set(v(0, 64, 0), state("mcwwindows:oak_window[facing=north,part=base]"));
+    g.world.set(v(0, 65, 0), state("mcwwindows:oak_window[facing=north,part=base]"));
+    // 锤子右键远处的同种窗，打上标记
+    g.world.set(v(5, 64, 0), state("mcwwindows:oak_window[facing=north,part=base]"));
+    g.held = Some(item("mcwwindows:hammer"));
+    click(&mut g, v(5, 64, 0), N, north_face(0.5));
+    assert_ne!(prop(&g, v(5, 64, 0), "part"), Some("base"), "锤子应换了 (5,64,0) 的样式（排除根本没换）");
+    g.held = None;
+    // 标记还在时，玩家朝东在 (1,64,0) 放一个 oak_window
+    place(&mut g, "mcwwindows:oak_window", v(1, 64, 0), YAW_EAST);
+    assert_eq!(prop(&g, v(1, 64, 0), "facing"), Some("east"), "前提：朝东放下的应是 facing=east");
+    assert_eq!(prop(&g, v(0, 64, 0), "part"), Some("base"), "朝东放下时相邻的同种窗不应随之重算");
+    // 放下同种连体窗时标记清掉了：挖掉 (0,65,0)，(0,64,0) 按邻居重算（东边 (1,64,0) 是同种窗）
+    assert!(g.dig(v(0, 65, 0)), "挖 (0,65,0) 不应被取消");
+    assert_eq!(prop(&g, v(0, 64, 0), "part"), Some("single_r"), "标记已清，(0,64,0) 应因为邻居变化重算成 single_r");
 }
 
 // mcwwindows / 锤子留下的全局标记（照 26.3 原样） / 哥特窗的标记不清
