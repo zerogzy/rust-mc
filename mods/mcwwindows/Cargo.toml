@@ -1,0 +1,12 @@
+[package]
+name = "mcwwindows"
+version.workspace = true
+edition.workspace = true
+
+# Macaw 的窗户（Macaw's Windows 2.4.3，mc26.3 neoforge）的移植，第一个照 jar 移植的模组。只依赖 modapi。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }
