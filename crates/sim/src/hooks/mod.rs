@@ -271,7 +271,26 @@ pub struct Built {
 /// 和 [`build`] 一样检查、初始化，另外按"原版 → 老模块 → 模组列表的顺序"建好注册表（不装）。
 pub fn build_all(mods: &[&ModDef], env: &Env) -> Result<Built, String> {
     let r = run(mods, env)?;
-    let registry = world::blocks::during_init(|| r.content.unwrap_or_else(Builder::vanilla)).finish()?;
+    let mut content = world::blocks::during_init(|| r.content.unwrap_or_else(Builder::vanilla));
+    // 模组 jar 里的方块标签（design.md D9）：没有时不重建，标签就是原版和老模块的
+    let tags: Vec<world::blocks::TagFile> = modjar::get()
+        .data_files("tags/block")
+        .into_iter()
+        .filter_map(|f| {
+            let id = format!("{}:{}", f.namespace, f.path);
+            match world::Identifier::parse(&id) {
+                Ok(id) => Some(world::blocks::TagFile { id, source: f.jar, json: f.bytes }),
+                Err(e) => {
+                    world::log::warn(format!("标签 {id}（{}）的名字不合法：{}", f.jar, e.0));
+                    None
+                }
+            }
+        })
+        .collect();
+    if !tags.is_empty() {
+        content.tags(&tags);
+    }
+    let registry = content.finish()?;
     let mut behaviors: Vec<Option<Box<dyn BlockBehaviour>>> = Vec::new();
     behaviors.resize_with(registry.blocks.len(), || None);
     for (b, f) in r.behaviors {
