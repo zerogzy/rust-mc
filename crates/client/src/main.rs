@@ -51,6 +51,8 @@ mod scenario_block_behavior;
 mod scenario_mod_attachments;
 #[cfg(test)]
 mod scenario_mod_resources;
+#[cfg(test)]
+mod scenario_mcwwindows;
 mod sound;
 mod inventory;
 mod curio;
