@@ -135,3 +135,20 @@ fn mod_tick_not_merged_into_vanilla_tick() {
     let times: Vec<u64> = calls().into_iter().filter_map(|c| if let Call::Tick { time, .. } = c { Some(time) } else { None }).collect();
     assert_eq!(times, vec![t0 + 5], "delay 的 tick 应只在它排的第 5 刻调一次");
 }
+
+/// 旧存档读进来、不知道是谁排的方块计划刻，和这一格新排的方块计划刻当作同一个，不会到点跑两次（统一审查第 4 轮 S15，
+/// design.md D6）；到点以后再排就照常排。液体计划刻不受影响。
+#[test]
+fn saved_tick_dedups_new_block_ticks() {
+    let (mut g, _r) = game();
+    g.lv.schedule_saved(P0, 5, 0, false);
+    g.lv.schedule(P0, 3, 0, false);
+    let delay = reg().state(block("rmc_test_a:delay")).block;
+    g.lv.schedule_by(P0, 3, 0, false, delay);
+    g.lv.schedule(P0, 3, 0, true);
+    let w = g.lv.waiting();
+    assert_eq!(w.iter().map(|t| (t.0, t.3)).collect::<Vec<_>>(), vec![(3, true), (5, false)], "{w:?}");
+    g.tick(6);
+    g.lv.schedule(P0, 3, 0, false);
+    assert_eq!(g.lv.waiting().len(), 1);
+}

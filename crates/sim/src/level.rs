@@ -410,6 +410,8 @@ pub struct Level {
     heap: BinaryHeap<Reverse<Tick>>,
     /// 排着的计划刻（位置, 流体, 排刻方块）：同一格同一个排刻方块只排一个（26.3 `LevelTicks` 按位置和 type 去重）。
     pending: Set<(IVec3, bool, u16)>,
+    /// `pending` 里排刻方块是 [`TICK_UNKNOWN`] 的有几个（没有时排刻不用多查一次）。
+    unknown_ticks: usize,
     /// 到点了但那一列没加载的。
     asleep: Vec<Tick>,
     pub entities: Map<IVec3, BlockEntity>,
@@ -510,6 +512,7 @@ impl Level {
             seq: 0,
             heap: BinaryHeap::new(),
             pending: Default::default(),
+            unknown_ticks: 0,
             asleep: Vec::new(),
             entities: Default::default(),
             tickers: Default::default(),
@@ -652,9 +655,14 @@ impl Level {
     }
 
     /// 排一个计划刻，排刻方块是 `owner`（方块下标，或者 [`TICK_VANILLA`]、[`TICK_UNKNOWN`]）。这一格已经排着同一个排刻方块的
-    /// 就不再排（26.3 `LevelTicks.schedule`）。
+    /// 就不再排（26.3 `LevelTicks.schedule`）。旧存档读进来、不知道是谁排的方块计划刻（[`TICK_UNKNOWN`]）当作和这一格新排的
+    /// 方块计划刻是同一个（26.3 存档记的 type 几乎总是这一格自己的方块；design.md D6）。
     pub fn schedule_by(&mut self, pos: IVec3, delay: u64, prio: i8, fluid: bool, owner: u16) {
+        if !fluid && owner != TICK_UNKNOWN && self.unknown_ticks > 0 && self.pending.contains(&(pos, false, TICK_UNKNOWN)) {
+            return;
+        }
         if self.pending.insert((pos, fluid, owner)) {
+            self.unknown_ticks += (owner == TICK_UNKNOWN) as usize;
             self.seq += 1;
             self.heap.push(Reverse(Tick { at: self.time + delay, prio, seq: self.seq, pos, fluid, owner }));
         }
@@ -663,11 +671,6 @@ impl Level {
     /// 从不记排刻方块的旧存档恢复一个计划刻：方块计划刻记成 [`TICK_UNKNOWN`]。
     pub fn schedule_saved(&mut self, pos: IVec3, delay: u64, prio: i8, fluid: bool) {
         self.schedule_by(pos, delay, prio, fluid, if fluid { TICK_VANILLA } else { TICK_UNKNOWN });
-    }
-
-    /// `pos` 排着原版方块（或老模块）的方块计划刻。
-    pub fn scheduled(&self, pos: IVec3) -> bool {
-        self.pending.contains(&(pos, false, TICK_VANILLA))
     }
 
     /// 还没到点的（存档用）：(还差几刻, 优先级, 位置, 流体, 排刻方块)。
@@ -1227,6 +1230,7 @@ impl Edits<'_> {
                 continue;
             }
             self.lv.pending.remove(&(t.pos, t.fluid, t.owner));
+            self.lv.unknown_ticks -= (t.owner == TICK_UNKNOWN) as usize;
             if t.fluid {
                 self.tick_fluid(t.pos);
             } else {
