@@ -418,16 +418,9 @@ pub struct Mobs {
     dark: bool,
     crowed: bool,
     crows: Vec<(u64, DVec3)>,
-    /// 事件总线（默认空的）。
-    hooks: std::sync::Arc<crate::hooks::Hooks>,
-    /// 处理器用的随机数，和 `rng` 分开（design.md D12；不存档）。
-    hook_rng: u64,
-    /// 生物生成事件现数的数量（攒着不每次分配）。
-    tally: Vec<u32>,
-    /// 这一刻开始时的数量（`take_census` 写；生物掉落事件用）。
-    snap: Vec<u32>,
-    /// 时间和天气（每刻从 Env 拿；事件上下文用）。
-    world: crate::hooks::World,
+    /// 事件用的状态。单独装箱：只在有处理器时才用，放在 `Mobs` 里会把热字段的布局挤散，
+    /// 自然生成慢约 1.5%（mod-registry 1.3，数字见那个变更的 bench.md）。
+    hs: Box<HookState>,
 }
 
 pub(crate) const DYES: [&str; 16] =
@@ -468,36 +461,38 @@ impl Mobs {
             dark: false,
             crowed: false,
             crows: Vec::new(),
-            hooks: crate::hooks::Hooks::shared_empty(),
-            hook_rng: crate::hooks::rng_seed(seed, 0xBB67_AE85_84CA_A73B),
-            tally: Vec::new(),
-            snap: Vec::new(),
-            world: Default::default(),
+            hs: Box::new(HookState {
+                hooks: crate::hooks::Hooks::shared_empty(),
+                hook_rng: crate::hooks::rng_seed(seed, 0xBB67_AE85_84CA_A73B),
+                tally: Vec::new(),
+                snap: Vec::new(),
+                world: Default::default(),
+            }),
         }
     }
 
     /// 换上建好的事件总线。
     pub fn set_hooks(&mut self, hooks: std::sync::Arc<crate::hooks::Hooks>) {
-        self.hooks = hooks;
+        self.hs.hooks = hooks;
     }
 
     /// 每种活着的生物几只，写进 `lv.census`（按 `Kind as usize`）。client 每刻开始时调用。
     pub fn take_census(&mut self, lv: &mut crate::level::Level) {
-        count_alive(&self.list, &mut self.snap);
-        lv.census.clone_from(&self.snap);
+        count_alive(&self.list, &mut self.hs.snap);
+        lv.census.clone_from(&self.hs.snap);
     }
 
     /// 玩家用刷怪蛋放一只：先触发生物生成事件（原因是刷怪蛋），被取消返回 None（client 不扣刷怪蛋）。
     /// 放出来的不会消失。cold = 雪地里。
     pub fn spawn_egg(&mut self, v: &dyn View, env: &Env, who: &crate::hooks::Actor, kind: Kind, pos: DVec3, cold: bool) -> Option<u32> {
-        self.world = world_of(env);
+        self.hs.world = world_of(env);
         let mut ev = crate::hooks::MobSpawn { kind, pos, baby: false, why: crate::hooks::Why::Egg, health: kind.spec().hp, keep: true, near: Some(who.who()), cancel: false };
         self.fire::<crate::hooks::MobSpawn>(v, &mut ev, true);
         if ev.cancel {
             return None;
         }
         let id = self.spawn(kind, pos, false, cold);
-        let hooked = self.hooks.has::<crate::hooks::MobSpawn>();
+        let hooked = self.hs.hooks.has::<crate::hooks::MobSpawn>();
         if let Some(i) = self.find(id) {
             let m = &mut self.list[i];
             m.set(flag::KEEP, ev.keep);
@@ -512,7 +507,7 @@ impl Mobs {
     /// 交出的命令放进 out.events（Event::Cmd），由 client 执行（方块命令交给 Edits::run）。
     #[inline]
     fn fire<E: crate::hooks::Event>(&mut self, v: &dyn View, ev: &mut E::Of<'_>, now: bool) {
-        if self.hooks.has::<E>() {
+        if self.hs.hooks.has::<E>() {
             self.fire_slow::<E>(v, ev, now);
         }
     }
@@ -521,13 +516,13 @@ impl Mobs {
     #[inline(never)]
     fn fire_slow<E: crate::hooks::Event>(&mut self, v: &dyn View, ev: &mut E::Of<'_>, now: bool) {
         if now {
-            count_alive(&self.list, &mut self.tally);
+            count_alive(&self.list, &mut self.hs.tally);
         }
-        let census = if now { &self.tally } else { &self.snap };
-        let mut ctx = crate::hooks::Ctx::new(v, self.world, census, self.hook_rng, 1);
-        self.hooks.fire::<E>(ev, &mut ctx);
+        let census = if now { &self.hs.tally } else { &self.hs.snap };
+        let mut ctx = crate::hooks::Ctx::new(v, self.hs.world, census, self.hs.hook_rng, 1);
+        self.hs.hooks.fire::<E>(ev, &mut ctx);
         let (rng, cmds) = ctx.finish();
-        self.hook_rng = rng;
+        self.hs.hook_rng = rng;
         self.out.events.extend(cmds.into_iter().map(Event::Cmd));
     }
 
@@ -763,7 +758,7 @@ impl Mobs {
             }
         }
         // 生物掉落事件：先把这只掉的东西收成列表，触发，再按列表掉出
-        if self.hooks.has::<crate::hooks::MobDrops>() {
+        if self.hs.hooks.has::<crate::hooks::MobDrops>() {
             let mut drops = Vec::new();
             let mut i = from;
             while i < self.out.events.len() {
@@ -921,7 +916,7 @@ impl Mobs {
     /// 走一刻。做了什么写在 self.out 里，调用方取走。
     pub fn tick(&mut self, v: &impl View, env: &Env) {
         self.hand = (env.pos, env.held, env.off, env.worn);
-        self.world = world_of(env);
+        self.hs.world = world_of(env);
         if self.freeze {
             return;
         }
@@ -1450,7 +1445,7 @@ impl Mobs {
             if ev.cancel {
                 continue;
             }
-            let hooked = self.hooks.has::<crate::hooks::MobSpawn>();
+            let hooked = self.hs.hooks.has::<crate::hooks::MobSpawn>();
             let id = self.spawn(kind, pos, baby, climate.cold(y));
             if let Some(k) = self.find(id) {
                 let m = &mut self.list[k];
@@ -1467,6 +1462,20 @@ impl Mobs {
             }
         }
     }
+}
+
+/// `Mobs` 里事件用的状态（见 `Mobs::hs`）。
+struct HookState {
+    /// 事件总线（默认空的）。
+    hooks: std::sync::Arc<crate::hooks::Hooks>,
+    /// 处理器用的随机数，和 `rng` 分开（mod-event-bus design.md D12；不存档）。
+    hook_rng: u64,
+    /// 生物生成事件现数的数量（攒着不每次分配）。
+    tally: Vec<u32>,
+    /// 这一刻开始时的数量（`take_census` 写；生物掉落事件用）。
+    snap: Vec<u32>,
+    /// 时间和天气（每刻从 Env 拿；事件上下文用）。
+    world: crate::hooks::World,
 }
 
 /// 每种活着的生物几只（按 Kind as usize）。
