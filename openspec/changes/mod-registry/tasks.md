@@ -42,7 +42,7 @@
 
 ## 5. 老模块的新名字（能力 `content-registry` 的「老模块的内容挂回原模组」「项目自己的内容」「标签按命名空间」）
 
-- [ ] 5.1 新增 `tools/方块导出/legacy_ids.py`，生成 `crates/world/data/legacy_ids.tsv`（design.md D5；只读 `MC-1.21.1-底层改写\` 下的 jar，不在那里写东西）；消歧表每条写理由；顺带用 Better Animals Plus 原 jar 的 `neoforge.mods.toml` 确认它的 modid。验证：脚本退出码为 0；表的行数等于 `names-v2.tsv` 里老模块的名字数；没有未消歧的名字。
+- [x] 5.1 新增 `tools/方块导出/legacy_ids.py`，生成 `crates/world/data/legacy_ids.tsv`（design.md D5；只读 `MC-1.21.1-底层改写\` 下的 jar，不在那里写东西）；消歧表每条写理由；顺带用 Better Animals Plus 原 jar 的 `neoforge.mods.toml` 确认它的 modid。验证：脚本退出码为 0；表的行数等于 `names-v2.tsv` 里老模块的名字数；没有未消歧的名字。
 - [ ] 5.2 派子代理在 `crates/world/tests/scenario_content_registry.rs` 加：「老模块的内容挂回原模组」（3 个，"旧名字一个不少"按 `names-v2.tsv` 逐个查）、「项目自己的内容」（2 个）、「标签按命名空间」。验证：测试能编译，新加的场景因为还没实现而失败。
 - [ ] 5.3 实现：`Block` / `Item` 加 `id: Identifier`，各 `append` 按 `legacy_ids.tsv` 填 id、登记别名 `minecraft:<旧名字>`；合并过的名字照 design.md D5 登记别名；标签名换成 `Identifier`，家具标签补回命名空间。InControl 读规则不再去掉 `minecraft:`（`rules.rs` 三处）。验证：本组场景测试通过；`cargo test -p world`、`cargo test -p sim`、`cargo test -p incontrol`、`cargo test -p client` 通过。
 
