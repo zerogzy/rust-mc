@@ -405,6 +405,9 @@ pub struct Level {
     /// 模组方块排下的计划刻是哪个方块的（方块下标）：到点时这一格换了方块就不调 `tick`（26.3 `scheduleTick(pos, block, delay)`）。
     /// 不随存档：读档以后没有记录，到点时是模组方块就调。
     pub(crate) mod_ticks: std::collections::HashMap<IVec3, u16>,
+    /// 读档带来的方块计划刻在哪些格子（[`Level::schedule_saved`]）：这些没有 `mod_ticks` 的记录，到点时是模组方块就调；
+    /// 别的没有记录的（原版方块排的）到点时这一格换成了模组方块，不调（26.3 按 `state.is(tick.type())`）。
+    pub(crate) saved_ticks: Set<IVec3>,
     /// 到点了但那一列没加载的。
     asleep: Vec<Tick>,
     pub entities: Map<IVec3, BlockEntity>,
@@ -506,6 +509,7 @@ impl Level {
             heap: BinaryHeap::new(),
             pending: Default::default(),
             mod_ticks: Default::default(),
+            saved_ticks: Default::default(),
             asleep: Vec::new(),
             entities: Default::default(),
             tickers: Default::default(),
@@ -647,6 +651,14 @@ impl Level {
             self.seq += 1;
             self.heap.push(Reverse(Tick { at: self.time + delay, prio, seq: self.seq, pos, fluid }));
         }
+    }
+
+    /// 读档时恢复一个计划刻（同 [`Level::schedule`]，另外记下它是读档带来的，见 `saved_ticks`）。
+    pub fn schedule_saved(&mut self, pos: IVec3, delay: u64, prio: i8, fluid: bool) {
+        if !fluid {
+            self.saved_ticks.insert(pos);
+        }
+        self.schedule(pos, delay, prio, fluid);
     }
 
     pub fn scheduled(&self, pos: IVec3) -> bool {

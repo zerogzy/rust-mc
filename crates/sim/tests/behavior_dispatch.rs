@@ -72,3 +72,19 @@ fn destroy_inside_shape_update_uses_flag_3() {
         calls()
     );
 }
+
+/// 别的方块排的计划刻，到点前这一格换成了模组方块：照 26.3 `state.is(tick.type())` 不调模组方块的 `tick`。
+/// 读档带来的计划刻（没有排刻方块的记录）照调。
+#[test]
+fn tick_only_for_the_block_that_scheduled_it() {
+    clear_calls();
+    let (mut g, _r) = game();
+    let other = P0 + IVec3::X;
+    g.lv.schedule(P0, 2, 0, false);
+    g.lv.schedule_saved(other, 2, 0, false);
+    g.world.set(P0, block("rmc_test_a:delay"));
+    g.world.set(other, block("rmc_test_a:delay"));
+    g.tick(4);
+    let ticked: Vec<IVec3> = calls().into_iter().filter_map(|c| if let Call::Tick { pos, .. } = c { Some(pos) } else { None }).collect();
+    assert_eq!(ticked, vec![other], "只有读档带来的那个计划刻该调到 delay 的 tick");
+}

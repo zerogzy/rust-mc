@@ -446,7 +446,7 @@ impl LevelData {
             }
         }
         for &(d, p, at, f) in &self.ticks {
-            lv.schedule(at.into(), d, p, f);
+            lv.schedule_saved(at.into(), d, p, f);
         }
         for (p, v, id, t) in &self.falling {
             if let Some(id) = block_named(id, "下落方块") {

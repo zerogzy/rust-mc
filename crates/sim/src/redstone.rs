@@ -564,8 +564,9 @@ impl Edits<'_> {
     pub(crate) fn block_tick(&mut self, p: IVec3) {
         let id = self.get(p);
         let mod_block = if self.lv.mod_ticks.is_empty() { None } else { self.lv.mod_ticks.remove(&p) };
+        let saved = !self.lv.saved_ticks.is_empty() && self.lv.saved_ticks.remove(&p);
         match kind(id) {
-            Kind::Mod => self.mod_tick(p, id, mod_block),
+            Kind::Mod => self.mod_tick(p, id, mod_block, saved),
             Kind::KcTeapot => self.teapot_drip_fill(p),
             Kind::KtTap => self.kt_tap_done(p, id),
             Kind::Torch | Kind::WallTorch => {

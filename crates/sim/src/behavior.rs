@@ -445,11 +445,15 @@ impl Edits<'_> {
         }
     }
 
-    /// 计划刻到点的模组分支。`scheduled` 是排的时候这一格的方块（下标，读档后的没有记录）；换了方块就不调。
-    pub(crate) fn mod_tick(&mut self, p: IVec3, id: BlockId, scheduled: Option<u16>) {
+    /// 计划刻到点的模组分支。`scheduled` 是模组方块排的时候这一格的方块（下标）；`saved` = 这个刻是读档带来的（没有记录）。
+    /// 照 26.3 `state.is(tick.type())`：排刻的方块不是这一格现在的方块就不调；没有记录、又不是读档带来的（原版方块排的，
+    /// 到点前这一格换成了模组方块）也不调。
+    pub(crate) fn mod_tick(&mut self, p: IVec3, id: BlockId, scheduled: Option<u16>, saved: bool) {
         let block = world::blocks::reg().state(id).block;
-        if scheduled.is_some_and(|s| s != block) {
-            return;
+        match scheduled {
+            Some(s) if s != block => return,
+            None if !saved => return,
+            _ => {}
         }
         if let Some(b) = of(block) {
             b.tick(&mut BlockCtx { e: self }, id, p);
