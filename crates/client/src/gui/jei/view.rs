@@ -541,7 +541,9 @@ mod tests {
         let id = |n: &str| Stack::named(n, 1).unwrap().id;
         let uids = |v: &View| v.cats.iter().map(|c| table()[c.0].uid).collect::<Vec<_>>();
         let v = View::of(id("charcoal"), Role::Out).unwrap();
-        assert_eq!(uids(&v), ["smelting"]); // 原版木炭只能烧原木得到（VanillaRecipeProvider 的 LOGS_THAT_BURN），没有合成
+        assert_eq!(uids(&v), ["smelting"]); // 原版产出木炭的配方只有熔炼（VanillaRecipeProvider 的 LOGS_THAT_BURN）
+        // 按产出查、跨好几类时按表里的顺序排：原版铁锭能合成（铁块拆、铁粒合），也能熔炼（粗铁、铁矿石）
+        assert_eq!(uids(&View::of(id("iron_ingot"), Role::Out).unwrap()), ["crafting", "smelting"]);
         assert!(View::of(id("bedrock"), Role::Out).is_none());
         // 熔炉的用途：它自己烧的那两类整类都列，还有拿它合成的家具
         assert_eq!(uids(&View::of(id("furnace"), Role::In).unwrap()), ["smelting", "smelting_fuel", "crafting"]);
