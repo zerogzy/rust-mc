@@ -10,6 +10,7 @@
 use super::{Block, Box6, Item, Prop, Push, Registry, State, flag};
 use std::collections::HashMap;
 use crate::id::Identifier;
+use crate::tag::Entry;
 use crate::BlockId;
 use std::sync::OnceLock;
 
@@ -288,89 +289,8 @@ pub struct CreativeTab {
 
 // ---------------- 标签 ----------------
 
-/// 标签里的一个条目（26.3 `TagEntry`）：方块 id 或 `#标签`，`required` 默认真。
-#[derive(Clone, Debug)]
-struct Entry {
-    id: String,
-    tag: bool,
-    required: bool,
-}
-
-impl std::fmt::Display for Entry {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}{}{}", if self.tag { "#" } else { "" }, self.id, if self.required { "" } else { "?" })
-    }
-}
-
 fn strip_bom(b: &[u8]) -> &[u8] {
     b.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(b)
-}
-
-/// 没写命名空间的当 `minecraft`。
-fn full_id(s: &str) -> String {
-    if s.contains(':') { s.to_string() } else { format!("minecraft:{s}") }
-}
-
-/// 解析 `values`：字符串（`#` 开头是标签），或者 `{"id": ..., "required": ...}`。
-fn entries(v: &serde_json::Value) -> Vec<Entry> {
-    v.as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|e| {
-            let (s, required) = match e {
-                serde_json::Value::String(s) => (s.as_str(), true),
-                serde_json::Value::Object(m) => (m.get("id")?.as_str()?, m.get("required").and_then(|r| r.as_bool()).unwrap_or(true)),
-                _ => return None,
-            };
-            let (tag, id) = match s.strip_prefix('#') {
-                Some(t) => (true, t),
-                None => (false, s),
-            };
-            Some(Entry { id: full_id(id), tag, required })
-        })
-        .collect()
-}
-
-/// 展开标签 `name`（26.3 `TagLoader.tryBuildTag`，引用的标签先建）：成员是方块下标，按加进去的顺序、不重复。
-/// 缺了必需的条目时整个标签不加载（结果是 None），写一条含标签名和缺的条目的错误。成环的引用当作缺了。
-fn expand(name: &str, builders: &HashMap<String, Vec<Entry>>, r: &Registry, built: &mut HashMap<String, Option<Vec<u16>>>, stack: &mut Vec<String>) -> Option<Vec<u16>> {
-    if let Some(b) = built.get(name) {
-        return b.clone();
-    }
-    if stack.iter().any(|s| s == name) {
-        return None;
-    }
-    let list = builders.get(name)?;
-    stack.push(name.to_string());
-    let mut out: Vec<u16> = Vec::new();
-    let mut missing: Vec<String> = Vec::new();
-    for e in list {
-        let got = if e.tag {
-            if builders.contains_key(&e.id) { expand(&e.id, builders, r, built, stack) } else { None }
-        } else {
-            r.registered_block(&e.id).map(|b| vec![b])
-        };
-        match got {
-            Some(v) => {
-                for b in v {
-                    if !out.contains(&b) {
-                        out.push(b);
-                    }
-                }
-            }
-            None if e.required => missing.push(e.to_string()),
-            None => {}
-        }
-    }
-    stack.pop();
-    let res = if missing.is_empty() {
-        Some(out)
-    } else {
-        crate::log::warn(format!("标签 {name} 不加载：缺了这些条目：{}", missing.join(", ")));
-        None
-    };
-    built.insert(name.to_string(), res.clone());
-    res
 }
 
 // ---------------- 状态视图 ----------------
@@ -641,7 +561,8 @@ impl Builder {
         let vanilla_optional =
             |list: Vec<Entry>| -> Vec<Entry> { list.into_iter().map(|e| Entry { required: e.required && (e.tag || !e.id.starts_with("minecraft:")), ..e }).collect() };
         for (path, t) in vanilla["block"].as_object().into_iter().flatten() {
-            builders.insert(format!("minecraft:{path}"), vanilla_optional(entries(&t["values"])));
+            let f = crate::tag::parse(t).unwrap_or_else(|e| panic!("vanilla_tags.json 的标签 {path} 坏了：{e}"));
+            builders.insert(format!("minecraft:{path}"), vanilla_optional(f.values));
         }
         // 再是现有的成员表（老模块的）：原版没有的标签（老模块自己的）当作直接成员参与展开；原版有的标签里老模块加进去的方块
         // 展开以后原样并回去（`late`），不顺着别的原版标签的 `#引用` 传开——和改动前 blocks.bin 的成员表一样，不改老模块的行为
@@ -668,19 +589,22 @@ impl Builder {
                     continue;
                 }
             };
+            // 26.3 TagLoader.load：解析失败只跳过这一个文件，replace 也不生效
+            let file = match crate::tag::parse(&v) {
+                Ok(file) => file,
+                Err(e) => {
+                    crate::log::warn(format!("标签 {} 读不出来（{}）：{e}", f.id, f.source));
+                    continue;
+                }
+            };
             let list = builders.entry(f.id.as_str().to_string()).or_default();
-            if v["replace"].as_bool() == Some(true) {
+            if file.replace {
                 list.clear();
             }
-            list.extend(vanilla_optional(entries(&v["values"])));
+            list.extend(vanilla_optional(file.values));
         }
         // 展开（TagLoader.build）：按依赖的顺序，引用的标签先建；缺了必需条目的整个不加载
-        let mut built: HashMap<String, Option<Vec<u16>>> = HashMap::new();
-        let mut names: Vec<&String> = builders.keys().collect();
-        names.sort();
-        for n in names {
-            expand(n, &builders, r, &mut built, &mut Vec::new());
-        }
+        let mut built = crate::tag::build(&builders, |id| r.registered_block(id), "标签");
         // 写回：标签名 → 下标（原有的下标不变，新的接在后面），每个方块的标签表重建
         for b in r.blocks.iter_mut() {
             b.tags.clear();

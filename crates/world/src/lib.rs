@@ -32,6 +32,7 @@ pub mod turn;
 pub mod visual;
 pub mod warborn;
 pub mod stream;
+pub mod tag;
 
 pub const SECTION: i32 = 16;
 /// 世界高度：0..2048，一列 128 个区段。
