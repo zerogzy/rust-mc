@@ -178,6 +178,9 @@ pub trait AttachData: Clone + Send + Sync + serde::Serialize + serde::de::Deseri
 - 谁读什么：
   - `world`：建注册表时合并 `data/*/tags/block`、`tags/item`（照 26.3 `TagLoader`：`replace`、`#标签`、`required`）。标签名换成 `Identifier`，原版的裸标签名当 `minecraft`，家具被去掉的命名空间补回来。
     - 现在 `blocks.bin` 里的原版标签是展开过的成员表，丢了"标签里引用别的标签"这层关系：窗户加进 `minecraft:walls` 以后，引用了 `#minecraft:walls` 的 `mineable/pickaxe`、`blocks_motion_no_leaves` 等也要跟着有它。所以新增 `tools/方块导出/vanilla_tags.py`，从本机的 26.3 原版 jar 导出 `data/minecraft/tags/{block,item}/` 的原样写法（直接成员加 `#引用`），生成 `crates/world/data/vanilla_tags.json`（和 `blocks.bin` 一样是导出的原版数据，不是贴图、模型、声音）。建注册表时：原版原样写法 + 老模块的标签（成员表）+ 模组 jar 的原样写法，合在一起再按 `TagLoader` 展开。单元测试：不装模组时展开的结果和现在 `blocks.bin` 里的成员表逐个标签一样。
+    - 本项目砍掉了一些原版方块（`docs/总纲/内容取舍.md`）：原版标签和模组 jar 标签里指向 `minecraft:` 方块的直接条目都当作不必需的（26.3 里这些方块都在，标签照样加载；窗户 jar 的 `minecraft:walls` 列了砍掉的墙）。
+    - 老模块加进原版标签的方块，展开以后原样并回那个标签，不顺着别的原版标签的 `#引用` 传开（和改动前 `blocks.bin` 的成员一样，不改老模块的行为）；原版没有的老模块标签当直接条目参与展开。
+    - 物品标签（`tags/item`）在规则表里（`sim` 的 `Rules::tag`），由 `sim` 读，见下一条。
   - `sim`：`RULES` 第一次建时读 `data/<ns>/recipe/`（`crafting_shaped`、`crafting_shapeless`，26.3 写法：材料是 id 字符串或 `#标签`，产出 `{id, count}`）；方块战利品表 `data/<ns>/loot_table/blocks/` 解析成按方块下标的表，只认 `minecraft:item` 条目和 `match_tool` 条件，其余写警告、那张表不掉东西。`match_tool` 的谓词照 26.3 `ItemPredicate` 的 codec：只认 `items`、`count`、`components`、`predicates`，其余键忽略（窗户的马赛克玻璃那 34 张表写的是旧的 `enchantments`，在 26.3 里因此变成空谓词，不用精准采集也掉；26.3 爆炸时工具参数是空物品，也满足）。
   - `assets`：资源按 `Identifier` 找来源（`minecraft` → 原版 jar 和 `EXTRA`，其余 → 那个模组的 jar），写死的 `assets/minecraft/` 全部改成按命名空间拼路径；模型父链、贴图引用跨命名空间；`render_type` 决定画在哪一层；物品模型按 `assets/<ns>/items/<path>.json`；语言先当前语言再 `en_us`。
   - `audio`：读模组 jar 的 `sounds.json` 和 `.ogg`，声音事件名用 `Identifier`。
