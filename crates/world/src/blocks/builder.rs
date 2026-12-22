@@ -57,6 +57,20 @@ pub struct SoundType {
 impl SoundType {
     /// 26.3 `SoundType.STONE`（`Properties.of()` 的默认声音）。
     pub const STONE: SoundType = SoundType { break_sound: "block.stone.break", step: "block.stone.step", place: "block.stone.place", hit: "block.stone.hit", volume: 1.0, pitch: 1.0 };
+    /// 26.3 `SoundType.WOOD`。
+    pub const WOOD: SoundType = SoundType { break_sound: "block.wood.break", step: "block.wood.step", place: "block.wood.place", hit: "block.wood.hit", volume: 1.0, pitch: 1.0 };
+    /// 26.3 `SoundType.METAL`。
+    pub const METAL: SoundType = SoundType { break_sound: "block.metal.break", step: "block.metal.step", place: "block.metal.place", hit: "block.metal.hit", volume: 1.0, pitch: 1.5 };
+    /// 26.3 `SoundType.GLASS`。
+    pub const GLASS: SoundType = SoundType { break_sound: "block.glass.break", step: "block.glass.step", place: "block.glass.place", hit: "block.glass.hit", volume: 1.0, pitch: 1.0 };
+    /// 26.3 `SoundType.WOOL`。
+    pub const WOOL: SoundType = SoundType { break_sound: "block.wool.break", step: "block.wool.step", place: "block.wool.place", hit: "block.wool.hit", volume: 1.0, pitch: 1.0 };
+    /// 26.3 `SoundType.DEEPSLATE`。
+    pub const DEEPSLATE: SoundType = SoundType { break_sound: "block.deepslate.break", step: "block.deepslate.step", place: "block.deepslate.place", hit: "block.deepslate.hit", volume: 1.0, pitch: 1.0 };
+    /// 26.3 `SoundType.NETHER_WOOD`。
+    pub const NETHER_WOOD: SoundType = SoundType { break_sound: "block.nether_wood.break", step: "block.nether_wood.step", place: "block.nether_wood.place", hit: "block.nether_wood.hit", volume: 1.0, pitch: 1.0 };
+    /// 26.3 `SoundType.CHERRY_WOOD`。
+    pub const CHERRY_WOOD: SoundType = SoundType { break_sound: "block.cherry_wood.break", step: "block.cherry_wood.step", place: "block.cherry_wood.place", hit: "block.cherry_wood.hit", volume: 1.0, pitch: 1.0 };
 }
 
 /// 注册方块时给的属性，照 26.3 `BlockBehaviour.Properties`（方法名 snake_case）。
