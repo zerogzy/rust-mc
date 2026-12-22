@@ -742,8 +742,9 @@ impl PlayerData {
         p.attachments = attachments(&self.attachments, hooks);
     }
 
-    /// 恢复物品栏；放不下的返回出去（扔在脚边）。
-    pub fn restore(&self, inv: &mut Inventory) -> Vec<Stack> {
+    /// 恢复物品栏；放不下的返回出去（扔在脚边）。搬运中的方块实体上的附件按 `hooks` 认（design.md D8：读档用这个世界的
+    /// 事件总线，不用全局的）。
+    pub fn restore(&self, inv: &mut Inventory, hooks: &sim::hooks::Hooks) -> Vec<Stack> {
         for (d, s) in inv.items.iter_mut().zip(&self.items) {
             *d = unpack(s);
         }
@@ -765,7 +766,7 @@ impl PlayerData {
         inv.carry = self.carry.as_ref().and_then(|c| match c {
             CarryData::Block { id, inside, hive } => {
                 let id = block_named(id, "搬运的方块")?;
-                Some(Load::Block { id, inside: inside.as_ref().map(|b| b.back(id, &crate::hooks::shared())), hive: hive.as_ref().map(HiveData::back) })
+                Some(Load::Block { id, inside: inside.as_ref().map(|b| b.back(id, hooks)), hive: hive.as_ref().map(HiveData::back) })
             }
             CarryData::Beast(d) => MobData::back(d).map(|m| Load::Beast(Box::new(m))),
         }).map(Box::new);
@@ -1458,6 +1459,34 @@ mod tests {
         vec![((-33, 40), Arc::new(a)), ((5, -1), Arc::new(b))]
     }
 
+    /// 搬运中的方块实体上的附件按传进来的事件总线认（统一审查第 1 轮 C3；design.md D8：读档用这个世界的事件总线）：
+    /// 总线里有这个附件类型就恢复，没有就跳过。
+    #[test]
+    fn carried_block_attachments_use_given_hooks() {
+        crate::testkit::with_test_mods(concat!(module_path!(), "::carried_block_attachments_use_given_hooks"), || {
+            let env = sim::hooks::Env { rules_dir: std::env::temp_dir().join("rmc-test-carry-unused") };
+            let h = sim::hooks::build(&[&modtest::TEST_A], &env).expect("应能装上 rmc_test_a");
+            let k = modtest::counter(&h);
+            let chest = world::blocks::reg().default_of("chest").unwrap();
+            let mut be = BlockEntity::default();
+            be.attachments.set_data(k, 3);
+            let mut inv = Inventory::default();
+            inv.carry = Some(Box::new(Load::Block { id: chest, inside: Some(be), hive: None }));
+            let p = sim::player::Player::new(glam::DVec3::new(0.5, 65.0, 0.5), sim::player::GameMode::Survival);
+            let d = PlayerData::capture(&p, &inv);
+            let inside = |inv: &Inventory| match inv.carry.as_deref() {
+                Some(Load::Block { inside: Some(b), .. }) => b.clone(),
+                other => panic!("搬运的方块没恢复出来：{other:?}"),
+            };
+            let mut with = Inventory::default();
+            d.restore(&mut with, &h);
+            assert_eq!(inside(&with).attachments.get(k).copied(), Some(3), "总线里有 rmc_test_a:counter，应恢复成 3");
+            let mut without = Inventory::default();
+            d.restore(&mut without, &sim::hooks::Hooks::default());
+            assert!(!inside(&without).attachments.has_data(k), "总线里没有这个附件类型，不该恢复");
+        });
+    }
+
     /// 测试辅助自己对不对：写一个存档、读回来。
     #[test]
     fn testkit_writes_and_reads() {
@@ -1522,12 +1551,12 @@ mod tests {
         inv.curios.hidden[1] = true;
         let mut v = serde_json::to_value(PlayerData::capture(&p, &inv)).unwrap();
         let mut back = Inventory::default();
-        serde_json::from_value::<PlayerData>(v.clone()).unwrap().restore(&mut back);
+        serde_json::from_value::<PlayerData>(v.clone()).unwrap().restore(&mut back, &sim::hooks::Hooks::default());
         assert_eq!((back.curios.slots, back.curios.hidden), (inv.curios.slots, inv.curios.hidden));
         // 老存档没有：空的
         v.as_object_mut().unwrap().retain(|k, _| k != "curios" && k != "hidden");
         let mut back = Inventory::default();
-        serde_json::from_value::<PlayerData>(v).unwrap().restore(&mut back);
+        serde_json::from_value::<PlayerData>(v).unwrap().restore(&mut back, &sim::hooks::Hooks::default());
         assert!(back.curios.slots.iter().all(|s| s.is_none()));
     }
 
