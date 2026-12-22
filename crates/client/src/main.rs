@@ -4517,23 +4517,10 @@ impl App {
 
     /// 存档：只把引用交给后台线程，磁盘由它写。
     fn save_world(&mut self) {
-        if self.save.is_none() {
-            return;
-        }
-        {
-            // 通用机械的网：缓冲写回各段再存
-            let edit = WorldEdit(&mut self.streamer, &self.lod);
-            let v = interact::Sight(&edit);
-            sim::place::Edits::new(&v, &mut self.camera.lv).mek_net_flush();
-        }
         let Some(sv) = self.save.as_mut() else { return };
         self.last_save = Instant::now();
-        let player = save::PlayerData::capture(&self.camera.player, &self.camera.inv);
-        let level = save::LevelData::capture(&self.camera.lv, self.camera.spawn);
-        let mut data = save::WorldData::capture(&self.world_name, self.seed, self.earth, self.time.ticks, player, &self.fx.world, level, &self.camera.mobs, &self.camera.told);
-        data.bare = self.bare.clone();
-        data.ess = self.camera.ess.clone();
-        sv.submit(&mut self.streamer, data);
+        let info = session::Info { name: &self.world_name, seed: self.seed, earth: self.earth, time: self.time.ticks, bare: &self.bare };
+        session::save(sv, &mut self.streamer, &self.lod, &mut self.camera, &self.fx.world, info);
     }
 
     fn status(&self) -> String {
@@ -6549,7 +6536,7 @@ fn load_panorama(index: Option<assets::AssetIndex>, tx: std::sync::mpsc::Sender<
 struct WorldView<'a>(&'a Streamer);
 
 /// 能改方块的世界视图（交互用）。
-struct WorldEdit<'a>(&'a mut Streamer, &'a LodStreamer);
+pub(crate) struct WorldEdit<'a>(pub(crate) &'a mut Streamer, pub(crate) &'a LodStreamer);
 
 impl sim::Blocks for WorldEdit<'_> {
     fn block(&self, x: i32, y: i32, z: i32) -> world::BlockId {

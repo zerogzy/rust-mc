@@ -132,3 +132,29 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     let time = cfg.time.or(saved.as_ref().map(|w| w.time)).unwrap_or(if new.is_some() { 0.0 } else { 3000.0 });
     Opened { save: sv, seed, name, earth, bare, terrain, streamer, lod, camera, time }
 }
+
+/// 存档里世界的名字、种子这些。
+pub struct Info<'a> {
+    pub name: &'a str,
+    pub seed: u32,
+    pub earth: Option<save::EarthData>,
+    /// 世界的时刻。
+    pub time: f64,
+    pub bare: &'a [(i32, i32)],
+}
+
+/// 保存世界：取好这次要写的内容，交给后台线程写（主线程只复制引用，不等磁盘）。
+pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, camera: &mut Controller, ents: &crate::entities::World, info: Info) {
+    {
+        // 通用机械的网：缓冲写回各段再存
+        let edit = crate::WorldEdit(streamer, lod);
+        let v = crate::interact::Sight(&edit);
+        sim::place::Edits::new(&v, &mut camera.lv).mek_net_flush();
+    }
+    let player = save::PlayerData::capture(&camera.player, &camera.inv);
+    let level = save::LevelData::capture(&camera.lv, camera.spawn);
+    let mut data = save::WorldData::capture(info.name, info.seed, info.earth, info.time, player, ents, level, &camera.mobs, &camera.told);
+    data.bare = info.bare.to_vec();
+    data.ess = camera.ess.clone();
+    sv.submit(streamer, data);
+}
