@@ -29,7 +29,8 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 
 [profile.dev]
 opt-level = 1
-# 只留行号：panic 和回溯照样有文件名和行号，pdb 小很多，编译和链接快（fix/build-speed 实测）
+# 只留行号：panic 的位置和本项目代码的回溯照样有文件名和行号，pdb 小很多，编译和链接快（fix/build-speed 实测）。
+# 依赖库不带调试信息，回溯里第三方库的帧只有函数名。要用调试器看变量时临时改成 debug = true。
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
