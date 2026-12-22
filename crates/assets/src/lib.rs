@@ -72,6 +72,16 @@ impl AsRef<[u8]> for Bytes {
 pub struct Jar {
     zip: zip::ZipArchive<Cursor<Bytes>>,
     pub path: PathBuf,
+    /// 模组命名空间的资源从这里读；None = 全局的 `modjar::get()`（读的时候才取，装模组 jar 表可以晚于打开原版 jar）。
+    mods: Option<&'static modjar::Jars>,
+}
+
+/// 资源 `name`（`<ns>:<路径>`，没写命名空间的当 `minecraft`）在 jar 里的条目名：`assets/<ns>/<kind>/<路径><ext>`。
+pub fn asset_path(kind: &str, name: &str, ext: &str) -> String {
+    match name.split_once(':') {
+        Some((ns, path)) => format!("assets/{ns}/{kind}/{path}{ext}"),
+        None => format!("assets/minecraft/{kind}/{name}{ext}"),
+    }
 }
 
 #[derive(Debug)]
@@ -108,21 +118,32 @@ impl Jar {
     pub fn open(path: &Path) -> Result<Self, Error> {
         let f = std::fs::read(path).map_err(|e| Error(format!("打不开 {}：{e}", path.display())))?;
         let zip = zip::ZipArchive::new(Cursor::new(Bytes(Arc::new(f)))).map_err(|e| Error(format!("{} 不是有效的 jar：{e}", path.display())))?;
-        Ok(Self { zip, path: path.to_path_buf() })
+        Ok(Self { zip, path: path.to_path_buf(), mods: None })
     }
 
     /// 模组命名空间的资源从 `mods` 里读（默认用全局的 `modjar::get()`）。测试用自己建的模组 jar 表时调。
     pub fn with_mods(self, mods: &'static modjar::Jars) -> Self {
-        let _ = mods;
-        todo!("任务 11.6")
+        Self { mods: Some(mods), ..self }
+    }
+
+    /// 模组 jar 表。
+    pub fn mods(&self) -> &'static modjar::Jars {
+        self.mods.unwrap_or_else(modjar::get)
     }
 
     /// 同一个 jar 的另一个读取器（给别的线程用）。
     pub fn another(&self) -> Self {
-        Self { zip: self.zip.clone(), path: self.path.clone() }
+        Self { zip: self.zip.clone(), path: self.path.clone(), mods: self.mods }
     }
 
+    /// 读条目 `name`：`assets/<ns>/...` 里 `ns` 不是 `minecraft` 的到那个模组的 jar 里读（design.md D9），其余读原版 jar
+    /// （和叠加包）。
     pub fn read(&mut self, name: &str) -> Result<Vec<u8>, Error> {
+        if let Some(ns) = name.strip_prefix("assets/").and_then(|r| r.split_once('/')).map(|(ns, _)| ns)
+            && ns != "minecraft"
+        {
+            return self.mods().read(ns, name).ok_or_else(|| Error(format!("模组 jar 里没有 {name}")));
+        }
         if let Some(b) = name.strip_prefix("assets/minecraft/").and_then(|n| EXTRA.get(n)) {
             return Ok(b.to_vec());
         }
@@ -132,9 +153,9 @@ impl Jar {
         Ok(buf)
     }
 
-    /// 读 `assets/minecraft/textures/<name>.png`，统一转成 RGBA8。
+    /// 读贴图 `name`（`<ns>:<路径>`，没写命名空间的当 `minecraft`）的 png，统一转成 RGBA8。
     pub fn texture(&mut self, name: &str) -> Result<Rgba, Error> {
-        let path = format!("assets/minecraft/textures/{name}.png");
+        let path = asset_path("textures", name, ".png");
         let bytes = self.read(&path)?;
         decode_png(&bytes).map_err(|e| Error(format!("{path}：{e}")))
     }

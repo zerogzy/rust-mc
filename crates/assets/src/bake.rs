@@ -415,8 +415,8 @@ fn extrude(t: &Tex, tint: u32, out: &mut Vec<Quad>) {
 // ---------------- 物品定义 ----------------
 
 /// 物品定义里的一块：模型名或特殊模型的底子，平移，染色表。
-struct ItemPart {
-    model: Option<String>,
+pub(crate) struct ItemPart {
+    pub(crate) model: Option<String>,
     base: Option<String>,
     shift: [f32; 3],
     tints: Vec<Value>,
@@ -424,7 +424,7 @@ struct ItemPart {
 
 /// 物品定义最外层按显示位置分（display_context）：界面里一种、手上一种（Fresh Ores 的 3D 锭、原版望远镜）。
 /// 返回 (界面 / 展示框用的, 手上用的 + 地上是否也用它)；手上和界面一样就没有第二份。
-fn item_contexts(v: &Value) -> (Vec<ItemPart>, Option<(Vec<ItemPart>, bool)>) {
+pub(crate) fn item_contexts(v: &Value) -> (Vec<ItemPart>, Option<(Vec<ItemPart>, bool)>) {
     let mut gui = Vec::new();
     if strip(v["type"].as_str().unwrap_or("")) == "select" && strip(v["property"].as_str().unwrap_or("")) == "display_context" {
         let cases = v["cases"].as_array().map_or(&[][..], |c| c.as_slice());
@@ -468,9 +468,9 @@ fn item_parts(v: &Value, shift: [f32; 3], out: &mut Vec<ItemPart>) {
 
 // ---------------- 贴图 ----------------
 
-struct Packed {
-    name: String,
-    tex: Tex,
+pub(crate) struct Packed {
+    pub(crate) name: String,
+    pub(crate) tex: Tex,
     small: Vec<Vec<u8>>,
     big: Vec<u8>,
     order: Vec<(u32, u32)>,
@@ -546,16 +546,67 @@ fn pack_texture(name: String, img: Rgba, meta: &Value) -> Packed {
     p
 }
 
-fn parse_json(b: &[u8]) -> Value {
-    serde_json::from_slice(b).unwrap_or(Value::Null)
+/// 读 json；模组 jar 里的文件可能带 UTF-8 BOM。
+pub(crate) fn parse_json(b: &[u8]) -> Value {
+    serde_json::from_slice(modjar::strip_bom(b)).unwrap_or(Value::Null)
+}
+
+/// 用到的模型引用的全部贴图名。
+pub(crate) fn used_textures(models: &Models) -> HashSet<String> {
+    let mut used = HashSet::new();
+    for n in models.0.keys() {
+        for k in models.chain(n).flat_map(|m| m.texture_keys()) {
+            used.extend(models.texture(n, k).map(|t| t.0));
+        }
+    }
+    used
+}
+
+/// 按顺序读这些贴图，最后接上缺失贴图（[`model::MISSING`]）。模组 jar 里找不到的贴图写一条含贴图名的警告（用到它的模组
+/// 模型的面画成缺失贴图）。
+pub(crate) fn load_textures(jar: &Jar, names: Vec<String>) -> Vec<Packed> {
+    let mut packed: Vec<Packed> = names
+        .into_par_iter()
+        .map_init(
+            || jar.another(),
+            |j, n| {
+                // 竖长的图（雨、雪 64×256）切成一段一段 64×64，名字带 |0..|3
+                if let Some((file, k)) = n.split_once('|') {
+                    let img = j.texture(file).ok()?;
+                    let (w, k) = (img.width, k.parse::<u32>().ok()?);
+                    let pixels = (0..w).flat_map(|y| (0..w).map(move |x| (x, y))).flat_map(|(x, y)| img.get(x, k * w + y)).collect();
+                    return Some(pack_texture(n, Rgba { width: w, height: w, pixels }, &Value::Null));
+                }
+                let (file, part) = n.split_once('#').map_or((n.as_str(), None), |(a, b)| (a, b.parse().ok()));
+                let mut img = match j.texture(file) {
+                    Ok(img) => img,
+                    Err(_) => {
+                        if model::from_mod_jar(file) {
+                            world::log::warn(format!("贴图 {} 找不到，用缺失贴图", crate::resource::full(file)));
+                        }
+                        return None;
+                    }
+                };
+                if let Some(k) = part {
+                    img = quarter(img, k);
+                }
+                let meta = j.read(&crate::asset_path("textures", file, ".png.mcmeta")).map(|b| parse_json(&b)).unwrap_or(Value::Null);
+                Some(pack_texture(n, img, &meta))
+            },
+        )
+        .flatten()
+        .collect();
+    packed.push(pack_texture(model::MISSING.to_string(), model::missing_image(), &Value::Null));
+    packed
 }
 
 // ---------------- 总流程 ----------------
 
 type ModelKey = (String, i32, i32, bool);
 
-/// 读一批模型，连同它们的父模型。
-fn load_models(jar: &Jar, first: impl Iterator<Item = String>) -> Models {
+/// 读一批模型，连同它们的父模型。模组 jar 里找不到的模型换成缺失贴图的方块（26.3 `MissingBlockModel`），写一条含模型名的
+/// 警告；原版命名空间的照旧当空模型。
+pub(crate) fn load_models(jar: &Jar, first: impl Iterator<Item = String>) -> Models {
     let mut models = Models::default();
     let mut seen = HashSet::new();
     let mut want: Vec<String> = first.collect();
@@ -566,7 +617,14 @@ fn load_models(jar: &Jar, first: impl Iterator<Item = String>) -> Models {
             .map_init(
                 || jar.another(),
                 |j, n| {
-                    let m = j.read(&format!("assets/minecraft/models/{n}.json")).map(|b| model::parse(&parse_json(&b))).unwrap_or_default();
+                    let m = match j.read(&crate::asset_path("models", &n, ".json")) {
+                        Ok(b) => model::parse(&parse_json(&b)),
+                        Err(_) if !model::from_mod_jar(&n) => RawModel::default(),
+                        Err(_) => {
+                            world::log::warn(format!("模型 {} 找不到，画成缺失贴图的方块", crate::resource::full(&n)));
+                            model::parse(&serde_json::json!({ "parent": "block/cube_all", "textures": { "all": model::MISSING, "particle": model::MISSING } }))
+                        }
+                    };
                     (n, m)
                 },
             )
@@ -591,7 +649,7 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
     let states: Vec<BlockStates> = r
         .blocks
         .par_iter()
-        .map_init(|| jar.another(), |j, b| states::parse(b, &j.read(&format!("assets/minecraft/blockstates/{}.json", b.name)).map(|b| parse_json(&b)).unwrap_or(Value::Null)))
+        .map_init(|| jar.another(), |j, b| states::parse(b, &j.read(&crate::asset_path("blockstates", b.name, ".json")).map(|b| parse_json(&b)).unwrap_or(Value::Null)))
         .collect();
     let (items, held): (Vec<Vec<ItemPart>>, Vec<Option<(Vec<ItemPart>, bool)>>) = r
         .items
@@ -599,7 +657,7 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
         .map_init(
             || jar.another(),
             |j, i| {
-                let v = j.read(&format!("assets/minecraft/items/{}.json", i.name)).map(|b| parse_json(&b)).unwrap_or(Value::Null);
+                let v = j.read(&crate::asset_path("items", i.name, ".json")).map(|b| parse_json(&b)).unwrap_or(Value::Null);
                 item_contexts(&v["model"])
             },
         )
@@ -612,41 +670,11 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
     let models = load_models(jar, variants().map(|v| v.model.clone()).chain(alt_models.iter().cloned()).chain(items.iter().chain(&held).flatten().flat_map(|p| p.model.iter().chain(&p.base).cloned())));
 
     // 贴图：用到的全部模型引用的 + 特殊模型的。
-    let mut used: HashSet<String> = r.specials.iter().flatten().map(|s| s.tex.to_string()).collect();
-    for n in models.0.keys() {
-        for k in models.chain(n).flat_map(|m| m.texture_keys()) {
-            used.extend(models.texture(n, k).map(|t| t.0));
-        }
-    }
-    let mut names: Vec<String> = used.into_iter().filter(|n| !extra.contains(n)).collect();
+    let mut used = used_textures(&models);
+    used.extend(r.specials.iter().flatten().map(|s| s.tex.to_string()));
+    let mut names: Vec<String> = used.into_iter().filter(|n| !extra.contains(n) && n != model::MISSING).collect();
     names.sort();
-    let packed: Vec<Packed> = extra
-        .iter()
-        .cloned()
-        .chain(names)
-        .collect::<Vec<_>>()
-        .into_par_iter()
-        .map_init(
-            || jar.another(),
-            |j, n| {
-                // 竖长的图（雨、雪 64×256）切成一段一段 64×64，名字带 |0..|3
-                if let Some((file, k)) = n.split_once('|') {
-                    let img = j.texture(file).ok()?;
-                    let (w, k) = (img.width, k.parse::<u32>().ok()?);
-                    let pixels = (0..w).flat_map(|y| (0..w).map(move |x| (x, y))).flat_map(|(x, y)| img.get(x, k * w + y)).collect();
-                    return Some(pack_texture(n, Rgba { width: w, height: w, pixels }, &Value::Null));
-                }
-                let (file, part) = n.split_once('#').map_or((n.as_str(), None), |(a, b)| (a, b.parse().ok()));
-                let mut img = j.texture(file).ok()?;
-                if let Some(k) = part {
-                    img = quarter(img, k);
-                }
-                let meta = j.read(&format!("assets/minecraft/textures/{file}.png.mcmeta")).map(|b| parse_json(&b)).unwrap_or(Value::Null);
-                Some(pack_texture(n, img, &meta))
-            },
-        )
-        .flatten()
-        .collect();
+    let packed = load_textures(jar, extra.iter().cloned().chain(names).collect());
     let mut tex = HashMap::new();
     let (mut layers, mut big, mut animations) = (Vec::new(), Vec::new(), Vec::new());
     for mut p in packed {
