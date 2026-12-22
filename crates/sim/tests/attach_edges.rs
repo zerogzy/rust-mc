@@ -33,6 +33,11 @@ fn unserializable_value_warns_and_is_skipped() {
     assert!(!saved.contains_key("rmc_test_edges:bad_map"), "写不出来的不该存（不是 null）：{saved:?}");
     assert_eq!(saved.get("rmc_test_edges:good"), Some(&serde_json::json!(9)));
     assert!(log.lines().iter().any(|l| l.contains("rmc_test_edges:bad_map")), "应有一条含 id 的警告：{:#?}", log.lines());
+    // 再存几次（自动存档）：不再警告（统一审查第 2 轮 S12）
+    for _ in 0..3 {
+        a.save();
+    }
+    assert_eq!(log.lines().iter().filter(|l| l.contains("rmc_test_edges:bad_map")).count(), 1, "同一种附件只警告一次：{:#?}", log.lines());
 }
 
 /// 不随存档的附件类型标了死后保留：注册报错（NeoForge 抛 "copyOnDeath requires a serializer"）。

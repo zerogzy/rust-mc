@@ -64,6 +64,8 @@ pub struct Meta {
     pub(crate) default: Box<dyn Fn() -> Box<dyn Value> + Send + Sync>,
     pub(crate) from_json: fn(serde_json::Value) -> Result<Box<dyn Value>, String>,
     pub(crate) from_any: fn(&(dyn Any + Send + Sync)) -> Option<Box<dyn Value>>,
+    /// 存档时写不出来已经警告过了（同一种附件只警告一次，自动存档不刷屏）。
+    pub(crate) warned: std::sync::atomic::AtomicBool,
 }
 
 /// 存在持有者里的值（类型擦掉了）。
@@ -107,6 +109,7 @@ impl Meta {
             default: Box::new(move || Box::new(default())),
             from_json: |v| serde_json::from_value::<T>(v).map(|t| Box::new(t) as Box<dyn Value>).map_err(|e| e.to_string()),
             from_any: |a| a.downcast_ref::<T>().map(|t| Box::new(t.clone()) as Box<dyn Value>),
+            warned: std::sync::atomic::AtomicBool::new(false),
         }))
     }
 
@@ -271,7 +274,7 @@ impl Attachments {
     }
 
     /// 存档：只写注册时给了存档写法的，`{ "<id>": <JSON> }`；一个也没有时返回 None（存档里不写这个键）。
-    /// 写不出来的写一条含附件 id 的警告、不写进存档（不写成 null，免得读档时才发现）。
+    /// 写不出来的不写进存档（不写成 null，免得读档时才发现），同一种附件第一次写不出来时写一条含附件 id 的警告。
     pub fn save(&self) -> Option<serde_json::Map<String, serde_json::Value>> {
         let map: serde_json::Map<_, _> = self
             .items
@@ -280,7 +283,9 @@ impl Attachments {
             .filter_map(|(m, v)| match v.json() {
                 Ok(j) => Some((m.id.to_string(), j)),
                 Err(e) => {
-                    world::log::warn(&format!("存档：附件 {} 写不出来（{e}），这次不存", m.id));
+                    if !m.warned.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                        world::log::warn(&format!("存档：附件 {} 写不出来（{e}），不存（同一种附件只说这一次）", m.id));
+                    }
                     None
                 }
             })
