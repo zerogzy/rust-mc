@@ -7,6 +7,8 @@ edition.workspace = true
 zip.workspace = true
 png.workspace = true
 serde_json.workspace = true
+# 按文件顺序读方块状态文件的 variants（states.rs）
+serde.workspace = true
 glam.workspace = true
 rayon.workspace = true
 world = { workspace = true }

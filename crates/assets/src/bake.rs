@@ -492,7 +492,7 @@ fn quarter(img: Rgba, k: u32) -> Rgba {
 }
 
 /// Java `Number.intValue`（Mojang codec 读 json 数字用它）：整数取低 32 位，小数去掉小数部分。
-fn java_int(v: &Value) -> Option<i32> {
+pub(crate) fn java_int(v: &Value) -> Option<i32> {
     v.as_i64().map(|n| n as i32).or_else(|| v.as_u64().map(|n| n as i32)).or_else(|| v.as_f64().map(|f| f as i64 as i32))
 }
 
@@ -857,7 +857,7 @@ pub(crate) fn warn_missing_refs<'a>(models: &Models, tex: &HashMap<String, model
 
 /// 方块 `b` 的方块状态（见 [`states::load`]）。
 pub(crate) fn block_states(j: &mut Jar, b: &world::blocks::Block) -> BlockStates {
-    states::load(b, j.read(&crate::asset_path("blockstates", b.name, ".json")).ok().map(|b| parse_json(&b)).as_ref())
+    states::load(b, j.read(&crate::asset_path("blockstates", b.name, ".json")).ok().as_deref())
 }
 
 /// 物品 `name` 的物品模型定义（`assets/<ns>/items/<路径>.json`）。模组命名空间的物品没有定义、定义的 json 坏了、或者用了不认识的
