@@ -182,6 +182,7 @@ pub trait AttachData: Clone + Send + Sync + serde::Serialize + serde::de::Deseri
     - 老模块加进原版标签的方块，展开以后原样并回那个标签，不顺着别的原版标签的 `#引用` 传开（和改动前 `blocks.bin` 的成员一样，不改老模块的行为）；原版没有的老模块标签当直接条目参与展开。
     - 物品标签（`tags/item`）在规则表里（`sim` 的 `Rules::tag`），由 `sim` 读，见下一条。
   - `sim`：`RULES` 第一次建时读 `data/<ns>/recipe/`（`crafting_shaped`、`crafting_shapeless`，26.3 写法：材料是 id 字符串或 `#标签`，产出 `{id, count}`）；方块战利品表 `data/<ns>/loot_table/blocks/` 解析成按方块下标的表，只认 `minecraft:item` 条目和 `match_tool` 条件，其余写警告、那张表不掉东西。`match_tool` 的谓词照 26.3 `ItemPredicate` 的 codec：只认 `items`、`count`、`components`、`predicates`，其余键忽略（窗户的马赛克玻璃那 34 张表写的是旧的 `enchantments`，在 26.3 里因此变成空谓词，不用精准采集也掉；26.3 爆炸时工具参数是空物品，也满足）。
+    - 配方的材料或产出是本项目砍掉的原版物品（`minecraft:` 命名空间、注册表里没有，见 `docs/总纲/内容取舍.md`）时，那条配方不加载、不写警告（26.3 里这些物品都在；和标签里砍掉的原版方块同样处理）。窗户 jar 有 49 条这样的配方（绯红木、诡异木、黑石、石英、下界砖做的窗户），这些方块照样注册，只是合不出来。其他命名空间的物品找不到照旧写警告。
   - `assets`：资源按 `Identifier` 找来源（`minecraft` → 原版 jar 和 `EXTRA`，其余 → 那个模组的 jar），写死的 `assets/minecraft/` 全部改成按命名空间拼路径；模型父链、贴图引用跨命名空间；`render_type` 决定画在哪一层；物品模型按 `assets/<ns>/items/<path>.json`；语言先当前语言再 `en_us`。
     - 模组命名空间的模型找不到时画成缺失贴图的方块（26.3 `MissingBlockModel`），贴图找不到、贴图键引用不到时用缺失贴图（`minecraft:missingno`，16×16 黑和品红的格子），写一条含那个引用的警告。`minecraft` 命名空间的（原版、老模块、材质包）照旧：找不到的模型当空模型、那个面不画，不写警告（现有的材质包、老模块里有十几处 `#missing` 和 3 处找不到的文件，换成缺失贴图会改现有的画面）。
     - `render_type` 写了的照它（`translucent` 全部进半透明层，`cutout`、`cutout_mipped` 全部进镂空层，`solid` 都不进），没写的照旧按贴图里有没有透明像素分层。
