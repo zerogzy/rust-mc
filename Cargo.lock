@@ -191,6 +191,7 @@ dependencies = [
  "modtest",
  "serde_json",
  "symphonia",
+ "world",
 ]
 
 [[package]]
