@@ -229,7 +229,7 @@ pub trait AttachData: Clone + Send + Sync + serde::Serialize + serde::de::Deseri
 - **改动前的名字导出**：在 main 的 worktree 里导出全部方块状态的 `full_name`、属性和物品名、最大堆叠数，存成 `crates/world/tests/data/names-v2.tsv`。「旧名字一个不少」按它逐个查。只有本项目的名字，不含原版资源。
 - **版本 2 的旧存档样本**：在 main 的 worktree 里用一段一次性的测试代码建一个 `rmc-test-` 世界：放原版方块（带属性的）、老模块方块（`ie_workbench`）、箱子（里面有 `cookery_tomato`）、玩家物品栏、下落方块，保存；连同这段代码读回来的结果（`expect.json`）一起放进 `crates/client/tests/data/save-v2/`。全是本项目自己写出来的数据。
 - **认不得的名字**：手写一个只有几格的区域文件和 `world.json`（含 `minecraft:not_a_block`、`mcwwindows:oak_window`、`rmc_test_missing:thing`）放进测试数据；日志警告用测试里装的日志收集器断言。
-- **client 的测试**：存档、附件存档、世界事件都在 client 的 `#[cfg(test)]` 模块里（`save.rs`、`session.rs`），场景测试模块名按能力取（`scenario_content_registry` 等），世界目录用系统临时目录下的 `rmc-test-*`，测完删掉。
+- **client 的测试**：存档、附件存档、世界事件都在 client 的 `#[cfg(test)]` 模块里（`save.rs`、`session.rs`），场景测试模块名按能力取（`scenario_content_registry` 等），世界目录用系统临时目录下的 `rmc-test-*`，测完删掉。要用测试模组（`rmc_test_a` 的方块、附件）的 client 测试在子进程里跑：client 的测试二进制里别的测试先碰了注册表就会自动装上不带模组的注册表，测试模组装不上；所以这种测试用 `testkit::with_test_mods` 把自己在同一个测试二进制的子进程里重跑一遍（只跑这一个测试，环境变量标明是子进程），子进程里最先 `modtest::install_test_mods()`，再跑测试本体，父进程看子进程的退出码。
 - **窗户 jar**：`modtest::windows_jar()` 从工作区根目录的 `run/mods/` 找 `mcw-windows-2.4.3-mc26.3neoforge.jar`，没有就 panic，信息里写明文件名和 `run/mods`。用到它的测试（窗户行为、资源、标签、配方、掉落）都调它。
 - **模组 jar 的坏情况**：测试在临时目录里用 `zip` 现场拼 jar（改 `neoforge.mods.toml` 的版本、modId，放一张用 `random_chance` 的战利品表），不进仓库。
 - **端到端**：client 加测试视图 `--ui-test windows`：超平坦世界里在相机前面摆一排窗户（开、关、连体、百叶、窗帘），`--offscreen --out` 截图；检查截图里窗户所在的格子没有缺失贴图的品红色。另外用 `--world rmc-test-*` 开一次新世界、退出，检查存档版本是 3、名字是全名。
