@@ -1054,6 +1054,8 @@ impl App {
                     c.camera_type = camera::CameraType::ThirdBack;
                     c.act(Act::Forward, true);
                 }
+                // 窗户模组的一排窗户（mod-registry 13.1，配 tools/模组接口/窗户截图检查.py）。
+                "windows" => self.windows_scene(),
                 // 全部方块各放一个（每种一格，隔一格），检查形状用。
                 "blocks" => {
                     let r = world::blocks::reg();
@@ -2201,6 +2203,45 @@ impl App {
             c.player.pos = m.pos().as_dvec3() + DVec3::new(0.5, 0.0, -2.0);
             self.home_open = Some(m);
         }
+    }
+
+    /// `--ui-test windows`（openspec 变更 mod-registry 任务 13.1）：在 (-6..=6, 64..=65, 0) 摆一排窗户模组的方块（平开窗开关、
+    /// 连体窗一行、竖排窗、百叶窗、窗帘、护窗板、哥特窗、箭孔、马赛克玻璃和玻璃板、单向玻璃），状态直接写好、不走放置。
+    /// 相机用 `--start` 放（截图脚本放在 (0.5, 64, 6.5) 朝北）。窗户模组没装时少的那几格写一行说明。
+    fn windows_scene(&mut self) {
+        let r = world::blocks::reg();
+        let row: [(i32, i32, &str); 22] = [
+            (-6, 64, "mcwwindows:oak_window2[facing=north,windowstate=closed]"),
+            (-6, 65, "mcwwindows:oak_window2[facing=north,windowstate=locked]"),
+            (-5, 64, "mcwwindows:oak_window2[facing=north,windowstate=open_left]"),
+            (-4, 64, "mcwwindows:oak_window2[facing=north,windowstate=open_right]"),
+            (-3, 64, "mcwwindows:oak_window[facing=north,part=bot_r]"),
+            (-2, 64, "mcwwindows:oak_window[facing=north,part=bot_l]"),
+            (-3, 65, "mcwwindows:oak_window[facing=north,part=top_r]"),
+            (-2, 65, "mcwwindows:oak_window[facing=north,part=top_l]"),
+            (-1, 64, "mcwwindows:oak_pane_window[facing=north,part=above,windowstate=closed]"),
+            (-1, 65, "mcwwindows:oak_pane_window[facing=north,part=below,windowstate=open_left]"),
+            (0, 64, "mcwwindows:oak_blinds[facing=south,blindsstate=closed,part=top]"),
+            (0, 65, "mcwwindows:oak_blinds[facing=south,blindsstate=raised,part=bottom]"),
+            (1, 64, "mcwwindows:red_curtain[facing=east,tied=left]"),
+            (1, 65, "mcwwindows:oak_curtain_rod[facing=south]"),
+            (2, 64, "mcwwindows:oak_shutter[facing=east,open=false,hinge=left]"),
+            (2, 65, "mcwwindows:oak_shutter[facing=east,open=true,hinge=right]"),
+            (3, 64, "mcwwindows:end_brick_gothic[facing=south,open=false,part=top]"),
+            (3, 65, "mcwwindows:end_brick_gothic[facing=south,open=true,part=bottom]"),
+            (4, 64, "mcwwindows:prismarine_brick_arrow_slit[facing=west,part=base]"),
+            (5, 64, "mcwwindows:white_mosaic_glass[part=base]"),
+            (5, 65, "mcwwindows:white_mosaic_glass_pane[east=true,west=true]"),
+            (6, 64, "mcwwindows:one_way_glass[facing=west]"),
+        ];
+        let mut list = Vec::with_capacity(row.len());
+        for (x, y, spec) in row {
+            match r.parse(spec) {
+                Some(id) if r.block_ident(id).namespace() == "mcwwindows" => list.push(([x, y, 0], id)),
+                _ => eprintln!("窗户测试视图：没有方块 {spec}（窗户模组没装？）"),
+            }
+        }
+        self.streamer.set_blocks(&list);
     }
 
     fn farm_scene(&mut self, what: &str) {
