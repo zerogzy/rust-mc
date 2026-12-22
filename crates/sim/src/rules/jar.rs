@@ -79,28 +79,53 @@ fn item_tags(j: &mut Value, jars: &modjar::Jars) {
     }
 }
 
+/// 一条配方为什么不加载。
+enum Fail {
+    /// 用到本项目砍掉的原版物品（`minecraft:` 命名空间、注册表里没有）：不写警告（design.md D9）。
+    Cut,
+    /// 写法不支持、别的命名空间的物品找不到：写警告。
+    Bad(String),
+}
+
+impl From<&str> for Fail {
+    fn from(s: &str) -> Self {
+        Fail::Bad(s.to_string())
+    }
+}
+
+impl From<String> for Fail {
+    fn from(s: String) -> Self {
+        Fail::Bad(s)
+    }
+}
+
+/// 物品 `id` 找不到时：原版命名空间的当作砍掉的。
+fn missing_item(id: &str, what: &str) -> Fail {
+    if id.contains(':') && !id.starts_with("minecraft:") { Fail::Bad(format!("{what} {id} 不存在")) } else { Fail::Cut }
+}
+
 /// 一个材料（26.3 `Ingredient`）转成内部写法：`a|b`、`#短标签名`。认不出的返回 Err（缺的 id 或标签）。
-fn ingredient(j: &Value, v: &Value) -> Result<String, String> {
-    let one = |s: &str| -> Result<String, String> {
+fn ingredient(j: &Value, v: &Value) -> Result<String, Fail> {
+    let one = |s: &str| -> Result<String, Fail> {
         match s.strip_prefix('#') {
             Some(t) if j["tags"].get(short(t)).is_some() => Ok(format!("#{}", short(t))),
-            Some(_) => Err(format!("标签 {s} 不存在")),
+            Some(_) => Err(format!("标签 {s} 不存在").into()),
             None if reg().item(s).is_some() => Ok(s.to_string()),
-            None => Err(format!("物品 {s} 不存在")),
+            None => Err(missing_item(s, "物品")),
         }
     };
     match v {
         Value::String(s) => one(s),
-        Value::Array(l) if !l.is_empty() => l.iter().map(|x| x.as_str().ok_or_else(|| format!("材料写法 {x} 不认识")).and_then(one)).collect::<Result<Vec<_>, _>>().map(|l| l.join("|")),
-        v => Err(format!("材料写法 {v} 不认识")),
+        Value::Array(l) if !l.is_empty() => l.iter().map(|x| x.as_str().ok_or_else(|| Fail::from(format!("材料写法 {x} 不认识"))).and_then(one)).collect::<Result<Vec<_>, _>>().map(|l| l.join("|")),
+        v => Err(format!("材料写法 {v} 不认识").into()),
     }
 }
 
 /// 产出（`ItemStackTemplate`）：`{id, count}`；带 `components` 的不支持。
-fn result(v: &Value) -> Result<(String, u64), String> {
+fn result(v: &Value) -> Result<(String, u64), Fail> {
     let id = v["id"].as_str().ok_or("产出没有 id")?;
     if reg().item(id).is_none() {
-        return Err(format!("产出的物品 {id} 不存在"));
+        return Err(missing_item(id, "产出的物品"));
     }
     if v.get("components").is_some_and(|c| c.as_object().is_none_or(|m| !m.is_empty())) {
         return Err("产出带 components".into());
@@ -125,17 +150,18 @@ fn recipes(j: &mut Value, jars: &modjar::Jars) {
         };
         match made {
             Ok((list, r)) => j[list].as_array_mut().expect("规则表没有配方表").push(r),
-            Err(e) => warn(format!("配方 {name}（{ty}）不加载：{e}")),
+            Err(Fail::Cut) => {}
+            Err(Fail::Bad(e)) => warn(format!("配方 {name}（{ty}）不加载：{e}")),
         }
     }
 }
 
 /// `ShapedRecipePattern`：各行一样宽，图案里的字符都在 `key` 里（空格是空格子）。
-fn shaped(j: &Value, v: &Value) -> Result<(usize, Vec<String>, String, u64), String> {
+fn shaped(j: &Value, v: &Value) -> Result<(usize, Vec<String>, String, u64), Fail> {
     let rows: Vec<&str> = v["pattern"].as_array().ok_or("没有 pattern")?.iter().map(|r| r.as_str().ok_or("pattern 的一行不是字符串")).collect::<Result<_, _>>()?;
     let w = rows.first().map_or(0, |r| r.chars().count());
     if rows.is_empty() || w == 0 || rows.len() > 3 || w > 3 || rows.iter().any(|r| r.chars().count() != w) {
-        return Err(format!("pattern {rows:?} 不合 3×3 以内、各行一样宽"));
+        return Err(format!("pattern {rows:?} 不合 3×3 以内、各行一样宽").into());
     }
     let key = v["key"].as_object().ok_or("没有 key")?;
     let mut cells = Vec::new();
@@ -149,10 +175,10 @@ fn shaped(j: &Value, v: &Value) -> Result<(usize, Vec<String>, String, u64), Str
     Ok((w, cells, out, n))
 }
 
-fn shapeless(j: &Value, v: &Value) -> Result<(Vec<String>, String, u64), String> {
+fn shapeless(j: &Value, v: &Value) -> Result<(Vec<String>, String, u64), Fail> {
     let l = v["ingredients"].as_array().ok_or("没有 ingredients")?;
     if l.is_empty() || l.len() > 9 {
-        return Err(format!("材料 {} 个，要 1～9 个", l.len()));
+        return Err(format!("材料 {} 个，要 1～9 个", l.len()).into());
     }
     let key = l.iter().map(|x| ingredient(j, x)).collect::<Result<Vec<_>, _>>()?;
     let (out, n) = result(&v["result"])?;
