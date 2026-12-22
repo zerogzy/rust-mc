@@ -100,7 +100,7 @@ impl Registrar<'_> {
     pub fn block(&mut self, path: &str, props: BlockProps, behavior: impl BlockBehaviour) -> BlockKey {
         let Some(id) = self.own_id("方块", path) else { return BlockKey::NONE };
         let b = self.content.get_or_insert_with(Builder::vanilla);
-        match b.block(id, &props, &mut |s| crate::behavior::shapes_of(&behavior, s)) {
+        match b.block_lit(id, &props, &mut |s| (crate::behavior::shapes_of(&behavior, s), behavior.get_light_dampening(s))) {
             Ok(default) => {
                 let block = b.registry().state(default).block;
                 self.behaviors.push((block, Box::new(behavior)));

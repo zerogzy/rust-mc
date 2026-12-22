@@ -287,7 +287,57 @@ pub struct Shapes {
     pub occlusion: Vec<Box6>,
 }
 
+#[cfg(test)]
 const FULL: Box6 = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+const EPS: f32 = 1e-5;
+
+/// 形状是不是整格（26.3 `Block.isShapeFullBlock`：和整格一模一样）：没有伸出这一格的部分，按 1/16 的格子看里面全满。
+fn is_full(s: &[Box6]) -> bool {
+    s.iter().all(|b| (0..3).all(|i| b[i] >= -EPS && b[i + 3] <= 1.0 + EPS))
+        && (0..16).all(|x| {
+        (0..16).all(|y| {
+            (0..16).all(|z| {
+                let c = [(x as f32 + 0.5) / 16.0, (y as f32 + 0.5) / 16.0, (z as f32 + 0.5) / 16.0];
+                s.iter().any(|b| (0..3).all(|i| b[i] <= c[i] && c[i] <= b[i + 3]))
+            })
+        })
+    })
+}
+
+/// 形状在方向 `d`（E W UP DOWN S N）那个面上盖住了哪些格（按 1/16 分 16×16，只算贴着这个面的盒子）。
+/// 下标：UP/DOWN 是 (x, z)，E/W 是 (z, y)，S/N 是 (x, y)。
+fn face(s: &[Box6], d: usize) -> [[bool; 16]; 16] {
+    // 法线轴、面上的两个轴
+    let (axis, max, a, b) = match d {
+        0 => (0, true, 2, 1),
+        1 => (0, false, 2, 1),
+        2 => (1, true, 0, 2),
+        3 => (1, false, 0, 2),
+        4 => (2, true, 0, 1),
+        _ => (2, false, 0, 1),
+    };
+    let mut out = [[false; 16]; 16];
+    for bx in s {
+        let touches = if max { bx[axis + 3] >= 1.0 - EPS } else { bx[axis] <= EPS };
+        if !touches {
+            continue;
+        }
+        for (u, row) in out.iter_mut().enumerate() {
+            for (v, cell) in row.iter_mut().enumerate() {
+                let (cu, cv) = ((u as f32 + 0.5) / 16.0, (v as f32 + 0.5) / 16.0);
+                if bx[a] <= cu && cu <= bx[a + 3] && bx[b] <= cv && cv <= bx[b + 3] {
+                    *cell = true;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// 这个面整面都盖住了（26.3 `Block.isFaceFull`）。
+fn face_full(s: &[Box6], d: usize) -> bool {
+    face(s, d).iter().all(|r| r.iter().all(|&c| c))
+}
 
 // ---------------- 建表 ----------------
 
@@ -330,6 +380,12 @@ impl Builder {
     ///
     /// id 已经有了（方块或别名之外的同名方块）时报错，报错里含有 id。
     pub fn block(&mut self, id: Identifier, props: &BlockProps, shapes: &mut dyn FnMut(&StateView) -> Shapes) -> Result<BlockId, String> {
+        self.block_lit(id, props, &mut |s| (shapes(s), None))
+    }
+
+    /// 同 [`Self::block`]，另外每个状态给出挡光多少（26.3 `getLightDampening`）；None 照 26.3 的默认算法：
+    /// 遮挡形状是整格（`isSolidRender`）挡 15，否则轮廓不是整格（`propagatesSkylightDown`）挡 0，再否则挡 1。
+    pub fn block_lit(&mut self, id: Identifier, props: &BlockProps, shapes: &mut dyn FnMut(&StateView) -> (Shapes, Option<u8>)) -> Result<BlockId, String> {
         if self.reg.registered_block(id.as_str()).is_some() {
             return Err(format!("方块 {id} 重复注册"));
         }
@@ -357,17 +413,52 @@ impl Builder {
         if base as u64 + count as u64 >= super::ITEM_BASE as u64 {
             return Err(format!("方块 {id}：方块状态超过上限 {}", super::ITEM_BASE));
         }
-        // 形状对每个状态算一次（design.md D4）；遮挡、挡光、支撑面在第 7 组按 26.3 补齐
+        // 形状对每个状态算一次（design.md D4）；遮挡、挡光、支撑面照 26.3 BlockStateBase.initCache 的默认算法算好
         let mut states = Vec::with_capacity(count as usize);
         for i in 0..count {
-            let s = shapes(&StateView { props: &list, index: i });
+            let (s, dampen) = shapes(&StateView { props: &list, index: i });
             let collision: &[Box6] = if props.collision { &s.collision } else { &[] };
             let mut flags = 0;
+            // canOcclude 为假时遮挡形状是空的
+            let occlusion: &[Box6] = if props.occlusion { &s.occlusion } else { &[] };
             if props.occlusion {
                 flags |= flag::CAN_OCCLUDE;
             }
-            if collision == [FULL] {
-                flags |= flag::COLLISION_FULL;
+            let collision_full = is_full(collision);
+            let solid = is_full(occlusion);
+            if collision_full {
+                // isCollisionShapeFullBlock；getShadeBrightness 0.2；isRedstoneConductor 的默认
+                flags |= flag::COLLISION_FULL | flag::SHADE | flag::CONDUCTOR;
+            }
+            if solid {
+                flags |= flag::SOLID_RENDER;
+            }
+            // propagatesSkylightDown：轮廓不是整格（模组方块现在没有流体）
+            let sky_down = !is_full(&s.outline);
+            if sky_down {
+                flags |= flag::SKY_DOWN;
+            }
+            let dampen = dampen.unwrap_or(if solid { 15 } else if sky_down { 0 } else { 1 }).min(15);
+            // isLightPermeable
+            if !solid || dampen == 0 {
+                flags |= flag::LIGHT_PERMEABLE;
+            }
+            // 遮挡面：整面的记 1；不是整面的记 0（不剔除邻居）。原版的局部面形状只导出了两两比较的表、没有形状本身，
+            // 算不出和它们的比较，所以局部的面按"不遮挡"算：多画几个面，不会少画。
+            let occ: [u8; 6] = std::array::from_fn(|d| face_full(occlusion, d) as u8);
+            // isFaceSturdy：支撑形状（默认就是碰撞形状）的面，FULL 整面、CENTER 中间那一小块、RIGID 边上一圈
+            let mut sturdy = 0u32;
+            for d in 0..6 {
+                let f = face(collision, d);
+                let ok = |cell: &dyn Fn(usize, usize) -> bool| (0..16).all(|u| (0..16).all(|v| !cell(u, v) || f[u][v]));
+                let full = ok(&|_, _| true);
+                let center = ok(&|u, v| if d == 2 || d == 3 { (7..9).contains(&u) && (7..9).contains(&v) } else { (7..9).contains(&u) && v < 10 });
+                let rigid = if d == 2 || d == 3 { ok(&|u, v| !((2..14).contains(&u) && (2..14).contains(&v))) } else { full };
+                for (k, on) in [full, center, rigid].into_iter().enumerate() {
+                    if on {
+                        sturdy |= 1 << (d * 3 + k);
+                    }
+                }
             }
             if props.random_ticks {
                 flags |= flag::RANDOM_TICK;
@@ -376,7 +467,7 @@ impl Builder {
                 flags |= flag::LAVA_IGNITES;
             }
             let (collision, outline) = (self.shape(collision)?, self.shape(&s.outline)?);
-            states.push(State { block: at, collision, outline, light: props.light, dampen: 0, flags, fluid: 0, occ: [0; 6], sturdy: 0, special: 0 });
+            states.push(State { block: at, collision, outline, light: props.light, dampen, flags, fluid: 0, occ, sturdy, special: 0 });
         }
         self.reg.states.extend(states);
         let s = props.sound.unwrap_or(SoundType::STONE);
@@ -941,5 +1032,37 @@ mod tests {
         cell.get_or_default();
         let e = cell.install(with_widget().finish().unwrap()).err().expect("应报错");
         assert!(e.contains("冻结") && e.contains("touched_before_install"), "{e}");
+    }
+
+    /// 注册时算的挡光、遮挡面、支撑面照 26.3 的默认算法（任务 7.4）。
+    #[test]
+    fn light_faces_and_support_like_26_3() {
+        use crate::blocks::Support;
+        let mut b = Builder::vanilla();
+        let slab = [0.0, 0.0, 0.0, 1.0, 0.5, 1.0];
+        let shapes = |s: Box6| Shapes { outline: vec![s], collision: vec![s], occlusion: vec![s] };
+        let cube = b.block(id("rmc_test_a:cube"), &BlockProps::of(), &mut |_| shapes(FULL)).unwrap();
+        let half = b.block(id("rmc_test_a:half"), &BlockProps::of(), &mut |_| shapes(slab)).unwrap();
+        let clear = b.block(id("rmc_test_a:clear"), &BlockProps::of().no_occlusion(), &mut |_| shapes(FULL)).unwrap();
+        let tall = b.block(id("rmc_test_a:tall"), &BlockProps::of(), &mut |_| shapes([0.0, 0.0, 0.0, 1.0, 1.5, 1.0])).unwrap();
+        let lit = b.block_lit(id("rmc_test_a:lit"), &BlockProps::of().no_occlusion(), &mut |_| (shapes(FULL), Some(3))).unwrap();
+        let r = b.finish().unwrap();
+        let s = |id: BlockId| *r.state(id);
+        // 整格不透明：挡 15，六面遮挡，六面都能支撑
+        assert_eq!((s(cube).dampen, s(cube).occ), (15, [1; 6]));
+        assert!(s(cube).flag(flag::SOLID_RENDER) && s(cube).flag(flag::COLLISION_FULL) && !s(cube).flag(flag::SKY_DOWN));
+        assert!((0..6).all(|d| s(cube).sturdy(d, Support::Full) && s(cube).sturdy(d, Support::Center) && s(cube).sturdy(d, Support::Rigid)));
+        // 下半砖：天光透下去、挡 0；只有底面遮挡；顶面不能支撑，底面整面能
+        assert_eq!((s(half).dampen, s(half).occ), (0, [0, 0, 0, 1, 0, 0]));
+        assert!(s(half).flag(flag::SKY_DOWN) && !s(half).flag(flag::SOLID_RENDER));
+        assert!(!s(half).sturdy(2, Support::Center) && s(half).sturdy(3, Support::Full));
+        // 侧面只有下半截：CENTER 要 0..10/16 高，盖不住
+        assert!(!s(half).sturdy(0, Support::Center));
+        // 不遮挡的整格：不剔除邻居，轮廓是整格所以天光不透、挡 1
+        assert_eq!((s(clear).dampen, s(clear).occ), (1, [0; 6]));
+        // 高出一格的碰撞不算整格
+        assert!(!s(tall).flag(flag::COLLISION_FULL));
+        // 注册时给了挡光的照给的
+        assert_eq!(s(lit).dampen, 3);
     }
 }
