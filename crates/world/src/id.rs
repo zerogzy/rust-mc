@@ -78,23 +78,30 @@ impl Identifier {
         self.full
     }
 
-    /// 已经检查过的命名空间和路径 → 驻留的名字。
+    /// 已经检查过的命名空间和路径 → 驻留的名字。先在栈上拼出 `ns:path` 去查，第一次见到的名字才分配、驻留。
     fn intern(ns: &str, path: &str) -> Identifier {
         static TABLE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<&'static str>>> = std::sync::LazyLock::new(Default::default);
         let colon = u16::try_from(ns.len()).expect("命名空间太长");
+        let len = ns.len() + 1 + path.len();
+        let mut buf = [0u8; 256];
+        let long;
+        let key: &str = if len <= buf.len() {
+            buf[..ns.len()].copy_from_slice(ns.as_bytes());
+            buf[ns.len()] = b':';
+            buf[ns.len() + 1..len].copy_from_slice(path.as_bytes());
+            // 检查过的命名空间和路径只有 ASCII
+            std::str::from_utf8(&buf[..len]).expect("名字不是 ASCII")
+        } else {
+            long = format!("{ns}:{path}");
+            &long
+        };
         let mut t = TABLE.lock().unwrap_or_else(|e| e.into_inner());
-        let full = {
-            let mut s = String::with_capacity(ns.len() + 1 + path.len());
-            s.push_str(ns);
-            s.push(':');
-            s.push_str(path);
-            match t.get(s.as_str()) {
-                Some(&f) => f,
-                None => {
-                    let f: &'static str = Box::leak(s.into_boxed_str());
-                    t.insert(f);
-                    f
-                }
+        let full = match t.get(key) {
+            Some(&f) => f,
+            None => {
+                let f: &'static str = Box::leak(key.to_owned().into_boxed_str());
+                t.insert(f);
+                f
             }
         };
         Identifier { full, colon }
@@ -202,5 +209,15 @@ mod tests {
         let x = Identifier::parse("z:a").unwrap();
         let y = Identifier::parse("a:b").unwrap();
         assert!(x < y);
+    }
+
+    /// 比栈上缓冲长的名字也一样驻留。
+    #[test]
+    fn long_names_interned() {
+        let path = "p/".repeat(200);
+        let a = Identifier::of("rmc_test_a", &path).unwrap();
+        let b = Identifier::parse(&format!("rmc_test_a:{path}")).unwrap();
+        assert!(std::ptr::eq(a.as_str(), b.as_str()));
+        assert_eq!(a.path(), path);
     }
 }
