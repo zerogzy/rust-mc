@@ -815,8 +815,9 @@ impl Edits<'_> {
         if f & fluid::WATER != 0 && kind(id) != Kind::Liquid { base("water") } else { AIR }
     }
 
-    /// 写进一格之后的全部后果，除了形状更新（Edits::set 里接着做）。
-    pub(crate) fn changed(&mut self, p: IVec3, was: BlockId, id: BlockId) {
+    /// 写进一格之后的全部后果，除了形状更新（Edits::set 里接着做）。返回要不要接着做形状更新：有模组方块参与时由
+    /// [`Edits::mod_changed`] 决定（26.3 `Level.setBlock` 在通知邻居之前看这一格还是不是新状态），没有时总是 true。
+    pub(crate) fn changed(&mut self, p: IVec3, was: BlockId, id: BlockId) -> bool {
         self.put(p, id);
         let r = reg();
         let (a, b) = (*r.state(was), *r.state(id));
@@ -957,8 +958,9 @@ impl Edits<'_> {
             self.analog_changed(p);
         }
         if crate::behavior::any() {
-            self.mod_changed(p, was, id);
+            return self.mod_changed(p, was, id);
         }
+        true
     }
 
     /// Level.updateNeighbourForOutputSignal：旁边（或隔一个实心方块）的比较器重算。

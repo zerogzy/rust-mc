@@ -1,5 +1,5 @@
 //! 测试模组 `rmc_test_a` 的方块（规格 block-behavior 里的 `toggle`、`keyhole`、`facing`、`picky`、`watcher`、
-//! `needs_floor`、`ticker`、`delay`、`tall`，design.md D13；`shifty`、`fragile` 是审查后补的）。每个方法把调用记进本线程的记录 [`calls`]，供断言。
+//! `needs_floor`、`ticker`、`delay`、`tall`，design.md D13；`shifty`、`fragile`、`meddler` 是审查后补的）。每个方法把调用记进本线程的记录 [`calls`]，供断言。
 //! 记录按线程分：一个测试在自己的线程里跑，并行的测试互不干扰。
 
 use sim::behavior::{BlockBehaviour, BlockCtx, BlockView, Box6, Hit, InteractionResult, PlaceCtx, Player, StateView};
@@ -208,6 +208,18 @@ impl BlockBehaviour for Fragile {
     }
 }
 
+/// `meddler`：收到邻居变化时把发来变化的那一格改成泥土（标志 2|16，不再引起任何更新）（审查意见 S11：邻居在通知里改掉
+/// 那一格以后，26.3 照样用原来要写的状态做形状更新）。
+struct Meddler;
+
+impl BlockBehaviour for Meddler {
+    fn neighbor_changed(&self, c: &mut BlockCtx, _state: BlockId, _pos: IVec3, from: IVec3) {
+        if let Some(dirt) = reg().default_of("minecraft:dirt") {
+            c.set_block(from, dirt, 2 | 16);
+        }
+    }
+}
+
 /// `tall`：碰撞形状高 1.5 格（像栅栏），轮廓是整格。
 struct Tall;
 
@@ -241,6 +253,8 @@ pub(crate) fn register(r: &mut Registrar) {
     let b = r.block("shifty", BlockProps::of().prop(Property::bool("on")), Shifty);
     r.block_item(b, item());
     let b = r.block("fragile", BlockProps::of(), Fragile);
+    r.block_item(b, item());
+    let b = r.block("meddler", BlockProps::of(), Meddler);
     r.block_item(b, item());
     r.attachment(COUNTER_PATH, AttachmentType::builder(|| 0u32).serialize().copy_on_death().build());
     r.attachment(SCRATCH_PATH, AttachmentType::builder(|| 0u32).build());

@@ -1,4 +1,4 @@
-//! 模组方块行为派发的细节，照 26.3 `Level.setBlock`、`NeighborUpdater`（统一审查第 1 轮的 S2、S4、S5、S6）。
+//! 模组方块行为派发的细节，照 26.3 `Level.setBlock`、`NeighborUpdater`（统一审查第 1 轮的 S2、S4、S5、S6，第 2 轮的 S11）。
 //! 规格 block-behavior 只写了派发的结果，这里测先后和条件，不是场景测试。
 
 use glam::IVec3;
@@ -87,4 +87,23 @@ fn tick_only_for_the_block_that_scheduled_it() {
     g.tick(4);
     let ticked: Vec<IVec3> = calls().into_iter().filter_map(|c| if let Call::Tick { pos, .. } = c { Some(pos) } else { None }).collect();
     assert_eq!(ticked, vec![other], "只有读档带来的那个计划刻该调到 delay 的 tick");
+}
+
+/// 邻居在收到邻居变化时把这一格改掉（标志 18），26.3 `Level.setBlock` 照样做形状更新，用的是原来要写的状态：
+/// 在 P0 放 delay → 西边的 meddler 把 P0 改成泥土 → 东边的 watcher 照样收到形状更新，邻居是 delay。
+#[test]
+fn neighbor_changing_the_cell_keeps_shape_update() {
+    clear_calls();
+    let (mut g, _r) = game();
+    let (west, east) = (P0 - IVec3::X, P0 + IVec3::X);
+    g.world.set(west, block("rmc_test_a:meddler"));
+    g.world.set(east, block("rmc_test_a:watcher"));
+    let delay = block("rmc_test_a:delay");
+    g.apply(vec![Cmd::SetBlock(P0, delay)]);
+    assert_eq!(g.world.block(P0), block("minecraft:dirt"), "meddler 应把 P0 改成泥土");
+    assert!(
+        calls().contains(&Call::UpdateShape { block: "watcher", pos: east, dir: sim::place::W, neighbor: delay }),
+        "东边的 watcher 应收到邻居是 delay 的形状更新，记录：{:?}",
+        calls()
+    );
 }

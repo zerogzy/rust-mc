@@ -382,7 +382,9 @@ impl Edits<'_> {
     /// 写进一格以后（`Edits::changed` 的最后，装了模组方块时才进来）：照 26.3 `LevelChunk.setBlockState` 和
     /// `Level.setBlock` 的顺序，换了方块时先调原来方块的 `affect_neighbors_after_removal`，再调新方块的 `on_place`，
     /// 这一格仍是新状态时再让六个邻居里的模组方块按 26.3 `NeighborUpdater.UPDATE_ORDER` 收到 `neighbor_changed`（有 `UPDATE_NEIGHBORS` 时）。形状更新在 `Edits::set` 里接着做。
-    pub(crate) fn mod_changed(&mut self, p: IVec3, was: BlockId, id: BlockId) {
+    /// 返回 26.3 `Level.setBlock` 里 `newState == blockState` 那一刻（`on_place` 之后、通知邻居之前）这一格还是不是 `id`：
+    /// 是才接着通知邻居和做形状更新；之后邻居在通知里怎么改这一格都不影响。
+    pub(crate) fn mod_changed(&mut self, p: IVec3, was: BlockId, id: BlockId) -> bool {
         use crate::level::{Kind, kind};
         let r = world::blocks::reg();
         let flags = self.set_flags;
@@ -395,7 +397,7 @@ impl Edits<'_> {
         }
         // 26.3 `LevelChunk.setBlockState`：这一格已经不是新方块了（被上面改掉）就返回 null，onPlace 和后面的通知都没有
         if !r.same_block(self.get(p), id) {
-            return;
+            return false;
         }
         if flags & UPDATE_SKIP_ON_PLACE == 0
             && kind(id) == Kind::Mod
@@ -405,7 +407,7 @@ impl Edits<'_> {
         }
         // 26.3 `Level.setBlock`：这一格已经不是刚写进去的状态（被 onPlace 改掉）就不通知邻居
         if self.get(p) != id {
-            return;
+            return false;
         }
         if flags & UPDATE_NEIGHBORS != 0 {
             // 26.3 `NeighborUpdater.UPDATE_ORDER`：W E DOWN UP N S
@@ -420,6 +422,7 @@ impl Edits<'_> {
                 }
             }
         }
+        true
     }
 
     /// 右键的模组分支（26.3 `ServerPlayerGameMode#useItemOn` 里方块那一段）：先 `use_item_on`；交给空手处理而且是

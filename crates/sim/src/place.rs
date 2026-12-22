@@ -467,10 +467,12 @@ impl<'a> Edits<'a> {
         if was == id {
             return;
         }
-        self.changed(p, was, id);
-        // 26.3 `Level.setBlock`：这一格已经不是刚写进去的状态（被模组方块的 onPlace 等改掉）就不做形状更新。
-        // 只在有模组方块参与时这样判断，原版和老模块的连带改动照旧
-        if self.get(p) != id && (crate::level::kind(was) == crate::level::Kind::Mod || crate::level::kind(id) == crate::level::Kind::Mod) {
+        let stays = self.changed(p, was, id);
+        // 26.3 `Level.setBlock`：通知邻居之前这一格已经不是刚写进去的状态（被模组方块的 onPlace 等改掉）就不做形状更新；
+        // 是的话照样做，邻居收到的是原来要写的状态，之后邻居在通知里改了这一格也一样（`updateNeighbourShapes(pos, newState)`）。
+        // 只在有模组方块参与时这样做，原版和老模块的连带改动照旧（看这一格现在是什么）
+        let modded = crate::level::kind(was) == crate::level::Kind::Mod || crate::level::kind(id) == crate::level::Kind::Mod;
+        if modded && !stays {
             return;
         }
         // HangingTomatoBlock：吊着的番茄没了，绳子留下
@@ -488,7 +490,7 @@ impl<'a> Edits<'a> {
             if old == AIR {
                 continue;
             }
-            let new = self.update_shape(old, n, opposite(d), self.get(p));
+            let new = self.update_shape(old, n, opposite(d), if modded { id } else { self.get(p) });
             self.observe(n, old, opposite(d));
             if new != old {
                 if new == AIR {
