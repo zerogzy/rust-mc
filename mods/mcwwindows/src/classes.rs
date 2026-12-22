@@ -6,7 +6,7 @@
 
 //! 窗户模组的 14 个方块类（`com/mcwwindows/kikoz/objects/*` 和原版 `StainedGlassPaneBlock`）。
 //!
-//! 这里是状态属性、默认状态、轮廓、碰撞、挡光；右键、连动这些行为在第 12 组照字节码写。
+//! 状态属性、默认状态、轮廓、碰撞、挡光，以及放置、形状更新、右键、连动这些行为（第 12 组照字节码写）。
 //!
 //! 照原样（26.3 里失效的覆写，按没有覆写算）：
 //! - `Blinds.getLightBlock(BlockState, BlockGetter, BlockPos)`（关上时挡 15）：26.3 的方法是 `getLightDampening(BlockState)`，
@@ -14,7 +14,8 @@
 //! - `Shutter.getOcclusionShape(BlockState, BlockGetter, BlockPos)`（空的遮挡形状）：26.3 是 `getOcclusionShape(BlockState)`，
 //!   不会被调用，遮挡形状仍是轮廓。
 
-use modapi::{BlockBehaviour, BlockKey, BlockProps, Box6, Property, Push, Registrar, StateView};
+use modapi::{BlockBehaviour, BlockCtx, BlockId, BlockKey, BlockProps, BlockView, Box6, Hit, IVec3, InteractionResult, PlaceCtx, Player, Property, Push, Registrar, Slot, StateView};
+use std::sync::atomic::AtomicBool;
 
 /// 方块用的是哪个类。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,10 +42,10 @@ pub fn register(r: &mut Registrar, path: &str, props: BlockProps, class: Class) 
     match class {
         Class::ArrowSill => r.block(path, window_base(props), ArrowSill),
         Class::Blinds => r.block(path, Blinds::props(props), Blinds),
-        Class::ConnectedWindow => r.block(path, ConnectedWindow::props(props), ConnectedWindow),
+        Class::ConnectedWindow => r.block(path, ConnectedWindow::props(props), ConnectedWindow::default()),
         Class::Curtain => r.block(path, Curtain::props(props), Curtain),
         Class::CurtainRod => r.block(path, props.prop(facing()), CurtainRod),
-        Class::GothicWindow => r.block(path, window_base(props).prop(Property::bool("open")).default_value("open", "false"), GothicWindow),
+        Class::GothicWindow => r.block(path, window_base(props).prop(Property::bool("open")).default_value("open", "false"), GothicWindow::default()),
         Class::MosaicBlock => r.block(path, props.prop(window_part()), MosaicBlock),
         Class::OneWayGlass => r.block(path, props.prop(facing()), OneWayGlass),
         Class::OneWayPane => r.block(path, props.prop(facing()), OneWayPane),
@@ -132,6 +133,14 @@ fn window_collision(s: &StateView) -> Vec<Box6> {
 }
 
 impl BlockBehaviour for WindowBarred {
+    fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
+        let _ = c;
+        todo!()
+    }
+    fn use_item_on(&self, c: &mut BlockCtx, stack: Slot, state: BlockId, pos: IVec3, player: &Player, hit: Hit) -> InteractionResult {
+        let _ = (c, stack, state, pos, player, hit);
+        todo!()
+    }
     fn shape(&self, s: &StateView) -> Vec<Box6> {
         window_shape(s)
     }
@@ -144,6 +153,18 @@ impl BlockBehaviour for WindowBarred {
 pub struct Window;
 
 impl BlockBehaviour for Window {
+    fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
+        let _ = c;
+        todo!()
+    }
+    fn update_shape(&self, c: &BlockView, state: BlockId, pos: IVec3, dir: usize, neighbor: BlockId) -> BlockId {
+        let _ = (c, state, pos, dir, neighbor);
+        todo!()
+    }
+    fn use_item_on(&self, c: &mut BlockCtx, stack: Slot, state: BlockId, pos: IVec3, player: &Player, hit: Hit) -> InteractionResult {
+        let _ = (c, stack, state, pos, player, hit);
+        todo!()
+    }
     fn shape(&self, s: &StateView) -> Vec<Box6> {
         window_shape(s)
     }
@@ -153,7 +174,12 @@ impl BlockBehaviour for Window {
 }
 
 /// `ConnectedWindow`（连通窗）：`FACING` 只有 north、east，`PART` 是 16 种 `ConnectionStatus`，默认 north、base。
-pub struct ConnectedWindow;
+///
+/// `wasInteractedWith` 是方块对象上的字段（不是方块状态），每个注册的连通窗方块一份、所有格子共用。
+#[derive(Default)]
+pub struct ConnectedWindow {
+    interacted: AtomicBool,
+}
 
 impl ConnectedWindow {
     fn props(p: BlockProps) -> BlockProps {
@@ -166,6 +192,22 @@ impl ConnectedWindow {
 }
 
 impl BlockBehaviour for ConnectedWindow {
+    fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
+        let _ = c;
+        todo!()
+    }
+    fn on_place(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, old: BlockId) {
+        let _ = (c, state, pos, old);
+        todo!()
+    }
+    fn update_shape(&self, c: &BlockView, state: BlockId, pos: IVec3, dir: usize, neighbor: BlockId) -> BlockId {
+        let _ = (c, state, pos, dir, neighbor);
+        todo!()
+    }
+    fn use_item_on(&self, c: &mut BlockCtx, stack: Slot, state: BlockId, pos: IVec3, player: &Player, hit: Hit) -> InteractionResult {
+        let _ = (c, stack, state, pos, player, hit);
+        todo!()
+    }
     fn shape(&self, s: &StateView) -> Vec<Box6> {
         pane(s)
     }
@@ -236,6 +278,14 @@ static ARROW_SILL: [[&[Box6]; 4]; 4] = [
 ];
 
 impl BlockBehaviour for ArrowSill {
+    fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
+        let _ = c;
+        todo!()
+    }
+    fn update_shape(&self, c: &BlockView, state: BlockId, pos: IVec3, dir: usize, neighbor: BlockId) -> BlockId {
+        let _ = (c, state, pos, dir, neighbor);
+        todo!()
+    }
     fn shape(&self, s: &StateView) -> Vec<Box6> {
         // 照原样：east → WEST*，west → EAST*
         let row = match facing_of(s) {
@@ -256,9 +306,26 @@ impl BlockBehaviour for ArrowSill {
 
 /// `GothicWindow`（哥特窗）：`PART`、`FACING`、`OPEN`，默认 open=false、north、base。
 /// 东西向是 `box(3,0,-1,13,16,17)`，南北向是 `box(-1,0,3,17,16,13)`（伸出这一格）。
-pub struct GothicWindow;
+///
+/// `wasInteractedWith` 同连通窗：方块对象上的字段，每个注册的哥特窗方块一份。
+#[derive(Default)]
+pub struct GothicWindow {
+    interacted: AtomicBool,
+}
 
 impl BlockBehaviour for GothicWindow {
+    fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
+        let _ = c;
+        todo!()
+    }
+    fn update_shape(&self, c: &BlockView, state: BlockId, pos: IVec3, dir: usize, neighbor: BlockId) -> BlockId {
+        let _ = (c, state, pos, dir, neighbor);
+        todo!()
+    }
+    fn use_item_on(&self, c: &mut BlockCtx, stack: Slot, state: BlockId, pos: IVec3, player: &Player, hit: Hit) -> InteractionResult {
+        let _ = (c, stack, state, pos, player, hit);
+        todo!()
+    }
     fn shape(&self, s: &StateView) -> Vec<Box6> {
         vec![if axis_x(s) { bx(3.0, 0.0, -1.0, 13.0, 16.0, 17.0) } else { bx(-1.0, 0.0, 3.0, 17.0, 16.0, 13.0) }]
     }
@@ -279,6 +346,18 @@ impl Blinds {
 }
 
 impl BlockBehaviour for Blinds {
+    fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
+        let _ = c;
+        todo!()
+    }
+    fn update_shape(&self, c: &BlockView, state: BlockId, pos: IVec3, dir: usize, neighbor: BlockId) -> BlockId {
+        let _ = (c, state, pos, dir, neighbor);
+        todo!()
+    }
+    fn use_item_on(&self, c: &mut BlockCtx, stack: Slot, state: BlockId, pos: IVec3, player: &Player, hit: Hit) -> InteractionResult {
+        let _ = (c, stack, state, pos, player, hit);
+        todo!()
+    }
     fn shape(&self, s: &StateView) -> Vec<Box6> {
         by_facing(s, bx(0.0, 0.0, 12.0, 16.0, 16.0, 15.9), bx(0.0, 0.0, 0.1, 16.0, 16.0, 4.0), bx(0.1, 0.0, 0.0, 4.0, 16.0, 16.0), bx(12.0, 0.0, 0.0, 15.9, 16.0, 16.0))
     }
@@ -300,6 +379,14 @@ impl Curtain {
 }
 
 impl BlockBehaviour for Curtain {
+    fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
+        let _ = c;
+        todo!()
+    }
+    fn use_item_on(&self, c: &mut BlockCtx, stack: Slot, state: BlockId, pos: IVec3, player: &Player, hit: Hit) -> InteractionResult {
+        let _ = (c, stack, state, pos, player, hit);
+        todo!()
+    }
     fn shape(&self, s: &StateView) -> Vec<Box6> {
         by_facing(s, bx(0.0, 0.0, 0.0, 2.0, 16.0, 16.0), bx(14.0, 0.0, 0.0, 16.0, 16.0, 16.0), bx(0.0, 0.0, 0.0, 16.0, 16.0, 2.0), bx(0.0, 0.0, 14.0, 16.0, 16.0, 16.0))
     }
@@ -312,6 +399,10 @@ impl BlockBehaviour for Curtain {
 pub struct CurtainRod;
 
 impl BlockBehaviour for CurtainRod {
+    fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
+        let _ = c;
+        todo!()
+    }
     fn shape(&self, s: &StateView) -> Vec<Box6> {
         by_facing(s, bx(0.0, 0.0, 13.0, 16.0, 3.0, 16.0), bx(0.0, 0.0, 0.0, 16.0, 3.0, 3.0), bx(0.0, 0.0, 0.0, 3.0, 3.0, 16.0), bx(13.0, 0.0, 0.0, 16.0, 3.0, 16.0))
     }
@@ -327,6 +418,14 @@ impl Parapet {
 }
 
 impl BlockBehaviour for Parapet {
+    fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
+        let _ = c;
+        todo!()
+    }
+    fn update_shape(&self, c: &BlockView, state: BlockId, pos: IVec3, dir: usize, neighbor: BlockId) -> BlockId {
+        let _ = (c, state, pos, dir, neighbor);
+        todo!()
+    }
     fn shape(&self, s: &StateView) -> Vec<Box6> {
         by_facing(s, bx(0.0, 12.0, 0.0, 7.0, 16.0, 16.0), bx(9.0, 12.0, 0.0, 16.0, 16.0, 16.0), bx(0.0, 12.0, 0.0, 16.0, 16.0, 7.0), bx(0.0, 12.0, 9.0, 16.0, 16.0, 16.0))
     }
@@ -342,6 +441,14 @@ impl Shutter {
 }
 
 impl BlockBehaviour for Shutter {
+    fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
+        let _ = c;
+        todo!()
+    }
+    fn use_item_on(&self, c: &mut BlockCtx, stack: Slot, state: BlockId, pos: IVec3, player: &Player, hit: Hit) -> InteractionResult {
+        let _ = (c, stack, state, pos, player, hit);
+        todo!()
+    }
     fn shape(&self, s: &StateView) -> Vec<Box6> {
         let right = s.get("hinge") == Some("right");
         vec![match (facing_of(s), right) {
@@ -363,6 +470,14 @@ impl BlockBehaviour for Shutter {
 pub struct MosaicBlock;
 
 impl BlockBehaviour for MosaicBlock {
+    fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
+        let _ = c;
+        todo!()
+    }
+    fn update_shape(&self, c: &BlockView, state: BlockId, pos: IVec3, dir: usize, neighbor: BlockId) -> BlockId {
+        let _ = (c, state, pos, dir, neighbor);
+        todo!()
+    }
     /// `TransparentBlock.propagatesSkylightDown` 恒为 true，又不是 solidRender（noOcclusion），所以挡光 0。
     fn get_light_dampening(&self, _: &StateView) -> Option<u8> {
         Some(0)
@@ -372,12 +487,21 @@ impl BlockBehaviour for MosaicBlock {
 /// `OneWayGlass`（单向玻璃，继承 `HalfTransparentBlock`）：只有 `FACING`；整格。
 pub struct OneWayGlass;
 
-impl BlockBehaviour for OneWayGlass {}
+impl BlockBehaviour for OneWayGlass {
+    fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
+        let _ = c;
+        todo!()
+    }
+}
 
 /// `OneWayPane`（单向玻璃板，继承 `OneWayGlass`）：形状同平开窗的薄板。
 pub struct OneWayPane;
 
 impl BlockBehaviour for OneWayPane {
+    fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
+        let _ = c;
+        todo!()
+    }
     fn shape(&self, s: &StateView) -> Vec<Box6> {
         pane(s)
     }
@@ -398,6 +522,14 @@ impl StainedGlassPane {
 }
 
 impl BlockBehaviour for StainedGlassPane {
+    fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
+        let _ = c;
+        todo!()
+    }
+    fn update_shape(&self, c: &BlockView, state: BlockId, pos: IVec3, dir: usize, neighbor: BlockId) -> BlockId {
+        let _ = (c, state, pos, dir, neighbor);
+        todo!()
+    }
     fn shape(&self, s: &StateView) -> Vec<Box6> {
         let mut v = vec![bx(7.0, 0.0, 7.0, 9.0, 16.0, 9.0)];
         // Shapes.rotateHorizontal(boxZ(2, 0, 16, 0, 8))：north 的臂转到另外三边
