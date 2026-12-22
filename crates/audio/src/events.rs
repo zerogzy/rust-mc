@@ -38,7 +38,9 @@ impl SoundEvents {
     /// `Identifier.parse` 的默认）。同名事件照 26.3 `SoundManager.Preparations.handleRegistration`：`replace` 为真时换掉
     /// 先加的声音，否则接在后面。照 26.3 `SoundEventRegistrationSerializer`：声音缺 `name`、名字不合法、`volume` /
     /// `pitch` / `weight` 不大于 0、`type` 不认识时整个文件解析失败（26.3 先解析整个文件再登记，失败写
-    /// "Invalid sounds.json" 跳过这个文件），写一条含事件名和原因的警告，这个文件一条都不加。
+    /// "Invalid sounds.json" 跳过这个文件），写一条含事件名和原因的警告，这个文件一条都不加；事件名重复的也是（Gson
+    /// `MapTypeAdapterFactory` 报 duplicate key）。登记时按文件里的顺序，事件名不合法、事件的值是 `null`（`handleRegistration`
+    /// 空指针）时前面的已经登记、它和后面的不登记。
     pub fn add_json(&mut self, ns: &str, bytes: &[u8]) {
         // 按文件里的顺序（Gson 的 LinkedTreeMap）：事件名不合法时前面的已经登记、后面的不登记
         let obj: Ordered = match serde_json::from_slice(modjar::strip_bom(bytes)) {
@@ -49,21 +51,34 @@ impl SoundEvents {
             }
         };
         let mut parsed = Vec::new();
-        for (k, ev) in &obj.0 {
+        for (i, (k, ev)) in obj.0.iter().enumerate() {
+            if obj.0[..i].iter().any(|(o, _)| o == k) {
+                world::log::warn(format!("{ns} 的 sounds.json 不合法（事件 {ns}:{k} 写了两次），整个文件不读"));
+                return;
+            }
+            if ev.is_null() {
+                parsed.push((k, None));
+                continue;
+            }
             match parse_event(ev) {
-                Ok(p) => parsed.push((k, p)),
+                Ok(p) => parsed.push((k, Some(p))),
                 Err(e) => {
                     world::log::warn(format!("{ns} 的 sounds.json 不合法（事件 {ns}:{k}：{e}），整个文件不读"));
                     return;
                 }
             }
         }
-        for (k, (replace, add)) in parsed {
+        for (k, p) in parsed {
             // SoundManager.prepare：Identifier.fromNamespaceAndPath 抛异常，这个文件余下的事件不登记
             if !world::id::valid_path(k) {
                 world::log::warn(format!("{ns} 的 sounds.json 里事件名“{k}”不合法，它和后面的事件不读"));
                 return;
             }
+            // 值是 null：Gson 给 null 的登记，handleRegistration 空指针，同样被 prepare 的 catch 接住
+            let Some((replace, add)) = p else {
+                world::log::warn(format!("{ns} 的 sounds.json 里事件 {ns}:{k} 是 null，它和后面的事件不读"));
+                return;
+            };
             let list = self.map.entry(format!("{ns}:{k}")).or_default();
             if replace {
                 list.clear();
@@ -135,6 +150,12 @@ fn gson_bool(v: &serde_json::Value, k: &str) -> Result<bool, String> {
     }
 }
 
+/// Java `Number.intValue`（Gson 的数字是 `LazilyParsedNumber`）：整数取低 32 位，小数去掉小数部分；不是数时 None。和
+/// `assets` 里的同名函数一样。
+fn java_int(v: &serde_json::Value) -> Option<i32> {
+    v.as_i64().map(|n| n as i32).or_else(|| v.as_u64().map(|n| n as i32)).or_else(|| v.as_f64().map(|f| f as i64 as i32))
+}
+
 /// 照 `Identifier.parse` 补全命名空间并检查字符；不合法时报错。
 fn sound_id(s: &str) -> Result<String, String> {
     let (ns, path) = match s.find(':') {
@@ -159,6 +180,12 @@ fn parse_event(ev: &serde_json::Value) -> Result<(bool, Vec<SoundEntry>), String
             Some(x) => x.as_f64().ok_or_else(|| format!("{k} 不是数")),
         }
     };
+    let int = |m: &serde_json::Map<String, Value>, k: &str, d: i32| -> Result<i32, String> {
+        match m.get(k) {
+            None => Ok(d),
+            Some(x) => java_int(x).ok_or_else(|| format!("{k} 不是数")),
+        }
+    };
     let mut out = Vec::new();
     let sounds = match ev.get("sounds") {
         None => &[][..],
@@ -172,8 +199,8 @@ fn parse_event(ev: &serde_json::Value) -> Result<(bool, Vec<SoundEntry>), String
                 let name = sound_id(&gson_string(m.get("name").ok_or("声音缺 name")?, "name")?)?;
                 let volume = num(m, "volume", 1.0)? as f32;
                 let pitch = num(m, "pitch", 1.0)? as f32;
-                // GsonHelper.getAsInt：数字按 Java 的 (int) 截断
-                let weight = num(m, "weight", 1.0)? as i32;
+                // GsonHelper.getAsInt：Number.intValue（整数取低 32 位，小数去掉小数部分）
+                let weight = int(m, "weight", 1)?;
                 if !(volume > 0.0) {
                     return Err(format!("{name} 的 volume 不大于 0"));
                 }
@@ -193,7 +220,7 @@ fn parse_event(ev: &serde_json::Value) -> Result<(bool, Vec<SoundEntry>), String
                         gson_bool(b, k)?;
                     }
                 }
-                let attenuation = num(m, "attenuation_distance", 16.0)? as i32 as f32;
+                let attenuation = int(m, "attenuation_distance", 16)? as f32;
                 SoundEntry { name, volume, pitch, weight: weight as u32, attenuation, is_event }
             }
             _ => return Err("声音不是字符串也不是对象".into()),
@@ -272,5 +299,27 @@ mod tests {
         assert!(e.get("rmc_test_a:z_first").is_some(), "排在前面的照样登记");
         assert!(e.get("rmc_test_a:a_last").is_none(), "排在后面的不登记");
         assert!(log.lines().iter().any(|l| l.contains("Bad")), "{:#?}", log.lines());
+    }
+
+    /// 坏数据照 26.3（统一审查第 3 轮 A22）：事件名重复的整个文件不读；事件的值是 null 时它和后面的不登记；weight、
+    /// attenuation_distance 按 Java 的 intValue 取低 32 位（4294967296 → 0，weight 不大于 0，整个文件不读）。
+    #[test]
+    fn gson_edge_cases_like_26_3() {
+        let log = world::log::Capture::start();
+        let mut e = SoundEvents::new();
+        e.add_json("rmc_test_a", br#"{"a": {"sounds": ["x"]}, "a": {"sounds": ["y"]}}"#);
+        assert!(e.get("rmc_test_a:a").is_none(), "重复的事件名：整个文件不读");
+        assert!(log.lines().iter().any(|l| l.contains("rmc_test_a:a") && l.contains("两次")), "{:#?}", log.lines());
+        let mut e = SoundEvents::new();
+        e.add_json("rmc_test_a", br#"{"z_first": {"sounds": ["x"]}, "b": null, "a_last": {"sounds": ["x"]}}"#);
+        assert!(e.get("rmc_test_a:z_first").is_some(), "排在 null 前面的照样登记");
+        assert!(e.get("rmc_test_a:a_last").is_none(), "排在 null 后面的不登记");
+        let mut e = SoundEvents::new();
+        e.add_json("rmc_test_a", br#"{"a": {"sounds": [{"name": "x", "weight": 4294967296}]}}"#);
+        assert!(e.get("rmc_test_a:a").is_none(), "weight 取低 32 位是 0：整个文件不读");
+        let mut e = SoundEvents::new();
+        e.add_json("rmc_test_a", br#"{"a": {"sounds": [{"name": "x", "weight": 4294967298, "attenuation_distance": 4294967304}]}}"#);
+        let s = &e.get("rmc_test_a:a").expect("应登记")[0];
+        assert_eq!((s.weight, s.attenuation), (2, 8.0));
     }
 }
