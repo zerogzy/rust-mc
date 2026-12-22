@@ -1,0 +1,197 @@
+//! 方块、物品、标签、资源的名字：`命名空间:路径`。照原版 26.3 `net/minecraft/resources/Identifier.java`
+//! （openspec 变更 mod-registry，design.md D2）。
+//!
+//! - 命名空间只能由 `a-z 0-9 _ . -` 组成，不能是 `..`；路径只能由 `a-z 0-9 _ . - /` 组成（可以是空的，原版也允许）。
+//! - 解析时在第一个 `:` 处断开；没有 `:`，或者 `:` 在开头，命名空间是 `minecraft`。
+//! - 字符串驻留成 `&'static str`（同一个名字只存一份），`Identifier` 是 `Copy`，比较就是比字符串。
+//!   驻留要加锁、第一次见到的名字要分配，所以每帧、每刻的热路径上不要解析名字（按名字查方块见 `blocks`）。
+
+use std::fmt;
+
+/// 原版的命名空间。
+pub const MINECRAFT: &str = "minecraft";
+
+/// `命名空间:路径`。
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Identifier {
+    /// 整个名字 `ns:path`（驻留的）。
+    full: &'static str,
+    /// `:` 在 `full` 里的位置。
+    colon: u16,
+}
+
+/// 名字不合法。信息里含有被解析的整个字符串。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IdError(pub String);
+
+impl fmt::Display for IdError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for IdError {}
+
+impl Identifier {
+    /// 照 `Identifier.parse` / `bySeparator`：不合法时报错。
+    pub fn parse(s: &str) -> Result<Identifier, IdError> {
+        let (ns, path) = split(s);
+        if !valid_namespace(ns) {
+            // assertValidNamespace："Non [a-z0-9_.-] character in namespace of identifier: ns:path"
+            return Err(IdError(format!("名字“{s}”不合法：命名空间“{ns}”只能用 a-z 0-9 _ . -，不能是 ..")));
+        }
+        if !valid_path(path) {
+            return Err(IdError(format!("名字“{s}”不合法：路径“{path}”只能用 a-z 0-9 _ . - /")));
+        }
+        Ok(Self::intern(ns, path))
+    }
+
+    /// 照 `Identifier.tryParse`：不合法时返回 None。
+    pub fn try_parse(s: &str) -> Option<Identifier> {
+        let (ns, path) = split(s);
+        (valid_namespace(ns) && valid_path(path)).then(|| Self::intern(ns, path))
+    }
+
+    /// 照 `Identifier.fromNamespaceAndPath`：不合法时报错。
+    pub fn of(ns: &str, path: &str) -> Result<Identifier, IdError> {
+        if !valid_namespace(ns) || !valid_path(path) {
+            return Err(IdError(format!("名字“{ns}:{path}”不合法：命名空间只能用 a-z 0-9 _ . -（不能是 ..），路径只能用 a-z 0-9 _ . - /")));
+        }
+        Ok(Self::intern(ns, path))
+    }
+
+    /// 命名空间。
+    pub fn namespace(&self) -> &'static str {
+        &self.full[..self.colon as usize]
+    }
+
+    /// 路径。
+    pub fn path(&self) -> &'static str {
+        &self.full[self.colon as usize + 1..]
+    }
+
+    /// 整个名字 `ns:path`。
+    pub fn as_str(&self) -> &'static str {
+        self.full
+    }
+
+    /// 已经检查过的命名空间和路径 → 驻留的名字。
+    fn intern(ns: &str, path: &str) -> Identifier {
+        static TABLE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<&'static str>>> = std::sync::LazyLock::new(Default::default);
+        let colon = u16::try_from(ns.len()).expect("命名空间太长");
+        let mut t = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+        let full = {
+            let mut s = String::with_capacity(ns.len() + 1 + path.len());
+            s.push_str(ns);
+            s.push(':');
+            s.push_str(path);
+            match t.get(s.as_str()) {
+                Some(&f) => f,
+                None => {
+                    let f: &'static str = Box::leak(s.into_boxed_str());
+                    t.insert(f);
+                    f
+                }
+            }
+        };
+        Identifier { full, colon }
+    }
+}
+
+/// `bySeparator`：在第一个 `:` 断开；没有 `:` 或 `:` 在开头时命名空间是 `minecraft`。
+fn split(s: &str) -> (&str, &str) {
+    match s.find(':') {
+        Some(0) => (MINECRAFT, &s[1..]),
+        Some(i) => (&s[..i], &s[i + 1..]),
+        None => (MINECRAFT, s),
+    }
+}
+
+/// 照 `Identifier.compareTo`：先比路径，再比命名空间。
+impl Ord for Identifier {
+    fn cmp(&self, o: &Self) -> std::cmp::Ordering {
+        self.path().cmp(o.path()).then_with(|| self.namespace().cmp(o.namespace()))
+    }
+}
+
+impl PartialOrd for Identifier {
+    fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
+}
+
+impl fmt::Display for Identifier {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.full)
+    }
+}
+
+impl fmt::Debug for Identifier {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Identifier({})", self.full)
+    }
+}
+
+/// `Identifier.isValidNamespace`。
+pub fn valid_namespace(ns: &str) -> bool {
+    ns != ".." && ns.bytes().all(|c| c == b'_' || c == b'-' || c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'.')
+}
+
+/// `Identifier.isValidPath`。
+pub fn valid_path(path: &str) -> bool {
+    path.bytes().all(|c| c == b'_' || c == b'-' || c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'/' || c == b'.')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 原版 validNamespaceChar / validPathChar 允许的字符，逐个对照 0..128 的每个字符。
+    #[test]
+    fn chars_match_vanilla() {
+        for c in 0u8..128 {
+            let ns = c == b'_' || c == b'-' || (b'a'..=b'z').contains(&c) || (b'0'..=b'9').contains(&c) || c == b'.';
+            let path = ns || c == b'/';
+            let s = (c as char).to_string();
+            assert_eq!(valid_namespace(&s), ns, "命名空间字符 {c}");
+            assert_eq!(valid_path(&s), path, "路径字符 {c}");
+        }
+        // 非 ASCII 一律不行
+        assert!(!valid_namespace("石") && !valid_path("石"));
+    }
+
+    #[test]
+    fn dot_dot_and_empty() {
+        // isValidNamespace 只拒绝 ".."；"." 和 "..." 可以
+        assert!(!valid_namespace(".."));
+        assert!(valid_namespace(".") && valid_namespace("..."));
+        // 路径里的 .. 原版不管
+        assert!(valid_path("../x"));
+        // 空路径原版允许：minecraft: → minecraft:（空路径）
+        let e = Identifier::parse("minecraft:").unwrap();
+        assert_eq!((e.namespace(), e.path()), ("minecraft", ""));
+        assert_eq!(Identifier::parse("").unwrap().as_str(), "minecraft:");
+        // 空命名空间（"" 传给 of）原版 isValidNamespace 也允许
+        assert_eq!(Identifier::of("", "x").unwrap().as_str(), ":x");
+        assert!(Identifier::parse("..:x").is_err() && Identifier::try_parse("..:x").is_none());
+    }
+
+    #[test]
+    fn first_colon_splits() {
+        // a:b:c 的路径是 b:c，有 : 不合法
+        assert!(Identifier::parse("a:b:c").is_err());
+        assert_eq!(Identifier::parse(":a/b").unwrap().as_str(), "minecraft:a/b");
+    }
+
+    #[test]
+    fn interned_and_ordered() {
+        let a = Identifier::parse("rmc_test_a:widget").unwrap();
+        let b = Identifier::of("rmc_test_a", "widget").unwrap();
+        assert!(std::ptr::eq(a.as_str(), b.as_str()));
+        assert_eq!(a, b);
+        // compareTo：先比路径
+        let x = Identifier::parse("z:a").unwrap();
+        let y = Identifier::parse("a:b").unwrap();
+        assert!(x < y);
+    }
+}

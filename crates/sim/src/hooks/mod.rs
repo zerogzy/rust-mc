@@ -69,14 +69,9 @@ impl Registrar<'_> {
     }
 }
 
-/// `Identifier.validNamespaceChar`。
-fn namespace_char(c: char) -> bool {
-    c == '_' || c == '-' || c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.'
-}
-
-/// `Identifier.isValidNamespace`，另外不许空（原版的空命名空间会被当成 `minecraft`，模组不能这样）。
+/// `Identifier.isValidNamespace`（`world::id`），另外不许空（原版的空命名空间会被当成 `minecraft`，模组不能这样）。
 fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id != ".." && id.chars().all(namespace_char)
+    !id.is_empty() && world::id::valid_namespace(id)
 }
 
 /// 只做检查，不初始化。

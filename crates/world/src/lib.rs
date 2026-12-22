@@ -17,6 +17,7 @@ pub mod food;
 pub mod tech;
 mod pack;
 pub mod guns;
+pub mod id;
 pub mod light;
 pub mod lod;
 pub mod mesh;
@@ -46,6 +47,7 @@ pub const SAND: BlockId = 5;
 pub const BEDROCK: BlockId = 6;
 
 pub use blocks::reg;
+pub use id::{IdError, Identifier};
 
 /// 存档用的名字（带属性），和它的反查。
 pub fn name_of(id: BlockId) -> String {

@@ -28,9 +28,9 @@
 
 ## 3. 名字的写法（能力 `content-registry` 的「名字的写法」）
 
-- [ ] 3.1 主代理写接口定义：`crates/world/src/id.rs` 的 `Identifier`（`parse`、`try_parse`、`of`、`namespace`、`path`、`Display`）和 `IdError`，函数体写 `todo!()`。验证：`cargo check --workspace --all-targets` 通过。
-- [ ] 3.2 派子代理写场景测试 `crates/world/tests/scenario_content_registry.rs`，本组覆盖「名字的写法」4 个场景；其余场景按后面各组的任务分配。验证：测试能编译，运行时因为 `todo!()` 而失败。
-- [ ] 3.3 实现 `Identifier`（照 26.3 `Identifier.java` 逐条），`sim::hooks` 的模组 id 检查改用它的命名空间检查。单元测试逐个对照原版允许和不允许的字符、`..`、空路径。验证：`cargo test -p world --test scenario_content_registry` 本组场景通过；`cargo test -p world`、`cargo test -p sim --test scenario_mod_loading` 通过。
+- [x] 3.1 主代理写接口定义：`crates/world/src/id.rs` 的 `Identifier`（`parse`、`try_parse`、`of`、`namespace`、`path`、`Display`）和 `IdError`，函数体写 `todo!()`。验证：`cargo check --workspace --all-targets` 通过。
+- [x] 3.2 派子代理写场景测试 `crates/world/tests/scenario_content_registry.rs`，本组覆盖「名字的写法」4 个场景；其余场景按后面各组的任务分配。验证：测试能编译，运行时因为 `todo!()` 而失败。
+- [x] 3.3 实现 `Identifier`（照 26.3 `Identifier.java` 逐条），`sim::hooks` 的模组 id 检查改用它的命名空间检查。单元测试逐个对照原版允许和不允许的字符、`..`、空路径。验证：`cargo test -p world --test scenario_content_registry` 本组场景通过；`cargo test -p world`、`cargo test -p sim --test scenario_mod_loading` 通过。
 
 ## 4. 注册、冻结和别名（能力 `content-registry` 的注册部分，`mod-loading` 的「按列表顺序各初始化一次」）
 
