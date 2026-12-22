@@ -718,15 +718,35 @@ type ModelKey = (String, i32, i32, bool);
 pub(crate) fn load_models(jar: &Jar, first: impl Iterator<Item = String>) -> Models {
     let mut models = Models::default();
     let mut seen = HashSet::new();
+    let mut absent = HashSet::new();
     let mut want: Vec<String> = first.collect();
     loop {
-        read_models(jar, &mut models, &mut seen, want);
-        if drop_cycles(&mut models).is_empty() {
+        read_models(jar, &mut models, &mut seen, &mut absent, want);
+        let looped = !drop_cycles(&mut models).is_empty();
+        let orphans = !fix_mod_parents(&mut models, &absent).is_empty();
+        if !looped && !orphans {
             return models;
         }
-        // 换上的缺失模型的父模型可能还没读
-        want = missing_model().parent.into_iter().collect();
+        // 换上的缺失模型（和它的父模型）可能还没读
+        want = vec![model::MISSING_MODEL.to_string()];
     }
+}
+
+/// 照 26.3 `ModelDiscovery`（找不到的模型一律是 `missingModel`，不分命名空间）：模组 jar 的模型的父模型找不到（`absent` 里
+/// 原版命名空间读不到的，或者 `builtin/generated` 以外的 `builtin/` 名字）时，父模型换成缺失模型，写一条含两个名字的警告。
+/// 原版命名空间的模型照旧（D9：不改现有的画面）。返回改过的模型名。
+fn fix_mod_parents(models: &mut Models, absent: &HashSet<String>) -> Vec<String> {
+    let mut fixed = Vec::new();
+    for (n, m) in models.0.iter_mut().filter(|(n, _)| model::from_mod_jar(n)) {
+        let Some(p) = m.parent.as_deref() else { continue };
+        let builtin = p.starts_with("builtin/") && p != "builtin/generated" && p != model::MISSING_MODEL;
+        if builtin || absent.contains(p) {
+            world::log::warn(format!("模型 {} 的父模型 {} 找不到，用缺失模型", crate::resource::full(n), crate::resource::full(p)));
+            m.parent = Some(model::MISSING_MODEL.to_string());
+            fixed.push(n.clone());
+        }
+    }
+    fixed
 }
 
 /// 缺失贴图的方块（26.3 `MissingBlockModel`）。
@@ -762,42 +782,54 @@ fn drop_cycles(models: &mut Models) -> Vec<String> {
 }
 
 /// 读 `want` 里的模型和它们的父模型，放进 `models`。`seen` 是读过的名字。
-fn read_models(jar: &Jar, models: &mut Models, seen: &mut HashSet<String>, mut want: Vec<String>) {
+/// 原版命名空间里读不到的记进 `absent`（当空模型）。
+fn read_models(jar: &Jar, models: &mut Models, seen: &mut HashSet<String>, absent: &mut HashSet<String>, mut want: Vec<String>) {
     while !want.is_empty() {
         want.retain(|n| !n.is_empty() && (!n.starts_with("builtin/") || n == model::MISSING_MODEL) && seen.insert(n.clone()));
-        let got: Vec<(String, RawModel)> = std::mem::take(&mut want)
+        let got: Vec<(String, Option<RawModel>)> = std::mem::take(&mut want)
             .into_par_iter()
             .map_init(
                 || jar.another(),
                 |j, n| {
                     let missing = missing_model;
                     if n == model::MISSING_MODEL {
-                        return (n, missing());
+                        return (n, Some(missing()));
                     }
                     let m = match j.read(&crate::asset_path("models", &n, ".json")) {
                         // 模组 jar 的模型引用了不合法的名字（26.3 解析失败）：当作找不到
-                        Ok(b) if model::from_mod_jar(&n) => {
-                            let m = model::parse(&parse_json(&b));
-                            match m.bad_ref() {
-                                Some(bad) => {
-                                    world::log::warn(format!("模型 {} 引用的“{bad}”不是合法的名字，画成缺失贴图的方块", crate::resource::full(&n)));
-                                    missing()
-                                }
-                                None => m,
+                        // 模组 jar 的模型 json 坏了（26.3 ModelManager.loadBlockModels 记错误、不收这个模型）：当作找不到
+                        Ok(b) if model::from_mod_jar(&n) => match serde_json::from_slice::<Value>(modjar::strip_bom(&b)) {
+                            Err(e) => {
+                                world::log::warn(format!("模型 {} 读不出来（{e}），画成缺失贴图的方块", crate::resource::full(&n)));
+                                missing()
                             }
-                        }
+                            Ok(v) => {
+                                let m = model::parse(&v);
+                                match m.bad_ref() {
+                                    Some(bad) => {
+                                        world::log::warn(format!("模型 {} 引用的“{bad}”不是合法的名字，画成缺失贴图的方块", crate::resource::full(&n)));
+                                        missing()
+                                    }
+                                    None => m,
+                                }
+                            }
+                        },
                         Ok(b) => model::parse(&parse_json(&b)),
-                        Err(_) if !model::from_mod_jar(&n) => RawModel::default(),
+                        Err(_) if !model::from_mod_jar(&n) => return (n, None),
                         Err(_) => {
                             world::log::warn(format!("模型 {} 找不到，画成缺失贴图的方块", crate::resource::full(&n)));
                             missing()
                         }
                     };
-                    (n, m)
+                    (n, Some(m))
                 },
             )
             .collect();
         for (n, m) in got {
+            let m = m.unwrap_or_else(|| {
+                absent.insert(n.clone());
+                RawModel::default()
+            });
             want.extend(m.parent.clone());
             models.0.insert(n, m);
         }
@@ -822,17 +854,41 @@ pub(crate) fn block_states(j: &mut Jar, b: &world::blocks::Block) -> BlockStates
     states::load(b, j.read(&crate::asset_path("blockstates", b.name, ".json")).ok().map(|b| parse_json(&b)).as_ref())
 }
 
-/// 物品 `name` 的物品模型定义（`assets/<ns>/items/<路径>.json`）。模组命名空间的物品没有定义时照 26.3
-/// `ModelManager.getItemModel`（`getOrDefault(id, missingModels.item())`）用缺失模型，写一条含物品 id 的警告；原版命名空间的照旧
-/// 当没有。
+/// 物品 `name` 的物品模型定义（`assets/<ns>/items/<路径>.json`）。模组命名空间的物品没有定义、定义的 json 坏了、或者用了不认识的
+/// 物品模型类型（26.3 `ClientItemInfoLoader` 解析失败、不收）时，照 26.3 `ModelManager.getItemModel`（`getOrDefault(id,
+/// missingModels.item())`）用缺失模型，写一条含物品 id 的警告；原版命名空间的照旧（没有就当没有）。
 pub(crate) fn item_definition(j: &mut Jar, name: &str) -> Value {
+    let missing = |why: String| {
+        world::log::warn(format!("物品 {name} {why}，画成缺失贴图的方块"));
+        serde_json::json!({ "model": { "type": "minecraft:model", "model": format!("minecraft:{}", model::MISSING_MODEL) } })
+    };
     match j.read(&crate::asset_path("items", name, ".json")) {
+        Ok(b) if model::from_mod_jar(name) => match serde_json::from_slice::<Value>(modjar::strip_bom(&b)) {
+            Err(e) => missing(format!("的物品模型定义读不出来（{e}）")),
+            Ok(v) if !known_item_model(&v["model"]) => missing("的物品模型定义里有不认识的写法".into()),
+            Ok(v) => v,
+        },
         Ok(b) => parse_json(&b),
-        Err(_) if model::from_mod_jar(name) => {
-            world::log::warn(format!("物品 {name} 没有物品模型定义，画成缺失贴图的方块"));
-            serde_json::json!({ "model": { "type": "minecraft:model", "model": format!("minecraft:{}", model::MISSING_MODEL) } })
-        }
+        Err(_) if model::from_mod_jar(name) => missing("没有物品模型定义".into()),
         Err(_) => Value::Null,
+    }
+}
+
+/// 物品模型（`ItemModel.Unbaked`）的类型都认得：26.3 `ItemModels.ID_MAPPER` 的 8 种和 NeoForge 26.3 `ClientNeoForgeMod` 注册的
+/// `neoforge:trimmed_armor`、`neoforge:fluid_container`；`select`、`range_dispatch`、`condition`、`composite` 往里查。
+fn known_item_model(v: &Value) -> bool {
+    let t = v["type"].as_str().unwrap_or("");
+    let t = if t.contains(':') { t.to_string() } else { format!("minecraft:{t}") };
+    let all = |list: &Value, key: &str| list.as_array().is_some_and(|a| a.iter().all(|c| known_item_model(&c[key])));
+    let fallback = |v: &Value| v["fallback"].is_null() || known_item_model(&v["fallback"]);
+    match t.as_str() {
+        "minecraft:model" => v["model"].is_string(),
+        "minecraft:empty" | "minecraft:special" | "minecraft:bundle/selected_item" | "neoforge:trimmed_armor" | "neoforge:fluid_container" => true,
+        "minecraft:composite" => v["models"].as_array().is_some_and(|a| a.iter().all(known_item_model)),
+        "minecraft:select" => all(&v["cases"], "model") && fallback(v),
+        "minecraft:range_dispatch" => all(&v["entries"], "model") && fallback(v),
+        "minecraft:condition" => known_item_model(&v["on_true"]) && known_item_model(&v["on_false"]),
+        _ => false,
     }
 }
 
@@ -1157,6 +1213,19 @@ mod tests {
         }
         assert_eq!(models.texture("rmc_test_a:block/ok", "all").map(|t| t.0).as_deref(), Some("rmc_test_a:block/x"));
         assert!(drop_cycles(&mut models).is_empty(), "换过之后不再成环");
+    }
+
+    /// 物品模型类型认得的才收，不认得的（任何一层）整个定义不收（统一审查第 2 轮 A15）。
+    #[test]
+    fn item_model_types() {
+        let m = |t: &str| serde_json::json!({ "type": t, "model": "rmc_test_a:item/x" });
+        assert!(known_item_model(&m("minecraft:model")) && known_item_model(&m("model")));
+        assert!(!known_item_model(&m("rmc_test_a:fancy")) && !known_item_model(&serde_json::json!({ "type": "model" })));
+        let select = |inner: serde_json::Value| serde_json::json!({ "type": "select", "property": "display_context", "cases": [{ "when": "gui", "model": inner }], "fallback": m("model") });
+        assert!(known_item_model(&select(m("model"))));
+        assert!(!known_item_model(&select(m("nope"))));
+        assert!(!known_item_model(&serde_json::json!({ "type": "condition", "on_true": m("model"), "on_false": m("nope") })));
+        assert!(known_item_model(&serde_json::json!({ "type": "composite", "models": [m("model"), { "type": "empty" }] })));
     }
 
     /// 模组模型引用不到的贴图键、找不到的原版贴图列出来，同一个只列一次；模组命名空间找不到的贴图（读的时候写过）和原版
