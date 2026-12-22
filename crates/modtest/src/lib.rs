@@ -362,13 +362,16 @@ impl Game {
     /// 走完整个右键（design.md D13，照 client 的右键和 26.3 `ServerPlayerGameMode#useItemOn`）：右键方块事件 →
     /// （没潜行或两手空）方块的 `use_item_on` → （交给空手处理且是主手）`use_without_item` → 手里物品自己的使用
     /// （比如放方块）。主手、副手各走一遍。`face` 是点到的面（`sim::place` 的方向编号），`point` 是点到的点。
-    /// 右键方块事件交出的命令在走完右键以后用 [`Self::apply`] 执行（像 client 那样），也照样放在返回的 [`Fired`] 里。
+    /// 右键方块事件交出的命令在走完右键以后（事件被取消时就在取消后）用 [`Self::apply`] 执行（像 client 那样），也照样放在返回的
+    /// [`Fired`] 里。
     /// 返回右键方块事件的结果。
     pub fn right_click(&mut self, pos: IVec3, face: usize, point: DVec3) -> Fired {
         use sim::uses::{Did, Hand};
         let state = self.world.block(pos);
         let fired = self.fire::<UseItemOn>(|actor| UseItemOn { pos, state, face: sim::place::vec(face), actor, cancel: false });
         if fired.cancelled {
+            // client 的 hooks::fire：取消时处理器交出的命令照样执行
+            self.apply(fired.cmds.clone());
             return fired;
         }
         let shift = self.sneaking;
