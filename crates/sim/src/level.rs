@@ -403,10 +403,10 @@ pub struct Level {
     heap: BinaryHeap<Reverse<Tick>>,
     pending: Set<(IVec3, bool)>,
     /// 模组方块排下的计划刻是哪个方块的（方块下标）：到点时这一格换了方块就不调 `tick`（26.3 `scheduleTick(pos, block, delay)`）。
-    /// 不随存档：读档以后没有记录，到点时是模组方块就调。
+    /// 随存档（[`Level::tick_owners`]、[`Level::set_tick_owner`]，26.3 `SavedTick` 的 `type`）。
     pub(crate) mod_ticks: std::collections::HashMap<IVec3, u16>,
-    /// 读档带来的方块计划刻在哪些格子（[`Level::schedule_saved`]）：这些没有 `mod_ticks` 的记录，到点时是模组方块就调；
-    /// 别的没有记录的（原版方块排的）到点时这一格换成了模组方块，不调（26.3 按 `state.is(tick.type())`）。
+    /// 从不记排刻方块的旧存档读进来的方块计划刻在哪些格子（[`Level::schedule_saved`]）：不知道是谁排的，到点时是模组方块就调；
+    /// 别的没有 `mod_ticks` 记录的（原版方块排的）到点时这一格换成了模组方块，不调（26.3 按 `state.is(tick.type())`）。
     pub(crate) saved_ticks: Set<IVec3>,
     /// 到点了但那一列没加载的。
     asleep: Vec<Tick>,
@@ -659,6 +659,30 @@ impl Level {
             self.saved_ticks.insert(pos);
         }
         self.schedule(pos, delay, prio, fluid);
+    }
+
+    /// 存档用：还在等的模组方块计划刻是哪个方块排的（位置, 方块下标），按位置排好。
+    pub fn tick_owners(&self) -> Vec<(IVec3, u16)> {
+        let mut v: Vec<(IVec3, u16)> = self.mod_ticks.iter().filter(|(p, _)| self.scheduled(**p)).map(|(&p, &b)| (p, b)).collect();
+        v.sort_by_key(|(p, _)| p.to_array());
+        v
+    }
+
+    /// 存档用：还在等的、从旧存档读进来不知道是谁排的方块计划刻（见 `saved_ticks`），按位置排好。
+    pub fn unknown_tick_owners(&self) -> Vec<IVec3> {
+        let mut v: Vec<IVec3> = self.saved_ticks.iter().copied().filter(|&p| self.scheduled(p)).collect();
+        v.sort_by_key(|p| p.to_array());
+        v
+    }
+
+    /// 读档用：`pos` 的方块计划刻不知道是谁排的（见 `saved_ticks`）。
+    pub fn set_tick_owner_unknown(&mut self, pos: IVec3) {
+        self.saved_ticks.insert(pos);
+    }
+
+    /// 读档用：`pos` 的方块计划刻是方块 `block`（下标）排的。
+    pub fn set_tick_owner(&mut self, pos: IVec3, block: u16) {
+        self.mod_ticks.insert(pos, block);
     }
 
     pub fn scheduled(&self, pos: IVec3) -> bool {

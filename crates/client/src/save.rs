@@ -203,6 +203,14 @@ pub struct LevelData {
     blocks: Vec<Inside>,
     /// (还有几刻, 优先级, 位置, 是不是液体)
     ticks: Vec<(u64, i8, [i32; 3], bool)>,
+    /// 记了排刻的方块（26.3 `SavedTick` 的 `type`）。旧存档没有这项（false）：读进来的方块计划刻不知道是谁排的。
+    tick_types: bool,
+    /// 模组方块排的计划刻：(位置, 排刻方块的完整 id)。`ticks` 里别的方块计划刻是原版方块和老模块排的。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tick_blocks: Vec<([i32; 3], String)>,
+    /// 从旧存档读进来、到现在还没到点的方块计划刻（不知道是谁排的，到点时是模组方块就调）。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tick_unknown: Vec<[i32; 3]>,
     packs: Vec<Vec<Option<Item>>>,
     /// 精妙背包：每个背包装的东西和设置、每张升级卡的设置（物品的 tag 指这里）。
     backpacks: Vec<sim::backpack::Pack<Item>>,
@@ -372,6 +380,9 @@ impl LevelData {
             time: lv.time,
             blocks,
             ticks: lv.waiting().into_iter().map(|(d, p, at, f)| (d, p, at.to_array(), f)).collect(),
+            tick_types: true,
+            tick_blocks: lv.tick_owners().into_iter().map(|(p, b)| (p.to_array(), world::reg().blocks[b as usize].ident.as_str().to_string())).collect(),
+            tick_unknown: lv.unknown_tick_owners().into_iter().map(|p| p.to_array()).collect(),
             packs: lv.packs.iter().map(|v| items(v)).collect(),
             backpacks: lv.backpacks.iter().map(|p| p.map(&mut |s| pack(Some(*s)).unwrap())).collect(),
             upgrades: lv.upgrades.iter().map(|u| u.map(&mut |s| pack(Some(*s)).unwrap())).collect(),
@@ -446,7 +457,22 @@ impl LevelData {
             }
         }
         for &(d, p, at, f) in &self.ticks {
-            lv.schedule_saved(at.into(), d, p, f);
+            if self.tick_types {
+                lv.schedule(at.into(), d, p, f);
+            } else {
+                lv.schedule_saved(at.into(), d, p, f);
+            }
+        }
+        if self.tick_types {
+            // 排刻的方块已经没有了（删掉的模组）：不记，到点时这一格是什么都不调它的 tick
+            for (at, name) in &self.tick_blocks {
+                if let Some(id) = world::reg().default_of(name) {
+                    lv.set_tick_owner((*at).into(), world::reg().state(id).block);
+                }
+            }
+            for &at in &self.tick_unknown {
+                lv.set_tick_owner_unknown(at.into());
+            }
         }
         for (p, v, id, t) in &self.falling {
             if let Some(id) = block_named(id, "下落方块") {
@@ -1463,6 +1489,42 @@ mod tests {
         let a: ColumnEdits = [(0, 1u32), (65535, 0), (2000 << 8 | 7, 4)].into_iter().collect();
         let b: ColumnEdits = [(12, 5u32)].into_iter().collect();
         vec![((-33, 40), Arc::new(a)), ((5, -1), Arc::new(b))]
+    }
+
+    /// 计划刻随存档记下排刻的方块（26.3 `SavedTick` 的 `type`，统一审查第 2 轮 C9）：模组方块排的读回来还是它排的，原版排的
+    /// 读回来不当成"不知道是谁排的"；旧存档（没有 tick_types）读进来的都不知道是谁排的，再存一次也还是。
+    #[test]
+    fn tick_owners_saved() {
+        crate::testkit::with_test_mods(concat!(module_path!(), "::tick_owners_saved"), || {
+            let delay = world::reg().state(world::reg().default_of("rmc_test_a:delay").unwrap()).block;
+            let (a, b, c) = (IVec3::new(0, 70, 0), IVec3::new(1, 70, 0), IVec3::new(2, 70, 0));
+            let mut lv = Level::new(1);
+            lv.schedule(a, 5, 0, false);
+            lv.set_tick_owner(a, delay);
+            lv.schedule(b, 5, 0, false);
+            lv.schedule_saved(c, 5, 0, false);
+            let back = |j: &serde_json::Value| {
+                let d: LevelData = serde_json::from_value(j.clone()).unwrap();
+                let mut n = Level::new(1);
+                d.restore(&mut n, &HashMap::new());
+                n
+            };
+            let j = serde_json::to_value(LevelData::capture(&lv, None)).unwrap();
+            let n = back(&j);
+            assert_eq!(n.tick_owners(), vec![(a, delay)]);
+            assert_eq!(n.unknown_tick_owners(), vec![c]);
+            // 再存一次还是一样
+            let n = back(&serde_json::to_value(LevelData::capture(&n, None)).unwrap());
+            assert_eq!((n.tick_owners(), n.unknown_tick_owners()), (vec![(a, delay)], vec![c]));
+            // 旧存档：三个都不知道是谁排的
+            let mut old = j.clone();
+            for k in ["tick_types", "tick_blocks", "tick_unknown"] {
+                old.as_object_mut().unwrap().remove(k);
+            }
+            let n = back(&old);
+            assert!(n.tick_owners().is_empty());
+            assert_eq!(n.unknown_tick_owners(), vec![a, b, c]);
+        });
     }
 
     /// 搬运中的方块实体上的附件按传进来的事件总线认（统一审查第 1 轮 C3；design.md D8：读档用这个世界的事件总线）：
