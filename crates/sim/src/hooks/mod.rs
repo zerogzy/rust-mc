@@ -482,14 +482,20 @@ impl<'w> Ctx<'w> {
     /// 读一个持有者上的附件，没有时是默认值（照 `getData`）。处理器只读，所以这里不把默认值存进持有者（design.md D7）。
     /// 持有者不在（那一格没有方块实体，或这个事件没有玩家）时也是默认值。
     pub fn data<T: AttachData>(&self, holder: Holder, key: AttachKey<T>) -> T {
-        let _ = (holder, key);
-        todo!()
+        self.holder(holder).and_then(|a| a.get(key)).cloned().unwrap_or_else(|| key.default_value())
+    }
+
+    fn holder(&self, h: Holder) -> Option<&'w Attachments> {
+        match h {
+            Holder::Level => self.data.level,
+            Holder::Player => self.data.player,
+            Holder::BlockEntity(p) => self.data.entities?.get(&p).map(|b| &b.attachments),
+        }
     }
 
     /// 持有者上有没有这种附件（`hasData`）。
     pub fn has_data<T>(&self, holder: Holder, key: AttachKey<T>) -> bool {
-        let _ = (holder, key);
-        todo!()
+        self.holder(holder).is_some_and(|a| a.has_data(key))
     }
 
     /// 一格的方块。

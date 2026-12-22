@@ -578,13 +578,19 @@ impl Level {
         crate::hooks::World { clock: self.clock, rain: self.weather.is_raining(), thunder: self.weather.is_thundering() }
     }
 
+    /// 事件上下文能读的附件：世界的、方块实体的、做这件事的玩家的（design.md D7）。
+    pub(crate) fn sources<'a>(&'a self, actor: Option<&'a crate::hooks::Actor<'a>>) -> crate::hooks::Sources<'a> {
+        crate::hooks::Sources { level: Some(&self.attachments), player: actor.map(|a| &a.player.attachments), entities: Some(&self.entities) }
+    }
+
     /// 在 sim 之外（client）触发事件：用 `view` 看世界，世界信息、生物数量、随机数从这里拿。返回交出的命令，由调用方执行
     /// （方块命令交给 `Edits::run`，玩家命令自己执行）。没有处理器时什么也不做、不分配。
     pub fn fire<E: crate::hooks::Event>(&mut self, view: &dyn View, ev: &mut E::Of<'_>) -> Vec<crate::hooks::Cmd> {
         if !self.hooks.has::<E>() {
             return Vec::new();
         }
-        let mut ctx = crate::hooks::Ctx::new(view, self.world_info(), &self.census, self.hook_rng, 1);
+        let data = self.sources(E::actor(ev));
+        let mut ctx = crate::hooks::Ctx::new(view, self.world_info(), &self.census, self.hook_rng, 1).with_data(data);
         self.hooks.fire::<E>(ev, &mut ctx);
         let (rng, cmds) = ctx.finish();
         self.hook_rng = rng;

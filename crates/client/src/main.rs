@@ -4607,6 +4607,8 @@ impl App {
         if loaded_or_new {
             lv.cc_dir = Some(paths::saves().join(dir).join("computercraft"));
         }
+        // 先装事件总线：读档时模组的附件按它认附件类型
+        lv.set_hooks(hooks::shared());
         if let Some(w) = &saved {
             w.level.restore(&mut lv, &edits);
         }
@@ -4620,7 +4622,6 @@ impl App {
         };
         let mut camera = Controller::new(glam::DVec3::new(0.5, 150.0, 0.5), mode);
         camera.apply_options(&self.options);
-        lv.set_hooks(hooks::shared());
         camera.lv = lv;
         camera.mobs = sim::mob::Mobs::new(self.seed as u64);
         camera.mobs.set_hooks(hooks::shared());
@@ -4644,6 +4645,10 @@ impl App {
             w.player.restore_vitals(&mut camera.player);
         } else if self.earth.is_some() {
             camera.player.y_rot = 90.0; // 朝西：默认地点的雪山在那边
+        }
+        // 模组挂在玩家上的数据：跳到指定位置（--start、跑分）时也要恢复
+        if let Some(w) = &saved {
+            w.player.restore_attachments(&mut camera.player, &hooks::shared());
         }
         self.fx.reset();
         if let Some(w) = &saved {

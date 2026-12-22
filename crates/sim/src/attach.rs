@@ -72,6 +72,7 @@ pub trait Value: Send + Sync {
     fn clone_box(&self) -> Box<dyn Value>;
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
+    fn into_any(self: Box<Self>) -> Box<dyn Any>;
     fn json(&self) -> serde_json::Value;
 }
 
@@ -83,6 +84,9 @@ impl<T: AttachData> Value for T {
         self
     }
     fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+    fn into_any(self: Box<Self>) -> Box<dyn Any> {
         self
     }
     fn json(&self) -> serde_json::Value {
@@ -108,6 +112,13 @@ impl Meta {
     /// 附件类型的完整 id。
     pub fn id(&self) -> Identifier {
         self.id
+    }
+}
+
+impl<T: AttachData> AttachKey<T> {
+    /// 这种附件的默认值（`Ctx::data` 取不到时用）。
+    pub(crate) fn default_value(&self) -> T {
+        *(self.meta.default)().into_any().downcast::<T>().expect("附件类型的默认值类型不对")
     }
 }
 
@@ -204,55 +215,89 @@ impl Attachments {
 
     /// `getData`：还没有就用默认值建一个存下来再返回。
     pub fn get_data<T: AttachData>(&mut self, key: AttachKey<T>) -> &mut T {
-        let _ = key;
-        todo!()
+        let i = match self.find(key.meta) {
+            Some(i) => i,
+            None => {
+                self.items.push((key.meta, (key.meta.default)()));
+                self.items.len() - 1
+            }
+        };
+        self.items[i].1.as_any_mut().downcast_mut::<T>().expect("附件的值类型不对")
+    }
+
+    fn find(&self, m: &'static Meta) -> Option<usize> {
+        self.items.iter().position(|(n, _)| std::ptr::eq(*n, m))
+    }
+
+    /// 放进去，返回原来的。
+    fn put(&mut self, m: &'static Meta, v: Box<dyn Value>) -> Option<Box<dyn Value>> {
+        match self.find(m) {
+            Some(i) => Some(std::mem::replace(&mut self.items[i].1, v)),
+            None => {
+                self.items.push((m, v));
+                None
+            }
+        }
     }
 
     /// 只读：有就返回，没有返回 None（不建）。
     pub fn get<T: AttachData>(&self, key: AttachKey<T>) -> Option<&T> {
-        let _ = key;
-        todo!()
+        self.find(key.meta).and_then(|i| self.items[i].1.as_any().downcast_ref::<T>())
     }
 
     /// `hasData`：有没有（不建）。
     pub fn has_data<T>(&self, key: AttachKey<T>) -> bool {
-        let _ = key;
-        todo!()
+        self.find(key.meta).is_some()
     }
 
     /// `setData`：整值替换，返回原来的值。
     pub fn set_data<T: AttachData>(&mut self, key: AttachKey<T>, v: T) -> Option<T> {
-        let _ = (key, v);
-        todo!()
+        self.put(key.meta, Box::new(v)).and_then(|o| o.into_any().downcast::<T>().ok()).map(|b| *b)
     }
 
     /// `removeData`：去掉，返回原来的值。
     pub fn remove_data<T: AttachData>(&mut self, key: AttachKey<T>) -> Option<T> {
-        let _ = key;
-        todo!()
+        let i = self.find(key.meta)?;
+        let (_, v) = self.items.remove(i);
+        v.into_any().downcast::<T>().ok().map(|b| *b)
     }
 
     /// 执行 `Cmd::SetData`：从命令里的值 clone 一份放进去。值的类型和附件类型对不上时返回 false（什么也不改）。
     pub fn set_any(&mut self, key: AnyKey, v: &(dyn Any + Send + Sync)) -> bool {
-        let _ = (key, v);
-        todo!()
+        let Some(v) = (key.0.from_any)(v) else { return false };
+        self.put(key.0, v);
+        true
     }
 
     /// 存档：只写注册时给了存档写法的，`{ "<id>": <JSON> }`；一个也没有时返回 None（存档里不写这个键）。
     pub fn save(&self) -> Option<serde_json::Map<String, serde_json::Value>> {
-        todo!()
+        let map: serde_json::Map<_, _> = self.items.iter().filter(|(m, _)| m.serialize).map(|(m, v)| (m.id.to_string(), v.json())).collect();
+        (!map.is_empty()).then_some(map)
     }
 
     /// 读档：按 `hooks` 里登记的附件类型认 id。认不得的 id、读不出来的值写一条警告（含有那个 id）后跳过，
     /// 照 NeoForge `AttachmentHolder#deserializeAttachments`。
     pub fn load(map: &serde_json::Map<String, serde_json::Value>, hooks: &crate::hooks::Hooks) -> Self {
-        let _ = (map, hooks);
-        todo!()
+        let mut out = Self::new();
+        for (id, v) in map {
+            match hooks.attachment_type(id) {
+                None => world::log::warn(&format!("读档：认不得附件类型 {id}，跳过")),
+                // 照 deserializeAttachments：没有存档写法的类型不读
+                Some(k) if !k.0.serialize => {}
+                Some(k) => match (k.0.from_json)(v.clone()) {
+                    Ok(v) => {
+                        out.put(k.0, v);
+                    }
+                    Err(e) => world::log::warn(&format!("读档：附件 {id} 读不出来（{e}），跳过")),
+                },
+            }
+        }
+        out
     }
 
     /// 玩家死后重生：去掉没标 `copy_on_death` 的（`copyOnDeath`）。
     pub fn on_death(&mut self) {
-        todo!()
+        self.items.retain(|(m, _)| m.copy_on_death);
     }
 }
 

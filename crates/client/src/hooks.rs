@@ -68,6 +68,9 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
             Cmd::Fire(secs) if secs > 0 => p.vitals.fire = p.vitals.fire.max(secs.saturating_mul(20)),
             Cmd::Potion(e, ticks, amp) => p.affect(e, ticks, amp),
             Cmd::Message(m) => *note = Some(m),
+            Cmd::SetData { holder: sim::hooks::Holder::Player, key, value } => {
+                p.attachments.set_any(key, &*value.0);
+            }
             _ => {}
         }
     }

@@ -372,7 +372,8 @@ impl<'a> Edits<'a> {
     fn fire_slow<E: crate::hooks::Event>(&mut self, ev: &mut E::Of<'_>) -> (Vec<crate::hooks::Cmd>, u8) {
         let layer = self.depth + 1;
         let (rng, cmds) = {
-            let mut ctx = crate::hooks::Ctx::new(&*self, self.lv.world_info(), &self.lv.census, self.lv.hook_rng, layer);
+            let data = self.lv.sources(E::actor(ev));
+            let mut ctx = crate::hooks::Ctx::new(&*self, self.lv.world_info(), &self.lv.census, self.lv.hook_rng, layer).with_data(data);
             self.lv.hooks.fire::<E>(ev, &mut ctx);
             ctx.finish()
         };
@@ -414,6 +415,17 @@ impl<'a> Edits<'a> {
                     }
                 }
                 Cmd::Drop(p, stack) => self.lv.events.push(crate::level::Event::Throw { pos: p.as_dvec3() + 0.5, vel: glam::DVec3::new(0.0, 0.2, 0.0), stack }),
+                Cmd::SetData { holder: crate::hooks::Holder::Level, key, value } => {
+                    self.lv.attachments.set_any(key, &*value.0);
+                }
+                Cmd::SetData { holder: crate::hooks::Holder::BlockEntity(p), key, value } => {
+                    // getBlockEntity：会有方块实体的方块（箱子……）这一格还没建时建一个；别的方块丢掉这条命令
+                    if self.lv.entities.contains_key(&p) || crate::level::has_entity(crate::level::kind(self.get(p))) {
+                        self.entity(p).attachments.set_any(key, &*value.0);
+                    } else {
+                        world::log::warn(format!("SetData：({},{},{}) 没有方块实体，丢掉这条命令（附件类型 {}）", p.x, p.y, p.z, key.id()));
+                    }
+                }
                 c => self.lv.events.push(crate::level::Event::Cmd(c)),
             }
         }

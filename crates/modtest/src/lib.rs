@@ -395,6 +395,8 @@ impl Game {
                 break;
             }
         }
+        // client 把事件交出的命令放进 lv.events，这一刻里执行
+        self.apply(fired.cmds.clone());
         fired
     }
 
@@ -468,13 +470,31 @@ impl Game {
     /// 像 client 的 `hooks::apply` 那样按顺序执行命令：方块命令和世界、方块实体的 `SetData` 交给 `Edits::run`，
     /// 玩家的 `SetData` 改 [`Self::player`] 的附件；别的玩家命令（给物品、扣血……）不做。
     pub fn apply(&mut self, cmds: Vec<Cmd>) {
-        let _ = cmds;
-        todo!()
+        let mut blocks = Vec::new();
+        for c in cmds {
+            if !c.for_player() {
+                blocks.push(c);
+                continue;
+            }
+            if !blocks.is_empty() {
+                let list = std::mem::take(&mut blocks);
+                self.edit(|e, _| e.run(list));
+            }
+            if let Cmd::SetData { holder: sim::hooks::Holder::Player, key, value } = c {
+                self.player.attachments.set_any(key, &*value.0);
+            }
+        }
+        if !blocks.is_empty() {
+            self.edit(|e, _| e.run(blocks));
+        }
     }
 
     /// 玩家死亡后重生（像 client 的 `Camera::respawn`）：换一副新身体站在 (0.5, 64, 0.5)，附件只留标了死后保留的。
     pub fn respawn(&mut self) {
-        todo!()
+        let mut keep = std::mem::take(&mut self.player.attachments);
+        keep.on_death();
+        self.player = Player::new(DVec3::new(0.5, 64.0, 0.5), self.player.mode);
+        self.player.attachments = keep;
     }
 
     /// `lv.events` 里掉出来的东西（`Pop` 和 `Throw`）。

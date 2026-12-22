@@ -240,6 +240,9 @@ pub struct LevelData {
     reservoirs: Vec<sim::tech::reservoir::Reservoir>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     res_chunks: Vec<[i32; 2]>,
+    /// 模组的附件 `{ "<id>": <JSON> }`（design.md D7），只写注册时给了存档写法的；没有就不写。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attachments: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -303,6 +306,9 @@ struct Inside {
     /// 科技方块的电、各自的字段。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tech: Option<Box<sim::tech::Tech>>,
+    /// 模组的附件 `{ "<id>": <JSON> }`（design.md D7），只写注册时给了存档写法的；没有就不写。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attachments: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -325,10 +331,12 @@ impl Inside {
             home: b.home.clone().filter(|h| h.worth()),
             queue: b.home.as_ref().map_or_else(Vec::new, |h| h.queue.iter().map(|&s| pack(Some(s))).collect()),
             tech: b.tech.clone().filter(|t| t.worth()),
+            attachments: b.attachments.save(),
         }
     }
 
-    fn back(&self, id: world::BlockId) -> BlockEntity {
+    /// 附件按 `hooks` 里登记的类型认（认不得的警告后跳过）。
+    fn back(&self, id: world::BlockId, hooks: &sim::hooks::Hooks) -> BlockEntity {
         let mut items: Vec<Slot> = self.items.iter().map(unpack).collect();
         items.resize(sim::level::slots(sim::level::kind(id)), None);
         let sign = self.sign.clone().map(|s| Box::new(Sign { text: s.text, color: s.color, glow: s.glow, waxed: s.waxed }));
@@ -336,8 +344,12 @@ impl Inside {
             h.queue = self.queue.iter().filter_map(unpack).collect();
             h
         });
-        BlockEntity { home, items, data: self.data, total: self.total, sign, viewers: 0, title: sim::item::title_id(&self.title), tech: self.tech.clone(), attachments: Default::default() }
+        BlockEntity { home, items, data: self.data, total: self.total, sign, viewers: 0, title: sim::item::title_id(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks) }
     }
+}
+
+fn attachments(m: &Option<serde_json::Map<String, serde_json::Value>>, hooks: &sim::hooks::Hooks) -> sim::hooks::Attachments {
+    m.as_ref().map_or_else(Default::default, |m| sim::hooks::Attachments::load(m, hooks))
 }
 
 fn no_data(v: &[u16; 4]) -> bool {
@@ -352,7 +364,7 @@ impl LevelData {
             .iter()
             // 手上工具箱开着时的临时格子不存（东西已经写回物品了）
             .filter(|(p, _)| **p != sim::tech::toolbox::HAND)
-            .filter(|(_, b)| b.sign.is_some() || b.title != 0 || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.home.as_ref().is_some_and(|h| h.worth()) || b.tech.as_ref().is_some_and(|t| t.worth()))
+            .filter(|(_, b)| b.sign.is_some() || b.title != 0 || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.home.as_ref().is_some_and(|h| h.worth()) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some())
             .map(|(p, b)| Inside::of(*p, b))
             .collect();
         blocks.sort_by_key(|b| b.pos);
@@ -385,11 +397,14 @@ impl LevelData {
             vein_chunks: { let mut v: Vec<[i32; 2]> = lv.vein_chunks.iter().map(|&(x, z)| [x, z]).collect(); v.sort(); v },
             reservoirs: lv.reservoirs.clone(),
             res_chunks: { let mut v: Vec<[i32; 2]> = lv.res_chunks.iter().map(|&(x, z)| [x, z]).collect(); v.sort(); v },
+            attachments: lv.attachments.save(),
         }
     }
 
-    /// edits = 改过的方块（不在里面的就是原始地形，不会有箱子）。
+    /// edits = 改过的方块（不在里面的就是原始地形，不会有箱子）。模组的附件按 `lv.hooks` 认，所以先装事件总线再调。
     pub fn restore(&self, lv: &mut Level, edits: &HashMap<Col, Arc<ColumnEdits>>) {
+        let hooks = lv.hooks.clone();
+        lv.attachments = attachments(&self.attachments, &hooks);
         let items = |v: &[Option<Item>]| v.iter().map(unpack).collect::<Vec<_>>();
         lv.time = self.time;
         {
@@ -419,7 +434,7 @@ impl LevelData {
         for b in &self.blocks {
             let p = IVec3::from(b.pos);
             let Some(id) = at(p) else { continue };
-            lv.restore(p, sim::level::kind(id), b.back(id));
+            lv.restore(p, sim::level::kind(id), b.back(id, &hooks));
             // 区块加载器：还在计时的接着强制加载（TicketController 的检查）
             if sim::tech::machine::mb_of(id) == Some(sim::tech::machine::Mb::ChunkLoader) && lv.entities.get(&p).and_then(|e| e.tech.as_ref()).is_some_and(|t| t.v[1] > 0) {
                 lv.forced.insert(p, sim::tech::chunkloader::chunks(p));
@@ -487,6 +502,9 @@ pub struct PlayerData {
     /// 高级厨具架的记忆（KaleidoscopeGrillingRackMemory）：快捷栏第几格 → 架子位置、第几格。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rack: Vec<(usize, [i32; 3], u8)>,
+    /// 模组的附件 `{ "<id>": <JSON> }`（design.md D7），只写注册时给了存档写法的；没有就不写。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attachments: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -686,6 +704,7 @@ impl PlayerData {
                     dead: v.dead.clone(),
                 }
             }),
+            attachments: p.attachments.save(),
         }
     }
 
@@ -720,8 +739,7 @@ impl PlayerData {
 
     /// 恢复玩家的附件：按 `hooks` 里登记的附件类型认 id，认不得的写警告后跳过（design.md D7）。
     pub fn restore_attachments(&self, p: &mut sim::player::Player, hooks: &sim::hooks::Hooks) {
-        let _ = (p, hooks);
-        todo!()
+        p.attachments = attachments(&self.attachments, hooks);
     }
 
     /// 恢复物品栏；放不下的返回出去（扔在脚边）。
@@ -747,7 +765,7 @@ impl PlayerData {
         inv.carry = self.carry.as_ref().and_then(|c| match c {
             CarryData::Block { id, inside, hive } => {
                 let id = block_named(id, "搬运的方块")?;
-                Some(Load::Block { id, inside: inside.as_ref().map(|b| b.back(id)), hive: hive.as_ref().map(HiveData::back) })
+                Some(Load::Block { id, inside: inside.as_ref().map(|b| b.back(id, &crate::hooks::shared())), hive: hive.as_ref().map(HiveData::back) })
             }
             CarryData::Beast(d) => MobData::back(d).map(|m| Load::Beast(Box::new(m))),
         }).map(Box::new);
