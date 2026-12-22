@@ -60,6 +60,14 @@
 - 原因：`Copy-Item` 保留源文件的修改时间。副本是在跑旧实现之前存的，修改时间比刚编出来的测试二进制还早，cargo 按修改时间判断，认为源码没变，没有重编，跑的还是旧实现的二进制。
 - 做法：临时换文件做改前对照时，换回来要让修改时间变新：用 Edit 改回、`git checkout -- <文件>` 或 `git stash pop` 恢复（这几种都会重写文件），或者换回后 `(Get-Item <文件>).LastWriteTime = Get-Date`。换回后先单独跑一次测试、看到全过，再写提交命令，不要把跑测试和提交放在同一条命令里。
 
+## 2026-12-23 跑分前只等 cargo、rustc 结束，另一个 worktree 跑测试时数字被挤乱
+
+- 现象：mod-registry 13.4 交替跑 bench_hooks，脚本每次跑之前等到没有 cargo、rustc 进程才开始。前三轮的数字还是翻了 2～3 倍，有两批只好整批作废重跑。
+- 原因：另一个 worktree（`rust-mc-wt\fix-build-speed`，用的是 `rust-mc-wt\tgt-*` 的 target）编完以后直接跑测试二进制。这时已经没有 cargo、rustc 进程了，但 CPU 还是被它们占着。
+- 做法：跑分脚本每次跑之前等两样都没有了再开始：一是 cargo、rustc 进程；二是可执行文件在别的 worktree 或它们的 target 下的进程（`Get-Process | Where-Object { $_.Path -match 'rust-mc-wt\\(其他 worktree 名|tgt)' }`）。
+  - 自己对照用的 `rust-mc-wt\main` 不算在内。
+  - 数字和同一批的 main 比，量级突然翻倍的那一轮整轮作废。
+
 ## 2026-12-23 从 claude-ssh 搬来的通用教训
 
 以下几条是同一套工作方式在 claude-ssh 项目里真实踩过的，和具体语言无关，做法照搬。原始记录在那个项目的 `docs/lessons.md`。

@@ -10,6 +10,7 @@
 - 跑客户端（跑分、截图自测）一律带 `--preset 上次`，固定光影负载，数字才能比；跑前跑后看修改时间。
 - 用 worktree 编的客户端，`run\`、`shaders\` 按编译时的源码目录找；对照时把预设复制过去、两边带同一个 `--preset`，先比「分段 GPU ms」确认负载一样。
 - sim 基准（bench_hooks）钉 P 核跑：`cmd /c start "" /affinity FFF /high /wait /b <exe>`；数字先和上次记录比量级，单项回退差别小于 2%～4% 的布局波动不当结论。
+- 跑分前除了等 cargo、rustc 结束，还要等别的 worktree 及其 target 下的进程（直接跑的测试二进制）结束；量级翻倍的那一轮作废。
 - 临时换文件做改前对照，换回时要让修改时间变新（`Copy-Item` 保留旧时间，cargo 不重编）；换回后先单独跑测试，再提交。
 - 改代码、测试和文档一律用 Edit 或 Write，不写 python、node、sed 一次性脚本；变异检查也用 Edit 改，先 `git diff` 确认生效再跑测试。
 - 不对整个 `reference/` 跑 `du` 或不带路径的搜索，先定位到子目录。
