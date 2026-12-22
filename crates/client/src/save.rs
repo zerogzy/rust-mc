@@ -1263,14 +1263,121 @@ fn decode(b: &[u8]) -> Result<Vec<(Col, ColumnEdits)>, String> {
     Ok(out)
 }
 
+/// 存档测试的公共辅助（场景测试用）：不经过 Streamer 写存档、看区域文件的方块名表。
+#[cfg(test)]
+pub(crate) mod testkit {
+    use super::*;
+
+    /// 把方块改动和 `world.json` 写进 `root/name`，和游戏里保存走同一条路（后台线程写区域文件和
+    /// `world.json`），等写完才返回。`edits` 里的列全部写出。
+    pub fn write(root: &Path, name: &str, edits: &HashMap<Col, Arc<ColumnEdits>>, world: WorldData) -> Result<(), String> {
+        let mut l = open(root, name)?;
+        let mut regions: HashMap<Region, Vec<(Col, Arc<ColumnEdits>)>> = HashMap::new();
+        for (&c, e) in edits {
+            regions.entry(region_of(c)).or_default().push((c, e.clone()));
+        }
+        if let Some(tx) = &l.save.tx {
+            tx.send(Job { regions: regions.into_iter().collect(), world }).map_err(|e| e.to_string())?;
+        }
+        l.save.finish();
+        if l.save.failed.try_recv().is_ok() { Err("存档没写成".into()) } else { Ok(()) }
+    }
+
+    /// 世界目录 `root/name/regions/` 下全部区域文件的方块名表（原样的字符串），按文件名排序拼起来。
+    pub fn region_names(root: &Path, name: &str) -> Vec<String> {
+        let mut files: Vec<PathBuf> = fs::read_dir(root.join(name).join("regions")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "bin")).collect();
+        files.sort();
+        let mut out = Vec::new();
+        for f in files {
+            let b = fs::read(&f).unwrap_or_default();
+            let n = b.get(8..12).map_or(0, |s| u32::from_le_bytes(s.try_into().unwrap()));
+            let mut at = 12;
+            for _ in 0..n {
+                let Some(l) = b.get(at..at + 2) else { break };
+                let l = u16::from_le_bytes(l.try_into().unwrap()) as usize;
+                out.push(String::from_utf8_lossy(&b[at + 2..at + 2 + l]).to_string());
+                at += 2 + l;
+            }
+        }
+        out
+    }
+
+    /// 区域文件头里的存档版本（取第一个区域文件）。
+    pub fn region_version(root: &Path, name: &str) -> Option<u32> {
+        let mut files: Vec<PathBuf> = fs::read_dir(root.join(name).join("regions")).ok()?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "bin")).collect();
+        files.sort();
+        let b = fs::read(files.first()?).ok()?;
+        Some(u32::from_le_bytes(b.get(4..8)?.try_into().ok()?))
+    }
+
+    /// 方块改动表里 `p` 这一格的方块（没改动过的是 None）。
+    pub fn block_at(edits: &HashMap<Col, Arc<ColumnEdits>>, p: IVec3) -> Option<world::BlockId> {
+        edits.get(&(p.x >> 4, p.z >> 4))?.get(&((p.x & 15) as u32 | ((p.z & 15) as u32) << 4 | (p.y as u32) << 8)).copied()
+    }
+
+    /// 往方块改动表里放一格。
+    pub fn put(edits: &mut HashMap<Col, Arc<ColumnEdits>>, p: IVec3, id: world::BlockId) {
+        let e = edits.entry((p.x >> 4, p.z >> 4)).or_default();
+        Arc::make_mut(e).insert((p.x & 15) as u32 | ((p.z & 15) as u32) << 4 | (p.y as u32) << 8, id);
+    }
+
+    /// 一个空白世界：平坦地形，种子 7，生存模式的玩家站在原点，物品栏 `inv`，方块实体等在 `level` 里。
+    pub fn world(inv: &Inventory, level: LevelData) -> WorldData {
+        let p = sim::player::Player::new(glam::DVec3::new(0.5, 65.0, 0.5), sim::player::GameMode::Survival);
+        WorldData::capture("rmc-test", 7, None, 0.0, PlayerData::capture(&p, inv), &Entities::new(), level, &sim::mob::Mobs::new(7), &Default::default())
+    }
+
+    /// 系统临时目录下一个新的 `rmc-test-<标签>-<进程号>-<序号>` 目录（已建好，里面是空的）；用完调 `fs::remove_dir_all`。
+    pub fn temp_root(tag: &str) -> PathBuf {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let d = std::env::temp_dir().join(format!("rmc-test-{tag}-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// 把 `crates/client/tests/data/<sample>/` 整个复制成 `root/<name>`。
+    pub fn copy_sample(sample: &str, root: &Path, name: &str) {
+        fn copy(from: &Path, to: &Path) {
+            fs::create_dir_all(to).unwrap();
+            for e in fs::read_dir(from).unwrap().flatten() {
+                let t = to.join(e.file_name());
+                if e.path().is_dir() { copy(&e.path(), &t) } else { fs::copy(e.path(), t).unwrap(); }
+            }
+        }
+        copy(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(sample), &root.join(name));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn sample() -> Vec<(Col, Arc<ColumnEdits>)> {
+    fn sample() ->Vec<(Col, Arc<ColumnEdits>)> {
         let a: ColumnEdits = [(0, 1u32), (65535, 0), (2000 << 8 | 7, 4)].into_iter().collect();
         let b: ColumnEdits = [(12, 5u32)].into_iter().collect();
         vec![((-33, 40), Arc::new(a)), ((5, -1), Arc::new(b))]
+    }
+
+    /// 测试辅助自己对不对：写一个存档、读回来。
+    #[test]
+    fn testkit_writes_and_reads() {
+        use testkit::*;
+        let root = temp_root("testkit");
+        let mut e = HashMap::new();
+        let stone = world::blocks::reg().default_of("stone").unwrap();
+        put(&mut e, IVec3::new(-1, 64, 17), stone);
+        write(&root, "w", &e, world(&Inventory::default(), LevelData::default())).unwrap();
+        assert_eq!(region_names(&root, "w").len(), 1);
+        assert_eq!(region_version(&root, "w"), Some(VERSION));
+        let l = open(&root, "w").unwrap();
+        assert_eq!(block_at(&l.edits, IVec3::new(-1, 64, 17)), Some(stone));
+        assert_eq!(l.world.as_ref().unwrap().seed, 7);
+        drop(l);
+        copy_sample("save-unknown", &root, "u");
+        assert_eq!(region_names(&root, "u").len(), 3);
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
