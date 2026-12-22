@@ -43,6 +43,8 @@ mod interact;
 mod testkit;
 #[cfg(test)]
 mod scenario_mod_events;
+#[cfg(test)]
+mod scenario_content_registry;
 mod sound;
 mod inventory;
 mod curio;
