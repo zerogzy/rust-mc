@@ -4,8 +4,8 @@
 //! 这里是给测试和工具看一个方块状态、一个模型、一个物品、一种语言的入口；游戏里的烘焙（[`crate::bake::bake`]）
 //! 走同一套查找。
 
-use crate::bake::{item_contexts, load_models, load_textures, parse_json, used_textures};
-use crate::{Jar, asset_path, model, states};
+use crate::bake::{block_states, item_contexts, item_definition, load_models, load_textures, used_textures};
+use crate::{Jar, model, states};
 use std::collections::HashMap;
 use world::BlockId;
 use world::blocks::reg;
@@ -44,19 +44,13 @@ pub fn full(name: &str) -> String {
 }
 
 /// 方块状态 `state` 选中的模型：读 `assets/<ns>/blockstates/<路径>.json`（`variants` 或 `multipart`）。
+/// 模组方块没有方块状态文件、或者没匹配上变体时是缺失模型 `minecraft:builtin/missing`（见 [`states::load`]）；原版命名空间的
 /// 方块状态文件找不到时是空的。一个部分有好几个随机变体的取第一个。
 pub fn state_models(jar: &Jar, state: BlockId) -> Vec<StateModel> {
     let r = reg();
     let b = r.block(state);
-    let Ok(bytes) = jar.another().read(&asset_path("blockstates", b.name, ".json")) else { return Vec::new() };
-    let bs = states::parse(b, &parse_json(&bytes));
-    let mut vals = vec![0usize; b.props.len()];
-    let mut rest = (state - b.base) as usize;
-    for (v, p) in vals.iter_mut().zip(&b.props).rev() {
-        *v = rest % p.values.len();
-        rest /= p.values.len();
-    }
-    bs.matching(&vals)
+    let bs = block_states(&mut jar.another(), b);
+    bs.matching(&states::values_of(b, (state - b.base) as u32))
         .into_iter()
         .filter_map(|i| bs.parts[i].1.first())
         .map(|v| StateModel { model: full(&v.model), x: v.x, y: v.y, uvlock: v.uvlock })
@@ -83,10 +77,10 @@ pub fn bake_model(jar: &Jar, model: &str, x: i32, y: i32, uvlock: bool) -> Vec<F
         .collect()
 }
 
-/// 物品 `item`（完整 id）的模型：按 26.3 物品模型定义 `assets/<ns>/items/<路径>.json` 找（取 `minecraft:model` 那种）。
+/// 物品 `item`（完整 id）的模型：按 26.3 物品模型定义 `assets/<ns>/items/<路径>.json` 找（取 `minecraft:model` 那种）。模组物品
+/// 没有定义时是缺失模型（见 `bake::item_definition`）。
 pub fn item_model(jar: &Jar, item: &str) -> Option<String> {
-    let bytes = jar.another().read(&asset_path("items", model::strip(item), ".json")).ok()?;
-    let (gui, _) = item_contexts(&parse_json(&bytes)["model"]);
+    let (gui, _) = item_contexts(&item_definition(&mut jar.another(), model::strip(item))["model"]);
     gui.into_iter().find_map(|p| p.model).map(|m| full(&m))
 }
 

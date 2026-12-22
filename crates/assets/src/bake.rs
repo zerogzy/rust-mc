@@ -633,13 +633,16 @@ pub(crate) fn load_models(jar: &Jar, first: impl Iterator<Item = String>) -> Mod
     let mut seen = HashSet::new();
     let mut want: Vec<String> = first.collect();
     while !want.is_empty() {
-        want.retain(|n| !n.is_empty() && !n.starts_with("builtin/") && seen.insert(n.clone()));
+        want.retain(|n| !n.is_empty() && (!n.starts_with("builtin/") || n == model::MISSING_MODEL) && seen.insert(n.clone()));
         let got: Vec<(String, RawModel)> = std::mem::take(&mut want)
             .into_par_iter()
             .map_init(
                 || jar.another(),
                 |j, n| {
                     let missing = || model::parse(&serde_json::json!({ "parent": "block/cube_all", "textures": { "all": model::MISSING, "particle": model::MISSING } }));
+                    if n == model::MISSING_MODEL {
+                        return (n, missing());
+                    }
                     let m = match j.read(&crate::asset_path("models", &n, ".json")) {
                         // 模组 jar 的模型引用了不合法的名字（26.3 解析失败）：当作找不到
                         Ok(b) if model::from_mod_jar(&n) => {
@@ -671,6 +674,25 @@ pub(crate) fn load_models(jar: &Jar, first: impl Iterator<Item = String>) -> Mod
     models
 }
 
+/// 方块 `b` 的方块状态（见 [`states::load`]）。
+pub(crate) fn block_states(j: &mut Jar, b: &world::blocks::Block) -> BlockStates {
+    states::load(b, j.read(&crate::asset_path("blockstates", b.name, ".json")).ok().map(|b| parse_json(&b)).as_ref())
+}
+
+/// 物品 `name` 的物品模型定义（`assets/<ns>/items/<路径>.json`）。模组命名空间的物品没有定义时照 26.3
+/// `ModelManager.getItemModel`（`getOrDefault(id, missingModels.item())`）用缺失模型，写一条含物品 id 的警告；原版命名空间的照旧
+/// 当没有。
+pub(crate) fn item_definition(j: &mut Jar, name: &str) -> Value {
+    match j.read(&crate::asset_path("items", name, ".json")) {
+        Ok(b) => parse_json(&b),
+        Err(_) if model::from_mod_jar(name) => {
+            world::log::warn(format!("物品 {name} 没有物品模型定义，画成缺失贴图的方块"));
+            serde_json::json!({ "model": { "type": "minecraft:model", "model": format!("minecraft:{}", model::MISSING_MODEL) } })
+        }
+        Err(_) => Value::Null,
+    }
+}
+
 /// 风吹、脚踩会动的：地上的花草庄稼（贴地的苔藓、落叶、睡莲不算）。
 fn sways(b: &world::blocks::Block) -> bool {
     const STIFF: [&str; 11] = ["azalea", "flowering_azalea", "leaf_litter", "pink_petals", "wildflowers", "lily_pad", "cactus_flower", "red_mushroom", "brown_mushroom", "nether_wart", "sea_pickle"];
@@ -683,17 +705,14 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
     let states: Vec<BlockStates> = r
         .blocks
         .par_iter()
-        .map_init(|| jar.another(), |j, b| states::parse(b, &j.read(&crate::asset_path("blockstates", b.name, ".json")).map(|b| parse_json(&b)).unwrap_or(Value::Null)))
+        .map_init(|| jar.another(), |j, b| block_states(j, b))
         .collect();
     let (items, held): (Vec<Vec<ItemPart>>, Vec<Option<(Vec<ItemPart>, bool)>>) = r
         .items
         .par_iter()
         .map_init(
             || jar.another(),
-            |j, i| {
-                let v = j.read(&crate::asset_path("items", i.name, ".json")).map(|b| parse_json(&b)).unwrap_or(Value::Null);
-                item_contexts(&v["model"])
-            },
+            |j, i| item_contexts(&item_definition(j, i.name)["model"]),
         )
         .unzip();
     // 手上另有样子的：(物品下标, 地上也用它)

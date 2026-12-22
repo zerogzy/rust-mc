@@ -1,6 +1,6 @@
 //! 方块状态文件（blockstates/*.json）：状态 → 用哪些模型。
 
-use crate::model::strip;
+use crate::model::{MISSING_MODEL, strip};
 use serde_json::Value;
 use world::blocks::Block;
 
@@ -97,6 +97,38 @@ pub fn parse(b: &Block, v: &Value) -> BlockStates {
         })
         .collect();
     BlockStates { multi: false, parts }
+}
+
+/// 状态 `k`（从方块的第一个状态数起）各属性取的值的下标。
+pub fn values_of(b: &Block, k: u32) -> Vec<usize> {
+    let mut vals = vec![0usize; b.props.len()];
+    let mut rest = k as usize;
+    for (v, p) in vals.iter_mut().zip(&b.props).rev() {
+        *v = rest % p.values.len();
+        rest /= p.values.len();
+    }
+    vals
+}
+
+/// 方块 `b` 的方块状态，`file` 是它的方块状态文件（没有就是 `None`）。模组命名空间的方块照 26.3
+/// `ModelManager.createBlockStateToModelDispatch`：没有方块状态文件、或者不是 multipart 而有状态一个变体也没匹配上的，这些状态用
+/// 缺失模型（[`MISSING_MODEL`]），写一条含方块 id 的警告（26.3 每个状态写一条 `Missing model for variant`，这里一个方块合成一条）。
+/// multipart 一部分也没匹配上的状态照 26.3 什么也不画。原版命名空间的方块照旧：没有文件就不画。
+pub fn load(b: &Block, file: Option<&Value>) -> BlockStates {
+    let mut bs = parse(b, file.unwrap_or(&Value::Null));
+    if !crate::model::from_mod_jar(b.name) || bs.multi {
+        return bs;
+    }
+    let bare = (0..b.count).filter(|&k| bs.matching(&values_of(b, k)).is_empty()).count();
+    if bare > 0 {
+        match file {
+            None => world::log::warn(format!("方块 {} 没有方块状态文件，画成缺失贴图的方块", b.name)),
+            Some(_) => world::log::warn(format!("方块 {} 有 {bare} 个状态在方块状态文件里没有模型，画成缺失贴图的方块", b.name)),
+        }
+        let missing = Variant { model: MISSING_MODEL.to_string(), x: 0, y: 0, uvlock: false, weight: 1 };
+        bs.parts.push((When::All(Vec::new()), vec![missing]));
+    }
+    bs
 }
 
 impl BlockStates {

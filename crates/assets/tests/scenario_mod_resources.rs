@@ -311,15 +311,41 @@ fn missing_jar_item_name_is_translation_key() {
 #[test]
 fn missing_jar_model_is_missingno() {
     let jar = without_mods();
-    // 方块状态文件、物品模型定义都在 jar 里，jar 没放就找不到
-    assert_eq!(resource::state_models(&jar, state("mcwwindows:oak_window[facing=north,part=base]")), Vec::<StateModel>::new());
-    assert_eq!(resource::item_model(&jar, "mcwwindows:oak_window"), None);
-    // 它的模型烘焙出来是缺失贴图的模型：有面，面都是缺失贴图
+    // 缺失贴图的模型的名字（接口约定：找不到方块状态或物品模型定义时给的就是它）
+    const MISSING_MODEL: &str = "minecraft:builtin/missing";
+    let name = "mcwwindows:oak_window[facing=north,part=base]";
+    let id = state(name);
+
+    // 方块：方块状态文件在 jar 里，jar 没放就找不到 → 选中的是缺失贴图的模型，日志写一条含方块 id 的警告
     let log = Capture::start();
-    let faces = resource::bake_model(&jar, "mcwwindows:block/resizeable/oak_single", 0, 0, false);
-    assert!(!faces.is_empty(), "找不到的模型应画成缺失贴图的模型（有面），不是什么也没有");
+    let models = resource::state_models(&jar, id);
+    assert_eq!(models, vec![StateModel { model: MISSING_MODEL.into(), x: 0, y: 0, uvlock: false }], "{name} 应只选中缺失贴图的模型");
+    assert!(log.has("mcwwindows:oak_window"), "日志里应有一条含 mcwwindows:oak_window 的警告，收到的：{:#?}", log.lines());
+    drop(log);
+
+    // 照真实路径把选中的模型烘焙出来：有面，面都是缺失贴图；缺失贴图的模型本身不算"找不到"，不再写警告
+    let m = &models[0];
+    let log = Capture::start();
+    let faces = resource::bake_model(&jar, &m.model, m.x, m.y, m.uvlock);
+    assert!(!faces.is_empty(), "找不到方块状态的方块应画成缺失贴图的模型（有面），不是什么也没有");
     for f in &faces {
-        assert_eq!(f.texture, MISSING, "找不到的模型的面都应是缺失贴图：{f:?}");
+        assert_eq!(f.texture, MISSING, "缺失贴图的模型的面都应是缺失贴图：{f:?}");
     }
-    assert!(log.has("mcwwindows:block/resizeable/oak_single"), "日志里应有一条含 mcwwindows:block/resizeable/oak_single 的警告，收到的：{:#?}", log.lines());
+    assert!(!log.has(MISSING_MODEL), "烘焙缺失贴图的模型不应写「找不到」的警告：{:#?}", log.lines());
+    drop(log);
+
+    // 物品：物品模型定义在 jar 里，jar 没放就找不到 → 物品模型是缺失贴图的模型，日志写一条含物品 id 的警告
+    let log = Capture::start();
+    let item = resource::item_model(&jar, "mcwwindows:oak_window");
+    assert_eq!(item.as_deref(), Some(MISSING_MODEL), "没放 jar 时物品 mcwwindows:oak_window 的模型应是缺失贴图的模型");
+    assert!(log.has("mcwwindows:oak_window"), "日志里应有一条含物品 id mcwwindows:oak_window 的警告，收到的：{:#?}", log.lines());
+    drop(log);
+
+    // 同样把物品给的模型名烘焙出来：有面，面都是缺失贴图
+    let item = item.unwrap();
+    let faces = resource::bake_model(&jar, &item, 0, 0, false);
+    assert!(!faces.is_empty(), "找不到模型定义的物品应画成缺失贴图的模型（有面）");
+    for f in &faces {
+        assert_eq!(f.texture, MISSING, "物品的缺失贴图模型的面都应是缺失贴图：{f:?}");
+    }
 }

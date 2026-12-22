@@ -81,6 +81,9 @@ pub fn valid_id(s: &str) -> bool {
 /// 缺失贴图在贴图表里的名字（26.3 `MissingTextureAtlasSprite`，`minecraft:missingno`）。
 pub const MISSING: &str = "missingno";
 
+/// 26.3 的缺失模型（`ModelBakery.MissingModels`，`minecraft:builtin/missing`），去掉命名空间：缺失贴图的方块。
+pub const MISSING_MODEL: &str = "builtin/missing";
+
 /// 26.3 `MissingTextureAtlasSprite` 的图：16×16，左上、右下黑，右上、左下品红（0xF800F8）。
 pub fn missing_image() -> crate::Rgba {
     let pixels = (0..16 * 16).flat_map(|i| if (i % 16 < 8) == (i / 16 < 8) { [0, 0, 0, 255] } else { [0xF8, 0, 0xF8, 255] }).collect();
