@@ -122,7 +122,7 @@ fn ingredient(j: &Value, v: &Value) -> Result<String, Fail> {
     }
 }
 
-/// 产出（`ItemStackTemplate`）：`{id, count}`；带 `components` 的不支持。
+/// 产出（`ItemStackTemplate`）：`{id, count}`，count 是 1..=99（缺省 1）；带 `components` 的不支持。
 fn result(v: &Value) -> Result<(String, u64), Fail> {
     let id = v["id"].as_str().ok_or("产出没有 id")?;
     if reg().item(id).is_none() {
@@ -131,7 +131,12 @@ fn result(v: &Value) -> Result<(String, u64), Fail> {
     if v.get("components").is_some_and(|c| c.as_object().is_none_or(|m| !m.is_empty())) {
         return Err("产出带 components".into());
     }
-    Ok((id.to_string(), v["count"].as_u64().unwrap_or(1)))
+    // ExtraCodecs.intRange(1, 99).optionalFieldOf("count", 1)：写了就要是 1..=99 的整数
+    let count = match v.get("count") {
+        None => 1,
+        Some(c) => c.as_u64().filter(|n| (1..=99).contains(n)).ok_or_else(|| format!("产出的 count {c} 不在 1..=99"))?,
+    };
+    Ok((id.to_string(), count))
 }
 
 fn recipes(j: &mut Value, jars: &modjar::Jars) {
@@ -316,4 +321,20 @@ fn items(j: &Value, v: &Value) -> Result<Value, String> {
         _ => return Err("（items 写法）".into()),
     };
     Ok(json!({ "any": names }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 26.3 `ItemStackTemplate.CODEC`：count 缺省 1，写了要在 1..=99。
+    #[test]
+    fn result_count_range() {
+        let ok = |v: Value| result(&v).ok().map(|(_, n)| n);
+        assert_eq!(ok(json!({"id": "minecraft:stick"})), Some(1));
+        assert_eq!(ok(json!({"id": "minecraft:stick", "count": 99})), Some(99));
+        for bad in [json!(0), json!(100), json!(256), json!(-1), json!(1.5), json!("4")] {
+            assert_eq!(ok(json!({"id": "minecraft:stick", "count": bad})), None, "count {bad} 应不认");
+        }
+    }
 }
