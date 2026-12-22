@@ -2,7 +2,7 @@
 //! `needs_floor`、`ticker`、`delay`、`tall`，design.md D13）。每个方法把调用记进本线程的记录 [`calls`]，供断言。
 //! 记录按线程分：一个测试在自己的线程里跑，并行的测试互不干扰。
 
-use sim::behavior::{BlockBehaviour, BlockCtx, BlockView, Box6, Hit, InteractionResult, PlaceCtx, StateView};
+use sim::behavior::{BlockBehaviour, BlockCtx, BlockView, Box6, Hit, InteractionResult, PlaceCtx, Player, StateView};
 use sim::hooks::{AttachKey, AttachmentType, Hooks, Registrar};
 use sim::item::Slot;
 use sim::place::{DOWN, UP};
@@ -68,11 +68,11 @@ fn flip(state: BlockId, prop: &str) -> BlockId {
 struct Toggle;
 
 impl BlockBehaviour for Toggle {
-    fn use_item_on(&self, _c: &mut BlockCtx, stack: Slot, _state: BlockId, pos: IVec3, _hit: Hit) -> InteractionResult {
+    fn use_item_on(&self, _c: &mut BlockCtx, stack: Slot, _state: BlockId, pos: IVec3, _player: &Player, _hit: Hit) -> InteractionResult {
         log(Call::UseItemOn { block: "toggle", pos, held: stack });
         InteractionResult::TryEmptyHand
     }
-    fn use_without_item(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, _hit: Hit) -> InteractionResult {
+    fn use_without_item(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, _player: &Player, _hit: Hit) -> InteractionResult {
         log(Call::UseWithoutItem { block: "toggle", pos });
         c.set(pos, flip(state, "on"));
         c.sound(pos, Identifier::parse("minecraft:block.wooden_door.open").unwrap(), 1.0, 1.0);
@@ -94,7 +94,7 @@ impl BlockBehaviour for Toggle {
 struct Keyhole;
 
 impl BlockBehaviour for Keyhole {
-    fn use_item_on(&self, c: &mut BlockCtx, stack: Slot, state: BlockId, pos: IVec3, _hit: Hit) -> InteractionResult {
+    fn use_item_on(&self, c: &mut BlockCtx, stack: Slot, state: BlockId, pos: IVec3, _player: &Player, _hit: Hit) -> InteractionResult {
         log(Call::UseItemOn { block: "keyhole", pos, held: stack });
         if stack.is_some_and(|s| Some(s.id) == reg().item("minecraft:diamond")) {
             c.set(pos, flip(state, "locked"));
@@ -103,7 +103,7 @@ impl BlockBehaviour for Keyhole {
             InteractionResult::TryEmptyHand
         }
     }
-    fn use_without_item(&self, _c: &mut BlockCtx, _state: BlockId, pos: IVec3, _hit: Hit) -> InteractionResult {
+    fn use_without_item(&self, _c: &mut BlockCtx, _state: BlockId, pos: IVec3, _player: &Player, _hit: Hit) -> InteractionResult {
         log(Call::UseWithoutItem { block: "keyhole", pos });
         InteractionResult::Pass
     }

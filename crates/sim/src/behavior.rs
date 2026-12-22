@@ -68,6 +68,13 @@ pub struct Hit {
     pub inside: bool,
 }
 
+/// 做这件事的玩家（26.3 `Player`，右键的两个方法用）。现在只有用到的。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Player {
+    /// 蹲着（`isCrouching`）：右键时按着潜行。
+    pub crouching: bool,
+}
+
 /// 只读的世界（`update_shape` 用，26.3 `LevelReader`）：先看这批还没写回的改动。
 pub struct BlockView<'e> {
     pub(crate) v: &'e dyn View,
@@ -179,19 +186,24 @@ impl BlockCtx<'_, '_> {
     pub fn random(&mut self, n: i32) -> i32 {
         self.e.lv.int(n)
     }
+
+    /// 随机小数 0..1（26.3 `RandomSource.nextFloat()`）。
+    pub fn random_float(&mut self) -> f32 {
+        self.e.lv.float()
+    }
 }
 
 /// 方块行为。方法名、参数、默认返回值照 26.3 `BlockBehaviour` / `Block`；方向是 `sim::place` 的方向编号。
 pub trait BlockBehaviour: Send + Sync + 'static {
     /// 拿着东西右键（`useItemOn`）。默认交给空手处理。
-    fn use_item_on(&self, c: &mut BlockCtx, stack: Slot, state: BlockId, pos: IVec3, hit: Hit) -> InteractionResult {
-        let _ = (c, stack, state, pos, hit);
+    fn use_item_on(&self, c: &mut BlockCtx, stack: Slot, state: BlockId, pos: IVec3, player: &Player, hit: Hit) -> InteractionResult {
+        let _ = (c, stack, state, pos, player, hit);
         InteractionResult::TryEmptyHand
     }
 
     /// 空手右键（`useWithoutItem`），只在主手调。默认没处理。
-    fn use_without_item(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, hit: Hit) -> InteractionResult {
-        let _ = (c, state, pos, hit);
+    fn use_without_item(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, player: &Player, hit: Hit) -> InteractionResult {
+        let _ = (c, state, pos, player, hit);
         InteractionResult::Pass
     }
 
@@ -377,11 +389,12 @@ impl Edits<'_> {
         use crate::uses::Did;
         let Some(b) = of_state(id) else { return Did::Pass };
         let hit = Hit { pos: u.pos, face: u.face, point: u.point, inside: u.inside };
+        let player = Player { crouching: u.shift };
         let mut c = BlockCtx { e: self };
-        let mut r = b.use_item_on(&mut c, *h.held, id, u.pos, hit);
+        let mut r = b.use_item_on(&mut c, *h.held, id, u.pos, &player, hit);
         // 主手才有快捷栏（Hand::hotbar）
         if r == InteractionResult::TryEmptyHand && h.hotbar.is_some() {
-            r = b.use_without_item(&mut c, id, u.pos, hit);
+            r = b.use_without_item(&mut c, id, u.pos, &player, hit);
         }
         if r.consumes_action() { Did::Done } else { Did::Pass }
     }
