@@ -488,6 +488,11 @@ impl Builder {
         Ok(())
     }
 
+    /// 建到一半的注册表（原版、老模块和已经追加的模组内容都查得到）。
+    pub fn registry(&self) -> &Registry {
+        &self.reg
+    }
+
     /// 建好。
     pub fn finish(self) -> Result<Registry, String> {
         Ok(self.reg)

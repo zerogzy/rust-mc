@@ -4,13 +4,17 @@
 //! - [`Game`]：用一组 `ModDef` 和规则目录建好的 `Level` + `Mobs` + `Hooks`，加一个玩家；
 //!   挖、放、爆炸、刷怪蛋、自然生成、杀生物走 `Edits` / `Mobs` 的真实入口；
 //!   client 触发的几个事件（左键、右键、使用物品、玩家每刻）直接触发，返回 [`Fired`]；
+//! - 测试模组 [`TEST_A`]、[`TEST_B`]（`rmc_test_a`、`rmc_test_b`）：[`install_test_mods`] 装进全局注册表，一个测试二进制只装一次；
+//!   [`Game::new`]、[`block`]、[`stack`] 会先调它（design.md D3、D13）；
 //! - [`RulesDir`]：系统临时目录下的 `rmc-test-<进程号>-<序号>-rules`，drop 时删掉。
 
 /// 测试里要直接用 sim 的类型（`View`、`Kind`、`Event` 这些）时从这里拿：模组的 dev-dependency 只有 modtest。
 pub use sim;
 
 use glam::{DVec3, IVec3};
-use sim::hooks::{Actor, Cancel, Cmd, Env, Event, Hooks, LeftClickBlock, ModDef, PlayerTick, Registrar, UseItem, UseItemOn, build};
+use sim::behavior::Plain;
+use sim::hooks::{Actor, Cancel, Cmd, Env, Event, Hooks, LeftClickBlock, ModDef, PlayerTick, Registrar, UseItem, UseItemOn, build, build_all};
+use world::blocks::{BlockProps, ItemProps};
 use sim::item::{Slot, Stack};
 use sim::level::{Event as Ev, Level, View};
 use sim::mob::{Kind, Mobs};
@@ -69,27 +73,31 @@ pub static TEST_A: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_a }
 pub static TEST_B: ModDef = ModDef { id: "rmc_test_b", deps: &[], init: init_b };
 
 fn init_a(r: &mut Registrar) {
-    let _ = r;
-    todo!()
+    let w = r.block("widget", BlockProps::of(), Plain);
+    r.block_item(w, ItemProps::of());
 }
 
 fn init_b(r: &mut Registrar) {
-    let _ = r;
-    todo!()
+    let g = r.block("gadget", BlockProps::of(), Plain);
+    r.block_item(g, ItemProps::of());
 }
 
 /// 用这组模组建事件总线和注册表，装上全局注册表（冻结）。全局注册表已经装过（包括被自动装过）时返回错误，
 /// 错误里含有"冻结"。一个测试二进制里只能成功一次。
 pub fn install_mods(mods: &[&ModDef]) -> Result<(), String> {
-    let _ = mods;
-    todo!()
+    // 规则目录用临时的：InControl 没有规则文件时会建空文件，不能落在当前目录
+    let rules = RulesDir::new();
+    build_all(mods, &Env { rules_dir: rules.path().to_path_buf() })?.install().map(|_| ())
 }
 
 /// 装上 [`TEST_A`]、[`TEST_B`]（按这个顺序），一个进程只装一次，再调什么也不做。装不上（这个测试二进制里
 /// 先有代码碰了注册表）时 panic，信息里写原因。[`Game::new`]、[`block`]、[`stack`]、[`Flat`] 取方块前都会先调它；
 /// 测试里直接用 `world::reg()` 之前要自己先调。
 pub fn install_test_mods() {
-    todo!()
+    static DONE: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+    if let Err(e) = DONE.get_or_init(|| install_mods(&[&TEST_A, &TEST_B])) {
+        panic!("装不上测试模组 rmc_test_a、rmc_test_b：{e}");
+    }
 }
 
 // ---------------- 测试世界 ----------------
@@ -142,11 +150,13 @@ impl View for Flat {
 
 /// 按名字取方块的默认状态。
 pub fn block(name: &str) -> BlockId {
+    install_test_mods();
     world::blocks::reg().default_of(name).unwrap_or_else(|| panic!("没有方块 {name}"))
 }
 
 /// 按名字取物品。
 pub fn stack(name: &str, n: u8) -> Stack {
+    install_test_mods();
     Stack::named(name, n).unwrap_or_else(|| panic!("没有物品 {name}"))
 }
 
@@ -178,6 +188,7 @@ impl Game {
     }
 
     pub fn with_seed(mods: &[&ModDef], rules: &Path, seed: u64) -> Result<Self, String> {
+        install_test_mods();
         let hooks = Arc::new(build(mods, &Env { rules_dir: rules.to_path_buf() })?);
         let mut lv = Level::new(seed);
         lv.set_hooks(hooks.clone());
@@ -349,6 +360,14 @@ mod tests {
         assert!(p.join("breakevents.json").exists());
         drop(d);
         assert!(!p.exists());
+    }
+
+    #[test]
+    fn test_mods_installed() {
+        let w = block("rmc_test_a:widget");
+        let g = block("rmc_test_b:gadget");
+        assert!(w < g, "rmc_test_a 排在 rmc_test_b 前面");
+        assert_eq!(stack("rmc_test_a:widget", 1).id, w);
     }
 
     #[test]

@@ -98,36 +98,88 @@ impl Registrar<'_> {
     /// 注册方块 `<模组 id>:<path>`（NeoForge `DeferredRegister.Blocks#registerBlock`）。形状在这里对每个状态算一次。
     /// 路径不合法或重复时，错误记下来由 `build` 报（报错带模组 id 和路径），这里返回的键不能用。
     pub fn block(&mut self, path: &str, props: BlockProps, behavior: impl BlockBehaviour) -> BlockKey {
-        let _ = (path, props, behavior);
-        todo!()
+        let Some(id) = self.own_id("方块", path) else { return BlockKey::NONE };
+        let b = self.content.get_or_insert_with(Builder::vanilla);
+        match b.block(id, &props, &mut |s| crate::behavior::shapes_of(&behavior, s)) {
+            Ok(default) => {
+                let block = b.registry().state(default).block;
+                self.behaviors.push((block, Box::new(behavior)));
+                BlockKey { id, block, default }
+            }
+            Err(e) => {
+                self.errors.push(format!("模组 {}：{e}", self.mod_id));
+                BlockKey::NONE
+            }
+        }
     }
 
     /// 注册物品 `<模组 id>:<path>`（`DeferredRegister.Items#registerItem`）。出错时同 [`Self::block`]。
     pub fn item(&mut self, path: &str, props: ItemProps) -> ItemKey {
-        let _ = (path, props);
-        todo!()
+        let Some(id) = self.own_id("物品", path) else { return ItemKey::NONE };
+        self.add_item(id, &props, None)
     }
 
     /// 给方块注册同名的方块物品（`DeferredRegister.Items#registerSimpleBlockItem`），放下去是这个方块。
     pub fn block_item(&mut self, block: BlockKey, props: ItemProps) -> ItemKey {
-        let _ = (block, props);
-        todo!()
+        if block == BlockKey::NONE {
+            return ItemKey::NONE; // 方块没注册成，错误已经记了
+        }
+        self.add_item(block.id, &props, Some(block.default))
+    }
+
+    fn add_item(&mut self, id: Identifier, props: &ItemProps, block: Option<BlockId>) -> ItemKey {
+        match self.content.get_or_insert_with(Builder::vanilla).item(id, props, block) {
+            Ok(item) => ItemKey { id, item },
+            Err(e) => {
+                self.errors.push(format!("模组 {}：{e}", self.mod_id));
+                ItemKey::NONE
+            }
+        }
     }
 
     /// 登记别名 `from` → `to`，两边都是完整 id（`Registry#addAlias`，方块、物品两张表都登记）。
     /// 一个别名指向两个目标、成环时由 `build` 报错，报错里含有出问题的 id。
     pub fn alias(&mut self, from: &str, to: &str) {
-        let _ = (from, to);
-        todo!()
+        let (f, t) = match (Identifier::parse(from), Identifier::parse(to)) {
+            (Ok(f), Ok(t)) => (f, t),
+            (Err(e), _) | (_, Err(e)) => {
+                self.errors.push(format!("模组 {} 登记别名 {from} → {to}：{}", self.mod_id, e.0));
+                return;
+            }
+        };
+        if let Err(e) = self.content.get_or_insert_with(Builder::vanilla).alias(f, t) {
+            self.errors.push(format!("模组 {}：{e}", self.mod_id));
+        }
     }
 
     /// 注册创造模式物品页 `<模组 id>:<path>`，排在已有的页后面。
     pub fn creative_tab(&mut self, path: &str, tab: CreativeTab) {
-        let _ = (path, tab);
-        todo!()
+        let Some(id) = self.own_id("创造模式物品页", path) else { return };
+        if let Err(e) = self.content.get_or_insert_with(Builder::vanilla).creative_tab(id, tab) {
+            self.errors.push(format!("模组 {}：{e}", self.mod_id));
+        }
+    }
+
+    /// `<模组 id>:<path>`；路径不合法时记下错误（带模组 id 和路径）。
+    fn own_id(&mut self, what: &str, path: &str) -> Option<Identifier> {
+        match Identifier::of(self.mod_id, path) {
+            Ok(id) => Some(id),
+            Err(e) => {
+                self.errors.push(format!("模组 {} 注册{what} “{path}”：路径不合法（{}）", self.mod_id, e.0));
+                None
+            }
+        }
     }
 }
 
+impl BlockKey {
+    /// 注册失败时返回的键（下标 0 是空气，不会是模组方块）。
+    const NONE: BlockKey = BlockKey { id: Identifier::AIR, block: 0, default: world::AIR };
+}
+
+impl ItemKey {
+    const NONE: ItemKey = ItemKey { id: Identifier::AIR, item: world::AIR };
+}
 /// `Identifier.isValidNamespace`（`world::id`），另外不许空（原版的空命名空间会被当成 `minecraft`，模组不能这样）。
 fn valid_id(id: &str) -> bool {
     !id.is_empty() && world::id::valid_namespace(id)
@@ -161,17 +213,26 @@ fn check(mods: &[&ModDef]) -> Result<(), String> {
 /// 检查：id 照 `Identifier.isValidNamespace`（非空、只有 `a-z0-9_.-`、不是 `..`），不是 `minecraft`，不重复，
 /// 依赖存在而且排在前面。
 pub fn build(mods: &[&ModDef], env: &Env) -> Result<Hooks, String> {
+    run(mods, env).map(|r| r.hooks)
+}
+
+/// 检查、初始化，返回初始化完的 [`Registrar`]（事件总线已经排好序）。模组初始化期间 `reg()` 给临时表（design.md D3）。
+fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
     check(mods)?;
     let mut r = Registrar { hooks: Hooks::empty(), env, module: -1, seq: 0, mod_id: "minecraft", content: None, behaviors: Vec::new(), errors: Vec::new() };
-    // 框架内的遗留处理器排在所有模组前面（模组位置 -1）
-    legacy::register(&mut r);
-    for (i, m) in mods.iter().enumerate() {
-        (r.module, r.seq) = (i as i32, 0);
-        (m.init)(&mut r);
+    world::blocks::during_init(|| {
+        // 框架内的遗留处理器排在所有模组前面（模组位置 -1）
+        legacy::register(&mut r);
+        for (i, m) in mods.iter().enumerate() {
+            (r.module, r.seq, r.mod_id) = (i as i32, 0, m.id);
+            (m.init)(&mut r);
+        }
+    });
+    if !r.errors.is_empty() {
+        return Err(r.errors.join("\n"));
     }
-    let mut h = r.hooks;
-    h.freeze();
-    Ok(h)
+    r.hooks.freeze();
+    Ok(r)
 }
 
 /// 建好的事件总线和注册表，还没装（design.md D3）。
@@ -184,17 +245,24 @@ pub struct Built {
 
 /// 和 [`build`] 一样检查、初始化，另外按"原版 → 老模块 → 模组列表的顺序"建好注册表（不装）。
 pub fn build_all(mods: &[&ModDef], env: &Env) -> Result<Built, String> {
-    let _ = (mods, env);
-    todo!()
+    let r = run(mods, env)?;
+    let registry = world::blocks::during_init(|| r.content.unwrap_or_else(Builder::vanilla)).finish()?;
+    let mut behaviors: Vec<Option<Box<dyn BlockBehaviour>>> = Vec::new();
+    behaviors.resize_with(registry.blocks.len(), || None);
+    for (b, f) in r.behaviors {
+        behaviors[b as usize] = Some(f);
+    }
+    Ok(Built { hooks: r.hooks, registry, behaviors })
 }
 
 impl Built {
     /// 装全局注册表和行为表（冻结），返回事件总线。注册表已经装过时报错，报错里含有"冻结"。
     pub fn install(self) -> Result<Hooks, String> {
-        todo!()
+        world::blocks::install(self.registry)?;
+        crate::behavior::install(self.behaviors)?;
+        Ok(self.hooks)
     }
 }
-
 // ---------------- 事件总线 ----------------
 
 /// 能取消的事件实现它返回 `cancel` 字段；不能取消的永远是 false。

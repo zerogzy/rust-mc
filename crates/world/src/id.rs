@@ -33,6 +33,9 @@ impl fmt::Display for IdError {
 impl std::error::Error for IdError {}
 
 impl Identifier {
+    /// `minecraft:air`（常量，比较按字符串，和驻留的那份相等）。
+    pub const AIR: Identifier = Identifier { full: "minecraft:air", colon: 9 };
+
     /// 照 `Identifier.parse` / `bySeparator`：不合法时报错。
     pub fn parse(s: &str) -> Result<Identifier, IdError> {
         let (ns, path) = split(s);
@@ -181,6 +184,12 @@ mod tests {
         // a:b:c 的路径是 b:c，有 : 不合法
         assert!(Identifier::parse("a:b:c").is_err());
         assert_eq!(Identifier::parse(":a/b").unwrap().as_str(), "minecraft:a/b");
+    }
+
+    #[test]
+    fn air_const() {
+        assert_eq!(Identifier::AIR, Identifier::parse("air").unwrap());
+        assert_eq!((Identifier::AIR.namespace(), Identifier::AIR.path()), ("minecraft", "air"));
     }
 
     #[test]
