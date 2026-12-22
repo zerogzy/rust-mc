@@ -594,3 +594,32 @@ fn player_tick_not_when_asleep() {
     run_ticks(&mut g, 1000, 20);
     assert!(TICKS.with(|l| l.borrow().is_empty()), "睡着时 20 刻里不应触发");
 }
+
+// ---------------- 改玩家的附件（openspec 变更 mod-registry，任务 8.2） ----------------
+
+thread_local! {
+    /// 本测试这一份事件总线里 `rmc_test_a:counter` 的键（附件类型登记在每份 `Hooks` 里，要等建好才有）。
+    static COUNTER_KEY: std::cell::Cell<Option<sim::hooks::AttachKey<u32>>> = const { std::cell::Cell::new(None) };
+}
+
+fn counter_to_5(r: &mut Registrar) {
+    r.on::<PlayerTick>(Prio::Normal, |_, ctx| {
+        let k = COUNTER_KEY.with(|c| c.get()).expect("测试要先记下 counter 的键");
+        ctx.cmd(Cmd::set_data(sim::hooks::Holder::Player, k, 5));
+    });
+}
+const COUNTER_TO_5: ModDef = ModDef { id: "rmc_test_counter_to_5", deps: &[], init: counter_to_5 };
+
+// mod-events / 处理器通过命令改动世界 / 改玩家的附件（走 client 每刻的真实路径 `hooks::player_tick`，交出的命令当场执行；
+// sim 层的同一场景在 `crates/sim/tests/scenario_mod_events.rs`）
+#[test]
+fn 改玩家的附件() {
+    crate::testkit::with_test_mods(concat!(module_path!(), "::改玩家的附件"), || {
+        let mut g = Rig::on_stone(&[&modtest::TEST_A, &COUNTER_TO_5]);
+        let k = modtest::counter(&g.lv.hooks);
+        COUNTER_KEY.with(|c| c.set(Some(k)));
+        assert!(!g.p.attachments.has_data(k), "前提：玩家上还没有 rmc_test_a:counter");
+        run_ticks(&mut g, 1000, 1);
+        assert_eq!(g.p.attachments.get(k).copied(), Some(5), "这一刻结束时玩家的 rmc_test_a:counter 应是 5");
+    });
+}

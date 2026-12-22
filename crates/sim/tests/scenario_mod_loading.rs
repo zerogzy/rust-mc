@@ -191,7 +191,7 @@ fn handlers_fixed_after_build() {
 
 fn init_registers_widget(r: &mut Registrar) {
     r.block("widget", world::blocks::BlockProps::of(), sim::behavior::Plain);
-    // 附件类型 `counter` 要等第 8 组有了 `Registrar::attachment` 再注册、再补断言（tasks.md 8.2）。
+    r.attachment("counter", sim::hooks::AttachmentType::builder(|| 0u32).serialize().build());
 }
 
 const REG_A: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_registers_widget };
@@ -200,12 +200,12 @@ const REG_A: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_registers
 #[test]
 fn registered_content_found_after_freeze() {
     let built = sim::hooks::build_all(&[&REG_A], &Env::default()).unwrap_or_else(|e| panic!("rmc_test_a 应通过检查：{e}"));
-    if let Err(e) = built.install() {
-        panic!("装全局注册表应成功：{e}");
-    }
+    let hooks = built.install().unwrap_or_else(|e| panic!("装全局注册表应成功：{e}"));
     let reg = world::reg();
     let blk = reg.find("rmc_test_a:widget").expect("冻结后应能查到方块 rmc_test_a:widget");
     assert_eq!(blk.name, "rmc_test_a:widget", "查到的方块");
     assert!(reg.default_of("rmc_test_a:widget").is_some(), "冻结后应能查到 rmc_test_a:widget 的默认状态");
-    // 附件类型 rmc_test_a:counter 查得到：等第 8 组接口有了再补（tasks.md 8.2）。
+    let att = hooks.attachment_type("rmc_test_a:counter").expect("建好以后应能查到附件类型 rmc_test_a:counter");
+    assert_eq!(att.id().to_string(), "rmc_test_a:counter", "查到的附件类型");
+    assert!(hooks.attachment::<u32>("rmc_test_a:counter").is_some(), "按值的类型 u32 也应能查到 rmc_test_a:counter");
 }

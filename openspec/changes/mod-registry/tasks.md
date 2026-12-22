@@ -61,7 +61,7 @@
 ## 8. 数据附件（能力 `mod-attachments`，`mod-events` 的「处理器通过命令改动世界」）
 
 - [x] 8.1 主代理写接口定义（design.md D7）：`AttachmentType` 和 builder、`AttachData`、`AttachKey`、`Attachments`、`Holder`、`Registrar::attachment`、`Cmd::SetData`、上下文的 `data` / `has_data`。函数体写 `todo!()`。验证：`cargo check --workspace --all-targets` 通过。
-- [ ] 8.2 派子代理写场景测试：`crates/sim/tests/scenario_mod_attachments.rs` 覆盖「注册附件类型」「第一次取时建默认值」「能挂附件的地方」（2 个）「处理器通过命令改附件」（2 个）；`crates/client/src/scenario_mod_attachments.rs` 覆盖「附件随存档保存」（4 个）「玩家死后的附件」；`crates/sim/tests/scenario_mod_events.rs` 加"改玩家的附件"；第 4 组"初始化时注册的内容在冻结后查得到"补上附件类型的断言。验证：测试能编译，运行时失败。
+- [x] 8.2 派子代理写场景测试：`crates/sim/tests/scenario_mod_attachments.rs` 覆盖「注册附件类型」「第一次取时建默认值」「能挂附件的地方」（2 个）「处理器通过命令改附件」（2 个）；`crates/client/src/scenario_mod_attachments.rs` 覆盖「附件随存档保存」（4 个）「玩家死后的附件」；`crates/sim/tests/scenario_mod_events.rs` 加"改玩家的附件"；第 4 组"初始化时注册的内容在冻结后查得到"补上附件类型的断言。验证：测试能编译，运行时失败。
 - [ ] 8.3 实现：三种持有者的附件、`SetData` 的执行（方块实体不在时警告）、重生时去掉不保留的、`world.json` 的 `attachments`（只有附件的方块实体也保存，认不得的警告跳过）。验证：本能力的全部场景测试通过；`cargo test -p sim`、`cargo test -p client` 通过。
 
 ## 9. 世界事件（能力 `mod-events` 的「世界加载事件」「世界保存事件」「世界卸载事件」）
