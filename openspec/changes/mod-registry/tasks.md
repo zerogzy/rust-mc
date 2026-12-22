@@ -90,8 +90,8 @@
 ## 12. 窗户的行为（能力 `mcwwindows`）
 
 - [x] 12.1 主代理写接口定义：14 个类各一个实现 `BlockBehaviour` 的结构（方法体 `todo!()`），注册时接上。验证：`cargo check --workspace --all-targets` 通过。
-- [ ] 12.2 派子代理在 `mods/mcwwindows/tests/scenario_mcwwindows.rs` 写 `specs/mcwwindows` 的其余全部场景（用 `modtest::Game` 和 `modtest::windows_jar()`）；要真实渲染才能看到的放进第 13 组的截图自测。验证：测试能编译，运行时因为 `todo!()` 而失败。
-- [ ] 12.3 照 26.3 字节码逐个类移植（design.md D10），文件头写来源，和 1.21.1 源码不一样的地方写注释；在 26.3 里失效的地方照原样，代码里写明。验证：本能力的全部场景测试通过；`cargo test -p mcwwindows` 通过。
+- [x] 12.2 派子代理在 `mods/mcwwindows/tests/scenario_mcwwindows.rs` 写 `specs/mcwwindows` 的其余全部场景（用 `modtest::Game` 和 `modtest::windows_jar()`）；要真实渲染才能看到的放进第 13 组的截图自测。验证：测试能编译，运行时因为 `todo!()` 而失败。
+- [x] 12.3 照 26.3 字节码逐个类移植（design.md D10），文件头写来源，和 1.21.1 源码不一样的地方写注释；在 26.3 里失效的地方照原样，代码里写明。验证：本能力的全部场景测试通过；`cargo test -p mcwwindows` 通过。
 
 ## 13. 收尾
 
