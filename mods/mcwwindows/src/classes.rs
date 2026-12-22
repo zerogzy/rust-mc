@@ -1,4 +1,4 @@
-// 照抄 Macaw's Windows 2.4.3（mc26.3 neoforge）com/mcwwindows/kikoz/objects/ 下 13 个方块类的状态定义和形状
+// 照抄 Macaw's Windows 2.4.3（mc26.3 neoforge）com/mcwwindows/kikoz/objects/ 下 14 个方块类的状态定义和形状
 //（WindowBarred、Window、ConnectedWindow、WindowBase、ArrowSill、GothicWindow、Blinds、Curtain、CurtainRod、Parapet、
 // Shutter、MosaicBlock、OneWayGlass、OneWayPane），以及 26.3 原版 IronBarsBlock / CrossCollisionBlock（马赛克玻璃板）
 // 改动：createBlockStateDefinition / registerDefaultState 换成 BlockProps 的 prop / default_value；getShape、useItemOn、
@@ -6,7 +6,9 @@
 // 换成 BlockCtx / BlockView、IVec3、方向名；`getBlock() == this` 换成和传进来的状态比是不是同一种方块；以 26.3 jar 的字节码
 // （javap）为准，和 1.21.1 反编译源码不一样的地方在各处注释里写明
 
-//! 窗户模组的 14 个方块类（`com/mcwwindows/kikoz/objects/*` 和原版 `StainedGlassPaneBlock`）。
+//! 窗户模组用到的方块类：原模组 `com/mcwwindows/kikoz/objects/` 的 14 个，加上原版 `StainedGlassPaneBlock`（马赛克玻璃板）。
+//! `WindowBase` 没有自己的结构体（它的规则在 `base_part` 里，箭缝和马赛克玻璃共用），所以结构体是原模组 13 个加
+//! `StainedGlassPane`，共 14 个。
 //!
 //! 状态属性、默认状态、轮廓、碰撞、挡光，以及放置、形状更新、右键、连动这些行为（第 12 组照字节码写）。
 //!
