@@ -5,19 +5,24 @@
 //!
 //! 现在重新导出的：
 //!
-//! - 模组和启动：[`ModDef`]、[`Registrar`]、[`Prio`]、[`Env`]、[`build`]、[`Hooks`]
+//! - 模组和启动：[`ModDef`]、[`Registrar`]、[`Prio`]、[`Env`]、[`build`]、[`build_all`]、[`Built`]、[`Hooks`]
+//! - 注册内容（mod-registry）：[`BlockKey`]、[`ItemKey`]、[`BlockProps`]、[`ItemProps`]、[`Property`]、[`SoundType`]、[`Push`]、[`CreativeTab`]、
+//!   方块行为 [`BlockBehaviour`]（形状用 [`StateView`]、[`Box6`]、[`Shapes`]），名字 [`Identifier`]
 //! - 事件：[`BreakBlock`]、[`BlockDrops`]、[`BlockBroken`]、[`PlaceBlock`]、[`LeftClickBlock`]、[`UseItemOn`]、[`UseItem`]、
 //!   [`MobSpawn`]（原因 [`Why`]）、[`MobDrops`]、[`PlayerTick`]，以及 [`Event`]、[`Cancel`] 两个 trait
 //! - 处理器用的：[`Ctx`]、[`World`]、[`Cmd`]、[`Actor`]、[`Who`]、[`MAX_DEPTH`]
 //!
 //! 另外（规则解析、匹配用）：物品 [`Stack`]、[`Slot`]，生物种类 [`Kind`]，药水效果 [`Effect`]，坐标 [`IVec3`]、[`DVec3`]，方块 [`BlockId`]、[`AIR`]、按名字查方块 [`id_of`]、方块注册表 [`reg`]（名字、标签）。
 //!
-//! 「现在重新导出的」里前三类来自 `sim::hooks`，后面这些来自 `sim` 和 `world`。
+//! 「现在重新导出的」里事件和处理器用的来自 `sim::hooks`；注册内容的来自 `sim::hooks`、`sim::behavior`、`world::blocks`；后面这些来自 `sim` 和 `world`。
 
 pub use sim::hooks::{
-    Actor, BlockBroken, BlockDrops, BreakBlock, Cancel, Cmd, Ctx, Env, Event, Hooks, LeftClickBlock, MAX_DEPTH, MobDrops, MobSpawn, ModDef, PlaceBlock, PlayerTick, Prio, Registrar, UseItem, UseItemOn, Who, Why, World,
-    build,
+    Actor, BlockBroken, BlockDrops, BlockKey, BreakBlock, Built, Cancel, Cmd, Ctx, Env, Event, Hooks, ItemKey, LeftClickBlock, MAX_DEPTH, MobDrops, MobSpawn, ModDef, PlaceBlock, PlayerTick, Prio, Registrar, UseItem, UseItemOn, Who, Why, World,
+    build, build_all,
 };
+pub use sim::behavior::{BlockBehaviour, Box6, Shapes, StateView};
+pub use world::Identifier;
+pub use world::blocks::{BlockProps, CreativeTab, ItemProps, Property, Push, SoundType};
 
 pub use glam::{DVec3, IVec3};
 pub use sim::item::{Slot, Stack};

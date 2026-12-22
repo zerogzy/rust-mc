@@ -6,7 +6,9 @@
 
 use crate::BlockId;
 use std::collections::HashMap;
-use std::sync::LazyLock;
+
+mod builder;
+pub use builder::{BlockProps, Builder, CreativeTab, ItemProps, Property, RegCell, Shapes, SoundType, StateView, during_init, install};
 
 static DATA: &[u8] = include_bytes!("../data/blocks.bin");
 
@@ -258,11 +260,11 @@ impl In {
     }
 }
 
-static REG: LazyLock<Registry> = LazyLock::new(load);
-
+/// 全局注册表（design.md D3）。[install] 之前就被取用时，自动装一份只有原版和老模块的（导出工具、不关心模组的测试照旧能用），
+/// 之后再 install 就会失败。
 #[inline]
 pub fn reg() -> &'static Registry {
-    &REG
+    builder::GLOBAL.get_or_default()
 }
 
 fn load() -> Registry {

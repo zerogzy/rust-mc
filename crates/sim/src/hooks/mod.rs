@@ -12,8 +12,10 @@ use crate::mob::Kind;
 use crate::player::{GameMode, Player};
 use crate::vitals::Effect;
 use glam::{DVec3, IVec3};
+use crate::behavior::BlockBehaviour;
 use std::path::{Path, PathBuf};
-use world::BlockId;
+use world::blocks::{BlockProps, Builder, CreativeTab, ItemProps, Registry};
+use world::{BlockId, Identifier};
 
 mod legacy;
 
@@ -46,7 +48,7 @@ pub struct Env {
     pub rules_dir: PathBuf,
 }
 
-/// 模组在 `init` 里用它订阅事件。
+/// 模组在 `init` 里用它订阅事件、注册内容。
 pub struct Registrar<'e> {
     hooks: Hooks,
     env: &'e Env,
@@ -54,6 +56,31 @@ pub struct Registrar<'e> {
     module: i32,
     /// 这个模组注册到第几个了。
     seq: u32,
+    /// 正在初始化的模组 id，注册内容时当命名空间。
+    mod_id: &'static str,
+    /// 注册表；第一次注册内容时才从原版加老模块建起来（只订阅事件的模组列表不用建）。
+    content: Option<Builder>,
+    /// 模组方块的行为：(方块下标, 行为)。
+    behaviors: Vec<(u16, Box<dyn BlockBehaviour>)>,
+    /// 注册时出的错，`build` 最后一起报（报错带模组 id）。
+    errors: Vec<String>,
+}
+
+/// 注册过的方块：完整 id 和编号（原版、老模块先注册，模组注册时编号已经定了，不用延迟解析，design.md D4）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockKey {
+    pub id: Identifier,
+    /// 方块下标。
+    pub block: u16,
+    /// 默认状态。
+    pub default: BlockId,
+}
+
+/// 注册过的物品：完整 id 和背包里的编号。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ItemKey {
+    pub id: Identifier,
+    pub item: BlockId,
 }
 
 impl Registrar<'_> {
@@ -66,6 +93,38 @@ impl Registrar<'_> {
     /// 游戏的规则目录。
     pub fn rules_dir(&self) -> &Path {
         &self.env.rules_dir
+    }
+
+    /// 注册方块 `<模组 id>:<path>`（NeoForge `DeferredRegister.Blocks#registerBlock`）。形状在这里对每个状态算一次。
+    /// 路径不合法或重复时，错误记下来由 `build` 报（报错带模组 id 和路径），这里返回的键不能用。
+    pub fn block(&mut self, path: &str, props: BlockProps, behavior: impl BlockBehaviour) -> BlockKey {
+        let _ = (path, props, behavior);
+        todo!()
+    }
+
+    /// 注册物品 `<模组 id>:<path>`（`DeferredRegister.Items#registerItem`）。出错时同 [`Self::block`]。
+    pub fn item(&mut self, path: &str, props: ItemProps) -> ItemKey {
+        let _ = (path, props);
+        todo!()
+    }
+
+    /// 给方块注册同名的方块物品（`DeferredRegister.Items#registerSimpleBlockItem`），放下去是这个方块。
+    pub fn block_item(&mut self, block: BlockKey, props: ItemProps) -> ItemKey {
+        let _ = (block, props);
+        todo!()
+    }
+
+    /// 登记别名 `from` → `to`，两边都是完整 id（`Registry#addAlias`，方块、物品两张表都登记）。
+    /// 一个别名指向两个目标、成环时由 `build` 报错，报错里含有出问题的 id。
+    pub fn alias(&mut self, from: &str, to: &str) {
+        let _ = (from, to);
+        todo!()
+    }
+
+    /// 注册创造模式物品页 `<模组 id>:<path>`，排在已有的页后面。
+    pub fn creative_tab(&mut self, path: &str, tab: CreativeTab) {
+        let _ = (path, tab);
+        todo!()
     }
 }
 
@@ -97,12 +156,13 @@ fn check(mods: &[&ModDef]) -> Result<(), String> {
 }
 
 /// 检查模组列表，按顺序初始化，建好事件总线。检查不通过返回的信息里写明是哪个模组、哪里不对。
+/// 模组注册的内容建进注册表以后丢掉（要装注册表用 [`build_all`]）；注册内容出的错照样报。
 ///
 /// 检查：id 照 `Identifier.isValidNamespace`（非空、只有 `a-z0-9_.-`、不是 `..`），不是 `minecraft`，不重复，
 /// 依赖存在而且排在前面。
 pub fn build(mods: &[&ModDef], env: &Env) -> Result<Hooks, String> {
     check(mods)?;
-    let mut r = Registrar { hooks: Hooks::empty(), env, module: -1, seq: 0 };
+    let mut r = Registrar { hooks: Hooks::empty(), env, module: -1, seq: 0, mod_id: "minecraft", content: None, behaviors: Vec::new(), errors: Vec::new() };
     // 框架内的遗留处理器排在所有模组前面（模组位置 -1）
     legacy::register(&mut r);
     for (i, m) in mods.iter().enumerate() {
@@ -112,6 +172,27 @@ pub fn build(mods: &[&ModDef], env: &Env) -> Result<Hooks, String> {
     let mut h = r.hooks;
     h.freeze();
     Ok(h)
+}
+
+/// 建好的事件总线和注册表，还没装（design.md D3）。
+pub struct Built {
+    pub hooks: Hooks,
+    pub registry: Registry,
+    /// 按方块下标的行为，原版和老模块的是 None。
+    pub behaviors: Vec<Option<Box<dyn BlockBehaviour>>>,
+}
+
+/// 和 [`build`] 一样检查、初始化，另外按"原版 → 老模块 → 模组列表的顺序"建好注册表（不装）。
+pub fn build_all(mods: &[&ModDef], env: &Env) -> Result<Built, String> {
+    let _ = (mods, env);
+    todo!()
+}
+
+impl Built {
+    /// 装全局注册表和行为表（冻结），返回事件总线。注册表已经装过时报错，报错里含有"冻结"。
+    pub fn install(self) -> Result<Hooks, String> {
+        todo!()
+    }
 }
 
 // ---------------- 事件总线 ----------------

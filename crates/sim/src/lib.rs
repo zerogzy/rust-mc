@@ -4,6 +4,7 @@
 //! 每个函数注释里写了对应的原版方法。
 
 pub mod backpack;
+pub mod behavior;
 pub mod collide;
 pub mod farm;
 pub mod firework;

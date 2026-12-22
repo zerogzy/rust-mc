@@ -10,7 +10,7 @@
 pub use sim;
 
 use glam::{DVec3, IVec3};
-use sim::hooks::{Actor, Cancel, Cmd, Env, Event, Hooks, LeftClickBlock, ModDef, PlayerTick, UseItem, UseItemOn, build};
+use sim::hooks::{Actor, Cancel, Cmd, Env, Event, Hooks, LeftClickBlock, ModDef, PlayerTick, Registrar, UseItem, UseItemOn, build};
 use sim::item::{Slot, Stack};
 use sim::level::{Event as Ev, Level, View};
 use sim::mob::{Kind, Mobs};
@@ -58,6 +58,38 @@ impl Drop for RulesDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+// ---------------- 测试模组和注册表 ----------------
+
+/// 测试模组 `rmc_test_a`：注册整格方块 `widget`（没有属性）和它的同名方块物品 `rmc_test_a:widget`。
+pub static TEST_A: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_a };
+
+/// 测试模组 `rmc_test_b`：注册整格方块 `gadget`（没有属性）和它的同名方块物品 `rmc_test_b:gadget`。
+pub static TEST_B: ModDef = ModDef { id: "rmc_test_b", deps: &[], init: init_b };
+
+fn init_a(r: &mut Registrar) {
+    let _ = r;
+    todo!()
+}
+
+fn init_b(r: &mut Registrar) {
+    let _ = r;
+    todo!()
+}
+
+/// 用这组模组建事件总线和注册表，装上全局注册表（冻结）。全局注册表已经装过（包括被自动装过）时返回错误，
+/// 错误里含有"冻结"。一个测试二进制里只能成功一次。
+pub fn install_mods(mods: &[&ModDef]) -> Result<(), String> {
+    let _ = mods;
+    todo!()
+}
+
+/// 装上 [`TEST_A`]、[`TEST_B`]（按这个顺序），一个进程只装一次，再调什么也不做。装不上（这个测试二进制里
+/// 先有代码碰了注册表）时 panic，信息里写原因。[`Game::new`]、[`block`]、[`stack`]、[`Flat`] 取方块前都会先调它；
+/// 测试里直接用 `world::reg()` 之前要自己先调。
+pub fn install_test_mods() {
+    todo!()
 }
 
 // ---------------- 测试世界 ----------------
