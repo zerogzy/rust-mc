@@ -167,6 +167,7 @@ pub trait AttachData: Clone + Send + Sync + serde::Serialize + serde::de::Deseri
 
 - `hooks` 加三个事件 `LevelLoad`、`LevelSave`、`LevelUnload`（照 `LevelEvent.Load/Save/Unload`），都不能取消，事件里带 `&Level`，上下文能读世界附件。
 - 新增 `crates/client/src/session.rs`，把 `start_world`、`save_world`、`close_world` 和退出时不依赖窗口和 GPU 的部分搬进去：`open`（建 `Level`、`restore`、装事件总线 → 触发 `LevelLoad` → 执行命令）、`save`（`capture` → 触发 `LevelSave` → 执行命令 → 交给后台线程写）、`close`（最后一次 `save` → 触发 `LevelUnload`，丢掉命令）。`main.rs` 里回到标题和退出游戏两条路都调 `session::close`。这样世界事件能在 client 的 `#[cfg(test)]` 里不开窗口测。
+- `session::open` 的设置里带着这个世界用的事件总线（游戏里是 `hooks::shared()`，测试传自己的模组列表建的），读档、生物、玩家附件都按它；三个事件由 `Level::fire_world` 触发（事件里借着 `&Level`，上下文能读世界和方块实体的附件），加载、保存交出的命令用 `hooks::apply` 执行。
 - `LevelSave` 在 `capture` 之后触发：照 NeoForge 在 `ServerLevel#save` 末尾触发，事件里改的东西进下一次保存（规格里的场景就是这个语义）。
 - 考虑过：`LevelSave` 放在 `capture` 之前，让改动进这一次保存。和 NeoForge 不一致，兼容桥接上以后模组的行为会不一样，不这样做。
 
