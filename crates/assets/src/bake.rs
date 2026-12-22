@@ -727,7 +727,7 @@ pub(crate) fn load_models(jar: &Jar, first: impl Iterator<Item = String>) -> Mod
         if !looped && !orphans {
             return models;
         }
-        // 换上的缺失模型（和它的父模型）可能还没读
+        // 换上的缺失模型可能还没读
         want = vec![model::MISSING_MODEL.to_string()];
     }
 }
@@ -749,9 +749,15 @@ fn fix_mod_parents(models: &mut Models, absent: &HashSet<String>) -> Vec<String>
     fixed
 }
 
-/// 缺失贴图的方块（26.3 `MissingBlockModel`）。
+/// 缺失贴图的方块，照 26.3 `MissingCuboidModel.missingModel`：没有父模型，一个整格方块，六个面（各自按本面剔除）都用贴图位
+/// `#missingno`，`particle` 引用它。子模型（父模型找不到时父模型换成它）写的 `all` 之类的贴图盖不到这个位上。
 fn missing_model() -> RawModel {
-    model::parse(&serde_json::json!({ "parent": "block/cube_all", "textures": { "all": model::MISSING, "particle": model::MISSING } }))
+    let face = |d: &str| (d.to_string(), serde_json::json!({ "texture": "#missingno", "cullface": d, "uv": [0, 0, 16, 16] }));
+    let faces: serde_json::Map<String, Value> = ["down", "up", "north", "south", "west", "east"].into_iter().map(face).collect();
+    model::parse(&serde_json::json!({
+        "textures": { "missingno": model::MISSING, "particle": "#missingno" },
+        "elements": [{ "from": [0, 0, 0], "to": [16, 16, 16], "faces": faces }]
+    }))
 }
 
 /// 照 26.3 `ModelDiscovery.resolve`：父模型链成环（或者接到环上）的模型丢掉，写一条 `Model {} ignored due to cyclic
@@ -1208,7 +1214,7 @@ mod tests {
         let dropped = drop_cycles(&mut models);
         assert_eq!(dropped, ["rmc_test_a:block/a", "rmc_test_a:block/b", "rmc_test_a:block/c", "rmc_test_a:block/self"]);
         for n in &dropped {
-            assert_eq!(models.texture(n, "all").map(|t| t.0).as_deref(), Some(model::MISSING), "{n} 应换成缺失模型");
+            assert_eq!(models.texture(n, "missingno").map(|t| t.0).as_deref(), Some(model::MISSING), "{n} 应换成缺失模型");
             assert!(log.lines().iter().any(|l| l.contains(n.as_str())), "应有一条含 {n} 的警告：{:#?}", log.lines());
         }
         assert_eq!(models.texture("rmc_test_a:block/ok", "all").map(|t| t.0).as_deref(), Some("rmc_test_a:block/x"));
