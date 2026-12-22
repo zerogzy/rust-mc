@@ -40,7 +40,7 @@ pub enum InteractionResult {
     Success,
     /// 处理了，不挥手。
     Consume,
-    /// 没成，后面也不再试。
+    /// 没成。照 26.3：不算"已处理"，这只手接着走物品自己的使用。
     Fail,
     /// 没处理，交给后面的（物品自己的使用）。
     Pass,
@@ -49,9 +49,10 @@ pub enum InteractionResult {
 }
 
 impl InteractionResult {
-    /// 算不算"已处理"（26.3 `consumesAction`：`Success` 和 `Fail`）：是的话手里的物品不再被使用。
+    /// 算不算"已处理"（26.3 `consumesAction`：只有 `Success` 覆盖成 true，`Fail` 用接口默认的 false）：是的话手里的
+    /// 物品不再被使用。
     pub fn consumes_action(self) -> bool {
-        matches!(self, Self::Success | Self::Consume | Self::Fail)
+        matches!(self, Self::Success | Self::Consume)
     }
 }
 
@@ -474,7 +475,7 @@ mod tests {
     #[test]
     fn consumes_action_like_26_3() {
         use InteractionResult::*;
-        assert!(Success.consumes_action() && Consume.consumes_action() && Fail.consumes_action());
-        assert!(!Pass.consumes_action() && !TryEmptyHand.consumes_action());
+        assert!(Success.consumes_action() && Consume.consumes_action());
+        assert!(!Fail.consumes_action() && !Pass.consumes_action() && !TryEmptyHand.consumes_action());
     }
 }
