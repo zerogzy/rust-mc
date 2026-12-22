@@ -4,7 +4,7 @@
 //! 这里是给测试和工具看一个方块状态、一个模型、一个物品、一种语言的入口；游戏里的烘焙（[`crate::bake::bake`]）
 //! 走同一套查找。
 
-use crate::bake::{block_states, item_contexts, item_definition, load_models, load_textures, used_textures};
+use crate::bake::{block_states, item_contexts, item_definition, load_models, load_textures, used_textures, warn_missing_refs};
 use crate::{Jar, model, states};
 use std::collections::HashMap;
 use world::BlockId;
@@ -71,6 +71,7 @@ pub fn bake_model(jar: &Jar, model: &str, x: i32, y: i32, uvlock: bool) -> Vec<F
         by_layer.push(p.name.clone());
         tex.insert(p.name, p.tex);
     }
+    warn_missing_refs(&models, &tex, std::iter::once(&name));
     model::bake(&models, &tex, &name, x, y, uvlock)
         .into_iter()
         .map(|q| Face { pos: q.pos, dir: q.dir, texture: full(&by_layer[q.layer as usize]), translucent: q.translucent, cutout: q.cutout })

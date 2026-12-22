@@ -228,6 +228,28 @@ impl Models {
         None
     }
 
+    /// 模组 jar 的模型 `name` 烘焙时引用不到的贴图（照 26.3 `MaterialBaker.logMissingTextures` / `TextureSlots`）：面的贴图键
+    /// 引用不到的写 `#键`；引用到原版命名空间、`tex` 里没有的贴图写完整名。模组命名空间找不到的贴图读的时候已经写过警告，不算在
+    /// 这里。去重、排序。原版命名空间的模型返回空的。
+    pub fn missing_refs(&self, name: &str, tex: &HashMap<String, Tex>) -> Vec<String> {
+        if !from_mod_jar(name) {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        let faces = self.chain(name).find_map(|m| m.elements.as_ref()).into_iter().flatten().flat_map(|e| e.faces.iter().map(|f| &f.1.tex));
+        let quads = self.chain(name).find_map(|m| m.quads.as_ref()).into_iter().flatten().filter_map(|q| q.tex.strip_prefix('#'));
+        for k in faces.map(String::as_str).chain(quads) {
+            match self.texture(name, k) {
+                None => out.push(format!("#{k}")),
+                Some((t, _)) if !from_mod_jar(&t) && !tex.contains_key(&t) => out.push(format!("minecraft:{t}")),
+                Some(_) => {}
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
     /// NeoForge `render_type`：自己没写的用父模型的。
     pub fn render_type(&self, name: &str) -> Option<&str> {
         self.chain(name).find_map(|m| m.render_type.as_deref())

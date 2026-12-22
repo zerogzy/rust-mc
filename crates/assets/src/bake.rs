@@ -717,6 +717,19 @@ fn read_models(jar: &Jar, models: &mut Models, seen: &mut HashSet<String>, mut w
     }
 }
 
+/// 这些模型（真正烘焙的，不含只当父模型的）里模组 jar 的模型引用不到的贴图，一个模型写一条警告（见 [`Models::missing_refs`]）。
+pub(crate) fn warn_missing_refs<'a>(models: &Models, tex: &HashMap<String, model::Tex>, names: impl Iterator<Item = &'a String>) {
+    let mut names: Vec<&String> = names.filter(|n| model::from_mod_jar(n)).collect();
+    names.sort();
+    names.dedup();
+    for n in names {
+        let refs = models.missing_refs(n, tex);
+        if !refs.is_empty() {
+            world::log::warn(format!("模型 {n} 引用不到这些贴图，用缺失贴图：{}", refs.join("、")));
+        }
+    }
+}
+
 /// 方块 `b` 的方块状态（见 [`states::load`]）。
 pub(crate) fn block_states(j: &mut Jar, b: &world::blocks::Block) -> BlockStates {
     states::load(b, j.read(&crate::asset_path("blockstates", b.name, ".json")).ok().map(|b| parse_json(&b)).as_ref())
@@ -798,6 +811,7 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
     let colors = Colors { grass: plains[0], foliage: plains[1], dry };
 
     let keys: HashSet<ModelKey> = variants().map(|v| (v.model.clone(), v.x, v.y, v.uvlock)).collect();
+    warn_missing_refs(&models, &tex, keys.iter().map(|k| &k.0).chain(alt_models.iter()).chain(items.iter().chain(&held).flatten().filter_map(|p| p.model.as_ref())));
     let baked: HashMap<ModelKey, Vec<ModelQuad>> = keys
         .into_par_iter()
         .map(|k| {
@@ -1056,6 +1070,30 @@ mod tests {
         }
         assert_eq!(models.texture("rmc_test_a:block/ok", "all").map(|t| t.0).as_deref(), Some("rmc_test_a:block/x"));
         assert!(drop_cycles(&mut models).is_empty(), "换过之后不再成环");
+    }
+
+    /// 模组模型引用不到的贴图键、找不到的原版贴图列出来，同一个只列一次；模组命名空间找不到的贴图（读的时候写过）和原版
+    /// 命名空间的模型不列（统一审查第 1 轮 A5）。
+    #[test]
+    fn missing_texture_refs_in_mod_models() {
+        let face = |t: &str| serde_json::json!({ "texture": t });
+        let elements = serde_json::json!([{ "from": [0, 0, 0], "to": [16, 16, 16], "faces": {
+            "north": face("#all"), "south": face("#side"), "east": face("#side"), "west": face("#gone"), "up": face("#mod"), "down": face("#all")
+        } }]);
+        let tex = serde_json::json!({ "all": "block/no_such_texture", "mod": "rmc_test_a:block/gone" });
+        let mut models = Models::default();
+        let m = model::parse(&serde_json::json!({ "textures": tex, "elements": elements }));
+        models.0.insert("rmc_test_a:block/m".into(), m);
+        models.0.insert("block/v".into(), model::parse(&serde_json::json!({ "textures": tex, "elements": elements })));
+        assert_eq!(models.missing_refs("rmc_test_a:block/m", &HashMap::new()), ["#gone", "#side", "minecraft:block/no_such_texture"]);
+        assert!(models.missing_refs("block/v", &HashMap::new()).is_empty(), "原版命名空间的模型不列");
+        let log = world::log::Capture::start();
+        let names = ["rmc_test_a:block/m".to_string(), "rmc_test_a:block/m".to_string(), "block/v".to_string()];
+        warn_missing_refs(&models, &HashMap::new(), names.iter());
+        let hits: Vec<_> = log.lines().into_iter().filter(|l| l.contains("rmc_test_a:block/m")).collect();
+        assert_eq!(hits.len(), 1, "一个模型只写一条：{:#?}", log.lines());
+        assert!(hits[0].contains("#side") && hits[0].contains("minecraft:block/no_such_texture"), "{hits:?}");
+        assert!(!log.lines().iter().any(|l| l.contains("block/v ")), "原版命名空间的模型不写：{:#?}", log.lines());
     }
 
     /// 切出图外的贴图（动画帧高大于图高、宽高是 0）当坏贴图。
