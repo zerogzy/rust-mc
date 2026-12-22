@@ -20,16 +20,17 @@ pub struct Animation {
     /// (帧号, 持续几刻)。
     order: Vec<(u32, u32)>,
     interpolate: bool,
-    total: u32,
+    /// 各帧时长的和（大于 0）；用 u64，帧时长最大是 i32::MAX，加起来 u32 放不下。
+    total: u64,
 }
 
 impl Animation {
     /// 某一刻该显示的内容；和上一刻一样时返回 None。
     pub fn at(&self, tick: u64) -> Option<Vec<u8>> {
-        let mut t = (tick % self.total as u64) as u32;
+        let mut t = tick % self.total;
         let mut i = 0;
-        while t >= self.order[i].1 {
-            t -= self.order[i].1;
+        while t >= self.order[i].1 as u64 {
+            t -= self.order[i].1 as u64;
             i += 1;
         }
         let (f, len) = self.order[i];
@@ -490,19 +491,89 @@ fn quarter(img: Rgba, k: u32) -> Rgba {
     Rgba { width: 16, height: h, pixels: px }
 }
 
-/// [`pack_texture`] 能不能切这张图：宽高不为 0，动画的帧高不超过图高。
-fn texture_fits(img: &Rgba, meta: &Value) -> Result<(), String> {
+/// Java `Number.intValue`（Mojang codec 读 json 数字用它）：整数取低 32 位，小数去掉小数部分。
+fn java_int(v: &Value) -> Option<i32> {
+    v.as_i64().map(|n| n as i32).or_else(|| v.as_u64().map(|n| n as i32)).or_else(|| v.as_f64().map(|f| f as i64 as i32))
+}
+
+/// 模组 jar 的贴图照 26.3 `SpriteResourceLoader` 检查：`animation` 段按 `AnimationMetadataSection.CODEC`（`width`、`height`、
+/// `frametime` 是正整数，`interpolate` 是布尔，`frames` 的每一项是非负整数或 `{index 非负, time 正}`），图的宽高要是帧大小
+/// （`calculateFrameSize`）的整数倍。不合格的当坏贴图（26.3 记错误、用缺失贴图）。有动画时返回帧的宽高。
+fn texture_fits(img: &Rgba, meta: &Value) -> Result<Option<(u32, u32)>, String> {
     if img.width == 0 || img.height == 0 {
         return Err("宽或高是 0".into());
     }
     let anim = &meta["animation"];
-    if anim.is_object() {
-        let h = anim["height"].as_u64().unwrap_or(img.width.min(img.height) as u64);
-        if h == 0 || h > img.height as u64 {
-            return Err(format!("动画帧高 {h}，图只有 {} 高", img.height));
+    if anim.is_null() {
+        return Ok(None);
+    }
+    if !anim.is_object() {
+        return Err("animation 不是对象".into());
+    }
+    let positive = |k: &str, v: &Value| -> Result<Option<u32>, String> {
+        match v {
+            Value::Null => Ok(None),
+            v => match java_int(v) {
+                Some(n) if n > 0 => Ok(Some(n as u32)),
+                _ => Err(format!("{k} 不是正整数：{v}")),
+            },
+        }
+    };
+    let (w, h) = (positive("width", &anim["width"])?, positive("height", &anim["height"])?);
+    positive("frametime", &anim["frametime"])?;
+    if !(anim["interpolate"].is_null() || anim["interpolate"].is_boolean()) {
+        return Err(format!("interpolate 不是布尔：{}", anim["interpolate"]));
+    }
+    match &anim["frames"] {
+        Value::Null => {}
+        Value::Array(list) => {
+            for f in list {
+                let index = if f.is_object() { &f["index"] } else { f };
+                if !matches!(java_int(index), Some(i) if i >= 0) {
+                    return Err(format!("frames 里的 {f} 不对"));
+                }
+                if f.is_object() {
+                    positive("time", &f["time"])?;
+                }
+            }
+        }
+        v => return Err(format!("frames 不是数组：{v}")),
+    }
+    let side = img.width.min(img.height);
+    let (fw, fh) = match (w, h) {
+        (Some(w), Some(h)) => (w, h),
+        (Some(w), None) => (w, img.height),
+        (None, Some(h)) => (img.width, h),
+        (None, None) => (side, side),
+    };
+    if img.width % fw != 0 || img.height % fh != 0 {
+        return Err(format!("图 {}×{} 不是帧大小 {fw}×{fh} 的整数倍", img.width, img.height));
+    }
+    Ok(Some((fw, fh)))
+}
+
+/// 横着排的动画帧（帧宽小于图宽）照 26.3 `SpriteContents` 的帧序（先横后竖）改成竖着一列，`animation.height` 写成帧高、去掉
+/// `width`，后面按竖排切。
+fn stack_frames(img: Rgba, meta: &Value, (fw, fh): (u32, u32)) -> (Rgba, Value) {
+    let mut meta = meta.clone();
+    meta["animation"]["height"] = fh.into();
+    if let Some(a) = meta["animation"].as_object_mut() {
+        a.remove("width");
+    }
+    if fw == img.width {
+        return (img, meta);
+    }
+    let (nx, n) = (img.width / fw, (img.width / fw) * (img.height / fh));
+    let mut pixels = Vec::with_capacity((fw * fh * n * 4) as usize);
+    for i in 0..n {
+        let (ox, oy) = (i % nx * fw, i / nx * fh);
+        for y in 0..fh {
+            for x in 0..fw {
+                pixels.extend(img.get(ox + x, oy + y));
+            }
         }
     }
-    Ok(())
+    (Rgba { width: fw, height: fh * n, pixels }, meta)
 }
 
 fn pack_texture(name: String, img: Rgba, meta: &Value) -> Packed {
@@ -533,13 +604,13 @@ fn pack_texture(name: String, img: Rgba, meta: &Value) -> Packed {
         let bias = t["alpha_cutoff_bias"].as_f64().unwrap_or(0.0) as f32;
         let item = p.name.starts_with("item/");
         p.small = (0..frames).map(|f| mip::chain(mip::frame(&img, 16, f), strategy, bias, item)).collect();
-        let time = anim["frametime"].as_u64().unwrap_or(1) as u32;
+        let time = java_int(&anim["frametime"]).map_or(1, |t| t as u32);
         p.order = match anim["frames"].as_array() {
             Some(a) => a
                 .iter()
-                .map(|f| match f.as_u64() {
-                    Some(i) => (i as u32, time),
-                    None => (f["index"].as_u64().unwrap_or(0) as u32, f["time"].as_u64().map_or(time, |t| t as u32)),
+                .map(|f| match f.is_object() {
+                    false => (java_int(f).unwrap_or(0) as u32, time),
+                    true => (java_int(&f["index"]).unwrap_or(0) as u32, java_int(&f["time"]).map_or(time, |t| t as u32)),
                 })
                 .filter(|f| f.0 < frames)
                 .collect(),
@@ -605,15 +676,31 @@ pub(crate) fn load_textures(jar: &Jar, names: Vec<String>) -> Vec<Packed> {
                 if let Some(k) = part {
                     img = quarter(img, k);
                 }
-                let meta = j.read(&crate::asset_path("textures", file, ".png.mcmeta")).map(|b| parse_json(&b)).unwrap_or(Value::Null);
-                // 模组 jar 的贴图：尺寸和动画帧高对不上的（会切出图外）当坏贴图，用缺失贴图
-                if model::from_mod_jar(file)
-                    && let Err(why) = texture_fits(&img, &meta)
-                {
-                    world::log::warn(format!("贴图 {} 坏了（{why}），用缺失贴图", crate::resource::full(file)));
-                    return None;
+                let raw = j.read(&crate::asset_path("textures", file, ".png.mcmeta")).ok();
+                if !model::from_mod_jar(file) {
+                    return Some(pack_texture(n, img, &raw.map_or(Value::Null, |b| parse_json(&b))));
                 }
-                Some(pack_texture(n, img, &meta))
+                // 模组 jar 的贴图：照 26.3 检查 .mcmeta 和帧大小，不合格的当坏贴图，用缺失贴图
+                let bad = |why: String| world::log::warn(format!("贴图 {} 坏了（{why}），用缺失贴图", crate::resource::full(file)));
+                let meta = match raw.map(|b| serde_json::from_slice::<Value>(modjar::strip_bom(&b))) {
+                    None => Value::Null,
+                    Some(Ok(v)) => v,
+                    Some(Err(e)) => {
+                        bad(format!(".png.mcmeta 读不出来：{e}"));
+                        return None;
+                    }
+                };
+                match texture_fits(&img, &meta) {
+                    Err(why) => {
+                        bad(why);
+                        None
+                    }
+                    Ok(None) => Some(pack_texture(n, img, &meta)),
+                    Ok(Some(frame)) => {
+                        let (img, meta) = stack_frames(img, &meta, frame);
+                        Some(pack_texture(n, img, &meta))
+                    }
+                }
             },
         )
         .flatten()
@@ -790,8 +877,8 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
         if p.big.is_empty() {
             p.tex.layer = layers.len() as u32;
             layers.push(p.small[p.order.first().map_or(0, |o| o.0) as usize].clone());
-            if p.order.len() > 1 {
-                let total = p.order.iter().map(|o| o.1).sum();
+            let total: u64 = p.order.iter().map(|o| o.1 as u64).sum();
+            if p.order.len() > 1 && total > 0 {
                 animations.push(Animation { layer: p.tex.layer, frames: p.small, order: p.order, interpolate: p.interpolate, total });
             }
         } else {
@@ -1105,6 +1192,41 @@ mod tests {
         assert!(texture_fits(&img(16, 8), &serde_json::json!({"animation": {"height": 16}})).is_err());
         assert!(texture_fits(&img(16, 16), &serde_json::json!({"animation": {"height": 0}})).is_err());
         assert!(texture_fits(&img(0, 0), &Value::Null).is_err());
+    }
+
+    /// 帧时长不是正整数（0、2^32 截成 0、负数）的、帧号是负数的、图不是帧大小整数倍的模组贴图当坏贴图，不然
+    /// `Animation::at` 会除以 0（统一审查第 2 轮 A9、A12，照 26.3 `AnimationMetadataSection` / `SpriteResourceLoader`）。
+    #[test]
+    fn animation_metadata_like_26_3() {
+        let img = |w: u32, h: u32| Rgba { width: w, height: h, pixels: (0..w * h * 4).map(|i| (i / 4) as u8).collect() };
+        let j = |v: serde_json::Value| serde_json::json!({ "animation": v });
+        for bad in [
+            j(serde_json::json!({ "frametime": 0 })),
+            j(serde_json::json!({ "frametime": 4294967296u64 })),
+            j(serde_json::json!({ "frametime": -2 })),
+            j(serde_json::json!({ "frames": [{ "index": 0, "time": 0 }, 1] })),
+            j(serde_json::json!({ "frames": [-1] })),
+            j(serde_json::json!({ "frames": [{ "time": 2 }] })),
+            j(serde_json::json!({ "frames": 3 })),
+            j(serde_json::json!({ "interpolate": 1 })),
+            j(serde_json::json!(5)),
+        ] {
+            assert!(texture_fits(&img(16, 32), &bad).is_err(), "{bad}");
+        }
+        assert!(texture_fits(&img(16, 24), &j(serde_json::json!({}))).is_err(), "24 不是 16 的整数倍");
+        assert!(texture_fits(&img(16, 24), &j(serde_json::json!({ "height": 16 }))).is_err());
+        assert_eq!(texture_fits(&img(16, 32), &j(serde_json::json!({ "frametime": 2.7, "frames": [1, { "index": 0, "time": 3 }] }))), Ok(Some((16, 16))));
+        // 宽大于高：照 26.3 按 min×min 横着切
+        let wide = j(serde_json::json!({}));
+        assert_eq!(texture_fits(&img(32, 16), &wide), Ok(Some((16, 16))));
+        let (s, m) = stack_frames(img(32, 16), &wide, (16, 16));
+        assert_eq!((s.width, s.height, m["animation"]["height"].as_u64()), (16, 32, Some(16)));
+        assert_eq!(s.get(0, 16), img(32, 16).get(16, 0), "第 2 帧是原图右半边");
+        let p = pack_texture("rmc_test_a:block/wide".into(), s, &m);
+        assert_eq!((p.order.len(), p.small.len()), (2, 2));
+        // 写了 width 没写 height：帧高是整张图高
+        assert_eq!(texture_fits(&img(32, 16), &j(serde_json::json!({ "width": 16 }))), Ok(Some((16, 16))));
+        assert_eq!(texture_fits(&img(16, 32), &j(serde_json::json!({ "width": 16 }))), Ok(Some((16, 32))));
     }
 
     /// 需要本机有原版 jar；没有就跳过。
