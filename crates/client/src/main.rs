@@ -45,6 +45,8 @@ mod testkit;
 mod scenario_mod_events;
 #[cfg(test)]
 mod scenario_content_registry;
+#[cfg(test)]
+mod scenario_block_behavior;
 mod sound;
 mod inventory;
 mod curio;
