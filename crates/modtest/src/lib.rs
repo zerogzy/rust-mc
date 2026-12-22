@@ -153,6 +153,16 @@ impl View for Flat {
     }
 }
 
+/// 物理和射线（`Player::tick`、`sim::collide::pick_block`）看到的测试世界，和 [`View`] 一样。
+impl sim::Blocks for Flat {
+    fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
+        View::block(self, IVec3::new(x, y, z))
+    }
+    fn column_loaded(&self, _x: i32, _z: i32) -> bool {
+        true
+    }
+}
+
 /// 按名字取方块的默认状态。
 pub fn block(name: &str) -> BlockId {
     install_test_mods();
