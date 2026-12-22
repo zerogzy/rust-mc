@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 glam.workspace = true
+serde_json.workspace = true
 earth = { path = "../earth" }
 jobs.workspace = true
 profile.workspace = true

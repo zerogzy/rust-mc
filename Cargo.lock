@@ -3801,6 +3801,7 @@ dependencies = [
  "jobs",
  "modtest",
  "profile",
+ "serde_json",
 ]
 
 [[package]]

@@ -275,6 +275,93 @@ pub struct CreativeTab {
     pub items: Vec<BlockId>,
 }
 
+// ---------------- 标签 ----------------
+
+/// 标签里的一个条目（26.3 `TagEntry`）：方块 id 或 `#标签`，`required` 默认真。
+#[derive(Clone, Debug)]
+struct Entry {
+    id: String,
+    tag: bool,
+    required: bool,
+}
+
+impl std::fmt::Display for Entry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}{}{}", if self.tag { "#" } else { "" }, self.id, if self.required { "" } else { "?" })
+    }
+}
+
+fn strip_bom(b: &[u8]) -> &[u8] {
+    b.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(b)
+}
+
+/// 没写命名空间的当 `minecraft`。
+fn full_id(s: &str) -> String {
+    if s.contains(':') { s.to_string() } else { format!("minecraft:{s}") }
+}
+
+/// 解析 `values`：字符串（`#` 开头是标签），或者 `{"id": ..., "required": ...}`。
+fn entries(v: &serde_json::Value) -> Vec<Entry> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| {
+            let (s, required) = match e {
+                serde_json::Value::String(s) => (s.as_str(), true),
+                serde_json::Value::Object(m) => (m.get("id")?.as_str()?, m.get("required").and_then(|r| r.as_bool()).unwrap_or(true)),
+                _ => return None,
+            };
+            let (tag, id) = match s.strip_prefix('#') {
+                Some(t) => (true, t),
+                None => (false, s),
+            };
+            Some(Entry { id: full_id(id), tag, required })
+        })
+        .collect()
+}
+
+/// 展开标签 `name`（26.3 `TagLoader.tryBuildTag`，引用的标签先建）：成员是方块下标，按加进去的顺序、不重复。
+/// 缺了必需的条目时整个标签不加载（结果是 None），写一条含标签名和缺的条目的错误。成环的引用当作缺了。
+fn expand(name: &str, builders: &HashMap<String, Vec<Entry>>, r: &Registry, built: &mut HashMap<String, Option<Vec<u16>>>, stack: &mut Vec<String>) -> Option<Vec<u16>> {
+    if let Some(b) = built.get(name) {
+        return b.clone();
+    }
+    if stack.iter().any(|s| s == name) {
+        return None;
+    }
+    let list = builders.get(name)?;
+    stack.push(name.to_string());
+    let mut out: Vec<u16> = Vec::new();
+    let mut missing: Vec<String> = Vec::new();
+    for e in list {
+        let got = if e.tag {
+            if builders.contains_key(&e.id) { expand(&e.id, builders, r, built, stack) } else { None }
+        } else {
+            r.registered_block(&e.id).map(|b| vec![b])
+        };
+        match got {
+            Some(v) => {
+                for b in v {
+                    if !out.contains(&b) {
+                        out.push(b);
+                    }
+                }
+            }
+            None if e.required => missing.push(e.to_string()),
+            None => {}
+        }
+    }
+    stack.pop();
+    let res = if missing.is_empty() {
+        Some(out)
+    } else {
+        crate::log::warn(format!("标签 {name} 不加载：缺了这些条目：{}", missing.join(", ")));
+        None
+    };
+    built.insert(name.to_string(), res.clone());
+    res
+}
+
 // ---------------- 状态视图 ----------------
 
 /// 注册时看一个还没装进注册表的方块状态：按属性名取值。行为的 `shape` 之类在建表时用它（design.md D4）。
@@ -532,9 +619,88 @@ impl Builder {
     /// 或 `#标签`；`required: false` 的条目找不到就跳过；必需的条目找不到时整个标签不加载，写一条含标签名和缺的条目的错误。
     /// 结果写回每个方块的标签表。
     pub fn tags(&mut self, files: &[TagFile]) {
-        let _ = files;
-        todo!("任务 11.5")
+        let r = &mut self.reg;
+        let by_index: HashMap<u16, &'static str> = r.tags.iter().map(|(&n, &i)| (i, n)).collect();
+        // 每个标签的条目（26.3 TagLoader.load）：先是原版的原样写法
+        let mut builders: HashMap<String, Vec<Entry>> = HashMap::new();
+        let vanilla: serde_json::Value = serde_json::from_str(include_str!("../../data/vanilla_tags.json")).expect("vanilla_tags.json 坏了");
+        // 本项目砍掉了一些原版方块（docs/总纲/内容取舍.md）：原版标签和模组 jar 的标签里指向 minecraft: 方块的条目都当作不必需的，
+        // 在 26.3 里这些方块都在，标签照样加载
+        let vanilla_optional =
+            |list: Vec<Entry>| -> Vec<Entry> { list.into_iter().map(|e| Entry { required: e.required && (e.tag || !e.id.starts_with("minecraft:")), ..e }).collect() };
+        for (path, t) in vanilla["block"].as_object().into_iter().flatten() {
+            builders.insert(format!("minecraft:{path}"), vanilla_optional(entries(&t["values"])));
+        }
+        // 再是现有的成员表（老模块的）：原版没有的标签（老模块自己的）当作直接成员参与展开；原版有的标签里老模块加进去的方块
+        // 展开以后原样并回去（`late`），不顺着别的原版标签的 `#引用` 传开——和改动前 blocks.bin 的成员表一样，不改老模块的行为
+        let mut members: HashMap<&'static str, Vec<u16>> = HashMap::new();
+        for (i, b) in r.blocks.iter().enumerate() {
+            for t in &b.tags {
+                members.entry(by_index[t]).or_default().push(i as u16);
+            }
+        }
+        let mut late: Vec<(&'static str, u16)> = Vec::new();
+        for (tag, list) in members {
+            if builders.contains_key(tag) {
+                late.extend(list.into_iter().filter(|&b| r.blocks[b as usize].ident.namespace() != crate::id::MINECRAFT).map(|b| (tag, b)));
+            } else {
+                builders.insert(tag.to_string(), list.into_iter().map(|b| Entry { id: r.blocks[b as usize].ident.as_str().to_string(), tag: false, required: true }).collect());
+            }
+        }
+        // 最后是模组 jar 里的，按顺序；replace 为真时清掉之前的
+        for f in files {
+            let v: serde_json::Value = match serde_json::from_slice(strip_bom(&f.json)) {
+                Ok(v) => v,
+                Err(e) => {
+                    crate::log::warn(format!("标签 {} 读不出来（{}）：{e}", f.id, f.source));
+                    continue;
+                }
+            };
+            let list = builders.entry(f.id.as_str().to_string()).or_default();
+            if v["replace"].as_bool() == Some(true) {
+                list.clear();
+            }
+            list.extend(vanilla_optional(entries(&v["values"])));
+        }
+        // 展开（TagLoader.build）：按依赖的顺序，引用的标签先建；缺了必需条目的整个不加载
+        let mut built: HashMap<String, Option<Vec<u16>>> = HashMap::new();
+        let mut names: Vec<&String> = builders.keys().collect();
+        names.sort();
+        for n in names {
+            expand(n, &builders, r, &mut built, &mut Vec::new());
+        }
+        // 写回：标签名 → 下标（原有的下标不变，新的接在后面），每个方块的标签表重建
+        for b in r.blocks.iter_mut() {
+            b.tags.clear();
+        }
+        for (tag, b) in late {
+            if let Some(Some(v)) = built.get_mut(tag)
+                && !v.contains(&b)
+            {
+                v.push(b);
+            }
+        }
+        let mut done: Vec<(&String, &Vec<u16>)> = built.iter().filter_map(|(n, v)| v.as_ref().map(|v| (n, v))).collect();
+        done.sort();
+        for (name, blocks) in done {
+            let i = match r.tags.get(name.as_str()) {
+                Some(&i) => i,
+                None => {
+                    let i = r.tags.len() as u16;
+                    r.tags.insert(Box::leak(name.clone().into_boxed_str()), i);
+                    i
+                }
+            };
+            for &b in blocks {
+                let t = &mut r.blocks[b as usize].tags;
+                if !t.contains(&i) {
+                    t.push(i);
+                }
+            }
+        }
     }
+
+    /// 追加一个物品，返回它在背包里的编号。
 
     /// 追加一个物品，返回它在背包里的编号。`block` 给了就是方块物品（放下去是那个方块，编号是方块的默认状态）。
     ///
@@ -849,6 +1015,27 @@ pub fn install(r: Registry) -> Result<&'static Registry, String> {
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    /// 不装模组时（没有 jar 里的标签文件），按原版原样写法加老模块成员表展开的结果，和 blocks.bin 里的成员表逐个标签一样。
+    #[test]
+    fn tags_without_mods_match_blocks_bin() {
+        let before = Builder::vanilla().reg;
+        let mut b = Builder::vanilla();
+        b.tags(&[]);
+        let after = b.reg;
+        let members = |r: &Registry, t: &str| -> Vec<&'static str> {
+            let i = r.tags[t];
+            let mut v: Vec<&'static str> = r.blocks.iter().filter(|b| b.tags.contains(&i)).map(|b| b.ident.as_str()).collect();
+            v.sort();
+            v
+        };
+        let mut names: Vec<&&'static str> = before.tags.keys().collect();
+        names.sort();
+        for t in names {
+            assert!(after.tags.contains_key(*t), "展开后少了标签 {t}");
+            assert_eq!(members(&after, t), members(&before, t), "标签 {t} 的成员和 blocks.bin 不一样");
+        }
+    }
 
     // ---------- 数分配：只数本线程的 ----------
 
