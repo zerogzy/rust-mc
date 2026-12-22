@@ -1040,8 +1040,14 @@ pub fn list(root: &Path) -> Vec<Info> {
         let Some(f) = f else { continue };
         let dir = e.file_name().to_string_lossy().to_string();
         let played = fs::metadata(&f).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
-        let parse = |f: &Path| fs::read(f).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice::<WorldData>(&b).map_err(|e| e.to_string()));
-        out.push(match parse(&f).or_else(|e| parse(&suffix(&p, ".bak")).map_err(|_| e)) {
+        // 和 `open` 一样：比游戏新的不改读旧备份，直接标成读不了
+        let parse = |f: &Path| fs::read(f).map_err(|e| Fail::Damaged(e.to_string())).and_then(|b| parse_world(&b));
+        let got = match parse(&f) {
+            Err(Fail::Damaged(e)) => parse(&suffix(&p, ".bak")).map_err(|_| e),
+            Err(Fail::Newer(e)) => Err(e),
+            Ok(w) => Ok(w),
+        };
+        out.push(match got {
             Ok(w) => Info { name: if w.name.is_empty() { dir.clone() } else { w.name }, dir, seed: w.seed, earth: w.earth, mode: w.player.mode, played, broken: None },
             Err(e) => Info { name: dir.clone(), dir, seed: 0, earth: None, mode: String::new(), played, broken: Some(e) },
         });
@@ -1711,6 +1717,11 @@ mod tests {
         assert!(e.contains(&(VERSION + 1).to_string()), "{e}");
         assert_eq!(fs::read(&p).unwrap(), newer, "新文件不该被动");
         assert!(!suffix(&p, ".damaged").exists(), "不该改名成 .damaged");
+        // 世界列表也一样：不改读旧备份当正常世界显示，标成读不了，原因写更新版本（统一审查第 2 轮 C8）
+        let l = list(&root);
+        assert_eq!(l.len(), 1);
+        let why = l[0].broken.as_deref().expect("列表里应标成读不了");
+        assert!(why.contains(&(VERSION + 1).to_string()), "{why}");
         fs::remove_dir_all(&root).unwrap();
     }
 
