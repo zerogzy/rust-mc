@@ -110,3 +110,41 @@ fn untouched_item_tags_unchanged() {
     assert!(diff.is_empty(), "这些标签的成员变了：{diff:?}");
 }
 
+
+/// 规则表的标签集合：装了带物品标签的模组以后，只多出 jar 里有文件的标签，原版的其余标签不写回规则表（统一审查第 3 轮 S13，
+/// design.md D9；背包、分拣这些按规则表的标签集合办事）。
+#[test]
+fn only_jar_tags_are_added() {
+    modtest::install_test_mods();
+    let base = build(&Jars::empty());
+    let rules = rules_with(&[("data/rmc_test_a/tags/item/unrelated.json", r##"{"values": ["minecraft:stick"]}"##)]);
+    let mut want: Vec<String> = base.tags().map(|(t, _)| t.to_string()).chain(["rmc_test_a:unrelated".to_string()]).collect();
+    let mut got: Vec<String> = rules.tags().map(|(t, _)| t.to_string()).collect();
+    want.sort();
+    got.sort();
+    assert_eq!(got, want);
+}
+
+/// jar 里没有标签文件时，jar 的配方照样能引用规则表里原来没有的原版标签，用到的标签写回规则表（统一审查第 3 轮 S13）。
+#[test]
+fn jar_recipe_uses_vanilla_tag_without_tag_files() {
+    use sim::item::{Slot, Stack};
+    modtest::install_test_mods();
+    let base = build(&Jars::empty());
+    assert!(base.tag("axes").is_empty(), "前提：规则表里原来没有 axes");
+    let log = world::log::Capture::start();
+    let rules = rules_with(&[(
+        "data/rmc_test_a/recipe/axe_to_diamond.json",
+        r##"{"type": "minecraft:crafting_shapeless", "ingredients": ["#minecraft:axes", "minecraft:dirt"], "result": {"id": "minecraft:diamond"}}"##,
+    )]);
+    let axe: Slot = Stack::named("minecraft:iron_axe", 1);
+    let dirt: Slot = Stack::named("minecraft:dirt", 1);
+    let out = rules.craft(&[axe, dirt, None, None], 2);
+    assert_eq!(out.map(|s| s.id), Stack::named("minecraft:diamond", 1).map(|s| s.id), "{:#?}", log.lines());
+    assert!(names(&rules, "axes").contains(&"minecraft:iron_axe".to_string()));
+    let mut want: Vec<String> = base.tags().map(|(t, _)| t.to_string()).chain(["axes".to_string()]).collect();
+    let mut got: Vec<String> = rules.tags().map(|(t, _)| t.to_string()).collect();
+    want.sort();
+    got.sort();
+    assert_eq!(got, want);
+}

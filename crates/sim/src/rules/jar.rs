@@ -32,19 +32,32 @@ pub(super) fn merge(j: &mut Value, jars: &modjar::Jars) {
     item_tags(j, jars);
     recipes(j, jars);
     loot(j, jars);
+    if let Some(m) = j.as_object_mut() {
+        m.remove(SPARE);
+    }
+}
+
+/// 不写回规则表的原版物品标签（design.md D9）：短名 → 成员，只在读 jar 的配方和战利品表时查；配方用到的挪进 `tags`。
+/// [`merge`] 最后删掉。
+const SPARE: &str = "spare_tags";
+
+/// 物品标签 `t`（短名）：规则表里的，或者没写回的原版标签。
+fn find_tag<'a>(j: &'a Value, t: &str) -> Option<&'a Value> {
+    j["tags"].get(t).or_else(|| j[SPARE].get(t))
 }
 
 /// 物品标签（design.md D9）：和方块标签同一套（`world::tag`，照 26.3 `TagLoader`），来源也一样：原版物品标签的原样写法 +
 /// 规则表里的标签 + jar 的文件（按顺序合并，解析失败只跳过这个文件，`replace` 为真时换掉之前的），再按依赖展开，引用的标签
 /// 先建；必需的条目找不到时整个标签不加载（规则表里原有的留成空表，项目自己的配方还引用着它）。规则表里原版也有的标签，其中
-/// 不在 `minecraft` 命名空间的物品（老模块加的）展开以后原样并回去；原版没有的标签当直接条目。写回规则表时标签名是短的，成员
-/// 是完整 id。jar 里没有物品标签时规则表不动。
+/// 不在 `minecraft` 命名空间的物品（老模块加的）展开以后原样并回去；原版没有的标签当直接条目。写回规则表的只有规则表里原有的
+/// 标签和 jar 里有文件的标签，其余放进 [`SPARE`]（配方用到时再挪进来）。写回时标签名是短的，成员是完整 id。没有 jar 时
+/// 规则表不动。
 fn item_tags(j: &mut Value, jars: &modjar::Jars) {
     use world::tag::{Entry, vanilla_optional};
-    let files = jars.data_files("tags/item");
-    if files.is_empty() {
+    if jars.jars.is_empty() {
         return;
     }
+    let files = jars.data_files("tags/item");
     let r = reg();
     let full = |s: &str| if s.contains(':') { s.to_string() } else { format!("minecraft:{s}") };
     let mut builders: HashMap<String, Vec<Entry>> = HashMap::new();
@@ -65,8 +78,10 @@ fn item_tags(j: &mut Value, jars: &modjar::Jars) {
         }
         existing.push(name);
     }
+    let mut from_jar: Vec<String> = Vec::new();
     for f in files {
         let name = format!("{}:{}", f.namespace, f.path);
+        from_jar.push(name.clone());
         let Some(v) = parse(&f.bytes, &format!("物品标签 {name}"), &f.jar) else { continue };
         // 26.3 TagLoader.load：先建条目表再解析格式，格式不对的文件跳过，标签照样有
         let list = builders.entry(name.clone()).or_default();
@@ -90,15 +105,19 @@ fn item_tags(j: &mut Value, jars: &modjar::Jars) {
             v.push(i);
         }
     }
+    let mut spare = Map::new();
     let tags = j["tags"].as_object_mut().expect("规则表没有 tags");
     for (name, members) in built {
+        let keep = existing.contains(&name) || from_jar.contains(&name);
         let list = match members {
             Some(m) => m.into_iter().filter_map(|i| r.item_ident(i)).map(|i| Value::String(i.as_str().to_string())).collect(),
             None if existing.contains(&name) => Vec::new(),
             None => continue,
         };
-        tags.insert(short(&name).to_string(), Value::Array(list));
+        let to = if keep { &mut *tags } else { &mut spare };
+        to.insert(short(&name).to_string(), Value::Array(list));
     }
+    j[SPARE] = Value::Object(spare);
 }
 
 /// 一条配方为什么不加载。
@@ -130,7 +149,7 @@ fn missing_item(id: &str, what: &str) -> Fail {
 fn ingredient(j: &Value, v: &Value) -> Result<String, Fail> {
     let one = |s: &str| -> Result<String, Fail> {
         match s.strip_prefix('#') {
-            Some(t) if j["tags"].get(short(t)).is_some() => Ok(format!("#{}", short(t))),
+            Some(t) if find_tag(j, short(t)).is_some() => Ok(format!("#{}", short(t))),
             Some(_) => Err(format!("标签 {s} 不存在").into()),
             None if reg().item(s).is_some() => Ok(s.to_string()),
             None => Err(missing_item(s, "物品")),
@@ -176,7 +195,16 @@ fn recipes(j: &mut Value, jars: &modjar::Jars) {
             }
         };
         match made {
-            Ok((list, r)) => j[list].as_array_mut().expect("规则表没有配方表").push(r),
+            Ok((list, r)) => {
+                // 材料（shaped 的第 2 项、loose 的第 1 项，是列表）用到的没写回的原版标签挪进规则表（design.md D9）
+                let used: Vec<String> = r.as_array().into_iter().flatten().filter_map(Value::as_array).flatten().filter_map(Value::as_str).flat_map(|k| k.split('|')).filter_map(|t| t.strip_prefix('#')).map(str::to_string).collect();
+                for t in used {
+                    if let Some(v) = j[SPARE].as_object_mut().and_then(|m| m.remove(&t)) {
+                        j["tags"].as_object_mut().expect("规则表没有 tags").insert(t, v);
+                    }
+                }
+                j[list].as_array_mut().expect("规则表没有配方表").push(r)
+            }
             Err(Fail::Cut) => {}
             Err(Fail::Bad(e)) => warn(format!("配方 {name}（{ty}）不加载：{e}")),
         }
@@ -331,7 +359,7 @@ fn items(j: &Value, v: &Value) -> Result<Value, String> {
     let r = reg();
     let one = |s: &str| -> Result<Vec<Value>, String> {
         let ids: Vec<world::BlockId> = match s.strip_prefix('#') {
-            Some(t) => j["tags"].get(short(t)).and_then(Value::as_array).ok_or_else(|| format!("（match_tool 的物品标签 {s} 不存在）"))?.iter().filter_map(|x| r.item(x.as_str()?)).collect(),
+            Some(t) => find_tag(j, short(t)).and_then(Value::as_array).ok_or_else(|| format!("（match_tool 的物品标签 {s} 不存在）"))?.iter().filter_map(|x| r.item(x.as_str()?)).collect(),
             None => r.item(s).into_iter().collect(),
         };
         Ok(ids.into_iter().filter_map(|i| r.item_of(i)).map(|i| Value::String(i.name.to_string())).collect())
