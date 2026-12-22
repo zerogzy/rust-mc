@@ -31,5 +31,9 @@ zip.workspace = true
 png.workspace = true
 rayon.workspace = true
 
+[dev-dependencies]
+# 测试模组 rmc_test_a、rmc_test_b（design.md D13：用到它们的测试在子进程里跑，见 testkit::with_test_mods）
+modtest = { path = "../modtest" }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_System_Time"] }

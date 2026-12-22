@@ -397,6 +397,7 @@ dependencies = [
  "image-webp",
  "jobs",
  "modlist",
+ "modtest",
  "phys",
  "png 0.17.16",
  "profile",
