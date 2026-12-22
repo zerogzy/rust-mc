@@ -9,17 +9,23 @@
 //! 世界目录都建在系统临时目录下的 `rmc-test-*` 里（`testkit::temp_root`），由 `Root` 守卫在测试结束
 //! （包括断言失败）时删掉。保存都像游戏那样走一遍：读 → restore 进 `Inventory` / `Level` →
 //! capture → `testkit::write`，不把读到的 `WorldData` 原样写回。
+//! 「旧存档再保存」整个走游戏里的路：`session::open` 打开、`session::close` 保存并等写盘线程写完
+//! （只写 `Streamer::dirty_regions` 里的区域，和游戏一样）。
+//!
+//! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
 //!
 //! 这个测试二进制不装任何模组，所以 `mcwwindows:oak_window` 是认不得的。
 
 use crate::inventory::{Inventory, Slot, Stack};
 use crate::save::testkit::{self, block_at, copy_sample, put, region_names, region_version, temp_root};
 use crate::save::{self, LevelData, Loaded};
+use crate::session::{self, Config, Info};
 use glam::IVec3;
 use sim::level::{BlockEntity, Level};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use world::blocks::reg;
 use world::{AIR, BlockId};
 
@@ -156,7 +162,8 @@ fn assert_rejected(root: &Path, name: &str, version: &str) {
 
 // ---------------- 存档写全名 ----------------
 
-/// 场景「方块名表写全名」：放下 `minecraft:oak_log[axis=x]` 和 `immersiveengineering:workbench` 后保存，
+// content-registry / 存档写全名 / 方块名表写全名
+/// 放下 `minecraft:oak_log[axis=x]` 和 `immersiveengineering:workbench` 后保存，
 /// 区域文件的方块名表里有 `minecraft:oak_log[axis=x]`，有以 `immersiveengineering:workbench` 开头的一项，
 /// 没有不带 `:` 的名字；存档版本是 3。
 #[test]
@@ -174,7 +181,8 @@ fn 方块名表写全名() {
     assert_eq!(region_version(&root.0, "w"), Some(3), "区域文件的存档版本应该是 3");
 }
 
-/// 场景「物品写全名」：玩家物品栏第 0 格是 3 个 `kaleidoscope_cookery:tomato`，保存后
+// content-registry / 存档写全名 / 物品写全名
+/// 玩家物品栏第 0 格是 3 个 `kaleidoscope_cookery:tomato`，保存后
 /// `world.json` 里玩家物品栏第 0 格的 id 是 `kaleidoscope_cookery:tomato`，数量 3；存档版本是 3。
 #[test]
 fn 物品写全名() {
@@ -190,7 +198,8 @@ fn 物品写全名() {
     assert_eq!(j["version"], 3, "world.json 的存档版本应该是 3");
 }
 
-/// 场景「写进去读回来一样」：世界里改过方块、箱子里放了物品、玩家物品栏里有东西，保存后重新读，
+// content-registry / 存档写全名 / 写进去读回来一样
+/// 世界里改过方块、箱子里放了物品、玩家物品栏里有东西，保存后重新读，
 /// 每一格方块状态、每个箱子每一格的物品和数量、玩家物品栏每一格都和保存前一样。
 #[test]
 fn 写进去读回来一样() {
@@ -232,7 +241,8 @@ fn 写进去读回来一样() {
     assert_eq!(after.inv.offhand, before.inv.offhand, "读回来的副手和保存前不一样");
 }
 
-/// 场景「拒绝更新的存档」：读版本号是 4 的存档，读取失败，报错信息里含有 4，存档文件没有被改动。
+// content-registry / 存档写全名 / 拒绝更新的存档
+/// 读版本号是 4 的存档，读取失败，报错信息里含有 4，存档文件没有被改动。
 /// world.json 的版本是 4、区域文件的版本是 4，两种各试一次。
 #[test]
 fn 拒绝更新的存档() {
@@ -284,7 +294,8 @@ fn expect_slots(list: &serde_json::Value, n: usize) -> Vec<Slot> {
     out
 }
 
-/// 场景「读版本 2 的样本存档」：样本记下的每一格方块状态、每个方块实体里的物品、玩家物品栏每一格
+// content-registry / 旧存档能读 / 读版本 2 的样本存档
+/// 样本记下的每一格方块状态、每个方块实体里的物品、玩家物品栏每一格
 /// （以及下落方块），和改动之前的程序读到的（expect.json）一样。
 #[test]
 fn 读版本2的样本存档() {
@@ -321,16 +332,60 @@ fn 读版本2的样本存档() {
     assert_eq!(falling(&r.lv), want, "下落方块不对");
 }
 
-/// 场景「旧存档再保存」：读版本 2 的样本存档后保存，再读一次。存档版本是 3（区域文件和 world.json），
+/// 每个区域文件头里的存档版本（文件名 → 版本）。
+fn region_versions(root: &Path, name: &str) -> BTreeMap<String, u32> {
+    let dir = root.join(name).join("regions");
+    fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "bin"))
+        .map(|p| {
+            let b = fs::read(&p).unwrap();
+            (p.file_name().unwrap().to_string_lossy().to_string(), u32::from_le_bytes(b[4..8].try_into().unwrap()))
+        })
+        .collect()
+}
+
+/// 像游戏那样打开世界 `root/name`（`save::open` → `session::open`），什么都不改，回到标题画面
+/// （`session::close`：最后保存一次，等后台写盘线程写完）。事件总线用空的模组列表建（规则目录用临时的）。
+fn open_and_close(root: &Path, name: &str) {
+    let rules = modtest::RulesDir::new();
+    let hooks = Arc::new(sim::hooks::build(&[], &sim::hooks::Env { rules_dir: rules.path().to_path_buf() }).unwrap_or_else(|e| panic!("建事件总线失败：{e}")));
+    let topo = jobs::Topology { performance: vec![0, 1, 2], efficiency: Vec::new(), detected: false };
+    let pools = Arc::new(jobs::build_pools(&topo));
+    let options = crate::options::Options::default();
+    // 视距取小值，其余照游戏里没有命令行参数时的样子（不是跑分、不指定位置和时间）
+    let cfg = Config { root, view: 2, lod_levels: 1, pools, options: &options, seed: 7, earth: None, bench: false, eye: 0.0, start: None, time: None, hooks };
+    let l = save::open(root, name).unwrap_or_else(|e| panic!("读存档 {name} 失败：{e}"));
+    assert!(l.world.is_some(), "前提：存档里应有 world.json");
+    let mut ents = crate::entities::World::new();
+    let mut o = session::open(&cfg, Some(l), None, name, &mut ents);
+    assert!(o.save.is_some(), "前提：这个世界应读写存档");
+    session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &ents, Info { name: &o.name, seed: o.seed, earth: o.earth, time: o.time, bare: &o.bare });
+    assert!(o.save.is_none(), "session::close 应交还存档句柄（等写盘线程写完、放开世界目录的锁）");
+}
+
+// content-registry / 旧存档能读 / 旧存档再保存
+/// 读版本 2 的样本存档后保存，再读一次。存档版本是 3（每个区域文件和 world.json），
 /// 方块名表里没有不带 `:` 的名字；读回来的方块和物品和第一次读到的一样。
+/// 保存走游戏里的路（`session::open` → `session::close`），不改任何方块：旧版本的区域文件也要重写成版本 3。
 #[test]
 fn 旧存档再保存() {
     let root = Root::new("cr-resave");
     copy_sample("save-v2", &root.0, "w");
+    let before = region_versions(&root.0, "w");
+    assert!(!before.is_empty() && before.values().all(|&v| v == 2), "前提：样本的区域文件都是版本 2：{before:?}");
+    assert_eq!(world_json(&root.0, "w")["version"], 2, "前提：样本的 world.json 是版本 2");
     let first = load(&root.0, "w");
-    store(&root.0, "w", &first);
 
-    assert_eq!(region_version(&root.0, "w"), Some(3), "区域文件的存档版本应该是 3");
+    open_and_close(&root.0, "w");
+
+    let after = region_versions(&root.0, "w");
+    assert_eq!(after.keys().collect::<Vec<_>>(), before.keys().collect::<Vec<_>>(), "保存后的区域文件应和样本的一一对应");
+    for (f, v) in &after {
+        assert_eq!(*v, 3, "区域文件 {f} 的存档版本应该是 3");
+    }
     assert_eq!(world_json(&root.0, "w")["version"], 3, "world.json 的存档版本应该是 3");
     let names = region_names(&root.0, "w");
     assert!(!names.is_empty(), "保存后应该有方块名表");
@@ -344,7 +399,8 @@ fn 旧存档再保存() {
     assert_eq!(falling(&again.lv), falling(&first.lv), "再读回来的下落方块和第一次读到的不一样");
 }
 
-/// 场景「旧设置里的物品名」：设置文件的 JEI 书签里有物品 `cookery_tomato`，读出来书签是
+// content-registry / 旧存档能读 / 旧设置里的物品名
+/// 设置文件的 JEI 书签里有物品 `cookery_tomato`，读出来书签是
 /// `kaleidoscope_cookery:tomato`；再写出这份设置，书签写的是 `kaleidoscope_cookery:tomato`。
 #[test]
 fn 旧设置里的物品名() {
@@ -357,7 +413,8 @@ fn 旧设置里的物品名() {
 
 // ---------------- 认不得的名字 ----------------
 
-/// 场景「认不得的方块」：方块名表里有 `minecraft:not_a_block`，用在 (0,64,0)；(1,64,0) 是 `minecraft:stone`。
+// content-registry / 认不得的名字 / 认不得的方块
+/// 方块名表里有 `minecraft:not_a_block`，用在 (0,64,0)；(1,64,0) 是 `minecraft:stone`。
 /// 读完后 (0,64,0) 是空气，(1,64,0) 是石头，日志里有一条含 `minecraft:not_a_block` 的警告。
 #[test]
 fn 认不得的方块() {
@@ -370,7 +427,8 @@ fn 认不得的方块() {
     assert!(log.has("minecraft:not_a_block"), "日志里应该有一条含 minecraft:not_a_block 的警告：{:?}", log.lines());
 }
 
-/// 场景「模组没装时它的方块」：存档里 (2,64,0) 是 `mcwwindows:oak_window`，这个测试不装 mcwwindows。
+// content-registry / 认不得的名字 / 模组没装时它的方块
+/// 存档里 (2,64,0) 是 `mcwwindows:oak_window`，这个测试不装 mcwwindows。
 /// 读完那一格是空气，日志里有一条含 `mcwwindows:oak_window` 的警告。
 #[test]
 fn 模组没装时它的方块() {
@@ -383,7 +441,8 @@ fn 模组没装时它的方块() {
     assert!(log.has("mcwwindows:oak_window"), "日志里应该有一条含 mcwwindows:oak_window 的警告：{:?}", log.lines());
 }
 
-/// 场景「认不得的物品」：玩家物品栏第 0 格的 id 是 `rmc_test_missing:thing`，第 1 格是 1 个 `minecraft:stone`。
+// content-registry / 认不得的名字 / 认不得的物品
+/// 玩家物品栏第 0 格的 id 是 `rmc_test_missing:thing`，第 1 格是 1 个 `minecraft:stone`。
 /// 读完后第 0 格是空的，第 1 格是 1 个石头，日志里有一条含 `rmc_test_missing:thing` 的警告。
 #[test]
 fn 认不得的物品() {
