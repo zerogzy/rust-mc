@@ -632,6 +632,50 @@ pub(crate) fn load_models(jar: &Jar, first: impl Iterator<Item = String>) -> Mod
     let mut models = Models::default();
     let mut seen = HashSet::new();
     let mut want: Vec<String> = first.collect();
+    loop {
+        read_models(jar, &mut models, &mut seen, want);
+        if drop_cycles(&mut models).is_empty() {
+            return models;
+        }
+        // 换上的缺失模型的父模型可能还没读
+        want = missing_model().parent.into_iter().collect();
+    }
+}
+
+/// 缺失贴图的方块（26.3 `MissingBlockModel`）。
+fn missing_model() -> RawModel {
+    model::parse(&serde_json::json!({ "parent": "block/cube_all", "textures": { "all": model::MISSING, "particle": model::MISSING } }))
+}
+
+/// 照 26.3 `ModelDiscovery.resolve`：父模型链成环（或者接到环上）的模型丢掉，写一条 `Model {} ignored due to cyclic
+/// dependency` 那样的警告；用到它的地方是缺失模型（`ModelBakery` 的 `getOrDefault`），所以这里直接换成缺失模型。返回换掉的名字。
+fn drop_cycles(models: &mut Models) -> Vec<String> {
+    let mut looped: Vec<String> = models
+        .0
+        .keys()
+        .filter(|n| {
+            let mut on = HashSet::new();
+            let mut cur = Some(n.as_str());
+            while let Some(c) = cur {
+                if !on.insert(c) {
+                    return true;
+                }
+                cur = models.0.get(c).and_then(|m| m.parent.as_deref());
+            }
+            false
+        })
+        .cloned()
+        .collect();
+    looped.sort();
+    for n in &looped {
+        world::log::warn(format!("模型 {} 的父模型成环，画成缺失贴图的方块", crate::resource::full(n)));
+        models.0.insert(n.clone(), missing_model());
+    }
+    looped
+}
+
+/// 读 `want` 里的模型和它们的父模型，放进 `models`。`seen` 是读过的名字。
+fn read_models(jar: &Jar, models: &mut Models, seen: &mut HashSet<String>, mut want: Vec<String>) {
     while !want.is_empty() {
         want.retain(|n| !n.is_empty() && (!n.starts_with("builtin/") || n == model::MISSING_MODEL) && seen.insert(n.clone()));
         let got: Vec<(String, RawModel)> = std::mem::take(&mut want)
@@ -639,7 +683,7 @@ pub(crate) fn load_models(jar: &Jar, first: impl Iterator<Item = String>) -> Mod
             .map_init(
                 || jar.another(),
                 |j, n| {
-                    let missing = || model::parse(&serde_json::json!({ "parent": "block/cube_all", "textures": { "all": model::MISSING, "particle": model::MISSING } }));
+                    let missing = missing_model;
                     if n == model::MISSING_MODEL {
                         return (n, missing());
                     }
@@ -671,7 +715,6 @@ pub(crate) fn load_models(jar: &Jar, first: impl Iterator<Item = String>) -> Mod
             models.0.insert(n, m);
         }
     }
-    models
 }
 
 /// 方块 `b` 的方块状态（见 [`states::load`]）。
@@ -991,6 +1034,28 @@ mod tests {
         assert_eq!(m.bad_ref(), None);
         let m = model::parse(&serde_json::json!({"parent": "rmc_test_a:Block/P"}));
         assert_eq!(m.bad_ref(), Some("rmc_test_a:Block/P"));
+    }
+
+    /// 父模型链成环的、接到环上的模型换成缺失模型，写警告；不成环的不动（统一审查第 1 轮 A7，照 26.3 `ModelDiscovery`）。
+    #[test]
+    fn cyclic_parents_dropped() {
+        let parented = |p: &str| model::parse(&serde_json::json!({ "parent": p, "textures": { "all": "rmc_test_a:block/x" } }));
+        let mut models = Models::default();
+        models.0.insert("rmc_test_a:block/a".into(), parented("rmc_test_a:block/b"));
+        models.0.insert("rmc_test_a:block/b".into(), parented("rmc_test_a:block/a"));
+        models.0.insert("rmc_test_a:block/c".into(), parented("rmc_test_a:block/a"));
+        models.0.insert("rmc_test_a:block/self".into(), parented("rmc_test_a:block/self"));
+        models.0.insert("rmc_test_a:block/ok".into(), parented("block/cube_all"));
+        models.0.insert("block/cube_all".into(), parented("block/cube"));
+        let log = world::log::Capture::start();
+        let dropped = drop_cycles(&mut models);
+        assert_eq!(dropped, ["rmc_test_a:block/a", "rmc_test_a:block/b", "rmc_test_a:block/c", "rmc_test_a:block/self"]);
+        for n in &dropped {
+            assert_eq!(models.texture(n, "all").map(|t| t.0).as_deref(), Some(model::MISSING), "{n} 应换成缺失模型");
+            assert!(log.lines().iter().any(|l| l.contains(n.as_str())), "应有一条含 {n} 的警告：{:#?}", log.lines());
+        }
+        assert_eq!(models.texture("rmc_test_a:block/ok", "all").map(|t| t.0).as_deref(), Some("rmc_test_a:block/x"));
+        assert!(drop_cycles(&mut models).is_empty(), "换过之后不再成环");
     }
 
     /// 切出图外的贴图（动画帧高大于图高、宽高是 0）当坏贴图。
