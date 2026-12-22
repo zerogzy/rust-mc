@@ -109,7 +109,7 @@ impl Registrar<'_> {
 
 - 新增 `tools/方块导出/legacy_ids.py`：读 `*_facts.json.gz`，没有 facts 的老模块读 `C:\Users\12953\Desktop\MC-1.21.1-底层改写\mods\` 里原 jar 的方块状态、物品文件名（只读），配上改动前从 main 导出的全部名字（见 D13），生成 `crates/world/data/legacy_ids.tsv`（旧名字 → 完整 id）。两个模组都有同名路径的，带前缀的归前缀那个模组、不带的归另一个；脚本里有一张手写的消歧表，每条写理由，还有没消歧的就报错退出。
 - 项目自己做的 10 种圆枝干是 `rustmc:<路径>`；为农夫琐事补的 `water_bottle`、`partial_milk_bucket_1/2`、`partial_water_bucket_1/2` 是 `farmers_dislikes:<路径>`（用户已定）。
-- 合并过的：`copper_nugget` 是原版的，另外登记别名 `immersiveengineering:nugget_copper` → `minecraft:copper_nugget`；`fried_egg`、`milk_bottle` 归 `farmersdelight`，`kaleidoscope_cookery` 的同名 id 登记成别名。
+- 合并过的：`copper_nugget` 是原版的，另外登记别名 `immersiveengineering:nugget_copper` → `minecraft:copper_nugget`；`fried_egg`、`milk_bottle` 归 `farmersdelight`，`kaleidoscope_cookery` 的同名 id 登记成别名；农夫琐事的 jar 里也有这两样（`farmers_dislikes:fried_egg`、`farmers_dislikes:milk_bottle`，合并时一起并掉了），也登记成别名。
 - `Block` / `Item` 加字段 `id: Identifier`；原来的 `name` 留着当"短名"：原版是路径，老模块是改动前的名字，模组是完整 id。代码里按 `name` 比较的地方（`.name() == "oak_log"`）一个不用改；老模块的 `EXTRA` 资源、编进程序的语言表也照旧按 `name` 找。老模块迁成模组时再换成 `id`。
 - 每个老模块的旧名字都登记别名 `minecraft:<旧名字>` → 新 id。因为没写命名空间的当 `minecraft`，按旧名字查就自然经别名找到新名字，和规格里的规则是同一条。
 - 查找不分配内存：两张表，短名 → 编号（原版路径、老模块旧名字、模组完整 id）和完整 id → 编号，再加别名表。没 `:` 的查短名表；有 `:` 的查完整 id 表，查不到而且命名空间是 `minecraft` 的再按路径查短名表，最后走别名链。结果和"解析成 `Identifier` 再按别名找"一样。
