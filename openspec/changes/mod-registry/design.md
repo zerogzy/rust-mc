@@ -78,7 +78,8 @@ main:  modlist --(--mods 过滤)--> hooks::build(mods, env)
 ```
 
 - `REG` 从 `LazyLock` 改成 `OnceLock`。`install` 只能成功一次，第二次返回"注册表已经冻结"的错误（对应 NeoForge 的 "Registry is already frozen"）。
-- `reg()` 在 `install` 之前被调用时，自动装一份只有原版和老模块的注册表（`tools/` 的导出程序、不关心模组的单元测试照旧能用）；之后再 `install` 就会失败。所以 `main.rs` 里模组初始化和 `install` 必须是第一件碰到注册表的事：`map::tool::run`（6876）挪到它后面；加一个测试，从干净的进程走一遍 client 的启动顺序，确认 `install` 成功。
+- `reg()` 在 `install` 之前被调用时，自动装一份只有原版和老模块的注册表（`tools/` 的导出程序、不关心模组的单元测试照旧能用）；之后再 `install` 就会失败。
+- 例外是模组初始化期间：`build` / `build_all` 调各模组 `init` 时，本线程的 `reg()` 给一份**不冻结**的临时表（原版加老模块，编号和最后装的一样），不触发自动装。InControl 的 `init` 读规则时要按名字查方块和物品，`init` 又在 `install` 之前跑，没有这条例外 client 一启动就 `install` 失败。对应 NeoForge：注册阶段原版内容已经能查（别的模组刚注册的内容在临时表里查不到，NeoForge 里能查到；现在没有模组这样用，用到时再说）。`Builder::vanilla` 有临时表时复制它，不再解析一遍 `blocks.bin`。所以 `main.rs` 里模组初始化和 `install` 必须是第一件碰到注册表的事：`map::tool::run`（6876）挪到它后面；加一个测试，从干净的进程走一遍 client 的启动顺序，确认 `install` 成功。
 - 建注册表的部分是纯函数（`Builder` → `Registry`），不碰全局：「装模组不改编号」「冻结后再建一次」这些场景直接建两份比较。
 - 测试：要用测试模组方块的测试二进制，开头调 `modtest::install_test_mods()`（`Once`，装上 `rmc_test_a`、`rmc_test_b`）；`modtest::Game::new` 自动调它。一个测试二进制里只能有一套方块，所以同一个二进制里的测试都用这一套。
 - 考虑过：每个 `Level` 自己带注册表。不这样做：`BlockId` 到方块属性的查找遍布 world、sim、gfx、phys，热路径上都是 `reg()` 一次取全局，改成到处传引用工作量大、还会变慢；NeoForge 本身也是全局冻结的注册表。
