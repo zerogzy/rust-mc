@@ -43,8 +43,12 @@ impl ModJar {
         names.sort();
         let toml = {
             let mut e = zip.by_name("META-INF/neoforge.mods.toml").map_err(|_| format!("模组 jar {file_name} 里没有 META-INF/neoforge.mods.toml"))?;
+            // 和 `read` 一样设上限：zip 头里写的大小不当真
             let mut s = String::new();
-            e.read_to_string(&mut s).map_err(|e| format!("模组 jar {file_name} 的 neoforge.mods.toml 读不出来：{e}"))?;
+            (&mut e).take(MAX_ENTRY + 1).read_to_string(&mut s).map_err(|e| format!("模组 jar {file_name} 的 neoforge.mods.toml 读不出来：{e}"))?;
+            if s.len() as u64 > MAX_ENTRY {
+                return Err(format!("模组 jar {file_name} 的 neoforge.mods.toml 解压后超过 {} MiB", MAX_ENTRY >> 20));
+            }
             s
         };
         let Some((mod_id, version)) = parse_mods_toml(&toml).into_iter().next() else {
@@ -289,6 +293,32 @@ mod tests {
         assert_eq!(jar.read("small.txt").as_deref(), Some(&b"ok"[..]));
         assert!(jar.read("big.bin").is_none());
         assert!(log.lines().iter().any(|l| l.contains("big.bin") && l.contains("big.jar")), "{:#?}", log.lines());
+        drop(j);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// `neoforge.mods.toml` 解压后超过 MAX_ENTRY 的 jar 跳过、写警告，不把它整个读进内存（统一审查第 2 轮 A11）。
+    #[test]
+    fn oversized_mods_toml_is_refused() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("rmc-test-modjar-bigtoml-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        {
+            let mut z = zip::ZipWriter::new(File::create(dir.join("bigtoml.jar")).unwrap());
+            let opt = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+            z.start_file("META-INF/neoforge.mods.toml", opt).unwrap();
+            z.write_all(b"[[mods]]\nmodId=\"rmc_test_bigtoml\"\nversion=\"1\"\n").unwrap();
+            let chunk = vec![b' '; 1 << 20];
+            for _ in 0..=(MAX_ENTRY >> 20) {
+                z.write_all(&chunk).unwrap();
+            }
+            z.finish().unwrap();
+        }
+        let log = world::log::Capture::start();
+        let j = Jars::scan(&dir).unwrap();
+        assert!(j.by_mod("rmc_test_bigtoml").is_none(), "这个 jar 应跳过");
+        assert!(log.lines().iter().any(|l| l.contains("bigtoml.jar") && l.contains("neoforge.mods.toml")), "{:#?}", log.lines());
         drop(j);
         std::fs::remove_dir_all(&dir).unwrap();
     }
