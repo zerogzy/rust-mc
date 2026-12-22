@@ -22,7 +22,7 @@ pub use sim::hooks::{
 };
 pub use sim::behavior::{BlockBehaviour, BlockCtx, BlockView, Box6, Hit, FluidState, InteractionResult, PlaceCtx, Player, Shapes, StateView, UPDATE_ALL, UPDATE_CLIENTS, UPDATE_IMMEDIATE, UPDATE_INVISIBLE, UPDATE_KNOWN_SHAPE, UPDATE_MOVE_BY_PISTON, UPDATE_NEIGHBORS, UPDATE_SKIP_ON_PLACE, UPDATE_SUPPRESS_DROPS};
 pub use world::Identifier;
-pub use world::blocks::{BlockProps, CreativeTab, ItemProps, Property, Push, SoundType};
+pub use world::blocks::{BlockProps, CreativeTab, ItemProps, Property, Push, SoundType, Support};
 
 pub use glam::{DVec3, IVec3};
 pub use sim::item::{Slot, Stack};
