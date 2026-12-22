@@ -1216,10 +1216,20 @@ fn newer(version: u32) -> Fail {
     Fail::Newer(format!("这个存档是更新版本的游戏建的（存档版本 {version}，这个游戏只认到 {VERSION}）"))
 }
 
-/// 读 `world.json`：版本比游戏新的拒绝。
+/// 读 `world.json`：版本比游戏新的拒绝。先只读版本号再完整解析：新版游戏改了别的字段的结构时，不会先解析失败被当成坏文件
+/// （那样会去读旧备份、把新文件改名成 `.damaged`）。
 fn parse_world(b: &[u8]) -> Result<WorldData, Fail> {
-    let w = serde_json::from_slice::<WorldData>(b).map_err(|e| e.to_string())?;
-    if w.version > VERSION { Err(newer(w.version)) } else { Ok(w) }
+    #[derive(Deserialize)]
+    struct V {
+        #[serde(default)]
+        version: u32,
+    }
+    if let Ok(v) = serde_json::from_slice::<V>(b)
+        && v.version > VERSION
+    {
+        return Err(newer(v.version));
+    }
+    Ok(serde_json::from_slice::<WorldData>(b).map_err(|e| e.to_string())?)
 }
 
 /// 先读正式文件，不行读备份。都没有 = None；有但都坏了：改名留着，报错（不覆盖）。
@@ -1641,5 +1651,27 @@ mod tests {
         fs::write(suffix(&p, ".bak"), &b[..10]).unwrap();
         assert!(read(&p, decode).is_err());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 比游戏新的 `world.json` 改了别的字段的结构（`seed` 成了字符串），旁边有能读的旧备份：照样按"更新版本"拒绝，报错里有版本号，
+    /// 不改用备份、不把新文件改名（统一审查第 1 轮 C2）。
+    #[test]
+    fn newer_world_with_changed_fields_rejected() {
+        use testkit::*;
+        let root = temp_root("newer-fields");
+        write(&root, "w", &HashMap::new(), world(&Inventory::default(), LevelData::default())).unwrap();
+        let p = root.join("w").join("world.json");
+        let old = fs::read(&p).unwrap();
+        fs::write(suffix(&p, ".bak"), &old).unwrap();
+        let mut j: serde_json::Value = serde_json::from_slice(&old).unwrap();
+        j["version"] = (VERSION + 1).into();
+        j["seed"] = "这是新版的写法".into();
+        let newer = serde_json::to_vec(&j).unwrap();
+        fs::write(&p, &newer).unwrap();
+        let e = read(&p, parse_world).err().expect("应拒绝");
+        assert!(e.contains(&(VERSION + 1).to_string()), "{e}");
+        assert_eq!(fs::read(&p).unwrap(), newer, "新文件不该被动");
+        assert!(!suffix(&p, ".damaged").exists(), "不该改名成 .damaged");
+        fs::remove_dir_all(&root).unwrap();
     }
 }
