@@ -130,10 +130,15 @@ impl Gui {
         self.lang.clear();
         let en = self.jar.as_mut().and_then(|j| j.read("assets/minecraft/lang/en_us.json").ok());
         let own = (code != "en_us").then(|| self.index.as_ref().and_then(|i| i.read(&format!("minecraft/lang/{code}.json")))).flatten();
-        for b in [en, own].into_iter().flatten() {
-            if let Ok(m) = serde_json::from_slice::<HashMap<String, String>>(&b) {
+        // 26.3 ClientLanguage：先 en_us（原版、各模组 jar），再选的语言（原版、各模组 jar）盖上
+        let codes = if code == "en_us" { vec![(en, "en_us")] } else { vec![(en, "en_us"), (own, code)] };
+        for (b, c) in codes {
+            if let Some(b) = b
+                && let Ok(m) = serde_json::from_slice::<HashMap<String, String>>(&b)
+            {
                 self.lang.extend(m);
             }
+            self.lang.extend(assets::resource::mod_lang(modjar::get(), c));
         }
         for &(name, _, _, zh, en) in world::extra::ITEMS.iter().filter(|i| !i.3.is_empty()) {
             self.lang.insert(format!("item.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());

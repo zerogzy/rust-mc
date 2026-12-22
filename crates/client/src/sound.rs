@@ -3,7 +3,9 @@
 //! - 播放时按 weight 随机挑一个，实际音量 = 调用给的音量 × 声音自己的 volume，音调同理；
 //!   音量夹到 [0, 1]，音调夹到 [0.5, 2]（SoundEngine.calculateVolume / calculatePitch）；
 //! - 3D 衰减：线性，最远 attenuation_distance（默认 16），声音的“音量 > 1”时最远距离放大（16 × 音量），和原版一样；
-//! - ogg 文件在资源索引里：minecraft/sounds/<名字>.ogg，第一次用时解码，之后缓存。
+//! - ogg 文件在资源索引里：minecraft/sounds/<名字>.ogg，第一次用时解码，之后缓存；
+//! - 模组 jar 的声音（openspec 变更 mod-registry，design.md D9）：事件 id 带命名空间（`mcwwindows:block.window_open`），
+//!   从 `assets/<modId>/sounds.json` 读，ogg 从那个模组的 jar 里读。
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -71,6 +73,16 @@ impl Sounds {
                 }
                 events.insert(k.clone(), list);
             }
+        }
+        // 模组 jar 的事件带着命名空间记，和上面没有命名空间的原版、老模块事件分开
+        let mut mods = audio::SoundEvents::new();
+        mods.add_mod_jars(modjar::get());
+        for (k, list) in mods.iter().filter(|(k, _)| !k.starts_with("minecraft:")) {
+            let list = list
+                .iter()
+                .map(|e| Entry { name: e.name.clone(), volume: e.volume, pitch: e.pitch, weight: e.weight, attenuation: e.attenuation, is_event: e.is_event })
+                .collect();
+            events.insert(k.to_string(), list);
         }
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
         let mut s = Self { audio: None, index, events, clips: HashMap::new(), rng: 0x2545_F491_4F6C_DD1D ^ t, music: None, next_song: 20, loops: Vec::new(), looping: false };
@@ -190,10 +202,11 @@ impl Sounds {
         }
         let n = name.trim_start_matches("minecraft:");
         let file = format!("sounds/{n}.ogg");
-        let c = parcool_clip(n)
-            .or_else(|| assets::extra(&file))
-            .map(|b| b.to_vec())
-            .or_else(|| self.index.as_ref().and_then(|i| i.read(&format!("minecraft/{file}"))))
+        let bytes = match audio::read_mod_sound(modjar::get(), n) {
+            Some(b) => Some(b),
+            None => parcool_clip(n).or_else(|| assets::extra(&file)).map(|b| b.to_vec()).or_else(|| self.index.as_ref().and_then(|i| i.read(&format!("minecraft/{file}")))),
+        };
+        let c = bytes
             .and_then(|b| audio::decode_ogg(b).ok())
             .map(|c| (c.rate, c.samples));
         self.clips.insert(name.to_string(), c.clone());
