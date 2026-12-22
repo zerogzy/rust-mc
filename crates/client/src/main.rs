@@ -206,7 +206,10 @@ struct BenchReport {
     lod_reach_blocks: f32,
     lod_tiles: usize,
     occlusion: bool,
+    /// 启动到第一帧。`--bench` 直接进世界，第一帧就在世界里。
     startup_ms: f32,
+    /// 进世界：打开世界（读存档、建世界）的耗时，加上从"世界打开完、渲染器也就绪"到进世界后第一帧（见 `App::enter`）。
+    enter_ms: f32,
     /// 视距内全部生成、网格化、上传完的耗时（从第一帧算起）。
     load_ms: f32,
     resident_sections: u32,
@@ -311,6 +314,11 @@ struct App {
     title_timer: Instant,
     title_frames: u32,
     startup_ms: f32,
+    /// 正在进的世界：打开用了多少毫秒、什么时候打开完。进世界后第一帧算出 `enter_ms` 后清掉。
+    enter: Option<(f32, Instant)>,
+    /// 渲染器建好的时刻（`--bench` 直接进世界时，世界在建窗口之前就打开了，要等它）。
+    ready_at: Option<Instant>,
+    enter_ms: f32,
     error: Option<String>,
     egui_ctx: egui::Context,
     egui_state: Option<egui_winit::State>,
@@ -4323,6 +4331,12 @@ impl App {
             self.title_bar(now, None);
             return;
         }
+        if let Some((open_ms, opened)) = self.enter.take() {
+            // 菜单里点进去时渲染器早就绪，就是"从开始打开到第一帧"；直接进世界时不算建窗口、建渲染器的时间
+            let from = self.ready_at.map_or(opened, |r| r.max(opened));
+            self.enter_ms = open_ms + (now - from).as_secs_f32() * 1000.0;
+            println!("进世界：{:.1} ms（打开 {open_ms:.1} ms）", self.enter_ms);
+        }
         let from = *self.load_from.get_or_insert(now);
         if self.load_done.is_none() && self.streamer.settled() && (self.lod_levels == 0 || self.lod.settled()) && self.pending_meshes.is_empty() {
             let ms = (now - from).as_secs_f32() * 1000.0;
@@ -4459,6 +4473,7 @@ impl App {
             lod_tiles: self.lod.tile_count(),
             occlusion: self.occlusion,
             startup_ms: self.startup_ms,
+            enter_ms: self.enter_ms,
             load_ms: self.load_done.unwrap_or(0.0),
             resident_sections: st.resident_sections,
             resident_faces: st.resident_faces,
@@ -4651,9 +4666,11 @@ impl App {
 
     /// 从菜单打开 saves 里的世界。打不开就说明原因，留在菜单。
     fn open_world(&mut self, dir: &str, new: Option<NewWorld>) {
+        let t = Instant::now();
         match save::open(&paths::saves(),dir) {
             Ok(l) => {
                 self.start_world(Some(l), new, dir);
+                self.enter = Some((t.elapsed().as_secs_f32() * 1000.0, Instant::now()));
                 self.set_grab(true);
                 self.hold_pressed();
             }
@@ -6259,6 +6276,7 @@ impl ApplicationHandler for App {
                     None,
                 ));
                 self.renderer = Some(r);
+                self.ready_at = Some(Instant::now());
                 self.window = Some(window);
                 self.update_cursor();
             }
@@ -6989,6 +7007,9 @@ fn main() {
         title_timer: Instant::now(),
         title_frames: 0,
         startup_ms: 0.0,
+        enter: None,
+        ready_at: None,
+        enter_ms: 0.0,
         error: None,
         egui_ctx: egui::Context::default(),
         egui_state: None,
@@ -7015,6 +7036,7 @@ fn main() {
     };
 
     if direct {
+        let enter_t = Instant::now();
         let name = app.args.world.clone().unwrap_or_else(|| DEFAULT_WORLD.into());
         let loaded = if app.args.world.is_some() || !automated {
             let t = Instant::now();
@@ -7033,6 +7055,7 @@ fn main() {
             None
         };
         app.start_world(loaded, None, &name);
+        app.enter = Some((enter_t.elapsed().as_secs_f32() * 1000.0, Instant::now()));
     }
 
     let event_loop = EventLoop::new().expect("创建事件循环失败");

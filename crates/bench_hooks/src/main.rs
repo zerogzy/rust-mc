@@ -2,11 +2,12 @@
 //!
 //! `cargo run --release -p bench_hooks`
 //!
-//! 测四项，每项先预热一轮，再跑 5 轮取中位数：
+//! 测五项，每项先预热一轮，再跑 5 轮取中位数：
 //! 1. 填满石头的测试世界里用 `Edits::dig` 挖 10 万格，每格耗时；
 //! 2. 爆炸 1000 次，每次耗时；
 //! 3. 自然生成（`Mobs::tick`，玩家一直往前走、不停进新区块）跑 1000 刻，每刻耗时；
-//! 4. 生物数量快照（`Mobs::take_census`，300 只生物）每刻耗时。
+//! 4. 生物数量快照（`Mobs::take_census`，300 只生物）每刻耗时；
+//! 5. 随机刻（`Edits::random_ticks`，草方块和小麦相间的超平坦农田，半径 8 个区块）跑 1000 刻，每刻耗时（mod-registry design.md D12）。
 //!
 //! 分三种情况各跑一遍：没有处理器（`Level` / `Mobs` 默认的空事件总线）；InControl 用空规则；InControl 用 10 条规则。
 //! 后两种用 `build(&[&incontrol::MOD])` 建事件总线，所以也带着框架的两个遗留掉落处理器（游戏里就是这样）。
@@ -176,6 +177,62 @@ fn spawn_round() -> f64 {
     ns
 }
 
+/// 超平坦农田：y = 63 一格草方块一格耕地相间，耕地上种着小麦，下面是泥土。改过的格子记在表里。
+struct Field {
+    map: Map<IVec3, BlockId>,
+    dirt: BlockId,
+    grass: BlockId,
+    farmland: BlockId,
+    wheat: BlockId,
+}
+
+impl View for Field {
+    fn block(&self, p: IVec3) -> BlockId {
+        if let Some(&b) = self.map.get(&p) {
+            return b;
+        }
+        let crop = (p.x + p.z) & 1 == 1;
+        match p.y {
+            ..63 => self.dirt,
+            63 if crop => self.farmland,
+            63 => self.grass,
+            64 if crop => self.wheat,
+            _ => AIR,
+        }
+    }
+    fn roof(&self, _x: i32, _z: i32) -> i32 {
+        65
+    }
+    /// y = 48..80 两个区段里有会随机长的东西。
+    fn growing(&self, _cx: i32, _cz: i32) -> u128 {
+        0b11 << 3
+    }
+}
+
+/// 随机刻跑 1000 刻（以原点为中心、半径 8 个区块），返回每刻的纳秒数。改动写回世界，小麦照常长。
+fn random_tick_round() -> f64 {
+    let r = reg();
+    let mut v = Field {
+        map: Map::default(),
+        dirt: r.default_of("dirt").unwrap(),
+        grass: r.default_of("grass_block").unwrap(),
+        farmland: r.default_of("farmland").unwrap(),
+        wheat: r.default_of("wheat").unwrap(),
+    };
+    let mut lv = level();
+    let start = Instant::now();
+    for _ in 0..TICKS {
+        let mut e = Edits::new(&v, &mut lv);
+        e.random_ticks(IVec3::new(0, 64, 0), 8);
+        let l = e.finish();
+        v.map.extend(l.into_iter().map(|(p, id)| (IVec3::from(p), id)));
+        lv.events.clear();
+    }
+    let ns = start.elapsed().as_nanos() as f64 / TICKS as f64;
+    assert!(v.map.values().any(|&b| b != v.wheat && r.block(b).name == "wheat"), "小麦一格也没长");
+    ns
+}
+
 /// 300 只生物时，数量快照每刻的纳秒数。
 fn census_round() -> f64 {
     let mut m = mobs();
@@ -245,9 +302,11 @@ fn main() {
     let blast = median(blast_round);
     let spawn = median(spawn_round);
     let census = median(census_round);
+    let random_tick = median(random_tick_round);
     println!("== {case} ==");
     println!("dig      {:>10.0} ns/格   （{DIGS} 格，{ROUNDS} 轮中位数）", dig);
     println!("explode  {:>10.0} ns/次   （{BLASTS} 次，{ROUNDS} 轮中位数）", blast);
     println!("spawn    {:>10.0} ns/刻   （{TICKS} 刻，{ROUNDS} 轮中位数）", spawn);
     println!("census   {:>10.1} ns/刻   （{CENSUS} 次，300 只，{ROUNDS} 轮中位数）", census);
+    println!("randtick {:>10.0} ns/刻   （{TICKS} 刻，半径 8 区块，{ROUNDS} 轮中位数）", random_tick);
 }

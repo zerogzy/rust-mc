@@ -31,8 +31,8 @@ impl Edits<'_> {
         self.get(p) == AIR && (0..WORLD_HEIGHT).contains(&p.y)
     }
 
-    /// 每个区段随机挑 3 格。
-    pub(crate) fn random_ticks(&mut self, center: IVec3, radius: i32) {
+    /// 每个区段随机挑 3 格。`Level::tick` 每刻调；`pub` 只为基准程序（bench_hooks）单独量它。
+    pub fn random_ticks(&mut self, center: IVec3, radius: i32) {
         let (cx, cz) = (center.x >> 4, center.z >> 4);
         for dz in -radius..=radius {
             for dx in -radius..=radius {
