@@ -40,19 +40,16 @@ impl SoundEvents {
     /// `pitch` / `weight` 不大于 0、`type` 不认识时整个文件解析失败（26.3 先解析整个文件再登记，失败写
     /// "Invalid sounds.json" 跳过这个文件），写一条含事件名和原因的警告，这个文件一条都不加。
     pub fn add_json(&mut self, ns: &str, bytes: &[u8]) {
-        let v: serde_json::Value = match serde_json::from_slice(modjar::strip_bom(bytes)) {
+        // 按文件里的顺序（Gson 的 LinkedTreeMap）：事件名不合法时前面的已经登记、后面的不登记
+        let obj: Ordered = match serde_json::from_slice(modjar::strip_bom(bytes)) {
             Ok(v) => v,
             Err(e) => {
-                world::log::warn(format!("{ns} 的 sounds.json 读不出来：{e}"));
+                world::log::warn(format!("{ns} 的 sounds.json 读不出来（或者不是对象）：{e}"));
                 return;
             }
         };
-        let Some(obj) = v.as_object() else {
-            world::log::warn(format!("{ns} 的 sounds.json 不是对象，不读"));
-            return;
-        };
         let mut parsed = Vec::new();
-        for (k, ev) in obj {
+        for (k, ev) in &obj.0 {
             match parse_event(ev) {
                 Ok(p) => parsed.push((k, p)),
                 Err(e) => {
@@ -62,6 +59,11 @@ impl SoundEvents {
             }
         }
         for (k, (replace, add)) in parsed {
+            // SoundManager.prepare：Identifier.fromNamespaceAndPath 抛异常，这个文件余下的事件不登记
+            if !world::id::valid_path(k) {
+                world::log::warn(format!("{ns} 的 sounds.json 里事件名“{k}”不合法，它和后面的事件不读"));
+                return;
+            }
             let list = self.map.entry(format!("{ns}:{k}")).or_default();
             if replace {
                 list.clear();
@@ -90,6 +92,49 @@ impl SoundEvents {
     }
 }
 
+/// 保持键的顺序读一个 json 对象。
+struct Ordered(Vec<(String, serde_json::Value)>);
+
+impl<'de> serde::Deserialize<'de> for Ordered {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Ordered;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("对象")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut m: A) -> Result<Ordered, A::Error> {
+                let mut out = Vec::new();
+                while let Some(kv) = m.next_entry()? {
+                    out.push(kv);
+                }
+                Ok(Ordered(out))
+            }
+        }
+        d.deserialize_map(V)
+    }
+}
+
+/// Gson `JsonPrimitive.getAsString`：数、布尔也行，别的报错。
+fn gson_string(v: &serde_json::Value, k: &str) -> Result<String, String> {
+    match v {
+        serde_json::Value::String(s) => Ok(s.clone()),
+        serde_json::Value::Number(n) => Ok(n.to_string()),
+        serde_json::Value::Bool(b) => Ok(b.to_string()),
+        _ => Err(format!("{k} 不是字符串")),
+    }
+}
+
+/// `GsonHelper.convertToBoolean`：布尔照用，字符串按 `Boolean.parseBoolean`（不分大小写的 "true"），数是假，别的报错。
+fn gson_bool(v: &serde_json::Value, k: &str) -> Result<bool, String> {
+    match v {
+        serde_json::Value::Bool(b) => Ok(*b),
+        serde_json::Value::String(s) => Ok(s.eq_ignore_ascii_case("true")),
+        serde_json::Value::Number(_) => Ok(false),
+        _ => Err(format!("{k} 不是布尔")),
+    }
+}
+
 /// 照 `Identifier.parse` 补全命名空间并检查字符；不合法时报错。
 fn sound_id(s: &str) -> Result<String, String> {
     let (ns, path) = match s.find(':') {
@@ -104,10 +149,10 @@ fn sound_id(s: &str) -> Result<String, String> {
 fn parse_event(ev: &serde_json::Value) -> Result<(bool, Vec<SoundEntry>), String> {
     use serde_json::Value;
     let ev = ev.as_object().ok_or("不是对象")?;
-    let replace = match ev.get("replace") {
-        None => false,
-        Some(r) => r.as_bool().ok_or("replace 不是布尔")?,
-    };
+    let replace = ev.get("replace").map_or(Ok(false), |r| gson_bool(r, "replace"))?;
+    if let Some(s) = ev.get("subtitle") {
+        gson_string(s, "subtitle")?;
+    }
     let num = |m: &serde_json::Map<String, Value>, k: &str, d: f64| -> Result<f64, String> {
         match m.get(k) {
             None => Ok(d),
@@ -115,11 +160,16 @@ fn parse_event(ev: &serde_json::Value) -> Result<(bool, Vec<SoundEntry>), String
         }
     };
     let mut out = Vec::new();
-    for s in ev.get("sounds").and_then(Value::as_array).into_iter().flatten() {
+    let sounds = match ev.get("sounds") {
+        None => &[][..],
+        Some(Value::Array(a)) => a.as_slice(),
+        Some(_) => return Err("sounds 不是数组".into()),
+    };
+    for s in sounds {
         let e = match s {
             Value::String(n) => SoundEntry { name: sound_id(n)?, volume: 1.0, pitch: 1.0, weight: 1, attenuation: 16.0, is_event: false },
             Value::Object(m) => {
-                let name = sound_id(m.get("name").ok_or("声音缺 name")?.as_str().ok_or("name 不是字符串")?)?;
+                let name = sound_id(&gson_string(m.get("name").ok_or("声音缺 name")?, "name")?)?;
                 let volume = num(m, "volume", 1.0)? as f32;
                 let pitch = num(m, "pitch", 1.0)? as f32;
                 // GsonHelper.getAsInt：数字按 Java 的 (int) 截断
@@ -133,11 +183,16 @@ fn parse_event(ev: &serde_json::Value) -> Result<(bool, Vec<SoundEntry>), String
                 if weight <= 0 {
                     return Err(format!("{name} 的 weight 不大于 0"));
                 }
-                let is_event = match m.get("type").map(|t| t.as_str()) {
-                    None | Some(Some("file")) => false,
-                    Some(Some("event")) => true,
+                let is_event = match m.get("type").map(|t| gson_string(t, "type")).transpose()?.as_deref() {
+                    None | Some("file") => false,
+                    Some("event") => true,
                     Some(_) => return Err(format!("{name} 的 type 不认识")),
                 };
+                for k in ["preload", "stream"] {
+                    if let Some(b) = m.get(k) {
+                        gson_bool(b, k)?;
+                    }
+                }
                 let attenuation = num(m, "attenuation_distance", 16.0)? as i32 as f32;
                 SoundEntry { name, volume, pitch, weight: weight as u32, attenuation, is_event }
             }
@@ -174,6 +229,11 @@ mod tests {
             r#"{"a": {"sounds": ["ok"]}, "b": {"sounds": [{"name": "x", "pitch": -1}]}}"#,
             r#"{"a": {"sounds": ["ok"]}, "b": {"sounds": [{"name": "x", "type": "nope"}]}}"#,
             r#"{"a": {"sounds": ["ok"]}, "b": {"sounds": ["Bad Name"]}}"#,
+            r#"{"a": {"sounds": ["ok"]}, "b": {"sounds": "x"}}"#,
+            r#"{"a": {"sounds": ["ok"]}, "b": {"sounds": null}}"#,
+            r#"{"a": {"sounds": ["ok"]}, "b": {"replace": [true]}}"#,
+            r#"{"a": {"sounds": ["ok"]}, "b": {"subtitle": {}}}"#,
+            r#"{"a": {"sounds": ["ok"]}, "b": {"sounds": [{"name": "x", "stream": []}]}}"#,
         ] {
             let log = world::log::Capture::start();
             let mut e = SoundEvents::new();
@@ -190,5 +250,27 @@ mod tests {
         let a = e.get("rmc_test_a:a").unwrap();
         assert_eq!(a[0].name, "minecraft:x");
         assert_eq!((a[1].name.as_str(), a[1].weight, a[1].is_event, a[1].attenuation), ("rmc_test_a:y", 2, true, 8.0));
+    }
+
+    /// Gson 的宽松写法：`replace` 是字符串 "TRUE" 为真、数为假；`name` 可以是数（统一审查第 2 轮 A16）。
+    #[test]
+    fn gson_primitives() {
+        let mut e = SoundEvents::new();
+        e.add_json("rmc_test_a", br#"{"a": {"sounds": ["one"]}, "b": {"sounds": ["two"]}}"#);
+        e.add_json("rmc_test_a", br#"{"a": {"replace": "TRUE", "sounds": [{"name": 5, "preload": "yes"}]}, "b": {"replace": 1, "sounds": ["three"]}}"#);
+        let names = |k: &str| e.get(k).unwrap().iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names("rmc_test_a:a"), ["minecraft:5"]);
+        assert_eq!(names("rmc_test_a:b"), ["minecraft:two", "minecraft:three"]);
+    }
+
+    /// 事件名不合法：文件里排在它前面的照样登记，它和后面的不登记（26.3 `SoundManager.prepare` 登记时抛异常）。
+    #[test]
+    fn bad_event_name_stops_the_rest() {
+        let log = world::log::Capture::start();
+        let mut e = SoundEvents::new();
+        e.add_json("rmc_test_a", br#"{"z_first": {"sounds": ["x"]}, "Bad": {"sounds": ["x"]}, "a_last": {"sounds": ["x"]}}"#);
+        assert!(e.get("rmc_test_a:z_first").is_some(), "排在前面的照样登记");
+        assert!(e.get("rmc_test_a:a_last").is_none(), "排在后面的不登记");
+        assert!(log.lines().iter().any(|l| l.contains("Bad")), "{:#?}", log.lines());
     }
 }

@@ -189,6 +189,7 @@ dependencies = [
  "glam",
  "modjar",
  "modtest",
+ "serde",
  "serde_json",
  "symphonia",
  "world",
