@@ -176,13 +176,15 @@ impl Sounds {
 
     fn pick(&mut self, event: &str, depth: u32) -> Option<Entry> {
         let list = self.events.get(event.trim_start_matches("minecraft:"))?.clone();
-        let total: u32 = list.iter().map(|e| e.weight).sum();
+        // 权重按 u64 加：模组的 sounds.json 里每个权重最大到 i32::MAX，几个加起来会超过 u32
+        let total: u64 = list.iter().map(|e| e.weight as u64).sum();
         if total == 0 {
             return None;
         }
-        let mut r = (self.rand() * total as f32) as u32;
+        let mut r = ((self.rand() as f64 * total as f64) as u64).min(total - 1);
         for e in list {
-            if r < e.weight {
+            let w = e.weight as u64;
+            if r < w {
                 if e.is_event && depth < 4 {
                     let mut inner = self.pick(&e.name, depth + 1)?;
                     inner.volume *= e.volume;
@@ -191,7 +193,7 @@ impl Sounds {
                 }
                 return Some(e);
             }
-            r -= e.weight;
+            r -= w;
         }
         None
     }
