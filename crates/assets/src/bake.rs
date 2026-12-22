@@ -901,6 +901,10 @@ pub(crate) fn item_definition(j: &mut Jar, name: &str) -> Value {
 
 /// 物品模型（`ItemModel.Unbaked`）的类型都认得：26.3 `ItemModels.ID_MAPPER` 的 8 种和 NeoForge 26.3 `ClientNeoForgeMod` 注册的
 /// `neoforge:trimmed_armor`、`neoforge:fluid_container`；`select`、`range_dispatch`、`condition`、`composite` 往里查。
+///
+/// 已知偏差（统一审查第 3 轮 A23）：只查到类型这一层。类型认得、内部字段不对的（`select` 等缺 `property` 或 `property` 不认识，
+/// `special` 缺 `model.type`/`base` 或特殊模型类型不认识，`tints` 里有不认识的类型，`model` 不是合法的 id）26.3 解析失败、不收，
+/// 这里照样收下。
 fn known_item_model(v: &Value) -> bool {
     let t = v["type"].as_str().unwrap_or("");
     let t = if t.contains(':') { t.to_string() } else { format!("minecraft:{t}") };
