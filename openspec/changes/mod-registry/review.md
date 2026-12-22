@@ -138,3 +138,17 @@
 |---|---|---|---|---|
 | A26 | 模组方块按 multipart 画、只命中一部分带权重的整格模型时走 `Look::Cube`，随机选法没照 `MultiPartModel` 先取 `nextLong`；`fold_random` 对模组命名空间也生效（建议） | 记待办 | 第 4 次返工之前就有，只影响写了这种文件的模组，窗户模组没有；记进 `docs/待办.md` 6.1 | — |
 | S17 | 过了点的计划刻存档时「还有几刻」截成 0，读档后先后次序会变；26.3 存负数（建议） | 记待办 | 改前就有，只影响到点了但那一列没加载的计划刻；记进 `docs/待办.md` 6.2 | — |
+
+## 全量测试的耗时（13.3）
+
+- `cargo test --workspace` 全部通过（73 个测试二进制，0 失败），合进 main 之后、7d885af 上跑的。
+- 超过预算（单元 0.1 秒、集成 2 秒）又没写原因的，按单条用例量（每条单独起进程，含进程启动约 1 秒的部分不算）：
+
+| 测试 | 耗时 | 来历 | 说明 |
+|---|---|---|---|
+| `mods/mcwwindows/tests/jar_coverage.rs` `every_jar_file_parses` | 2.11 秒 | 本变更新加（11.7） | 把窗户 jar 里的每个文件都解析一遍，耗时在读 jar 和解析上；略超集成预算，测试里没写原因 |
+| `assets` `bake::tests::bake_everything` | 3.13 秒 | main 上已有 | 烘焙原版全部模型；本变更改了 states.rs 的读法，没拿 main 量过改前改后 |
+| `world` `lod::tests::no_holes_in_flight` | 1.05 秒 | main 上已有 | 本变更没改 lod |
+
+- client 单元测试每条单独跑约 1.1～1.4 秒，大部分是进程里第一次建规则表的准备，整个二进制一起跑是 1.67 秒，不算单条超预算。
+- 其余超 2 秒的二进制（computer `boot`、sim `machines`、`tech_machine`、`tech_multiblock`、geo 单元测试）本变更没改。
