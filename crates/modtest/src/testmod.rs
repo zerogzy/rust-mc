@@ -1,5 +1,5 @@
 //! 测试模组 `rmc_test_a` 的方块（规格 block-behavior 里的 `toggle`、`keyhole`、`facing`、`picky`、`watcher`、
-//! `needs_floor`、`ticker`、`delay`、`tall`，design.md D13；`shifty` 是审查后补的）。每个方法把调用记进本线程的记录 [`calls`]，供断言。
+//! `needs_floor`、`ticker`、`delay`、`tall`，design.md D13；`shifty`、`fragile` 是审查后补的）。每个方法把调用记进本线程的记录 [`calls`]，供断言。
 //! 记录按线程分：一个测试在自己的线程里跑，并行的测试互不干扰。
 
 use sim::behavior::{BlockBehaviour, BlockCtx, BlockView, Box6, Hit, InteractionResult, PlaceCtx, Player, StateView};
@@ -195,6 +195,19 @@ impl BlockBehaviour for Shifty {
     }
 }
 
+/// `fragile`：收到任何形状更新都返回空气（拆掉），记下 `affect_neighbors_after_removal`（审查意见 S5：形状更新里
+/// 拆掉的方块照 26.3 `destroyBlock` 用标志 3）。
+struct Fragile;
+
+impl BlockBehaviour for Fragile {
+    fn update_shape(&self, _c: &BlockView, _state: BlockId, _pos: IVec3, _dir: usize, _neighbor: BlockId) -> BlockId {
+        AIR
+    }
+    fn affect_neighbors_after_removal(&self, _c: &mut BlockCtx, _state: BlockId, pos: IVec3) {
+        log(Call::AffectNeighborsAfterRemoval { block: "fragile", pos });
+    }
+}
+
 /// `tall`：碰撞形状高 1.5 格（像栅栏），轮廓是整格。
 struct Tall;
 
@@ -226,6 +239,8 @@ pub(crate) fn register(r: &mut Registrar) {
     let b = r.block("tall", BlockProps::of(), Tall);
     r.block_item(b, item());
     let b = r.block("shifty", BlockProps::of().prop(Property::bool("on")), Shifty);
+    r.block_item(b, item());
+    let b = r.block("fragile", BlockProps::of(), Fragile);
     r.block_item(b, item());
     r.attachment(COUNTER_PATH, AttachmentType::builder(|| 0u32).serialize().copy_on_death().build());
     r.attachment(SCRATCH_PATH, AttachmentType::builder(|| 0u32).build());

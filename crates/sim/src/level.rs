@@ -1178,7 +1178,10 @@ impl Edits<'_> {
             self.lv.events.push(Event::Broke { pos: p, id });
         }
         let left = self.leftover(id);
+        // 26.3 `Level.destroyBlock`：固定 `setBlock(pos, 流体, 3)`，不继承外面（形状更新里去掉了 UPDATE_NEIGHBORS）的标志位
+        let keep = std::mem::replace(&mut self.set_flags, crate::behavior::UPDATE_ALL);
         self.set(p, left);
+        self.set_flags = keep;
         self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: who });
     }
 

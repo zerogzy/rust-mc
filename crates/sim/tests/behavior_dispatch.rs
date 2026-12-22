@@ -1,4 +1,4 @@
-//! 模组方块行为派发的细节，照 26.3 `Level.setBlock`、`NeighborUpdater`（统一审查第 1 轮的 S2、S4、S6）。
+//! 模组方块行为派发的细节，照 26.3 `Level.setBlock`、`NeighborUpdater`（统一审查第 1 轮的 S2、S4、S5、S6）。
 //! 规格 block-behavior 只写了派发的结果，这里测先后和条件，不是场景测试。
 
 use glam::IVec3;
@@ -50,5 +50,25 @@ fn on_place_changed_self_stops_outer_updates() {
         seen,
         vec![Call::UpdateShape { block: "watcher", pos: east, dir: sim::place::W, neighbor: shifted }],
         "东边的 watcher 只该收到内层（标志 2）的一次形状更新"
+    );
+}
+
+/// 形状更新引起的改动去掉了 `UPDATE_NEIGHBORS`，但它再引起的拆除照 26.3 `destroyBlock` 用标志 3：
+/// 在 P0 放泥土 → 下面的 watcher 变成 covered（不通知邻居）→ 它旁边的 fragile 被拆，照样收到
+/// `affect_neighbors_after_removal`。
+#[test]
+fn destroy_inside_shape_update_uses_flag_3() {
+    clear_calls();
+    let (mut g, _r) = game();
+    let below = P0 - IVec3::Y;
+    let side = below + IVec3::X;
+    g.world.set(below, reg().with_bool(block("rmc_test_a:watcher"), "covered", false));
+    g.world.set(side, block("rmc_test_a:fragile"));
+    g.apply(vec![Cmd::SetBlock(P0, block("minecraft:dirt"))]);
+    assert_eq!(g.world.block(side), world::AIR, "fragile 应被拆掉");
+    assert!(
+        calls().contains(&Call::AffectNeighborsAfterRemoval { block: "fragile", pos: side }),
+        "被拆的 fragile 应收到 affect_neighbors_after_removal，记录：{:?}",
+        calls()
     );
 }
