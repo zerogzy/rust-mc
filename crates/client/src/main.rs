@@ -7070,11 +7070,13 @@ mod last_preset_tests {
         // 自动运行（跑分、自测、屏幕外），没带 --preset：不建文件。
         assert!(!save_last_preset(&dir, true, None, "{\"a\":1}"));
         assert!(!last.exists(), "自动运行退出时写了 {}", last.display());
+        assert!(!dir.exists(), "自动运行退出时建了 {}", dir.display());
 
         // 带了 --preset：只读不写，自动运行与否都一样。
         assert!(!save_last_preset(&dir, false, Some("上次"), "{\"a\":2}"));
         assert!(!save_last_preset(&dir, true, Some("别的"), "{\"a\":3}"));
         assert!(!last.exists(), "带了 --preset 还写了 {}", last.display());
+        assert!(!dir.exists(), "带了 --preset 还建了 {}", dir.display());
 
         // 正常玩、没带 --preset：写出 上次.json，内容就是传进来的。
         assert!(save_last_preset(&dir, false, None, "{\"a\":4}"));
