@@ -336,7 +336,7 @@ impl Inside {
             h.queue = self.queue.iter().filter_map(unpack).collect();
             h
         });
-        BlockEntity { home, items, data: self.data, total: self.total, sign, viewers: 0, title: sim::item::title_id(&self.title), tech: self.tech.clone() }
+        BlockEntity { home, items, data: self.data, total: self.total, sign, viewers: 0, title: sim::item::title_id(&self.title), tech: self.tech.clone(), attachments: Default::default() }
     }
 }
 
@@ -716,6 +716,12 @@ impl PlayerData {
             dead: d.dead.clone(),
             ..Default::default()
         };
+    }
+
+    /// 恢复玩家的附件：按 `hooks` 里登记的附件类型认 id，认不得的写警告后跳过（design.md D7）。
+    pub fn restore_attachments(&self, p: &mut sim::player::Player, hooks: &sim::hooks::Hooks) {
+        let _ = (p, hooks);
+        todo!()
     }
 
     /// 恢复物品栏；放不下的返回出去（扔在脚边）。

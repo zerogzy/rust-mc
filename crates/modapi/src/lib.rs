@@ -17,7 +17,7 @@
 //! 「现在重新导出的」里事件和处理器用的来自 `sim::hooks`；注册内容的来自 `sim::hooks`、`sim::behavior`、`world::blocks`；后面这些来自 `sim` 和 `world`。
 
 pub use sim::hooks::{
-    Actor, BlockBroken, BlockDrops, BlockKey, BreakBlock, Built, Cancel, Cmd, Ctx, Env, Event, Hooks, ItemKey, LeftClickBlock, MAX_DEPTH, MobDrops, MobSpawn, ModDef, PlaceBlock, PlayerTick, Prio, Registrar, UseItem, UseItemOn, Who, Why, World,
+    Actor, AnyKey, AttachData, AttachKey, AttachmentType, Attachments, Holder, Shared, Sources, BlockBroken, BlockDrops, BlockKey, BreakBlock, Built, Cancel, Cmd, Ctx, Env, Event, Hooks, ItemKey, LeftClickBlock, MAX_DEPTH, MobDrops, MobSpawn, ModDef, PlaceBlock, PlayerTick, Prio, Registrar, UseItem, UseItemOn, Who, Why, World,
     build, build_all,
 };
 pub use sim::behavior::{BlockBehaviour, BlockCtx, BlockView, Box6, Hit, InteractionResult, PlaceCtx, Shapes, StateView, UPDATE_ALL, UPDATE_CLIENTS, UPDATE_IMMEDIATE, UPDATE_INVISIBLE, UPDATE_KNOWN_SHAPE, UPDATE_MOVE_BY_PISTON, UPDATE_NEIGHBORS, UPDATE_SKIP_ON_PLACE, UPDATE_SUPPRESS_DROPS};

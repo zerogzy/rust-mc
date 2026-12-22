@@ -3,7 +3,7 @@
 //! 记录按线程分：一个测试在自己的线程里跑，并行的测试互不干扰。
 
 use sim::behavior::{BlockBehaviour, BlockCtx, BlockView, Box6, Hit, InteractionResult, PlaceCtx, StateView};
-use sim::hooks::Registrar;
+use sim::hooks::{AttachKey, AttachmentType, Hooks, Registrar};
 use sim::item::Slot;
 use sim::place::{DOWN, UP};
 use glam::IVec3;
@@ -212,4 +212,24 @@ pub(crate) fn register(r: &mut Registrar) {
     r.block_item(b, item());
     let b = r.block("tall", BlockProps::of(), Tall);
     r.block_item(b, item());
+    r.attachment(COUNTER_PATH, AttachmentType::builder(|| 0u32).serialize().copy_on_death().build());
+    r.attachment(SCRATCH_PATH, AttachmentType::builder(|| 0u32).build());
+}
+
+const COUNTER_PATH: &str = "counter";
+const SCRATCH_PATH: &str = "scratch";
+
+/// 附件类型 `rmc_test_a:counter`：`u32`，默认 0，随存档保存，玩家死后保留（规格 mod-attachments）。
+pub const COUNTER: &str = "rmc_test_a:counter";
+/// 附件类型 `rmc_test_a:scratch`：`u32`，默认 0，不存档，玩家死后不留。
+pub const SCRATCH: &str = "rmc_test_a:scratch";
+
+/// 这份事件总线里的 [`COUNTER`]（附件类型登记在每份 `Hooks` 里，换一份要重新取）。没装 `rmc_test_a` 时 panic。
+pub fn counter(h: &Hooks) -> AttachKey<u32> {
+    h.attachment(COUNTER).expect("这份事件总线没装 rmc_test_a")
+}
+
+/// 这份事件总线里的 [`SCRATCH`]。没装 `rmc_test_a` 时 panic。
+pub fn scratch(h: &Hooks) -> AttachKey<u32> {
+    h.attachment(SCRATCH).expect("这份事件总线没装 rmc_test_a")
 }

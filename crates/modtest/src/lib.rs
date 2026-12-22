@@ -12,7 +12,7 @@
 pub use sim;
 
 pub mod testmod;
-pub use testmod::{Call, calls, clear_calls, toggle_also_sets};
+pub use testmod::{COUNTER, Call, SCRATCH, calls, clear_calls, counter, scratch, toggle_also_sets};
 
 use glam::{DVec3, IVec3};
 use sim::behavior::Plain;
@@ -70,7 +70,8 @@ impl Drop for RulesDir {
 // ---------------- 测试模组和注册表 ----------------
 
 /// 测试模组 `rmc_test_a`：注册整格方块 `widget`（没有属性）和它的同名方块物品 `rmc_test_a:widget`；还有规格 block-behavior
-/// 用的 `toggle`、`keyhole`、`facing`、`picky`、`watcher`、`needs_floor`、`ticker`、`delay`、`tall` 和它们的方块物品（见 [`testmod`]）。
+/// 用的 `toggle`、`keyhole`、`facing`、`picky`、`watcher`、`needs_floor`、`ticker`、`delay`、`tall` 和它们的方块物品（见 [`testmod`]）；
+/// 规格 mod-attachments 用的附件类型 [`COUNTER`]（`u32`，默认 0，随存档、死后保留）和 [`SCRATCH`]（`u32`，默认 0，不存档、死后不留）。
 pub static TEST_A: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_a };
 
 /// 测试模组 `rmc_test_b`：注册整格方块 `gadget`（没有属性）和它的同名方块物品 `rmc_test_b:gadget`。
@@ -339,6 +340,7 @@ impl Game {
     /// 走完整个右键（design.md D13，照 client 的右键和 26.3 `ServerPlayerGameMode#useItemOn`）：右键方块事件 →
     /// （没潜行或两手空）方块的 `use_item_on` → （交给空手处理且是主手）`use_without_item` → 手里物品自己的使用
     /// （比如放方块）。主手、副手各走一遍。`face` 是点到的面（`sim::place` 的方向编号），`point` 是点到的点。
+    /// 右键方块事件交出的命令在走完右键以后用 [`Self::apply`] 执行（像 client 那样），也照样放在返回的 [`Fired`] 里。
     /// 返回右键方块事件的结果。
     pub fn right_click(&mut self, pos: IVec3, face: usize, point: DVec3) -> Fired {
         use sim::uses::{Did, Hand};
@@ -461,6 +463,18 @@ impl Game {
             *list = rest;
         }
         out
+    }
+
+    /// 像 client 的 `hooks::apply` 那样按顺序执行命令：方块命令和世界、方块实体的 `SetData` 交给 `Edits::run`，
+    /// 玩家的 `SetData` 改 [`Self::player`] 的附件；别的玩家命令（给物品、扣血……）不做。
+    pub fn apply(&mut self, cmds: Vec<Cmd>) {
+        let _ = cmds;
+        todo!()
+    }
+
+    /// 玩家死亡后重生（像 client 的 `Camera::respawn`）：换一副新身体站在 (0.5, 64, 0.5)，附件只留标了死后保留的。
+    pub fn respawn(&mut self) {
+        todo!()
     }
 
     /// `lv.events` 里掉出来的东西（`Pop` 和 `Throw`）。

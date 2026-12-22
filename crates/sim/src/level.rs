@@ -168,6 +168,8 @@ pub struct BlockEntity {
     pub home: Option<Box<crate::furniture::Home>>,
     /// 科技方块：电、各自的字段（tech::Tech）。
     pub tech: Option<Box<crate::tech::Tech>>,
+    /// 模组挂在方块实体上的数据（design.md D7）；方块实体被移除时一起没了。
+    pub attachments: crate::attach::Attachments,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -466,6 +468,8 @@ pub struct Level {
     pub reservoirs: Vec<crate::tech::reservoir::Reservoir>,
     pub res_chunks: Set<(i32, i32)>,
     pub(crate) res_noise: std::sync::OnceLock<crate::tech::mineral::Simplex>,
+    /// 模组挂在世界上的数据（design.md D7）。
+    pub attachments: crate::attach::Attachments,
     /// 扫过了还是没有油藏的列（不存档）。
     pub(crate) res_none: Set<(i32, i32)>,
     /// 液体管道网：从某根管子能送到的接口（indirectConnections，管道一变就清空）。
@@ -553,6 +557,7 @@ impl Level {
             reservoirs: Vec::new(),
             res_chunks: Default::default(),
             res_noise: Default::default(),
+            attachments: Default::default(),
             res_none: Default::default(),
             cc: None,
             cc_dir: None,

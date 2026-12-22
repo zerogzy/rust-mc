@@ -3,6 +3,7 @@
 //! 全部照原版 26.3 的源码写（反编译源码在 `rust-mc\reference\原版源码-26.3\`），
 //! 每个函数注释里写了对应的原版方法。
 
+pub mod attach;
 pub mod backpack;
 pub mod behavior;
 pub mod collide;

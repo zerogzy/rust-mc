@@ -13,6 +13,7 @@ use crate::player::{GameMode, Player};
 use crate::vitals::Effect;
 use glam::{DVec3, IVec3};
 use crate::behavior::BlockBehaviour;
+pub use crate::attach::{AnyKey, AttachData, AttachKey, AttachmentType, Attachments, Holder, Shared, Sources};
 use std::path::{Path, PathBuf};
 use world::blocks::{BlockProps, Builder, CreativeTab, ItemProps, Registry};
 use world::{BlockId, Identifier};
@@ -160,6 +161,21 @@ impl Registrar<'_> {
         }
     }
 
+    /// 注册附件类型 `<模组 id>:<path>`（NeoForge `DeferredRegister<AttachmentType<?>>`，design.md D7）。
+    /// 同一个 id 注册两次由 `build` 报错，报错里含有这个 id；出错时返回的键不能用。
+    pub fn attachment<T: AttachData>(&mut self, path: &str, ty: AttachmentType<T>) -> AttachKey<T> {
+        let id = self.own_id("附件类型", path).unwrap_or(Identifier::AIR);
+        let meta = crate::attach::Meta::of(id, ty);
+        if id != Identifier::AIR {
+            if self.hooks.attachments.iter().any(|m| m.id == id) {
+                self.errors.push(format!("模组 {} 注册附件类型 {id}：这个 id 已经注册过了", self.mod_id));
+            } else {
+                self.hooks.attachments.push(meta);
+            }
+        }
+        AttachKey::new(meta)
+    }
+
     /// `<模组 id>:<path>`；路径不合法时记下错误（带模组 id 和路径）。
     fn own_id(&mut self, what: &str, path: &str) -> Option<Identifier> {
         match Identifier::of(self.mod_id, path) {
@@ -279,6 +295,11 @@ pub trait Event: Sized + 'static {
     fn list(h: &Hooks) -> &Vec<Entry<Self>>;
     #[doc(hidden)]
     fn list_mut(h: &mut Hooks) -> &mut Vec<Entry<Self>>;
+    /// 做这件事的玩家（没有的事件是 None）：上下文读 `Holder::Player` 的附件用。
+    #[doc(hidden)]
+    fn actor<'a>(_ev: &Self::Of<'a>) -> Option<&'a Actor<'a>> {
+        None
+    }
 }
 
 /// 一个处理器。
@@ -307,6 +328,8 @@ pub struct Hooks {
     mob_spawn: Vec<Entry<MobSpawn>>,
     mob_drops: Vec<Entry<MobDrops>>,
     player_tick: Vec<Entry<PlayerTick<'static>>>,
+    /// 注册过的附件类型，按注册顺序。
+    attachments: Vec<&'static crate::attach::Meta>,
 }
 
 impl Hooks {
@@ -325,6 +348,17 @@ impl Hooks {
     #[inline]
     pub fn has<E: Event>(&self) -> bool {
         !E::list(self).is_empty()
+    }
+
+    /// 按完整 id 查注册过的附件类型（读档时用）。
+    pub fn attachment_type(&self, id: &str) -> Option<AnyKey> {
+        let id = Identifier::parse(id).ok()?;
+        self.attachments.iter().find(|m| m.id == id).map(|&m| AnyKey(m))
+    }
+
+    /// 按完整 id 查注册过的附件类型，值的类型也要对上（测试、别的模组拿键用）。
+    pub fn attachment<T: AttachData>(&self, id: &str) -> Option<AttachKey<T>> {
+        self.attachment_type(id).filter(|k| k.0.ty == std::any::TypeId::of::<T>()).map(|k| AttachKey::new(k.0))
     }
 
     /// 事件 `E` 有几个处理器。
@@ -362,7 +396,7 @@ impl Hooks {
 }
 
 macro_rules! event {
-    ($field:ident, $ty:ident<'_>) => {
+    ($field:ident, $ty:ident<'_>, |$ev:ident| $actor:expr) => {
         impl Event for $ty<'static> {
             type Of<'a> = $ty<'a>;
             fn list(h: &Hooks) -> &Vec<Entry<Self>> {
@@ -370,6 +404,9 @@ macro_rules! event {
             }
             fn list_mut(h: &mut Hooks) -> &mut Vec<Entry<Self>> {
                 &mut h.$field
+            }
+            fn actor<'a>($ev: &Self::Of<'a>) -> Option<&'a Actor<'a>> {
+                $actor
             }
         }
     };
@@ -386,16 +423,16 @@ macro_rules! event {
     };
 }
 
-event!(break_block, BreakBlock<'_>);
-event!(block_drops, BlockDrops<'_>);
-event!(block_broken, BlockBroken<'_>);
-event!(place_block, PlaceBlock<'_>);
-event!(left_click_block, LeftClickBlock<'_>);
-event!(use_item_on, UseItemOn<'_>);
-event!(use_item, UseItem<'_>);
+event!(break_block, BreakBlock<'_>, |e| Some(e.actor));
+event!(block_drops, BlockDrops<'_>, |e| e.actor);
+event!(block_broken, BlockBroken<'_>, |e| e.actor);
+event!(place_block, PlaceBlock<'_>, |e| Some(e.actor));
+event!(left_click_block, LeftClickBlock<'_>, |e| Some(e.actor));
+event!(use_item_on, UseItemOn<'_>, |e| Some(e.actor));
+event!(use_item, UseItem<'_>, |e| Some(e.actor));
 event!(mob_spawn, MobSpawn);
 event!(mob_drops, MobDrops);
-event!(player_tick, PlayerTick<'_>);
+event!(player_tick, PlayerTick<'_>, |e| Some(e.actor));
 
 // ---------------- 事件上下文和命令 ----------------
 
@@ -425,13 +462,34 @@ pub struct Ctx<'w> {
     rng: u64,
     cmds: Vec<Cmd>,
     depth: u8,
+    /// 能读的附件。
+    data: Sources<'w>,
 }
 
 impl<'w> Ctx<'w> {
     /// `depth` = 这个事件在第几层（玩家的一次操作直接引起的是 1）；`rng` 是这一路随机数现在的状态。
     pub fn new(view: &'w dyn View, world: World, census: &'w [u32], rng: u64, depth: u8) -> Self {
         // xorshift 的状态不能是 0
-        Self { view, world, census, rng: rng | 1, cmds: Vec::new(), depth }
+        Self { view, world, census, rng: rng | 1, cmds: Vec::new(), depth, data: Sources::default() }
+    }
+
+    /// 给上下文能读的附件（世界、做这件事的玩家、方块实体）。
+    pub fn with_data(mut self, data: Sources<'w>) -> Self {
+        self.data = data;
+        self
+    }
+
+    /// 读一个持有者上的附件，没有时是默认值（照 `getData`）。处理器只读，所以这里不把默认值存进持有者（design.md D7）。
+    /// 持有者不在（那一格没有方块实体，或这个事件没有玩家）时也是默认值。
+    pub fn data<T: AttachData>(&self, holder: Holder, key: AttachKey<T>) -> T {
+        let _ = (holder, key);
+        todo!()
+    }
+
+    /// 持有者上有没有这种附件（`hasData`）。
+    pub fn has_data<T>(&self, holder: Holder, key: AttachKey<T>) -> bool {
+        let _ = (holder, key);
+        todo!()
     }
 
     /// 一格的方块。
@@ -523,12 +581,20 @@ pub enum Cmd {
     Potion(Effect, i32, u8),
     /// 快捷栏上方的提示。
     Message(String),
+    /// 把持有者上的附件整值换成 `value`（照 `setData`，执行时 clone 一份放进去）。持有者是方块实体而那一格没有时丢掉、写警告。
+    /// 用 [`Cmd::set_data`] 建。
+    SetData { holder: Holder, key: AnyKey, value: Shared },
 }
 
 impl Cmd {
     /// 是玩家命令（要交给持有玩家数据的一方）。
     pub fn for_player(&self) -> bool {
-        !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..))
+        !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..) | Cmd::SetData { holder: Holder::Level | Holder::BlockEntity(_), .. })
+    }
+
+    /// `SetData` 命令。
+    pub fn set_data<T: AttachData>(holder: Holder, key: AttachKey<T>, value: T) -> Cmd {
+        Cmd::SetData { holder, key: key.erase(), value: Shared(std::sync::Arc::new(value)) }
     }
 }
 
