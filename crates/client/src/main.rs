@@ -6439,16 +6439,24 @@ impl ApplicationHandler for App {
             s.finish();
         }
         // 退出时自动保存光影设置。
-        if self.args.preset.is_none()
-            && let Some(r) = self.renderer.as_mut()
+        if let Some(r) = self.renderer.as_mut()
             && let Ok(s) = serde_json::to_string_pretty(&r.post().to_json())
         {
-            let _ = std::fs::create_dir_all(paths::presets());
-            let _ = std::fs::write(paths::presets().join(format!("{LAST_PRESET}.json")), s);
+            save_last_preset(&paths::presets(), self.automated, self.args.preset.as_deref(), &s);
         }
         self.renderer = None;
         self.window = None;
     }
+}
+
+/// 退出时把光影设置存成 `dir` 下的"上次"预设。只读不写的情况：带了 `--preset`（读的是那个预设），
+/// 以及自动运行（跑分、自测、屏幕外），自动运行不碰用户的文件。返回写没写。
+fn save_last_preset(dir: &std::path::Path, automated: bool, preset: Option<&str>, json: &str) -> bool {
+    if automated || preset.is_some() {
+        return false;
+    }
+    let _ = std::fs::create_dir_all(dir);
+    std::fs::write(dir.join(format!("{LAST_PRESET}.json")), json).is_ok()
 }
 
 /// 搜索页里，鼠标悬停在网格中有物品的格子时数字键做 SWAP，否则数字进搜索框（这里简化为：悬停在任何格子上就 SWAP）。
@@ -7036,5 +7044,40 @@ fn main() {
     if let Some(e) = app.error {
         eprintln!("{e}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod last_preset_tests {
+    use super::*;
+
+    /// 测完删掉临时目录（失败也删）。
+    struct TempDir(std::path::PathBuf);
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// docs/待办.md 4.9：自动运行退出时不写"上次"；正常玩、没带 --preset 才写；带了 --preset 不写。
+    #[test]
+    fn save_on_exit_only_when_playing_without_preset() {
+        let tmp = TempDir(std::env::temp_dir().join(format!("rmc-test-{}-preset", std::process::id())));
+        let _ = std::fs::remove_dir_all(&tmp.0);
+        let dir = tmp.0.join("presets");
+        let last = dir.join(format!("{LAST_PRESET}.json"));
+
+        // 自动运行（跑分、自测、屏幕外），没带 --preset：不建文件。
+        assert!(!save_last_preset(&dir, true, None, "{\"a\":1}"));
+        assert!(!last.exists(), "自动运行退出时写了 {}", last.display());
+
+        // 带了 --preset：只读不写，自动运行与否都一样。
+        assert!(!save_last_preset(&dir, false, Some("上次"), "{\"a\":2}"));
+        assert!(!save_last_preset(&dir, true, Some("别的"), "{\"a\":3}"));
+        assert!(!last.exists(), "带了 --preset 还写了 {}", last.display());
+
+        // 正常玩、没带 --preset：写出 上次.json，内容就是传进来的。
+        assert!(save_last_preset(&dir, false, None, "{\"a\":4}"));
+        assert_eq!(std::fs::read_to_string(&last).unwrap(), "{\"a\":4}");
     }
 }
