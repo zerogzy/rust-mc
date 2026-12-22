@@ -267,17 +267,17 @@
 
 ### Requirement: 哥特窗
 
-哥特窗（`end_brick_gothic` 这一类）放下时 `facing` 是玩家朝向的反方向，`open=false`，`part` 规则和竖排的箭孔一样（上下都有为 `middle`，只有下方为 `top`，只有上方为 `bottom`，都没有为 `base`）。主手不是锤子、也不是同种哥特窗的物品时右键，SHALL 把 `open` 取反，并在周围 3×3×3（含斜对角）里扩散到同一种、`facing` 相同、`open` 和目标不同的哥特窗；播放 `mcwwindows:block.bars_open`。扩散 SHALL 不因为相连的哥特窗太多而崩溃。
+哥特窗（`end_brick_gothic` 这一类）放下时 `facing` 是玩家朝向的反方向，`open=false`，`part` 规则和竖排的箭孔一样（上下都有为 `middle`，只有下方为 `top`，只有上方为 `bottom`，都没有为 `base`）。主手不是锤子、也不是同种哥特窗的物品时右键，SHALL 把 `open` 取反，并在周围 3×3×3（含斜对角）里扩散到同一种、`facing` 相同、`open` 和目标不同的哥特窗；播放 `mcwwindows:block.bars_open`。扩散 SHALL 完全照原模组：递归，没有深度上限。
 
 #### Scenario: 斜对角也连动
 
 - **WHEN** (0,64,0)、(1,65,0) 是 facing=south、open=false 的 end_brick_gothic，玩家空手右键 (0,64,0)
 - **THEN** 两格都是 `open=true`；这一刻发出一条 `mcwwindows:block.bars_open`
 
-#### Scenario: 一大片也不崩
+#### Scenario: 没有深度上限
 
-- **WHEN** 一面 64×64 的墙全是 facing=south、open=false 的 end_brick_gothic，玩家空手右键其中一格
-- **THEN** 4096 格全部是 `open=true`，游戏没有崩溃
+- **WHEN** (0,64,0) 到 (199,64,0) 一排 200 格都是 facing=south、open=false 的 end_brick_gothic，玩家空手右键 (0,64,0)
+- **THEN** 200 格全部是 `open=true`
 
 ### Requirement: 马赛克玻璃和单向玻璃
 
