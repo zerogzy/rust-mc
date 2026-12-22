@@ -5,6 +5,7 @@
 //! 朝向顺序全引擎统一：0 东 1 西 2 上 3 下 4 南 5 北。
 
 use crate::BlockId;
+use crate::id::Identifier;
 use std::collections::HashMap;
 
 mod builder;
@@ -557,6 +558,19 @@ impl Registry {
     /// 按名字找方块：短名、完整 id（没写命名空间的当 `minecraft`）或别名（design.md D5）。
     pub fn find(&self, name: &str) -> Option<&Block> {
         self.block_index(name).map(|i| &self.blocks[i as usize])
+    }
+
+    /// 方块状态所属方块的完整 id（26.3 `BuiltInRegistries.BLOCK.getKey`）：原版是 `minecraft:<路径>`，
+    /// 老模块是原模组的 id（design.md D5），模组是注册时的 id。
+    pub fn block_ident(&self, state: BlockId) -> Identifier {
+        let _ = state;
+        todo!()
+    }
+
+    /// 物品（背包编号）的完整 id（`BuiltInRegistries.ITEM.getKey`）；不是物品时是 None。
+    pub fn item_ident(&self, item: BlockId) -> Option<Identifier> {
+        let _ = item;
+        todo!()
     }
 
     /// 某个方块的默认状态。
