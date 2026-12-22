@@ -498,17 +498,31 @@ pub(crate) fn java_int(v: &Value) -> Option<i32> {
 
 /// 模组 jar 的贴图照 26.3 `SpriteResourceLoader` 检查：`animation` 段按 `AnimationMetadataSection.CODEC`（`width`、`height`、
 /// `frametime` 是正整数，`interpolate` 是布尔，`frames` 的每一项是非负整数或 `{index 非负, time 正}`），图的宽高要是帧大小
-/// （`calculateFrameSize`）的整数倍。不合格的当坏贴图（26.3 记错误、用缺失贴图）。有动画时返回帧的宽高。
+/// （`calculateFrameSize`）的整数倍；`texture` 段按 `TextureMetadataSection.CODEC`（`blur`、`clamp` 是布尔，`mipmap_strategy` 是
+/// 五种之一，`alpha_cutoff_bias` 是数）。段写了却是 `null` 也不行（`ResourceMetadata.getSection` 拿到 `JsonNull` 照样解析），段里
+/// 的字段是 `null` 当没写（`JsonOps`）。不合格的当坏贴图（26.3 记错误、用缺失贴图）。有动画时返回帧的宽高。`meta` 是 `Null` 表示
+/// 没有 .mcmeta 文件。
 fn texture_fits(img: &Rgba, meta: &Value) -> Result<Option<(u32, u32)>, String> {
     if img.width == 0 || img.height == 0 {
         return Err("宽或高是 0".into());
     }
-    let anim = &meta["animation"];
-    if anim.is_null() {
-        return Ok(None);
+    if let Some(t) = meta.get("texture") {
+        let t = t.as_object().ok_or_else(|| format!("texture 不是对象：{t}"))?;
+        for k in ["blur", "clamp"] {
+            if !matches!(t.get(k), None | Some(Value::Null | Value::Bool(_))) {
+                return Err(format!("texture 的 {k} 不是布尔：{}", t[k]));
+            }
+        }
+        if !matches!(t.get("mipmap_strategy"), None | Some(Value::Null)) && !matches!(t["mipmap_strategy"].as_str(), Some("auto" | "mean" | "cutout" | "strict_cutout" | "dark_cutout")) {
+            return Err(format!("texture 的 mipmap_strategy 不认识：{}", t["mipmap_strategy"]));
+        }
+        if !matches!(t.get("alpha_cutoff_bias"), None | Some(Value::Null | Value::Number(_))) {
+            return Err(format!("texture 的 alpha_cutoff_bias 不是数：{}", t["alpha_cutoff_bias"]));
+        }
     }
+    let Some(anim) = meta.get("animation") else { return Ok(None) };
     if !anim.is_object() {
-        return Err("animation 不是对象".into());
+        return Err(format!("animation 不是对象：{anim}"));
     }
     let positive = |k: &str, v: &Value| -> Result<Option<u32>, String> {
         match v {
@@ -684,7 +698,12 @@ pub(crate) fn load_textures(jar: &Jar, names: Vec<String>) -> Vec<Packed> {
                 let bad = |why: String| world::log::warn(format!("贴图 {} 坏了（{why}），用缺失贴图", crate::resource::full(file)));
                 let meta = match raw.map(|b| serde_json::from_slice::<Value>(modjar::strip_bom(&b))) {
                     None => Value::Null,
-                    Some(Ok(v)) => v,
+                    Some(Ok(v)) if v.is_object() => v,
+                    // GsonHelper.parse 要的是对象
+                    Some(Ok(v)) => {
+                        bad(format!(".png.mcmeta 顶层不是对象：{v}"));
+                        return None;
+                    }
                     Some(Err(e)) => {
                         bad(format!(".png.mcmeta 读不出来：{e}"));
                         return None;
@@ -1267,6 +1286,33 @@ mod tests {
         assert!(texture_fits(&img(16, 8), &serde_json::json!({"animation": {"height": 16}})).is_err());
         assert!(texture_fits(&img(16, 16), &serde_json::json!({"animation": {"height": 0}})).is_err());
         assert!(texture_fits(&img(0, 0), &Value::Null).is_err());
+    }
+
+    /// `.mcmeta` 的 `texture` 段照 26.3 `TextureMetadataSection.CODEC` 校验；段写了 `null` 不行，字段是 `null` 当没写（统一审查
+    /// 第 3 轮 A21）。
+    #[test]
+    fn texture_section_like_26_3() {
+        let img = Rgba { width: 16, height: 16, pixels: vec![0; 16 * 16 * 4] };
+        let t = |v: serde_json::Value| serde_json::json!({ "texture": v });
+        for ok in [
+            t(serde_json::json!({})),
+            t(serde_json::json!({ "blur": true, "clamp": false, "mipmap_strategy": "strict_cutout", "alpha_cutoff_bias": 0.25 })),
+            t(serde_json::json!({ "blur": null, "mipmap_strategy": null })),
+        ] {
+            assert_eq!(texture_fits(&img, &ok), Ok(None), "{ok}");
+        }
+        for bad in [
+            t(serde_json::json!({ "mipmap_strategy": "bogus" })),
+            t(serde_json::json!({ "mipmap_strategy": 1 })),
+            t(serde_json::json!({ "blur": 1 })),
+            t(serde_json::json!({ "clamp": "true" })),
+            t(serde_json::json!({ "alpha_cutoff_bias": "x" })),
+            t(serde_json::json!(null)),
+            t(serde_json::json!([])),
+            serde_json::json!({ "animation": null }),
+        ] {
+            assert!(texture_fits(&img, &bad).is_err(), "{bad}");
+        }
     }
 
     /// 帧时长不是正整数（0、2^32 截成 0、负数）的、帧号是负数的、图不是帧大小整数倍的模组贴图当坏贴图，不然

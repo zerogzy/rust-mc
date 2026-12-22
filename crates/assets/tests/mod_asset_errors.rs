@@ -207,17 +207,20 @@ fn bake_anim(tag: &str, image: &[u8], mcmeta: &[u8]) -> (Vec<Face>, Vec<String>)
     (faces, log.lines())
 }
 
-// 动画贴图坏了（帧时长 0、某帧时长 0、mcmeta 坏 json、高度不是宽度的整数倍）→ 不崩，面是缺失贴图，警告含贴图名
+// 动画贴图坏了（帧时长 0、某帧时长 0、mcmeta 坏 json 或顶层不是对象、texture 段坏了、高度不是宽度的整数倍）→ 不崩，面是缺失贴图，警告含贴图名
 #[test]
 fn broken_animation_is_missingno() {
     let _g = serial();
     let tall = png(16, 32);
     let odd = png(16, 24);
-    let cases: [(&str, &[u8], &[u8]); 4] = [
+    let cases: [(&str, &[u8], &[u8]); 6] = [
         ("frametime-0", &tall, br#"{"animation":{"frametime":0}}"#),
         ("frame-time-0", &tall, br#"{"animation":{"frames":[{"index":0,"time":0}]}}"#),
         ("bad-mcmeta", &tall, b"{\"animation\": {"),
         ("16x24", &odd, br#"{"animation":{}}"#),
+        // 统一审查第 3 轮 A21：顶层不是对象、texture 段坏了（26.3 SpriteResourceLoader 一样记错误、用缺失贴图）
+        ("top-array", &tall, b"[]"),
+        ("bad-texture-section", &tall, br#"{"texture":{"mipmap_strategy":"bogus"}}"#),
     ];
     for (tag, image, mcmeta) in cases {
         let (faces, lines) = bake_anim(tag, image, mcmeta);
