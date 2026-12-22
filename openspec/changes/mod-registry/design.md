@@ -210,7 +210,7 @@ pub trait AttachData: Clone + Send + Sync + serde::Serialize + serde::de::Deseri
   - 马赛克玻璃板没有 `noOcclusion`（原版染色玻璃板有），只影响相邻面剔除。
 - 放置时的通知顺序照 26.3 加 NeoForge：玩家放置时先写方块、调 `on_place`，再通知邻居（NeoForge `markAndNotifyBlock`，只在那一格的状态仍是放置时算出的状态时通知）。连体窗清标记的时机依赖这个顺序。
 - 哥特窗的连动完全照原模组（用户 2026-12-22 定）：递归，没有深度上限，扩散的先后和原模组一样。相连的太多时会栈溢出，游戏会崩，和原模组一样；Rust 和 JVM 的栈大小不同，崩的阈值不一样。
-- 项目里还没有信标光束，马赛克玻璃的光束颜色（`getColor`）只在注册时记下，等有了信标光束再接。
+- 项目里还没有信标光束，马赛克玻璃的光束颜色（`getColor`，原模组 `MosaicBlock` 和原版 `StainedGlassPaneBlock` 的 `DyeColor`）现在没有记，方块表里也没有这一项；等做信标光束时，方块表加上染料颜色、注册时一起记。
 - 测试用的 jar 从 `run/mods/` 读（D13），不进仓库。
 
 ### D11 和 NeoForge / 26.3 的名字对照
