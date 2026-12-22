@@ -20,6 +20,7 @@ pub mod guns;
 pub mod id;
 mod legacy;
 pub mod light;
+pub mod log;
 pub mod lod;
 pub mod mesh;
 pub mod ore;
