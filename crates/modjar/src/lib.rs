@@ -50,6 +50,12 @@ impl ModJar {
         let Some((mod_id, version)) = parse_mods_toml(&toml).into_iter().next() else {
             return Err(format!("模组 jar {file_name} 的 neoforge.mods.toml 里没有 [[mods]] 的 modId"));
         };
+        // 模组 jar 里 assets/minecraft/ 下的文件不读（design.md D9、Non-Goals），有就写一条警告
+        let mc = names.partition_point(|n| n.as_str() < "assets/minecraft/");
+        if let Some(first) = names.get(mc).filter(|n| n.starts_with("assets/minecraft/")) {
+            let n = names[mc..].iter().take_while(|n| n.starts_with("assets/minecraft/")).count();
+            warn(format!("模组 jar {file_name} 里有 {n} 个 assets/minecraft/ 下的文件（例如 {first}），不读"));
+        }
         Ok(Self { file_name, path: path.to_path_buf(), mod_id, version, zip: Mutex::new(zip), names })
     }
 
@@ -283,6 +289,30 @@ mod tests {
         assert_eq!(jar.read("small.txt").as_deref(), Some(&b"ok"[..]));
         assert!(jar.read("big.bin").is_none());
         assert!(log.lines().iter().any(|l| l.contains("big.bin") && l.contains("big.jar")), "{:#?}", log.lines());
+        drop(j);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// jar 里有 assets/minecraft/ 下的文件：写一条含 jar 名和文件名的警告，`Jars::read` 照旧不读。
+    #[test]
+    fn minecraft_assets_warned() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("rmc-test-modjar-mc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        {
+            let mut z = zip::ZipWriter::new(File::create(dir.join("mc.jar")).unwrap());
+            let opt = zip::write::SimpleFileOptions::default();
+            z.start_file("META-INF/neoforge.mods.toml", opt).unwrap();
+            z.write_all(b"[[mods]]\nmodId=\"rmc_test_mc\"\nversion=\"1\"\n").unwrap();
+            z.start_file("assets/minecraft/textures/block/stone.png", opt).unwrap();
+            z.write_all(b"x").unwrap();
+            z.finish().unwrap();
+        }
+        let log = world::log::Capture::start();
+        let j = Jars::scan(&dir).unwrap();
+        assert!(log.lines().iter().any(|l| l.contains("mc.jar") && l.contains("assets/minecraft/textures/block/stone.png")), "{:#?}", log.lines());
+        assert!(j.read("minecraft", "assets/minecraft/textures/block/stone.png").is_none());
         drop(j);
         std::fs::remove_dir_all(&dir).unwrap();
     }
