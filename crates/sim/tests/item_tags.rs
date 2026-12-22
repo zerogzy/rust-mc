@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use world::reg;
 
-/// 系统临时目录下的 `rmc-test-<进程号>-item-tags`，丢掉时删掉。
+/// 系统临时目录下的 `rmc-test-<进程号>-<序号>-item-tags`，丢掉时删掉。
 struct Temp(PathBuf);
 
 impl Drop for Temp {
@@ -17,7 +17,9 @@ impl Drop for Temp {
 
 fn rules_with(entries: &[(&str, &str)]) -> Rules {
     modtest::install_test_mods();
-    let dir = Temp(std::env::temp_dir().join(format!("rmc-test-{}-item-tags", std::process::id())));
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = Temp(std::env::temp_dir().join(format!("rmc-test-{}-{n}-item-tags", std::process::id())));
     let _ = std::fs::remove_dir_all(&dir.0);
     std::fs::create_dir_all(&dir.0).expect("建临时目录");
     let f = std::fs::File::create(dir.0.join("rmc-test-a.jar")).expect("建 jar");
@@ -62,4 +64,14 @@ fn item_tags_like_tag_loader() {
     let lines = log.lines();
     assert!(lines.iter().any(|l| l.contains("rmc_test_a:broken") && l.contains("rmc_test_a:nothing_here")), "{lines:#?}");
     assert!(lines.iter().any(|l| l.contains("minecraft:logs") && l.contains("rmc-test-a.jar")), "{lines:#?}");
+}
+
+/// 只有一个格式不对的文件的新物品标签照样存在、是空的，必需地引用它的标签照样加载（26.3 `TagLoader.load`，统一审查第 2 轮 W6）。
+#[test]
+fn bad_only_file_still_makes_empty_tag() {
+    let rules = rules_with(&[
+        ("data/rmc_test_a/tags/item/only_bad.json", r##"{"values": ["Bad Id"]}"##),
+        ("data/rmc_test_a/tags/item/user.json", r##"{"values": ["#rmc_test_a:only_bad", "minecraft:stick"]}"##),
+    ]);
+    assert_eq!(names(&rules, "rmc_test_a:user"), ["minecraft:stick"]);
 }

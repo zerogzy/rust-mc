@@ -54,6 +54,8 @@ fn item_tags(j: &mut Value, jars: &modjar::Jars) {
     for f in files {
         let name = format!("{}:{}", f.namespace, f.path);
         let Some(v) = parse(&f.bytes, &format!("物品标签 {name}"), &f.jar) else { continue };
+        // 26.3 TagLoader.load：先建条目表再解析格式，格式不对的文件跳过，标签照样有
+        let list = builders.entry(name.clone()).or_default();
         let file = match world::tag::parse(&v) {
             Ok(file) => file,
             Err(e) => {
@@ -61,7 +63,6 @@ fn item_tags(j: &mut Value, jars: &modjar::Jars) {
                 continue;
             }
         };
-        let list = builders.entry(name).or_default();
         if file.replace {
             list.clear();
         }

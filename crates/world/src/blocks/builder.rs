@@ -589,7 +589,9 @@ impl Builder {
                     continue;
                 }
             };
-            // 26.3 TagLoader.load：解析失败只跳过这一个文件，replace 也不生效
+            // 26.3 TagLoader.load：json 读出来以后先建这个标签的条目表（computeIfAbsent），再解析格式；格式不对只跳过这一个
+            // 文件，replace 也不生效，但标签照样有（可能是空的）
+            let list = builders.entry(f.id.as_str().to_string()).or_default();
             let file = match crate::tag::parse(&v) {
                 Ok(file) => file,
                 Err(e) => {
@@ -597,7 +599,6 @@ impl Builder {
                     continue;
                 }
             };
-            let list = builders.entry(f.id.as_str().to_string()).or_default();
             if file.replace {
                 list.clear();
             }

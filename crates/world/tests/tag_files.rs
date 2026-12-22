@@ -53,3 +53,14 @@ fn new_minecraft_tag_by_path() {
     assert!(has(&r, "minecraft:oak_log", "logs") && has(&r, "minecraft:oak_log", "minecraft:logs"));
     assert!(!has(&r, "minecraft:stone", "rmc_test_a:rmc_test_new"));
 }
+
+/// 只有一个格式不对的文件的新标签照样存在、是空的（26.3 `TagLoader.load` 先 `computeIfAbsent` 建条目表再解析格式），必需地
+/// 引用它的标签照样加载（统一审查第 2 轮 W6）。
+#[test]
+fn bad_only_file_still_makes_empty_tag() {
+    let r = build(&[
+        file("rmc_test_a:only_bad", r#"{"values": ["Bad Id"]}"#),
+        file("rmc_test_a:user", r##"{"values": ["#rmc_test_a:only_bad", "minecraft:stone"]}"##),
+    ]);
+    assert!(has(&r, "minecraft:stone", "rmc_test_a:user"), "引用空标签的标签应照样加载");
+}
