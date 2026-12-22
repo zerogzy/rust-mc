@@ -83,7 +83,7 @@
 - [ ] 11.2 派子代理写场景测试：`crates/modjar/tests/scenario_mod_resources.rs`（「找模组 jar」「不能用的 jar」「jar 缺了或者版本不对」，坏 jar 在 `rmc-test-*` 临时目录里用 `zip` 现场拼）、`crates/assets/tests/scenario_mod_resources.rs`（「按命名空间读资源」「方块状态和模型的写法」「物品模型」「语言」）、`crates/audio/tests/scenario_mod_resources.rs`（「声音」）、`crates/world/tests/scenario_mod_resources.rs`（「标签合并」）、`crates/sim/tests/scenario_mod_resources.rs`（「合成配方」第 1 个、「方块战利品表」）、`crates/client/src/scenario_mod_resources.rs`（"配方查看界面里有它"）、`crates/modtest/tests/scenario_mod_resources.rs`（「不随程序分发」）。验证：测试能编译，运行时失败。
 - [x] 11.3 实现 `modjar`：只读 zip 目录、按需解压；找不到、版本不同、重复、坏 jar、没有实现的 jar 按规格处理。验证：`cargo test -p modjar` 通过。
 - [x] 11.4 新增 `tools/方块导出/vanilla_tags.py`，从本机原版 jar 导出原版标签的原样写法到 `crates/world/data/vanilla_tags.json`（单独提交）。验证：脚本退出码为 0；文件里 `mineable/pickaxe` 含 `#minecraft:walls`。
-- [ ] 11.5 实现标签合并（原版原样写法 + 老模块成员表 + 模组 jar，照 `TagLoader` 展开）和配方、战利品表的读取（design.md D9）。单元测试：不装模组时展开结果和 `blocks.bin` 里的成员表逐个标签一样。验证：world、sim 两处本组场景测试通过；`cargo test -p world`、`cargo test -p sim` 通过。
+- [x] 11.5 实现标签合并（原版原样写法 + 老模块成员表 + 模组 jar，照 `TagLoader` 展开）和配方、战利品表的读取（design.md D9）。单元测试：不装模组时展开结果和 `blocks.bin` 里的成员表逐个标签一样。验证：world、sim 两处本组场景测试通过；`cargo test -p world`、`cargo test -p sim` 通过。
 - [ ] 11.6 `assets`：资源按命名空间找来源，去掉写死的 `assets/minecraft/`；模型父链和贴图跨命名空间、`render_type`、物品模型定义、语言回退；数一遍贴图数组的层数（超 4096 就停下报告用户）。`audio`：读模组的 `sounds.json` 和 `.ogg`。验证：本能力的全部场景测试通过；`cargo test -p assets`、`cargo test -p audio`、`cargo test -p client` 通过；`bench.md` 里记下贴图数组用了多少层。
 - [ ] 11.7 用测试把窗户 jar 里每个方块状态、每个模型、每张战利品表、每个配方都解析一遍，列出不支持的写法。验证：测试通过，没有不支持的写法；有的话逐个补上或报告用户。
 
