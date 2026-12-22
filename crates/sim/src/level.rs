@@ -586,8 +586,18 @@ impl Level {
     /// 触发带着整个世界的事件（`LevelLoad`、`LevelSave`、`LevelUnload`）：`make` 用 `&Level` 建事件，上下文能读世界和方块实体的附件。
     /// 返回交出的命令，由调用方执行（或丢掉）。没有处理器时什么也不做、不分配。
     pub fn fire_world<E: crate::hooks::Event>(&mut self, view: &dyn View, make: impl for<'a> FnOnce(&'a Level) -> E::Of<'a>) -> Vec<crate::hooks::Cmd> {
-        let _ = (view, make);
-        todo!()
+        if !self.hooks.has::<E>() {
+            return Vec::new();
+        }
+        let hooks = self.hooks.clone();
+        let (rng, cmds) = {
+            let mut ev = make(self);
+            let mut ctx = crate::hooks::Ctx::new(view, self.world_info(), &self.census, self.hook_rng, 1).with_data(self.sources(None));
+            hooks.fire::<E>(&mut ev, &mut ctx);
+            ctx.finish()
+        };
+        self.hook_rng = rng;
+        cmds
     }
 
     /// 在 sim 之外（client）触发事件：用 `view` 看世界，世界信息、生物数量、随机数从这里拿。返回交出的命令，由调用方执行

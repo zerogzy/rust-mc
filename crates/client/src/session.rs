@@ -141,8 +141,22 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
 
 /// 世界加载事件（design.md D8）：恢复完以后、第一刻之前触发，交出的命令照常执行。
 fn fire_load(o: &mut Opened) {
-    let _ = o;
-    todo!()
+    let Opened { streamer, lod, camera, .. } = o;
+    let cmds = {
+        let edit = crate::WorldEdit(streamer, lod);
+        camera.lv.fire_world::<sim::hooks::LevelLoad>(&crate::interact::Sight(&edit), |level| sim::hooks::LevelLoad { level })
+    };
+    run(cmds, streamer, lod, camera);
+}
+
+/// 执行世界事件交出的命令（方块命令、世界和方块实体的附件、玩家命令），和 client 别处一样走 `hooks::apply`。
+fn run(cmds: Vec<sim::hooks::Cmd>, streamer: &mut Streamer, lod: &LodStreamer, camera: &mut Controller) {
+    if cmds.is_empty() {
+        return;
+    }
+    let mut edit = crate::WorldEdit(streamer, lod);
+    let c = camera;
+    crate::hooks::apply(cmds, &mut c.player, &mut c.inv, &mut edit, &mut c.lv, &mut c.interact.note);
 }
 
 /// 存档里世界的名字、种子这些。
@@ -176,8 +190,11 @@ pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, cam
 
 /// 世界保存事件：这次要写的已经交出去了，交出的命令照常执行，改的东西进下一次保存。
 fn fire_save(streamer: &mut Streamer, lod: &LodStreamer, camera: &mut Controller) {
-    let _ = (streamer, lod, camera);
-    todo!()
+    let cmds = {
+        let edit = crate::WorldEdit(streamer, lod);
+        camera.lv.fire_world::<sim::hooks::LevelSave>(&crate::interact::Sight(&edit), |level| sim::hooks::LevelSave { level })
+    };
+    run(cmds, streamer, lod, camera);
 }
 
 /// 关闭世界：最后保存一次（有存档时），等后台线程写完。回到标题画面和在世界里退出游戏都调它。
@@ -195,6 +212,7 @@ pub fn close(sv: &mut Option<save::Save>, streamer: &mut Streamer, lod: &LodStre
 
 /// 世界卸载事件：最后一次保存以后触发，交出的命令丢掉。
 fn fire_unload(streamer: &mut Streamer, lod: &LodStreamer, camera: &mut Controller) {
-    let _ = (streamer, lod, camera);
-    todo!()
+    let edit = crate::WorldEdit(streamer, lod);
+    // 照 LevelEvent.Unload：之后世界不再保存，交出的命令丢掉
+    let _ = camera.lv.fire_world::<sim::hooks::LevelUnload>(&crate::interact::Sight(&edit), |level| sim::hooks::LevelUnload { level });
 }
