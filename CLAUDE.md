@@ -64,9 +64,9 @@
 - 原版对照数据从原版导出（`tools/`、`research/参考数据/`），不凭空编。
 - 审查子代理只读；返工 3 轮后第 4 次审查仍有采纳的意见，停下报告用户。
 
-### 版权和第三方资源
+### 第三方资源
 
-- 原版 jar、模组 jar、模组源码、反编译源码都不进仓库；模组私有、不能发布的资源（比如 CC 的 `cc_system_smooth_cjk.ttf`）在用到的地方注明不能发布。
+- 原版 jar、模组 jar、模组源码、反编译源码都不进仓库。
 - 程序不打包原版资源：贴图、模型、声音在首次运行时从本机的官方 jar 读取。
 - 测试和截图里不出现用户的个人信息（用户名、本机绝对路径以外的账号信息等）。
 
@@ -74,15 +74,13 @@
 
 - 参考资料在项目内的 `reference/`（不提交，只读）：`reference/原版源码-26.3`（原版 26.3 反编译源码）、`reference/参考光影`（Derivative、iterationT 光影包）。
 - 模组的源码和 jar 目前在项目外的 `C:\Users\12953\Desktop\MC-1.21.1-底层改写\`（`mod源码\`、`mods\`、`纯净版\`、`测试服\`），`tools/` 的导出脚本从那里读。只读，不改其中任何东西，也不在那里跑会写文件的命令。
-- 需要新的参考项目，clone 或复制到 `reference/` 下，并在本节记下版本（commit 或模组版本号）和许可证。
+- 需要新的参考项目，clone 或复制到 `reference/` 下，并在本节记下版本（commit 或模组版本号）。
 - 照抄或摘用模组、光影包的代码时，在文件头写明来源，例如：
 
   ```rust
-  // 照抄 Create 6.0.10 com/simibubi/create/content/kinetics/belt/BeltBlock.java（MIT）
+  // 照抄 Create 6.0.10 com/simibubi/create/content/kinetics/belt/BeltBlock.java
   // 改动：方块状态换成本项目的 BlockId
   ```
-
-- 照抄的都要在 `THIRD_PARTY_NOTICES` 里登记来源项目、版本、许可证和版权声明。许可证不允许照抄的，先报告用户，不照抄。
 
 ### 设计变更
 
