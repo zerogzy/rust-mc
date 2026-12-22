@@ -923,9 +923,17 @@ mod tests {
         }
         let empty: Vec<&str> = r.blocks.iter().filter(|b| matches!(v.look(b.base), Look::None)).map(|b| b.name).collect();
         println!("没有外观：{empty:?}");
-        let bad: Vec<&str> = r.items.iter().zip(&v.items).filter(|(_, l)| l.quads.is_empty()).map(|(i, _)| i.name).collect();
-        println!("没有模型的物品：{bad:?}");
+        // 代码画的物品：静态模型故意留空。传送带由 client/src/conveyor.rs 的 item_quads 按盖板现拼（照 ModelConveyor），
+        // 导出脚本不给物品模型（docs/交接单/科技模组交接.md 第 10 步）。名字和 sim::tech::conveyor::conv_named 一致。
+        const CODE_DRAWN: [&str; 6] = ["conveyor_basic", "conveyor_redstone", "conveyor_dropper", "conveyor_extract", "conveyor_splitter", "conveyor_vertical"];
+        let bad: Vec<&str> = r.items.iter().zip(&v.items).filter(|(_, l)| l.quads.is_empty()).map(|(i, _)| i.name).filter(|n| !CODE_DRAWN.contains(n)).collect();
+        println!("没有模型的物品（代码画的除外）：{bad:?}");
         assert!(bad.is_empty());
+        // 例外名单不能过时：每个都得是现有的物品，而且确实没有静态模型
+        for n in CODE_DRAWN {
+            let i = r.items.iter().position(|i| i.name == n).unwrap_or_else(|| panic!("例外名单里的 {n} 不是物品"));
+            assert!(v.items[i].quads.is_empty(), "{n} 有静态模型了，从例外名单里删掉");
+        }
         let names = visual::alt_models();
         let hollow: Vec<&String> = names.iter().zip(&v.alts).filter(|(_, a)| a.quads.is_empty()).map(|(n, _)| n).collect();
         assert!(v.alts.len() == names.len() && hollow.is_empty(), "没有面的备用模型：{hollow:?}");
