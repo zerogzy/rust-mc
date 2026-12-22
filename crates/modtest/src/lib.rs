@@ -11,6 +11,9 @@
 /// 测试里要直接用 sim 的类型（`View`、`Kind`、`Event` 这些）时从这里拿：模组的 dev-dependency 只有 modtest。
 pub use sim;
 
+pub mod testmod;
+pub use testmod::{Call, calls, clear_calls, toggle_also_sets};
+
 use glam::{DVec3, IVec3};
 use sim::behavior::Plain;
 use sim::hooks::{Actor, Cancel, Cmd, Env, Event, Hooks, LeftClickBlock, ModDef, PlayerTick, Registrar, UseItem, UseItemOn, build, build_all};
@@ -66,7 +69,8 @@ impl Drop for RulesDir {
 
 // ---------------- 测试模组和注册表 ----------------
 
-/// 测试模组 `rmc_test_a`：注册整格方块 `widget`（没有属性）和它的同名方块物品 `rmc_test_a:widget`。
+/// 测试模组 `rmc_test_a`：注册整格方块 `widget`（没有属性）和它的同名方块物品 `rmc_test_a:widget`；还有规格 block-behavior
+/// 用的 `toggle`、`keyhole`、`facing`、`picky`、`watcher`、`needs_floor`、`ticker`、`delay`、`tall` 和它们的方块物品（见 [`testmod`]）。
 pub static TEST_A: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_a };
 
 /// 测试模组 `rmc_test_b`：注册整格方块 `gadget`（没有属性）和它的同名方块物品 `rmc_test_b:gadget`。
@@ -75,6 +79,7 @@ pub static TEST_B: ModDef = ModDef { id: "rmc_test_b", deps: &[], init: init_b }
 fn init_a(r: &mut Registrar) {
     let w = r.block("widget", BlockProps::of(), Plain);
     r.block_item(w, ItemProps::of());
+    testmod::register(r);
 }
 
 fn init_b(r: &mut Registrar) {
@@ -308,10 +313,48 @@ impl Game {
         self.fire::<LeftClickBlock>(|actor| LeftClickBlock { pos: p, state, actor, cancel: false })
     }
 
-    /// 右键方块事件（client 在两只手之前触发）。
-    pub fn right_click(&mut self, p: IVec3, face: IVec3) -> Fired {
+    /// 只触发右键方块事件（client 在两只手之前触发），不走后面的方块反应和物品使用。
+    pub fn use_item_on_event(&mut self, p: IVec3, face: IVec3) -> Fired {
         let state = self.world.block(p);
         self.fire::<UseItemOn>(|actor| UseItemOn { pos: p, state, face, actor, cancel: false })
+    }
+
+    /// 走完整个右键（design.md D13，照 client 的右键和 26.3 `ServerPlayerGameMode#useItemOn`）：右键方块事件 →
+    /// （没潜行或两手空）方块的 `use_item_on` → （交给空手处理且是主手）`use_without_item` → 手里物品自己的使用
+    /// （比如放方块）。主手、副手各走一遍。`face` 是点到的面（`sim::place` 的方向编号），`point` 是点到的点。
+    /// 返回右键方块事件的结果。
+    pub fn right_click(&mut self, pos: IVec3, face: usize, point: DVec3) -> Fired {
+        let _ = (pos, face, point);
+        todo!("任务 7.3")
+    }
+
+    /// 开关潜行（影响 [`Self::right_click`] 和放置）。
+    pub fn sneak(&mut self, on: bool) {
+        let _ = on;
+        todo!("任务 7.3")
+    }
+
+    /// 世界走 `n` 刻（`Level::tick`：计划刻、随机刻、方块实体……），改动写回测试世界。随机刻在玩家所在区块周围。
+    pub fn tick(&mut self, n: u32) {
+        let _ = n;
+        todo!("任务 7.3")
+    }
+
+    /// 把区段 `section`（区段坐标：x、y、z 各除以 16）的 16×16×16 格全部填成 `state`；这个区段算作有随机刻的方块。
+    pub fn fill_section(&mut self, section: IVec3, state: BlockId) {
+        let _ = (section, state);
+        todo!("任务 7.3")
+    }
+
+    /// 玩家按着 `keys` 走 `n` 刻（`Player::tick` 的移动和碰撞，在测试世界里），朝向用 `player.y_rot`。
+    pub fn walk(&mut self, keys: sim::player::Keys, n: u32) {
+        let _ = (keys, n);
+        todo!("任务 7.3")
+    }
+
+    /// `lv.events` 里到现在为止发出的声音：(声音名, 位置)。
+    pub fn sounds(&self) -> Vec<(String, DVec3)> {
+        todo!("任务 7.3")
     }
 
     /// 使用物品事件（没指着方块时右键）。手里没东西时返回 None。

@@ -7,7 +7,7 @@
 //!
 //! - 模组和启动：[`ModDef`]、[`Registrar`]、[`Prio`]、[`Env`]、[`build`]、[`build_all`]、[`Built`]、[`Hooks`]
 //! - 注册内容（mod-registry）：[`BlockKey`]、[`ItemKey`]、[`BlockProps`]、[`ItemProps`]、[`Property`]、[`SoundType`]、[`Push`]、[`CreativeTab`]、
-//!   方块行为 [`BlockBehaviour`]（形状用 [`StateView`]、[`Box6`]、[`Shapes`]），名字 [`Identifier`]
+//!   方块行为 [`BlockBehaviour`]（形状用 [`StateView`]、[`Box6`]、[`Shapes`]；游戏里调的方法用 [`BlockCtx`]、[`BlockView`]、[`PlaceCtx`]、[`Hit`]、[`InteractionResult`]），名字 [`Identifier`]
 //! - 事件：[`BreakBlock`]、[`BlockDrops`]、[`BlockBroken`]、[`PlaceBlock`]、[`LeftClickBlock`]、[`UseItemOn`]、[`UseItem`]、
 //!   [`MobSpawn`]（原因 [`Why`]）、[`MobDrops`]、[`PlayerTick`]，以及 [`Event`]、[`Cancel`] 两个 trait
 //! - 处理器用的：[`Ctx`]、[`World`]、[`Cmd`]、[`Actor`]、[`Who`]、[`MAX_DEPTH`]
@@ -20,7 +20,7 @@ pub use sim::hooks::{
     Actor, BlockBroken, BlockDrops, BlockKey, BreakBlock, Built, Cancel, Cmd, Ctx, Env, Event, Hooks, ItemKey, LeftClickBlock, MAX_DEPTH, MobDrops, MobSpawn, ModDef, PlaceBlock, PlayerTick, Prio, Registrar, UseItem, UseItemOn, Who, Why, World,
     build, build_all,
 };
-pub use sim::behavior::{BlockBehaviour, Box6, Shapes, StateView};
+pub use sim::behavior::{BlockBehaviour, BlockCtx, BlockView, Box6, Hit, InteractionResult, PlaceCtx, Shapes, StateView, UPDATE_ALL, UPDATE_CLIENTS, UPDATE_IMMEDIATE, UPDATE_INVISIBLE, UPDATE_KNOWN_SHAPE, UPDATE_MOVE_BY_PISTON, UPDATE_NEIGHBORS, UPDATE_SKIP_ON_PLACE, UPDATE_SUPPRESS_DROPS};
 pub use world::Identifier;
 pub use world::blocks::{BlockProps, CreativeTab, ItemProps, Property, Push, SoundType};
 
