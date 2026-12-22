@@ -96,6 +96,8 @@ pub struct BlockProps {
     pub jump_factor: f32,
     /// 发光等级，每个状态一样（26.3 `lightLevel` 按状态给的写法，模组要用时再加）。
     pub light: u8,
+    /// 模组的类继承的原版类链（`StainedGlassPaneBlock>IronBarsBlock>…`），接在 `ModBlock` 后面；空的是直接继承 `Block`。
+    pub extends: &'static str,
 }
 
 impl Default for BlockProps {
@@ -119,6 +121,7 @@ impl Default for BlockProps {
             speed_factor: 1.0,
             jump_factor: 1.0,
             light: 0,
+            extends: "",
         }
     }
 }
@@ -127,6 +130,14 @@ impl BlockProps {
     /// `Properties.of()`。
     pub fn of() -> Self {
         Self::default()
+    }
+
+    /// 模组的类继承了原版类 `chain`（写法同原版导出的类链，如 `StainedGlassBlock>TransparentBlock>HalfTransparentBlock>Block>BlockBehaviour`）：
+    /// 方块的类名成了 `ModBlock>chain`，原版按类判断的地方（[`super::Block::is`]，相当于 `instanceof`）认得到它，派发仍走模组的行为
+    /// （design.md D4）。
+    pub fn extends(mut self, chain: &'static str) -> Self {
+        self.extends = chain;
+        self
     }
 
     /// 声明一个属性（26.3 `createBlockStateDefinition` 里 `builder.add`）；按声明顺序排。
@@ -586,7 +597,7 @@ impl Builder {
         self.reg.blocks.push(Block {
             name: id.as_str(),
             ident: id,
-            class: "ModBlock",
+            class: if props.extends.is_empty() { "ModBlock" } else { Box::leak(format!("ModBlock>{}", props.extends).into_boxed_str()) },
             props: list,
             base,
             count,
@@ -1114,6 +1125,21 @@ mod tests {
         assert_eq!((r.get(s, "open"), r.get(s, "facing")), (Some("true"), Some("east")));
         assert_eq!(r.default_of("door"), None);
         assert_eq!(r.default_of("minecraft:door").is_some(), Builder::vanilla().finish().unwrap().default_of("door").is_some());
+    }
+
+    /// 继承原版类的模组方块：类名是 `ModBlock>` 接原版类链，`is` 认得到链上每个原版类；没写的只有 `ModBlock`。
+    #[test]
+    fn mod_block_extends_vanilla_class() {
+        let mut b = Builder::vanilla();
+        let pane = b.block(id("rmc_test_a:pane"), &BlockProps::of().extends("StainedGlassPaneBlock>IronBarsBlock>CrossCollisionBlock>Block>BlockBehaviour"), &mut full).unwrap();
+        let plain = b.block(id("rmc_test_a:plain"), &BlockProps::of(), &mut full).unwrap();
+        let r = b.finish().unwrap();
+        let pane = r.block(pane);
+        assert_eq!(pane.class, "ModBlock>StainedGlassPaneBlock>IronBarsBlock>CrossCollisionBlock>Block>BlockBehaviour");
+        assert!(pane.is("ModBlock") && pane.is("IronBarsBlock") && pane.is("CrossCollisionBlock"));
+        assert!(!pane.is("HalfTransparentBlock"));
+        assert_eq!(r.block(plain).class, "ModBlock");
+        assert!(!r.block(plain).is("IronBarsBlock"));
     }
 
     #[test]
