@@ -73,6 +73,14 @@ pub const BAKES: [&str; 5] = ["oven", "freeze", "fry", "microwave", "toast"];
 
 static RULES: LazyLock<Rules> = LazyLock::new(load);
 
+/// 用模组 jar 表 `jars` 建规则表：原版和老模块的规则，加上 jar 里 `data/<ns>/recipe/` 的 `crafting_shaped`、
+/// `crafting_shapeless` 配方，`data/<ns>/loot_table/blocks/` 的方块战利品表，`data/<ns>/tags/item/` 的物品标签（design.md D9）。
+/// 其他类型的配方、不支持写法的战利品表跳过并写警告。[`rules`] 用全局的 `modjar::get()` 建一次。
+pub fn build(jars: &modjar::Jars) -> Rules {
+    let _ = jars;
+    todo!("任务 11.5")
+}
+
 pub fn rules() -> &'static Rules {
     &RULES
 }

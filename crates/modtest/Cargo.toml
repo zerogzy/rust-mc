@@ -9,3 +9,5 @@ edition.workspace = true
 sim.workspace = true
 world.workspace = true
 glam.workspace = true
+modjar.workspace = true
+mcwwindows = { path = "../../mods/mcwwindows" }

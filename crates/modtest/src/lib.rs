@@ -10,6 +10,16 @@
 
 /// 测试里要直接用 sim 的类型（`View`、`Kind`、`Event` 这些）时从这里拿：模组的 dev-dependency 只有 modtest。
 pub use sim;
+pub use modjar;
+pub use mcwwindows;
+
+/// 窗户模组 jar 的文件名（mod-resources「不随程序分发」）。
+pub const WINDOWS_JAR: &str = "mcw-windows-2.4.3-mc26.3neoforge.jar";
+
+/// 本机 `run/mods/` 里窗户 jar 的路径。jar 不在时 panic，信息里写明缺 [`WINDOWS_JAR`]、要放到 `run/mods`。
+pub fn windows_jar() -> std::path::PathBuf {
+    todo!("任务 11.3")
+}
 
 pub mod testmod;
 pub use testmod::{COUNTER, Call, SAVES, SCRATCH, calls, clear_calls, counter, saves, scratch, toggle_also_sets};

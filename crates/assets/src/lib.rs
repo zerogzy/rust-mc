@@ -4,6 +4,7 @@
 
 pub mod bake;
 pub mod mip;
+pub mod resource;
 mod model;
 mod states;
 
@@ -108,6 +109,12 @@ impl Jar {
         let f = std::fs::read(path).map_err(|e| Error(format!("打不开 {}：{e}", path.display())))?;
         let zip = zip::ZipArchive::new(Cursor::new(Bytes(Arc::new(f)))).map_err(|e| Error(format!("{} 不是有效的 jar：{e}", path.display())))?;
         Ok(Self { zip, path: path.to_path_buf() })
+    }
+
+    /// 模组命名空间的资源从 `mods` 里读（默认用全局的 `modjar::get()`）。测试用自己建的模组 jar 表时调。
+    pub fn with_mods(self, mods: &'static modjar::Jars) -> Self {
+        let _ = mods;
+        todo!("任务 11.6")
     }
 
     /// 同一个 jar 的另一个读取器（给别的线程用）。

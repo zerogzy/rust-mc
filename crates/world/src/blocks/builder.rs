@@ -256,6 +256,17 @@ impl ItemProps {
     }
 }
 
+/// 一个方块标签文件（26.3 `TagFile`）：`data/<ns>/tags/block/<路径>.json` 的原样内容。
+#[derive(Clone, Debug)]
+pub struct TagFile {
+    /// 标签 id（`minecraft:walls`）。
+    pub id: Identifier,
+    /// 从哪来（jar 文件名），报错里用。
+    pub source: String,
+    /// json 原文（可以带 UTF-8 BOM）。
+    pub json: Vec<u8>,
+}
+
 /// 创造模式物品页（26.3 `CreativeModeTab`）：标题的翻译键、图标、按顺序列出的物品（背包编号）。
 #[derive(Clone, Debug)]
 pub struct CreativeTab {
@@ -514,6 +525,15 @@ impl Builder {
         self.reg.by_name.insert(id.as_str(), at);
         self.reg.by_id.insert(id.as_str(), at);
         Ok(base)
+    }
+
+    /// 重建方块标签（design.md D9）：原版标签的原样写法（`data/vanilla_tags.json`）+ 老模块的标签（成员表）+ `files`
+    /// （按顺序，模组 jar 里的），合在一起照 26.3 `TagLoader` 展开：`replace` 为假时加条目、为真时换掉之前的条目；条目是 id
+    /// 或 `#标签`；`required: false` 的条目找不到就跳过；必需的条目找不到时整个标签不加载，写一条含标签名和缺的条目的错误。
+    /// 结果写回每个方块的标签表。
+    pub fn tags(&mut self, files: &[TagFile]) {
+        let _ = files;
+        todo!("任务 11.5")
     }
 
     /// 追加一个物品，返回它在背包里的编号。`block` 给了就是方块物品（放下去是那个方块，编号是方块的默认状态）。

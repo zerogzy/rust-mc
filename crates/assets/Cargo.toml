@@ -10,3 +10,4 @@ serde_json.workspace = true
 glam.workspace = true
 rayon.workspace = true
 world = { workspace = true }
+modjar = { workspace = true }

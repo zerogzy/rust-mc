@@ -1,0 +1,10 @@
+[package]
+name = "modjar"
+version.workspace = true
+edition.workspace = true
+
+# 模组 jar（兼容桥第 1 层，openspec 变更 mod-registry，design.md D9）：扫 run/mods/、读 neoforge.mods.toml、按命名空间读条目。
+
+[dependencies]
+zip.workspace = true
+world = { workspace = true }

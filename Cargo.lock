@@ -166,6 +166,7 @@ name = "assets"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "modjar",
  "png 0.17.16",
  "rayon",
  "serde_json",
@@ -185,6 +186,8 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "glam",
+ "modjar",
+ "serde_json",
  "symphonia",
 ]
 
@@ -1587,6 +1590,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "modjar"
+version = "0.1.0"
+dependencies = [
+ "world",
+ "zip",
+]
+
+[[package]]
 name = "modlist"
 version = "0.1.0"
 dependencies = [
@@ -1601,6 +1612,8 @@ name = "modtest"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "mcwwindows",
+ "modjar",
  "sim",
  "world",
 ]
@@ -2597,6 +2610,7 @@ version = "0.1.0"
 dependencies = [
  "computer",
  "glam",
+ "modjar",
  "modtest",
  "serde",
  "serde_json",
