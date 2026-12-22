@@ -55,9 +55,9 @@ pub struct Opened {
 /// `loaded` = None：不读写存档（基准、自测）。
 pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, dir: &str, ents: &mut crate::entities::World) -> Opened {
     let loaded_or_new = loaded.is_some() || new.is_some();
-    let (sv, saved, edits) = match loaded {
-        Some(l) => (Some(l.save), l.world, l.edits),
-        None => (None, None, Default::default()),
+    let (sv, saved, edits, old_regions) = match loaded {
+        Some(l) => (Some(l.save), l.world, l.edits, l.old_regions),
+        None => (None, None, Default::default(), Vec::new()),
     };
     let seed = saved.as_ref().map(|w| w.seed).or(new.map(|n| n.seed)).unwrap_or(cfg.seed);
     let name = match (&saved, new) {
@@ -92,6 +92,8 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         w.level.restore(&mut lv, &edits);
     }
     streamer.load_edits(edits);
+    // 旧版本的区域文件下次保存时整个重写（规格「旧存档再保存」）
+    streamer.dirty_regions.extend(old_regions);
     let lod = LodStreamer::new(terrain.clone(), ((cfg.view - 1) * 16) as f32, cfg.lod_levels, cfg.pools.clone());
     let mode = match (&saved, new) {
         _ if cfg.bench => GameMode::Spectator,

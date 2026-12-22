@@ -910,6 +910,8 @@ pub struct Loaded {
     pub save: Save,
     pub world: Option<WorldData>,
     pub edits: HashMap<Col, Arc<ColumnEdits>>,
+    /// 版本低于 [`VERSION`] 的区域文件（旧存档）：下次保存时整个重写成新版本（规格「旧存档再保存」），玩家没动过的也写。
+    pub old_regions: Vec<(i32, i32)>,
 }
 
 /// 打开（或新建）一个世界。失败时说明原因，这次就不保存。
@@ -928,6 +930,7 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
         return Err(format!("不认识这个世界的地形（{}）", w.terrain));
     }
     let mut edits = HashMap::new();
+    let mut old_regions = Vec::new();
     let mut seen = HashSet::new();
     for e in fs::read_dir(&rdir).map_err(|e| e.to_string())?.flatten() {
         let n = e.file_name().to_string_lossy().to_string();
@@ -935,7 +938,14 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
         if !seen.insert(base.to_string()) {
             continue;
         }
-        if let Some(cols) = read(&rdir.join(format!("{base}.bin")), decode)? {
+        // decode 已经检查过开头：版本号在第 4..8 字节
+        let with_version = |b: &[u8]| decode(b).map(|c| (u32::from_le_bytes([b[4], b[5], b[6], b[7]]), c));
+        if let Some((version, cols)) = read(&rdir.join(format!("{base}.bin")), with_version)? {
+            if version < VERSION
+                && let Some(&(c, _)) = cols.first()
+            {
+                old_regions.push(region_of(c));
+            }
             edits.extend(cols.into_iter().map(|(c, e)| (c, Arc::new(e))));
         }
     }
@@ -969,7 +979,7 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
             }
         })
         .map_err(|e| e.to_string())?;
-    Ok(Loaded { save: Save { tx: Some(tx), failed, worker: Some(worker), _lock: lock, error: false }, world, edits })
+    Ok(Loaded { save: Save { tx: Some(tx), failed, worker: Some(worker), _lock: lock, error: false }, world, edits, old_regions })
 }
 
 impl Save {
@@ -1672,6 +1682,29 @@ mod tests {
         assert!(e.contains(&(VERSION + 1).to_string()), "{e}");
         assert_eq!(fs::read(&p).unwrap(), newer, "新文件不该被动");
         assert!(!suffix(&p, ".damaged").exists(), "不该改名成 .damaged");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// 版本 2 的样本存档：每个有内容的区域文件都记进 `old_regions`；版本 3 的不记（统一审查第 1 轮 C1）。
+    #[test]
+    fn open_lists_old_regions() {
+        use testkit::*;
+        let root = temp_root("old-regions");
+        copy_sample("save-v2", &root, "w");
+        let files = fs::read_dir(root.join("w").join("regions")).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "bin")).count();
+        let l = open(&root, "w").unwrap();
+        let mut want: Vec<Region> = l.edits.keys().map(|&c| region_of(c)).collect();
+        want.sort();
+        want.dedup();
+        let mut got = l.old_regions.clone();
+        got.sort();
+        assert!(!got.is_empty() && got.len() <= files, "{got:?}");
+        assert_eq!(got, want);
+        drop(l);
+        let mut e = HashMap::new();
+        put(&mut e, IVec3::new(1, 64, 1), world::blocks::reg().default_of("stone").unwrap());
+        write(&root, "v3", &e, world(&Inventory::default(), LevelData::default())).unwrap();
+        assert!(open(&root, "v3").unwrap().old_regions.is_empty());
         fs::remove_dir_all(&root).unwrap();
     }
 }
