@@ -67,6 +67,17 @@ pub fn from_mod_jar(name: &str) -> bool {
     name.contains(':')
 }
 
+/// 照 26.3 `Identifier.parse` 的字符规则看一个名字（模型、贴图）合不合法：在第一个 `:` 断开，没有 `:` 的命名空间是
+/// `minecraft`。本项目内部的记号（`|k` 切段、`#k` 切块）不合法。
+pub fn valid_id(s: &str) -> bool {
+    let (ns, path) = match s.find(':') {
+        Some(0) => ("minecraft", &s[1..]),
+        Some(i) => (&s[..i], &s[i + 1..]),
+        None => ("minecraft", s),
+    };
+    world::id::valid_namespace(ns) && world::id::valid_path(path)
+}
+
 /// 缺失贴图在贴图表里的名字（26.3 `MissingTextureAtlasSprite`，`minecraft:missingno`）。
 pub const MISSING: &str = "missingno";
 
@@ -173,6 +184,15 @@ pub fn parse(v: &Value) -> RawModel {
 
 #[derive(Default)]
 pub struct Models(pub HashMap<String, RawModel>);
+
+impl RawModel {
+    /// 第一个不合法的引用（父模型、贴图名；`#` 开头的贴图键引用不算）。26.3 里这样的模型解析失败，当作找不到。
+    pub fn bad_ref(&self) -> Option<&str> {
+        let parent = self.parent.as_deref().filter(|p| !p.starts_with("builtin/"));
+        let tex = self.textures.values().map(|t| t.name.as_str()).filter(|n| !n.starts_with('#'));
+        parent.into_iter().chain(tex).find(|n| !valid_id(n))
+    }
+}
 
 impl Models {
     /// 自己、父模型、父模型的父模型……

@@ -490,6 +490,21 @@ fn quarter(img: Rgba, k: u32) -> Rgba {
     Rgba { width: 16, height: h, pixels: px }
 }
 
+/// [`pack_texture`] 能不能切这张图：宽高不为 0，动画的帧高不超过图高。
+fn texture_fits(img: &Rgba, meta: &Value) -> Result<(), String> {
+    if img.width == 0 || img.height == 0 {
+        return Err("宽或高是 0".into());
+    }
+    let anim = &meta["animation"];
+    if anim.is_object() {
+        let h = anim["height"].as_u64().unwrap_or(img.width.min(img.height) as u64);
+        if h == 0 || h > img.height as u64 {
+            return Err(format!("动画帧高 {h}，图只有 {} 高", img.height));
+        }
+    }
+    Ok(())
+}
+
 fn pack_texture(name: String, img: Rgba, meta: &Value) -> Packed {
     let anim = &meta["animation"];
     let t = &meta["texture"];
@@ -591,6 +606,13 @@ pub(crate) fn load_textures(jar: &Jar, names: Vec<String>) -> Vec<Packed> {
                     img = quarter(img, k);
                 }
                 let meta = j.read(&crate::asset_path("textures", file, ".png.mcmeta")).map(|b| parse_json(&b)).unwrap_or(Value::Null);
+                // 模组 jar 的贴图：尺寸和动画帧高对不上的（会切出图外）当坏贴图，用缺失贴图
+                if model::from_mod_jar(file)
+                    && let Err(why) = texture_fits(&img, &meta)
+                {
+                    world::log::warn(format!("贴图 {} 坏了（{why}），用缺失贴图", crate::resource::full(file)));
+                    return None;
+                }
                 Some(pack_texture(n, img, &meta))
             },
         )
@@ -617,12 +639,24 @@ pub(crate) fn load_models(jar: &Jar, first: impl Iterator<Item = String>) -> Mod
             .map_init(
                 || jar.another(),
                 |j, n| {
+                    let missing = || model::parse(&serde_json::json!({ "parent": "block/cube_all", "textures": { "all": model::MISSING, "particle": model::MISSING } }));
                     let m = match j.read(&crate::asset_path("models", &n, ".json")) {
+                        // 模组 jar 的模型引用了不合法的名字（26.3 解析失败）：当作找不到
+                        Ok(b) if model::from_mod_jar(&n) => {
+                            let m = model::parse(&parse_json(&b));
+                            match m.bad_ref() {
+                                Some(bad) => {
+                                    world::log::warn(format!("模型 {} 引用的“{bad}”不是合法的名字，画成缺失贴图的方块", crate::resource::full(&n)));
+                                    missing()
+                                }
+                                None => m,
+                            }
+                        }
                         Ok(b) => model::parse(&parse_json(&b)),
                         Err(_) if !model::from_mod_jar(&n) => RawModel::default(),
                         Err(_) => {
                             world::log::warn(format!("模型 {} 找不到，画成缺失贴图的方块", crate::resource::full(&n)));
-                            model::parse(&serde_json::json!({ "parent": "block/cube_all", "textures": { "all": model::MISSING, "particle": model::MISSING } }))
+                            missing()
                         }
                     };
                     (n, m)
@@ -924,6 +958,32 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 模组模型里不合法的引用（本项目内部的 `|k`、`#k` 记号、大写）认得出来（统一审查第 1 轮 A3）。
+    #[test]
+    fn bad_refs_in_mod_models() {
+        assert!(model::valid_id("rmc_test_a:block/x") && model::valid_id("block/x") && model::valid_id(":block/x"));
+        for bad in ["rmc_test_a:block/x|99", "rmc_test_a:block/x#2", "rmc_test_a:Block/X", "a b:c"] {
+            assert!(!model::valid_id(bad), "{bad}");
+        }
+        let m = model::parse(&serde_json::json!({"parent": "block/cube_all", "textures": {"all": "rmc_test_a:block/x|99", "side": "#all"}}));
+        assert_eq!(m.bad_ref(), Some("rmc_test_a:block/x|99"));
+        let m = model::parse(&serde_json::json!({"parent": "block/cube_all", "textures": {"all": "rmc_test_a:block/x", "side": "#all"}}));
+        assert_eq!(m.bad_ref(), None);
+        let m = model::parse(&serde_json::json!({"parent": "rmc_test_a:Block/P"}));
+        assert_eq!(m.bad_ref(), Some("rmc_test_a:Block/P"));
+    }
+
+    /// 切出图外的贴图（动画帧高大于图高、宽高是 0）当坏贴图。
+    #[test]
+    fn textures_that_do_not_fit() {
+        let img = |w: u32, h: u32| Rgba { width: w, height: h, pixels: vec![0; (w * h * 4) as usize] };
+        assert!(texture_fits(&img(16, 16), &Value::Null).is_ok());
+        assert!(texture_fits(&img(16, 32), &serde_json::json!({"animation": {}})).is_ok());
+        assert!(texture_fits(&img(16, 8), &serde_json::json!({"animation": {"height": 16}})).is_err());
+        assert!(texture_fits(&img(16, 16), &serde_json::json!({"animation": {"height": 0}})).is_err());
+        assert!(texture_fits(&img(0, 0), &Value::Null).is_err());
+    }
 
     /// 需要本机有原版 jar；没有就跳过。
     #[test]
