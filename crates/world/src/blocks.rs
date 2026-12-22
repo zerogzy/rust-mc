@@ -93,7 +93,10 @@ pub struct Prop {
 
 #[derive(Clone)]
 pub struct Block {
+    /// 短名：原版是路径，老模块是改动前的名字，模组是完整 id（design.md D5）。按名字比较的代码都比它。
     pub name: &'static str,
+    /// 完整 id：原版 `minecraft:<路径>`，老模块是原模组的 id（`legacy_ids.tsv`），模组是注册时的 id。
+    pub ident: Identifier,
     /// 原版类名链，从自己到基类，用 > 隔开。
     pub class: &'static str,
     pub props: Vec<Prop>,
@@ -191,7 +194,10 @@ pub struct SpecialQuad {
 
 #[derive(Clone)]
 pub struct Item {
+    /// 短名，规则同 [`Block::name`]。
     pub name: &'static str,
+    /// 完整 id，规则同 [`Block::ident`]。
+    pub ident: Identifier,
     /// 放下去是哪个方块；None = 不是方块（工具、锭……）。
     pub block: Option<u16>,
     /// 背包里用的编号：方块的默认状态，或 ITEM_BASE 起的编号。
@@ -319,6 +325,7 @@ fn load() -> Registry {
             }
             Block {
                 name,
+                ident: Identifier::AIR,
                 class,
                 props,
                 base: r.u16() as BlockId,
@@ -376,6 +383,7 @@ fn load() -> Registry {
             };
             Item {
                 name,
+                ident: Identifier::AIR,
                 block,
                 id,
                 wall: Some(r.u16()).filter(|&w| w != 65535),
@@ -405,17 +413,17 @@ fn load() -> Registry {
         }
         let durability = crate::extra::DURABLE.iter().find(|d| d.0 == name).map_or(0, |d| d.1);
         extra.push(items.len() as u16);
-        items.push(Item { name, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability });
+        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability });
     }
     for &(name, max_stack, ..) in crate::guns::ITEMS {
         tabs[10].push(items.len() as u16);
         extra.push(items.len() as u16);
-        items.push(Item { name, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability: 0 });
+        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability: 0 });
     }
     for (name, max_stack, tab) in crate::farm::PLACED {
         let b = blocks.iter().position(|b| b.name == name).unwrap();
         tabs[tab].push(items.len() as u16);
-        items.push(Item { name, block: Some(b as u16), id: blocks[b].base, wall: None, hanging: false, class: "BlockItem", max_stack, durability: 0 });
+        items.push(Item { name, ident: Identifier::AIR, block: Some(b as u16), id: blocks[b].base, wall: None, hanging: false, class: "BlockItem", max_stack, durability: 0 });
     }
     for p in furniture {
         tabs[crate::furniture::TAB].push(items.len() as u16);
@@ -427,7 +435,7 @@ fn load() -> Registry {
             },
             |b| blocks[b as usize].base,
         );
-        items.push(Item { name: p.name, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability });
+        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability });
     }
     // 食物模组：模组自己的页签；和原版同名合并掉的物品不在这里
     for p in food {
@@ -445,18 +453,18 @@ fn load() -> Registry {
             },
             |b| blocks[b as usize].base,
         );
-        items.push(Item { name: p.name, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability });
+        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability });
     }
     // 精妙背包：背包不是方块物品（Shift+右键才放下，client 的 backpack 管），放下的方块收回来还是背包
     for &(name, ..) in crate::backpack::TIERS.iter() {
         tabs[crate::backpack::TAB].push(items.len() as u16);
         extra.push(items.len() as u16);
-        items.push(Item { name, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "BackpackItem", max_stack: 1, durability: 0 });
+        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "BackpackItem", max_stack: 1, durability: 0 });
     }
     for &(name, max_stack) in crate::backpack::UPGRADES {
         tabs[crate::backpack::TAB].push(items.len() as u16);
         extra.push(items.len() as u16);
-        items.push(Item { name, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "UpgradeItem", max_stack, durability: 0 });
+        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "UpgradeItem", max_stack, durability: 0 });
     }
     // WarBorn：护甲是 ArmorItem（一格一件），电子战背包戴背上，望远镜按住右键看远处
     let wb = crate::warborn::PIECES.iter().map(|p| (p.name, "ArmorItem", crate::warborn::TAB));
@@ -464,7 +472,7 @@ fn load() -> Registry {
     for (name, class, tab) in wb {
         tabs[tab].push(items.len() as u16);
         extra.push(items.len() as u16);
-        items.push(Item { name, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class, max_stack: 1, durability: 0 });
+        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class, max_stack: 1, durability: 0 });
     }
     // 科技模组：页签接在食物模组后面
     let tech_tab = crate::food::FIRST_TAB + crate::food::own_tab_count();
@@ -478,7 +486,7 @@ fn load() -> Registry {
             },
             |b| blocks[b as usize].base,
         );
-        items.push(Item { name: p.name, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability });
+        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability });
     }
     for i in 0..items.len() as u16 {
         if !crate::extra::hidden(items[i as usize].name) && !tabs.iter().any(|t| t.contains(&i)) {
@@ -518,9 +526,28 @@ fn load() -> Registry {
     for (branch, log) in logs {
         item_of[branch as usize] = item_of[log as usize];
     }
+    // 完整 id、完整 id 表、别名（design.md D5）：老模块按 legacy_ids.tsv，其余是原版的 minecraft:<名字>
+    let legacy = crate::legacy::load();
+    for b in &mut blocks {
+        b.ident = crate::legacy::ident(&legacy.blocks, b.name);
+    }
+    for it in &mut items {
+        it.ident = crate::legacy::ident(&legacy.items, it.name);
+    }
     let item_names = items.iter().enumerate().map(|(i, it)| (it.name, i as u16)).collect();
     let by_name = blocks.iter().enumerate().map(|(i, b)| (b.name, i as u16)).collect();
-    Registry {
+    // 原版的不进完整 id 表：按路径查短名表（builder.rs 的 registered_block）
+    let own = |id: &Identifier| id.namespace() != crate::id::MINECRAFT;
+    let by_id = blocks.iter().enumerate().filter(|(_, b)| own(&b.ident)).map(|(i, b)| (b.ident.as_str(), i as u16)).collect();
+    let item_ids = items.iter().enumerate().filter(|(_, it)| own(&it.ident)).map(|(i, it)| (it.ident.as_str(), i as u16)).collect();
+    let old = |table: &HashMap<&'static str, Identifier>| -> HashMap<&'static str, &'static str> {
+        let mut m: HashMap<&'static str, &'static str> = table.iter().map(|(&o, id)| (Identifier::of(crate::id::MINECRAFT, o).expect("旧名字").as_str(), id.as_str())).collect();
+        m.extend(crate::legacy::MERGED.iter().copied());
+        m
+    };
+    let (block_alias, item_alias) = (old(&legacy.blocks), old(&legacy.items));
+    // 标签名换成完整 id（不带命名空间的是原版的）
+    let tags = tags.into_iter().map(|(t, i)| (crate::legacy::tag_ident(t).as_str(), i)).collect();    Registry {
         blocks,
         states,
         shapes,
@@ -532,12 +559,12 @@ fn load() -> Registry {
         tabs,
         tags,
         by_name,
-        by_id: HashMap::new(),
-        block_alias: HashMap::new(),
+        by_id,
+        block_alias,
         item_of,
         item_names,
-        item_ids: HashMap::new(),
-        item_alias: HashMap::new(),
+        item_ids,
+        item_alias,
         mod_tabs: Vec::new(),
         extra,
         branch_base,
@@ -563,14 +590,12 @@ impl Registry {
     /// 方块状态所属方块的完整 id（26.3 `BuiltInRegistries.BLOCK.getKey`）：原版是 `minecraft:<路径>`，
     /// 老模块是原模组的 id（design.md D5），模组是注册时的 id。
     pub fn block_ident(&self, state: BlockId) -> Identifier {
-        let _ = state;
-        todo!()
+        self.block(state).ident
     }
 
     /// 物品（背包编号）的完整 id（`BuiltInRegistries.ITEM.getKey`）；不是物品时是 None。
     pub fn item_ident(&self, item: BlockId) -> Option<Identifier> {
-        let _ = item;
-        todo!()
+        self.item_of(item).map(|i| i.ident)
     }
 
     /// 某个方块的默认状态。
@@ -610,8 +635,9 @@ impl Registry {
         out
     }
 
+    /// 方块有没有标签 `tag`：标签名写完整 id，没写命名空间的当 `minecraft`（`logs` 和 `minecraft:logs` 一样）。
     pub fn tag(&self, id: BlockId, tag: &str) -> bool {
-        self.tags.get(tag).is_some_and(|t| self.block(id).tags.contains(t))
+        self.tag_index(tag).is_some_and(|t| self.block(id).tags.contains(&t))
     }
 
     /// 这个方块有哪些标签。

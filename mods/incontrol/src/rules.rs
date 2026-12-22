@@ -72,7 +72,7 @@ impl Expr {
     }
 }
 
-/// 物品、方块、动物的名字列表（去掉 minecraft: 前缀；#开头是标签）。
+/// 物品、方块的名字列表（照写的完整 id 或短名，按注册表解析后比较；#开头是标签）。
 #[derive(Clone, Debug, Default)]
 pub struct Names(Vec<String>);
 
@@ -83,7 +83,6 @@ impl Names {
             let s = v.as_str().or_else(|| v.get("block").or(v.get("item")).or(v.get("tag")).and_then(Value::as_str))?;
             let tag = v.get("tag").is_some() || s.starts_with('#');
             let s = s.trim_start_matches('#');
-            let s = s.strip_prefix("minecraft:").unwrap_or(s);
             Some(if tag { format!("#{s}") } else { s.to_string() })
         };
         Some(Names(match v {
@@ -96,16 +95,19 @@ impl Names {
         let Some(n) = name else { return false };
         self.0.iter().any(|s| match s.strip_prefix('#') {
             Some(t) => id_of(n).is_some_and(|id| reg().tag(id, t)),
-            None => s == n,
+            None => {
+                let r = reg();
+                r.item(s).is_some_and(|i| r.item(n) == Some(i))
+            }
         })
     }
 
     fn block(&self, id: BlockId) -> bool {
         let r = reg();
-        let n = r.block(id).name;
+        let base = r.block(id).base;
         self.0.iter().any(|s| match s.strip_prefix('#') {
             Some(t) => r.tag(id, t),
-            None => s == n,
+            None => r.default_of(s) == Some(base),
         })
     }
 }
@@ -415,7 +417,6 @@ fn stack(v: &Value) -> Result<(String, u8), String> {
             }
         }
     };
-    let n = n.strip_prefix("minecraft:").unwrap_or(&n).to_string();
     if Stack::named(&n, 1).is_none() {
         return Err(format!("没有物品 {n}"));
     }
@@ -555,7 +556,7 @@ fn parse(v: &Value) -> Result<Rule, String> {
             }
             "setblock" => {
                 let s = v.as_str().or_else(|| v.get("block").and_then(Value::as_str)).ok_or("setblock 认不出")?;
-                a.set_block = Some(id_of(s.strip_prefix("minecraft:").unwrap_or(s)).ok_or_else(|| format!("没有方块 {s}"))?);
+                a.set_block = Some(id_of(s).ok_or_else(|| format!("没有方块 {s}"))?);
             }
             "healthset" => a.health[0] = Some(num(v).map(|f| f as f32).filter(|f| f.is_finite()).ok_or("healthset 要是数")?),
             "healthmultiply" => a.health[1] = Some(num(v).map(|f| f as f32).filter(|f| f.is_finite()).ok_or("healthmultiply 要是数")?),
@@ -650,13 +651,14 @@ mod tests {
         }
         let ok = one(r#"{"potion": "minecraft:speed,100,1", "item": "minecraft:diamond", "itemcount": "2-5"}"#).unwrap();
         assert_eq!(ok.acts.potion, [("speed".to_string(), 100, 1)]);
-        assert_eq!(ok.acts.add, [("diamond".to_string(), 2, 5)]);
+        assert_eq!(ok.acts.add, [("minecraft:diamond".to_string(), 2, 5)]);
+        // 物品名照写的存（不去掉 minecraft:，design.md D5），查的时候按注册表解析
         // itemcount 下限 0 保留（可能不掉），上限 64 能过
         let ok = one(r#"{"item": "minecraft:diamond", "itemcount": "0-64"}"#).unwrap();
-        assert_eq!(ok.acts.add, [("diamond".to_string(), 0, 64)]);
+        assert_eq!(ok.acts.add, [("minecraft:diamond".to_string(), 0, 64)]);
         // 两种写法的数量上下限一样：1 到 64
         let ok = one(r#"{"give": ["64 minecraft:diamond", {"item": "minecraft:diamond", "count": 64}, "1 minecraft:diamond"]}"#).unwrap();
-        assert_eq!(ok.acts.give, [("diamond".to_string(), 64), ("diamond".to_string(), 64), ("diamond".to_string(), 1)]);
+        assert_eq!(ok.acts.give, [("minecraft:diamond".to_string(), 64), ("minecraft:diamond".to_string(), 64), ("minecraft:diamond".to_string(), 1)]);
     }
 
     #[test]

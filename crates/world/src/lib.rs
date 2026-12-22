@@ -18,6 +18,7 @@ pub mod tech;
 mod pack;
 pub mod guns;
 pub mod id;
+mod legacy;
 pub mod light;
 pub mod lod;
 pub mod mesh;

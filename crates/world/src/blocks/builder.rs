@@ -382,6 +382,7 @@ impl Builder {
         let s = props.sound.unwrap_or(SoundType::STONE);
         self.reg.blocks.push(Block {
             name: id.as_str(),
+            ident: id,
             class: "ModBlock",
             props: list,
             base,
@@ -437,7 +438,7 @@ impl Builder {
             }
         };
         let class = if block.is_some() { "BlockItem" } else { "Item" };
-        r.items.push(Item { name: id.as_str(), block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability });
+        r.items.push(Item { name: id.as_str(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability });
         r.item_names.insert(id.as_str(), k);
         r.item_ids.insert(id.as_str(), k);
         Ok(inv)
@@ -605,6 +606,15 @@ impl Registry {
             }
             full = alias.get(full)?;
         }
+    }
+
+    /// 标签名 → 标签下标；没写命名空间的当 `minecraft`，不分配内存。
+    pub(crate) fn tag_index(&self, tag: &str) -> Option<u16> {
+        let (ns, path) = split(tag);
+        if ns != crate::id::MINECRAFT || tag.starts_with("minecraft:") {
+            return self.tags.get(tag).copied();
+        }
+        self.tags.get(Joined::new(ns, path).as_str()).copied()
     }
 
     /// 名字 → 方块下标。名字可以是短名（原版路径、老模块的旧名字）、完整 id 或别名。
