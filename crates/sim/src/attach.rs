@@ -19,9 +19,9 @@ impl<T: Clone + Send + Sync + serde::Serialize + serde::de::DeserializeOwned + '
 
 /// 附件类型（NeoForge `AttachmentType`）：建默认值的方法、随不随存档、死后保留不保留。
 pub struct AttachmentType<T> {
-    default: fn() -> T,
-    serialize: bool,
-    copy_on_death: bool,
+    pub(crate) default: fn() -> T,
+    pub(crate) serialize: bool,
+    pub(crate) copy_on_death: bool,
 }
 
 /// [`AttachmentType::builder`] 返回的。
@@ -73,7 +73,8 @@ pub trait Value: Send + Sync {
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
     fn into_any(self: Box<Self>) -> Box<dyn Any>;
-    fn json(&self) -> serde_json::Value;
+    /// 存档写法；写不出来（比如键不是字符串的 map）时返回原因。
+    fn json(&self) -> Result<serde_json::Value, String>;
 }
 
 impl<T: AttachData> Value for T {
@@ -89,8 +90,8 @@ impl<T: AttachData> Value for T {
     fn into_any(self: Box<Self>) -> Box<dyn Any> {
         self
     }
-    fn json(&self) -> serde_json::Value {
-        serde_json::to_value(self).unwrap_or(serde_json::Value::Null)
+    fn json(&self) -> Result<serde_json::Value, String> {
+        serde_json::to_value(self).map_err(|e| e.to_string())
     }
 }
 
@@ -270,8 +271,20 @@ impl Attachments {
     }
 
     /// 存档：只写注册时给了存档写法的，`{ "<id>": <JSON> }`；一个也没有时返回 None（存档里不写这个键）。
+    /// 写不出来的写一条含附件 id 的警告、不写进存档（不写成 null，免得读档时才发现）。
     pub fn save(&self) -> Option<serde_json::Map<String, serde_json::Value>> {
-        let map: serde_json::Map<_, _> = self.items.iter().filter(|(m, _)| m.serialize).map(|(m, v)| (m.id.to_string(), v.json())).collect();
+        let map: serde_json::Map<_, _> = self
+            .items
+            .iter()
+            .filter(|(m, _)| m.serialize)
+            .filter_map(|(m, v)| match v.json() {
+                Ok(j) => Some((m.id.to_string(), j)),
+                Err(e) => {
+                    world::log::warn(&format!("存档：附件 {} 写不出来（{e}），这次不存", m.id));
+                    None
+                }
+            })
+            .collect();
         (!map.is_empty()).then_some(map)
     }
 
@@ -282,8 +295,8 @@ impl Attachments {
         for (id, v) in map {
             match hooks.attachment_type(id) {
                 None => world::log::warn(&format!("读档：认不得附件类型 {id}，跳过")),
-                // 照 deserializeAttachments：没有存档写法的类型不读
-                Some(k) if !k.0.serialize => {}
+                // 照 deserializeAttachments：没有存档写法的类型不读，记一条错误
+                Some(k) if !k.0.serialize => world::log::warn(&format!("读档：附件类型 {id} 不随存档，跳过")),
                 Some(k) => match (k.0.from_json)(v.clone()) {
                     Ok(v) => {
                         out.put(k.0, v);

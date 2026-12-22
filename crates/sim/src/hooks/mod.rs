@@ -174,6 +174,10 @@ impl Registrar<'_> {
     /// 同一个 id 注册两次由 `build` 报错，报错里含有这个 id；出错时返回的键不能用。
     pub fn attachment<T: AttachData>(&mut self, path: &str, ty: AttachmentType<T>) -> AttachKey<T> {
         let id = self.own_id("附件类型", path).unwrap_or(Identifier::AIR);
+        // NeoForge `AttachmentType.Builder#build`："copyOnDeath requires a serializer"
+        if ty.copy_on_death && !ty.serialize {
+            self.errors.push(format!("模组 {} 注册附件类型 {id}：标了死后保留（copy_on_death）却不随存档（serialize），NeoForge 不允许", self.mod_id));
+        }
         let meta = crate::attach::Meta::of(id, ty);
         if id != Identifier::AIR {
             if self.hooks.attachments.iter().any(|m| m.id == id) {
