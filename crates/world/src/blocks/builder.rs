@@ -1189,6 +1189,31 @@ mod tests {
         assert!(found >= 12);
     }
 
+    /// `lookup`、`tag_index` 先直接查短名表才和先查完整 id 结果一样，靠的是这几张表的键：短名表里带 `:` 的
+    /// （模组的名字）在完整 id 表里也有、指向同一个下标；按路径的标签表的键都不带 `:`。
+    #[test]
+    fn short_tables_agree_with_full_ids() {
+        let mut b = with_widget();
+        let json = br#"{"values": ["rmc_test_a:widget", "minecraft:stone"]}"#.to_vec();
+        b.tags(&[
+            TagFile { id: id("rmc_test_a:shiny"), source: "测试".into(), json: json.clone() },
+            TagFile { id: id("minecraft:rmc_test_shiny"), source: "测试".into(), json },
+        ]);
+        let r = b.finish().unwrap();
+        let colon = r.by_name.iter().filter(|(n, _)| n.contains(':')).collect::<Vec<_>>();
+        assert!(!colon.is_empty(), "要有模组的方块名，测试才有意义");
+        for (n, i) in colon {
+            assert_eq!(r.by_id.get(n), Some(i), "方块 {n}");
+        }
+        let colon = r.item_names.iter().filter(|(n, _)| n.contains(':')).collect::<Vec<_>>();
+        assert!(!colon.is_empty(), "要有模组的物品名，测试才有意义");
+        for (n, i) in colon {
+            assert_eq!(r.item_ids.get(n), Some(i), "物品 {n}");
+        }
+        assert!(r.short_tags.contains_key("rmc_test_shiny") && r.tags.contains_key("rmc_test_a:shiny"));
+        assert!(r.short_tags.keys().all(|t| !t.contains(':')));
+    }
+
     #[test]
     fn install_freezes() {
         let cell = RegCell::new();
