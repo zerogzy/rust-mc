@@ -16,8 +16,14 @@ pub use mcwwindows;
 /// 窗户模组 jar 的文件名（mod-resources「不随程序分发」）。
 pub const WINDOWS_JAR: &str = "mcw-windows-2.4.3-mc26.3neoforge.jar";
 
-/// 本机 `run/mods/` 里窗户 jar 的路径。jar 不在时 panic，信息里写明缺 [`WINDOWS_JAR`]、要放到 `run/mods`。
+/// 本机 `run/mods/` 里窗户 jar 的路径（[`windows_jar_in`] 找 `run/mods`）。
 pub fn windows_jar() -> std::path::PathBuf {
+    todo!("任务 11.3")
+}
+
+/// 目录 `dir` 里窗户 jar 的路径。jar 不在时 panic，信息里写明缺 [`WINDOWS_JAR`]、要放到 `run/mods`（和找的是哪个目录）。
+pub fn windows_jar_in(dir: &std::path::Path) -> std::path::PathBuf {
+    let _ = dir;
     todo!("任务 11.3")
 }
 
