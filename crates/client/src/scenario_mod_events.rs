@@ -725,6 +725,144 @@ fn death_effects_gone_after_respawn() {
     assert!(!c.player.vitals.effects.iter().any(|e| e.0 == Effect::Speed), "重生后玩家身上不应有速度效果：{:?}", c.player.vitals.effects);
 }
 
+// ---------------- 往玩家物品栏里加物品的命令（openspec 变更 vanilla-parity） ----------------
+
+/// 玩家每刻事件：交出 `InventoryAdd`：`n` 个钻石，后续命令是"提示 满了"。
+fn add_diamonds(ctx: &mut sim::hooks::Ctx<'_>, n: i32) {
+    ctx.cmd(Cmd::InventoryAdd { item: Stack::named("diamond", 1).unwrap(), count: n, or_else: vec![Cmd::Message("满了".to_string())] });
+}
+
+fn add_100(r: &mut Registrar) {
+    r.on::<PlayerTick>(Prio::Normal, |_, ctx| add_diamonds(ctx, 100));
+}
+const ADD_100: ModDef = ModDef { id: "add100", deps: &[], init: add_100 };
+
+fn add_0(r: &mut Registrar) {
+    r.on::<PlayerTick>(Prio::Normal, |_, ctx| add_diamonds(ctx, 0));
+}
+const ADD_0: ModDef = ModDef { id: "add0", deps: &[], init: add_0 };
+
+fn add_3(r: &mut Registrar) {
+    r.on::<PlayerTick>(Prio::Normal, |_, ctx| add_diamonds(ctx, 3));
+}
+const ADD_3: ModDef = ModDef { id: "add3", deps: &[], init: add_3 };
+
+/// 走一刻玩家每刻事件（client 每刻的真实路径，交出的命令当场执行）；返回这一刻里出现过的世界事件。
+fn run_add(g: &mut Rig) -> Vec<Event> {
+    g.lv.events.clear();
+    assert!(g.it.note.is_none(), "前提：开始时没有提示");
+    hooks::player_tick(1000, &mut g.p, &mut g.inv, &mut g.w, &mut g.lv, &mut g.it.note);
+    g.lv.events.drain(..).collect()
+}
+
+/// 生存模式玩家站在 (0.5,64,0.5)，物品栏 36 格和副手清空。
+fn empty_rig(mods: &[&ModDef]) -> Rig {
+    let mut g = Rig::on_stone(mods);
+    g.inv.items = [None; 36];
+    g.inv.offhand = None;
+    g
+}
+
+// mod-events / 往玩家物品栏里加物品的命令 / 超过一组的拆开放
+#[test]
+fn inventory_add_splits_over_a_stack() {
+    clear_all();
+    let mut g = empty_rig(&[&ADD_100]);
+    let log = run_add(&mut g);
+    let s = snapshot(&g.inv);
+    assert_eq!(s[0], Some(("diamond", 64)), "第 1 格应是 64 个钻石：{s:?}");
+    assert_eq!(s[1], Some(("diamond", 36)), "第 2 格应是 36 个钻石：{s:?}");
+    assert!(s[2..].iter().all(|x| x.is_none()), "其余格应是空的：{s:?}");
+    assert!(g.inv.offhand.is_none(), "副手应是空的");
+    assert_eq!(g.it.note, None, "快捷栏上方不应有提示");
+    assert_eq!(on_ground(&log, "diamond"), 0, "地上不应有钻石");
+}
+
+// mod-events / 往玩家物品栏里加物品的命令 / 没全放进去时执行后续命令
+#[test]
+fn inventory_add_partial_runs_or_else() {
+    clear_all();
+    let mut g = empty_rig(&[&ADD_100]);
+    const EMPTY: usize = 20;
+    for (i, s) in g.inv.items.iter_mut().enumerate() {
+        if i != EMPTY {
+            *s = Some(stack("stone", 64));
+        }
+    }
+    let log = run_add(&mut g);
+    let s = snapshot(&g.inv);
+    assert_eq!(s[EMPTY], Some(("diamond", 64)), "空着的那一格应是 64 个钻石：{s:?}");
+    assert!(s.iter().enumerate().filter(|(i, _)| *i != EMPTY).all(|(_, x)| *x == Some(("stone", 64))), "其余格应还是石头：{s:?}");
+    assert_eq!(g.it.note.as_deref(), Some("满了"), "快捷栏上方的提示");
+    assert_eq!(on_ground(&log, "diamond"), 0, "地上不应有钻石");
+}
+
+// mod-events / 往玩家物品栏里加物品的命令 / 数量是 0 时不成功
+#[test]
+fn inventory_add_zero_fails() {
+    clear_all();
+    let mut g = empty_rig(&[&ADD_0]);
+    run_add(&mut g);
+    assert!(inv_contents(&g.inv).is_empty(), "物品栏应还是空的：{:?}", inv_contents(&g.inv));
+    assert_eq!(g.it.note.as_deref(), Some("满了"), "快捷栏上方的提示");
+}
+
+// mod-events / 往玩家物品栏里加物品的命令 / 创造模式放不下也算成功
+#[test]
+fn inventory_add_creative_full_succeeds() {
+    clear_all();
+    let mut g = empty_rig(&[&ADD_3]);
+    g.p = Player::new(g.p.pos, GameMode::Creative);
+    for s in g.inv.items.iter_mut() {
+        *s = Some(stack("stone", 64));
+    }
+    let before = snapshot(&g.inv);
+    let log = run_add(&mut g);
+    assert_eq!(snapshot(&g.inv), before, "物品栏不应有变化");
+    assert!(g.inv.offhand.is_none(), "副手也不应多出东西");
+    assert_eq!(g.it.note, None, "快捷栏上方不应有提示");
+    assert_eq!(on_ground(&log, "diamond"), 0, "地上不应有钻石");
+}
+
+// ---------------- 在玩家身上生成掉落物的命令（openspec 变更 vanilla-parity） ----------------
+
+fn spawn_3(r: &mut Registrar) {
+    r.on::<PlayerTick>(Prio::Normal, |_, ctx| ctx.cmd(Cmd::SpawnAtPlayer { item: Stack::named("diamond", 1).unwrap(), count: 3, dy: 1.05 }));
+}
+const SPAWN_3: ModDef = ModDef { id: "spawn3", deps: &[], init: spawn_3 };
+
+fn spawn_0(r: &mut Registrar) {
+    r.on::<PlayerTick>(Prio::Normal, |_, ctx| ctx.cmd(Cmd::SpawnAtPlayer { item: Stack::named("diamond", 1).unwrap(), count: 0, dy: 1.05 }));
+}
+const SPAWN_0: ModDef = ModDef { id: "spawn0", deps: &[], init: spawn_0 };
+
+// mod-events / 在玩家身上生成掉落物的命令 / 在玩家身上生成掉落物
+#[test]
+fn spawn_at_player_drops() {
+    clear_all();
+    let mut g = Rig::on_stone(&[&SPAWN_3]);
+    assert_eq!(g.p.pos, DVec3::new(0.5, 64.0, 0.5), "前提：玩家站在 (0.5,64,0.5)");
+    let log = run_add(&mut g);
+    let thrown: Vec<_> = log.iter().filter_map(|e| if let Event::Throw { pos, vel, stack } = e { Some((*pos, *vel, *stack)) } else { None }).collect();
+    assert_eq!(throws(&log), BTreeMap::from([("diamond", 3)]), "应掉出 3 个钻石，别的不掉：{thrown:?}");
+    assert_eq!(on_ground(&log, "diamond"), 3, "地上的钻石应正好 3 个");
+    for (pos, vel, _) in &thrown {
+        assert!((*pos - DVec3::new(0.5, 65.05, 0.5)).length() < 1e-6, "起点应在 (0.5,65.05,0.5)：{pos}");
+        assert!((vel.y - 0.2).abs() < 1e-6, "竖直初速度应是 0.2：{vel}");
+        assert!((-0.1..0.1).contains(&vel.x) && (-0.1..0.1).contains(&vel.z), "水平初速度应在 -0.1 到 0.1 之间：{vel}");
+    }
+}
+
+// mod-events / 在玩家身上生成掉落物的命令 / 数量是 0 时不生成
+#[test]
+fn spawn_at_player_zero_nothing() {
+    clear_all();
+    let mut g = Rig::on_stone(&[&SPAWN_0]);
+    let log = run_add(&mut g);
+    assert_eq!(on_ground(&log, "diamond"), 0, "不应有钻石掉落物");
+    assert!(pops(&log).is_empty() && throws(&log).is_empty() && scatters(&log).is_empty(), "不应有任何掉落物：{log:?}");
+}
+
 // ---------------- 改玩家的附件（openspec 变更 mod-registry，任务 8.2） ----------------
 
 thread_local! {

@@ -676,6 +676,12 @@ pub enum Cmd {
     /// 把持有者上的附件整值换成 `value`（照 `setData`，执行时 clone 一份放进去）。持有者是方块实体而那一格没有时丢掉、写警告。
     /// 用 [`Cmd::set_data`] 建。
     SetData { holder: Holder, key: AnyKey, value: Shared },
+    /// 往玩家物品栏里加 `count` 个 `item`（`item.count` 不看），照 26.3 `Inventory.add(ItemStack)`。
+    /// 没全放进去（原版返回 false）时接着执行 `or_else`（vanilla-parity design.md D4）。
+    InventoryAdd { item: Stack, count: i32, or_else: Vec<Cmd> },
+    /// 在玩家身上生成 `count` 个 `item` 的掉落物，照 26.3 `Entity.spawnAtLocation(ItemStack, float)`：
+    /// 位置是玩家坐标、y 加 `dy`（vanilla-parity design.md D4）。
+    SpawnAtPlayer { item: Stack, count: i32, dy: f32 },
 }
 
 impl Cmd {

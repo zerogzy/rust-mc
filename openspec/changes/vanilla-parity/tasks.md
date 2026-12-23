@@ -37,14 +37,14 @@
 - [x] 3.2 派子代理改 `crates/client/src/scenario_mod_events.rs`：「玩家每刻事件（含死着、睡着）」的 2 个场景（原来「玩家每刻事件」的"每刻一次"的测试留着、注释换成新需求名；"死了和睡觉时不触发"的两个测试随旧需求删掉，换成"死着和睡着时照常触发"）；「死着的玩家照常收到命令」的 3 个场景。告诉它怎么用 `testkit` 让玩家死亡、睡觉、重生，怎么看地上的掉落。验证：测试能编译；新场景因为还没实现而失败。
 - [x] 3.3 实现（design.md D2、D3）：`hooks::player_tick` 去掉死着、睡着的提前返回；`settle_death`、新的世界事件、三处调用；`check_death` 去掉撒东西；`Camera::respawn` 清空物品栏。按 3.1 的清单改单元测试。验证：`cargo test -p client --bins scenario_mod_events` 通过；提交前 `cargo test -p client`、`cargo test -p sim` 通过。
 - [x] 3.4 提交前自查（同 2.4 的三项；稳定性能必查项里看每刻的路径：`settle_death` 在玩家活着时只是一次判断）。验证：查出的问题已改掉。
-- [ ] 3.5 源码对照：照文件开头的做法，对照 design.md D2、D3 列的源文件。验证：`review.md` 里有这一组的对照意见和处理。
+- [x] 3.5 源码对照：照文件开头的做法，对照 design.md D2、D3 列的源文件。验证：`review.md` 里有这一组的对照意见和处理。
 
 ## 4. 两条新命令（能力 `mod-events` 的「往玩家物品栏里加物品的命令」「在玩家身上生成掉落物的命令」「处理器通过命令改动世界」）
 
-- [ ] 4.1 主代理写接口定义（design.md D4）：`sim::hooks::Cmd` 加 `InventoryAdd`、`SpawnAtPlayer`，`for_player()` 对它们为真，`modapi` 照常导出；client 的 `apply` 里两支先写 `todo!()`；`Inventory` 上按 `i32` 数量加的方法签名（函数体 `todo!()`）。先 grep 出对 `Cmd` 做穷尽匹配、或者手工解释命令的地方（`crates/modtest`、各场景测试的辅助函数），一起补上分支。验证：`cargo check --workspace --all-targets` 通过。
-- [ ] 4.2 派子代理在 `crates/client/src/scenario_mod_events.rs` 加「往玩家物品栏里加物品的命令」的 4 个场景（超过一组的拆开放、没全放进去时执行后续命令、数量是 0 时不成功、创造模式放不下也算成功）和「在玩家身上生成掉落物的命令」的 2 个场景（在玩家身上生成掉落物、数量是 0 时不生成）；「处理器通过命令改动世界」只是在命令清单里加了这两条的名字，原有 5 个场景的测试不动。验证：测试能编译，新场景因为 `todo!()` 而失败。
-- [ ] 4.3 实现（design.md D4）：`Inventory` 的新方法（单元测试逐条对照 `Inventory.add`：先叠选中格、再副手、再第 0 到 35 格，没有能叠的放第一个空格；一轮没放进去就停；创造模式丢掉剩下的算成功；数量小于等于 0 不成功）；`apply` 的两支；`SpawnAtPlayer` 的拆分和 64 个的上限（单元测试：300 个拆成 255 + 45；超过上限时写一条警告）。验证：`cargo test -p client --bins scenario_mod_events` 通过；提交前 `cargo test -p client`、`cargo test -p sim`、`cargo test -p modtest` 通过，`cargo check --workspace --all-targets` 通过。
-- [ ] 4.4 提交前自查（同 2.4 的三项；坏数据：`count` 是 `i32::MAX`、`i32::MIN` 时不卡、不崩，各有一个单元测试）。验证：查出的问题已改掉。
+- [x] 4.1 主代理写接口定义（design.md D4）：`sim::hooks::Cmd` 加 `InventoryAdd`、`SpawnAtPlayer`，`for_player()` 对它们为真，`modapi` 照常导出；client 的 `apply` 里两支先写 `todo!()`；`Inventory` 上按 `i32` 数量加的方法签名（函数体 `todo!()`）。先 grep 出对 `Cmd` 做穷尽匹配、或者手工解释命令的地方（`crates/modtest`、各场景测试的辅助函数），一起补上分支。验证：`cargo check --workspace --all-targets` 通过。
+- [x] 4.2 派子代理在 `crates/client/src/scenario_mod_events.rs` 加「往玩家物品栏里加物品的命令」的 4 个场景（超过一组的拆开放、没全放进去时执行后续命令、数量是 0 时不成功、创造模式放不下也算成功）和「在玩家身上生成掉落物的命令」的 2 个场景（在玩家身上生成掉落物、数量是 0 时不生成）；「处理器通过命令改动世界」只是在命令清单里加了这两条的名字，原有 5 个场景的测试不动。验证：测试能编译，新场景因为 `todo!()` 而失败。
+- [x] 4.3 实现（design.md D4）：`Inventory` 的新方法（单元测试逐条对照 `Inventory.add`：先叠选中格、再副手、再第 0 到 35 格，没有能叠的放第一个空格；一轮没放进去就停；创造模式丢掉剩下的算成功；数量小于等于 0 不成功）；`apply` 的两支；`SpawnAtPlayer` 的拆分和 64 个的上限（单元测试：300 个拆成 255 + 45；超过上限时写一条警告）。验证：`cargo test -p client --bins scenario_mod_events` 通过；提交前 `cargo test -p client`、`cargo test -p sim`、`cargo test -p modtest` 通过，`cargo check --workspace --all-targets` 通过。
+- [x] 4.4 提交前自查（同 2.4 的三项；坏数据：`count` 是 `i32::MAX`、`i32::MIN` 时不卡、不崩，各有一个单元测试）。验证：查出的问题已改掉。
 - [ ] 4.5 源码对照：对照 design.md D4 列的源文件。验证：`review.md` 里有这一组的对照意见和处理。
 
 ## 5. InControl 的间隔计数、give 和 drop（能力 `incontrol-rules` 的「玩家效果规则按每个玩家的刻数看」「give 和 drop 的物品写法」「give 和 drop 有几项时只挑一项」「give 给物品的做法」；原来的「玩家效果规则按间隔看」删掉）

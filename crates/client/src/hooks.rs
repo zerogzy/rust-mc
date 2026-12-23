@@ -84,11 +84,41 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
             Cmd::SetData { holder: sim::hooks::Holder::Player, key, value } => {
                 p.attachments.set_any(key, &*value.0);
             }
+            Cmd::InventoryAdd { item, count, or_else } => {
+                if !inv.add_count(item, count, p.mode == sim::player::GameMode::Creative) {
+                    apply(or_else, p, inv, w, lv, note);
+                }
+            }
+            Cmd::SpawnAtPlayer { item, count, dy } => spawn_at(p, item, count, dy, lv),
             _ => {}
         }
     }
     if !blocks.is_empty() {
         crate::interact::edit(w, lv, |e| e.run(blocks));
+    }
+}
+
+/// `SpawnAtPlayer` 最多拆成几个掉落物（每个最多 255 个）；规则里写了离谱的数量时不卡死（vanilla-parity design.md D4）。
+pub const SPAWN_SPLIT_MAX: i32 = 64;
+
+/// 照 26.3 `Entity.spawnAtLocation(ItemStack, float)`：在玩家坐标加 `(0, dy, 0)` 生成掉落物，初速度 x、z 各在 [-0.1, 0.1)、
+/// y 是 0.2（`ItemEntity` 的构造），拾取延迟 10 刻（`fx` 处理 `Throw` 时给）。数量小于等于 0 什么也不做（空的物品）。
+/// 一个掉落物最多 255 个，多的拆开，位置相同、初速度各自随机；最多拆 [`SPAWN_SPLIT_MAX`] 个，再多的丢掉、写一条警告。
+fn spawn_at(p: &Player, item: sim::item::Stack, count: i32, dy: f32, lv: &mut Level) {
+    let pos = p.pos + glam::DVec3::new(0.0, dy as f64, 0.0);
+    let mut left = count;
+    for _ in 0..SPAWN_SPLIT_MAX {
+        if left <= 0 {
+            return;
+        }
+        let n = left.min(255);
+        let vx = lv.float() as f64 * 0.2 - 0.1;
+        let vz = lv.float() as f64 * 0.2 - 0.1;
+        lv.events.push(Ev::Throw { pos, vel: glam::DVec3::new(vx, 0.2, vz), stack: sim::item::Stack { count: n as u8, ..item } });
+        left -= n;
+    }
+    if left > 0 {
+        world::log::warn(format!("在玩家身上生成 {} 个 {} 超过上限 {}，多出的 {left} 个丢掉", count, item.name(), SPAWN_SPLIT_MAX * 255));
     }
 }
 
@@ -193,6 +223,45 @@ mod tests {
         settle_death(&p, &mut inv, &mut lv);
         assert_eq!(scattered(&lv), 0);
         assert!(inv.items[0].is_some());
+    }
+
+    fn throws(lv: &Level) -> Vec<(glam::DVec3, glam::DVec3, u8)> {
+        lv.events.iter().filter_map(|e| if let Ev::Throw { pos, vel, stack } = e { Some((*pos, *vel, stack.count)) } else { None }).collect()
+    }
+
+    /// 300 个拆成 255 + 45，位置相同，初速度 y 是 0.2、x 和 z 在 [-0.1, 0.1)（vanilla-parity design.md D4）。
+    #[test]
+    fn spawn_at_splits() {
+        let p = Player::new(glam::DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+        let mut lv = Level::new(1);
+        spawn_at(&p, diamonds(1), 300, 1.05, &mut lv);
+        let t = throws(&lv);
+        assert_eq!(t.iter().map(|t| t.2).collect::<Vec<_>>(), [255, 45]);
+        for (pos, vel, _) in &t {
+            assert_eq!(*pos, glam::DVec3::new(0.5, 64.0 + 1.05f32 as f64, 0.5));
+            assert_eq!(vel.y, 0.2);
+            assert!((-0.1..0.1).contains(&vel.x) && (-0.1..0.1).contains(&vel.z), "{vel}");
+        }
+    }
+
+    /// 坏数据：超过 64 个掉落物的部分丢掉、写一条警告；`i32::MAX`、`i32::MIN` 不卡、不崩。
+    #[test]
+    fn spawn_at_limits() {
+        let p = Player::new(glam::DVec3::ZERO, GameMode::Survival);
+        let mut lv = Level::new(1);
+        let log = world::log::Capture::start();
+        spawn_at(&p, diamonds(1), SPAWN_SPLIT_MAX * 255, 0.0, &mut lv);
+        assert_eq!(throws(&lv).len(), 64);
+        assert!(!log.has("多出的"), "正好 64 个不写警告");
+        lv.events.clear();
+        spawn_at(&p, diamonds(1), i32::MAX, 0.0, &mut lv);
+        assert_eq!(throws(&lv).len(), 64);
+        assert_eq!(throws(&lv).iter().map(|t| t.2 as i32).sum::<i32>(), 64 * 255);
+        assert!(log.has(&format!("多出的 {} 个丢掉", i32::MAX - 64 * 255)));
+        lv.events.clear();
+        spawn_at(&p, diamonds(1), i32::MIN, 0.0, &mut lv);
+        spawn_at(&p, diamonds(1), 0, 0.0, &mut lv);
+        assert!(lv.events.is_empty());
     }
 
     /// 掉出去的顺序：主栏、副手、盔甲（脚到头），再鼠标上、合成格、饰品格（vanilla-parity design.md D3）。
