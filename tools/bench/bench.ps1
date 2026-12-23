@@ -29,7 +29,8 @@
 #      （20 个逻辑核）；别的机器要用 -Affinity 明确给出 P 核的掩码。跑起来以后查一次子进程的亲和性和优先级，对不上就结束它
 #      （按 PID，只结束自己启动的）并报错退出。
 #   3. 退出码不是 0、超过 -RunTimeoutSeconds、输出里读不出数字，都报错退出。
-#   4. 跑完立刻再按第 1 步查一次进程：查到了（跑的过程中开始的编译、测试程序），这一轮作废。
+#   4. 跑完立刻再按第 1 步查一次进程：查到了（跑的过程中开始的编译、测试程序），这一轮作废。跑的过程中后台平均占了几个核
+#      （前后两次 GetSystemTimes 之差减去 exe 自己用的 CPU）逐轮记进输出，只记录、不作废：中途开始又中途结束的负载靠它看出来。
 #
 # 交替：单数轮先跑对照、双数轮先跑改后。跑完时查到别的负载的轮，和任何一项是这个 exe 各轮中位数 2 倍以上（量级翻倍）的轮，
 # 整轮作废、补跑，一共最多补 -Rounds 轮，补完还不够就报错退出。作废的轮和原因在输出里列出来。
@@ -331,6 +332,10 @@ function Invoke-Once([string]$Exe, [string[]]$ExeArgs, [string]$Root, [int]$Inde
     $psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
     $psi.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
     $psi.WorkingDirectory = if ($Root) { $Root } else { Split-Path $Exe -Parent }
+    # 跑的过程中后台占了几个核：前后两次全机忙的 CPU 之差，减去 exe 自己用的，按运行时长折算。只记进输出，不拿来作废
+    # （本机不编译时后台就在 1.7～7.7 个核之间跳，编译、测试程序靠跑完再查进程）。没找到 exe 进程时不知道它自己用了多少，记成空。
+    $busy0 = Get-BusyCpuSeconds
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     $p = [Diagnostics.Process]::Start($psi)
     $child = $null
     try {
@@ -345,6 +350,7 @@ function Invoke-Once([string]$Exe, [string[]]$ExeArgs, [string]$Root, [int]$Inde
             $c = @(Get-MyChildren $p $exeBase | Where-Object { -not $_.Path -or $_.Path -eq $Exe })
             if ($c.Count) {
                 $child = $c[0]
+                $null = $child.Handle   # 拿住句柄：exe 退出以后还要读它用掉的 CPU
                 # 优先级是建进程时一起设的，亲和性要等进程建出来以后才设：刚起来的一小段时间里读到的可能还是默认值（全部核）。
                 # 对不上就每 50 毫秒重读，1 秒内对上了算对；一直对不上才报错。
                 $rereadUntil = (Get-Date).AddSeconds(1)
@@ -378,6 +384,19 @@ function Invoke-Once([string]$Exe, [string[]]$ExeArgs, [string]$Root, [int]$Inde
             exit 1   # finally 里结束它
         }
         $p.WaitForExit()
+        $busy1 = Get-BusyCpuSeconds
+        $secs = $clock.Elapsed.TotalSeconds
+        $bgCores = $null
+        if ($child -and $secs -gt 0) {
+            try {
+                # 写 0.0 不写 0：PowerShell 遇到 Max(0, 小数) 会选 Max(int, int)，把结果四舍五入成整数
+                $bgCores = [math]::Max(0.0, ($busy1 - $busy0 - $child.TotalProcessorTime.TotalSeconds) / $secs)
+            } catch {
+                # 读不到 exe 用掉的 CPU（句柄没拿住、没有权限）：记成空。别的异常照样抛。
+                $e = $_.Exception.GetBaseException()
+                if ($e -isnot [InvalidOperationException] -and $e -isnot [ComponentModel.Win32Exception]) { throw }
+            }
+        }
         # exe 退出以后输出管道应该马上关；它起的孙进程还拿着管道时会一直读不完，有上限
         if (-not $so.Wait(30000) -or -not $se.Wait(30000)) {
             [Console]::Error.WriteLine("bench.ps1：$Exe 退出 30 秒后输出还没读完（它起的进程还拿着输出管道？），不跑了。")
@@ -452,7 +471,7 @@ function Invoke-Once([string]$Exe, [string[]]$ExeArgs, [string]$Root, [int]$Inde
         $stdout -split "`r?`n" | Where-Object { $_ } | Select-Object -Last 15 | ForEach-Object { [Console]::Error.WriteLine("  $_") }
         exit 1
     }
-    [pscustomobject]@{ Metrics = $m; Stages = $stages; Checked = $checked }
+    [pscustomobject]@{ Metrics = $m; Stages = $stages; Checked = $checked; BgCores = $bgCores }
 }
 
 # ---------- 统计 ----------
@@ -586,6 +605,10 @@ $runs = 2 * $results.Count
 if ($unchecked) { $md.Add("- $runs 次运行里有 $unchecked 次结束得太快，没查到子进程的亲和性和优先级；查到的 $($runs - $unchecked) 次都是 $maskHex、High。") }
 else { $md.Add("- 每次运行都查过子进程的亲和性和优先级，是 $maskHex、High。") }
 if ($rereads) { $md.Add("- 有 $rereads 次刚读到的亲和性还不是 $maskHex（进程刚建出来、start 还没设上），隔 50 毫秒重读后对上了。") }
+$fmtBg = { param($v) if ($null -eq $v) { '?' } else { ([double]$v).ToString('F1', [Globalization.CultureInfo]::InvariantCulture) } }
+$bgBase = @($good | ForEach-Object { & $fmtBg $_.base.BgCores }) -join ' '
+$bgNew = @($good | ForEach-Object { & $fmtBg $_.new.BgCores }) -join ' '
+$md.Add("- 跑的过程中后台平均占的核数（全机忙的 CPU 减去 exe 自己用的，按运行时长折算；? 是没找到 exe 进程、算不出；只记录，不拿来作废）：$BaseLabel $bgBase；$NewLabel $bgNew。")
 $md.Add('')
 $md.Add("| 项 | $BaseLabel 各轮 | 中位数 | $NewLabel 各轮 | 中位数 | 中位数差 | 逐轮配对差 | 改后更慢的轮 |")
 $md.Add('|---|---|---|---|---|---|---|---|')
