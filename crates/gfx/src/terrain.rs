@@ -410,11 +410,13 @@ impl Terrain {
             gpu.device.cmd_copy_buffer(cmd, staging.handle, materials.handle, &[vk::BufferCopy { src_offset: 0, dst_offset: 0, size: mat_bytes.len() as u64 }]);
         })?;
 
-        if !assets.quads.is_empty() {
-            assert!(quad_bytes <= STAGING_PER_FRAME * 2);
-            staging.write(0, &assets.quads);
+        // 烘焙出的面可能比暂存区大（原版加模组已经到 64 MB 上下）：按暂存区大小分段传，immediate 等完一段再写下一段
+        let chunk = (STAGING_PER_FRAME * 2) as usize;
+        for (k, part) in assets.quads.chunks(chunk).enumerate() {
+            staging.write(0, part);
+            let dst_offset = (k * chunk) as u64;
             immediate(gpu, |cmd| unsafe {
-                gpu.device.cmd_copy_buffer(cmd, staging.handle, quads.handle, &[vk::BufferCopy { src_offset: 0, dst_offset: 0, size: quad_bytes }]);
+                gpu.device.cmd_copy_buffer(cmd, staging.handle, quads.handle, &[vk::BufferCopy { src_offset: 0, dst_offset, size: part.len() as u64 }]);
             })?;
         }
 
