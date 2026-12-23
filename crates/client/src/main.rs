@@ -1202,9 +1202,9 @@ impl App {
             c.player.pk.anim = Some(Animator { kind, tick: tick.parse().unwrap_or(5) });
             c.player.pk.stamina.value = 1200 + (c.ticks % 2) as i32 * 40;
         }
-        // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）
+        // 窗户试玩每刻走一步，做完自己截图
         self.windows_play();
-        // 窗户试玩做完自己截图
+        // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩除外
         if (self.args.ui_test.as_deref() == Some("shot") || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none()) && self.load_done.is_some() && self.camera.ticks == if self.args.out.is_some() { 60 } else { 40 } {
             self.renderer.as_mut().unwrap().want_shot();
         }
@@ -2261,33 +2261,45 @@ impl App {
     }
 
     /// 窗户试玩（`--ui-test windows-play:<place|use|dig>`，mod-registry 13.5）：创造模式拿着窗户，走玩家真实的放置、右键、
-    /// 挖掘（按下松开 `Act::Use`、按住 `Act::Attack`），每一步前把玩家挪到那一格前面、对准。`place` 只放，`use` 放完再右键，
-    /// `dig` 再换生存模式拿铁斧挖几个。做完打印这一带每格的方块和地上的掉落物，截一张图退出。
+    /// 挖掘（右键在同一次里按下松开 `Act::Use`、左键按住 `Act::Attack`），每一步前把玩家挪到那一格前面、对准。`place` 只放，
+    /// `use` 放完再右键，`dig` 再换生存模式拿铁斧挖几个。做完打印这一带每格的方块和地上的掉落物，截一张图；配 `--out` 时
+    /// 截完退出，出过错（缺物品、挖不掉、步骤名不认得）退出码是 1。
     fn windows_play_start(&mut self, step: &str) {
         use PlayDo::*;
+        let mut errors = 0;
         let c = &mut self.camera;
         c.player.set_mode(GameMode::Creative);
         c.player.flying = true;
+        // 通用准备给的副手基岩、地上的草方块掉落都清掉：主手不管时右键会改用副手，掉落物会混进打印
         c.inv.items = [None; 36];
+        c.inv.offhand = None;
+        self.fx.world.items.clear();
         for (i, n) in ["mcwwindows:oak_window2", "mcwwindows:oak_window", "mcwwindows:oak_blinds", "mcwwindows:oak_shutter", "mcwwindows:red_curtain", "mcwwindows:end_brick_gothic", "iron_axe"].into_iter().enumerate() {
             c.inv.items[i] = sim::item::Stack::named(n, 16);
             if c.inv.items[i].is_none() {
                 eprintln!("窗户试玩：没有物品 {n}");
+                errors += 1;
             }
         }
         let v = glam::IVec3::new;
-        // 竖排平开窗三格、连体窗一行三格、两个并排的百叶窗、护窗板、窗帘、两个并排的哥特窗
-        let mut s: Vec<PlayDo> = (64..=66).map(|y| Place(0, v(-4, y, 0))).collect();
-        s.extend((-2..=0).map(|x| Place(1, v(x, 64, 0))));
-        s.extend([Place(2, v(2, 64, 0)), Place(2, v(3, 64, 0)), Place(3, v(5, 64, 0)), Place(4, v(7, 64, 0)), Place(5, v(9, 64, 0)), Place(5, v(10, 64, 0))]);
-        if step != "place" {
+        let mut s = Vec::new();
+        if matches!(step, "place" | "use" | "dig") {
+            // 竖排平开窗三格、连体窗一行三格、两个并排的百叶窗、护窗板、窗帘、两个并排的哥特窗
+            s.extend((64..=66).map(|y| Place(0, v(-4, y, 0))));
+            s.extend((-2..=0).map(|x| Place(1, v(x, 64, 0))));
+            s.extend([Place(2, v(2, 64, 0)), Place(2, v(3, 64, 0)), Place(3, v(5, 64, 0)), Place(4, v(7, 64, 0)), Place(5, v(9, 64, 0)), Place(5, v(10, 64, 0))]);
+        } else {
+            eprintln!("窗户试玩：不认得步骤 {step}（只有 place、use、dig）");
+            errors += 1;
+        }
+        if matches!(step, "use" | "dig") {
             // 空手右键：竖排中间那格、左边的百叶窗、护窗板、窗帘、左边的哥特窗
             s.extend([Use(v(-4, 65, 0)), Use(v(2, 64, 0)), Use(v(5, 64, 0)), Use(v(7, 64, 0)), Use(v(9, 64, 0))]);
         }
         if step == "dig" {
             s.extend([Survival, Dig(6, v(-4, 66, 0)), Dig(6, v(3, 64, 0)), Dig(6, v(5, 64, 0)), Dig(6, v(-2, 64, 0))]);
         }
-        self.win_play = Some(WinPlay { script: s, at: 0, last: u64::MAX, held: None, was: world::AIR, done: None });
+        self.win_play = Some(WinPlay { script: s, at: 0, last: u64::MAX, held: None, was: world::AIR, done: None, shot: false, errors });
     }
 
     /// 窗户试玩每刻走一步（见 [`Self::windows_play_start`]）。
@@ -2311,21 +2323,17 @@ impl App {
             c.player.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
         }
         let f = |q: glam::IVec3| DVec3::new(q.x as f64, q.y as f64, q.z as f64);
-        if let Some((a, since, at)) = p.held {
-            if a == Act::Use {
-                self.camera.act(Act::Use, false);
+        // 左键按到那格变了为止（跳刻时也按刻数算超时）
+        if let Some((since, at)) = p.held {
+            let gone = self.streamer.block(at.x, at.y, at.z) != Some(p.was);
+            if gone || t > since + 300 {
+                self.camera.act(Act::Attack, false);
+                if !gone {
+                    eprintln!("窗户试玩：{at} 挖了 300 刻没挖掉");
+                    p.errors += 1;
+                }
                 p.held = None;
                 p.at += 1;
-            } else {
-                let gone = self.streamer.block(at.x, at.y, at.z) != Some(p.was);
-                if gone || t > since + 300 {
-                    self.camera.act(Act::Attack, false);
-                    if !gone {
-                        eprintln!("窗户试玩：{at} 挖了 300 刻没挖掉");
-                    }
-                    p.held = None;
-                    p.at += 1;
-                }
             }
             return;
         }
@@ -2337,48 +2345,54 @@ impl App {
                     c.player.flying = false;
                     p.at += 1;
                 }
-                // 点下面那格的顶面正中（BlockItem.useOn）
+                // 点下面那格的顶面正中（BlockItem.useOn）。右键在同一次里按下松开（照 eff:world），点击排进下一刻处理，
+                // 不留着按住的状态：一帧追好几刻时也不会过了右键间隔又点一次
                 PlayDo::Place(slot, at) => {
                     c.inv.selected = slot;
                     aim(c, f(at) + DVec3::new(0.5, 0.0, 3.0), f(at) + DVec3::new(0.5, -0.01, 0.5));
                     c.act(Act::Use, true);
-                    p.held = Some((Act::Use, t, at));
+                    c.act(Act::Use, false);
+                    p.at += 1;
                 }
                 // 空手（第 9 格空着）从南边对着格子中间那条线点过去
                 PlayDo::Use(at) => {
                     c.inv.selected = 8;
                     aim(c, DVec3::new(at.x as f64 + 0.5, 64.0, at.z as f64 + 2.5), f(at) + DVec3::new(0.5, 0.5, 0.05));
                     c.act(Act::Use, true);
-                    p.held = Some((Act::Use, t, at));
+                    c.act(Act::Use, false);
+                    p.at += 1;
                 }
                 PlayDo::Dig(slot, at) => {
                     c.inv.selected = slot;
                     aim(c, DVec3::new(at.x as f64 + 0.5, 64.0, at.z as f64 + 2.5), f(at) + DVec3::new(0.5, 0.5, 0.05));
                     p.was = self.streamer.block(at.x, at.y, at.z).unwrap_or(world::AIR);
                     c.act(Act::Attack, true);
-                    p.held = Some((Act::Attack, t, at));
+                    p.held = Some((t, at));
                 }
             }
             return;
         }
-        // 做完：等掉落物落地，退到能看全这一排的地方，打印、截图
-        let done = *p.done.get_or_insert(t);
-        if t == done + 40 {
+        // 做完：马上退到能看全这一排的地方（离掉落物远，捡不到），等掉落物落地，打印、截图。用 >= 判断，跳刻也不会错过
+        let done = *p.done.get_or_insert_with(|| {
             aim(&mut self.camera, DVec3::new(3.0, 64.0, 9.5), DVec3::new(3.0, 64.5, 0.0));
-        }
-        if t == done + 45 {
+            t
+        });
+        if t >= done + 40 && !p.shot {
+            p.shot = true;
             let r = world::blocks::reg();
-            for x in -4..=10 {
-                for y in 64..=66 {
-                    if let Some(id) = self.streamer.block(x, y, 0).filter(|&id| id != world::AIR) {
-                        println!("窗户试玩 方块 ({x},{y},0) {}", r.full_id(id));
+            for x in -6..=12 {
+                for y in 64..=67 {
+                    for z in -2..=1 {
+                        if let Some(id) = self.streamer.block(x, y, z).filter(|&id| id != world::AIR) {
+                            println!("窗户试玩 方块 ({x},{y},{z}) {}", r.full_id(id));
+                        }
                     }
                 }
             }
             for it in &self.fx.world.items {
                 println!("窗户试玩 掉落 {} ×{} 在 ({:.1},{:.1},{:.1})", r.full_id(it.stack.id), it.stack.count, it.pos.x, it.pos.y, it.pos.z);
             }
-            println!("窗户试玩 做完 {} 步，模式 {:?}", p.at, self.camera.player.mode);
+            println!("窗户试玩 做完 {} 步（共 {} 步），模式 {:?}，出错 {} 处（方块只写和默认值不同的属性）", p.at, p.script.len(), self.camera.player.mode, p.errors);
             self.renderer.as_mut().unwrap().want_shot();
         }
     }
@@ -4507,6 +4521,10 @@ impl App {
             {
                 if let Err(e) = write_shot(out, &shot) {
                     eprintln!("截图没存上：{e}");
+                }
+                // 窗户试玩出过错：截图照样留着给人看，直接以退出码 1 退出（不走退出时的存档）
+                if self.win_play.as_ref().is_some_and(|p| p.errors > 0) {
+                    std::process::exit(1);
                 }
                 el.exit();
                 return;
@@ -6690,12 +6708,16 @@ struct WinPlay {
     at: usize,
     /// 上次走的是第几刻（一刻只走一次）。
     last: u64,
-    /// 正按着的键：(哪个, 第几刻按下的, 对着哪格)。右键下一刻松开，左键按到那格变了为止。
-    held: Option<(Act, u64, glam::IVec3)>,
+    /// 正按着的左键：(第几刻按下的, 挖哪格)，按到那格变了为止。右键在同一次里按下松开，不记在这里。
+    held: Option<(u64, glam::IVec3)>,
     /// 挖之前那格是什么。
     was: world::BlockId,
     /// 全部做完的那一刻。
     done: Option<u64>,
+    /// 已经要过截图了。
+    shot: bool,
+    /// 出了几处错（缺物品、挖不掉、步骤名不认得）；配 `--out` 截完图时不是 0 就以退出码 1 退出。
+    errors: u32,
 }
 
 /// run\screenshots\年-月-日_时.分.秒.png，重名加 _1、_2……
