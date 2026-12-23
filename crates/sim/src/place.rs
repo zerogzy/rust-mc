@@ -1498,7 +1498,8 @@ impl<'a> Edits<'a> {
     /// 1. 用 `put` 悄悄写上主格（床、门、双格植物连另一半），不引起任何后果（记快照期间推迟的 `onPlace`、通知）；
     /// 2. 发放置事件（处理器读到的是写上以后的），交出的命令马上执行；
     /// 3. 取消：倒着把每一格 `set` 回原来的方块（`BlockSnapshot.restoreToLocation`，邻居收到一次形状更新），返回 None；
-    /// 4. 放行：主格还是 `state` 就撤掉悄悄写的、正式 `put_placed`；主格被命令换了就不动它，别的格子还保持悄悄写的
+    /// 4. 放行：主格还是同一种方块（状态可能被形状更新改了）就撤掉悄悄写的、按现在的状态正式 `put_placed`；
+    ///    主格被命令换成别的方块就不动它，别的格子还保持悄悄写的
     ///    先写回原来的、再 `set` 成悄悄写的（补上写入后果），返回主格现在的方块。
     #[inline(never)]
     fn place_hooked(&mut self, p: IVec3, state: BlockId, u: Use, who: &crate::hooks::Actor) -> Option<(IVec3, BlockId)> {
@@ -1515,22 +1516,26 @@ impl<'a> Edits<'a> {
         let (cmds, layer) = self.fire_later::<crate::hooks::PlaceBlock>(&mut ev);
         self.exec(cmds, layer);
         if ev.cancel {
+            // 还原期间形状更新拆掉另一半不掉东西（NeoForge `restoringBlockSnapshots` 压住掉落）
             let keep = std::mem::replace(&mut self.set_flags, crate::behavior::UPDATE_ALL);
+            let quiet = std::mem::replace(&mut self.quiet, Some(reg().state(state).block));
             for &(q, was, _) in snap.iter().rev() {
                 self.set(q, was);
             }
             self.set_flags = keep;
             self.flush();
+            self.quiet = quiet;
             return None;
         }
-        if self.get(p) == state {
+        let now = self.get(p);
+        if reg().same_block(now, state) {
             // `set` 看到新旧一样会直接返回：先撤掉悄悄写的，再和没有处理器时一样放
             for &(q, was, _) in snap {
                 self.put(q, was);
             }
             self.placer_shift = u.shift;
             self.placer_use = Some(u);
-            let r = self.put_placed(p, state);
+            let r = self.put_placed(p, now);
             self.placer_use = None;
             return Some(r);
         }

@@ -763,7 +763,8 @@ pub struct BlockBroken<'a> {
     pub actor: Option<&'a Actor<'a>>,
 }
 
-/// 玩家用方块物品放方块，放成什么状态已经定了、还没写进世界。能取消：那一格不变，手里数量不变。
+/// 玩家用方块物品放方块，放成什么状态已经定了；发事件时已经悄悄写进世界（床、门、双格植物连另一半），
+/// 处理器读世界看到的是放上以后的，写入后果要等放行才补上。能取消：那几格还原，手里数量不变。
 pub struct PlaceBlock<'a> {
     pub pos: IVec3,
     pub state: BlockId,
@@ -1199,6 +1200,60 @@ mod tests {
         assert_eq!(e.get(IVec3::new(0, 64, 0)), AIR);
         drop(e);
         assert!(lv.scheduled(obs), "侦测器应收到形状更新");
+    }
+
+    /// 取消放门、床、高草：还原时形状更新拆掉另一半不掉东西（NeoForge `restoringBlockSnapshots`），不会多出物品。
+    #[test]
+    fn place_cancel_two_block_no_drops() {
+        const M: ModDef = ModDef { id: "m", deps: &[], init: init_cancel_place };
+        let r = world::blocks::reg();
+        let dirt = r.default_of("dirt").unwrap();
+        let ground = move |p: IVec3| if p.y < 64 { dirt } else { AIR };
+        let pl = Player::new(DVec3::new(6.5, 64.0, 6.5), GameMode::Survival);
+        let who = Actor::new(&pl, None);
+        for name in ["oak_door", "red_bed", "tall_grass", "sunflower"] {
+            let mut lv = Level::new(1);
+            lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+            let mut e = Edits::new(&ground, &mut lv);
+            assert_eq!(e.place_as(r.default_of(name).unwrap(), up_use(IVec3::new(0, 63, 0)), &who), None);
+            for q in [IVec3::new(0, 64, 0), IVec3::new(0, 65, 0), IVec3::new(0, 64, 1), IVec3::new(0, 64, -1)] {
+                assert_eq!(e.get(q), AIR, "{name} 在 {q}");
+            }
+            drop(e);
+            let pops: Vec<_> = lv.events.iter().filter(|ev| matches!(ev, crate::level::Event::Pop { .. } | crate::level::Event::Throw { .. })).collect();
+            assert!(pops.is_empty(), "{name} 不应掉东西：{pops:?}");
+        }
+    }
+
+    fn init_chest_beside(r: &mut Registrar) {
+        r.on::<PlaceBlock>(Prio::Normal, |ev, ctx| {
+            let r = world::blocks::reg();
+            let right = r.with(r.with(r.default_of("chest").unwrap(), "facing", "north"), "type", "right");
+            ctx.cmd(Cmd::SetBlock(ev.pos + IVec3::X, right));
+        });
+    }
+
+    /// 命令在旁边放了箱子，主格的箱子在形状更新里连过去（同一种方块、状态变了）：照常正式放，有方块实体
+    /// （NeoForge 放行后对快照格照样 `onPlace`、`markAndNotifyBlock`）。
+    #[test]
+    fn place_main_state_changed_still_placed() {
+        const M: ModDef = ModDef { id: "m", deps: &[], init: init_chest_beside };
+        let r = world::blocks::reg();
+        let chest = r.default_of("chest").unwrap();
+        let ground = |p: IVec3| if p.y < 64 { STONE } else { AIR };
+        let mut lv = Level::new(1);
+        lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+        let pl = Player::new(DVec3::new(6.5, 64.0, 6.5), GameMode::Survival);
+        let who = Actor::new(&pl, None);
+        let mut e = Edits::new(&ground, &mut lv);
+        let p = IVec3::new(0, 64, 0);
+        let got = e.place_as(chest, up_use(IVec3::new(0, 63, 0)), &who).expect("应放下");
+        let now = e.get(p);
+        assert!(r.same_block(now, chest), "主格应还是箱子：{}", r.full_name(now));
+        assert_eq!(r.get(now, "type"), Some("left"), "应和旁边的箱子连上");
+        assert_eq!(got, (p, now));
+        drop(e);
+        assert!(lv.entities.contains_key(&p), "主格的箱子应有方块实体");
     }
 
     /// 主格被命令换掉、门的上半还在：换主格时上半收到形状更新，自己消失（vanilla-parity design.md D8 第 4 步）。
