@@ -26,6 +26,8 @@
 - PowerShell 脚本：`try` 只包住确实会失败的那一句，`catch` 里认不出的异常照样抛；`param` 前加 `[CmdletBinding()]`，拼错的参数名才会报错；每个检查分支用变异让它真的触发一次。
 - `cmd start /affinity /high` 刚起来的进程可能先是 High、亲和性还没设上：读到对不上先隔一会儿重读，别只读一次就报错；`cmd /c start /wait` 进程的退出码总是 0，exe 的退出码在 ERRORLEVEL 里，用 `cmd /v:on /c start ... & exit !errorlevel!` 带出来。没查实的原因写成猜测。
 - 全机 CPU 忙不忙用 `GetSystemTimes` 量，不按进程的 `TotalProcessorTime` 加总（中途退出的进程会把差值减成 0）；两种量法的数差一倍多，阈值不能混用。PowerShell 的 `[math]::Max(0, 3.7)` 得 4，写 `0.0`。
+- 一次点名几个 crate 跑 `cargo test` 加 `--no-fail-fast`，否则第一个失败的测试程序之后的都不跑，也不列出来。
+- 往模组列表、方块表、物品表加内容的变更，场景测试过了以后先跑一次 `--offscreen` 截图确认客户端能起来；随内容增长的一次性上传按暂存区分段传，不靠断言总量。
 
 ## 设计和审查
 

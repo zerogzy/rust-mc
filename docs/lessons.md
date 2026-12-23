@@ -208,3 +208,15 @@
 - 现象：写 `mod-client-ui` 的提案时，把模组按键的默认键写成"GLFW 键码，K 是 75"，鼠标键写成"0 左、1 右、2 中"，按键分类写成一个语言键。提案提交以后，读 Carry On 26.3 的 jar 看到它的默认键是 225，对不上 GLFW，回头查原版 26.3 源码才发现三处都错了，补了一个提交改规格、设计和任务。当时实施还没开始，没有返工代码。
 - 原因：这三样在旧版本里多年没变过，就当成了常识，没去查目标版本。26.3 的 `Options.java` 里 `key.forward` 是 26、`key.inventory` 是 8、`key.sneak` 是 225，是 USB HID 的用法码（和 SDL 的扫描码一样），不是 GLFW 的；`MouseHandler.java` 和 `AbstractContainerScreen.java` 里鼠标键是 1 左、2 中、3 右；`KeyMapping.Category` 是一个带 id 的记录，标题的语言键是 `key.category.<命名空间>.<路径>`。
 - 做法：规格、设计里写到"照 26.3 / NeoForge 的 X"而且带具体数值、编号、名字的地方，先在 `reference/原版源码-26.3` 或 `reference/NeoForge-26.3` 里查到再写，越是"一直都是这样"的越要查。查的时候找用到这个值的地方（比如 `Options.java` 里各按键的默认值、界面代码里 `event.button() == 1`），不只看常量名。
+
+## 2026-12-24 `cargo test -p a -p b` 在第一个失败的测试程序处停下，后面的程序没跑也看不出来
+
+- 现象：mod-entities 第 11 组一次跑 `cargo test -p sim -p incontrol -p waddles -p modapi`，声音那组的测试（第 12 组还没做）先失败，cargo 就停了，排在它后面的测试程序一个都没跑，输出里只看得到一个失败。差点把"只有声音测试失败"当成结论。
+- 原因：cargo test 默认遇到第一个失败的测试程序就停（fail-fast），没跑的程序不会列出来。
+- 做法：一次点名几个 crate、或者已知有还没实现的测试时，加 `--no-fail-fast`，看完所有 `test result` 行再下结论；拿退出码判断时也一样。
+
+## 2026-12-24 加一个物品模型，客户端启动时撞上方块面暂存区的断言
+
+- 现象：mod-entities 把 waddles 加进模组列表以后，debug 客户端一启动就 panic：`assertion failed: quad_bytes <= STAGING_PER_FRAME * 2`（gfx terrain.rs）。单项测试、场景测试全过，到截图自测才发现。
+- 原因：`Terrain::new` 把烘焙出的全部方块面一次写进 64 MB 暂存区。原版加现有模组已经是 67108608 字节，离上限只剩 256 字节，多一个刷怪蛋模型（2496 字节）就超了。测试不建 Vulkan，走不到这里。
+- 做法：一次性上传随内容增长的数据，按暂存区大小分段传，不靠断言总量（f2eac90 已改）。往模组列表、方块表、物品表加内容的变更，场景测试过了以后至少跑一次 `--offscreen` 截图确认客户端能起来，不等到收尾的端到端。
