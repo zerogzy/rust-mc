@@ -250,7 +250,7 @@ pub trait AttachData: Clone + Send + Sync + serde::Serialize + serde::de::Deseri
 - **窗户 jar**：`modtest::windows_jar()` 从工作区根目录的 `run/mods/` 找 `mcw-windows-2.4.3-mc26.3neoforge.jar`，没有就 panic，信息里写明文件名和 `run/mods`。用到它的测试（窗户行为、资源、标签、配方、掉落）都调它。
 - **模组 jar 的坏情况**：测试在临时目录里用 `zip` 现场拼 jar（改 `neoforge.mods.toml` 的版本、modId，放一张用 `random_chance` 的战利品表），不进仓库。
 - **端到端**：client 加测试视图 `--ui-test windows`：超平坦世界里在相机前面摆一排窗户（开、关、连体、百叶、窗帘），`--offscreen --out` 截图；检查截图里窗户所在的格子没有缺失贴图的品红色。另外用 `--world rmc-test-*` 开一次新世界、退出，检查存档版本是 3、名字是全名。
-- **试玩自测（13.5）**：client 加测试视图 `--ui-test windows-play:<place|use|dig>`，走玩家真实的输入（`Act::Use` 按下松开、`Act::Attack` 按住）：创造模式拿着窗户放下竖排平开窗三格、连体窗一行三格、两个并排的百叶窗、护窗板、窗帘、两个并排的哥特窗；`use` 再空手右键其中几个；`dig` 再换生存模式拿铁斧挖几个。每一步前把玩家挪到那一格前面、对准；做完打印这一带每格的方块和地上的掉落物，截一张图退出。改动前的存档：在 main 的 worktree 里用 `--world rmc-test-old-* --ui-test things` 建世界（存档版本 2），复制到本分支的 `run/saves/` 用 `--ui-test shot` 打开，比较截图和重存后的背包、相框、盔甲架、生物、区域名表。
+- **试玩自测（13.5）**：client 加测试视图 `--ui-test windows-play:<place|use|dig>`，走玩家真实的输入（`Act::Use` 按下松开、`Act::Attack` 按住）：创造模式拿着窗户放下竖排平开窗三格、连体窗一行三格、两个并排的百叶窗、护窗板、窗帘、两个并排的哥特窗；`use` 再空手右键其中几个；`dig` 再换生存模式拿铁斧挖几个。每一步前把玩家挪到那一格前面、对准；做完打印这一带每格的方块和地上的掉落物，截一张图，配 `--out` 时截完退出，出过错（缺物品、挖不掉、步骤名不认得）退出码是 1。改动前的存档：在 main 的 worktree 里用 `--world rmc-test-old-* --ui-test things` 建世界（存档版本 2），复制到本分支的 `run/saves/` 用 `--ui-test shot` 打开，比较截图和重存后的背包、相框、盔甲架、生物、区域名表。
 
 ### D14 文档
 
