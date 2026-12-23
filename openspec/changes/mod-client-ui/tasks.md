@@ -72,7 +72,7 @@
 
 ## 9. Mouse Tweaks 搬成模组（`mousetweaks`；可砍，见开头；删老写法和加模组在同一个提交里）
 
-- [ ] 9.1 读 `yalter.mousetweaks.Main`、`handlers.GuiContainerHandler`、`Config` 的字节码，和 `specs/mousetweaks` 的场景核对，对不上的先改规格（单独提交）。建 crate `mods/mousetweaks`（空壳）。验证：`cargo check --workspace --all-targets` 有 `Finished`；核对结果记进 `review.md`。
+- [x] 9.1 读 `yalter.mousetweaks.Main`、`handlers.GuiContainerHandler`、`Config` 的字节码，和 `specs/mousetweaks` 的场景核对，对不上的先改规格（单独提交）。建 crate `mods/mousetweaks`（空壳）。验证：`cargo check --workspace --all-targets` 有 `Finished`；核对结果记进 `review.md`。
 - [ ] 9.2 派子代理写场景测试 `crates/client/src/scenario_mousetweaks.rs`：`specs/mousetweaks` 的全部场景（"不装时手势不生效"的模组列表给 `[incontrol]`）；`crates/modlist/tests/scenario_mod_loading.rs` 加"列表里有 Mouse Tweaks"。验证：测试能编译，运行时失败。
 - [ ] 9.3 照字节码移植（design.md D10），`crates/modlist` 的 `ALL` 末尾加 `&mousetweaks::MOD`；从 `gui/screen.rs` 删掉老写法（`tweakable`、`mine`、`tweak_put`、`tweak_drag`、`tweak_wheel`、`wheel_result`、`push_to`、`give` 里只给手势用的、字段 `tweak`、测试 `mouse_tweaks`），`Screen::wheel` 不再调 `tweak_wheel`。验证：`cargo test -p client --bins scenario_mousetweaks`、`cargo test -p client --bins screen`、`cargo test -p mousetweaks`、`cargo test -p modlist` 通过；在 `gui/screen.rs` 里搜 `tweak` 没有结果。提交。
 

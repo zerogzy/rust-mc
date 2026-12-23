@@ -1641,6 +1641,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mousetweaks"
+version = "0.1.0"
+dependencies = [
+ "modapi",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

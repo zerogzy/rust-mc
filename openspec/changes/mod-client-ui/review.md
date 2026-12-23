@@ -31,3 +31,24 @@
 - AppleSkin 食物提示框：改过的食物属性恒等于默认的，外框（FoodOutline）不画；超过 10 个图标时的 "x<n>" 文字原件缩到 0.75 倍，画图接口没有缩放，按原大画（原版食物都到不了 10 个图标，记 debt）。
 
 另外：AppleSkin jar 的 `neoforge.mods.toml` 写的是 `version="${file.jarVersion}"`，NeoForge 换成 MANIFEST.MF 的 `Implementation-Version`（`3.0.10+mc26.3`）。`modjar` 原来照字面读，启动时会误报"版本不同"；照 NeoForge 补了替换（单独提交，带单元测试）。
+
+## 9.1 Mouse Tweaks 字节码和规格核对
+
+读了 Mouse Tweaks 2.31（mc26.3 neoforge）jar 里 `Main`、`handlers.GuiContainerHandler`、`GuiContainerCreativeHandler`、
+`Config`、`WheelSearchOrder`、`WheelScrollDirection`、`ScrollItemScaling`、`neoforge.MouseTweaksNeo` 的 javap 反汇编，
+逐个场景按字节码推了一遍：
+
+- 四种手势默认全开；滚轮查找顺序默认 `LAST_TO_FIRST`（`read()` 缺省 id 1），方向默认 `NORMAL`，滚动量 `PROPORTIONAL`（原样累加，满 1 格算一次）。
+- 四个处理器都返回 false，`MouseTweaksNeo` 从不取消事件：原版的点击照常发生，手势是在原版之后（按下）或之前（拖动）补点格子。
+- 按下（`onMouseClicked`，在原版点击之前看手上）：左键空手时允许左键手势；右键手上有东西时允许右键手势、记"还没离开原格"。
+- 拖动（`onMouseDrag`）：格子没变不做事；右键第一次离开原格时取消原版"松手平分"（`setSkipNextRelease(true)`，在平分中且键是右键时停掉平分），再往原格放 1 个；
+  进新格时右键放 1 个（跳过空手、结果格、不同种、已满的）；左键要格子里有东西：空手按 Shift 时 Shift 点；手上有东西时同种才做，按 Shift 时 Shift 点，否则加起来不超过一组时点两下（结果格只点一下）。
+- 滚轮（`onMouseScrolled`，`MouseScrolled.Post`）：往下滚推、往上滚拉；推的目标照 `findPushSlots`（另一边、不是结果格，先没满的同种、再能放的空格，按格子顺序）；
+  拉照 `findPullSlot`（另一边、同种、非空，默认从后往前）；结果格上往下滚先拿起一份，再分到 `findPushSlots(…, true)` 找到的格子（分不完就不做）。"另一边"按 `slot.container` 是不是玩家物品栏分，盔甲格、副手格算玩家物品栏。
+- `isCraftingOutput` 原件是 `ResultSlot`、`FurnaceResultSlot`、`MerchantResultSlot`；这里的 `SlotRef` 只有 `Result` 一种结果格（熔炉、村民的结果格本项目的界面里怎么表示，记 debt）。
+- 创造模式的 handler 把不是玩家物品栏的格子都当不该碰的（`isIgnored`）；这里是创造网格和摧毁格。
+
+规格的 12 个场景按字节码推出来的结果都和规格写的一样，没有要改规格的地方。
+
+和原件不一样、规格之外的：原件在界面换了时（`updateScreen`）清掉状态，`ContainerScreen` 没有界面身份；
+这里改成按下时照原件重设、界面关着时由客户端清掉拖动键（`Gui.mod_mouse_held`），状态留到下次按下（记 debt）。
