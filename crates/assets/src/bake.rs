@@ -1093,7 +1093,7 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
     let mut of_state = vec![0u32; r.states.len()];
     let mut particle = vec![(0u32, WHITE); r.states.len()];
     // 各方块的状态先各自算好样子（`draft_block`，按方块并行），再按方块、状态的顺序登记进输出表（单线程）：
-    // 登记的先后和逐个状态边算边登记时一样，四边形、材质、模型的下标都不变。启动时要等它，单线程算要一秒多。
+    // 登记的先后和逐个状态边算边登记时一样，四边形、材质、模型的下标都不变。启动时要等它，单线程算要将近一秒。
     let draft_block = |b: &world::blocks::Block, bs: &BlockStates| -> BlockDraft {
         // 同一个方块里，(选中的部分, 染色, 自发光, 整格碰撞, 特殊模型) 一样的状态共用一份。
         let mut cache: HashMap<(Vec<usize>, [u32; 2], bool, bool, u16), u32> = HashMap::new();
@@ -1189,6 +1189,12 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
                                     .into_iter()
                                     .map(|(w, v)| {
                                         if let Some(&m) = variant_models.get(&v) {
+                                            // 缓存的键要涵盖 entry() 的全部输入：给 entry 加了参数而没加进 VariantQuads，这里会对不上
+                                            #[cfg(debug_assertions)]
+                                            {
+                                                let es: Vec<Entry> = v.qs.iter().map(|&(f, cull)| entry(&mut out, f, cull, offset)).collect();
+                                                assert_eq!(out.model(es), m, "变体缓存给的模型和逐个登记的不一样");
+                                            }
                                             return (w, m);
                                         }
                                         let es = v.qs.iter().map(|&(f, cull)| entry(&mut out, f, cull, offset)).collect();
