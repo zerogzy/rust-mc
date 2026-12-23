@@ -445,6 +445,11 @@ impl Hooks {
         }
     }
 
+    /// 模组列表里有没有这个模组（照 NeoForge `ModList.isLoaded`）。
+    pub fn has_mod(&self, id: &str) -> bool {
+        self.mods.contains(&id)
+    }
+
     /// 处理器 panic 了：写"模组 `<id>` 处理 `<事件名>` 时出错"。不内联，不挤派发的循环。
     #[cold]
     #[inline(never)]

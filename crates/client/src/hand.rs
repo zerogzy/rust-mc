@@ -142,16 +142,9 @@ impl Hands {
     /// 模组订阅了画手之前的事件时（mod-client-render D2），画主手之前、画副手那部分之前各触发一次
     /// （照 `ItemInHandRenderer.renderHandsWithItems` 对两只手各调 `ClientHooks.renderSpecificFirstPersonHand`）；
     /// 取消了就不画这只手原来的东西。副手现在没有自己的画法，事件照样触发。
-    pub fn build(&self, verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, bob: Mat4, light: [f32; 2], map: Option<HeldMap>, carry: Option<&sim::haul::Load>, mods: &crate::modworld::ModRender) {
+    pub fn build(&self, verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, bob: Mat4, light: [f32; 2], map: Option<HeldMap>, mods: &crate::modworld::ModRender) {
         use modapi::client::render::{InteractionHand, RenderHand};
         let (m, to_world) = self.base(p, pt, bob);
-        if let Some(l) = carry {
-            // Carry On：抱着东西不画手；方块画在胸前，动物由 mobs.rs 画
-            if let sim::haul::Load::Block { id, .. } = l {
-                crate::live::block_hand(verts, *id, crate::carry::block_first(m, *id), &to_world, light);
-            }
-            return;
-        }
         let content = mods.content;
         if !content.has_render_hand() {
             self.main_hand(verts, p, pt, m, to_world, light, map);

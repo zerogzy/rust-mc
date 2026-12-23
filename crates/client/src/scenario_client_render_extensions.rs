@@ -158,7 +158,7 @@ fn extra(before: &Verts, after: &Verts) -> Vec<[u32; 18]> {
 /// 第一人称画一次手（部分刻 1、视角晃动单位矩阵、光照 (1, 0)、没有地图、没有搬东西）。
 fn hand_frame(hands: &Hands, p: &Player, mods: &ModRender) -> Verts {
     let mut v = Verts::default();
-    hands.build(&mut v, p, 1.0, Mat4::IDENTITY, LIGHT, None, None, mods);
+    hands.build(&mut v, p, 1.0, Mat4::IDENTITY, LIGHT, None, mods);
     v
 }
 

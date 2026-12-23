@@ -65,6 +65,10 @@ impl LocalPlayer for ClientPlayer<'_> {
     fn attachments(&self) -> &modapi::Attachments {
         &self.player.attachments
     }
+    /// 遗留：Carry On 的逻辑迁成模组以后删（mod-client-render D7）。
+    fn legacy_carry(&self) -> Option<&modapi::client::render::Load> {
+        self.inv.carry.as_deref()
+    }
 }
 
 /// 客户端每刻事件（照 NeoForge `ClientTickEvent.Post`）：按模组列表顺序调 `lv.hooks` 里的客户端每刻处理器。

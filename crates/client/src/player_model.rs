@@ -352,16 +352,6 @@ pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, pk: bool, mods: &cr
             right_leg.x_rot = lerp(swim, right_leg.x_rot, 0.3 * (walk_pos * 0.333_333_34).cos());
         }
 
-        // Carry On 的 HumanoidModelMixin：抱着东西两只胳膊往前端着（游泳、滑翔时不管）
-        if let Some((width, beast)) = p.hold
-            && swim == 0.0
-            && !fly
-        {
-            let x = 1.0 + if crouch { 0.2 } else { 0.0 } + if beast { 0.3 } else { 0.0 };
-            let off = ((width - 1.0) / 1.5).min(0.2);
-            (right_arm.x_rot, right_arm.y_rot, right_arm.z_rot) = (-x, off, -0.05);
-            (left_arm.x_rot, left_arm.y_rot, left_arm.z_rot) = (-x, -off, 0.05);
-        }
         // 模组的姿势后处理（Mixin 注入 HumanoidModel#setupAnim 末尾；ParCool 取消了 setupAnim 时一起跳过）
         if mods.content.has_setup_anim() {
             let mut m = Pose::parts_to_humanoid([head, body, right_arm, left_arm, right_leg, left_leg]);

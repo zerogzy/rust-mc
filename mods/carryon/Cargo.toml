@@ -1,0 +1,13 @@
+[package]
+name = "carryon"
+version.workspace = true
+edition.workspace = true
+
+# Carry On 2.12.4（26.3 NeoForge 版）的移植，这次只有客户端的画法（openspec 变更 mod-client-render）。
+# 搬运的逻辑还在引擎里（sim/src/haul.rs、client/src/interact.rs）。只依赖 modapi。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }

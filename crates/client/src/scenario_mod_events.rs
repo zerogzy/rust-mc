@@ -498,9 +498,14 @@ fn use_on_cancel_chest_stays_closed() {
     assert!(!g.opened(), "箱子的界面不应打开");
 }
 
-/// 潜行空手右键 (0,64,1) 的箱子，返回有没有抱起来。
+/// 游戏模组列表里的 Carry On（mod-client-render：模组列表里有 carryon 才能搬）。
+fn carryon() -> &'static ModDef {
+    modlist::ALL.iter().copied().find(|m| m.id == "carryon").expect("游戏的模组列表里应有 carryon")
+}
+
+/// 装着 Carry On 和 `mods`，潜行空手右键 (0,64,1) 的箱子，返回有没有抱起来。
 fn sneak_lift_chest(mods: &[&ModDef]) -> bool {
-    let mut g = Rig::on_stone(mods);
+    let mut g = Rig::on_stone(&[&[carryon()], mods].concat());
     g.chest_at(IVec3::new(0, 64, 1));
     g.p.x_rot = 48.0;
     g.inv.items = [None; 36];
@@ -562,7 +567,7 @@ fn use_on_fires_when_lift_fails() {
 #[test]
 fn use_on_not_fired_when_carry_on_lifts() {
     clear_all();
-    let mut g = Rig::on_stone(&[&USE_ON_REC]);
+    let mut g = Rig::on_stone(&[carryon(), &USE_ON_REC]);
     let pos = IVec3::new(0, 64, 1);
     g.chest_at(pos);
     g.p.x_rot = 48.0;

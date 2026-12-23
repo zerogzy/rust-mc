@@ -321,9 +321,9 @@ impl Herd {
     }
 
     /// 这一帧要画的动物。
-    /// held = 玩家抱着的那只和它的摆放矩阵（代替“挪到位置、转身体”）。
+    /// held = 模组经世界画图接口画的动物（`Verts::beasts`）：动物和进 `EntityRenderer.submit` 时的变换（代替"挪到位置"，身体朝向照样转）。
     #[allow(clippy::too_many_arguments)]
-    pub fn frame<'a>(&mut self, list: impl Iterator<Item = &'a Mob>, held: Option<(&Mob, Mat4)>, cam_pos: DVec3, cam: &gfx::Camera, aspect: f32, pt: f32, night: bool, shadow: bool, light: impl Fn(i32, i32, i32) -> (u8, u8)) -> MobFrame {
+    pub fn frame<'a>(&mut self, list: impl Iterator<Item = &'a Mob>, held: &'a [(Mob, Mat4)], cam_pos: DVec3, cam: &gfx::Camera, aspect: f32, pt: f32, night: bool, shadow: bool, light: impl Fn(i32, i32, i32) -> (u8, u8)) -> MobFrame {
         let mut out = MobFrame::default();
         for b in self.buckets.iter_mut().flatten() {
             b.clear();
@@ -332,7 +332,7 @@ impl Herd {
         // 视锥侧面的法线长度，把半径换算到切线空间
         let (kx, ky) = ((1.0 + (tan * aspect).powi(2)).sqrt(), (1.0 + tan * tan).sqrt());
         let mut total = 0;
-        for (m, place) in list.map(|m| (m, None)).chain(held.map(|(m, t)| (m, Some(t)))) {
+        for (m, place) in list.map(|m| (m, None)).chain(held.iter().map(|(m, t)| (m, Some(*t)))) {
             if m.kind == Kind::Bee && place.is_none() {
                 continue; // 见 things.rs
             }
@@ -365,7 +365,8 @@ impl Herd {
             // LivingEntityRenderer.setupRotations：叫 Grumm 的（森罗酒馆“颠倒”）不在死的时候就头朝下
             let grumm = m.death == 0 && m.flags & sim::mob::flag::GRUMM != 0;
             let flip = if grumm { Mat4::from_translation(Vec3::Y * (m.height() as f32 + 0.1)) * Mat4::from_rotation_z(std::f32::consts::PI) } else { Mat4::IDENTITY };
-            let root = place.unwrap_or_else(|| Mat4::from_translation(rel) * Mat4::from_rotation_y((180.0 - body).to_radians()))
+            let root = place.unwrap_or_else(|| Mat4::from_translation(rel))
+                * Mat4::from_rotation_y((180.0 - body).to_radians())
                 * flip
                 * Mat4::from_rotation_z((fall * 90.0).to_radians())
                 * Mat4::from_scale(Vec3::new(-look.scale, -look.scale, look.scale))
@@ -836,7 +837,7 @@ mod tests {
                         let l = look(&m, night);
                         assert!(herd.names.contains_key(l.model) && herd.skins.contains_key(&l.skin), "{} {}", l.model, l.skin);
                         assert!(l.extra.iter().flatten().all(|e| herd.skins.contains_key(e.0)));
-                        let f = herd.frame(std::iter::once(&m), None, DVec3::ZERO, &cam, 1.0, 0.0, night, true, |_, _, _| (15, 0));
+                        let f = herd.frame(std::iter::once(&m), &[], DVec3::ZERO, &cam, 1.0, 0.0, night, true, |_, _, _| (15, 0));
                         assert!(f.draws.len() == 1 && f.bones.iter().flatten().flatten().all(|x| x.is_finite()));
                     }
                 }

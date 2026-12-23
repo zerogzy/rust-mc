@@ -359,6 +359,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "carryon"
+version = "0.1.0"
+dependencies = [
+ "modapi",
+ "modtest",
+]
+
+[[package]]
 name = "cc"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1612,6 +1620,7 @@ dependencies = [
 name = "modlist"
 version = "0.1.0"
 dependencies = [
+ "carryon",
  "incontrol",
  "mcwwindows",
  "modapi",

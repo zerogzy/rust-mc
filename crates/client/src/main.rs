@@ -24,7 +24,6 @@ mod bplines;
 mod ieanim;
 mod ieoverlay;
 mod camera;
-mod carry;
 mod conveyor;
 mod pipe;
 mod coresample;
@@ -61,6 +60,8 @@ mod scenario_incontrol_rules;
 mod scenario_client_extensions;
 #[cfg(test)]
 mod scenario_client_render_extensions;
+#[cfg(test)]
+mod scenario_carryon;
 mod sound;
 mod inventory;
 mod curio;
@@ -1668,8 +1669,8 @@ impl App {
         let night = (13000.0..23000.0).contains(&day);
         let hens = mobs::caged(&self.camera.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos);
         let clock = (self.camera.ticks % 72_000) as f32 + pt;
-        let held = self.camera.carried_beast(cam_pos);
-        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.mobs.list.iter().chain(&hens), held.as_ref().map(|(m, t)| (m, *t)), cam_pos, &camera, aspect, pt, night, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
+        let held = std::mem::take(&mut entities.beasts);
+        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.mobs.list.iter().chain(&hens), &held, cam_pos, &camera, aspect, pt, night, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
         drop(view);
         // 沉浸工程画在世界里的提示（旋转台箭头、传送带象限、栈道叉）
         let ie_world = hit.map(|h| {

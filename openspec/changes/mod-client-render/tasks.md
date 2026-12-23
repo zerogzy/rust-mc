@@ -61,10 +61,10 @@
 
 ## 5. Carry On 的画法搬成模组（`carryon` 的「Carry On 在模组列表里」「不装时搬不起来」「第一人称的画法」「第三人称的层」「手臂姿势」；删老写法和加模组在同一个提交里）
 
-- [ ] 5.1 建 crate `mods/carryon`（进工作区成员、只依赖 `modapi`；`lib.rs` 写 `MOD` 和 `init`，`client.rs` 空壳）；`crates/modlist` 的 `ALL` 末尾加 `&carryon::MOD`；`LocalPlayer::legacy_carry` 的客户端实现（design.md D7）。验证：`cargo check --workspace --all-targets` 有 `Finished`。
-- [ ] 5.2 派子代理写场景测试：`mods/carryon/tests/scenario_carryon.rs`（「第一人称的画法」「第三人称的层」「手臂姿势」，用 `RecordedWorld`、假的 `LocalPlayer` 和手工造的渲染状态，矩阵每个分量差不超过 1e-5）；`crates/modlist/tests/scenario_mod_loading.rs` 加"列表里有 Carry On"；`crates/client/src/scenario_carryon.rs` 写"不放 jar 也能启动"和「不装时搬不起来」2 个。验证：测试能编译，运行时失败。
-- [ ] 5.3 照字节码移植画手事件的处理器、层 `carryon:carrying_item`、姿势处理器（design.md D8），文件头写来源，客户端配置写成常量。先做搬方块，再做搬动物（砍线 1）。验证：`mods/carryon` 的场景测试通过。
-- [ ] 5.4 删老写法：`crates/client/src/carry.rs` 整个文件和 `main.rs` 里的 `mod carry;`；`Hands::build` 开头的分支和 `carry` 参数；`camera.rs` 里 `carry::block_third`、`carry::beast` 的调用（抱着的动物改从 `modworld` 的列表来）；`pose()` 里 337～346 行的分支；`Player.hold` 和给它赋值的地方（先搜确认没有别的读者）。搬起之前加"模组列表里有 `carryon` 才能搬"的判断（design.md D7，标"遗留"）。验证：`cargo test -p carryon`、`cargo test -p modlist`、`cargo test -p client --bins scenario_carryon`、`cargo test -p client --bins scenario_client_render_extensions`、`cargo test -p sim` 通过；在 `crates/client/src` 里搜 `carry::` 只剩 `inv.carry` 相关的逻辑代码。提交。
+- [x] 5.1 建 crate `mods/carryon`（进工作区成员、只依赖 `modapi`；`lib.rs` 写 `MOD` 和 `init`，`client.rs` 空壳）；`crates/modlist` 的 `ALL` 末尾加 `&carryon::MOD`；`LocalPlayer::legacy_carry` 的客户端实现（design.md D7）。验证：`cargo check --workspace --all-targets` 有 `Finished`。
+- [x] 5.2 派子代理写场景测试：`mods/carryon/tests/scenario_carryon.rs`（「第一人称的画法」「第三人称的层」「手臂姿势」，用 `RecordedWorld`、假的 `LocalPlayer` 和手工造的渲染状态，矩阵每个分量差不超过 1e-5）；`crates/modlist/tests/scenario_mod_loading.rs` 加"列表里有 Carry On"；`crates/client/src/scenario_carryon.rs` 写"不放 jar 也能启动"和「不装时搬不起来」2 个。验证：测试能编译，运行时失败。
+- [x] 5.3 照字节码移植画手事件的处理器、层 `carryon:carrying_item`、姿势处理器（design.md D8），文件头写来源，客户端配置写成常量。先做搬方块，再做搬动物（砍线 1）。验证：`mods/carryon` 的场景测试通过。
+- [x] 5.4 删老写法：`crates/client/src/carry.rs` 整个文件和 `main.rs` 里的 `mod carry;`；`Hands::build` 开头的分支和 `carry` 参数；`camera.rs` 里 `carry::block_third`、`carry::beast` 的调用（抱着的动物改从 `modworld` 的列表来）；`pose()` 里 337～346 行的分支；`Player.hold` 和给它赋值的地方（先搜确认没有别的读者）。搬起之前加"模组列表里有 `carryon` 才能搬"的判断（design.md D7，标"遗留"）。验证：`cargo test -p carryon`、`cargo test -p modlist`、`cargo test -p client --bins scenario_carryon`、`cargo test -p client --bins scenario_client_render_extensions`、`cargo test -p sim` 通过；在 `crates/client/src` 里搜 `carry::` 只剩 `inv.carry` 相关的逻辑代码。提交。
 - [ ] 5.5 debug 客户端带 `--offscreen --preset 上次` 跑 `--ui-test carry:block`、`carry:block3`、`carry:beast3` 各截一张，和 1.4 的对照截图对着看。验证：方块和羊在胸前、手臂往前端着、第一人称没有手；和对照不一样的地方都能用 design.md D8 列的差别或 `review.md` 里记的解释，解释不了的先查原因再往下做。
 
 ## 6. Carry On 的按键和搬起的条件（`carryon` 的「Carry On 的按键」「搬起的条件看按键」；可砍，见开头）

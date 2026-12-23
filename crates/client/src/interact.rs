@@ -1433,7 +1433,8 @@ impl Interact {
             self.put(p, shift, inv, w, lv, b);
             return;
         }
-        if shift && inv.selected_stack().is_none() && inv.offhand.is_none() && !p.riding && self.lift(p, inv, w, lv, b) {
+        // 遗留：Carry On 的逻辑迁成模组以后删（mod-client-render D7）。模组列表里没有 carryon 时搬不起来
+        if shift && lv.hooks.has_mod("carryon") && inv.selected_stack().is_none() && inv.offhand.is_none() && !p.riding && self.lift(p, inv, w, lv, b) {
             self.right_click_delay = 6;
             return;
         }
@@ -2123,6 +2124,9 @@ mod tests {
         (p.y_rot, p.x_rot, p.on_ground) = (0.0, 48.0, true);
         let mut it = Interact::default();
         let mut lv = Level::new(1);
+        // 模组列表里有 carryon 才能搬（mod-client-render D7）
+        let carryon = modlist::ALL.iter().copied().filter(|m| m.id == "carryon").collect::<Vec<_>>();
+        lv.set_hooks(std::sync::Arc::new(sim::hooks::build(&carryon, &sim::hooks::Env::default()).expect("Carry On 应通过启动检查")));
         let mut mobs = sim::mob::Mobs::new(1);
         let mut click = |it: &mut Interact, p: &mut Player, inv: &mut Inventory, w: &mut Flat, lv: &mut Level, shift: bool| {
             it.press_use();
