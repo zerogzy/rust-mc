@@ -50,7 +50,7 @@
 - 事件名取 `std::any::type_name::<E>()` 的最后一段（`BreakBlock`、`PlaceBlock`……），不给事件 trait 加东西。
 - 遗留处理器（模组位置 -1）写成"内置"。
 - 日志走 `world::log`：新加 `error`，和 `warn` 一样能被 `world::log::Capture` 收到。
-- 处理器执行命令又引起别的事件时，panic 经过的每一层守卫各写一条，和 NeoForge 每层 `post` 各记一条一样。
+- 处理器交出的命令在 `fire` 返回以后才执行，所以命令又引起的事件里 panic 时，栈上只有出错的那一层的守卫，只写一条。NeoForge 的处理器在 `post` 里直接改世界，外层的 `post` 还在栈上，会多记一条；这一条有意不照搬（要照搬得给命令的执行再套一层守卫，命令又不记是哪个模组交的），规格只要求一条。
 - 开销：每调一个处理器多写一次栈上的值；没有处理器的事件调用方先看 `has::<E>()`，进不来。已有的单元测试 `no_handlers_no_alloc` 要照样通过。
 
 对照：`net.neoforged.bus` 8.0 `EventBus.post`（接住 `Throwable` → `exceptionHandler.handleException` 记日志 → 原样再抛）。这份源码不在 `reference/`，行为只有这一条。
