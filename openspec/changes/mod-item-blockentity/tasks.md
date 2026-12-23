@@ -51,13 +51,13 @@
 
 ## 5. 试点模组 Macaw's Furniture 的柜台（能力 `mcwfurnitures`）
 
-- [ ] 5.1 用 `javap -p -c` 读 jar 里的 `Counter`、`StorageCounter`、`CupboardCounter`、`StorageTileEntity`（含内部类）、`BlockInit`、`TabInit`，记下 96 个柜台方块的名字和属性、四个朝向的形状、合页算法、开关声音、物品页里这 96 个的先后。和 `specs/mcwfurnitures/spec.md` 逐项对；对不上的先改规格（单独提交）。验证：96 个名字列全了；规格里每个数值都找到了字节码出处。
-- [ ] 5.2 新 crate `mods/mcwfurnitures`（结构照 `mods/mcwwindows`）：`ModDef`（id `mcwfurnitures`、版本 `3.4.2`）、`table.rs`（96 个方块，文件头写来源）、`classes.rs`（三个方块类的行为，函数体 `todo!()`，文件头写来源和照搬的地方，见 design.md D9）；加进工作区成员；`crates/modlist` 的 `ALL` 末尾加一项。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 5.3 派子代理写场景测试 `mods/mcwfurnitures/tests/scenario_mcwfurnitures.rs`（存档和界面的场景放 client 的 `#[cfg(test)]` 模块 `scenario_mcwfurnitures`）。验证：规格的 25 个场景各有一个测试；能编译；现在跑是失败的。
-- [ ] 5.4 实现和单元测试：注册 96 个方块、方块物品和物品页，`resources_from_jar`；朝向、形状、合页；一种 27 格的方块实体类型（72 个方块），右键和开关声音；jar 覆盖测试（同 3.4，加进本机测试清单）；试玩视图加 `--ui-test item-be-play:open` 和 `item-be-play:dig`（放下 `oak_drawer_counter`、右键打开、放进东西、关上；再挖掉）。验证：`cargo test -p mcwfurnitures`、`cargo test -p client --bins scenario_mcwfurnitures`、`cargo test -p modlist` 全过。
-- [ ] 5.5 编 release 客户端，带 `--offscreen --preset 上次` 启动一次（先确认别的 worktree 没在跑端到端或跑分），看日志：jar 里没移植的方块和物品的资源引起了多少条警告、启动多了多久。验证：条数和启动时间记进 `debt.md` 的底稿；有报错（不是警告）的先修。
-- [ ] 5.6 提交前自查：同 3.5。验证：都满足。
-- [ ] 5.7 提交这一组（关联写第 5 组）。验证：`git status` 干净。
+- [x] 5.1 用 `javap -p -c` 读 jar 里的 `Counter`、`StorageCounter`、`CupboardCounter`、`StorageTileEntity`（含内部类）、`BlockInit`、`TabInit`，记下 96 个柜台方块的名字和属性、四个朝向的形状、合页算法、开关声音、物品页里这 96 个的先后。和 `specs/mcwfurnitures/spec.md` 逐项对；对不上的先改规格（单独提交）。验证：96 个名字列全了；规格里每个数值都找到了字节码出处。
+- [x] 5.2 新 crate `mods/mcwfurnitures`（结构照 `mods/mcwwindows`）：`ModDef`（id `mcwfurnitures`、版本 `3.4.2`）、`table.rs`（96 个方块，文件头写来源）、`classes.rs`（三个方块类的行为，函数体 `todo!()`，文件头写来源和照搬的地方，见 design.md D9）；加进工作区成员；`crates/modlist` 的 `ALL` 末尾加一项。验证：`cargo build --workspace` 有 `Finished`。
+- [x] 5.3 派子代理写场景测试 `mods/mcwfurnitures/tests/scenario_mcwfurnitures.rs`（存档和界面的场景放 client 的 `#[cfg(test)]` 模块 `scenario_mcwfurnitures`）。验证：规格的 25 个场景各有一个测试；能编译；现在跑是失败的。
+- [x] 5.4 实现和单元测试：注册 96 个方块、方块物品和物品页，`resources_from_jar`；朝向、形状、合页；一种 27 格的方块实体类型（72 个方块），右键和开关声音；jar 覆盖测试（同 3.4，加进本机测试清单）；试玩视图加 `--ui-test item-be-play:open` 和 `item-be-play:dig`（放下 `oak_drawer_counter`、右键打开、放进东西、关上；再挖掉）。验证：`cargo test -p mcwfurnitures`、`cargo test -p client --bins scenario_mcwfurnitures`、`cargo test -p modlist` 全过。
+- [x] 5.5 编 release 客户端，带 `--offscreen --preset 上次` 启动一次（先确认别的 worktree 没在跑端到端或跑分），看日志：jar 里没移植的方块和物品的资源引起了多少条警告、启动多了多久。验证：条数和启动时间记进 `debt.md` 的底稿；有报错（不是警告）的先修。
+- [x] 5.6 提交前自查：同 3.5。验证：都满足。
+- [x] 5.7 提交这一组（关联写第 5 组）。验证：`git status` 干净。
 
 ## 6. 收尾
 

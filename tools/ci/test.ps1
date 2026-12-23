@@ -24,14 +24,16 @@ if ($Ci -eq $Local) { throw '用法：tools/ci/test.ps1 -Ci 或 -Local（二选�
 $localTests = @(
     'scenario_mod_resources'  # assets、audio、modjar、modtest、sim、world：原版 jar 和 run/mods/ 里的窗户 jar
     'mod_asset_errors'        # assets：原版 jar
-    'jar_coverage'            # mcwwindows：窗户 jar 和原版 jar；ls_spooky_foods：Spooky Foods jar 和原版 jar
+    'jar_coverage'            # mcwwindows：窗户 jar 和原版 jar；ls_spooky_foods：Spooky Foods jar 和原版 jar；mcwfurnitures：家具 jar 和原版 jar
     'scenario_mcwwindows'     # mcwwindows：窗户 jar
+    'scenario_mcwfurnitures'  # mcwfurnitures：家具 jar
 )
 # 写在 src 里的单元测试：测试名里含这些串的。
 $localUnit = @(
     'scenario_mod_resources::'      # client：原版 jar 和 run/mods/ 里的窗户 jar
     'scenario_mcwwindows::'         # client：hooks::load 扫 run/mods/，要窗户 jar 里的语言文件
     'scenario_ls_spooky_foods::'    # client：hooks::load 扫 run/mods/，要 Spooky Foods jar 里的模型、贴图和语言文件
+    'scenario_mcwfurnitures::'      # client：hooks::load 扫 run/mods/，要家具 jar
     'bake::tests::bake_everything'  # assets：原版 jar；找不到时直接返回
     'tests::reads_every_gun'        # geo：本机 CraftSim 资源库里的 pointblank 资源；找不到时直接返回
 )

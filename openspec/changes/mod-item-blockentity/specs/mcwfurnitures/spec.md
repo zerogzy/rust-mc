@@ -28,7 +28,7 @@
 #### Scenario: 资源从 jar 读
 
 - **WHEN** `run/mods/` 里有 `mcw-furniture-3.4.2-mc26.3neoforge.jar`，启动完成
-- **THEN** 96 个方块各自的方块状态文件、它引用的模型和贴图、战利品表都读到了，`mcwfurnitures:oak_counter` 的英文名字和 jar 里 `en_us.json` 的 `block.mcwfurnitures.oak_counter` 相同
+- **THEN** 96 个方块各自的方块状态文件、它引用的模型和贴图、战利品表都读到了，`mcwfurnitures:oak_counter` 的英文名字和 jar 里 `en_us.json` 的 `item.mcwfurnitures.oak_counter` 相同（jar 的方块物品用默认 `Item.Properties`，语言文件里柜台只有 `item.` 开头的键）
 
 #### Scenario: 创造模式物品页
 
