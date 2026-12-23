@@ -33,6 +33,7 @@ pub fn windows_jar_in(dir: &std::path::Path) -> std::path::PathBuf {
 }
 
 pub mod testmod;
+pub mod client;
 pub use testmod::{COUNTER, Call, SAVES, SCRATCH, calls, clear_calls, counter, saves, scratch, toggle_also_sets};
 
 use glam::{DVec3, IVec3};

@@ -19,6 +19,7 @@ use world::blocks::{BlockProps, Builder, CreativeTab, ItemProps, Registry};
 use world::{BlockId, Identifier};
 
 mod legacy;
+mod ext;
 
 // ---------------- 模组 ----------------
 
@@ -370,6 +371,8 @@ pub struct Hooks {
     jar_resources: Vec<(&'static str, &'static str)>,
     /// 模组 id，按列表里的位置（处理器 panic 时写日志用，openspec 变更 vanilla-parity 的 design.md D1）。
     mods: Vec<&'static str>,
+    /// 按类型存的扩展数据（mod-client-ui D1，见 `ext.rs`）。
+    exts: ext::Exts,
 }
 
 /// 派发时放在栈上的守卫（vanilla-parity design.md D1）：记着现在调到哪个模组的处理器。处理器 panic、守卫随着展开被丢掉时
