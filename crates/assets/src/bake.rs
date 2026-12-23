@@ -20,16 +20,17 @@ pub struct Animation {
     /// (帧号, 持续几刻)。
     order: Vec<(u32, u32)>,
     interpolate: bool,
-    total: u32,
+    /// 各帧时长的和（大于 0）；用 u64，帧时长最大是 i32::MAX，加起来 u32 放不下。
+    total: u64,
 }
 
 impl Animation {
     /// 某一刻该显示的内容；和上一刻一样时返回 None。
     pub fn at(&self, tick: u64) -> Option<Vec<u8>> {
-        let mut t = (tick % self.total as u64) as u32;
+        let mut t = tick % self.total;
         let mut i = 0;
-        while t >= self.order[i].1 {
-            t -= self.order[i].1;
+        while t >= self.order[i].1 as u64 {
+            t -= self.order[i].1 as u64;
             i += 1;
         }
         let (f, len) = self.order[i];
@@ -145,20 +146,43 @@ const DYES: [&str; 16] = ["white", "orange", "magenta", "light_blue", "yellow", 
 #[derive(Default)]
 struct Out {
     quads: Vec<Quad>,
-    quad_ids: HashMap<[u8; 96], u32>,
+    /// 四边形的 32 位哈希 → 第一个这样哈希的四边形（见 [`Out::quad`]）
+    quad_ids: world::fast::Map<u32, u32>,
+    /// 和 `quad_ids` 里的哈希撞了、内容不同的四边形
+    quad_clash: world::fast::Map<[u8; 96], u32>,
     materials: Vec<Material>,
     models: Vec<Vec<Entry>>,
-    model_ids: HashMap<Vec<Entry>, u32>,
+    model_ids: world::fast::Map<Vec<Entry>, u32>,
 }
 
 impl Out {
     fn quad(&mut self, q: Quad) -> u32 {
-        // Quad 是 repr(C)、没有空隙的 96 字节。
-        let key: [u8; 96] = unsafe { std::mem::transmute(q) };
-        *self.quad_ids.entry(key).or_insert_with(|| {
-            self.quads.push(q);
-            self.quads.len() as u32 - 1
-        })
+        // 表里存完整的 96 字节键时，几十万项的表有几十 MB，每次查都不在缓存里（实测每次约 240 ns）。
+        // 所以主表只存 32 位哈希 → 第一个这样哈希的四边形，命中后再按字节核对；
+        // 哈希一样、内容不同的放进按完整字节查的备用表（几十万个里只有几个）。
+        use std::hash::BuildHasher;
+        let key = quad_bytes(&q);
+        let h = self.quad_ids.hasher().hash_one(key) as u32;
+        let next = self.quads.len() as u32;
+        match self.quad_ids.entry(h) {
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(next);
+            }
+            std::collections::hash_map::Entry::Occupied(e) => {
+                let i = *e.get();
+                if quad_bytes(&self.quads[i as usize]) == key {
+                    return i;
+                }
+                match self.quad_clash.entry(key) {
+                    std::collections::hash_map::Entry::Occupied(c) => return *c.get(),
+                    std::collections::hash_map::Entry::Vacant(c) => {
+                        c.insert(next);
+                    }
+                }
+            }
+        }
+        self.quads.push(q);
+        next
     }
 
     fn material(&mut self, m: Material) -> u16 {
@@ -177,6 +201,79 @@ impl Out {
         self.model_ids.insert(e, i);
         i
     }
+}
+
+/// 一种方块样子：已经算好、还没登记进 [`Out`]。
+enum Draft {
+    /// 整格方块的候选（权重, 六面材质），随机转向已经合并过。
+    Cube(Vec<(u32, [Material; 6])>),
+    /// 选中的各部分里每个变体的（权重, 四边形和剔除方向）；特殊模型（箱子、旗帜……）的四边形接在最后。
+    Parts { multi: bool, parts: Vec<Vec<(u32, VariantQuads)>>, special: Option<Vec<Quad>> },
+}
+
+/// 一个变体的四边形（带剔除方向）和所在方块要不要随机偏移：登记出来的模型只由这两样决定，
+/// 登记时按它整体查缓存，省掉逐个四边形查表。哈希在并行的那一步先算好。
+struct VariantQuads {
+    hash: u64,
+    offset: bool,
+    qs: Vec<(Quad, u8)>,
+}
+
+impl VariantQuads {
+    fn new(qs: Vec<(Quad, u8)>, offset: bool) -> Self {
+        use std::hash::Hasher;
+        let mut h = world::fast::Mix::default();
+        h.write_u8(offset as u8);
+        for (q, cull) in &qs {
+            h.write(&quad_bytes(q));
+            h.write_u8(*cull);
+        }
+        VariantQuads { hash: h.finish(), offset, qs }
+    }
+}
+
+impl PartialEq for VariantQuads {
+    fn eq(&self, o: &Self) -> bool {
+        // 和 `Out::quad` 一样按字节比
+        self.offset == o.offset && self.qs.len() == o.qs.len() && self.qs.iter().zip(&o.qs).all(|(a, b)| a.1 == b.1 && quad_bytes(&a.0) == quad_bytes(&b.0))
+    }
+}
+impl Eq for VariantQuads {}
+impl std::hash::Hash for VariantQuads {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        h.write_u64(self.hash);
+    }
+}
+
+/// 直接用 [`VariantQuads`] 先算好的哈希。
+#[derive(Default)]
+struct Passed(u64);
+
+impl std::hash::Hasher for Passed {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, _: &[u8]) {
+        unreachable!("只给 VariantQuads 用")
+    }
+    fn write_u64(&mut self, v: u64) {
+        self.0 = v;
+    }
+}
+
+fn quad_bytes(q: &Quad) -> [u8; 96] {
+    // Quad 是 repr(C)、没有空隙的 96 字节。
+    unsafe { std::mem::transmute(*q) }
+}
+
+/// 一个方块全部状态的样子（`bake` 里并行算的那一步的结果）。
+struct BlockDraft {
+    /// 每个状态用 `drafts` 里的第几种。
+    which: Vec<u32>,
+    /// 每个状态的粒子贴图层和染色；None = 没有，保持默认。
+    particle: Vec<Option<(u32, u32)>>,
+    /// 按第一次出现的顺序。
+    drafts: Vec<Draft>,
 }
 
 // ---------------- 整格方块 ----------------
@@ -415,8 +512,8 @@ fn extrude(t: &Tex, tint: u32, out: &mut Vec<Quad>) {
 // ---------------- 物品定义 ----------------
 
 /// 物品定义里的一块：模型名或特殊模型的底子，平移，染色表。
-struct ItemPart {
-    model: Option<String>,
+pub(crate) struct ItemPart {
+    pub(crate) model: Option<String>,
     base: Option<String>,
     shift: [f32; 3],
     tints: Vec<Value>,
@@ -424,7 +521,7 @@ struct ItemPart {
 
 /// 物品定义最外层按显示位置分（display_context）：界面里一种、手上一种（Fresh Ores 的 3D 锭、原版望远镜）。
 /// 返回 (界面 / 展示框用的, 手上用的 + 地上是否也用它)；手上和界面一样就没有第二份。
-fn item_contexts(v: &Value) -> (Vec<ItemPart>, Option<(Vec<ItemPart>, bool)>) {
+pub(crate) fn item_contexts(v: &Value) -> (Vec<ItemPart>, Option<(Vec<ItemPart>, bool)>) {
     let mut gui = Vec::new();
     if strip(v["type"].as_str().unwrap_or("")) == "select" && strip(v["property"].as_str().unwrap_or("")) == "display_context" {
         let cases = v["cases"].as_array().map_or(&[][..], |c| c.as_slice());
@@ -468,9 +565,9 @@ fn item_parts(v: &Value, shift: [f32; 3], out: &mut Vec<ItemPart>) {
 
 // ---------------- 贴图 ----------------
 
-struct Packed {
-    name: String,
-    tex: Tex,
+pub(crate) struct Packed {
+    pub(crate) name: String,
+    pub(crate) tex: Tex,
     small: Vec<Vec<u8>>,
     big: Vec<u8>,
     order: Vec<(u32, u32)>,
@@ -488,6 +585,105 @@ fn quarter(img: Rgba, k: u32) -> Rgba {
         }
     }
     Rgba { width: 16, height: h, pixels: px }
+}
+
+/// Java `Number.intValue`（Mojang codec 读 json 数字用它）：整数取低 32 位，小数去掉小数部分。
+pub(crate) fn java_int(v: &Value) -> Option<i32> {
+    v.as_i64().map(|n| n as i32).or_else(|| v.as_u64().map(|n| n as i32)).or_else(|| v.as_f64().map(|f| f as i64 as i32))
+}
+
+/// 模组 jar 的贴图照 26.3 `SpriteResourceLoader` 检查：`animation` 段按 `AnimationMetadataSection.CODEC`（`width`、`height`、
+/// `frametime` 是正整数，`interpolate` 是布尔，`frames` 的每一项是非负整数或 `{index 非负, time 正}`），图的宽高要是帧大小
+/// （`calculateFrameSize`）的整数倍；`texture` 段按 `TextureMetadataSection.CODEC`（`blur`、`clamp` 是布尔，`mipmap_strategy` 是
+/// 五种之一，`alpha_cutoff_bias` 是数）。段写了却是 `null` 也不行（`ResourceMetadata.getSection` 拿到 `JsonNull` 照样解析），段里
+/// 的字段是 `null` 当没写（`JsonOps`）。不合格的当坏贴图（26.3 记错误、用缺失贴图）。有动画时返回帧的宽高。`meta` 是 `Null` 表示
+/// 没有 .mcmeta 文件。
+fn texture_fits(img: &Rgba, meta: &Value) -> Result<Option<(u32, u32)>, String> {
+    if img.width == 0 || img.height == 0 {
+        return Err("宽或高是 0".into());
+    }
+    if let Some(t) = meta.get("texture") {
+        let t = t.as_object().ok_or_else(|| format!("texture 不是对象：{t}"))?;
+        for k in ["blur", "clamp"] {
+            if !matches!(t.get(k), None | Some(Value::Null | Value::Bool(_))) {
+                return Err(format!("texture 的 {k} 不是布尔：{}", t[k]));
+            }
+        }
+        if !matches!(t.get("mipmap_strategy"), None | Some(Value::Null)) && !matches!(t["mipmap_strategy"].as_str(), Some("auto" | "mean" | "cutout" | "strict_cutout" | "dark_cutout")) {
+            return Err(format!("texture 的 mipmap_strategy 不认识：{}", t["mipmap_strategy"]));
+        }
+        if !matches!(t.get("alpha_cutoff_bias"), None | Some(Value::Null | Value::Number(_))) {
+            return Err(format!("texture 的 alpha_cutoff_bias 不是数：{}", t["alpha_cutoff_bias"]));
+        }
+    }
+    let Some(anim) = meta.get("animation") else { return Ok(None) };
+    if !anim.is_object() {
+        return Err(format!("animation 不是对象：{anim}"));
+    }
+    let positive = |k: &str, v: &Value| -> Result<Option<u32>, String> {
+        match v {
+            Value::Null => Ok(None),
+            v => match java_int(v) {
+                Some(n) if n > 0 => Ok(Some(n as u32)),
+                _ => Err(format!("{k} 不是正整数：{v}")),
+            },
+        }
+    };
+    let (w, h) = (positive("width", &anim["width"])?, positive("height", &anim["height"])?);
+    positive("frametime", &anim["frametime"])?;
+    if !(anim["interpolate"].is_null() || anim["interpolate"].is_boolean()) {
+        return Err(format!("interpolate 不是布尔：{}", anim["interpolate"]));
+    }
+    match &anim["frames"] {
+        Value::Null => {}
+        Value::Array(list) => {
+            for f in list {
+                let index = if f.is_object() { &f["index"] } else { f };
+                if !matches!(java_int(index), Some(i) if i >= 0) {
+                    return Err(format!("frames 里的 {f} 不对"));
+                }
+                if f.is_object() {
+                    positive("time", &f["time"])?;
+                }
+            }
+        }
+        v => return Err(format!("frames 不是数组：{v}")),
+    }
+    let side = img.width.min(img.height);
+    let (fw, fh) = match (w, h) {
+        (Some(w), Some(h)) => (w, h),
+        (Some(w), None) => (w, img.height),
+        (None, Some(h)) => (img.width, h),
+        (None, None) => (side, side),
+    };
+    if img.width % fw != 0 || img.height % fh != 0 {
+        return Err(format!("图 {}×{} 不是帧大小 {fw}×{fh} 的整数倍", img.width, img.height));
+    }
+    Ok(Some((fw, fh)))
+}
+
+/// 横着排的动画帧（帧宽小于图宽）照 26.3 `SpriteContents` 的帧序（先横后竖）改成竖着一列，`animation.height` 写成帧高、去掉
+/// `width`，后面按竖排切。
+fn stack_frames(img: Rgba, meta: &Value, (fw, fh): (u32, u32)) -> (Rgba, Value) {
+    let mut meta = meta.clone();
+    meta["animation"]["height"] = fh.into();
+    if let Some(a) = meta["animation"].as_object_mut() {
+        a.remove("width");
+    }
+    if fw == img.width {
+        return (img, meta);
+    }
+    let (nx, n) = (img.width / fw, (img.width / fw) * (img.height / fh));
+    let mut pixels = Vec::with_capacity((fw * fh * n * 4) as usize);
+    for i in 0..n {
+        let (ox, oy) = (i % nx * fw, i / nx * fh);
+        for y in 0..fh {
+            for x in 0..fw {
+                pixels.extend(img.get(ox + x, oy + y));
+            }
+        }
+    }
+    (Rgba { width: fw, height: fh * n, pixels }, meta)
 }
 
 fn pack_texture(name: String, img: Rgba, meta: &Value) -> Packed {
@@ -518,13 +714,13 @@ fn pack_texture(name: String, img: Rgba, meta: &Value) -> Packed {
         let bias = t["alpha_cutoff_bias"].as_f64().unwrap_or(0.0) as f32;
         let item = p.name.starts_with("item/");
         p.small = (0..frames).map(|f| mip::chain(mip::frame(&img, 16, f), strategy, bias, item)).collect();
-        let time = anim["frametime"].as_u64().unwrap_or(1) as u32;
+        let time = java_int(&anim["frametime"]).map_or(1, |t| t as u32);
         p.order = match anim["frames"].as_array() {
             Some(a) => a
                 .iter()
-                .map(|f| match f.as_u64() {
-                    Some(i) => (i as u32, time),
-                    None => (f["index"].as_u64().unwrap_or(0) as u32, f["time"].as_u64().map_or(time, |t| t as u32)),
+                .map(|f| match f.is_object() {
+                    false => (java_int(f).unwrap_or(0) as u32, time),
+                    true => (java_int(&f["index"]).unwrap_or(0) as u32, java_int(&f["time"]).map_or(time, |t| t as u32)),
                 })
                 .filter(|f| f.0 < frames)
                 .collect(),
@@ -546,37 +742,279 @@ fn pack_texture(name: String, img: Rgba, meta: &Value) -> Packed {
     p
 }
 
-fn parse_json(b: &[u8]) -> Value {
-    serde_json::from_slice(b).unwrap_or(Value::Null)
+/// 读 json；模组 jar 里的文件可能带 UTF-8 BOM。
+pub(crate) fn parse_json(b: &[u8]) -> Value {
+    serde_json::from_slice(modjar::strip_bom(b)).unwrap_or(Value::Null)
+}
+
+/// 用到的模型引用的全部贴图名。
+pub(crate) fn used_textures(models: &Models) -> HashSet<String> {
+    let mut used = HashSet::new();
+    for n in models.0.keys() {
+        for k in models.chain(n).flat_map(|m| m.texture_keys()) {
+            used.extend(models.texture(n, k).map(|t| t.0));
+        }
+    }
+    used
+}
+
+/// 按顺序读这些贴图，最后接上缺失贴图（[`model::MISSING`]）。模组 jar 里找不到的贴图写一条含贴图名的警告（用到它的模组
+/// 模型的面画成缺失贴图）。
+pub(crate) fn load_textures(jar: &Jar, names: Vec<String>) -> Vec<Packed> {
+    let mut packed: Vec<Packed> = names
+        .into_par_iter()
+        .map_init(
+            || jar.another(),
+            |j, n| {
+                // 竖长的图（雨、雪 64×256）切成一段一段 64×64，名字带 |0..|3
+                if let Some((file, k)) = n.split_once('|') {
+                    let img = j.texture(file).ok()?;
+                    let (w, k) = (img.width, k.parse::<u32>().ok()?);
+                    let pixels = (0..w).flat_map(|y| (0..w).map(move |x| (x, y))).flat_map(|(x, y)| img.get(x, k * w + y)).collect();
+                    return Some(pack_texture(n, Rgba { width: w, height: w, pixels }, &Value::Null));
+                }
+                let (file, part) = n.split_once('#').map_or((n.as_str(), None), |(a, b)| (a, b.parse().ok()));
+                let mut img = match j.texture(file) {
+                    Ok(img) => img,
+                    Err(_) => {
+                        if model::from_mod_jar(file) {
+                            world::log::warn(format!("贴图 {} 找不到，用缺失贴图", crate::resource::full(file)));
+                        }
+                        return None;
+                    }
+                };
+                if let Some(k) = part {
+                    img = quarter(img, k);
+                }
+                let raw = j.read(&crate::asset_path("textures", file, ".png.mcmeta")).ok();
+                if !model::from_mod_jar(file) {
+                    return Some(pack_texture(n, img, &raw.map_or(Value::Null, |b| parse_json(&b))));
+                }
+                // 模组 jar 的贴图：照 26.3 检查 .mcmeta 和帧大小，不合格的当坏贴图，用缺失贴图
+                let bad = |why: String| world::log::warn(format!("贴图 {} 坏了（{why}），用缺失贴图", crate::resource::full(file)));
+                let meta = match raw.map(|b| serde_json::from_slice::<Value>(modjar::strip_bom(&b))) {
+                    None => Value::Null,
+                    Some(Ok(v)) if v.is_object() => v,
+                    // GsonHelper.parse 要的是对象
+                    Some(Ok(v)) => {
+                        bad(format!(".png.mcmeta 顶层不是对象：{v}"));
+                        return None;
+                    }
+                    Some(Err(e)) => {
+                        bad(format!(".png.mcmeta 读不出来：{e}"));
+                        return None;
+                    }
+                };
+                match texture_fits(&img, &meta) {
+                    Err(why) => {
+                        bad(why);
+                        None
+                    }
+                    Ok(None) => Some(pack_texture(n, img, &meta)),
+                    Ok(Some(frame)) => {
+                        let (img, meta) = stack_frames(img, &meta, frame);
+                        Some(pack_texture(n, img, &meta))
+                    }
+                }
+            },
+        )
+        .flatten()
+        .collect();
+    packed.push(pack_texture(model::MISSING.to_string(), model::missing_image(), &Value::Null));
+    packed
 }
 
 // ---------------- 总流程 ----------------
 
 type ModelKey = (String, i32, i32, bool);
 
-/// 读一批模型，连同它们的父模型。
-fn load_models(jar: &Jar, first: impl Iterator<Item = String>) -> Models {
+/// 读一批模型，连同它们的父模型。模组 jar 里找不到的模型换成缺失贴图的方块（26.3 `MissingBlockModel`），写一条含模型名的
+/// 警告；原版命名空间的照旧当空模型。
+pub(crate) fn load_models(jar: &Jar, first: impl Iterator<Item = String>) -> Models {
     let mut models = Models::default();
     let mut seen = HashSet::new();
+    let mut absent = HashSet::new();
     let mut want: Vec<String> = first.collect();
+    loop {
+        read_models(jar, &mut models, &mut seen, &mut absent, want);
+        let looped = !drop_cycles(&mut models).is_empty();
+        let orphans = !fix_mod_parents(&mut models, &absent).is_empty();
+        if !looped && !orphans {
+            return models;
+        }
+        // 换上的缺失模型可能还没读
+        want = vec![model::MISSING_MODEL.to_string()];
+    }
+}
+
+/// 照 26.3 `ModelDiscovery`（找不到的模型一律是 `missingModel`，不分命名空间）：模组 jar 的模型的父模型找不到（`absent` 里
+/// 原版命名空间读不到的，或者 `builtin/generated` 以外的 `builtin/` 名字）时，父模型换成缺失模型，写一条含两个名字的警告。
+/// 原版命名空间的模型照旧（D9：不改现有的画面）。返回改过的模型名。
+fn fix_mod_parents(models: &mut Models, absent: &HashSet<String>) -> Vec<String> {
+    let mut fixed = Vec::new();
+    for (n, m) in models.0.iter_mut().filter(|(n, _)| model::from_mod_jar(n)) {
+        let Some(p) = m.parent.as_deref() else { continue };
+        let builtin = p.starts_with("builtin/") && p != "builtin/generated" && p != model::MISSING_MODEL;
+        if builtin || absent.contains(p) {
+            world::log::warn(format!("模型 {} 的父模型 {} 找不到，用缺失模型", crate::resource::full(n), crate::resource::full(p)));
+            m.parent = Some(model::MISSING_MODEL.to_string());
+            fixed.push(n.clone());
+        }
+    }
+    fixed
+}
+
+/// 缺失贴图的方块，照 26.3 `MissingCuboidModel.missingModel`：没有父模型，一个整格方块，六个面（各自按本面剔除）都用贴图位
+/// `#missingno`，`particle` 引用它。子模型（父模型找不到时父模型换成它）写的 `all` 之类的贴图盖不到这个位上。
+fn missing_model() -> RawModel {
+    let face = |d: &str| (d.to_string(), serde_json::json!({ "texture": "#missingno", "cullface": d, "uv": [0, 0, 16, 16] }));
+    let faces: serde_json::Map<String, Value> = ["down", "up", "north", "south", "west", "east"].into_iter().map(face).collect();
+    model::parse(&serde_json::json!({
+        "textures": { "missingno": model::MISSING, "particle": "#missingno" },
+        "elements": [{ "from": [0, 0, 0], "to": [16, 16, 16], "faces": faces }]
+    }))
+}
+
+/// 照 26.3 `ModelDiscovery.resolve`：父模型链成环（或者接到环上）的模型丢掉，写一条 `Model {} ignored due to cyclic
+/// dependency` 那样的警告；用到它的地方是缺失模型（`ModelBakery` 的 `getOrDefault`），所以这里直接换成缺失模型。返回换掉的名字。
+fn drop_cycles(models: &mut Models) -> Vec<String> {
+    let mut looped: Vec<String> = models
+        .0
+        .keys()
+        .filter(|n| {
+            let mut on = HashSet::new();
+            let mut cur = Some(n.as_str());
+            while let Some(c) = cur {
+                if !on.insert(c) {
+                    return true;
+                }
+                cur = models.0.get(c).and_then(|m| m.parent.as_deref());
+            }
+            false
+        })
+        .cloned()
+        .collect();
+    looped.sort();
+    for n in &looped {
+        world::log::warn(format!("模型 {} 的父模型成环，画成缺失贴图的方块", crate::resource::full(n)));
+        models.0.insert(n.clone(), missing_model());
+    }
+    looped
+}
+
+/// 读 `want` 里的模型和它们的父模型，放进 `models`。`seen` 是读过的名字。
+/// 原版命名空间里读不到的记进 `absent`（当空模型）。
+fn read_models(jar: &Jar, models: &mut Models, seen: &mut HashSet<String>, absent: &mut HashSet<String>, mut want: Vec<String>) {
     while !want.is_empty() {
-        want.retain(|n| !n.is_empty() && !n.starts_with("builtin/") && seen.insert(n.clone()));
-        let got: Vec<(String, RawModel)> = std::mem::take(&mut want)
+        want.retain(|n| !n.is_empty() && (!n.starts_with("builtin/") || n == model::MISSING_MODEL) && seen.insert(n.clone()));
+        let got: Vec<(String, Option<RawModel>)> = std::mem::take(&mut want)
             .into_par_iter()
             .map_init(
                 || jar.another(),
                 |j, n| {
-                    let m = j.read(&format!("assets/minecraft/models/{n}.json")).map(|b| model::parse(&parse_json(&b))).unwrap_or_default();
-                    (n, m)
+                    let missing = missing_model;
+                    if n == model::MISSING_MODEL {
+                        return (n, Some(missing()));
+                    }
+                    let m = match j.read(&crate::asset_path("models", &n, ".json")) {
+                        // 模组 jar 的模型引用了不合法的名字（26.3 解析失败）：当作找不到
+                        // 模组 jar 的模型 json 坏了（26.3 ModelManager.loadBlockModels 记错误、不收这个模型）：当作找不到
+                        Ok(b) if model::from_mod_jar(&n) => match serde_json::from_slice::<Value>(modjar::strip_bom(&b)) {
+                            Err(e) => {
+                                world::log::warn(format!("模型 {} 读不出来（{e}），画成缺失贴图的方块", crate::resource::full(&n)));
+                                missing()
+                            }
+                            Ok(v) => {
+                                let m = model::parse(&v);
+                                match m.bad_ref() {
+                                    Some(bad) => {
+                                        world::log::warn(format!("模型 {} 引用的“{bad}”不是合法的名字，画成缺失贴图的方块", crate::resource::full(&n)));
+                                        missing()
+                                    }
+                                    None => m,
+                                }
+                            }
+                        },
+                        Ok(b) => model::parse(&parse_json(&b)),
+                        Err(_) if !model::from_mod_jar(&n) => return (n, None),
+                        Err(_) => {
+                            world::log::warn(format!("模型 {} 找不到，画成缺失贴图的方块", crate::resource::full(&n)));
+                            missing()
+                        }
+                    };
+                    (n, Some(m))
                 },
             )
             .collect();
         for (n, m) in got {
+            let m = m.unwrap_or_else(|| {
+                absent.insert(n.clone());
+                RawModel::default()
+            });
             want.extend(m.parent.clone());
             models.0.insert(n, m);
         }
     }
-    models
+}
+
+/// 这些模型（真正烘焙的，不含只当父模型的）里模组 jar 的模型引用不到的贴图，一个模型写一条警告（见 [`Models::missing_refs`]）。
+pub(crate) fn warn_missing_refs<'a>(models: &Models, tex: &HashMap<String, model::Tex>, names: impl Iterator<Item = &'a String>) {
+    let mut names: Vec<&String> = names.filter(|n| model::from_mod_jar(n)).collect();
+    names.sort();
+    names.dedup();
+    for n in names {
+        let refs = models.missing_refs(n, tex);
+        if !refs.is_empty() {
+            world::log::warn(format!("模型 {n} 引用不到这些贴图，用缺失贴图：{}", refs.join("、")));
+        }
+    }
+}
+
+/// 方块 `b` 的方块状态（见 [`states::load`]）。
+pub(crate) fn block_states(j: &mut Jar, b: &world::blocks::Block) -> BlockStates {
+    states::load(b, j.read(&crate::asset_path("blockstates", b.name, ".json")).ok().as_deref())
+}
+
+/// 物品 `name` 的物品模型定义（`assets/<ns>/items/<路径>.json`）。模组命名空间的物品没有定义、定义的 json 坏了、或者用了不认识的
+/// 物品模型类型（26.3 `ClientItemInfoLoader` 解析失败、不收）时，照 26.3 `ModelManager.getItemModel`（`getOrDefault(id,
+/// missingModels.item())`）用缺失模型，写一条含物品 id 的警告；原版命名空间的照旧（没有就当没有）。
+pub(crate) fn item_definition(j: &mut Jar, name: &str) -> Value {
+    let missing = |why: String| {
+        world::log::warn(format!("物品 {name} {why}，画成缺失贴图的方块"));
+        serde_json::json!({ "model": { "type": "minecraft:model", "model": format!("minecraft:{}", model::MISSING_MODEL) } })
+    };
+    match j.read(&crate::asset_path("items", name, ".json")) {
+        Ok(b) if model::from_mod_jar(name) => match serde_json::from_slice::<Value>(modjar::strip_bom(&b)) {
+            Err(e) => missing(format!("的物品模型定义读不出来（{e}）")),
+            Ok(v) if !known_item_model(&v["model"]) => missing("的物品模型定义里有不认识的写法".into()),
+            Ok(v) => v,
+        },
+        Ok(b) => parse_json(&b),
+        Err(_) if model::from_mod_jar(name) => missing("没有物品模型定义".into()),
+        Err(_) => Value::Null,
+    }
+}
+
+/// 物品模型（`ItemModel.Unbaked`）的类型都认得：26.3 `ItemModels.ID_MAPPER` 的 8 种和 NeoForge 26.3 `ClientNeoForgeMod` 注册的
+/// `neoforge:trimmed_armor`、`neoforge:fluid_container`；`select`、`range_dispatch`、`condition`、`composite` 往里查。
+///
+/// 已知偏差（统一审查第 3 轮 A23）：只查到类型这一层。类型认得、内部字段不对的（`select` 等缺 `property` 或 `property` 不认识，
+/// `special` 缺 `model.type`/`base` 或特殊模型类型不认识，`tints` 里有不认识的类型，`model` 不是合法的 id）26.3 解析失败、不收，
+/// 这里照样收下。
+fn known_item_model(v: &Value) -> bool {
+    let t = v["type"].as_str().unwrap_or("");
+    let t = if t.contains(':') { t.to_string() } else { format!("minecraft:{t}") };
+    let all = |list: &Value, key: &str| list.as_array().is_some_and(|a| a.iter().all(|c| known_item_model(&c[key])));
+    let fallback = |v: &Value| v["fallback"].is_null() || known_item_model(&v["fallback"]);
+    match t.as_str() {
+        "minecraft:model" => v["model"].is_string(),
+        "minecraft:empty" | "minecraft:special" | "minecraft:bundle/selected_item" | "neoforge:trimmed_armor" | "neoforge:fluid_container" => true,
+        "minecraft:composite" => v["models"].as_array().is_some_and(|a| a.iter().all(known_item_model)),
+        "minecraft:select" => all(&v["cases"], "model") && fallback(v),
+        "minecraft:range_dispatch" => all(&v["entries"], "model") && fallback(v),
+        "minecraft:condition" => known_item_model(&v["on_true"]) && known_item_model(&v["on_false"]),
+        _ => false,
+    }
 }
 
 /// 风吹、脚踩会动的：地上的花草庄稼（贴地的苔藓、落叶、睡莲不算）。
@@ -591,17 +1029,14 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
     let states: Vec<BlockStates> = r
         .blocks
         .par_iter()
-        .map_init(|| jar.another(), |j, b| states::parse(b, &j.read(&format!("assets/minecraft/blockstates/{}.json", b.name)).map(|b| parse_json(&b)).unwrap_or(Value::Null)))
+        .map_init(|| jar.another(), |j, b| block_states(j, b))
         .collect();
     let (items, held): (Vec<Vec<ItemPart>>, Vec<Option<(Vec<ItemPart>, bool)>>) = r
         .items
         .par_iter()
         .map_init(
             || jar.another(),
-            |j, i| {
-                let v = j.read(&format!("assets/minecraft/items/{}.json", i.name)).map(|b| parse_json(&b)).unwrap_or(Value::Null);
-                item_contexts(&v["model"])
-            },
+            |j, i| item_contexts(&item_definition(j, i.name)["model"]),
         )
         .unzip();
     // 手上另有样子的：(物品下标, 地上也用它)
@@ -612,49 +1047,19 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
     let models = load_models(jar, variants().map(|v| v.model.clone()).chain(alt_models.iter().cloned()).chain(items.iter().chain(&held).flatten().flat_map(|p| p.model.iter().chain(&p.base).cloned())));
 
     // 贴图：用到的全部模型引用的 + 特殊模型的。
-    let mut used: HashSet<String> = r.specials.iter().flatten().map(|s| s.tex.to_string()).collect();
-    for n in models.0.keys() {
-        for k in models.chain(n).flat_map(|m| m.texture_keys()) {
-            used.extend(models.texture(n, k).map(|t| t.0));
-        }
-    }
-    let mut names: Vec<String> = used.into_iter().filter(|n| !extra.contains(n)).collect();
+    let mut used = used_textures(&models);
+    used.extend(r.specials.iter().flatten().map(|s| s.tex.to_string()));
+    let mut names: Vec<String> = used.into_iter().filter(|n| !extra.contains(n) && n != model::MISSING).collect();
     names.sort();
-    let packed: Vec<Packed> = extra
-        .iter()
-        .cloned()
-        .chain(names)
-        .collect::<Vec<_>>()
-        .into_par_iter()
-        .map_init(
-            || jar.another(),
-            |j, n| {
-                // 竖长的图（雨、雪 64×256）切成一段一段 64×64，名字带 |0..|3
-                if let Some((file, k)) = n.split_once('|') {
-                    let img = j.texture(file).ok()?;
-                    let (w, k) = (img.width, k.parse::<u32>().ok()?);
-                    let pixels = (0..w).flat_map(|y| (0..w).map(move |x| (x, y))).flat_map(|(x, y)| img.get(x, k * w + y)).collect();
-                    return Some(pack_texture(n, Rgba { width: w, height: w, pixels }, &Value::Null));
-                }
-                let (file, part) = n.split_once('#').map_or((n.as_str(), None), |(a, b)| (a, b.parse().ok()));
-                let mut img = j.texture(file).ok()?;
-                if let Some(k) = part {
-                    img = quarter(img, k);
-                }
-                let meta = j.read(&format!("assets/minecraft/textures/{file}.png.mcmeta")).map(|b| parse_json(&b)).unwrap_or(Value::Null);
-                Some(pack_texture(n, img, &meta))
-            },
-        )
-        .flatten()
-        .collect();
+    let packed = load_textures(jar, extra.iter().cloned().chain(names).collect());
     let mut tex = HashMap::new();
     let (mut layers, mut big, mut animations) = (Vec::new(), Vec::new(), Vec::new());
     for mut p in packed {
         if p.big.is_empty() {
             p.tex.layer = layers.len() as u32;
             layers.push(p.small[p.order.first().map_or(0, |o| o.0) as usize].clone());
-            if p.order.len() > 1 {
-                let total = p.order.iter().map(|o| o.1).sum();
+            let total: u64 = p.order.iter().map(|o| o.1 as u64).sum();
+            if p.order.len() > 1 && total > 0 {
                 animations.push(Animation { layer: p.tex.layer, frames: p.small, order: p.order, interpolate: p.interpolate, total });
             }
         } else {
@@ -674,6 +1079,7 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
     let colors = Colors { grass: plains[0], foliage: plains[1], dry };
 
     let keys: HashSet<ModelKey> = variants().map(|v| (v.model.clone(), v.x, v.y, v.uvlock)).collect();
+    warn_missing_refs(&models, &tex, keys.iter().map(|k| &k.0).chain(alt_models.iter()).chain(items.iter().chain(&held).flatten().filter_map(|p| p.model.as_ref())));
     let baked: HashMap<ModelKey, Vec<ModelQuad>> = keys
         .into_par_iter()
         .map(|k| {
@@ -686,10 +1092,13 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
     let mut looks = vec![Look::None];
     let mut of_state = vec![0u32; r.states.len()];
     let mut particle = vec![(0u32, WHITE); r.states.len()];
-    for (b, bs) in r.blocks.iter().zip(&states) {
+    // 各方块的状态先各自算好样子（`draft_block`，按方块并行），再按方块、状态的顺序登记进输出表（单线程）：
+    // 登记的先后和逐个状态边算边登记时一样，四边形、材质、模型的下标都不变。启动时要等它，单线程算要将近一秒。
+    let draft_block = |b: &world::blocks::Block, bs: &BlockStates| -> BlockDraft {
         // 同一个方块里，(选中的部分, 染色, 自发光, 整格碰撞, 特殊模型) 一样的状态共用一份。
         let mut cache: HashMap<(Vec<usize>, [u32; 2], bool, bool, u16), u32> = HashMap::new();
         let mut vals = vec![0usize; b.props.len()];
+        let mut d = BlockDraft { which: Vec::with_capacity(b.count as usize), particle: Vec::with_capacity(b.count as usize), drafts: Vec::new() };
         for k in 0..b.count {
             let id = b.base + k;
             let st = r.state(id);
@@ -700,17 +1109,18 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
             }
             let hit = bs.matching(&vals);
             let tint = |i: i32| colors.tint(r, id, i);
-            if let Some(v) = hit.first().and_then(|&i| bs.parts[i].1.first())
-                && let Some(t) = models.texture(&v.model, "particle").and_then(|(t, _)| tex.get(&t))
-            {
-                // 原版 TerrainParticle：草方块的碎屑不染色。
-                particle[id as usize] = (t.layer, if b.name == "grass_block" { WHITE } else { tint(0) & WHITE });
-            }
+            d.particle.push(
+                hit.first()
+                    .and_then(|&i| bs.parts[i].1.first())
+                    .and_then(|v| models.texture(&v.model, "particle").and_then(|(t, _)| tex.get(&t)))
+                    // 原版 TerrainParticle：草方块的碎屑不染色。
+                    .map(|t| (t.layer, if b.name == "grass_block" { WHITE } else { tint(0) & WHITE })),
+            );
             let full = st.flag(flag::COLLISION_FULL);
             let sway = if sways(b) { 1 + r.is(id, "half", "upper") as u32 } else { 0 };
             let key = (hit, [tint(0), tint(1)], st.light > 0, full, st.special);
-            if let Some(&l) = cache.get(&key) {
-                of_state[id as usize] = l;
+            if let Some(&i) = cache.get(&key) {
+                d.which.push(i);
                 continue;
             }
             let model_of = |v: &Variant| &baked[&(v.model.clone(), v.x, v.y, v.uvlock)];
@@ -718,48 +1128,117 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
             let cube = (key.0.len() == 1 && st.special == 0 && b.offset == 0)
                 .then(|| bs.parts[key.0[0]].1.iter().map(|v| as_cube(model_of(v), flat_of(v), &tint).map(|c| (v.weight, c))).collect::<Option<Vec<_>>>())
                 .flatten()
-                .map(|c| {
-                    let list = fold_random(&c).map_or(c, |m| vec![(1, m)]);
-                    let list: Vec<(u32, [u16; 6])> = list.into_iter().map(|(w, m)| (w, m.map(|m| out.material(m)))).collect();
-                    Look::Cube(Choice { total: list.iter().map(|l| l.0).sum(), list })
-                });
-            let look = cube.unwrap_or_else(|| {
-                let mut parts = Vec::new();
-                for &i in &key.0 {
-                    let mut list: Vec<(u32, u32)> = Vec::new();
-                    for v in &bs.parts[i].1 {
-                        let flat = flat_of(v);
-                        let mut es = Vec::new();
-                        for q in model_of(v) {
-                            let mut f = final_quad(q, tint(q.tint), flat);
-                            let edge = if q.dir % 2 == 0 { 1.0 } else { 0.0 };
-                            if plane(&f).is_some_and(|p| full || (p - edge).abs() < 1e-4) {
-                                f.flags |= qflag::CUBIC;
-                            }
-                            f.flags |= sway << qflag::SWAY;
-                            es.push(entry(&mut out, f, q.cull, b.offset != 0));
-                        }
-                        list.push((v.weight, out.model(es)));
-                    }
-                    if list.iter().any(|l| !out.models[l.1 as usize].is_empty()) {
-                        parts.push(Choice { total: list.iter().map(|l| l.0).sum(), list });
-                    }
-                }
-                if st.special != 0 {
-                    let es = special_quads(r, &tex, st.special).into_iter().map(|q| entry(&mut out, q, NONE, b.offset != 0)).collect();
-                    parts.push(Choice { total: 1, list: vec![(1, out.model(es))] });
-                }
-                if parts.is_empty() { Look::None } else { Look::Parts { multi: bs.multi, parts } }
+                .map(|c| Draft::Cube(fold_random(&c).map_or(c, |m| vec![(1, m)])));
+            let draft = cube.unwrap_or_else(|| {
+                let parts = key
+                    .0
+                    .iter()
+                    .map(|&i| {
+                        bs.parts[i]
+                            .1
+                            .iter()
+                            .map(|v| {
+                                let flat = flat_of(v);
+                                let qs = model_of(v)
+                                    .iter()
+                                    .map(|q| {
+                                        let mut f = final_quad(q, tint(q.tint), flat);
+                                        let edge = if q.dir % 2 == 0 { 1.0 } else { 0.0 };
+                                        if plane(&f).is_some_and(|p| full || (p - edge).abs() < 1e-4) {
+                                            f.flags |= qflag::CUBIC;
+                                        }
+                                        f.flags |= sway << qflag::SWAY;
+                                        (f, q.cull)
+                                    })
+                                    .collect();
+                                (v.weight, VariantQuads::new(qs, b.offset != 0))
+                            })
+                            .collect()
+                    })
+                    .collect();
+                let special = (st.special != 0).then(|| special_quads(r, &tex, st.special));
+                Draft::Parts { multi: bs.multi_at(&key.0), parts, special }
             });
-            let l = if matches!(look, Look::None) {
-                0
-            } else {
-                looks.push(look);
-                looks.len() as u32 - 1
-            };
-            cache.insert(key, l);
-            of_state[id as usize] = l;
+            let i = d.drafts.len() as u32;
+            cache.insert(key, i);
+            d.which.push(i);
+            d.drafts.push(draft);
         }
+        d
+    };
+    let blocks: Vec<(&world::blocks::Block, &BlockStates)> = r.blocks.iter().zip(&states).collect();
+    let mut variant_models: HashMap<VariantQuads, u32, std::hash::BuildHasherDefault<Passed>> = HashMap::default();
+    let mut register = |chunk: &[(&world::blocks::Block, &BlockStates)], drafted: Vec<BlockDraft>| {
+        for (&(b, _), d) in chunk.iter().zip(drafted) {
+            let offset = b.offset != 0;
+            let ls: Vec<u32> = d
+                .drafts
+                .into_iter()
+                .map(|draft| {
+                    let look = match draft {
+                        Draft::Cube(list) => {
+                            let list: Vec<(u32, [u16; 6])> = list.into_iter().map(|(w, m)| (w, m.map(|m| out.material(m)))).collect();
+                            Look::Cube(Choice { total: list.iter().map(|l| l.0).sum(), list })
+                        }
+                        Draft::Parts { multi, parts: drafted, special } => {
+                            let mut parts = Vec::new();
+                            for variants in drafted {
+                                // 每个变体都登记模型，空的也登记（和逐个算时一样）
+                                // 一样的变体登记出来是同一个模型，四边形也都已经在表里：直接用上次的
+                                let list: Vec<(u32, u32)> = variants
+                                    .into_iter()
+                                    .map(|(w, v)| {
+                                        if let Some(&m) = variant_models.get(&v) {
+                                            // 缓存的键要涵盖 entry() 的全部输入：给 entry 加了参数而没加进 VariantQuads，这里会对不上
+                                            #[cfg(debug_assertions)]
+                                            {
+                                                let es: Vec<Entry> = v.qs.iter().map(|&(f, cull)| entry(&mut out, f, cull, offset)).collect();
+                                                assert_eq!(out.model(es), m, "变体缓存给的模型和逐个登记的不一样");
+                                            }
+                                            return (w, m);
+                                        }
+                                        let es = v.qs.iter().map(|&(f, cull)| entry(&mut out, f, cull, offset)).collect();
+                                        let m = out.model(es);
+                                        variant_models.insert(v, m);
+                                        (w, m)
+                                    })
+                                    .collect();
+                                if list.iter().any(|l| !out.models[l.1 as usize].is_empty()) {
+                                    parts.push(Choice { total: list.iter().map(|l| l.0).sum(), list });
+                                }
+                            }
+                            if let Some(qs) = special {
+                                let es = qs.into_iter().map(|q| entry(&mut out, q, NONE, offset)).collect();
+                                parts.push(Choice { total: 1, list: vec![(1, out.model(es))] });
+                            }
+                            if parts.is_empty() { Look::None } else { Look::Parts { multi, parts } }
+                        }
+                    };
+                    if matches!(look, Look::None) {
+                        0
+                    } else {
+                        looks.push(look);
+                        looks.len() as u32 - 1
+                    }
+                })
+                .collect();
+            for (k, (&i, p)) in d.which.iter().zip(d.particle).enumerate() {
+                let id = (b.base as usize) + k;
+                of_state[id] = ls[i as usize];
+                if let Some(p) = p {
+                    particle[id] = p;
+                }
+            }
+        }
+    };
+    // 流水线：这一批在本线程登记的同时，下一批交给线程池去算
+    let draft_chunk = |chunk: &[(&world::blocks::Block, &BlockStates)]| -> Vec<BlockDraft> { chunk.par_iter().map(|&(b, bs)| draft_block(b, bs)).collect() };
+    let chunks: Vec<_> = blocks.chunks(256).collect();
+    let mut next = chunks.first().map(|c| draft_chunk(c));
+    for (i, chunk) in chunks.iter().enumerate() {
+        let cur = next.take().expect("上一轮算好了这一批");
+        let ((), n) = rayon::join(|| register(chunk, cur), || chunks.get(i + 1).map(|c| draft_chunk(c)));
+        next = n;
     }
 
     // 圆枝干、树叶片
@@ -820,7 +1299,9 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
     let alts: Vec<Vec<ItemPart>> = alt_models.iter().map(|m| vec![ItemPart { model: Some(m.clone()), base: None, shift: [0.0; 3], tints: marks(m) }]).collect();
     let mut item_looks = Vec::with_capacity(items.len() + alts.len());
     let held_blocks = held_of.iter().map(|&(i, _)| r.items[i].block);
-    for (block, parts) in r.items.iter().map(|i| i.block).zip(&items).chain(alts.iter().map(|a| (None, a))).chain(held_blocks.zip(&held)) {
+    let all: Vec<_> = r.items.iter().map(|i| i.block).zip(&items).chain(alts.iter().map(|a| (None, a))).chain(held_blocks.zip(&held)).collect();
+    // 各物品的样子先并行算好，四边形再按顺序登记（和方块一样，登记的先后不变）
+    let drafted: Vec<(ItemLook, Vec<Quad>)> = all.par_iter().map(|&(block, parts)| {
         let mut look = ItemLook { side_light: true, ..Default::default() };
         let mut quads: Vec<Quad> = Vec::new();
         if let Some(n) = parts.first().and_then(|p| p.model.as_ref().or(p.base.as_ref())) {
@@ -859,6 +1340,9 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
                 q.pos = q.pos.map(|v| std::array::from_fn(|i| v[i] + p.shift[i]));
             }
         }
+        (look, quads)
+    }).collect();
+    for (mut look, quads) in drafted {
         look.quads = quads.into_iter().map(|q| out.quad(q)).collect();
         item_looks.push(look);
     }
@@ -890,12 +1374,203 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
         held_looks,
         turning,
     };
+    // 这些只在烘焙时用：几百 MB、几十万个小块，放到后台线程去还，启动不等它（在这里还要约 270 ms）
+    drop(chunks);
+    drop(blocks);
+    std::thread::spawn(move || drop((states, items, models, tex, baked, variant_models, out.quad_ids, out.quad_clash, out.model_ids)));
     Ok(Baked { visuals, layers, big, animations, extra })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 第 i 个各不相同的四边形（位置、贴图层都跟着 i 变）。
+    fn nth_quad(i: u32) -> Quad {
+        let f = i as f32;
+        Quad { pos: [[f, 0.0, 0.0], [f, 1.0, 0.0], [f, 1.0, 1.0], [f, 0.0, 1.0]], uv: [[0.0; 2]; 4], layer: i, flags: i & 7, tint: WHITE, pad: 0 }
+    }
+
+    /// 四边形去重表只存 32 位哈希：哈希撞了的走备用表，去重结果仍按完整字节，下标按第一次出现的顺序。
+    #[test]
+    fn quad_table_dedups_by_bytes_even_when_hashes_clash() {
+        let n = 400_000;
+        let mut out = Out::default();
+        for i in 0..n {
+            assert_eq!(out.quad(nth_quad(i)), i, "新的四边形接在最后");
+        }
+        // 几十万个 32 位哈希里必然有撞的（生日问题），先确认备用表真的用上了，不然这个测试守不住它
+        assert!(!out.quad_clash.is_empty(), "这组输入没有撞哈希，测不到备用表");
+        for i in (0..n).rev() {
+            assert_eq!(out.quad(nth_quad(i)), i, "已有的四边形找回原来的下标");
+        }
+        assert_eq!(out.quads.len(), n as usize);
+        assert!(out.quads.iter().enumerate().all(|(i, q)| quad_bytes(q) == quad_bytes(&nth_quad(i as u32))));
+    }
+
+    /// 变体缓存的键：四边形字节、剔除方向、要不要随机偏移，任何一样不同都不能算同一个。
+    #[test]
+    fn variant_key_compares_quads_cull_and_offset() {
+        let qs = || vec![(nth_quad(1), 2u8), (nth_quad(2), NONE)];
+        let a = VariantQuads::new(qs(), false);
+        let same = VariantQuads::new(qs(), false);
+        assert!(a == same && a.hash == same.hash);
+        assert!(a != VariantQuads::new(qs(), true), "偏移不同");
+        let mut cull = qs();
+        cull[0].1 = 3;
+        assert!(a != VariantQuads::new(cull, false), "剔除方向不同");
+        let mut quad = qs();
+        quad[1].0.tint = 0x123456;
+        assert!(a != VariantQuads::new(quad, false), "四边形不同");
+        assert!(a != VariantQuads::new(qs()[..1].to_vec(), false), "个数不同");
+    }
+
+    /// 模组模型里不合法的引用（本项目内部的 `|k`、`#k` 记号、大写）认得出来（统一审查第 1 轮 A3）。
+    #[test]
+    fn bad_refs_in_mod_models() {
+        assert!(model::valid_id("rmc_test_a:block/x") && model::valid_id("block/x") && model::valid_id(":block/x"));
+        for bad in ["rmc_test_a:block/x|99", "rmc_test_a:block/x#2", "rmc_test_a:Block/X", "a b:c"] {
+            assert!(!model::valid_id(bad), "{bad}");
+        }
+        let m = model::parse(&serde_json::json!({"parent": "block/cube_all", "textures": {"all": "rmc_test_a:block/x|99", "side": "#all"}}));
+        assert_eq!(m.bad_ref(), Some("rmc_test_a:block/x|99"));
+        let m = model::parse(&serde_json::json!({"parent": "block/cube_all", "textures": {"all": "rmc_test_a:block/x", "side": "#all"}}));
+        assert_eq!(m.bad_ref(), None);
+        let m = model::parse(&serde_json::json!({"parent": "rmc_test_a:Block/P"}));
+        assert_eq!(m.bad_ref(), Some("rmc_test_a:Block/P"));
+    }
+
+    /// 父模型链成环的、接到环上的模型换成缺失模型，写警告；不成环的不动（统一审查第 1 轮 A7，照 26.3 `ModelDiscovery`）。
+    #[test]
+    fn cyclic_parents_dropped() {
+        let parented = |p: &str| model::parse(&serde_json::json!({ "parent": p, "textures": { "all": "rmc_test_a:block/x" } }));
+        let mut models = Models::default();
+        models.0.insert("rmc_test_a:block/a".into(), parented("rmc_test_a:block/b"));
+        models.0.insert("rmc_test_a:block/b".into(), parented("rmc_test_a:block/a"));
+        models.0.insert("rmc_test_a:block/c".into(), parented("rmc_test_a:block/a"));
+        models.0.insert("rmc_test_a:block/self".into(), parented("rmc_test_a:block/self"));
+        models.0.insert("rmc_test_a:block/ok".into(), parented("block/cube_all"));
+        models.0.insert("block/cube_all".into(), parented("block/cube"));
+        let log = world::log::Capture::start();
+        let dropped = drop_cycles(&mut models);
+        assert_eq!(dropped, ["rmc_test_a:block/a", "rmc_test_a:block/b", "rmc_test_a:block/c", "rmc_test_a:block/self"]);
+        for n in &dropped {
+            assert_eq!(models.texture(n, "missingno").map(|t| t.0).as_deref(), Some(model::MISSING), "{n} 应换成缺失模型");
+            assert!(log.lines().iter().any(|l| l.contains(n.as_str())), "应有一条含 {n} 的警告：{:#?}", log.lines());
+        }
+        assert_eq!(models.texture("rmc_test_a:block/ok", "all").map(|t| t.0).as_deref(), Some("rmc_test_a:block/x"));
+        assert!(drop_cycles(&mut models).is_empty(), "换过之后不再成环");
+    }
+
+    /// 物品模型类型认得的才收，不认得的（任何一层）整个定义不收（统一审查第 2 轮 A15）。
+    #[test]
+    fn item_model_types() {
+        let m = |t: &str| serde_json::json!({ "type": t, "model": "rmc_test_a:item/x" });
+        assert!(known_item_model(&m("minecraft:model")) && known_item_model(&m("model")));
+        assert!(!known_item_model(&m("rmc_test_a:fancy")) && !known_item_model(&serde_json::json!({ "type": "model" })));
+        let select = |inner: serde_json::Value| serde_json::json!({ "type": "select", "property": "display_context", "cases": [{ "when": "gui", "model": inner }], "fallback": m("model") });
+        assert!(known_item_model(&select(m("model"))));
+        assert!(!known_item_model(&select(m("nope"))));
+        assert!(!known_item_model(&serde_json::json!({ "type": "condition", "on_true": m("model"), "on_false": m("nope") })));
+        assert!(known_item_model(&serde_json::json!({ "type": "composite", "models": [m("model"), { "type": "empty" }] })));
+    }
+
+    /// 模组模型引用不到的贴图键、找不到的原版贴图列出来，同一个只列一次；模组命名空间找不到的贴图（读的时候写过）和原版
+    /// 命名空间的模型不列（统一审查第 1 轮 A5）。
+    #[test]
+    fn missing_texture_refs_in_mod_models() {
+        let face = |t: &str| serde_json::json!({ "texture": t });
+        let elements = serde_json::json!([{ "from": [0, 0, 0], "to": [16, 16, 16], "faces": {
+            "north": face("#all"), "south": face("#side"), "east": face("#side"), "west": face("#gone"), "up": face("#mod"), "down": face("#all")
+        } }]);
+        let tex = serde_json::json!({ "all": "block/no_such_texture", "mod": "rmc_test_a:block/gone" });
+        let mut models = Models::default();
+        let m = model::parse(&serde_json::json!({ "textures": tex, "elements": elements }));
+        models.0.insert("rmc_test_a:block/m".into(), m);
+        models.0.insert("block/v".into(), model::parse(&serde_json::json!({ "textures": tex, "elements": elements })));
+        assert_eq!(models.missing_refs("rmc_test_a:block/m", &HashMap::new()), ["#gone", "#side", "minecraft:block/no_such_texture"]);
+        assert!(models.missing_refs("block/v", &HashMap::new()).is_empty(), "原版命名空间的模型不列");
+        let log = world::log::Capture::start();
+        let names = ["rmc_test_a:block/m".to_string(), "rmc_test_a:block/m".to_string(), "block/v".to_string()];
+        warn_missing_refs(&models, &HashMap::new(), names.iter());
+        let hits: Vec<_> = log.lines().into_iter().filter(|l| l.contains("rmc_test_a:block/m")).collect();
+        assert_eq!(hits.len(), 1, "一个模型只写一条：{:#?}", log.lines());
+        assert!(hits[0].contains("#side") && hits[0].contains("minecraft:block/no_such_texture"), "{hits:?}");
+        assert!(!log.lines().iter().any(|l| l.contains("block/v ")), "原版命名空间的模型不写：{:#?}", log.lines());
+    }
+
+    /// 切出图外的贴图（动画帧高大于图高、宽高是 0）当坏贴图。
+    #[test]
+    fn textures_that_do_not_fit() {
+        let img = |w: u32, h: u32| Rgba { width: w, height: h, pixels: vec![0; (w * h * 4) as usize] };
+        assert!(texture_fits(&img(16, 16), &Value::Null).is_ok());
+        assert!(texture_fits(&img(16, 32), &serde_json::json!({"animation": {}})).is_ok());
+        assert!(texture_fits(&img(16, 8), &serde_json::json!({"animation": {"height": 16}})).is_err());
+        assert!(texture_fits(&img(16, 16), &serde_json::json!({"animation": {"height": 0}})).is_err());
+        assert!(texture_fits(&img(0, 0), &Value::Null).is_err());
+    }
+
+    /// `.mcmeta` 的 `texture` 段照 26.3 `TextureMetadataSection.CODEC` 校验；段写了 `null` 不行，字段是 `null` 当没写（统一审查
+    /// 第 3 轮 A21）。
+    #[test]
+    fn texture_section_like_26_3() {
+        let img = Rgba { width: 16, height: 16, pixels: vec![0; 16 * 16 * 4] };
+        let t = |v: serde_json::Value| serde_json::json!({ "texture": v });
+        for ok in [
+            t(serde_json::json!({})),
+            t(serde_json::json!({ "blur": true, "clamp": false, "mipmap_strategy": "strict_cutout", "alpha_cutoff_bias": 0.25 })),
+            t(serde_json::json!({ "blur": null, "mipmap_strategy": null })),
+        ] {
+            assert_eq!(texture_fits(&img, &ok), Ok(None), "{ok}");
+        }
+        for bad in [
+            t(serde_json::json!({ "mipmap_strategy": "bogus" })),
+            t(serde_json::json!({ "mipmap_strategy": 1 })),
+            t(serde_json::json!({ "blur": 1 })),
+            t(serde_json::json!({ "clamp": "true" })),
+            t(serde_json::json!({ "alpha_cutoff_bias": "x" })),
+            t(serde_json::json!(null)),
+            t(serde_json::json!([])),
+            serde_json::json!({ "animation": null }),
+        ] {
+            assert!(texture_fits(&img, &bad).is_err(), "{bad}");
+        }
+    }
+
+    /// 帧时长不是正整数（0、2^32 截成 0、负数）的、帧号是负数的、图不是帧大小整数倍的模组贴图当坏贴图，不然
+    /// `Animation::at` 会除以 0（统一审查第 2 轮 A9、A12，照 26.3 `AnimationMetadataSection` / `SpriteResourceLoader`）。
+    #[test]
+    fn animation_metadata_like_26_3() {
+        let img = |w: u32, h: u32| Rgba { width: w, height: h, pixels: (0..w * h * 4).map(|i| (i / 4) as u8).collect() };
+        let j = |v: serde_json::Value| serde_json::json!({ "animation": v });
+        for bad in [
+            j(serde_json::json!({ "frametime": 0 })),
+            j(serde_json::json!({ "frametime": 4294967296u64 })),
+            j(serde_json::json!({ "frametime": -2 })),
+            j(serde_json::json!({ "frames": [{ "index": 0, "time": 0 }, 1] })),
+            j(serde_json::json!({ "frames": [-1] })),
+            j(serde_json::json!({ "frames": [{ "time": 2 }] })),
+            j(serde_json::json!({ "frames": 3 })),
+            j(serde_json::json!({ "interpolate": 1 })),
+            j(serde_json::json!(5)),
+        ] {
+            assert!(texture_fits(&img(16, 32), &bad).is_err(), "{bad}");
+        }
+        assert!(texture_fits(&img(16, 24), &j(serde_json::json!({}))).is_err(), "24 不是 16 的整数倍");
+        assert!(texture_fits(&img(16, 24), &j(serde_json::json!({ "height": 16 }))).is_err());
+        assert_eq!(texture_fits(&img(16, 32), &j(serde_json::json!({ "frametime": 2.7, "frames": [1, { "index": 0, "time": 3 }] }))), Ok(Some((16, 16))));
+        // 宽大于高：照 26.3 按 min×min 横着切
+        let wide = j(serde_json::json!({}));
+        assert_eq!(texture_fits(&img(32, 16), &wide), Ok(Some((16, 16))));
+        let (s, m) = stack_frames(img(32, 16), &wide, (16, 16));
+        assert_eq!((s.width, s.height, m["animation"]["height"].as_u64()), (16, 32, Some(16)));
+        assert_eq!(s.get(0, 16), img(32, 16).get(16, 0), "第 2 帧是原图右半边");
+        let p = pack_texture("rmc_test_a:block/wide".into(), s, &m);
+        assert_eq!((p.order.len(), p.small.len()), (2, 2));
+        // 写了 width 没写 height：帧高是整张图高
+        assert_eq!(texture_fits(&img(32, 16), &j(serde_json::json!({ "width": 16 }))), Ok(Some((16, 16))));
+        assert_eq!(texture_fits(&img(16, 32), &j(serde_json::json!({ "width": 16 }))), Ok(Some((16, 32))));
+    }
 
     /// 需要本机有原版 jar；没有就跳过。
     #[test]

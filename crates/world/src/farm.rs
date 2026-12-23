@@ -131,6 +131,7 @@ pub(crate) fn append(blocks: &mut Vec<Block>, states: &mut Vec<State>, shapes: &
         let own = n.tags.iter().filter_map(|t| tags.get(t).copied()).collect();
         let grass = n.like == "short_grass";
         blocks.push(Block {
+            ident: crate::id::Identifier::AIR,
             name: n.name,
             class: n.class,
             props,

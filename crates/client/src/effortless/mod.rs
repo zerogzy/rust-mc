@@ -149,7 +149,7 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn new(name: String, time: i64, ids: Vec<(IVec3, BlockId)>) -> Self {
-        let blocks = ids.iter().map(|(p, id)| (p.to_array(), reg().full_name(*id))).collect();
+        let blocks = ids.iter().map(|(p, id)| (p.to_array(), world::name_of(*id))).collect();
         Self { name, time, blocks, ids }
     }
     /// 从名字恢复编号（读设置以后）。

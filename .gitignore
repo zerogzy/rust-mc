@@ -1,6 +1,7 @@
 # 编译产物
 /target/
 /tools/模型比对/build/
+/tools/食物导出/Dump/build/
 __pycache__/
 
 # 第三方 / 原版的东西（只读参考，不进仓库；仓库只在本机，不要推到任何远端）
@@ -10,6 +11,7 @@ __pycache__/
 /tools/模型比对/libs/
 /tools/模型比对/原版客户端/
 /shaders/vanilla/
+/run/mods/
 
 # 运行时数据（游戏自己产生的）
 /run/saves/

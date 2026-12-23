@@ -279,7 +279,7 @@ impl Edits<'_> {
             Kind::Sofa => sit(10.0, Some(yaw(front(id)))),
             Kind::Chair => {
                 let tucked = on(id, "tucked");
-                if u.shift && tag(self.get(p + vec(front(id))), "tuckable") {
+                if u.shift && tag(self.get(p + vec(front(id))), "refurbished_furniture:tuckable") {
                     self.set(p, withb(id, "tucked", !tucked));
                     let pitch = self.soft();
                     self.play(p.as_dvec3() + CENTER, "block.chair.slide", 1.0, pitch);

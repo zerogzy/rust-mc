@@ -594,3 +594,384 @@ fn player_tick_not_when_asleep() {
     run_ticks(&mut g, 1000, 20);
     assert!(TICKS.with(|l| l.borrow().is_empty()), "睡着时 20 刻里不应触发");
 }
+
+// ---------------- 改玩家的附件（openspec 变更 mod-registry，任务 8.2） ----------------
+
+thread_local! {
+    /// 本测试这一份事件总线里 `rmc_test_a:counter` 的键（附件类型登记在每份 `Hooks` 里，要等建好才有）。
+    static COUNTER_KEY: std::cell::Cell<Option<sim::hooks::AttachKey<u32>>> = const { std::cell::Cell::new(None) };
+}
+
+fn counter_to_5(r: &mut Registrar) {
+    r.on::<PlayerTick>(Prio::Normal, |_, ctx| {
+        let k = COUNTER_KEY.with(|c| c.get()).expect("测试要先记下 counter 的键");
+        ctx.cmd(Cmd::set_data(sim::hooks::Holder::Player, k, 5));
+    });
+}
+const COUNTER_TO_5: ModDef = ModDef { id: "rmc_test_counter_to_5", deps: &[], init: counter_to_5 };
+
+// mod-events / 处理器通过命令改动世界 / 改玩家的附件（走 client 每刻的真实路径 `hooks::player_tick`，交出的命令当场执行；
+// sim 层的同一场景在 `crates/sim/tests/scenario_mod_events.rs`）
+#[test]
+fn 改玩家的附件() {
+    crate::testkit::with_test_mods(concat!(module_path!(), "::改玩家的附件"), || {
+        let mut g = Rig::on_stone(&[&modtest::TEST_A, &COUNTER_TO_5]);
+        let k = modtest::counter(&g.lv.hooks);
+        COUNTER_KEY.with(|c| c.set(Some(k)));
+        assert!(!g.p.attachments.has_data(k), "前提：玩家上还没有 rmc_test_a:counter");
+        run_ticks(&mut g, 1000, 1);
+        assert_eq!(g.p.attachments.get(k).copied(), Some(5), "这一刻结束时玩家的 rmc_test_a:counter 应是 5");
+    });
+}
+
+// ---------------- 世界事件（openspec 变更 mod-registry，任务 9.3） ----------------
+
+/// 世界加载、保存、卸载事件的场景（规格 `openspec/specs/mod-events/spec.md`
+/// 「世界加载事件」「世界保存事件」「世界卸载事件」，design.md D7、D8、D13）。
+///
+/// 约定：
+/// - 打开、保存、关闭世界走 `session::open` / `session::save` / `session::close`，和游戏里进世界、保存、回到标题、退出同一条路；
+/// - 世界建在系统临时目录下的 `rmc-test-*`（`save::testkit::temp_root`），由 [`Rig`] 丢掉时（断言失败也算）等存档线程写完再删掉；
+/// - 事件总线用本测试自己的模组列表 `sim::hooks::build` 出来；要用 `rmc_test_a` 的附件时列表里同时放 `TEST_A`，
+///   测试本体用 `with_test_mods` 在子进程里跑，附件键从建好的 `Hooks` 取（`modtest::counter` / `modtest::saves`），存进 thread_local 给处理器用；
+/// - 处理器把事件名记进本线程的记录（事件在调 `session` 的线程上同步触发），每个测试开头清空；
+/// - 期望值一律来自规格。
+mod level_events {
+    use crate::gui::menu::NewWorld;
+    use crate::options::Options;
+    use crate::save::{self, testkit::temp_root};
+    use crate::session::{self, Config, Info, Opened};
+    use crate::testkit::with_test_mods;
+    use modtest::{RulesDir, TEST_A, counter, saves};
+    use sim::hooks::{AttachKey, Cmd, Env, Holder, Hooks, LevelLoad, LevelSave, LevelUnload, ModDef, PlayerTick, Prio, Registrar, build};
+    use sim::level::Level;
+    use std::cell::{Cell, RefCell};
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    // ---------------- 记录 ----------------
+
+    const LOAD: &str = "世界加载";
+    const SAVE: &str = "世界保存";
+    const UNLOAD: &str = "世界卸载";
+    const TICK: &str = "玩家每刻";
+
+    thread_local! {
+        /// 处理器按触发顺序记下的事件名。
+        static LOG: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+        /// 本测试这一份事件总线里要改的附件（`rmc_test_a:counter` 或 `rmc_test_a:saves`）的键。
+        static KEY: Cell<Option<AttachKey<u32>>> = const { Cell::new(None) };
+    }
+
+    fn note(name: &'static str) {
+        LOG.with(|l| l.borrow_mut().push(name));
+    }
+
+    fn log() -> Vec<&'static str> {
+        LOG.with(|l| l.borrow().clone())
+    }
+
+    fn count(name: &str) -> usize {
+        LOG.with(|l| l.borrow().iter().filter(|n| **n == name).count())
+    }
+
+    fn clear() {
+        LOG.with(|l| l.borrow_mut().clear());
+        KEY.with(|k| k.set(None));
+    }
+
+    fn key() -> AttachKey<u32> {
+        KEY.with(|k| k.get()).expect("测试要先记下附件的键")
+    }
+
+    fn set_key(k: AttachKey<u32>) {
+        KEY.with(|c| c.set(Some(k)));
+    }
+
+    /// 处理器：把世界上的附件（键见 [`KEY`]）读出来，交 `SetData` 设成它加 1。
+    fn bump_level(ctx: &mut sim::hooks::Ctx<'_>) {
+        let k = key();
+        let n = ctx.data(Holder::Level, k);
+        ctx.cmd(Cmd::set_data(Holder::Level, k, n + 1));
+    }
+
+    // ---------------- 测试模组 ----------------
+
+    /// 世界加载事件：记下事件名，世界的 `rmc_test_a:counter` 加 1。
+    fn count_opens(r: &mut Registrar) {
+        r.on::<LevelLoad>(Prio::Normal, |_, ctx| {
+            note(LOAD);
+            bump_level(ctx);
+        });
+    }
+    const COUNT_OPENS: ModDef = ModDef { id: "rmc_test_count_opens", deps: &[], init: count_opens };
+
+    /// 世界加载事件和玩家每刻事件各记下事件名。
+    fn record_load_tick(r: &mut Registrar) {
+        r.on::<LevelLoad>(Prio::Normal, |_, _| note(LOAD));
+        r.on::<PlayerTick>(Prio::Normal, |_, _| note(TICK));
+    }
+    const LOAD_TICK_REC: ModDef = ModDef { id: "rmc_test_load_tick_rec", deps: &[], init: record_load_tick };
+
+    /// 世界保存事件：记下事件名。
+    fn record_save(r: &mut Registrar) {
+        r.on::<LevelSave>(Prio::Normal, |_, _| note(SAVE));
+    }
+    const SAVE_REC: ModDef = ModDef { id: "rmc_test_save_rec", deps: &[], init: record_save };
+
+    /// 世界保存事件：记下事件名，世界的 `rmc_test_a:saves` 加 1。
+    fn bump_saves(r: &mut Registrar) {
+        r.on::<LevelSave>(Prio::Normal, |_, ctx| {
+            note(SAVE);
+            bump_level(ctx);
+        });
+    }
+    const BUMP_SAVES: ModDef = ModDef { id: "rmc_test_bump_saves", deps: &[], init: bump_saves };
+
+    /// 世界保存事件和世界卸载事件各记下事件名。
+    fn record_save_unload(r: &mut Registrar) {
+        r.on::<LevelSave>(Prio::Normal, |_, _| note(SAVE));
+        r.on::<LevelUnload>(Prio::Normal, |_, _| note(UNLOAD));
+    }
+    const SAVE_UNLOAD_REC: ModDef = ModDef { id: "rmc_test_save_unload_rec", deps: &[], init: record_save_unload };
+
+    /// 世界卸载事件：记下事件名，世界的附件（键见 [`KEY`]）加 1。
+    fn bump_on_unload(r: &mut Registrar) {
+        r.on::<LevelUnload>(Prio::Normal, |_, ctx| {
+            note(UNLOAD);
+            bump_level(ctx);
+        });
+    }
+    const BUMP_ON_UNLOAD: ModDef = ModDef { id: "rmc_test_bump_on_unload", deps: &[], init: bump_on_unload };
+
+    // ---------------- 测试世界 ----------------
+
+    /// 存档根目录下的世界目录名。
+    const NAME: &str = "rmc-test-world";
+
+    /// 打开世界用的设置：视距取小值，其余照游戏里没有命令行参数时的样子（不是跑分、不指定位置和时间）。
+    fn config<'a>(root: &'a Path, options: &'a Options, pools: &Arc<jobs::Pools>, hooks: &Arc<Hooks>) -> Config<'a> {
+        Config { root, view: 2, lod_levels: 1, pools: pools.clone(), options, seed: 7, earth: None, bench: false, eye: 0.0, start: None, time: None, hooks: hooks.clone() }
+    }
+
+    /// 一个临时存档根目录、这一局的事件总线和打开着的世界（可能没打开）。
+    /// 丢掉时先等存档线程写完（释放世界目录的锁），再删掉整个根目录；断言失败时也删。
+    struct Rig {
+        o: Option<Opened>,
+        ents: crate::entities::World,
+        hooks: Arc<Hooks>,
+        pools: Arc<jobs::Pools>,
+        options: Options,
+        root: PathBuf,
+        _rules: RulesDir,
+    }
+
+    impl Rig {
+        /// 用这组模组建事件总线（规则目录用临时的），建临时存档根目录 `rmc-test-<tag>-*`；任务池用最小配置（各 1 个线程）。
+        fn new(tag: &str, mods: &[&ModDef]) -> Self {
+            let rules = RulesDir::new();
+            let hooks = Arc::new(build(mods, &Env { rules_dir: rules.path().to_path_buf() }).unwrap_or_else(|e| panic!("测试模组应通过启动检查：{e}")));
+            let topo = jobs::Topology { performance: vec![0, 1, 2], efficiency: Vec::new(), detected: false };
+            let pools = Arc::new(jobs::build_pools(&topo));
+            Self { o: None, ents: crate::entities::World::new(), hooks, pools, options: Options::default(), root: temp_root(tag), _rules: rules }
+        }
+
+        /// 新建一个世界并打开（超平坦、生存模式）。
+        fn create(&mut self) {
+            assert!(self.o.is_none(), "已经有打开的世界");
+            let l = save::open(&self.root, NAME).unwrap_or_else(|e| panic!("建存档失败：{e}"));
+            assert!(l.world.is_none(), "前提：新世界还没有 world.json");
+            let new = NewWorld { name: NAME.into(), seed: 7, creative: false, earth: None };
+            self.ents = crate::entities::World::new();
+            let cfg = config(&self.root, &self.options, &self.pools, &self.hooks);
+            self.o = Some(session::open(&cfg, Some(l), Some(&new), NAME, &mut self.ents));
+        }
+
+        /// 读档打开之前保存过的世界。
+        fn reopen(&mut self) {
+            assert!(self.o.is_none(), "已经有打开的世界");
+            let l = save::open(&self.root, NAME).unwrap_or_else(|e| panic!("读存档失败：{e}"));
+            assert!(l.world.is_some(), "前提：存档里应有 world.json");
+            self.ents = crate::entities::World::new();
+            let cfg = config(&self.root, &self.options, &self.pools, &self.hooks);
+            self.o = Some(session::open(&cfg, Some(l), None, NAME, &mut self.ents));
+        }
+
+        fn opened(&mut self) -> &mut Opened {
+            self.o.as_mut().expect("世界没打开")
+        }
+
+        /// 手动保存一次（`session::save`）。
+        fn save(&mut self) {
+            let o = self.o.as_mut().expect("世界没打开");
+            let sv = o.save.as_mut().expect("这个世界应读写存档");
+            session::save(sv, &mut o.streamer, &o.lod, &mut o.camera, &self.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, time: o.time, bare: &o.bare });
+        }
+
+        /// 关闭世界（`session::close`）：回到标题画面和在世界里退出游戏在 client 里都调它（design.md D8）。
+        fn close(&mut self) {
+            let mut o = self.o.take().expect("世界没打开");
+            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &self.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, time: o.time, bare: &o.bare });
+        }
+
+        /// 世界开着时读出存档里世界上的附件 `k`（没有时是默认值，照 `getData`）。
+        /// `session::save` 只把内容交给后台线程写，所以先等这个存档句柄写完、放开锁，再用 `save::open` 重新读档
+        /// （新建 `Level`，先装事件总线再 restore，附件按它认），读完把新句柄换给打开着的世界，之后的保存照常写进同一个目录。
+        /// 不走 `session::close`：关闭会多保存一次，多触发一次世界保存事件。
+        fn read_back(&mut self, k: AttachKey<u32>) -> u32 {
+            let hooks = self.hooks.clone();
+            let o = self.o.as_mut().expect("世界没打开");
+            let mut old = o.save.take().expect("这个世界应读写存档");
+            old.finish();
+            drop(old);
+            let l = save::open(&self.root, NAME).unwrap_or_else(|e| panic!("读存档失败：{e}"));
+            let v = {
+                let w = l.world.as_ref().expect("存档里应有 world.json");
+                let mut lv = Level::new(w.seed as u64);
+                lv.set_hooks(hooks);
+                w.level.restore(&mut lv, &l.edits);
+                *lv.attachments.get_data(k)
+            };
+            o.save = Some(l.save);
+            v
+        }
+    }
+
+    impl Drop for Rig {
+        fn drop(&mut self) {
+            if let Some(mut o) = self.o.take()
+                && let Some(mut s) = o.save.take()
+            {
+                s.finish();
+            }
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    // ---------------- 世界加载事件 ----------------
+
+    // mod-events / 世界加载事件 / 每次打开触发一次
+    #[test]
+    fn 每次打开触发一次() {
+        with_test_mods(concat!(module_path!(), "::每次打开触发一次"), || {
+            clear();
+            let mut g = Rig::new("lv-load-each", &[&TEST_A, &COUNT_OPENS]);
+            let k = counter(&g.hooks);
+            set_key(k);
+
+            // 新建一个世界，保存并关闭
+            g.create();
+            assert_eq!(count(LOAD), 1, "新建世界打开时世界加载事件应触发 1 次：{:?}", log());
+            g.save();
+            g.close();
+            // 再打开、保存并关闭两次
+            g.reopen();
+            assert_eq!(count(LOAD), 2, "第二次打开时世界加载事件应只触发 1 次：{:?}", log());
+            g.save();
+            g.close();
+            g.reopen();
+            assert_eq!(count(LOAD), 3, "第三次打开时世界加载事件应只触发 1 次：{:?}", log());
+            let v = g.opened().camera.lv.attachments.get(k).copied();
+            assert_eq!(v, Some(3), "第三次打开以后世界的 rmc_test_a:counter 应是 3");
+            g.save();
+            g.close();
+            assert_eq!(count(LOAD), 3, "保存和关闭不应触发世界加载事件：{:?}", log());
+        });
+    }
+
+    // mod-events / 世界加载事件 / 在第一刻之前（打开以后用 client 每刻的真实路径 `hooks::player_tick` 跑一刻）
+    #[test]
+    fn 在第一刻之前() {
+        clear();
+        let mut g = Rig::new("lv-load-first", &[&LOAD_TICK_REC]);
+        g.create();
+        let o = g.opened();
+        let mut note = None;
+        crate::hooks::player_tick(1, &mut o.camera.player, &mut o.camera.inv, &mut crate::WorldEdit(&mut o.streamer, &o.lod), &mut o.camera.lv, &mut note);
+        let l = log();
+        assert!(l.contains(&TICK), "前提：跑了一刻，玩家每刻事件应已触发：{l:?}");
+        assert_eq!(l.first(), Some(&LOAD), "记录的第一项应是世界加载事件：{l:?}");
+    }
+
+    // ---------------- 世界保存事件 ----------------
+
+    // mod-events / 世界保存事件 / 保存几次触发几次
+    #[test]
+    fn 保存几次触发几次() {
+        clear();
+        let mut g = Rig::new("lv-save-count", &[&SAVE_REC]);
+        g.create();
+        g.save();
+        g.save();
+        assert_eq!(count(SAVE), 2, "手动保存 2 次，世界保存事件应触发 2 次：{:?}", log());
+    }
+
+    // mod-events / 世界保存事件 / 事件里改的进下一次保存
+    #[test]
+    fn 事件里改的进下一次保存() {
+        with_test_mods(concat!(module_path!(), "::事件里改的进下一次保存"), || {
+            clear();
+            let mut g = Rig::new("lv-save-next", &[&TEST_A, &BUMP_SAVES]);
+            let k = saves(&g.hooks);
+            set_key(k);
+            g.create();
+            g.save();
+            let first = g.read_back(k);
+            g.save();
+            let second = g.read_back(k);
+            assert_eq!(first, 0, "第一次保存后存档里的 rmc_test_a:saves 应是 0");
+            assert_eq!(second, 1, "第二次保存后存档里的 rmc_test_a:saves 应是 1");
+        });
+    }
+
+    // ---------------- 世界卸载事件 ----------------
+
+    // mod-events / 世界卸载事件 / 回到标题画面（client 里回到标题画面调 `session::close`，design.md D8）
+    #[test]
+    fn 回到标题画面() {
+        clear();
+        let mut g = Rig::new("lv-unload-title", &[&SAVE_UNLOAD_REC]);
+        g.create();
+        g.close();
+        assert_eq!(log(), vec![SAVE, UNLOAD], "记录应依次是世界保存事件、世界卸载事件，各一次");
+    }
+
+    // mod-events / 世界卸载事件 / 在世界里退出游戏
+    // 和「回到标题画面」一样只调 `session::close`，依据是 design.md D8（「`main.rs` 里回到标题和退出游戏两条路都调
+    // `session::close`」）。已对照 `main.rs`：在世界里退出游戏走 `App::exiting`，它先关掉开着的界面和页面，
+    // 再调 `end_session`，`end_session` 调 `session::close`；之后只存设置和光影预设，不再碰世界的保存和卸载。
+    #[test]
+    fn 在世界里退出游戏() {
+        clear();
+        let mut g = Rig::new("lv-unload-quit", &[&SAVE_UNLOAD_REC]);
+        g.create();
+        g.close();
+        assert_eq!(log(), vec![SAVE, UNLOAD], "记录应依次是世界保存事件、世界卸载事件，各一次");
+    }
+
+    // mod-events / 世界卸载事件 / 需求正文，规格没有单列场景：「之后世界不再保存，处理器交出的命令 SHALL NOT 执行」
+    // 世界加载事件和世界卸载事件的处理器都交 `SetData` 把世界的 `rmc_test_a:counter` 加 1。
+    // 打开后是 1（对照：加载事件交的同一种命令照常执行）；关闭以后内存里的世界仍是 1（卸载事件交的没执行），
+    // 重新打开读到的存档值也是 1（关闭时最后一次保存写的是卸载之前的值，加载事件再加 1 成 2）。
+    // 用世界附件、不用 `SetBlock`：打开世界时还没有加载好的列，`SetBlock` 在没加载的列上本来就不起作用，分辨不出执行了没有。
+    // 关闭以后直接看内存里的世界：最后一次保存在卸载事件之前，只看存档也分辨不出。
+    #[test]
+    fn 卸载事件交出的命令不执行() {
+        with_test_mods(concat!(module_path!(), "::卸载事件交出的命令不执行"), || {
+            clear();
+            let mut g = Rig::new("lv-unload-cmd", &[&TEST_A, &COUNT_OPENS, &BUMP_ON_UNLOAD]);
+            let k = counter(&g.hooks);
+            set_key(k);
+            g.create();
+            assert_eq!(g.opened().camera.lv.attachments.get(k).copied(), Some(1), "前提：加载事件交的命令应执行，打开后世界的 rmc_test_a:counter 是 1");
+            // 和 `Rig::close` 一样调 `session::close`，但留下世界，关闭以后还能看内存里的 Level
+            let mut o = g.o.take().expect("世界没打开");
+            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &g.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, time: o.time, bare: &o.bare });
+            assert_eq!(count(UNLOAD), 1, "前提：世界卸载事件应触发 1 次：{:?}", log());
+            assert_eq!(o.camera.lv.attachments.get(k).copied(), Some(1), "卸载事件交的命令不应执行，关闭后世界的 rmc_test_a:counter 应还是 1");
+            drop(o);
+            g.reopen();
+            assert_eq!(g.opened().camera.lv.attachments.get(k).copied(), Some(2), "重新打开：存档里是 1，加载事件再加 1，应是 2");
+        });
+    }
+}

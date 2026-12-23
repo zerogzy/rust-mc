@@ -1,0 +1,118 @@
+{
+  "block_entities": [
+    {
+      "items": [],
+      "pos": [
+        2,
+        64,
+        0
+      ]
+    },
+    {
+      "items": [
+        {
+          "count": 5,
+          "damage": 0,
+          "id": "cookery_tomato",
+          "slot": 0
+        },
+        {
+          "count": 1,
+          "damage": 0,
+          "id": "stone",
+          "slot": 4
+        }
+      ],
+      "pos": [
+        3,
+        64,
+        0
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "name": "oak_log[axis=x]",
+      "pos": [
+        0,
+        64,
+        0
+      ]
+    },
+    {
+      "name": "oak_stairs[facing=east,half=top]",
+      "pos": [
+        1,
+        64,
+        0
+      ]
+    },
+    {
+      "name": "ie_workbench",
+      "pos": [
+        2,
+        64,
+        0
+      ]
+    },
+    {
+      "name": "chest",
+      "pos": [
+        3,
+        64,
+        0
+      ]
+    },
+    {
+      "name": "red_sand",
+      "pos": [
+        4,
+        64,
+        0
+      ]
+    }
+  ],
+  "falling": [
+    {
+      "name": "anvil[facing=east]",
+      "pos": [
+        6.5,
+        70.0,
+        0.5
+      ]
+    }
+  ],
+  "note": "mod-registry 2.4：main 86e9f11 写的版本 2 存档，用同一个程序读回来的结果。名字是那时的写法（不带命名空间）。",
+  "player_items": [
+    {
+      "count": 3,
+      "damage": 0,
+      "id": "cookery_tomato",
+      "slot": 0
+    },
+    {
+      "count": 64,
+      "damage": 0,
+      "id": "stone",
+      "slot": 1
+    },
+    {
+      "count": 1,
+      "damage": 7,
+      "id": "iron_pickaxe",
+      "slot": 2
+    },
+    {
+      "count": 2,
+      "damage": 0,
+      "id": "ie_workbench",
+      "slot": 3
+    },
+    {
+      "count": 10,
+      "damage": 0,
+      "id": "tomato",
+      "slot": 4
+    }
+  ]
+}

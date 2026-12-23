@@ -408,6 +408,51 @@ fn cmd_drop_item() {
     assert!((vel - DVec3::new(0.0, 0.2, 0.0)).length() < 1e-9, "初速度 {vel:?}");
 }
 
+thread_local! {
+    /// 本测试这一份事件总线里 `rmc_test_a:counter` 的键（附件类型登记在每份 `Hooks` 里，要等建好才有）。
+    static COUNTER_KEY: std::cell::Cell<Option<sim::hooks::AttachKey<u32>>> = const { std::cell::Cell::new(None) };
+}
+
+fn counter_to_5(r: &mut Registrar) {
+    r.on::<sim::hooks::PlayerTick>(Prio::Normal, |_, ctx| {
+        let k = COUNTER_KEY.with(|c| c.get()).expect("测试要先记下 counter 的键");
+        ctx.cmd(Cmd::set_data(sim::hooks::Holder::Player, k, 5));
+    });
+}
+const COUNTER_TO_5: ModDef = ModDef { id: "rmc_test_counter_to_5", deps: &[], init: counter_to_5 };
+
+// mod-events / 处理器通过命令改动世界 / 改玩家的附件
+//
+// 玩家每刻事件在 client 触发、玩家命令由 client 执行（`client::hooks::player_tick`）。这一层用 `Level::fire` 触发，
+// 查交出的命令是"把做这件事的玩家的 rmc_test_a:counter 设成 5"，再照命令执行到玩家的附件上（`Attachments::set_any`）。
+// 走 client 真实每刻路径的同一场景在 `crates/client/src/scenario_mod_events.rs`。
+// 本文件不装全局测试模组（别的测试会先碰注册表），`build` 只建事件总线，用到 `rmc_test_a` 只为它的附件类型。
+#[test]
+fn 改玩家的附件() {
+    let h = hooks(&[&modtest::TEST_A, &COUNTER_TO_5]);
+    let k = modtest::counter(&h);
+    COUNTER_KEY.with(|c| c.set(Some(k)));
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let mut pl = survival();
+    let cmds = {
+        let who = Actor::new(&pl, None);
+        let mut ev = sim::hooks::PlayerTick { actor: &who, tick: 1 };
+        lv.fire::<sim::hooks::PlayerTick>(&map, &mut ev)
+    };
+    assert_eq!(cmds.len(), 1, "处理器应交出一条命令：{cmds:?}");
+    let Cmd::SetData { holder, key, .. } = &cmds[0] else { panic!("应是 SetData：{cmds:?}") };
+    assert_eq!(*holder, sim::hooks::Holder::Player, "持有者应是做这件事的玩家");
+    assert_eq!(key.id().to_string(), "rmc_test_a:counter", "附件类型");
+    assert!(cmds[0].for_player(), "改玩家附件的 SetData 应交给持有玩家数据的一方");
+    for c in cmds {
+        if let Cmd::SetData { key, value, .. } = c {
+            assert!(pl.attachments.set_any(key, &*value.0), "值的类型应和附件类型对得上");
+        }
+    }
+    assert_eq!(*pl.attachments.get_data(k), 5, "这一刻结束时玩家的 rmc_test_a:counter 应是 5");
+}
+
 // ---------------- 命令嵌套有上限 ----------------
 
 fn break_above(r: &mut Registrar) {

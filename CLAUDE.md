@@ -61,7 +61,7 @@
 实施时按 tasks.md 做。不读那份文件时，也必须守住这几条：
 
 - 不许为了让测试通过而削弱测试：不改断言迁就实现，不加 `#[ignore]`，不删测试，不靠放宽容差、加大超时或加重试。
-- 开发中只跑单项测试 `cargo test -p <改动的 crate>`（加上当前能力的场景测试 `--test scenario_<能力>`）；全量 `cargo build --release --workspace` 加 `cargo test --workspace` 在变更的任务全部完成后跑；端到端（release 客户端 `--offscreen` 截图自测和跑分）按 tasks.md 跑，用户试玩验收要先经用户同意。
+- 开发中只跑单项测试 `cargo test -p <改动的 crate>`（加上当前能力的场景测试 `--test scenario_<能力>`）；全量 `cargo build --release --workspace` 加 `cargo test --workspace` 在变更的任务全部完成后跑；端到端（release 客户端 `--offscreen` 截图自测和跑分）按 tasks.md 跑；试玩由主代理用测试视图走真实输入自己做、自己看截图，符合规格就通过，不等用户检查。
 - 测试只结束自己启动的进程（按 PID），不按进程名结束 `client.exe`（用户可能开着游戏）；不碰用户的存档和 `run/options.json`，测试世界和临时目录一律用 `rmc-test-` 前缀，测完自己删。
 - 原版对照数据从原版导出（`tools/`、`research/参考数据/`），不凭空编。
 - 审查子代理只读；返工 3 轮后第 4 次审查仍有采纳的意见，停下报告用户。

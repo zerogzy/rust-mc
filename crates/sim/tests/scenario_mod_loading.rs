@@ -182,3 +182,30 @@ fn handlers_fixed_after_build() {
     assert_eq!(n0, n1, "触发前后处理器个数应不变");
     assert_eq!(n1, n2, "触发前后处理器个数应不变");
 }
+
+// ---------------- 初始化时注册的内容在冻结后查得到 ----------------
+//
+// 本文件里只有这一个测试碰全局注册表：`Built::install()` 装上（冻结）后用 `world::reg()` 查。
+// 全局注册表一个进程只能装一次，而且装之前被 `world::reg()` 取用过就装不上（design.md D3），
+// 所以以后往本文件加的测试不要先碰 `world::reg()`，也不要再 install。
+
+fn init_registers_widget(r: &mut Registrar) {
+    r.block("widget", world::blocks::BlockProps::of(), sim::behavior::Plain);
+    r.attachment("counter", sim::hooks::AttachmentType::builder(|| 0u32).serialize().build());
+}
+
+const REG_A: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_registers_widget };
+
+// mod-loading / 按列表顺序各初始化一次 / 初始化时注册的内容在冻结后查得到
+#[test]
+fn registered_content_found_after_freeze() {
+    let built = sim::hooks::build_all(&[&REG_A], &Env::default()).unwrap_or_else(|e| panic!("rmc_test_a 应通过检查：{e}"));
+    let hooks = built.install().unwrap_or_else(|e| panic!("装全局注册表应成功：{e}"));
+    let reg = world::reg();
+    let blk = reg.find("rmc_test_a:widget").expect("冻结后应能查到方块 rmc_test_a:widget");
+    assert_eq!(blk.name, "rmc_test_a:widget", "查到的方块");
+    assert!(reg.default_of("rmc_test_a:widget").is_some(), "冻结后应能查到 rmc_test_a:widget 的默认状态");
+    let att = hooks.attachment_type("rmc_test_a:counter").expect("建好以后应能查到附件类型 rmc_test_a:counter");
+    assert_eq!(att.id().to_string(), "rmc_test_a:counter", "查到的附件类型");
+    assert!(hooks.attachment::<u32>("rmc_test_a:counter").is_some(), "按值的类型 u32 也应能查到 rmc_test_a:counter");
+}

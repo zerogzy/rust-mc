@@ -252,7 +252,7 @@ fn right_click_rule() {
     let p = IVec3::new(1, 64, 1);
     g.world.set(p, block("chest"));
     assert_eq!(g.held, None, "玩家应空手");
-    let f = g.right_click(p, IVec3::Y);
+    let f = g.use_item_on_event(p, IVec3::Y);
     assert!(f.cancelled, "右键箱子应被取消（界面不打开）");
 }
 

@@ -13,6 +13,7 @@ gfx = { path = "crates/gfx" }
 world = { path = "crates/world" }
 assets = { path = "crates/assets" }
 sim = { path = "crates/sim" }
+modjar = { path = "crates/modjar" }
 glam = "0.30"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 png = "0.17"

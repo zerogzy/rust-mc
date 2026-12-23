@@ -13,7 +13,7 @@ use crate::entities::World as Entities;
 use crate::inventory::{Inventory, Slot, Stack};
 use glam::IVec3;
 use serde::{Deserialize, Serialize};
-use sim::level::{BlockEntity, Falling, Level, Moving, Sign, Tnt};
+use sim::level::{BlockEntity, Falling, Level, Moving, Sign, TICK_UNKNOWN, Tnt};
 use sim::haul::Load;
 use sim::mob::{Mob, Tie, bee};
 use sim::things::{Frame, Stand};
@@ -26,8 +26,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 use world::stream::ColumnEdits;
 
-/// 1 = 世界高 256，列内下标是 u16；2 = 高 2048，下标 u32。
-const VERSION: u32 = 2;
+/// 1 = 世界高 256，列内下标是 u16；2 = 高 2048，下标 u32；3 = 方块和物品写完整 id（`命名空间:路径`，
+/// design.md D5），读 1、2 时旧名字按别名找到新的 id。
+const VERSION: u32 = 3;
 const MAGIC: &[u8; 4] = b"MCSV";
 /// 地形生成器的名字和版本；以后改地形时换掉，读到旧的就知道这个世界是按老地形建的。
 const FLAT: &str = "flat-1";
@@ -125,7 +126,7 @@ pub(crate) fn pack(s: Slot) -> Option<Item> {
         } else {
             s.tag
         };
-        Item { id: world::name_of(s.id), count: s.count, damage: s.damage as u32, tag, title: sim::item::title_text(s.title).into(), firework, gun, mat, colors, tech }
+        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: sim::item::title_text(s.title).into(), firework, gun, mat, colors, tech }
     })
 }
 
@@ -151,12 +152,38 @@ fn tag_of(i: &Item) -> u32 {
     crate::guns::stack::read(&i.gun).map_or(i.tag, |b| crate::guns::stack::tag(&b))
 }
 
+/// 存档里的方块名 → 编号：完整 id 或旧名字（按别名找，design.md D5）。认不得的写一条警告，返回 None。
+fn block_named(name: &str, at: &str) -> Option<world::BlockId> {
+    let id = world::id_of(name);
+    if id.is_none() {
+        world::log::warn(format!("存档（{at}）里的方块 {name} 认不得"));
+    }
+    id
+}
+
+/// 存档里的物品名 → 背包编号。版本 3 写的是物品的完整 id；版本 2 写的是方块状态的名字（方块物品）或物品名，
+/// 先按物品找，找不到再按方块名找它的物品。认不得的写一条警告，返回 None。
+pub(crate) fn item_named(name: &str) -> Option<world::BlockId> {
+    let r = world::blocks::reg();
+    let id = r.item(name).or_else(|| world::id_of(name).and_then(|b| r.item_id(b)));
+    if id.is_none() {
+        world::log::warn(format!("存档里的物品 {name} 认不得，丢掉"));
+    }
+    id
+}
+
+/// 物品写进存档的名字：物品的完整 id。
+pub(crate) fn item_name(id: world::BlockId) -> String {
+    world::blocks::reg().item_ident(id).map_or_else(|| world::name_of(id), |i| i.as_str().to_string())
+}
+
 pub(crate) fn unpack(i: &Option<Item>) -> Slot {
     let i = i.as_ref()?;
-    match world::id_of(&i.id) {
-        Some(id) if i.count > 0 => Some(Stack { damage: i.damage as u16, tag: tag_of(i), title: sim::item::title_id(&i.title), ..Stack::new(id, i.count) }),
-        _ => None,
+    if i.count == 0 {
+        return None;
     }
+    let id = item_named(&i.id)?;
+    Some(Stack { damage: i.damage as u16, tag: tag_of(i), title: sim::item::title_id(&i.title), ..Stack::new(id, i.count) })
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -174,8 +201,17 @@ pub struct Drop {
 pub struct LevelData {
     time: u64,
     blocks: Vec<Inside>,
+    /// 全部计划刻，按到点次序排好（同一刻、同一优先级的先后次序读档后不变，26.3 `LevelChunkTicks.pack`）：
     /// (还有几刻, 优先级, 位置, 是不是液体)
     ticks: Vec<(u64, i8, [i32; 3], bool)>,
+    /// 记了排刻的方块（26.3 `SavedTick` 的 `type`）。旧存档没有这项（false）：`ticks` 里的方块计划刻不知道是谁排的。
+    tick_types: bool,
+    /// `ticks` 里模组方块排的：(下标, 排刻方块的完整 id)。没列在这里和 `tick_unknown` 里的是原版方块、老模块排的。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tick_blocks: Vec<(usize, String)>,
+    /// `ticks` 里从旧存档读进来、到现在还没到点的方块计划刻（不知道是谁排的，到点时是模组方块就调）的下标。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tick_unknown: Vec<usize>,
     packs: Vec<Vec<Option<Item>>>,
     /// 精妙背包：每个背包装的东西和设置、每张升级卡的设置（物品的 tag 指这里）。
     backpacks: Vec<sim::backpack::Pack<Item>>,
@@ -213,6 +249,9 @@ pub struct LevelData {
     reservoirs: Vec<sim::tech::reservoir::Reservoir>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     res_chunks: Vec<[i32; 2]>,
+    /// 模组的附件 `{ "<id>": <JSON> }`（design.md D7），只写注册时给了存档写法的；没有就不写。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attachments: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -276,6 +315,9 @@ struct Inside {
     /// 科技方块的电、各自的字段。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tech: Option<Box<sim::tech::Tech>>,
+    /// 模组的附件 `{ "<id>": <JSON> }`（design.md D7），只写注册时给了存档写法的；没有就不写。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attachments: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -298,10 +340,12 @@ impl Inside {
             home: b.home.clone().filter(|h| h.worth()),
             queue: b.home.as_ref().map_or_else(Vec::new, |h| h.queue.iter().map(|&s| pack(Some(s))).collect()),
             tech: b.tech.clone().filter(|t| t.worth()),
+            attachments: b.attachments.save(),
         }
     }
 
-    fn back(&self, id: world::BlockId) -> BlockEntity {
+    /// 附件按 `hooks` 里登记的类型认（认不得的警告后跳过）。
+    fn back(&self, id: world::BlockId, hooks: &sim::hooks::Hooks) -> BlockEntity {
         let mut items: Vec<Slot> = self.items.iter().map(unpack).collect();
         items.resize(sim::level::slots(sim::level::kind(id)), None);
         let sign = self.sign.clone().map(|s| Box::new(Sign { text: s.text, color: s.color, glow: s.glow, waxed: s.waxed }));
@@ -309,8 +353,12 @@ impl Inside {
             h.queue = self.queue.iter().filter_map(unpack).collect();
             h
         });
-        BlockEntity { home, items, data: self.data, total: self.total, sign, viewers: 0, title: sim::item::title_id(&self.title), tech: self.tech.clone() }
+        BlockEntity { home, items, data: self.data, total: self.total, sign, viewers: 0, title: sim::item::title_id(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks) }
     }
+}
+
+fn attachments(m: &Option<serde_json::Map<String, serde_json::Value>>, hooks: &sim::hooks::Hooks) -> sim::hooks::Attachments {
+    m.as_ref().map_or_else(Default::default, |m| sim::hooks::Attachments::load(m, hooks))
 }
 
 fn no_data(v: &[u16; 4]) -> bool {
@@ -320,19 +368,23 @@ fn no_data(v: &[u16; 4]) -> bool {
 impl LevelData {
     pub fn capture(lv: &Level, spawn: Option<(IVec3, f32)>) -> Self {
         let items = |v: &[Slot]| v.iter().map(|&s| pack(s)).collect::<Vec<_>>();
+        let waiting = lv.waiting();
         let mut blocks: Vec<Inside> = lv
             .entities
             .iter()
             // 手上工具箱开着时的临时格子不存（东西已经写回物品了）
             .filter(|(p, _)| **p != sim::tech::toolbox::HAND)
-            .filter(|(_, b)| b.sign.is_some() || b.title != 0 || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.home.as_ref().is_some_and(|h| h.worth()) || b.tech.as_ref().is_some_and(|t| t.worth()))
+            .filter(|(_, b)| b.sign.is_some() || b.title != 0 || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.home.as_ref().is_some_and(|h| h.worth()) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some())
             .map(|(p, b)| Inside::of(*p, b))
             .collect();
         blocks.sort_by_key(|b| b.pos);
         Self {
             time: lv.time,
             blocks,
-            ticks: lv.waiting().into_iter().map(|(d, p, at, f)| (d, p, at.to_array(), f)).collect(),
+            ticks: waiting.iter().map(|&(d, p, at, f, _)| (d, p, at.to_array(), f)).collect(),
+            tick_types: true,
+            tick_blocks: waiting.iter().enumerate().filter(|(_, t)| t.4 < TICK_UNKNOWN).map(|(i, t)| (i, world::reg().blocks[t.4 as usize].ident.as_str().to_string())).collect(),
+            tick_unknown: waiting.iter().enumerate().filter(|(_, t)| t.4 == TICK_UNKNOWN).map(|(i, _)| i).collect(),
             packs: lv.packs.iter().map(|v| items(v)).collect(),
             backpacks: lv.backpacks.iter().map(|p| p.map(&mut |s| pack(Some(*s)).unwrap())).collect(),
             upgrades: lv.upgrades.iter().map(|u| u.map(&mut |s| pack(Some(*s)).unwrap())).collect(),
@@ -358,11 +410,14 @@ impl LevelData {
             vein_chunks: { let mut v: Vec<[i32; 2]> = lv.vein_chunks.iter().map(|&(x, z)| [x, z]).collect(); v.sort(); v },
             reservoirs: lv.reservoirs.clone(),
             res_chunks: { let mut v: Vec<[i32; 2]> = lv.res_chunks.iter().map(|&(x, z)| [x, z]).collect(); v.sort(); v },
+            attachments: lv.attachments.save(),
         }
     }
 
-    /// edits = 改过的方块（不在里面的就是原始地形，不会有箱子）。
+    /// edits = 改过的方块（不在里面的就是原始地形，不会有箱子）。模组的附件按 `lv.hooks` 认，所以先装事件总线再调。
     pub fn restore(&self, lv: &mut Level, edits: &HashMap<Col, Arc<ColumnEdits>>) {
+        let hooks = lv.hooks.clone();
+        lv.attachments = attachments(&self.attachments, &hooks);
         let items = |v: &[Option<Item>]| v.iter().map(unpack).collect::<Vec<_>>();
         lv.time = self.time;
         {
@@ -392,7 +447,7 @@ impl LevelData {
         for b in &self.blocks {
             let p = IVec3::from(b.pos);
             let Some(id) = at(p) else { continue };
-            lv.restore(p, sim::level::kind(id), b.back(id));
+            lv.restore(p, sim::level::kind(id), b.back(id, &hooks));
             // 区块加载器：还在计时的接着强制加载（TicketController 的检查）
             if sim::tech::machine::mb_of(id) == Some(sim::tech::machine::Mb::ChunkLoader) && lv.entities.get(&p).and_then(|e| e.tech.as_ref()).is_some_and(|t| t.v[1] > 0) {
                 lv.forced.insert(p, sim::tech::chunkloader::chunks(p));
@@ -403,11 +458,28 @@ impl LevelData {
                 lv.adopt(IVec3::new(cx * 16 + (k & 15) as i32, (k >> 8) as i32, cz * 16 + (k >> 4 & 15) as i32), id);
             }
         }
-        for &(d, p, at, f) in &self.ticks {
-            lv.schedule(at.into(), d, p, f);
+        // 按存档里的次序排回去，同一刻、同一优先级的先后次序不变。排刻的方块已经没有了（删掉的模组）：这个计划刻丢掉，写一条
+        // 错误（26.3 SerializableChunkData 用 resultOrPartial 读 block_ticks，认不出 type 的那几条解析失败、其余照读）
+        let owners: HashMap<usize, &str> = self.tick_blocks.iter().map(|(i, n)| (*i, n.as_str())).collect();
+        let unknown: std::collections::HashSet<usize> = self.tick_unknown.iter().copied().collect();
+        let mut gone: std::collections::BTreeMap<&str, usize> = Default::default();
+        for (i, &(d, p, at, f)) in self.ticks.iter().enumerate() {
+            if !self.tick_types || (!f && unknown.contains(&i)) {
+                lv.schedule_saved(at.into(), d, p, f);
+            } else if let Some(&name) = owners.get(&i).filter(|_| !f) {
+                match world::reg().default_of(name) {
+                    Some(id) => lv.schedule_by(at.into(), d, p, false, world::reg().state(id).block),
+                    None => *gone.entry(name).or_default() += 1,
+                }
+            } else {
+                lv.schedule(at.into(), d, p, f);
+            }
+        }
+        for (name, n) in gone {
+            world::log::warn(format!("存档里 {n} 个计划刻的排刻方块 {name} 不存在，丢掉"));
         }
         for (p, v, id, t) in &self.falling {
-            if let Some(id) = world::id_of(id) {
+            if let Some(id) = block_named(id, "下落方块") {
                 lv.falling.push(Falling { pos: (*p).into(), old: (*p).into(), vel: (*v).into(), id, time: *t, fall: 0.0 });
             }
         }
@@ -427,7 +499,7 @@ impl LevelData {
             lv.tnt.push(Tnt { pos: p.into(), old: p.into(), vel: v.into(), fuse, barrel });
         }
         for (p, id, dir, extending, source, progress, old) in &self.moving {
-            if let Some(id) = world::id_of(id) {
+            if let Some(id) = block_named(id, "推动中的方块") {
                 lv.moving.insert((*p).into(), Moving { id, dir: (*dir).min(5), extending: *extending, source: *source, progress: *progress, old: *old });
             }
         }
@@ -460,6 +532,9 @@ pub struct PlayerData {
     /// 高级厨具架的记忆（KaleidoscopeGrillingRackMemory）：快捷栏第几格 → 架子位置、第几格。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rack: Vec<(usize, [i32; 3], u8)>,
+    /// 模组的附件 `{ "<id>": <JSON> }`（design.md D7），只写注册时给了存档写法的；没有就不写。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attachments: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -659,6 +734,7 @@ impl PlayerData {
                     dead: v.dead.clone(),
                 }
             }),
+            attachments: p.attachments.save(),
         }
     }
 
@@ -691,8 +767,14 @@ impl PlayerData {
         };
     }
 
-    /// 恢复物品栏；放不下的返回出去（扔在脚边）。
-    pub fn restore(&self, inv: &mut Inventory) -> Vec<Stack> {
+    /// 恢复玩家的附件：按 `hooks` 里登记的附件类型认 id，认不得的写警告后跳过（design.md D7）。
+    pub fn restore_attachments(&self, p: &mut sim::player::Player, hooks: &sim::hooks::Hooks) {
+        p.attachments = attachments(&self.attachments, hooks);
+    }
+
+    /// 恢复物品栏；放不下的返回出去（扔在脚边）。搬运中的方块实体上的附件按 `hooks` 认（design.md D8：读档用这个世界的
+    /// 事件总线，不用全局的）。
+    pub fn restore(&self, inv: &mut Inventory, hooks: &sim::hooks::Hooks) -> Vec<Stack> {
         for (d, s) in inv.items.iter_mut().zip(&self.items) {
             *d = unpack(s);
         }
@@ -713,8 +795,8 @@ impl PlayerData {
         }
         inv.carry = self.carry.as_ref().and_then(|c| match c {
             CarryData::Block { id, inside, hive } => {
-                let id = world::id_of(id)?;
-                Some(Load::Block { id, inside: inside.as_ref().map(|b| b.back(id)), hive: hive.as_ref().map(HiveData::back) })
+                let id = block_named(id, "搬运的方块")?;
+                Some(Load::Block { id, inside: inside.as_ref().map(|b| b.back(id, hooks)), hive: hive.as_ref().map(HiveData::back) })
             }
             CarryData::Beast(d) => MobData::back(d).map(|m| Load::Beast(Box::new(m))),
         }).map(Box::new);
@@ -859,6 +941,8 @@ pub struct Loaded {
     pub save: Save,
     pub world: Option<WorldData>,
     pub edits: HashMap<Col, Arc<ColumnEdits>>,
+    /// 版本低于 [`VERSION`] 的区域文件（旧存档）：下次保存时整个重写成新版本（规格「旧存档再保存」），玩家没动过的也写。
+    pub old_regions: Vec<(i32, i32)>,
 }
 
 /// 打开（或新建）一个世界。失败时说明原因，这次就不保存。
@@ -869,12 +953,7 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
     let lock = lock(&dir.join("lock")).map_err(|_| "这个世界正被另一个窗口打开".to_string())?;
 
     let wpath = dir.join("world.json");
-    let mut world = read(&wpath, |b| serde_json::from_slice::<WorldData>(b).map_err(|e| e.to_string()))?;
-    if let Some(w) = &world
-        && w.version > VERSION
-    {
-        return Err("这个存档是更新版本的游戏建的".into());
-    }
+    let mut world = read(&wpath, parse_world)?;
     if let Some(w) = &world
         && w.terrain != if w.earth.is_some() { EARTH } else { FLAT }
         && !(w.earth.is_some() && w.terrain == EARTH_BARE)
@@ -882,6 +961,7 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
         return Err(format!("不认识这个世界的地形（{}）", w.terrain));
     }
     let mut edits = HashMap::new();
+    let mut old_regions = Vec::new();
     let mut seen = HashSet::new();
     for e in fs::read_dir(&rdir).map_err(|e| e.to_string())?.flatten() {
         let n = e.file_name().to_string_lossy().to_string();
@@ -889,7 +969,14 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
         if !seen.insert(base.to_string()) {
             continue;
         }
-        if let Some(cols) = read(&rdir.join(format!("{base}.bin")), decode)? {
+        // decode 已经检查过开头：版本号在第 4..8 字节
+        let with_version = |b: &[u8]| decode(b).map(|c| (u32::from_le_bytes([b[4], b[5], b[6], b[7]]), c));
+        if let Some((version, cols)) = read(&rdir.join(format!("{base}.bin")), with_version)? {
+            if version < VERSION
+                && let Some(&(c, _)) = cols.first()
+            {
+                old_regions.push(region_of(c));
+            }
             edits.extend(cols.into_iter().map(|(c, e)| (c, Arc::new(e))));
         }
     }
@@ -923,7 +1010,7 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
             }
         })
         .map_err(|e| e.to_string())?;
-    Ok(Loaded { save: Save { tx: Some(tx), failed, worker: Some(worker), _lock: lock, error: false }, world, edits })
+    Ok(Loaded { save: Save { tx: Some(tx), failed, worker: Some(worker), _lock: lock, error: false }, world, edits, old_regions })
 }
 
 impl Save {
@@ -983,8 +1070,14 @@ pub fn list(root: &Path) -> Vec<Info> {
         let Some(f) = f else { continue };
         let dir = e.file_name().to_string_lossy().to_string();
         let played = fs::metadata(&f).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
-        let parse = |f: &Path| fs::read(f).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice::<WorldData>(&b).map_err(|e| e.to_string()));
-        out.push(match parse(&f).or_else(|e| parse(&suffix(&p, ".bak")).map_err(|_| e)) {
+        // 和 `open` 一样：比游戏新的不改读旧备份，直接标成读不了
+        let parse = |f: &Path| fs::read(f).map_err(|e| Fail::Damaged(e.to_string())).and_then(|b| parse_world(&b));
+        let got = match parse(&f) {
+            Err(Fail::Damaged(e)) => parse(&suffix(&p, ".bak")).map_err(|_| e),
+            Err(Fail::Newer(e)) => Err(e),
+            Ok(w) => Ok(w),
+        };
+        out.push(match got {
             Ok(w) => Info { name: if w.name.is_empty() { dir.clone() } else { w.name }, dir, seed: w.seed, earth: w.earth, mode: w.player.mode, played, broken: None },
             Err(e) => Info { name: dir.clone(), dir, seed: 0, earth: None, mode: String::new(), played, broken: Some(e) },
         });
@@ -1037,7 +1130,8 @@ pub fn rename(root: &Path, dir: &str, name: &str) -> Result<(), String> {
     let d = world_dir(root, dir)?;
     let _lock = lock(&d.join("lock")).map_err(|_| BUSY)?;
     let p = d.join("world.json");
-    let mut w = read(&p, |b| serde_json::from_slice::<WorldData>(b).map_err(|e| e.to_string()))?.ok_or("找不到这个世界")?;
+    // 更新版本的存档不改：照这个版本的结构写回去会丢掉认不得的字段
+    let mut w = read(&p, parse_world)?.ok_or("找不到这个世界")?;
     w.name = name.trim().into();
     write(&p, &serde_json::to_vec_pretty(&w).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
@@ -1146,8 +1240,48 @@ fn write(p: &Path, data: &[u8]) -> std::io::Result<()> {
     fs::rename(&tmp, p)
 }
 
+/// 读文件失败的两种：文件坏了（试备份），或者是更新版本的游戏写的（不试备份、不动文件，直接拒绝）。
+#[derive(Debug)]
+enum Fail {
+    Damaged(String),
+    Newer(String),
+}
+
+impl From<String> for Fail {
+    fn from(e: String) -> Self {
+        Fail::Damaged(e)
+    }
+}
+
+impl From<&str> for Fail {
+    fn from(e: &str) -> Self {
+        Fail::Damaged(e.into())
+    }
+}
+
+fn newer(version: u32) -> Fail {
+    Fail::Newer(format!("这个存档是更新版本的游戏建的（存档版本 {version}，这个游戏只认到 {VERSION}）"))
+}
+
+/// 读 `world.json`：版本比游戏新的拒绝。先只读版本号再完整解析：新版游戏改了别的字段的结构时，不会先解析失败被当成坏文件
+/// （那样会去读旧备份、把新文件改名成 `.damaged`）。
+fn parse_world(b: &[u8]) -> Result<WorldData, Fail> {
+    #[derive(Deserialize)]
+    struct V {
+        #[serde(default)]
+        version: u32,
+    }
+    if let Ok(v) = serde_json::from_slice::<V>(b)
+        && v.version > VERSION
+    {
+        return Err(newer(v.version));
+    }
+    Ok(serde_json::from_slice::<WorldData>(b).map_err(|e| e.to_string())?)
+}
+
 /// 先读正式文件，不行读备份。都没有 = None；有但都坏了：改名留着，报错（不覆盖）。
-fn read<T>(p: &Path, parse: impl Fn(&[u8]) -> Result<T, String>) -> Result<Option<T>, String> {
+/// 版本比游戏新的直接报错，不读备份、不改名。
+fn read<T>(p: &Path, parse: impl Fn(&[u8]) -> Result<T, Fail>) -> Result<Option<T>, String> {
     let bak = suffix(p, ".bak");
     let mut why = None;
     for f in [p, &bak] {
@@ -1161,7 +1295,8 @@ fn read<T>(p: &Path, parse: impl Fn(&[u8]) -> Result<T, String>) -> Result<Optio
                     }
                     return Ok(Some(v));
                 }
-                Err(e) => why = Some(e),
+                Err(Fail::Newer(e)) => return Err(e),
+                Err(Fail::Damaged(e)) => why = Some(e),
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(format!("读不了 {}：{e}", f.display())),
@@ -1217,7 +1352,7 @@ fn encode(cols: &[(Col, Arc<ColumnEdits>)]) -> Vec<u8> {
     o
 }
 
-fn decode(b: &[u8]) -> Result<Vec<(Col, ColumnEdits)>, String> {
+fn decode(b: &[u8]) -> Result<Vec<(Col, ColumnEdits)>, Fail> {
     if b.len() < 20 || &b[..4] != MAGIC {
         return Err("不是存档文件".into());
     }
@@ -1226,8 +1361,8 @@ fn decode(b: &[u8]) -> Result<Vec<(Col, ColumnEdits)>, String> {
         return Err("校验不对".into());
     }
     let mut at = 4usize;
-    let mut take = |n: usize| -> Result<&[u8], String> {
-        let s = body.get(at..at + n).ok_or("文件不完整")?;
+    let mut take = |n: usize| -> Result<&[u8], Fail> {
+        let s = body.get(at..at + n).ok_or(Fail::from("文件不完整"))?;
         at += n;
         Ok(s)
     };
@@ -1238,15 +1373,15 @@ fn decode(b: &[u8]) -> Result<Vec<(Col, ColumnEdits)>, String> {
     }
     let version = num!(u32);
     if version > VERSION {
-        return Err("版本比游戏新".into());
+        return Err(newer(version));
     }
     let n = num!(u32);
     let mut ids = Vec::new();
     for _ in 0..n {
         let l = num!(u16) as usize;
         let s = String::from_utf8_lossy(take(l)?).to_string();
-        // 已经去掉的方块当空气，别让整个世界打不开
-        ids.push(world::id_of(&s).unwrap_or(world::AIR));
+        // 认不得的方块（去掉了的、模组没装的）当空气，写一条警告，别让整个世界打不开
+        ids.push(block_named(&s, "区域文件，当空气读").unwrap_or(world::AIR));
     }
     let mut out = Vec::new();
     for _ in 0..num!(u32) {
@@ -1255,7 +1390,7 @@ fn decode(b: &[u8]) -> Result<Vec<(Col, ColumnEdits)>, String> {
         let mut m = ColumnEdits::default();
         for _ in 0..cnt {
             let k = if version == 1 { num!(u16) as u32 } else { num!(u32) };
-            let id = ids.get(num!(u16) as usize).ok_or("方块序号超出名表")?;
+            let id = ids.get(num!(u16) as usize).ok_or(Fail::from("方块序号超出名表"))?;
             m.insert(k, *id);
         }
         out.push((c, m));
@@ -1263,14 +1398,212 @@ fn decode(b: &[u8]) -> Result<Vec<(Col, ColumnEdits)>, String> {
     Ok(out)
 }
 
+/// 存档测试的公共辅助（场景测试用）：不经过 Streamer 写存档、看区域文件的方块名表。
+#[cfg(test)]
+pub(crate) mod testkit {
+    use super::*;
+
+    /// 把方块改动和 `world.json` 写进 `root/name`，和游戏里保存走同一条路（后台线程写区域文件和
+    /// `world.json`），等写完才返回。`edits` 里的列全部写出。
+    pub fn write(root: &Path, name: &str, edits: &HashMap<Col, Arc<ColumnEdits>>, world: WorldData) -> Result<(), String> {
+        let mut l = open(root, name)?;
+        let mut regions: HashMap<Region, Vec<(Col, Arc<ColumnEdits>)>> = HashMap::new();
+        for (&c, e) in edits {
+            regions.entry(region_of(c)).or_default().push((c, e.clone()));
+        }
+        if let Some(tx) = &l.save.tx {
+            tx.send(Job { regions: regions.into_iter().collect(), world }).map_err(|e| e.to_string())?;
+        }
+        l.save.finish();
+        if l.save.failed.try_recv().is_ok() { Err("存档没写成".into()) } else { Ok(()) }
+    }
+
+    /// 世界目录 `root/name/regions/` 下全部区域文件的方块名表（原样的字符串），按文件名排序拼起来。
+    pub fn region_names(root: &Path, name: &str) -> Vec<String> {
+        let mut files: Vec<PathBuf> = fs::read_dir(root.join(name).join("regions")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "bin")).collect();
+        files.sort();
+        let mut out = Vec::new();
+        for f in files {
+            let b = fs::read(&f).unwrap_or_default();
+            let n = b.get(8..12).map_or(0, |s| u32::from_le_bytes(s.try_into().unwrap()));
+            let mut at = 12;
+            for _ in 0..n {
+                let Some(l) = b.get(at..at + 2) else { break };
+                let l = u16::from_le_bytes(l.try_into().unwrap()) as usize;
+                out.push(String::from_utf8_lossy(&b[at + 2..at + 2 + l]).to_string());
+                at += 2 + l;
+            }
+        }
+        out
+    }
+
+    /// 区域文件头里的存档版本（取第一个区域文件）。
+    pub fn region_version(root: &Path, name: &str) -> Option<u32> {
+        let mut files: Vec<PathBuf> = fs::read_dir(root.join(name).join("regions")).ok()?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "bin")).collect();
+        files.sort();
+        let b = fs::read(files.first()?).ok()?;
+        Some(u32::from_le_bytes(b.get(4..8)?.try_into().ok()?))
+    }
+
+    /// 方块改动表里 `p` 这一格的方块（没改动过的是 None）。
+    pub fn block_at(edits: &HashMap<Col, Arc<ColumnEdits>>, p: IVec3) -> Option<world::BlockId> {
+        edits.get(&(p.x >> 4, p.z >> 4))?.get(&((p.x & 15) as u32 | ((p.z & 15) as u32) << 4 | (p.y as u32) << 8)).copied()
+    }
+
+    /// 往方块改动表里放一格。
+    pub fn put(edits: &mut HashMap<Col, Arc<ColumnEdits>>, p: IVec3, id: world::BlockId) {
+        let e = edits.entry((p.x >> 4, p.z >> 4)).or_default();
+        Arc::make_mut(e).insert((p.x & 15) as u32 | ((p.z & 15) as u32) << 4 | (p.y as u32) << 8, id);
+    }
+
+    /// 一个空白世界：平坦地形，种子 7，生存模式的玩家站在原点，物品栏 `inv`，方块实体等在 `level` 里。
+    pub fn world(inv: &Inventory, level: LevelData) -> WorldData {
+        let p = sim::player::Player::new(glam::DVec3::new(0.5, 65.0, 0.5), sim::player::GameMode::Survival);
+        WorldData::capture("rmc-test", 7, None, 0.0, PlayerData::capture(&p, inv), &Entities::new(), level, &sim::mob::Mobs::new(7), &Default::default())
+    }
+
+    /// 系统临时目录下一个新的 `rmc-test-<标签>-<进程号>-<序号>` 目录（已建好，里面是空的）；用完调 `fs::remove_dir_all`。
+    pub fn temp_root(tag: &str) -> PathBuf {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let d = std::env::temp_dir().join(format!("rmc-test-{tag}-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// 把 `crates/client/tests/data/<sample>/` 整个复制成 `root/<name>`。
+    pub fn copy_sample(sample: &str, root: &Path, name: &str) {
+        fn copy(from: &Path, to: &Path) {
+            fs::create_dir_all(to).unwrap();
+            for e in fs::read_dir(from).unwrap().flatten() {
+                let t = to.join(e.file_name());
+                if e.path().is_dir() { copy(&e.path(), &t) } else { fs::copy(e.path(), t).unwrap(); }
+            }
+        }
+        copy(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(sample), &root.join(name));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sim::level::TICK_VANILLA;
 
-    fn sample() -> Vec<(Col, Arc<ColumnEdits>)> {
+    fn sample() ->Vec<(Col, Arc<ColumnEdits>)> {
         let a: ColumnEdits = [(0, 1u32), (65535, 0), (2000 << 8 | 7, 4)].into_iter().collect();
         let b: ColumnEdits = [(12, 5u32)].into_iter().collect();
         vec![((-33, 40), Arc::new(a)), ((5, -1), Arc::new(b))]
+    }
+
+    /// 计划刻随存档记下排刻的方块（26.3 `SavedTick` 的 `type`，统一审查第 2 轮 C9、第 3 轮 C10/C11/S14、第 4 轮 C12/C13）：
+    /// 模组方块排的读回来还是它排的，原版排的读回来不当成"不知道是谁排的"，同一格的两个都留着；同一刻、同一优先级的先后次序
+    /// 读回来不变（先排的模组方块计划刻还在原版的前面）；旧存档（没有 tick_types）读进来的方块计划刻都不知道是谁排的，再存
+    /// 一次也还是；排刻方块认不出来的丢掉、写一条错误，其余照读。
+    #[test]
+    fn tick_owners_saved() {
+        crate::testkit::with_test_mods(concat!(module_path!(), "::tick_owners_saved"), || {
+            let delay = world::reg().state(world::reg().default_of("rmc_test_a:delay").unwrap()).block;
+            let p = |x: i32| IVec3::new(x, 70, 0);
+            let (a, b, c, d, e) = (p(0), p(1), p(2), p(3), p(4));
+            let mut lv = Level::new(1);
+            lv.schedule_by(a, 5, 0, false, delay);
+            lv.schedule(a, 6, 0, false);
+            lv.schedule(b, 7, -1, false);
+            lv.schedule(b, 3, 0, true);
+            lv.schedule_saved(c, 8, 0, false);
+            // 同一刻、同一优先级：先排模组方块的 d，再排原版的 e
+            lv.schedule_by(d, 4, 0, false, delay);
+            lv.schedule(e, 4, 0, false);
+            let back = |j: &serde_json::Value| {
+                let d: LevelData = serde_json::from_value(j.clone()).unwrap();
+                let mut n = Level::new(1);
+                d.restore(&mut n, &HashMap::new());
+                n
+            };
+            let j = serde_json::to_value(LevelData::capture(&lv, None)).unwrap();
+            let want = vec![
+                (3, 0, b, true, TICK_VANILLA),
+                (4, 0, d, false, delay),
+                (4, 0, e, false, TICK_VANILLA),
+                (5, 0, a, false, delay),
+                (6, 0, a, false, TICK_VANILLA),
+                (7, -1, b, false, TICK_VANILLA),
+                (8, 0, c, false, TICK_UNKNOWN),
+            ];
+            assert_eq!(lv.waiting(), want);
+            let n = back(&j);
+            assert_eq!(n.waiting(), want);
+            // 再存一次还是一样
+            assert_eq!(back(&serde_json::to_value(LevelData::capture(&n, None)).unwrap()).waiting(), want);
+            // 旧存档（一格只有一个方块计划刻）：方块计划刻都不知道是谁排的，液体的照旧
+            let mut old_lv = Level::new(1);
+            old_lv.schedule(a, 6, 0, false);
+            old_lv.schedule(b, 7, -1, false);
+            old_lv.schedule(b, 3, 0, true);
+            let mut old = serde_json::to_value(LevelData::capture(&old_lv, None)).unwrap();
+            for k in ["tick_types", "tick_blocks", "tick_unknown"] {
+                old.as_object_mut().unwrap().remove(k);
+            }
+            assert_eq!(back(&old).waiting(), vec![(3, 0, b, true, TICK_VANILLA), (6, 0, a, false, TICK_UNKNOWN), (7, -1, b, false, TICK_UNKNOWN)]);
+            // 排刻方块不存在（删掉的模组）：那几个丢掉，写一条错误，其余照读、次序不变
+            let mut gone = j.clone();
+            for t in gone["tick_blocks"].as_array_mut().unwrap() {
+                t[1] = serde_json::Value::String("rmc_test_gone:thing".into());
+            }
+            let log = world::log::Capture::start();
+            let n = back(&gone);
+            assert_eq!(n.waiting(), want.iter().copied().filter(|t| t.4 != delay).collect::<Vec<_>>());
+            assert!(log.lines().iter().any(|l| l.contains("rmc_test_gone:thing")), "{:#?}", log.lines());
+        });
+    }
+
+    /// 搬运中的方块实体上的附件按传进来的事件总线认（统一审查第 1 轮 C3；design.md D8：读档用这个世界的事件总线）：
+    /// 总线里有这个附件类型就恢复，没有就跳过。
+    #[test]
+    fn carried_block_attachments_use_given_hooks() {
+        crate::testkit::with_test_mods(concat!(module_path!(), "::carried_block_attachments_use_given_hooks"), || {
+            let env = sim::hooks::Env { rules_dir: std::env::temp_dir().join("rmc-test-carry-unused") };
+            let h = sim::hooks::build(&[&modtest::TEST_A], &env).expect("应能装上 rmc_test_a");
+            let k = modtest::counter(&h);
+            let chest = world::blocks::reg().default_of("chest").unwrap();
+            let mut be = BlockEntity::default();
+            be.attachments.set_data(k, 3);
+            let mut inv = Inventory::default();
+            inv.carry = Some(Box::new(Load::Block { id: chest, inside: Some(be), hive: None }));
+            let p = sim::player::Player::new(glam::DVec3::new(0.5, 65.0, 0.5), sim::player::GameMode::Survival);
+            let d = PlayerData::capture(&p, &inv);
+            let inside = |inv: &Inventory| match inv.carry.as_deref() {
+                Some(Load::Block { inside: Some(b), .. }) => b.clone(),
+                other => panic!("搬运的方块没恢复出来：{other:?}"),
+            };
+            let mut with = Inventory::default();
+            d.restore(&mut with, &h);
+            assert_eq!(inside(&with).attachments.get(k).copied(), Some(3), "总线里有 rmc_test_a:counter，应恢复成 3");
+            let mut without = Inventory::default();
+            d.restore(&mut without, &sim::hooks::Hooks::default());
+            assert!(!inside(&without).attachments.has_data(k), "总线里没有这个附件类型，不该恢复");
+        });
+    }
+
+    /// 测试辅助自己对不对：写一个存档、读回来。
+    #[test]
+    fn testkit_writes_and_reads() {
+        use testkit::*;
+        let root = temp_root("testkit");
+        let mut e = HashMap::new();
+        let stone = world::blocks::reg().default_of("stone").unwrap();
+        put(&mut e, IVec3::new(-1, 64, 17), stone);
+        write(&root, "w", &e, world(&Inventory::default(), LevelData::default())).unwrap();
+        assert_eq!(region_names(&root, "w").len(), 1);
+        assert_eq!(region_version(&root, "w"), Some(VERSION));
+        let l = open(&root, "w").unwrap();
+        assert_eq!(block_at(&l.edits, IVec3::new(-1, 64, 17)), Some(stone));
+        assert_eq!(l.world.as_ref().unwrap().seed, 7);
+        drop(l);
+        copy_sample("save-unknown", &root, "u");
+        assert_eq!(region_names(&root, "u").len(), 3);
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -1317,12 +1650,12 @@ mod tests {
         inv.curios.hidden[1] = true;
         let mut v = serde_json::to_value(PlayerData::capture(&p, &inv)).unwrap();
         let mut back = Inventory::default();
-        serde_json::from_value::<PlayerData>(v.clone()).unwrap().restore(&mut back);
+        serde_json::from_value::<PlayerData>(v.clone()).unwrap().restore(&mut back, &sim::hooks::Hooks::default());
         assert_eq!((back.curios.slots, back.curios.hidden), (inv.curios.slots, inv.curios.hidden));
         // 老存档没有：空的
         v.as_object_mut().unwrap().retain(|k, _| k != "curios" && k != "hidden");
         let mut back = Inventory::default();
-        serde_json::from_value::<PlayerData>(v).unwrap().restore(&mut back);
+        serde_json::from_value::<PlayerData>(v).unwrap().restore(&mut back, &sim::hooks::Hooks::default());
         assert!(back.curios.slots.iter().all(|s| s.is_none()));
     }
 
@@ -1363,7 +1696,7 @@ mod tests {
         let mut b = Level::new(1);
         d.restore(&mut b, &edits);
         assert_eq!(b.entities[&p].items, items);
-        assert_eq!(b.waiting(), vec![(9, -1, p, true)]);
+        assert_eq!(b.waiting(), vec![(9, -1, p, true, TICK_VANILLA)]);
         assert_eq!(d.spawn, Some((p.to_array(), 90.0)));
     }
 
@@ -1456,5 +1789,55 @@ mod tests {
         fs::write(suffix(&p, ".bak"), &b[..10]).unwrap();
         assert!(read(&p, decode).is_err());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 比游戏新的 `world.json` 改了别的字段的结构（`seed` 成了字符串），旁边有能读的旧备份：照样按"更新版本"拒绝，报错里有版本号，
+    /// 不改用备份、不把新文件改名（统一审查第 1 轮 C2）。
+    #[test]
+    fn newer_world_with_changed_fields_rejected() {
+        use testkit::*;
+        let root = temp_root("newer-fields");
+        write(&root, "w", &HashMap::new(), world(&Inventory::default(), LevelData::default())).unwrap();
+        let p = root.join("w").join("world.json");
+        let old = fs::read(&p).unwrap();
+        fs::write(suffix(&p, ".bak"), &old).unwrap();
+        let mut j: serde_json::Value = serde_json::from_slice(&old).unwrap();
+        j["version"] = (VERSION + 1).into();
+        j["seed"] = "这是新版的写法".into();
+        let newer = serde_json::to_vec(&j).unwrap();
+        fs::write(&p, &newer).unwrap();
+        let e = read(&p, parse_world).err().expect("应拒绝");
+        assert!(e.contains(&(VERSION + 1).to_string()), "{e}");
+        assert_eq!(fs::read(&p).unwrap(), newer, "新文件不该被动");
+        assert!(!suffix(&p, ".damaged").exists(), "不该改名成 .damaged");
+        // 世界列表也一样：不改读旧备份当正常世界显示，标成读不了，原因写更新版本（统一审查第 2 轮 C8）
+        let l = list(&root);
+        assert_eq!(l.len(), 1);
+        let why = l[0].broken.as_deref().expect("列表里应标成读不了");
+        assert!(why.contains(&(VERSION + 1).to_string()), "{why}");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// 版本 2 的样本存档：每个有内容的区域文件都记进 `old_regions`；版本 3 的不记（统一审查第 1 轮 C1）。
+    #[test]
+    fn open_lists_old_regions() {
+        use testkit::*;
+        let root = temp_root("old-regions");
+        copy_sample("save-v2", &root, "w");
+        let files = fs::read_dir(root.join("w").join("regions")).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "bin")).count();
+        let l = open(&root, "w").unwrap();
+        let mut want: Vec<Region> = l.edits.keys().map(|&c| region_of(c)).collect();
+        want.sort();
+        want.dedup();
+        let mut got = l.old_regions.clone();
+        got.sort();
+        assert!(!got.is_empty() && got.len() <= files, "{got:?}");
+        assert_eq!(got, want);
+        drop(l);
+        let mut e = HashMap::new();
+        put(&mut e, IVec3::new(1, 64, 1), world::blocks::reg().default_of("stone").unwrap());
+        write(&root, "v3", &e, world(&Inventory::default(), LevelData::default())).unwrap();
+        assert!(open(&root, "v3").unwrap().old_regions.is_empty());
+        fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -133,7 +133,7 @@ pub(crate) fn append(blocks: &mut Vec<Block>, states: &mut Vec<State>, shapes: &
             .into_iter()
             .map(|(name, values, stride)| Prop { name, values, stride })
             .collect();
-        let b = Block { name, class: "BranchBlock", props, base: states.len() as BlockId, count: PER_WOOD, push: crate::blocks::Push::Block, ..l.clone() };
+        let b = Block { name, ident: crate::id::Identifier::AIR, class: "BranchBlock", props, base: states.len() as BlockId, count: PER_WOOD, push: crate::blocks::Push::Block, ..l.clone() };
         let s = states[l.base as usize];
         for part in 0..PARTS.len() as u8 {
             for size in 1..=8 {

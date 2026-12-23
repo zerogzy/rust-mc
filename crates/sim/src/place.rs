@@ -173,6 +173,8 @@ pub struct Edits<'a> {
     pub(crate) warned: bool,
     /// 这批改动里已经执行了几条事件命令（总数上限 `MAX_CMDS`）。
     pub(crate) spent: u32,
+    /// 模组方块 `set_block` 的标志位（`crate::behavior::UPDATE_*`），`changed` 里看；平常是 `UPDATE_ALL`。
+    pub(crate) set_flags: u32,
 }
 
 /// 处理器看到的世界：先看这批改过的。
@@ -339,7 +341,7 @@ fn growing(b: &Block) -> Option<(&'static str, &'static str, usize)> {
 
 impl<'a> Edits<'a> {
     pub fn new(world: &'a dyn View, lv: &'a mut Level) -> Self {
-        Self { world, lv, map: Default::default(), order: Vec::new(), budget: 200_000, quiet: None, placer_shift: false, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0 }
+        Self { world, lv, map: Default::default(), order: Vec::new(), budget: 200_000, quiet: None, placer_shift: false, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL }
     }
 
     /// 执行事件处理器交出的命令（client 触发的事件用；那些事件在第 1 层）：方块命令当场做，玩家命令放进 `lv.events`。
@@ -370,7 +372,8 @@ impl<'a> Edits<'a> {
     fn fire_slow<E: crate::hooks::Event>(&mut self, ev: &mut E::Of<'_>) -> (Vec<crate::hooks::Cmd>, u8) {
         let layer = self.depth + 1;
         let (rng, cmds) = {
-            let mut ctx = crate::hooks::Ctx::new(&*self, self.lv.world_info(), &self.lv.census, self.lv.hook_rng, layer);
+            let data = self.lv.sources(E::actor(ev));
+            let mut ctx = crate::hooks::Ctx::new(&*self, self.lv.world_info(), &self.lv.census, self.lv.hook_rng, layer).with_data(data);
             self.lv.hooks.fire::<E>(ev, &mut ctx);
             ctx.finish()
         };
@@ -412,6 +415,17 @@ impl<'a> Edits<'a> {
                     }
                 }
                 Cmd::Drop(p, stack) => self.lv.events.push(crate::level::Event::Throw { pos: p.as_dvec3() + 0.5, vel: glam::DVec3::new(0.0, 0.2, 0.0), stack }),
+                Cmd::SetData { holder: crate::hooks::Holder::Level, key, value } => {
+                    self.lv.attachments.set_any(key, &*value.0);
+                }
+                Cmd::SetData { holder: crate::hooks::Holder::BlockEntity(p), key, value } => {
+                    // getBlockEntity：会有方块实体的方块（箱子……）这一格还没建时建一个；别的方块丢掉这条命令
+                    if self.lv.entities.contains_key(&p) || crate::level::has_entity(crate::level::kind(self.get(p))) {
+                        self.entity(p).attachments.set_any(key, &*value.0);
+                    } else {
+                        world::log::warn(format!("SetData：({},{},{}) 没有方块实体，丢掉这条命令（附件类型 {}）", p.x, p.y, p.z, key.id()));
+                    }
+                }
                 c => self.lv.events.push(crate::level::Event::Cmd(c)),
             }
         }
@@ -453,7 +467,15 @@ impl<'a> Edits<'a> {
         if was == id {
             return;
         }
-        self.changed(p, was, id);
+        let stays = self.changed(p, was, id);
+        // 26.3 `Level.setBlock`：通知邻居之前这一格已经不是刚写进去的状态（被模组方块的 onPlace 等改掉）就不做形状更新；
+        // 是的话照样做，邻居收到的是原来要写的状态，之后邻居在通知里改了这一格也一样（`updateNeighbourShapes(pos, newState)`）。
+        // 只在有模组方块参与时这样做，原版和老模块的连带改动照旧（看这一格现在是什么）。
+        // 没装模组方块时（`behavior::any()` 为假）不会有 `Kind::Mod`，先看它，省得每次写都查两次类
+        let modded = crate::behavior::any() && (crate::level::kind(was) == crate::level::Kind::Mod || crate::level::kind(id) == crate::level::Kind::Mod);
+        if modded && !stays {
+            return;
+        }
         // HangingTomatoBlock：吊着的番茄没了，绳子留下
         if named(was, "tomatoes_on_rope") && !reg().same_block(was, id) && (id == AIR || reg().state(id).water()) {
             let rope = self.rope_state(base("rope"), p, false);
@@ -469,14 +491,18 @@ impl<'a> Edits<'a> {
             if old == AIR {
                 continue;
             }
-            let new = self.update_shape(old, n, opposite(d), self.get(p));
+            let new = self.update_shape(old, n, opposite(d), if modded { id } else { self.get(p) });
             self.observe(n, old, opposite(d));
             if new != old {
                 if new == AIR {
                     let quiet = self.quiet == Some(reg().state(old).block);
                     self.destroy(n, old, None, !quiet);
                 } else {
+                    // 26.3 updateOrDestroy：形状更新引起的改动不通知邻居（标志位去掉 UPDATE_NEIGHBORS）
+                    let keep = self.set_flags;
+                    self.set_flags &= !crate::behavior::UPDATE_NEIGHBORS;
                     self.set(n, new);
+                    self.set_flags = keep;
                 }
             }
         }
@@ -907,6 +933,9 @@ impl<'a> Edits<'a> {
 
     /// `d` = 变了的那个邻居在哪个方向，`n` = 它现在是什么。
     pub(crate) fn update_shape(&mut self, id: BlockId, p: IVec3, d: usize, n: BlockId) -> BlockId {
+        if crate::behavior::any() && crate::level::kind(id) == crate::level::Kind::Mod {
+            return self.mod_update_shape(id, p, d, n);
+        }
         if let Some(s) = self.home_shape(id, p, d, n) {
             return s;
         }
@@ -1130,6 +1159,9 @@ impl<'a> Edits<'a> {
         let back = opposite(front);
         let here = self.get(p);
         // 放在水源里：能含水的就含水
+        if crate::level::kind(id) == crate::level::Kind::Mod {
+            return self.mod_placement(id, c);
+        }
         let wet = r.state(here).water() && r.state(here).fluid_amount() == 8;
         let id = withb(id, "waterlogged", wet);
         if let Some(s) = self.home_placement(id, c) {
@@ -1517,6 +1549,8 @@ impl<'a> Edits<'a> {
             self.ie_placed(p, state);
         } else if crate::level::kind(state) == crate::level::Kind::IePost {
             self.post_placed(p, state);
+        } else if crate::level::kind(state) == crate::level::Kind::Mod {
+            self.mod_placed_by(p);
         } else {
             self.home_rest(p, state);
         }
