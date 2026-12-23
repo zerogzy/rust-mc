@@ -1,5 +1,5 @@
 //! 场景测试：ls-spooky-foods 能力（openspec 变更 mod-item-blockentity，
-//! 规格 `openspec/changes/mod-item-blockentity/specs/ls-spooky-foods/spec.md`）。
+//! 规格 `openspec/specs/ls-spooky-foods/spec.md`）。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
 //! 模组列表、创造模式物品页、jar 资源、按住使用键吃、吃完换成的物品这些场景在 client，不在本文件。

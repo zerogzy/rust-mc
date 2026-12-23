@@ -1,5 +1,5 @@
 //! ls-spooky-foods 能力在 client 层的场景测试（openspec 变更 mod-item-blockentity，任务 3.3，
-//! 规格 `openspec/changes/mod-item-blockentity/specs/ls-spooky-foods/spec.md`）。由子代理写。
+//! 规格 `openspec/specs/ls-spooky-foods/spec.md`）。由子代理写。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
 //! 其余 ls-spooky-foods 场景在 `mods/ls_spooky_foods` 的测试里。

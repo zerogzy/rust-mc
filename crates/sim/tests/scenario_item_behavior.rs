@@ -1,5 +1,5 @@
 //! item-behavior 能力在 sim 层的场景测试（openspec 变更 mod-item-blockentity，
-//! 规格 `openspec/changes/mod-item-blockentity/specs/item-behavior/spec.md`）。
+//! 规格 `openspec/specs/item-behavior/spec.md`）。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
 //!
