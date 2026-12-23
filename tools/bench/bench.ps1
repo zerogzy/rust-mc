@@ -1,0 +1,486 @@
+# 两个 exe 交替跑分，输出能直接贴进 bench.md 的表（docs/review-and-testing.md「性能怎么判定」，踩坑记录里跑分的几条）。
+# 用 PowerShell 7（pwsh）跑：
+#
+#   pwsh tools/bench/bench.ps1 -BaseExe <对照 exe> -BaseLabel <名字> -NewExe <改后 exe> -NewLabel <名字> [-Rounds 7] [-BaseArgs '<参数>'] [-NewArgs '<参数>'] ...
+#
+# 例子：
+#   pwsh tools/bench/bench.ps1 -BaseExe ..\rust-mc-wt\main\target\release\bench_hooks.exe -BaseLabel 'main 868bf54' `
+#        -NewExe target\release\bench_hooks.exe -NewLabel '分支 1234567' -BaseArgs none -NewArgs none
+#   pwsh tools/bench/bench.ps1 -BaseExe ..\rust-mc-wt\main\target\release\client.exe -BaseLabel main `
+#        -NewExe target\release\client.exe -NewLabel 分支 -NewArgs '--mods incontrol' -Seconds 10 -Rounds 3
+#
+# 认哪种基准看 exe 的文件名（两边要一样）：
+#   bench_hooks.exe  sim 基准：读输出里每项的 ns 数（"== none ==" 下面的 dig、explode……），按"情况 项目"分开比。
+#   client.exe       客户端：脚本自己加 --offscreen --bench <Seconds> --preset 上次 --out <临时文件>，读报告里的启动、进世界、
+#                    平均帧、p99 帧时间、平均 GPU 时间；还读输出里的"分段 GPU ms"，两边负载不一样（某段中位数差 10% 以上
+#                    且超过 0.05 ms）时照样输出表，但以退出码 2 结束，表里写明数字不能比。
+#   别的 exe 名字一律报错：不知道输出怎么读。
+#
+# 每一次运行：
+#   1. 先等机器空下来（最多 -WaitMinutes 分钟，超时报错退出）：没有 cargo、rustc、bench_hooks、client 进程；没有可执行文件在
+#      本仓库任何一个 worktree（git worktree list）、..\rust-mc-wt\ 下或路径里带 \rmc-test- 的进程（别的 worktree 直接跑的
+#      测试程序、cgu1 + fat LTO 的临时 target）；3 秒内全机用掉的 CPU 少于 -QuietCpuSeconds 秒。
+#      用户开着游戏（client.exe）时也会一直等，到时间就报错退出，不结束任何进程。
+#   2. 钉 P 核、高优先级跑：cmd /d /v:on /c start "" /affinity <掩码> /high /wait /b <exe> <参数> & exit !errorlevel!
+#      （start /wait 自己总是返回 0，后半句把 exe 的退出码带出来）。掩码默认 FFF（逻辑核 0～11），只认本机的 i5-14600KF
+#      （20 个逻辑核）；别的机器要用 -Affinity 明确给出 P 核的掩码。跑起来以后查一次子进程的亲和性和优先级，对不上就结束它
+#      （按 PID，只结束自己启动的）并报错退出。
+#   3. 退出码不是 0、超过 -RunTimeoutSeconds、输出里读不出数字，都报错退出。
+#
+# 交替：单数轮先跑对照、双数轮先跑改后。某一轮里任何一项是这个 exe 各轮中位数的 2 倍以上（量级翻倍），整轮作废、补跑一轮，
+# 一共最多补 -Rounds 轮，补完还不够就报错退出。作废的轮在输出里列出来。
+#
+# 客户端的额外检查：两边的仓库根目录（-BaseRoot、-NewRoot；不给就按 <根>\target\release\client.exe 推，推不出来报错）下
+# run\presets\上次.json 要有、内容要一样；shaders\vanilla\ 要有；run\mods\ 里的 jar（名字和大小）要一样。
+# 跑前跑后 上次.json 的修改时间不能变。客户端的根目录是编译时的源码目录，不是 exe 放在哪（踩坑记录「用 worktree 编的
+# main 客户端」），用 worktree 编的要先把这几样复制过去。
+#
+# 输出：进度写到屏幕（Write-Host），最后的 Markdown 写到标准输出；给了 -Out 就同时写进那个文件（文件不能已经存在）。
+# 拿不准的输入（参数缺了、路径不存在、两个 exe 一样、参数里有 cmd 的特殊字符、读不出数字……）一律非 0 退出。
+
+#Requires -Version 7
+# CmdletBinding：拼错的参数名（-Roundz）直接报错，不被默默吞掉。
+[CmdletBinding()]
+param(
+    [string]$BaseExe,
+    [string]$BaseLabel,
+    [string]$NewExe,
+    [string]$NewLabel,
+    [int]$Rounds = 7,
+    [string]$BaseArgs = '',
+    [string]$NewArgs = '',
+    [double]$Seconds = 10,
+    [string]$BaseRoot,
+    [string]$NewRoot,
+    [string]$Affinity,
+    [double]$WaitMinutes = 30,
+    [double]$QuietCpuSeconds = 6,
+    [int]$RunTimeoutSeconds = 900,
+    [string]$Out
+)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
+
+function Stop-Usage([string]$Why) {
+    [Console]::Error.WriteLine("bench.ps1：$Why")
+    [Console]::Error.WriteLine('用法见 tools/bench/bench.ps1 开头的注释。')
+    exit 1
+}
+
+# ---------- 检查输入 ----------
+foreach ($pair in @(@('BaseExe', $BaseExe), @('BaseLabel', $BaseLabel), @('NewExe', $NewExe), @('NewLabel', $NewLabel))) {
+    if ([string]::IsNullOrWhiteSpace($pair[1])) { Stop-Usage "缺少 -$($pair[0])" }
+}
+if ($BaseLabel -eq $NewLabel) { Stop-Usage "-BaseLabel 和 -NewLabel 一样（$BaseLabel），表里分不出谁是谁" }
+foreach ($l in @($BaseLabel, $NewLabel)) { if ($l -match '[|`\r\n]') { Stop-Usage "名字 $l 里有 | 、反引号或换行，贴进 Markdown 表会乱" } }
+if ($Rounds -lt 3 -or $Rounds -gt 50) { Stop-Usage "-Rounds 要在 3～50 之间（现在是 $Rounds）；3 轮以下没有中位数可言" }
+if ($Seconds -lt 1 -or $Seconds -gt 600) { Stop-Usage "-Seconds 要在 1～600 之间（现在是 $Seconds）" }
+if ($WaitMinutes -le 0) { Stop-Usage '-WaitMinutes 要大于 0' }
+if ($QuietCpuSeconds -le 0) { Stop-Usage '-QuietCpuSeconds 要大于 0' }
+if ($RunTimeoutSeconds -lt 10) { Stop-Usage '-RunTimeoutSeconds 至少 10' }
+
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+function Resolve-Exe([string]$Which, [string]$PathText) {
+    $p = if ([IO.Path]::IsPathRooted($PathText)) { $PathText } else { Join-Path (Get-Location).Path $PathText }
+    if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { Stop-Usage "-$Which 指的文件不存在：$p" }
+    $full = (Get-Item -LiteralPath $p).FullName
+    if ($full -notmatch '\.exe$') { Stop-Usage "-$Which 不是 .exe：$full" }
+    if ($full -match '["%!^&|<>]') { Stop-Usage "-$Which 的路径里有 cmd 的特殊字符（`" % ! ^ & | < >），没法安全地交给 cmd start：$full" }
+    $full
+}
+$baseExeFull = Resolve-Exe 'BaseExe' $BaseExe
+$newExeFull = Resolve-Exe 'NewExe' $NewExe
+if ($baseExeFull -eq $newExeFull) { Stop-Usage "两边是同一个文件：$baseExeFull" }
+$exeName = [IO.Path]::GetFileName($baseExeFull).ToLowerInvariant()
+if ([IO.Path]::GetFileName($newExeFull).ToLowerInvariant() -ne $exeName) {
+    Stop-Usage "两个 exe 的文件名不一样（$([IO.Path]::GetFileName($baseExeFull)) 和 $([IO.Path]::GetFileName($newExeFull))），不是同一个基准"
+}
+$kind = switch ($exeName) { 'bench_hooks.exe' { 'sim' } 'client.exe' { 'client' } default { $null } }
+if (-not $kind) { Stop-Usage "不认识的基准 $exeName：只认 bench_hooks.exe（sim）和 client.exe（客户端），别的不知道输出怎么读" }
+$baseHash = (Get-FileHash -LiteralPath $baseExeFull -Algorithm SHA256).Hash
+$newHash = (Get-FileHash -LiteralPath $newExeFull -Algorithm SHA256).Hash
+if ($baseHash -eq $newHash) { Stop-Usage "两个 exe 内容一模一样（SHA256 $($baseHash.Substring(0, 12))），比不出东西" }
+
+function Split-Args([string]$Which, [string]$Text) {
+    if ($Text -match '["''%!^&|<>`]') { Stop-Usage "-$Which 里有引号或 cmd 的特殊字符（`" ' % ! ^ & | < > 反引号）：$Text" }
+    $a = @($Text -split '\s+' | Where-Object { $_ -ne '' })
+    if ($kind -eq 'sim') {
+        if ($a.Count -gt 1) { Stop-Usage "-$Which：bench_hooks 只收一个参数（none、empty、ten，或者不给就三种都跑），现在是 $Text" }
+        if ($a.Count -eq 1 -and $a[0] -notin 'none', 'empty', 'ten') { Stop-Usage "-$Which：bench_hooks 不认识 $($a[0])（none、empty、ten）" }
+    } else {
+        foreach ($x in $a) {
+            if ($x -in '--preset', '--out', '--bench', '--offscreen') { Stop-Usage "-$Which 里不要写 $x：脚本自己加，两边要一样" }
+            if ($x -eq '--world') { Stop-Usage "-$Which 里不要写 --world：跑分不读写存档" }
+        }
+    }
+    , $a
+}
+$baseArgList = Split-Args 'BaseArgs' $BaseArgs
+$newArgList = Split-Args 'NewArgs' $NewArgs
+
+if ($Out) {
+    $outFull = if ([IO.Path]::IsPathRooted($Out)) { $Out } else { Join-Path (Get-Location).Path $Out }
+    if (Test-Path -LiteralPath $outFull) { Stop-Usage "-Out 的文件已经存在，不覆盖：$outFull" }
+    if (-not (Test-Path -LiteralPath (Split-Path $outFull -Parent) -PathType Container)) { Stop-Usage "-Out 的目录不存在：$outFull" }
+}
+
+# 亲和性掩码
+$cpu = @(Get-CimInstance Win32_Processor)
+$cpuName = ($cpu | ForEach-Object { $_.Name.Trim() }) -join ' + '
+$logical = ($cpu | Measure-Object NumberOfLogicalProcessors -Sum).Sum
+if ($Affinity) {
+    if ($Affinity -notmatch '^(0x)?[0-9A-Fa-f]{1,16}$') { Stop-Usage "-Affinity 要是十六进制掩码（比如 FFF），现在是 $Affinity" }
+    $mask = [Convert]::ToUInt64(($Affinity -replace '^0x', ''), 16)
+    if ($mask -eq 0) { Stop-Usage '-Affinity 不能是 0' }
+    if ($logical -lt 64 -and $mask -ge ([uint64]1 -shl $logical)) { Stop-Usage "-Affinity $Affinity 超出了本机的 $logical 个逻辑核" }
+} elseif ($cpuName -match 'i5-14600KF' -and $logical -eq 20) {
+    $mask = [uint64]0xFFF
+} else {
+    Stop-Usage "本机是 $cpuName（$logical 个逻辑核），不知道哪些是 P 核：用 -Affinity 给出 P 核的十六进制掩码"
+}
+$maskHex = $mask.ToString('X')
+
+# 客户端：根目录、预设、模组、原版天空贴图
+$presetInfo = $null
+if ($kind -eq 'client') {
+    function Resolve-Root([string]$Which, [string]$Given, [string]$Exe) {
+        if ($Given) {
+            if (-not (Test-Path -LiteralPath $Given -PathType Container)) { Stop-Usage "-$Which 不是目录：$Given" }
+            $r = (Get-Item -LiteralPath $Given).FullName
+        } else {
+            $d = Split-Path $Exe -Parent
+            if ((Split-Path $d -Leaf) -ne 'release' -or (Split-Path (Split-Path $d -Parent) -Leaf) -ne 'target') {
+                Stop-Usage "推不出 $Exe 是哪个源码目录编的（不在 <根>\target\release\ 下）：用 -$Which 给出编它的仓库根目录"
+            }
+            $r = Split-Path (Split-Path $d -Parent) -Parent
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $r 'crates\client\Cargo.toml'))) { Stop-Usage "$r 不像仓库根目录（没有 crates\client\Cargo.toml）" }
+        $r
+    }
+    $baseRootFull = Resolve-Root 'BaseRoot' $BaseRoot $baseExeFull
+    $newRootFull = Resolve-Root 'NewRoot' $NewRoot $newExeFull
+    $presetInfo = @{}
+    $hashes = @{}
+    foreach ($side in @(@('对照', $baseRootFull), @('改后', $newRootFull))) {
+        $r = $side[1]
+        $pf = Join-Path $r 'run\presets\上次.json'
+        if (-not (Test-Path -LiteralPath $pf -PathType Leaf)) { Stop-Usage "$($side[0]) 的 $pf 不存在：先从主工作区复制过去（只复制）" }
+        if (-not (Test-Path -LiteralPath (Join-Path $r 'shaders\vanilla') -PathType Container)) { Stop-Usage "$($side[0]) 的 $r\shaders\vanilla\ 不存在：先从主工作区复制过去" }
+        $presetInfo[$pf] = (Get-Item -LiteralPath $pf).LastWriteTimeUtc
+        $hashes[$side[0]] = (Get-FileHash -LiteralPath $pf -Algorithm SHA256).Hash
+        $md = Join-Path $r 'run\mods'
+        $jars = if (Test-Path -LiteralPath $md) { @(Get-ChildItem -LiteralPath $md -Filter *.jar -File | Sort-Object Name | ForEach-Object { "$($_.Name):$($_.Length)" }) -join ';' } else { '' }
+        $hashes["$($side[0])mods"] = $jars
+    }
+    if ($hashes['对照'] -ne $hashes['改后']) { Stop-Usage '两边的 run\presets\上次.json 内容不一样，光影负载不同，数字没法比' }
+    if ($hashes['对照mods'] -ne $hashes['改后mods']) { Stop-Usage "两边 run\mods\ 里的 jar 不一样（对照：$($hashes['对照mods'])；改后：$($hashes['改后mods'])）" }
+    $presetHash = $hashes['对照'].Substring(0, 12)
+}
+
+# ---------- 等机器空下来 ----------
+$worktrees = @(& git -C $repo worktree list --porcelain | Where-Object { $_ -like 'worktree *' } | ForEach-Object { $wt = $_.Substring(9).Replace('/', '\'); [IO.Path]::GetFullPath($wt) })
+if ($LASTEXITCODE -ne 0 -or -not $worktrees.Count) { Stop-Usage "列不出 $repo 的 worktree（git worktree list 失败）" }
+$watchDirs = @($worktrees + [IO.Path]::GetFullPath((Join-Path $worktrees[0] '..\rust-mc-wt')) | Sort-Object -Unique | ForEach-Object { $_.TrimEnd('\') + '\' })
+
+function Get-Blockers {
+    $found = [Collections.Generic.List[string]]::new()
+    foreach ($proc in Get-Process) {
+        if ($proc.Id -eq $PID) { continue }
+        $hit = $proc.ProcessName -in 'cargo', 'rustc', 'bench_hooks', 'client'
+        $exePath = $proc.Path
+        if (-not $hit -and $exePath) {
+            if ($exePath -match '\\rmc-test-') { $hit = $true }
+            foreach ($dir in $watchDirs) { if ($exePath.StartsWith($dir, [StringComparison]::OrdinalIgnoreCase)) { $hit = $true; break } }
+        }
+        if ($hit) { $found.Add("$($proc.ProcessName)($($proc.Id))") }
+    }
+    , $found.ToArray()
+}
+function Get-CpuSeconds {
+    $s = 0.0
+    foreach ($p in Get-Process) {
+        if ($p.Id -eq 0) { continue }
+        try { $t = $p.TotalProcessorTime; if ($t) { $s += $t.TotalSeconds } } catch { }
+    }
+    $s
+}
+function Wait-Quiet {
+    $deadline = (Get-Date).AddMinutes($WaitMinutes)
+    $last = ''
+    while ($true) {
+        $b = Get-Blockers
+        if (-not $b.Count) {
+            $c0 = Get-CpuSeconds; Start-Sleep -Seconds 3; $c1 = Get-CpuSeconds
+            $busy = [math]::Max(0, $c1 - $c0)
+            $b = Get-Blockers
+            if (-not $b.Count -and $busy -lt $QuietCpuSeconds) { return }
+            $why = if ($b.Count) { "有进程：$($b -join ' ')" } else { "3 秒内全机用了 $([math]::Round($busy, 1)) 秒 CPU（要少于 $QuietCpuSeconds）" }
+        } else {
+            $why = "有进程：$($b -join ' ')"
+        }
+        if ((Get-Date) -gt $deadline) {
+            [Console]::Error.WriteLine("bench.ps1：等了 $WaitMinutes 分钟机器还没空下来（$why），不跑了。")
+            exit 1
+        }
+        if ($why -ne $last) { Write-Host "  等机器空下来：$why"; $last = $why }
+        Start-Sleep -Seconds 15
+    }
+}
+
+# ---------- 跑一次 ----------
+$tmpDir = Join-Path ([IO.Path]::GetTempPath()) "rmc-test-$PID-bench"
+if ($tmpDir -match '["%!^&|<>\s]') { Stop-Usage "系统临时目录的路径里有空格或 cmd 的特殊字符，报告路径没法交给 cmd start：$tmpDir" }
+New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
+
+function Invoke-Once([string]$Exe, [string[]]$ExeArgs, [string]$Root, [int]$Index) {
+    $a = @($ExeArgs)
+    $report = $null
+    if ($kind -eq 'client') {
+        $report = Join-Path $tmpDir "run-$Index.json"
+        $a += @('--offscreen', '--bench', "$Seconds", '--preset', '上次', '--out', $report)
+    }
+    $quoted = @($a | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) -join ' '
+    $cmdLine = "/d /v:on /c start `"`" /affinity $maskHex /high /wait /b `"$Exe`" $quoted & exit !errorlevel!"
+    $psi = [Diagnostics.ProcessStartInfo]::new((Join-Path $env:SystemRoot 'System32\cmd.exe'), $cmdLine)
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
+    $psi.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
+    $psi.WorkingDirectory = if ($Root) { $Root } else { Split-Path $Exe -Parent }
+    $p = [Diagnostics.Process]::Start($psi)
+    $so = $p.StandardOutput.ReadToEndAsync()
+    $se = $p.StandardError.ReadToEndAsync()
+    # 查子进程的亲和性和优先级（跑得太快、查不到时记下来，不算错）
+    $checked = $false
+    $child = $null
+    $until = (Get-Date).AddSeconds(5)
+    $exeBase = [IO.Path]::GetFileNameWithoutExtension($Exe)
+    while (-not $p.HasExited -and (Get-Date) -lt $until) {
+        $c = @(Get-Process -Name $exeBase -ErrorAction SilentlyContinue | Where-Object { $_.Parent -and $_.Parent.Id -eq $p.Id -and $_.Path -eq $Exe })
+        if ($c.Count) {
+            $child = $c[0]
+            $aff = $null
+            $pri = $null
+            try {
+                $aff = [uint64]$child.ProcessorAffinity.ToInt64()
+                $pri = "$($child.PriorityClass)"
+            } catch {
+                # 读的时候它刚好退出了：当作没查到。别的原因读不出来，照样报错。
+                if (-not $child.HasExited) { throw }
+            }
+            if ($null -ne $aff) {
+                $checked = $true
+                if ($aff -ne $mask -or $pri -ne 'High') {
+                    Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue
+                    Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+                    [Console]::Error.WriteLine("bench.ps1：子进程的亲和性是 $($aff.ToString('X'))、优先级是 $pri，不是 $maskHex、High，钉核没生效，不跑了。")
+                    exit 1
+                }
+            }
+            break
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    if (-not $p.WaitForExit($RunTimeoutSeconds * 1000)) {
+        if ($child) { Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue }
+        Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+        [Console]::Error.WriteLine("bench.ps1：$Exe 跑了 $RunTimeoutSeconds 秒还没结束，已结束它（按 PID），不跑了。")
+        exit 1
+    }
+    $p.WaitForExit()
+    $stdout = $so.Result
+    $stderr = $se.Result
+    if ($p.ExitCode -ne 0) {
+        [Console]::Error.WriteLine("bench.ps1：$(@($Exe) + @($a) -join ' ') 退出码 $($p.ExitCode)。输出的最后几行：")
+        ($stdout + "`n" + $stderr) -split "`r?`n" | Where-Object { $_ } | Select-Object -Last 15 | ForEach-Object { [Console]::Error.WriteLine("  $_") }
+        exit 1
+    }
+    $m = [ordered]@{}
+    $stages = [ordered]@{}
+    if ($kind -eq 'sim') {
+        $case = $null
+        foreach ($line in $stdout -split "`r?`n") {
+            if ($line -match '^== (\S+) ==$') { $case = $Matches[1]; continue }
+            if ($line -match '^(\w+)\s+([0-9]+(?:\.[0-9]+)?) (ns/\S+)') {
+                if (-not $case) { [Console]::Error.WriteLine("bench.ps1：输出里 $($Matches[1]) 前面没有 == 情况 == 的行，读不懂：$line"); exit 1 }
+                $m["$case $($Matches[1])（$($Matches[3])）"] = [double]$Matches[2]
+            }
+        }
+    } else {
+        if (-not (Test-Path -LiteralPath $report)) { [Console]::Error.WriteLine("bench.ps1：客户端退出码 0，但没写出报告 $report"); exit 1 }
+        $j = Get-Content -LiteralPath $report -Raw -Encoding utf8 | ConvertFrom-Json
+        Remove-Item -LiteralPath $report -Force
+        foreach ($f in @(@('启动到第一帧（startup_ms）', { $j.startup_ms }), @('进世界（enter_ms）', { $j.enter_ms }), @('平均帧（ms）', { $j.summary.frame.avg }), @('p99 帧时间（ms）', { $j.summary.frame.p99 }), @('平均 GPU（ms）', { $j.summary.gpu.avg }))) {
+            $v = & $f[1]
+            if ($null -eq $v -or "$v" -notmatch '^[0-9.eE+-]+$') { [Console]::Error.WriteLine("bench.ps1：报告里读不出 $($f[0])"); exit 1 }
+            $m[$f[0]] = [double]$v
+        }
+        $gpuName = "$($j.gpu)，驱动 $($j.driver)"
+        $line = @($stdout -split "`r?`n" | Where-Object { $_ -like '分段 GPU ms：*' })
+        if ($line.Count -ne 1) { [Console]::Error.WriteLine("bench.ps1：输出里找到 $($line.Count) 行「分段 GPU ms」（要正好 1 行）"); exit 1 }
+        foreach ($seg in ($line[0].Substring(10) -split ' \| ')) {
+            if ($seg -notmatch '^(.+) ([0-9.]+)$') { [Console]::Error.WriteLine("bench.ps1：读不懂分段 GPU ms 的这一段：$seg"); exit 1 }
+            $stages[$Matches[1]] = [double]$Matches[2]
+        }
+        $script:gpuName = $gpuName
+    }
+    if (-not $m.Count) {
+        [Console]::Error.WriteLine("bench.ps1：$Exe 的输出里读不出数字。输出的最后几行：")
+        $stdout -split "`r?`n" | Where-Object { $_ } | Select-Object -Last 15 | ForEach-Object { [Console]::Error.WriteLine("  $_") }
+        exit 1
+    }
+    [pscustomobject]@{ Metrics = $m; Stages = $stages; Checked = $checked }
+}
+
+# ---------- 统计 ----------
+function Get-Median([double[]]$Xs) {
+    $s = @($Xs | Sort-Object)
+    $n = $s.Count
+    if ($n % 2) { $s[($n - 1) / 2] } else { ($s[$n / 2 - 1] + $s[$n / 2]) / 2 }
+}
+$decimals = @{}
+function Format-Num([string]$Key, [double]$X) {
+    $d = if ($decimals.ContainsKey($Key)) { $decimals[$Key] } else { 1 }
+    $X.ToString("F$d", [Globalization.CultureInfo]::InvariantCulture)
+}
+function Format-Pct([double]$X) {
+    $s = [math]::Abs($X).ToString('F1', [Globalization.CultureInfo]::InvariantCulture)
+    if ($X -gt 0.05) { "+$s%" } elseif ($X -lt -0.05) { "−$s%" } else { "$s%" }
+}
+
+# ---------- 主循环 ----------
+$sides = @(
+    [pscustomobject]@{ Name = 'base'; Label = $BaseLabel; Exe = $baseExeFull; Args = $baseArgList; Root = $(if ($kind -eq 'client') { $baseRootFull } else { $null }) }
+    [pscustomobject]@{ Name = 'new'; Label = $NewLabel; Exe = $newExeFull; Args = $newArgList; Root = $(if ($kind -eq 'client') { $newRootFull } else { $null }) }
+)
+$results = [Collections.Generic.List[object]]::new()   # 每轮：@{ Round; base; new }
+$gpuName = ''
+$unchecked = 0
+$started = Get-Date
+$maxTotal = 2 * $Rounds
+$index = 0
+try {
+    while ($true) {
+        # 量级翻倍的轮作废：用全部轮次算各 exe 各项的中位数
+        $bad = @()
+        if ($results.Count) {
+            $keys = @($results[0].base.Metrics.Keys)
+            foreach ($r in $results) {
+                foreach ($sn in 'base', 'new') {
+                    foreach ($k in $keys) {
+                        $med = Get-Median @($results | ForEach-Object { $_.$sn.Metrics[$k] })
+                        if ($med -gt 0 -and $r.$sn.Metrics[$k] -ge 2 * $med) { $bad += $r.Round; break }
+                    }
+                    if ($bad -contains $r.Round) { break }
+                }
+            }
+        }
+        $good = @($results | Where-Object { $bad -notcontains $_.Round })
+        if ($good.Count -ge $Rounds) { break }
+        if ($results.Count -ge $maxTotal) {
+            [Console]::Error.WriteLine("bench.ps1：跑了 $($results.Count) 轮，作废 $($bad.Count) 轮（第 $($bad -join '、') 轮量级翻倍），有效的不到 $Rounds 轮，机器不安静，不出结论。")
+            exit 1
+        }
+        $round = $results.Count + 1
+        $order = if ($round % 2) { @($sides[0], $sides[1]) } else { @($sides[1], $sides[0]) }
+        $row = @{ Round = $round }
+        foreach ($s in $order) {
+            Wait-Quiet
+            $index++
+            Write-Host "第 $round 轮：$($s.Label) …"
+            $r = Invoke-Once $s.Exe $s.Args $s.Root $index
+            if (-not $r.Checked) { $unchecked++ }
+            $row[$s.Name] = $r
+            Write-Host ('  ' + (@($r.Metrics.Keys | ForEach-Object { "$_ $($r.Metrics[$_])" }) -join '；'))
+        }
+        $bk = @($row.base.Metrics.Keys) -join '|'
+        $nk = @($row.new.Metrics.Keys) -join '|'
+        if ($bk -ne $nk) { [Console]::Error.WriteLine("bench.ps1：两边测出的项目不一样（对照：$bk；改后：$nk），参数对不上？"); exit 1 }
+        if ($results.Count -and $bk -ne (@($results[0].base.Metrics.Keys) -join '|')) { [Console]::Error.WriteLine('bench.ps1：这一轮测出的项目和第 1 轮不一样'); exit 1 }
+        $results.Add([pscustomobject]$row)
+    }
+} finally {
+    Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($unchecked -eq 2 * $results.Count) {
+    [Console]::Error.WriteLine("bench.ps1：$($results.Count * 2) 次运行一次都没查到子进程的亲和性，确认不了钉核生效，不出结论。")
+    exit 1
+}
+
+# 预设的修改时间不能变
+if ($presetInfo) {
+    foreach ($pf in $presetInfo.Keys) {
+        if ((Get-Item -LiteralPath $pf).LastWriteTimeUtc -ne $presetInfo[$pf]) { [Console]::Error.WriteLine("bench.ps1：跑完以后 $pf 的修改时间变了（客户端写了用户的预设），数字照样不可信，查原因"); exit 1 }
+    }
+}
+
+# 小数位：sim 照 bench_hooks 打印的位数（census 1 位，其余 0 位）；客户端启动、进世界 1 位，帧时间 4 位
+foreach ($k in $good[0].base.Metrics.Keys) {
+    $decimals[$k] = if ($kind -eq 'sim') { if ($k -like '* census*') { 1 } else { 0 } } elseif ($k -like '*_ms*') { 1 } else { 4 }
+}
+
+# ---------- 输出 ----------
+$md = [Collections.Generic.List[string]]::new()
+$fmtArgs = { param($s) if ($kind -eq 'client') { (@($s.Args) + @('--offscreen', '--bench', "$Seconds", '--preset', '上次', '--out', '<临时文件>')) -join ' ' } else { @($s.Args) -join ' ' } }
+$md.Add("### $NewLabel 对 $BaseLabel（$($good.Count) 轮交替，$($started.ToString('yyyy-MM-dd HH:mm'))）")
+$md.Add('')
+$os = (Get-CimInstance Win32_OperatingSystem)
+$md.Add("- 机器：$cpuName，$logical 个逻辑核$(if ($gpuName) { "，$gpuName" })，$($os.Caption) $($os.Version)。")
+$md.Add("- 命令：``cmd /c start `"`" /affinity $maskHex /high /wait /b <exe> <参数>``（钉逻辑核掩码 $maskHex、高优先级），由 ``tools/bench/bench.ps1`` 跑。单数轮先跑对照、双数轮先跑改后；每次跑之前等到没有 cargo、rustc、bench_hooks、client 和别的 worktree 下的进程，且 3 秒内全机 CPU 少于 $QuietCpuSeconds 秒。")
+foreach ($s in $sides) {
+    $h = if ($s.Name -eq 'base') { $baseHash } else { $newHash }
+    $role = if ($s.Name -eq 'base') { '对照' } else { '改后' }
+    $mtime = (Get-Item -LiteralPath $s.Exe).LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss')
+    $argText = & $fmtArgs $s
+    if (-not $argText) { $argText = '（无）' }
+    $rootText = if ($s.Root) { '，根目录 `' + $s.Root + '`' } else { '' }
+    $md.Add(('- {0} `{1}`：`{2}`（修改时间 {3}，SHA256 `{4}`），参数 `{5}`{6}。' -f $role, $s.Label, $s.Exe, $mtime, $h.Substring(0, 12), $argText, $rootText))
+}
+if ($kind -eq 'client') { $md.Add("- 两边 ``run\presets\上次.json`` 内容一样（SHA256 ``$presetHash``），跑前跑后修改时间没变；``run\mods\`` 里的 jar 一样。") }
+if ($bad.Count) { $md.Add("- 作废的轮（某一项是这个 exe 中位数的 2 倍以上）：第 $($bad -join '、') 轮，已补跑，不进下表。") }
+$runs = 2 * $results.Count
+if ($unchecked) { $md.Add("- $runs 次运行里有 $unchecked 次结束得太快，没查到子进程的亲和性和优先级；查到的 $($runs - $unchecked) 次都是 $maskHex、High。") }
+else { $md.Add("- 每次运行都查过子进程的亲和性和优先级，是 $maskHex、High。") }
+$md.Add('')
+$md.Add("| 项 | $BaseLabel 各轮 | 中位数 | $NewLabel 各轮 | 中位数 | 中位数差 | 逐轮配对差 | 改后更慢的轮 |")
+$md.Add('|---|---|---|---|---|---|---|---|')
+foreach ($k in $good[0].base.Metrics.Keys) {
+    $bv = @($good | ForEach-Object { [double]$_.base.Metrics[$k] })
+    $nv = @($good | ForEach-Object { [double]$_.new.Metrics[$k] })
+    $bm = Get-Median $bv
+    $nm = Get-Median $nv
+    $pairs = @(for ($i = 0; $i -lt $good.Count; $i++) { if ($bv[$i] -ne 0) { ($nv[$i] - $bv[$i]) / $bv[$i] * 100 } else { 0 } })
+    $slower = @(for ($i = 0; $i -lt $good.Count; $i++) { if ($nv[$i] -gt $bv[$i]) { 1 } }).Count
+    $diff = if ($bm -ne 0) { Format-Pct (($nm - $bm) / $bm * 100) } else { '—' }
+    $md.Add("| $k | $(($bv | ForEach-Object { Format-Num $k $_ }) -join ' ') | $(Format-Num $k $bm) | $(($nv | ForEach-Object { Format-Num $k $_ }) -join ' ') | $(Format-Num $k $nm) | $diff | $(($pairs | ForEach-Object { Format-Pct $_ }) -join ' ') | $slower/$($good.Count) |")
+}
+$md.Add('')
+$md.Add('数字越大越慢。"逐轮配对差"是同一轮里改后比对照（改后 − 对照）/ 对照；"改后更慢的轮"是改后数字更大的轮数。')
+
+$loadDiffers = $false
+if ($kind -eq 'client') {
+    $names = @($good[0].base.Stages.Keys)
+    $md.Add('')
+    $md.Add('分段 GPU ms（各轮中位数，用来确认两边负载一样）：')
+    $md.Add('')
+    $md.Add("| 段 | $BaseLabel | $NewLabel |")
+    $md.Add('|---|---|---|')
+    foreach ($n in $names) {
+        $bs = Get-Median @($good | ForEach-Object { [double]$_.base.Stages[$n] })
+        $ns = Get-Median @($good | ForEach-Object { if ($_.new.Stages.Contains($n)) { [double]$_.new.Stages[$n] } else { [double]::NaN } })
+        if ([double]::IsNaN($ns) -or ([math]::Abs($ns - $bs) -gt 0.05 -and [math]::Abs($ns - $bs) -gt 0.1 * [math]::Max($bs, $ns))) { $loadDiffers = $true }
+        $md.Add("| $n | $($bs.ToString('F2', [Globalization.CultureInfo]::InvariantCulture)) | $($ns.ToString('F2', [Globalization.CultureInfo]::InvariantCulture)) |")
+    }
+    if (@($good[0].new.Stages.Keys) -join '|' -ne ($names -join '|')) { $loadDiffers = $true }
+    if ($loadDiffers) {
+        $md.Add('')
+        $md.Add('**两边分段 GPU ms 不一样（某段差 10% 以上且超过 0.05 ms），画面负载不同，上面的数字不能比。**')
+    }
+}
+
+$text = $md -join "`n"
+if ($Out) { [IO.File]::WriteAllText($outFull, $text + "`n", [Text.UTF8Encoding]::new($false)) }
+$text
+if ($loadDiffers) { exit 2 }
