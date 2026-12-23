@@ -91,3 +91,20 @@
 | 生物的拿走和放回 | 生物已经不在 | s:scenario_world_access::remove_missing_mob_noop |
 
 合计 31 + 21 + 6 = 58 个场景，每个都有测试；没有砍组。
+
+## 自查（10.2）
+
+只做一次，不派审查子代理（docs/冲刺.md 例外 2）。逐行读了 `git diff change/mod-item-blockentity-be HEAD -- crates mods`，只看本变更自己的改动，合进来的 mod-item-blockentity 不在里面。对照上面的场景对照表，58 个场景每个都有测试。测试没有被削弱：两条喂食场景改的是规格里的 WHEN（56e35ed，写的是养熟了的成年羊），断言没动；三处 `Game` 字面量加 `life` 字段（e9229be），只是为了能编译。
+
+| 查了什么 | 结论 |
+|---|---|
+| 没有模组订阅时，每条路径和原来是否逐行一样 | 一样。右键、攻击、捡起、丢出、挖掘速度都先判 `has`，没人订阅时直接走原来的分支。`destroy_progress` 在没人订阅时硬度 0 照旧返回 1。捡起延迟只在有人订阅 Pre 时跳过。丢弃键改走 `drop_held`，`take` 失败不挥手，和原来一样。`life_tick` 和 `payload_tick` 没有命令时不调 `apply`。`run_level_cmds` 在命令表空时直接返回。`lift` 只是抽出了 `take_out` 和 `take_block`，顺序和掉绳子的行为没变（`carry:*` 端到端会再看一遍）。 |
+| 处理器里拿锁以后会不会再进同一把锁 | 不会。只有消息队列一把锁，`deliver_payloads` 先把队列 `drain` 出来、放掉锁，再调处理器。处理器里再 `send_to_server`，消息排到下一刻送达，不会卡死。锁中毒时 `into_inner` 照样能用。 |
+| 取消以后有没有东西丢了或多了 | 取消右键实体：生物不反应，物品照常对空用，不丢东西。取消攻击：不结算伤害，冷却清零，挥手照常。取消丢出：物品没了，这是 NeoForge 的语义，规格里写明了。RemoveMob 掉它自己的绳子，以及拴在它身上的绳子，不会多掉也不会少掉（697c5b8）。RemoveBlock 走和 lift 一样的 `take_block`，什么都不掉。 |
+| `Player` 的新字段进没进存档 | 没进。`hurts` 在 `Player` 上，存档在 save.rs 里逐字段写，这次没碰 save.rs。`Life` 和 `mob_cmds` 只在内存里。 |
+| 退出世界时消息队列清没清 | 清了。`session::close` 的最后调 `clear_payloads`。变异检查：去掉这一行，「不带进下一个世界」就失败。 |
+| 处理器拆掉了玩家正骑着的生物 | 不会崩。camera 的 `self.ride.and_then(get)` 找不到这只生物就把 `ride` 清掉。摞在它身上的生物由 `take_out` 把 `on` 清零。 |
+| SetBlockEntity 摆到已经有方块实体的格子 | 状态一样时，新内容直接盖掉旧内容，旧箱子里的东西就没了。原版 `setBlock` 遇到同一个状态什么也不做，`loadStatic` 加 `setBlockEntity` 也是直接替换，两边一样。状态不同时走 `Edits::set`，照原来换方块的规则处理。不改。 |
+| 挖掘速度事件把硬度 0 方块的速度改成 0 | 原版是 0/0 得 NaN，进度不涨，挖不掉；这边改成 0 以后照旧一下就挖掉。只在模组把速度改成恰好 0 时才不同，不会崩，也不会丢数据。记 debt。 |
+
+改了的：没有新的。自查之前已经单独修过两处：697c5b8（RemoveMob 掉绳子的做法，引入 2d648dc）和 e9229be（mods 测试的 `Game` 字面量，引入 3012bb8）。记 debt 的：上表最后一行。
