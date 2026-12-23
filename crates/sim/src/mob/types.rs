@@ -259,9 +259,140 @@ pub struct SpawnerData {
     pub max_count: u8,
 }
 
+impl SpawnerData {
+    /// 照 26.3 的 `Weighted.codec(MobSpawnSettings.SpawnerData.CODEC)` 读一项：
+    /// `{"type": 实体类型, "count": IntProvider, "weight": 权重}`。`count` 认整数（`ConstantInt`）、
+    /// `minecraft:constant`（`value`）和 `minecraft:uniform`（`min_inclusive`、`max_inclusive`）。
+    pub fn from_json(v: &serde_json::Value, lookup: &dyn BiomeLookup) -> Result<Self, String> {
+        let id = v.get("type").and_then(|t| t.as_str()).ok_or("生成项没有 type")?;
+        let ty = lookup.entity(id).ok_or_else(|| format!("生成项的实体类型 {id} 没有注册"))?;
+        let weight = v.get("weight").and_then(|n| n.as_u64()).ok_or_else(|| format!("生成项 {id} 没有 weight"))?;
+        let count = v.get("count").ok_or_else(|| format!("生成项 {id} 没有 count"))?;
+        let int = |o: &serde_json::Value, k: &str| o.get(k).and_then(|n| n.as_u64()).ok_or_else(|| format!("生成项 {id} 的 count 没有 {k}"));
+        let (min, max) = match count.as_u64() {
+            Some(n) => (n, n),
+            None => match count.get("type").and_then(|t| t.as_str()) {
+                Some("minecraft:constant") => {
+                    let n = int(count, "value")?;
+                    (n, n)
+                }
+                Some("minecraft:uniform") => (int(count, "min_inclusive")?, int(count, "max_inclusive")?),
+                t => return Err(format!("生成项 {id} 的 count 类型 {t:?} 引擎不认识")),
+            },
+        };
+        if min == 0 || min > max || max > u8::MAX as u64 || weight > u32::MAX as u64 {
+            return Err(format!("生成项 {id} 的一群几只不对：{min}～{max}"));
+        }
+        Ok(Self { ty, weight: weight as u32, min_count: min as u8, max_count: max as u8 })
+    }
+
+    /// 一项或一串（`Codec.either(WeightedList.codec(...), Weighted.codec(...))`）。
+    pub fn list_from_json(v: &serde_json::Value, lookup: &dyn BiomeLookup) -> Result<Vec<Self>, String> {
+        match v.as_array() {
+            Some(a) => a.iter().map(|s| Self::from_json(s, lookup)).collect(),
+            None => Ok(vec![Self::from_json(v, lookup)?]),
+        }
+    }
+}
+
+/// 这个气候带在不在 `HolderSet<Biome>`（`Biome.LIST_CODEC`：`"#标签"`、一个群系名，或一串群系名）里。
+pub fn in_holder_set(lookup: &dyn BiomeLookup, v: &serde_json::Value) -> bool {
+    match v {
+        serde_json::Value::String(s) => lookup.is_in(s),
+        serde_json::Value::Array(a) => a.iter().any(|s| s.as_str().is_some_and(|s| lookup.is_in(s))),
+        _ => false,
+    }
+}
+
 /// 群系修改器问的"这个气候带在不在某个群系标签里"。`tag` 写 `#命名空间:路径`（标签）或 `命名空间:路径`（群系）。
 pub trait BiomeLookup {
     fn is_in(&self, tag: &str) -> bool;
+    /// 实体类型全名 → 键（原有 23 种写 `minecraft:<名字>`）；没有这个类型是 None。
+    fn entity(&self, id: &str) -> Option<EntityKey>;
+}
+
+/// 引擎拿来代替群系的五个气候带，和 [`super::kind::locals`] 的分法一样（design.md D11）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Band {
+    /// 气温低于 0.15。
+    Cold,
+    /// 不下雨。
+    Dry,
+    /// 气温低于 0.45。
+    Cool,
+    /// 气温低于 0.9。
+    Temperate,
+    Hot,
+}
+
+impl Band {
+    pub const ALL: [Band; 5] = [Band::Cold, Band::Dry, Band::Cool, Band::Temperate, Band::Hot];
+
+    /// 这种气候在高度 `y` 属于哪个带。
+    pub fn of(c: &world::climate::Climate, y: i32) -> Band {
+        let t = c.at(y);
+        if t < 0.15 {
+            Band::Cold
+        } else if !c.rain {
+            Band::Dry
+        } else if t < 0.45 {
+            Band::Cool
+        } else if t < 0.9 {
+            Band::Temperate
+        } else {
+            Band::Hot
+        }
+    }
+
+    /// 这个带带的群系标签（规格 `entity-types`「自然生成的登记」）。
+    pub fn tags(self) -> &'static [&'static str] {
+        match self {
+            Band::Cold => &["c:is_snowy", "c:is_cold", "c:is_overworld"],
+            _ => &["c:is_overworld"],
+        }
+    }
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// 装了群系修改器以后的自然生成名单：五个带各一份"原有名单 + 追加项"（design.md D11）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SpawnTable {
+    pub(crate) lists: [Vec<(Kind, u32)>; 5],
+    pub(crate) added: [Vec<SpawnerData>; 5],
+}
+
+impl SpawnTable {
+    /// 这个带的名单：(种类, 权重)，原有的在前，追加的按修改器文件的顺序排在后面。
+    pub fn list(&self, b: Band) -> &[(Kind, u32)] {
+        &self.lists[b.index()]
+    }
+
+    /// 这个带追加的生成项。
+    pub fn added(&self, b: Band) -> &[SpawnerData] {
+        &self.added[b.index()]
+    }
+
+    /// 模组类型一群几只（取第一个追加它的生成项）；原有种类照旧用 `Spec.herd`，这里是 None。
+    pub fn herd(&self, k: Kind) -> Option<[u8; 2]> {
+        if k.is_builtin() {
+            return None;
+        }
+        self.added.iter().flatten().find(|s| s.ty.kind == k).map(|s| [s.min_count, s.max_count])
+    }
+}
+
+static SPAWNS: OnceLock<SpawnTable> = OnceLock::new();
+
+/// 装上的自然生成名单；没有模组加生成项时是 None（名单就是原有的）。
+pub fn spawns() -> Option<&'static SpawnTable> {
+    SPAWNS.get()
+}
+
+pub(crate) fn install_spawns(t: SpawnTable) -> Result<(), String> {
+    SPAWNS.set(t).map_err(|_| "自然生成名单已经装过了（冻结），不能再装".to_string())
 }
 
 /// 群系修改器类型的解析函数：拿到修改器文件的 json 和一个气候带，回答这个带要加的生成项（`BiomeModifier.modify` 的 `Phase.ADD`）。
@@ -279,8 +410,7 @@ pub struct SpawnCtx<'a> {
 impl SpawnCtx<'_> {
     /// 脚下的方块在不在方块标签 `tag`（不带 `#`）里。
     pub fn below_is(&self, tag: &str) -> bool {
-        let _ = tag;
-        todo!("mod-entities 第 11 组")
+        world::blocks::reg().tag(self.below, tag)
     }
 }
 

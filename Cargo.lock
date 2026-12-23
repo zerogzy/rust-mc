@@ -1595,6 +1595,7 @@ name = "modapi"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "serde_json",
  "sim",
  "world",
 ]
@@ -3180,7 +3181,9 @@ version = "0.1.0"
 dependencies = [
  "modapi",
  "modtest",
+ "serde_json",
  "world",
+ "zip",
 ]
 
 [[package]]

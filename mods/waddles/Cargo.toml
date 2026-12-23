@@ -11,3 +11,6 @@ modapi = { path = "../../crates/modapi" }
 [dev-dependencies]
 modtest = { path = "../../crates/modtest" }
 world = { path = "../../crates/world" }
+# 场景测试 scenario_waddles_spawn 在临时目录里现场拼假 jar（mod-entities design.md D14）
+zip = { workspace = true }
+serde_json = { workspace = true }

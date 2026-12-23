@@ -21,6 +21,7 @@ pub static MOD: ModDef = ModDef { id: "waddles", deps: &[], init };
 /// `Waddles` 的构造：注册内容、事件处理、客户端的层和渲染器。
 pub fn init(r: &mut Registrar) {
     r.resources_from_jar("0.15.0");
-    // 渲染器（client::register）在第 10 组并入帮手分支后接上；自然生成（spawn）、叫声在第 11、12 组
-    let _penguin = entity::register(r);
+    // 渲染器（client::register）在第 10 组并入帮手分支后接上；叫声在第 12 组
+    let penguin = entity::register(r);
+    spawn::register(r, penguin);
 }

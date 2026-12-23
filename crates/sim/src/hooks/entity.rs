@@ -12,7 +12,8 @@
 use super::{ItemKey, Registrar};
 use crate::mob::Kind;
 use crate::mob::kind::{BASE, BUILTIN, Spec, Voice};
-use crate::mob::types::{self, Attribute, AttributeSupplier, BiomeModifierFn, EntityKey, EntityType, EntityTypeBuilder, Goal, Heightmap, Operation, PanicWhen, SpawnPlacementType, SpawnRule};
+use crate::mob::types::{self, Attribute, AttributeSupplier, Band, BiomeLookup, BiomeModifierFn, EntityKey, EntityType, EntityTypeBuilder, Goal, Heightmap, Operation, PanicWhen, SpawnPlacementType, SpawnRule, SpawnTable, SpawnerData};
+use std::collections::HashMap;
 use world::Identifier;
 use world::blocks::{Builder, ItemProps};
 
@@ -111,15 +112,124 @@ impl Registrar<'_> {
 
     /// 登记群系修改器类型 `<模组 id>:<path>`：修改器文件的 `type` 是它的，交给 `f`（design.md D11）。
     pub fn biome_modifier_serializer(&mut self, path: &str, f: BiomeModifierFn) {
-        let _ = (path, f);
-        todo!("mod-entities 第 11 组")
+        let Some(id) = self.own_id("群系修改器类型", path) else { return };
+        if self.entities.modifiers.iter().any(|m| m.0 == id) {
+            self.errors.push(format!("模组 {}：群系修改器类型 {id} 登记了两次", self.mod_id));
+            return;
+        }
+        self.entities.modifiers.push((id, f));
     }
 
-    /// 登记类型的生成位置规则（`RegisterSpawnPlacementsEvent.register`）。放置类型、高度图只存着（design.md Non-Goals 16）。
+    /// 登记类型的生成位置规则（`RegisterSpawnPlacementsEvent.register`）。放置类型、高度图只存着（design.md Non-Goals 16）；
+    /// 模组类型没有原版的默认规则，`And` 和别的几种效果一样，都是只看这一条。
     pub fn spawn_placement(&mut self, ty: EntityKey, placement: SpawnPlacementType, heightmap: Heightmap, rule: SpawnRule, op: Operation) {
-        let _ = (ty, placement, heightmap, rule, op);
-        todo!("mod-entities 第 11 组")
+        let _ = (placement, heightmap, op);
+        if let Some(t) = self.pending_type(ty) {
+            t.placement = Some(rule);
+        }
     }
+}
+
+/// 一个气候带回答群系修改器的问题（design.md D11）。
+struct BandLookup<'a> {
+    band: Band,
+    /// 群系标签文件：标签全名 → 里面的值（`#标签` 或群系名）。
+    tags: &'a HashMap<String, Vec<String>>,
+    types: &'a [EntityType],
+}
+
+impl BandLookup<'_> {
+    fn is_in_at(&self, tag: &str, depth: u32) -> bool {
+        // 群系名（不带 #）：引擎没有群系，哪个带都不是
+        let Some(t) = tag.strip_prefix('#') else { return false };
+        let t = if t.contains(':') { t.to_string() } else { format!("minecraft:{t}") };
+        if self.band.tags().contains(&t.as_str()) {
+            return true;
+        }
+        // 标签文件里引用自己的，到 16 层就当不在
+        depth < 16 && self.tags.get(&t).is_some_and(|vs| vs.iter().any(|v| self.is_in_at(v, depth + 1)))
+    }
+}
+
+impl BiomeLookup for BandLookup<'_> {
+    fn is_in(&self, tag: &str) -> bool {
+        self.is_in_at(tag, 0)
+    }
+
+    fn entity(&self, id: &str) -> Option<EntityKey> {
+        let parsed = Identifier::parse(id).ok()?;
+        if let Some(t) = self.types.iter().find(|t| t.id == parsed) {
+            return Some(EntityKey { id: parsed, kind: t.kind });
+        }
+        let name = id.strip_prefix("minecraft:")?;
+        Kind::named(name).filter(|k| k.is_builtin()).map(|kind| EntityKey { id: parsed, kind })
+    }
+}
+
+/// 读 jar 里的群系修改器和群系标签，建自然生成名单（`build_all` 调）。没有模组加生成项时是 None。
+pub(super) fn spawn_table(modifiers: &[(Identifier, BiomeModifierFn)], types: &[EntityType], jars: &modjar::Jars) -> Option<SpawnTable> {
+    let files = jars.data_files("neoforge/biome_modifier");
+    if files.is_empty() {
+        return None;
+    }
+    let mut tags: HashMap<String, Vec<String>> = HashMap::new();
+    for f in jars.data_files("tags/worldgen/biome") {
+        let id = format!("{}:{}", f.namespace, f.path);
+        let json: serde_json::Value = match serde_json::from_slice(modjar::strip_bom(&f.bytes)) {
+            Ok(j) => j,
+            Err(e) => {
+                world::log::warn(format!("群系标签 data/{}/tags/worldgen/biome/{}.json（{}）读不了：{e}", f.namespace, f.path, f.jar));
+                continue;
+            }
+        };
+        let values = json.get("values").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().or_else(|| v.get("id").and_then(|i| i.as_str())));
+        let list = tags.entry(id).or_default();
+        if json.get("replace").and_then(|r| r.as_bool()) == Some(true) {
+            list.clear();
+        }
+        list.extend(values.map(str::to_string));
+    }
+    let mut table = SpawnTable::default();
+    for f in files {
+        let where_ = format!("data/{}/neoforge/biome_modifier/{}.json（{}）", f.namespace, f.path, f.jar);
+        let json: serde_json::Value = match serde_json::from_slice(modjar::strip_bom(&f.bytes)) {
+            Ok(j) => j,
+            Err(e) => {
+                world::log::warn(format!("群系修改器 {where_} 读不了：{e}"));
+                continue;
+            }
+        };
+        let ty = json.get("type").and_then(|t| t.as_str()).unwrap_or("");
+        let Some(&(_, parse)) = modifiers.iter().find(|m| m.0.as_str() == ty) else {
+            world::log::warn(format!("群系修改器 {where_} 的类型 {ty} 没有模组登记，跳过"));
+            continue;
+        };
+        let mut added: [Vec<SpawnerData>; 5] = Default::default();
+        let mut failed = None;
+        for b in Band::ALL {
+            match parse(&json, &BandLookup { band: b, tags: &tags, types }) {
+                Ok(v) => added[b.index()] = v,
+                Err(e) => failed = Some(e),
+            }
+        }
+        match failed {
+            Some(e) => world::log::warn(format!("群系修改器 {where_} 解析不了，跳过：{e}")),
+            None => {
+                for (to, v) in table.added.iter_mut().zip(added) {
+                    to.extend(v);
+                }
+            }
+        }
+    }
+    if table.added.iter().all(|a| a.is_empty()) {
+        return None;
+    }
+    for b in Band::ALL {
+        let i = b.index();
+        table.lists[i] = crate::mob::kind::builtin_locals(b).to_vec();
+        table.lists[i].extend(table.added[i].iter().map(|s| (s.ty.kind, s.weight)));
+    }
+    Some(table)
 }
 
 /// 所有模组初始化完以后（还在 `during_init` 里）：检查登记、换算成类型表的项放进 `r.entities.done`（design.md D2、D4）。

@@ -278,15 +278,23 @@ pub struct Built {
     pub behaviors: Vec<Option<Box<dyn BlockBehaviour>>>,
     /// 模组注册的实体类型，按编号（mod-entities）。
     pub entities: Vec<crate::mob::types::EntityType>,
+    /// 群系修改器加了生成项以后的自然生成名单；没加是 None（mod-entities design.md D11）。
+    pub spawns: Option<crate::mob::types::SpawnTable>,
 }
 
-/// 和 [`build`] 一样检查、初始化，另外按"原版 → 老模块 → 模组列表的顺序"建好注册表（不装）。
+/// 和 [`build`] 一样检查、初始化，另外按"原版 → 老模块 → 模组列表的顺序"建好注册表（不装）。数据文件从全局的模组 jar 表读。
 pub fn build_all(mods: &[&ModDef], env: &Env) -> Result<Built, String> {
+    build_all_in(mods, env, modjar::get())
+}
+
+/// 同 [`build_all`]，数据文件（方块标签、群系修改器、群系标签）从给定的 jar 表读。
+pub fn build_all_in(mods: &[&ModDef], env: &Env, jars: &modjar::Jars) -> Result<Built, String> {
     let mut r = run(mods, env)?;
     let entities = std::mem::take(&mut r.entities.done);
+    let spawns = entity::spawn_table(&r.entities.modifiers, &entities, jars);
     let mut content = world::blocks::during_init(|| r.content.unwrap_or_else(Builder::vanilla));
     // 模组 jar 里的方块标签（design.md D9）：没有时不重建，标签就是原版和老模块的
-    let tags: Vec<world::blocks::TagFile> = modjar::get()
+    let tags: Vec<world::blocks::TagFile> = jars
         .data_files("tags/block")
         .into_iter()
         .filter_map(|f| {
@@ -309,7 +317,7 @@ pub fn build_all(mods: &[&ModDef], env: &Env) -> Result<Built, String> {
     for (b, f) in r.behaviors {
         behaviors[b as usize] = Some(f);
     }
-    Ok(Built { hooks: r.hooks, registry, behaviors, entities })
+    Ok(Built { hooks: r.hooks, registry, behaviors, entities, spawns })
 }
 
 impl Built {
@@ -319,6 +327,9 @@ impl Built {
         crate::behavior::install(self.behaviors)?;
         if !self.entities.is_empty() {
             crate::mob::types::install(self.entities)?;
+        }
+        if let Some(s) = self.spawns {
+            crate::mob::types::install_spawns(s)?;
         }
         Ok(self.hooks)
     }

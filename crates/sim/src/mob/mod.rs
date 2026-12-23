@@ -1442,7 +1442,15 @@ impl Mobs {
         if kind == Kind::Sparrow && self.dark {
             return;
         }
-        let herd = kind.spec().herd;
+        self.spawn_group(v, kind, x, z, env);
+    }
+
+    /// 在 (x, z) 附近放一群 `kind`（自然生成）：一群几只照 `Spec.herd`，模组类型照追加它的生成项；
+    /// 每只要过落脚检查、类型登记的生成位置规则（design.md D11）和生物生成事件。
+    pub fn spawn_group(&mut self, v: &impl View, kind: Kind, x: i32, z: i32, env: &Env) {
+        let climate = v.climate(x, z);
+        let herd = types::spawns().and_then(|t| t.herd(kind)).unwrap_or(kind.spec().herd);
+        let rule = types::get(kind).and_then(|t| t.placement);
         let n = self.between(herd[0] as u32, herd[1] as u32);
         let variant = self.n(5) as u8;
         for i in 0..n {
@@ -1455,6 +1463,12 @@ impl Mobs {
             let soil = matches!(reg().block(ground).name, "grass_block" | "dirt" | "coarse_dirt" | "podzol" | "snow_block" | "sand" | "red_sand" | "mycelium" | "moss_block");
             if !soil || reg().state(at).fluid != 0 || reg().collision(at).iter().any(|b| b[4] > 0.6) {
                 continue;
+            }
+            if let Some(rule) = rule {
+                let [sky, block] = v.light(IVec3::new(x, y, z));
+                if !rule(&types::SpawnCtx { below: ground, light: sky.max(block), _p: std::marker::PhantomData }) {
+                    continue;
+                }
             }
             let baby = i > 0 && self.f() < if kind.bear() { 0.6 } else { 0.1 };
             let pos = DVec3::new(x as f64 + 0.5, y as f64, z as f64 + 0.5);

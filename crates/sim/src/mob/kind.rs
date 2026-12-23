@@ -2,6 +2,7 @@
 // 种类名是关联常量、在模式里照旧写 `Wolf`（design.md D1）
 #![allow(non_upper_case_globals)]
 
+use super::types::Band;
 use world::climate::Climate;
 
 /// 生物种类：运行时编号（openspec 变更 mod-entities，design.md D1）。原有 23 种占 0～22，名字留成关联常量
@@ -336,20 +337,25 @@ impl Kind {
 }
 
 /// 这种气候里都有谁：(种类, 权重)。真实地图只知道气候，森林和平原的动物合在一起。
+/// 模组的群系修改器加了生成项时，是装上的名单（[`super::types::spawns`]）。
 pub fn locals(c: &Climate, y: i32) -> &'static [(Kind, u32)] {
-    let t = c.at(y);
-    if t < 0.15 {
-        &[(Reindeer, 10), (Fox, 4), (FeralWolf, 4), (Sheep, 3), (BlackBear, 2)]
-    } else if !c.rain {
-        &[(Coyote, 5), (Gazelle, 5)]
-    } else if t < 0.45 {
-        &[(Sheep, 12), (Pig, 8), (Chicken, 8), (Cow, 8), (Wolf, 8), (Fox, 8), (Deer, 16), (BrownBear, 7), (BlackBear, 5), (FeralWolf, 7), (Squirrel, 8), (Badger, 7), (Pheasant, 8), (Sparrow, 6)]
-    } else if t < 0.9 {
-        &[
+    let b = Band::of(c, y);
+    match super::types::spawns() {
+        Some(t) => t.list(b),
+        None => builtin_locals(b),
+    }
+}
+
+/// 原有的名单（不算模组加的）。
+pub fn builtin_locals(b: Band) -> &'static [(Kind, u32)] {
+    match b {
+        Band::Cold => &[(Reindeer, 10), (Fox, 4), (FeralWolf, 4), (Sheep, 3), (BlackBear, 2)],
+        Band::Dry => &[(Coyote, 5), (Gazelle, 5)],
+        Band::Cool => &[(Sheep, 12), (Pig, 8), (Chicken, 8), (Cow, 8), (Wolf, 8), (Fox, 8), (Deer, 16), (BrownBear, 7), (BlackBear, 5), (FeralWolf, 7), (Squirrel, 8), (Badger, 7), (Pheasant, 8), (Sparrow, 6)],
+        Band::Temperate => &[
             (Sheep, 12), (Pig, 10), (Chicken, 10), (Cow, 8), (Cat, 3), (Wolf, 4), (Fox, 5), (Pheasant, 12), (Squirrel, 8), (Badger, 7), (Turkey, 11), (Deer, 16), (Boar, 9), (BlackBear, 4), (BrownBear, 4),
             (FeralWolf, 4), (Coyote, 3), (Sparrow, 12),
-        ]
-    } else {
-        &[(Gazelle, 14), (Boar, 9), (Cow, 8), (Pig, 8), (Chicken, 8), (Sheep, 5), (Pheasant, 8), (Badger, 4), (Coyote, 4), (Cat, 2), (Sparrow, 6)]
+        ],
+        Band::Hot => &[(Gazelle, 14), (Boar, 9), (Cow, 8), (Pig, 8), (Chicken, 8), (Sheep, 5), (Pheasant, 8), (Badger, 4), (Coyote, 4), (Cat, 2), (Sparrow, 6)],
     }
 }
