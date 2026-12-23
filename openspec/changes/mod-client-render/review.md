@@ -18,3 +18,25 @@
 - 第一人称搬动物：jar `setupEntityTransformations(first=true)` 是 `YP 180`、`scale 0.8`、`translate(0, -h - 0.2, w × 1.3 + 0.1)`；老移植是 `scale 0.8`、`YP 180`、`translate(0, -h - 0.1, w + 0.1)`。
 - 第三人称搬动物：jar 在 `applyGeneralTransformations` 之后 `XP 180`、`translate(0, -3.1, -0.65)`、`scale 1.666`、`scale((10 - min(9.9, h·w)) × 0.08)`、`translate(0, h/2 - h/4 + 1, …)`、潜行再 `-0.4`、游泳滑翔 `XN 180` 加 `translate(0, 0.2h - 2, -0.5)`；老移植的顺序和数值不同。
 - 第三人称搬方块：jar 从模型的根矩阵开始（层），老移植从玩家脚底自己算朝向和姿势。
+
+## 4.1 `player_model::build` 和 `pose` 的调用处
+
+在 `crates/client/src` 里搜 `player_model::build`、`player_model::pose`、`use crate::player_model::{…build}` 得到的全部调用处，以及各自传的模组上下文：
+
+| 调用处 | 画什么 | 传的上下文 | 层 | 姿势处理器 |
+|---|---|---|---|---|
+| `camera.rs` `entity_vertices`，`Body::Bound` 分支 | 真实第一人称的身体（`Show::Body`） | 真的（`layers: false`） | 不调（`Show::Body`，Non-Goals） | 调 |
+| `camera.rs` `entity_vertices`，第三人称主调用 | 第三人称的自己（`Show::All`，旁观时 `Show::Head`） | 真的（`layers: show == All`） | 调（旁观不调） | 调 |
+| `camera.rs` `own_shadow`，`Body::Bound` 分支 | 真实第一人称时补头的影子（`Show::Head`） | 真的（`layers: false`） | 不调 | 调 |
+| `camera.rs` `own_shadow`，`Body::Hands` | 第一人称时身体的影子（`Show::All`） | 真的（`layers: false`） | 不调（影子不画层，保持现状：老写法也不往影子里画搬着的方块） | 调（影子里的手臂和改动前一样跟着搬运变） |
+| `gui/preview.rs` 66 行 | 物品栏里的小人 | `ModRender::none()` | 不调 | 不调（没有玩家物品栏的上下文；老写法的 `Player.hold` 这里是预览用的假玩家，本来就没有） |
+| `realcam.rs` 334 行 `pose(...).head()` | 真实相机跟头的位置 | `ModRender::none()` | — | 不调。只取头的矩阵，Carry On 只改手臂；模组改头的姿势时真实相机不跟（记 debt） |
+
+`player_model.rs` 内部 `build` 调 `pose` 时把同一份上下文传下去。
+
+核对：
+
+- 层进入时的矩阵：原版 `LivingEntityRenderer.submit` 是（`EntityRenderer` 先平移到实体位置加渲染偏移，`AvatarRenderer.getRenderOffset` 潜行时 -2/16）→ `scale(state.scale)` → `setupRotations`（转身体朝向、死亡侧倒、趴下/滑翔放平）→ `scale(-1,-1,1)` → `AvatarRenderer.scale` 的 0.9375 → `translate(0,-1.501,0)`，然后 `model.setupAnim` 再进各层。`build` 里的 `root` 是 `translate(相对相机的位置) · translate(sink) · turn · scale(-1,-1,1) · scale(0.9375) · translate(0,-1.501,0)`，顺序和数值一致，不用补换算。`LayerCtx.pose` 直接给 `root`。
+- 渲染状态：原版 `HumanoidMobRenderer.extractHumanoidRenderState` 是 `isCrouching = entity.isCrouching()`（姿势是 CROUCHING）、`isFallFlying = entity.isFallFlying()`、`isVisuallySwimming = entity.isVisuallySwimming()`（姿势是 SWIMMING，或没在滑翔但姿势是 FALL_FLYING）、`swimAmount = getSwimAmount(pt)`。design.md D6 写的 `is_crouching_pose() && !flying`、`swim_amount > 0 且没滑翔` 和原版不一样，照 D6 的"对不上以原版为准"：`is_crouching` 取 `is_crouching_pose()`，`is_visually_swimming` 取 `is_crawling_pose()`（本项目的 `Pose::Crawling` 就是原版的 SWIMMING；没有单独的 FALL_FLYING 姿势，后一半不存在），`is_fall_flying` 取 `gliding > 0`。Carry On 的 `doSneakCheck` 另有"不在飞"的条件，由模组自己判断（它能读 `LocalPlayer`）。
+- 姿势处理器的位置：在 `pose()` 里 setupAnim 那段的末尾（老的 Carry On 手臂分支之后、ParCool 的 post 之前）。ParCool 的 `anim_pre` 取消了整个 setupAnim 时，处理器跟着跳过（Mixin 注入在被取消的方法末尾，不会执行）。拿枪时 `Pose::shoulder` 在 `pose()` 之后改姿势，处理器改的手臂会被枪的姿势盖掉，和老写法一样。
+- 层在写死的附加物（翅膀、饰品、WarBorn 护甲、草帽、着火、右手拿的物品）之后调；原版 NeoForge `AddLayers` 加的层排在原版层后面，顺序一致。
