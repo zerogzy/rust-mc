@@ -18,12 +18,12 @@
 
 ## 1. 准备
 
-- [ ] 1.1 确认本 worktree：在 `C:\Users\12953\Desktop\rust-mc-wt\interaction` 里，分支是 `change/mod-interaction-events`，`git status` 干净。验证：`git branch --show-current` 是本分支。
-- [ ] 1.2 合进最新的 main：`git fetch origin`，`git merge origin/main`（不用 rebase）。验证：`git log --oneline -3` 看得到最新的 main，`openspec list` 里有本变更。`crates/sim/src/block_entity.rs`（`mod-item-blockentity` 加的）这时还没有，做第 5 组之前才合进来，见开头的衔接。
-- [ ] 1.3 读 `CLAUDE.md`、`docs/冲刺.md`、`docs/review-and-testing.md` 和本变更的 proposal.md、design.md、三份 `specs/`。验证：说得出三个能力、每一组对应哪些需求、砍组的规矩和收尾的顺序。
-- [ ] 1.4 确认不进 git 的运行文件都在本 worktree 里：`run/presets/上次.json`、`run/mods/`（窗户的 jar）、`shaders/vanilla/`。缺的从主工作区复制（只复制，不改原件）。别的变更合回 main 以后，本机那一半测试会要它们的试点 jar，到时从 `C:\Users\12953\Desktop\rust-mc-wt\jars\` 复制。验证：三处都有。
-- [ ] 1.5 确认能编：照 `docs/冲刺.md` 先看锁、数 `rustc` 进程，再 `cargo build --workspace`。验证：输出里有 `Finished`。
-- [ ] 1.6 对照第 1 段合回以后的代码，看 design.md 里写的现状还对不对：`Ctx`、`Cmd`、`Hooks` 的形状，`interact.rs` 的 `start_use`、`start_attack`、`destroy_progress`，`hooks.rs` 的 `apply`，`camera.rs` 的 `respawn`，`entities.rs` 的捡起循环。对不上的先改 design.md（单独提交），不改要求的直接改，要删场景或放宽的停下报告用户（需用户）。验证：对过的结论写进 `review.md` 开头，一行一处。
+- [x] 1.1 确认本 worktree：在 `C:\Users\12953\Desktop\rust-mc-wt\interaction` 里，分支是 `change/mod-interaction-events`，`git status` 干净。验证：`git branch --show-current` 是本分支。
+- [x] 1.2 合进最新的 main：`git fetch origin`，`git merge origin/main`（不用 rebase）。验证：`git log --oneline -3` 看得到最新的 main，`openspec list` 里有本变更。`crates/sim/src/block_entity.rs`（`mod-item-blockentity` 加的）这时还没有，做第 5 组之前才合进来，见开头的衔接。
+- [x] 1.3 读 `CLAUDE.md`、`docs/冲刺.md`、`docs/review-and-testing.md` 和本变更的 proposal.md、design.md、三份 `specs/`。验证：说得出三个能力、每一组对应哪些需求、砍组的规矩和收尾的顺序。
+- [x] 1.4 确认不进 git 的运行文件都在本 worktree 里：`run/presets/上次.json`、`run/mods/`（窗户的 jar）、`shaders/vanilla/`。缺的从主工作区复制（只复制，不改原件）。别的变更合回 main 以后，本机那一半测试会要它们的试点 jar，到时从 `C:\Users\12953\Desktop\rust-mc-wt\jars\` 复制。验证：三处都有。
+- [x] 1.5 确认能编：照 `docs/冲刺.md` 先看锁、数 `rustc` 进程，再 `cargo build --workspace`。验证：输出里有 `Finished`。
+- [x] 1.6 对照第 1 段合回以后的代码，看 design.md 里写的现状还对不对：`Ctx`、`Cmd`、`Hooks` 的形状，`interact.rs` 的 `start_use`、`start_attack`、`destroy_progress`，`hooks.rs` 的 `apply`，`camera.rs` 的 `respawn`，`entities.rs` 的捡起循环。对不上的先改 design.md（单独提交），不改要求的直接改，要删场景或放宽的停下报告用户（需用户）。验证：对过的结论写进 `review.md` 开头，一行一处。
 
 ## 2. 右键实体、攻击实体（能力 `interaction-events`）
 
