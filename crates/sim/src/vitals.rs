@@ -769,6 +769,11 @@ impl Player {
         if left > 0.0 {
             v.health = (v.health - left).max(0.0);
             self.tire(cause.exhaustion());
+            // 受伤事件的账（mod-interaction-events D6）：持有玩家的一方每刻取走分发；满了丢最早的
+            if self.hurts.len() >= crate::hooks::HURTS_MAX {
+                self.hurts.remove(0);
+            }
+            self.hurts.push((cause, left));
         }
         // 森罗烧烤 AdvancedSeasoningHandler.onDeath：重金属顶一次，留 1 血，换成重金属中毒 10 分钟（不死图腾的动画和声音）
         if self.vitals.health <= 0.0 && self.vitals.has(Effect::HeavyMetal) && !self.vitals.has(Effect::HeavyMetalPoisoning) {

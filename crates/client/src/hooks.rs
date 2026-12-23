@@ -354,8 +354,28 @@ pub fn attack_entity(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inven
 /// 受伤、死亡、重生事件（design.md D6）：每刻在玩家每刻事件之前调一次。取走 `p.hurts`，经 `sim::hooks::life_events`
 /// 按受伤 → 死亡 → 重生触发，交出的命令当场执行。重生时 `Controller::respawn` 已经把旧玩家记进 `life`。
 pub fn life_tick(life: &mut sim::hooks::Life, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
-    let _ = (life, p, inv, w, lv, note);
-    todo!("mod-interaction-events 第 4 组")
+    let hurts = std::mem::take(&mut p.hurts);
+    let cmds = {
+        let who = actor(p, inv);
+        sim::hooks::life_events(lv, &Sight(&*w), life, &who, hurts)
+    };
+    if !cmds.is_empty() {
+        apply(cmds, p, inv, w, lv, note);
+    }
+}
+
+/// 客户端到服务端的消息送达（design.md D12）：每刻在 [`life_tick`] 之后、[`player_tick`] 之前调，经
+/// `sim::hooks::deliver_payloads` 按发出的先后交给处理器，交出的命令当场执行。队列空时什么也不做。
+pub fn payload_tick(p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
+    let _ = (p, inv, w, lv, note);
+    todo!("mod-interaction-events 第 9 组")
+}
+
+/// 挥手命令（design.md D10）：`lv.events` 里处理器交出的 `Event::Swing` 让手的挥手动画从头开始（照 `LivingEntity.swing`）。
+/// 不取走事件。camera 每刻在 `fx.level` 取走世界事件之前调。
+pub fn swing_cmds(lv: &Level, hands: &mut crate::hand::Hands) {
+    let _ = (lv, hands);
+    todo!("mod-interaction-events 第 6 组")
 }
 
 /// 把物品丢到世界里（mod-interaction-events design.md D7）：有人订阅就先触发 `ItemToss`，取消了掉落物不出现

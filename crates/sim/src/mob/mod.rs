@@ -714,6 +714,11 @@ impl Mobs {
 
     /// 死了掉什么：战利品表，再照规则 loot.json 加减（所有对上的规则都算）。
     fn loot(&mut self, v: &dyn View, m: &Mob, by: u32) {
+        // 死亡事件（mod-interaction-events D2）：照 LivingEntity.die 里 CommonHooks.onLivingDeath 在掉落之前
+        if self.hs.hooks.has::<crate::hooks::LivingDeath>() {
+            let mut ev = crate::hooks::LivingDeath { entity: crate::hooks::Living::Mob(m), source: crate::hooks::DeathSource::Mob { by_player: by == PLAYER } };
+            self.fire::<crate::hooks::LivingDeath>(v, &mut ev, false);
+        }
         let from = self.out.events.len();
         let butchered = self.butcher.is_some();
         if let Some(t) = self.butcher.take() {

@@ -157,6 +157,22 @@ impl Life {
 /// 先后是受伤（每条一次）→ 死亡（上一刻活着、这一刻不活着）→ 重生（有 `Life::respawned` 留下的旧玩家）。
 /// 返回交出的命令，由调用方执行（client 的 `hooks::apply`、`modtest::Game::apply`）。没人订阅时不建事件。
 pub fn life_events(lv: &mut Level, view: &dyn View, life: &mut Life, actor: &Actor, hurts: Vec<(Cause, f32)>) -> Vec<Cmd> {
-    let _ = (lv, view, life, actor, hurts);
-    todo!("mod-interaction-events 第 4 组")
+    let mut cmds = Vec::new();
+    // 死因：这一刻最后一次伤害的原因；没有记录（直接把血量改成 0 的路径）用魔法
+    let last = hurts.last().map_or(Cause::Magic, |h| h.0);
+    if lv.hooks.has::<LivingDamagePost>() {
+        for (source, new_damage) in hurts {
+            cmds.extend(lv.fire::<LivingDamagePost>(view, &mut LivingDamagePost { actor, source, new_damage }));
+        }
+    }
+    let alive = actor.player.alive();
+    // 上一刻活着、这一刻不活着才算死；刚进世界（None）只记下来，读进一个已经死了的存档不触发
+    if life.was_alive == Some(true) && !alive {
+        cmds.extend(lv.fire::<LivingDeath>(view, &mut LivingDeath { entity: Living::Player(actor), source: DeathSource::Damage(last) }));
+    }
+    life.was_alive = Some(alive);
+    if let Some((original_pos, original)) = life.reborn.take() {
+        cmds.extend(lv.fire::<PlayerClone>(view, &mut PlayerClone { actor, original_pos, original: &original, was_death: true }));
+    }
+    cmds
 }

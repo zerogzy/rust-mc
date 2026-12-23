@@ -436,6 +436,13 @@ impl Game {
     /// 世界走 `n` 刻（`Level::tick`：计划刻、随机刻、方块实体……），改动写回测试世界。随机刻在玩家所在区块周围 2 个区块内。
     pub fn tick(&mut self, n: u32) {
         for _ in 0..n {
+            // 像 client 的 hooks::life_tick：这一刻开始时分发受伤、死亡、重生事件（mod-interaction-events D6）
+            let hurts = std::mem::take(&mut self.player.hurts);
+            let cmds = {
+                let who = Actor { player: &self.player, held: self.held, offhand: self.offhand, armor: self.armor };
+                sim::hooks::life_events(&mut self.lv, &self.world, &mut self.life, &who, hurts)
+            };
+            self.apply(cmds);
             let center = self.player.pos.floor().as_ivec3();
             let l = self.lv.tick(&self.world, center, 2);
             self.world.write(l);
@@ -520,6 +527,8 @@ impl Game {
     /// 玩家死亡后重生（像 client 的 `Camera::respawn`）：换一副新身体站在 (0.5, 64, 0.5)，附件只留标了死后保留的。
     pub fn respawn(&mut self) {
         let mut keep = std::mem::take(&mut self.player.attachments);
+        // 重生事件：筛之前留一份旧位置和旧附件，下一刻 tick 触发（mod-interaction-events D6）
+        self.life.respawned(self.player.pos, keep.clone());
         keep.on_death();
         self.player = Player::new(DVec3::new(0.5, 64.0, 0.5), self.player.mode);
         self.player.attachments = keep;

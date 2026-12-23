@@ -60,6 +60,8 @@ mod scenario_incontrol_rules;
 mod scenario_interaction_events;
 #[cfg(test)]
 mod scenario_interaction_events_speed;
+#[cfg(test)]
+mod scenario_interaction_events_life;
 mod sound;
 mod inventory;
 mod curio;

@@ -527,6 +527,8 @@ impl Controller {
                     }
                     fx.event(&e);
                 }
+                // 受伤、死亡、重生事件（mod-interaction-events D6），排在玩家每刻事件之前
+                crate::hooks::life_tick(&mut self.life, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
                 crate::hooks::player_tick(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
                 crate::backpack::work::tick(&mut self.pack_work, self.ticks, &mut self.player, &mut self.inv, &mut self.lv, &mut fx.world.items);
                 self.warborn.tick(&mut self.player, &self.inv, self.ticks);
@@ -1342,6 +1344,10 @@ impl Controller {
         let at = self.spawn.map_or(DVec3::new(0.5, 150.0, 0.5), |(p, _)| p.as_dvec3() + DVec3::new(0.5, 0.6, 0.5));
         // 附件只留标了 copyOnDeath 的（design.md D7）
         let mut keep = std::mem::take(&mut self.player.attachments);
+        // 重生事件（mod-interaction-events D6）：筛之前留一份旧位置和旧附件，下一刻 life_tick 触发 PlayerClone
+        if self.lv.hooks.has::<sim::hooks::PlayerClone>() {
+            self.life.respawned(self.player.pos, keep.clone());
+        }
         keep.on_death();
         let spectator = self.player.mode == sim::player::GameMode::Spectator;
         self.player = Player::new(at, self.player.mode);

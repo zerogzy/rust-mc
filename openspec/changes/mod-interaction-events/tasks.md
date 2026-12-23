@@ -41,10 +41,10 @@
 
 ## 4. 受伤、死亡、重生（能力 `interaction-events`）
 
-- [ ] 4.1 接口定义，函数体 `todo!()`：`interaction.rs` 加 `LivingDamagePost`、`LivingDeath`、`PlayerClone`；`Player` 加只在内存里的受伤表（D6）；sim 里放“每刻分发”的函数，client 的 `hooks.rs` 末尾和 `modtest::Game::tick` 都调它；`camera.rs` 的 `respawn` 留旧位置和旧附件。先 grep `crates mods` 里按字段构造或整个比较 `Player` 的地方，一起补。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 4.2 派子代理写场景测试：规格「玩家受伤事件」「死亡事件」「玩家重生事件」的 9 个场景。能用 `modtest::Game` 推的（生物死亡在掉落之前、摔伤、命令扣血、玩家死亡）放 `crates/sim/tests/scenario_interaction_events.rs`，要走重生的放 client 的 `scenario_interaction_events`。验证：9 个场景各有一个测试；能编译；现在失败。
-- [ ] 4.3 实现和单元测试：`Player::hurt` 记账；分发的先后是受伤、死亡、重生，然后才是玩家每刻事件；生物的 `LivingDeath` 在 `crates/sim/src/mob/mod.rs` 触发 `MobDrops` 之前。实现前对照 NeoForge 的 `LivingDamageEvent.Post`、`CommonHooks.onLivingDeath`、`EventHooks.onPlayerClone` 的触发位置。验证：`cargo test -p sim --lib --test scenario_interaction_events`、`cargo test -p client --bins scenario_interaction_events`、`cargo test -p modtest` 全过。
-- [ ] 4.4 提交前自查并提交：同 2.4；另外确认存档没变（`Player` 的新字段不进存档，`save.rs` 没有改动）。关联写第 4 组。验证：都满足，`git status` 干净。
+- [x] 4.1 接口定义，函数体 `todo!()`：`interaction.rs` 加 `LivingDamagePost`、`LivingDeath`、`PlayerClone`；`Player` 加只在内存里的受伤表（D6）；sim 里放“每刻分发”的函数，client 的 `hooks.rs` 末尾和 `modtest::Game::tick` 都调它；`camera.rs` 的 `respawn` 留旧位置和旧附件。先 grep `crates mods` 里按字段构造或整个比较 `Player` 的地方，一起补。验证：`cargo build --workspace` 有 `Finished`。
+- [x] 4.2 派子代理写场景测试：规格「玩家受伤事件」「死亡事件」「玩家重生事件」的 9 个场景。能用 `modtest::Game` 推的（生物死亡在掉落之前、摔伤、命令扣血、玩家死亡）放 `crates/sim/tests/scenario_interaction_events.rs`，要走重生的放 client 的 `scenario_interaction_events`。验证：9 个场景各有一个测试；能编译；现在失败。
+- [x] 4.3 实现和单元测试：`Player::hurt` 记账；分发的先后是受伤、死亡、重生，然后才是玩家每刻事件；生物的 `LivingDeath` 在 `crates/sim/src/mob/mod.rs` 触发 `MobDrops` 之前。实现前对照 NeoForge 的 `LivingDamageEvent.Post`、`CommonHooks.onLivingDeath`、`EventHooks.onPlayerClone` 的触发位置。验证：`cargo test -p sim --lib --test scenario_interaction_events`、`cargo test -p client --bins scenario_interaction_events`、`cargo test -p modtest` 全过。
+- [x] 4.4 提交前自查并提交：同 2.4；另外确认存档没变（`Player` 的新字段不进存档，`save.rs` 没有改动）。关联写第 4 组。验证：都满足，`git status` 干净。
 
 ## 5. 读方块实体、整格拿走、摆放（能力 `world-access`）
 

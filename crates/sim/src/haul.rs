@@ -166,6 +166,15 @@ impl Mobs {
         id
     }
 
+    /// 执行处理器交出的生物命令（`lv.mob_cmds` 里的 `Cmd::RemoveMob`、`Cmd::AddMob`，mod-interaction-events design.md D11）：
+    /// 持有 `Mobs` 的一方每刻在生物更新之前调（client 在 `take_census` 旁边，`modtest::Game::tick` 里）。没有命令时什么也不做。
+    pub fn run_level_cmds(&mut self, lv: &mut crate::level::Level) {
+        if lv.mob_cmds.is_empty() {
+            return;
+        }
+        todo!("mod-interaction-events 第 7 组")
+    }
+
     /// 摞到第 i 只上面。放不上去原样还回来。
     pub fn heap(&mut self, m: Mob, i: usize) -> Result<(), Mob> {
         // 先爬到最上面那只
