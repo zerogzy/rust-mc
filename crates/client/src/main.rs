@@ -60,6 +60,8 @@ mod scenario_ls_spooky_foods;
 mod play_eat;
 #[cfg(test)]
 mod scenario_incontrol_rules;
+#[cfg(test)]
+mod scenario_block_entity;
 mod sound;
 mod inventory;
 mod curio;

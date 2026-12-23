@@ -42,12 +42,12 @@
 
 ## 4. 方块实体和通用容器（能力 `block-entity`）
 
-- [ ] 4.1 先确认存档：读 `crates/client/src/save.rs` 里方块实体的存和读，确认记录和方块是哪一类无关、模组方块实体不用改格式就存得进去（design.md D6）。确认下来要改存档格式的，停下报告用户（需用户）。在还没改任何存档相关代码时，用当前代码写一份小存档（一个放了 5 个圆石的原版箱子）作旧存档的固定测试数据，放进测试数据目录。验证：结论写进 `review.md`；固定数据文件在，几 KB 以内，里面没有用户名和本机路径。
-- [ ] 4.2 接口定义，函数体 `todo!()`：新文件 `crates/sim/src/block_entity.rs` 放 `BlockEntityType` 和类型表（D4）；`Registrar` 末尾加 `block_entity`；`BlockCtx` 加 `open_container`（D7）；`crates/modapi` 末尾加导出；`crates/modtest` 加规格里用到的方块和类型（`crate`、`crate_small`、`crate_big`、`crate_locked`、`plain`，以及三个注册会失败的测试模组）。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 4.3 派子代理写场景测试 `crates/sim/tests/scenario_block_entity.rs`（存档往返、旧存档、界面标题和排数的场景放 client 的 `#[cfg(test)]` 模块 `scenario_block_entity`）。验证：规格的 22 个场景各有一个测试；能编译；现在跑是失败的。
-- [ ] 4.4 实现和单元测试：注册检查和类型表；`crates/sim/src/level.rs` 里 `has_entity`、`slots`、`fresh` 对模组方块查类型表，建、移除、掉落走现有的那一段（D5）；`crates/sim/src/uses.rs` 里 `mod_use` 打开容器、`Edits::view` 调开关回调（D7、D8）；`crates/client/src/gui/screen.rs` 的排数和标题（只改必须改的行）。实现前对照 `reference/原版源码-26.3` 的 `LevelChunk.setBlockState`、`BlockEntity.preRemoveSideEffects`、`Containers.dropContents`、`ContainerOpenersCounter`。验证：`cargo test -p sim --lib --test scenario_block_entity`、`cargo test -p client --bins scenario_block_entity`、`cargo test -p modtest` 全过；原版箱子的现有测试（`cargo test -p sim`、`cargo test -p client`）没有新的失败。
-- [ ] 4.5 提交前自查：同 2.4；另外确认存档版本号没变、没有改 `save.rs` 的格式。验证：都满足。
-- [ ] 4.6 提交这一组（关联写第 4 组）。验证：`git status` 干净。
+- [x] 4.1 先确认存档：读 `crates/client/src/save.rs` 里方块实体的存和读，确认记录和方块是哪一类无关、模组方块实体不用改格式就存得进去（design.md D6）。确认下来要改存档格式的，停下报告用户（需用户）。在还没改任何存档相关代码时，用当前代码写一份小存档（一个放了 5 个圆石的原版箱子）作旧存档的固定测试数据，放进测试数据目录。验证：结论写进 `review.md`；固定数据文件在，几 KB 以内，里面没有用户名和本机路径。
+- [x] 4.2 接口定义，函数体 `todo!()`：新文件 `crates/sim/src/block_entity.rs` 放 `BlockEntityType` 和类型表（D4）；`Registrar` 末尾加 `block_entity`；`BlockCtx` 加 `open_container`（D7）；`crates/modapi` 末尾加导出；`crates/modtest` 加规格里用到的方块和类型（`crate`、`crate_small`、`crate_big`、`crate_locked`、`plain`，以及三个注册会失败的测试模组）。验证：`cargo build --workspace` 有 `Finished`。
+- [x] 4.3 派子代理写场景测试 `crates/sim/tests/scenario_block_entity.rs`（存档往返、旧存档、界面标题和排数的场景放 client 的 `#[cfg(test)]` 模块 `scenario_block_entity`）。验证：规格的 22 个场景各有一个测试；能编译；现在跑是失败的。
+- [x] 4.4 实现和单元测试：注册检查和类型表；`crates/sim/src/level.rs` 里 `has_entity`、`slots`、`fresh` 对模组方块查类型表，建、移除、掉落走现有的那一段（D5）；`crates/sim/src/uses.rs` 里 `mod_use` 打开容器、`Edits::view` 调开关回调（D7、D8）；`crates/client/src/gui/screen.rs` 的排数和标题（只改必须改的行）。实现前对照 `reference/原版源码-26.3` 的 `LevelChunk.setBlockState`、`BlockEntity.preRemoveSideEffects`、`Containers.dropContents`、`ContainerOpenersCounter`。验证：`cargo test -p sim --lib --test scenario_block_entity`、`cargo test -p client --bins scenario_block_entity`、`cargo test -p modtest` 全过；原版箱子的现有测试（`cargo test -p sim`、`cargo test -p client`）没有新的失败。
+- [x] 4.5 提交前自查：同 2.4；另外确认存档版本号没变、没有改 `save.rs` 的格式。验证：都满足。
+- [x] 4.6 提交这一组（关联写第 4 组）。验证：`git status` 干净。
 
 ## 5. 试点模组 Macaw's Furniture 的柜台（能力 `mcwfurnitures`）
 
