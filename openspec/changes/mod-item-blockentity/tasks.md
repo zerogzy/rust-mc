@@ -16,29 +16,29 @@
 
 ## 1. 准备
 
-- [ ] 1.1 读 `CLAUDE.md`、`docs/冲刺.md`、`docs/review-and-testing.md` 和本变更的 proposal.md、design.md、四份 `specs/`。验证：说得出本变更的四个能力、砍组的规矩和收尾的顺序。
-- [ ] 1.2 把不进 git 的运行文件从主工作区复制到本 worktree（只复制，不改原件）：`run/presets/上次.json`、`run/mods/`、`shaders/vanilla/`。验证：三处在本 worktree 里都有，文件数和主工作区一样。
-- [ ] 1.3 把两个试点模组的 jar 放进本 worktree 的 `run/mods/`（jar 不进仓库）。下载时不带任何个人信息，用通用的 User-Agent。验证：两个文件的大小和 SHA-256 和下面一样。
+- [x] 1.1 读 `CLAUDE.md`、`docs/冲刺.md`、`docs/review-and-testing.md` 和本变更的 proposal.md、design.md、四份 `specs/`。验证：说得出本变更的四个能力、砍组的规矩和收尾的顺序。
+- [x] 1.2 把不进 git 的运行文件从主工作区复制到本 worktree（只复制，不改原件）：`run/presets/上次.json`、`run/mods/`、`shaders/vanilla/`。验证：三处在本 worktree 里都有，文件数和主工作区一样。
+- [x] 1.3 把两个试点模组的 jar 放进本 worktree 的 `run/mods/`（jar 不进仓库）。下载时不带任何个人信息，用通用的 User-Agent。验证：两个文件的大小和 SHA-256 和下面一样。
   - Spooky Foods 1.0.3：`https://cdn.modrinth.com/data/Iab86Kv6/versions/VHi3xkJK/ls_spooky_foods-1.0.3-neoforge-26.3.jar`，文件名 `ls_spooky_foods-1.0.3-neoforge-26.3.jar`，72,795 字节（71 KB），SHA-256 `fdec027fec0a14ddbe4e3d3a275d12d952e3090ff010a5479ceff36319562277`。
   - Macaw's Furniture 3.4.2：`https://cdn.modrinth.com/data/dtWC90iB/versions/uozKZar1/mcw-furniture-3.4.2-mc26.3neoforge.jar`，文件名 `mcw-furniture-3.4.2-mc26.3neoforge.jar`，2,450,372 字节（2392 KB），SHA-256 `bce031ec39b9148054f1f0cb457ff1b4a9c1d4920b1d4f0327bc21be81d152e2`。
-- [ ] 1.4 确认 worktree 能编：先看别的 worktree 是不是在跑全量测试、端到端或跑分（是就等），再 `cargo build --workspace`。验证：输出里有 `Finished`。
+- [x] 1.4 确认 worktree 能编：先看别的 worktree 是不是在跑全量测试、端到端或跑分（是就等），再 `cargo build --workspace`。验证：输出里有 `Finished`。
 
 ## 2. 物品行为（能力 `item-behavior`）
 
-- [ ] 2.1 接口定义，函数体 `todo!()`：`ItemProps` 加 `food`、`consume_seconds`、`using_converts_to`，`world::blocks::Item` 加对应字段（design.md D1）；新文件 `crates/sim/src/item_behavior.rs` 放 `ItemBehaviour`、`ItemCtx` 和吃完结算的函数（D2、D3）；`Registrar` 末尾加 `item_with`；`crates/modapi` 末尾加导出；`crates/modtest` 的测试模组加规格里用到的物品（`snack`、`feast`、`drink`、`soup`、`stew`、`pebble`、`tonic`、`gamble`）。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 2.2 派子代理写场景测试：只和结算有关的放 `crates/sim/tests/scenario_item_behavior.rs`，要走按键和计时的放 client 的 `#[cfg(test)]` 模块 `scenario_item_behavior`。验证：`specs/item-behavior/spec.md` 的 16 个场景各有一个测试；能编译；现在跑是失败的（撞到 `todo!()`）。
-- [ ] 2.3 实现和单元测试：`sim::vitals::food` 先查固定表、查不到再看物品自己的食物数值；吃完结算（加饥饿值和饱和、减数量、换物品、调行为、执行命令）；`crates/client/src/interact.rs` 的 `eat` 接上结算。实现前先对照 `reference/原版源码-26.3` 里的 `FoodData.eat`、`UseRemainder.convertIntoRemainder`、`Player.canEat`。验证：`cargo test -p sim --lib --test scenario_item_behavior`、`cargo test -p client --bins scenario_item_behavior`、`cargo test -p world`、`cargo test -p modtest` 全过。
-- [ ] 2.4 提交前自查：`git diff --stat` 行数对得上（没有整文件换行变化）；没有改已有测试的断言；新代码在新文件或末尾；`cargo build --workspace` 有 `Finished`。验证：四条都满足。
-- [ ] 2.5 提交这一组（说明照 `CLAUDE.md` 的格式，关联写 `mod-item-blockentity` 第 2 组）。验证：`git status` 干净，`git log -1 --stat` 里只有这一组的文件。
+- [x] 2.1 接口定义，函数体 `todo!()`：`ItemProps` 加 `food`、`consume_seconds`、`using_converts_to`，`world::blocks::Item` 加对应字段（design.md D1）；新文件 `crates/sim/src/item_behavior.rs` 放 `ItemBehaviour`、`ItemCtx` 和吃完结算的函数（D2、D3）；`Registrar` 末尾加 `item_with`；`crates/modapi` 末尾加导出；`crates/modtest` 的测试模组加规格里用到的物品（`snack`、`feast`、`drink`、`soup`、`stew`、`pebble`、`tonic`、`gamble`）。验证：`cargo build --workspace` 有 `Finished`。
+- [x] 2.2 派子代理写场景测试：只和结算有关的放 `crates/sim/tests/scenario_item_behavior.rs`，要走按键和计时的放 client 的 `#[cfg(test)]` 模块 `scenario_item_behavior`。验证：`specs/item-behavior/spec.md` 的 16 个场景各有一个测试；能编译；现在跑是失败的（撞到 `todo!()`）。
+- [x] 2.3 实现和单元测试：`sim::vitals::food` 先查固定表、查不到再看物品自己的食物数值；吃完结算（加饥饿值和饱和、减数量、换物品、调行为、执行命令）；`crates/client/src/interact.rs` 的 `eat` 接上结算。实现前先对照 `reference/原版源码-26.3` 里的 `FoodData.eat`、`UseRemainder.convertIntoRemainder`、`Player.canEat`。验证：`cargo test -p sim --lib --test scenario_item_behavior`、`cargo test -p client --bins scenario_item_behavior`、`cargo test -p world`、`cargo test -p modtest` 全过。
+- [x] 2.4 提交前自查：`git diff --stat` 行数对得上（没有整文件换行变化）；没有改已有测试的断言；新代码在新文件或末尾；`cargo build --workspace` 有 `Finished`。验证：四条都满足。
+- [x] 2.5 提交这一组（说明照 `CLAUDE.md` 的格式，关联写 `mod-item-blockentity` 第 2 组）。验证：`git status` 干净，`git log -1 --stat` 里只有这一组的文件。
 
 ## 3. 试点模组 Spooky Foods（能力 `ls-spooky-foods`）
 
-- [ ] 3.1 用 `javap -p -c` 读 jar 里 14 个物品类和 14 个“吃完”过程类，以及 `LsSpookyFoodsModTabs`，把食物数值、最多叠多少、换成的物品、药水效果（种类、时长、amplifier、概率）、物品页顺序记下来。和 `specs/ls-spooky-foods/spec.md` 逐项对；对不上的先改规格（单独提交）。引擎 `sim::vitals::Effect` 里没有的效果、药水效果以外的分支，逐条记进 `debt.md` 的底稿。验证：14 个物品每个都有一行记录，写明出自哪个类。
-- [ ] 3.2 新 crate `mods/ls_spooky_foods`（结构照 `mods/mcwwindows`）：`ModDef`（id `ls_spooky_foods`、版本 `1.0.3`）、`table.rs`（3.1 读出来的数据，文件头写来源）、物品行为的接口（函数体 `todo!()`）；加进工作区成员；`crates/modlist` 的 `ALL` 末尾加一项。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 3.3 派子代理写场景测试 `mods/ls_spooky_foods/tests/scenario_ls_spooky_foods.rs`（要走吃的流程的场景放 client 的 `#[cfg(test)]` 模块 `scenario_ls_spooky_foods`）。验证：规格的 19 个场景各有一个测试；能编译；现在跑是失败的。
-- [ ] 3.4 实现和单元测试：注册 14 个物品和物品页，`resources_from_jar`，各物品的 `finish_using_item`；写 jar 覆盖测试（照 `mods/mcwwindows/tests/jar_coverage.rs`，找不到 jar 直接失败，同一个提交里加进 `tools/ci/test.ps1` 开头的本机测试清单）；在 `crates/client/src/main.rs` 加试玩视图 `--ui-test item-be-play:eat`（照 `windows-play` 的做法：生存模式拿着 `ashen_apple`，走真实输入吃掉）。验证：`cargo test -p ls_spooky_foods`、`cargo test -p client --bins scenario_ls_spooky_foods`、`cargo test -p modlist` 全过。
-- [ ] 3.5 提交前自查：同 2.4；另外看 `git status` 里没有 jar、没有从 jar 解出来的文件。验证：都满足。
-- [ ] 3.6 提交这一组（关联写第 3 组）。验证：`git status` 干净。
+- [x] 3.1 用 `javap -p -c` 读 jar 里 14 个物品类和 14 个“吃完”过程类，以及 `LsSpookyFoodsModTabs`，把食物数值、最多叠多少、换成的物品、药水效果（种类、时长、amplifier、概率）、物品页顺序记下来。和 `specs/ls-spooky-foods/spec.md` 逐项对；对不上的先改规格（单独提交）。引擎 `sim::vitals::Effect` 里没有的效果、药水效果以外的分支，逐条记进 `debt.md` 的底稿。验证：14 个物品每个都有一行记录，写明出自哪个类。
+- [x] 3.2 新 crate `mods/ls_spooky_foods`（结构照 `mods/mcwwindows`）：`ModDef`（id `ls_spooky_foods`、版本 `1.0.3`）、`table.rs`（3.1 读出来的数据，文件头写来源）、物品行为的接口（函数体 `todo!()`）；加进工作区成员；`crates/modlist` 的 `ALL` 末尾加一项。验证：`cargo build --workspace` 有 `Finished`。
+- [x] 3.3 派子代理写场景测试 `mods/ls_spooky_foods/tests/scenario_ls_spooky_foods.rs`（要走吃的流程的场景放 client 的 `#[cfg(test)]` 模块 `scenario_ls_spooky_foods`）。验证：规格的 19 个场景各有一个测试；能编译；现在跑是失败的。
+- [x] 3.4 实现和单元测试：注册 14 个物品和物品页，`resources_from_jar`，各物品的 `finish_using_item`；写 jar 覆盖测试（照 `mods/mcwwindows/tests/jar_coverage.rs`，找不到 jar 直接失败，同一个提交里加进 `tools/ci/test.ps1` 开头的本机测试清单）；在 `crates/client/src/main.rs` 加试玩视图 `--ui-test item-be-play:eat`（照 `windows-play` 的做法：生存模式拿着 `ashen_apple`，走真实输入吃掉）。验证：`cargo test -p ls_spooky_foods`、`cargo test -p client --bins scenario_ls_spooky_foods`、`cargo test -p modlist` 全过。
+- [x] 3.5 提交前自查：同 2.4；另外看 `git status` 里没有 jar、没有从 jar 解出来的文件。验证：都满足。
+- [x] 3.6 提交这一组（关联写第 3 组）。验证：`git status` 干净。
 
 ## 4. 方块实体和通用容器（能力 `block-entity`）
 
