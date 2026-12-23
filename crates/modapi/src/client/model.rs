@@ -12,16 +12,20 @@
 
 use crate::Identifier;
 
-/// 原版 `Mth.sin`：65536 项的查表（`SIN[(int)(x * 10430.378F) & 65535]`）。
-pub fn mth_sin(x: f32) -> f32 {
-    let _ = x;
-    todo!("mod-entities 第 6 组")
+/// 原版 `Mth.SIN`：`sin[i] = (float)Math.sin(i / 10430.378350470453)`，65536 项。
+fn sin_table() -> &'static [f32] {
+    static T: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+    T.get_or_init(|| (0..65536).map(|i| (i as f64 / 10430.378350470453).sin() as f32).collect())
 }
 
-/// 原版 `Mth.cos`：`SIN[(int)(x * 10430.378F + 16384.0F) & 65535]`。
+/// 原版 26.3 `Mth.sin(double)`：`SIN[(int)((long)(i * 10430.378350470453) & 65535L)]`（参数是 float 时先扩成 double）。
+pub fn mth_sin(x: f32) -> f32 {
+    sin_table()[((x as f64 * 10430.378350470453) as i64 & 65535) as usize]
+}
+
+/// 原版 26.3 `Mth.cos(double)`：`SIN[(int)((long)(i * 10430.378350470453 + 16384.0) & 65535L)]`。
 pub fn mth_cos(x: f32) -> f32 {
-    let _ = x;
-    todo!("mod-entities 第 6 组")
+    sin_table()[((x as f64 * 10430.378350470453 + 16384.0) as i64 & 65535) as usize]
 }
 
 /// 零件的姿势（`PartPose`）：位置（像素）、旋转（弧度）、缩放。
@@ -231,9 +235,18 @@ impl BabyModelTransform {
 }
 
 impl MeshTransformer for BabyModelTransform {
+    /// 照 `BabyModelTransform.apply`：只变换根下第一层零件的姿势，方块和更深的子零件原样。
     fn apply(&self, mesh: MeshDefinition) -> MeshDefinition {
-        let _ = mesh;
-        todo!("mod-entities 第 6 组")
+        let head_scale = if self.scale_head { 1.5 / self.baby_head_scale } else { 1.0 };
+        let body_scale = 1.0 / self.baby_body_scale;
+        let head = |p: PartPose| p.translated(0.0, self.baby_y_head_offset, self.baby_z_head_offset).scaled(head_scale);
+        let body = |p: PartPose| p.translated(0.0, self.body_y_offset, 0.0).scaled(body_scale);
+        let mut baby = MeshDefinition::new();
+        for (name, part) in mesh.root().children() {
+            let t = if self.head_parts.iter().any(|h| h == name) { part.transformed(head) } else { part.transformed(body) };
+            baby.get_root().add_or_replace(name, t);
+        }
+        baby
     }
 }
 
@@ -269,9 +282,79 @@ impl LayerDefinition {
     pub fn bake_root(&self) -> ModelPart {
         self.bake().root
     }
-    /// 烘焙：零件树和面（方块转面照 `ModelPart.Cube`）。
+    /// 烘焙：零件树和面（方块转面照 `ModelPart.Cube`）。面的坐标是零件自己坐标系里的像素（还没做这个零件的
+    /// `translateAndRotate`），骨头号按深度优先、先父后子、子零件按加的先后编。
     pub fn bake(&self) -> BakedLayer {
-        todo!("mod-entities 第 6 组")
+        let mut faces = Vec::new();
+        let mut parts = 0;
+        let root = bake_part(self.mesh.root(), &mut faces, &mut parts);
+        BakedLayer { root, faces, parts }
+    }
+}
+
+/// `PartDefinition.bake`：方块转成面写进 `faces`（骨头号是 `*next`），再烘焙子零件。
+fn bake_part(def: &PartDefinition, faces: &mut Vec<u8>, next: &mut usize) -> ModelPart {
+    let bone = *next;
+    *next += 1;
+    for c in &def.cubes {
+        cube_faces(c, bone, faces);
+    }
+    let children = def.children().iter().map(|(n, c)| (n.clone(), bake_part(c, faces, next))).collect();
+    ModelPart::new(def.pose, def.cubes.clone(), children)
+}
+
+/// `ModelPart.Cube` 的构造（6 个面都要，`visibleFaces` 是全部方向）：一个面 4 个顶点，各写坐标、UV（像素，不除贴图尺寸）、
+/// 法线（×127 取整）、骨头号。
+fn cube_faces(c: &CubeDefinition, bone: usize, out: &mut Vec<u8>) {
+    let [x, y, z] = c.origin;
+    let [w, h, d] = c.size;
+    let g = c.grow;
+    let (mut x0, y0, z0) = (x - g, y - g, z - g);
+    let (mut x1, y1, z1) = (x + w + g, y + h + g, z + d + g);
+    if c.mirror {
+        std::mem::swap(&mut x0, &mut x1);
+    }
+    let t0 = [x0, y0, z0];
+    let t1 = [x1, y0, z0];
+    let t2 = [x1, y1, z0];
+    let t3 = [x0, y1, z0];
+    let l0 = [x0, y0, z1];
+    let l1 = [x1, y0, z1];
+    let l2 = [x1, y1, z1];
+    let l3 = [x0, y1, z1];
+    // `(int) texCoord`：texOffs 存成 float 再截成 int，这里本来就是整数。
+    let (u, v) = (c.tex[0] as f32, c.tex[1] as f32);
+    let u0 = u;
+    let u1 = u + d;
+    let u2 = u + d + w;
+    let u22 = u + d + w + w;
+    let u3 = u + d + w + d;
+    let u4 = u + d + w + d + w;
+    let v0 = v;
+    let v1 = v + d;
+    let v2 = v + d + h;
+    // (顶点, u0, v0, u1, v1, 朝向) 照原版的顺序：DOWN、UP、WEST、NORTH、EAST、SOUTH。
+    let polys: [([[f32; 3]; 4], f32, f32, f32, f32, [i8; 3]); 6] = [
+        ([l1, l0, t0, t1], u1, v0, u2, v1, [0, -1, 0]),
+        ([t2, t3, l3, l2], u2, v1, u22, v0, [0, 1, 0]),
+        ([t0, l0, l3, t3], u0, v1, u1, v2, [-1, 0, 0]),
+        ([t1, t0, t3, t2], u1, v1, u2, v2, [0, 0, -1]),
+        ([l1, t1, t2, l2], u2, v1, u3, v2, [1, 0, 0]),
+        ([l0, l1, l2, l3], u3, v1, u4, v2, [0, 0, 1]),
+    ];
+    for (p, pu0, pv0, pu1, pv1, n) in polys {
+        // `Polygon`：镜像时 X 轴的朝向反过来，四个顶点倒序（UV 跟着顶点走）。
+        let n = if c.mirror { [-n[0], n[1], n[2]] } else { n };
+        let mut verts = [(p[0], [pu1, pv0]), (p[1], [pu0, pv0]), (p[2], [pu0, pv1]), (p[3], [pu1, pv1])];
+        if c.mirror {
+            verts.reverse();
+        }
+        for (pos, uv) in verts {
+            for k in pos.into_iter().chain(uv) {
+                out.extend_from_slice(&k.to_le_bytes());
+            }
+            out.extend([(n[0] * 127) as u8, (n[1] * 127) as u8, (n[2] * 127) as u8, bone as u8]);
+        }
     }
 }
 
@@ -353,5 +436,64 @@ impl ModelPart {
         for c in &mut self.children {
             c.1.reset_all();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn f32_at(f: &[u8], i: usize) -> f32 {
+        f32::from_le_bytes(f[i..i + 4].try_into().unwrap())
+    }
+
+    #[test]
+    fn mth_matches_table_lookup() {
+        assert_eq!(mth_sin(0.0), 0.0);
+        assert_eq!(mth_cos(0.0), 1.0);
+        // π/2 落在第 16384 项（10430.378 × 1.5707964 = 16384.0002）
+        assert_eq!(mth_sin(std::f32::consts::FRAC_PI_2), sin_table()[16384]);
+        assert!((mth_cos(std::f32::consts::PI) + 1.0).abs() < 1e-6);
+        // 负数先截成 long 再与 65535：-1 项是 65535 项
+        assert_eq!(mth_sin(-0.5 / 10430.378), sin_table()[0]);
+        assert_eq!(mth_sin(-1.5 / 10430.378), sin_table()[65535]);
+    }
+
+    #[test]
+    fn bones_are_depth_first() {
+        let mut m = MeshDefinition::new();
+        let a = m.get_root().add_or_replace_child("a", CubeListBuilder::create().add_box(0.0, 0.0, 0.0, 1.0, 1.0, 1.0), PartPose::ZERO);
+        a.add_or_replace_child("a1", CubeListBuilder::create().add_box(0.0, 0.0, 0.0, 1.0, 1.0, 1.0), PartPose::ZERO);
+        m.get_root().add_or_replace_child("b", CubeListBuilder::create().add_box(0.0, 0.0, 0.0, 1.0, 1.0, 1.0), PartPose::ZERO);
+        let b = LayerDefinition::create(m, 16, 16).bake();
+        assert_eq!(b.parts, 4);
+        assert_eq!(b.faces.len(), 3 * 6 * 96);
+        let bones: Vec<u8> = b.faces.chunks_exact(96).map(|f| f[23]).collect();
+        assert_eq!(&bones[..6], &[1; 6]);
+        assert_eq!(&bones[6..12], &[2; 6]);
+        assert_eq!(&bones[12..], &[3; 6]);
+    }
+
+    #[test]
+    fn grow_and_mirror_positions() {
+        let mut m = MeshDefinition::new();
+        m.get_root().add_or_replace_child("p", CubeListBuilder::create().mirror().add_box_grown(0.0, 0.0, 0.0, 2.0, 2.0, 2.0, 0.5), PartPose::ZERO);
+        let b = LayerDefinition::create(m, 16, 16).bake();
+        let xs: Vec<f32> = b.faces.chunks_exact(24).map(|v| f32_at(v, 0)).collect();
+        assert!(xs.iter().all(|&x| x == -0.5 || x == 2.5));
+        // 镜像的 DOWN 面：顶点倒序，第一个顶点是 t1；x 两头对调过，t1 在 x = -0.5
+        let first = &b.faces[..24];
+        assert_eq!((f32_at(first, 0), f32_at(first, 4), f32_at(first, 8)), (-0.5, -0.5, -0.5));
+    }
+
+    #[test]
+    fn baby_transform_keeps_grandchildren() {
+        let mut m = MeshDefinition::new();
+        let body = m.get_root().add_or_replace_child("body", CubeListBuilder::create(), PartPose::offset(0.0, 12.0, 0.0));
+        body.add_or_replace_child("tail", CubeListBuilder::create(), PartPose::offset(0.0, 1.0, 2.0));
+        let baby = m.apply(&BabyModelTransform::with_head(true, 5.0, 2.0, &["head"]));
+        let body = baby.root().get_child("body").unwrap();
+        assert_eq!((body.pose.y, body.pose.x_scale), (18.0, 0.5));
+        assert_eq!(body.get_child("tail").unwrap().pose, PartPose::offset(0.0, 1.0, 2.0));
     }
 }

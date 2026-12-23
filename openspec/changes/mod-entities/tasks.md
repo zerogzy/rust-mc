@@ -53,9 +53,9 @@
 
 ## 6. 模型层定义和烘焙（能力 `entity-rendering`，帮手会话）
 
-- [ ] 6.1 派子代理写场景测试 `crates/modapi/tests/scenario_entity_rendering.rs`：「模型层定义」的 6 个场景。验证：6 个场景各有一个测试；能编译；现在失败。
-- [ ] 6.2 实现和单元测试（design.md D9）：`model.rs` 的建造者、`BabyModelTransform`、`LayerDefinition::bake`（方块转面照 `ModelPart.Cube`，可以对着 `tools/生物导出/导出.py` 的 `cube` 看，面的字节格式和 `mobs.bin` 一样）、`ModelPart`、`mth_cos`/`mth_sin`。实现前对照原版 `client/model/geom/**`、`BabyModelTransform.java`、`util/Mth.java`。验证：`cargo test -p modapi` 全过。
-- [ ] 6.3 提交前自查并提交：同 2.4，关联写第 6 组；在本文件里把 6.1～6.3 打勾。验证：`git status` 干净。
+- [x] 6.1 派子代理写场景测试 `crates/modapi/tests/scenario_entity_rendering.rs`：「模型层定义」的 6 个场景。验证：6 个场景各有一个测试；能编译；现在失败。
+- [x] 6.2 实现和单元测试（design.md D9）：`model.rs` 的建造者、`BabyModelTransform`、`LayerDefinition::bake`（方块转面照 `ModelPart.Cube`，可以对着 `tools/生物导出/导出.py` 的 `cube` 看，面的字节格式和 `mobs.bin` 一样）、`ModelPart`、`mth_cos`/`mth_sin`。实现前对照原版 `client/model/geom/**`、`BabyModelTransform.java`、`util/Mth.java`。验证：`cargo test -p modapi` 全过。
+- [x] 6.3 提交前自查并提交：同 2.4，关联写第 6 组；在本文件里把 6.1～6.3 打勾。验证：`git status` 干净。
 
 ## 7. 企鹅的模型和动作（能力 `waddles`，帮手会话）
 
