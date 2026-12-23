@@ -90,6 +90,8 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
                 }
             }
             Cmd::SpawnAtPlayer { item, count, dy } => spawn_at(p, item, count, dy, lv),
+            Cmd::RemoveEffect(e) => p.remove_effect(e),
+            Cmd::Swing { offhand } => lv.events.push(Ev::Swing { offhand }),
             _ => {}
         }
     }
@@ -374,8 +376,10 @@ pub fn payload_tick(p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld,
 /// 挥手命令（design.md D10）：`lv.events` 里处理器交出的 `Event::Swing` 让手的挥手动画从头开始（照 `LivingEntity.swing`）。
 /// 不取走事件。camera 每刻在 `fx.level` 取走世界事件之前调。
 pub fn swing_cmds(lv: &Level, hands: &mut crate::hand::Hands) {
-    let _ = (lv, hands);
-    todo!("mod-interaction-events 第 6 组")
+    // 第一人称只有一套挥手动画（hand.rs），主手副手都让它从头开始
+    if lv.events.iter().any(|e| matches!(e, Ev::Swing { .. })) {
+        hands.swing.start();
+    }
 }
 
 /// 把物品丢到世界里（mod-interaction-events design.md D7）：有人订阅就先触发 `ItemToss`，取消了掉落物不出现

@@ -695,6 +695,15 @@ impl Player {
         }
     }
 
+    /// LivingEntity.removeEffect：这种效果整个去掉（不分还剩多久、几级）；没有时什么都不做。黄心效果去掉时黄心跟着没了
+    /// （和每刻"效果到时间黄心也没了"一样）。处理器的 `Cmd::RemoveEffect` 用（mod-interaction-events D10）。
+    pub fn remove_effect(&mut self, e: Effect) {
+        self.vitals.effects.retain(|x| x.0 != e);
+        if e == Effect::Absorption {
+            self.vitals.absorption = 0.0;
+        }
+    }
+
     pub fn sound(&mut self, name: impl Into<String>, volume: f32, pitch: f32, spread: f32) {
         self.sounds.push((name.into(), volume, pitch, spread));
     }

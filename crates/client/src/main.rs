@@ -62,6 +62,8 @@ mod scenario_interaction_events;
 mod scenario_interaction_events_speed;
 #[cfg(test)]
 mod scenario_interaction_events_life;
+#[cfg(test)]
+mod scenario_world_access;
 mod sound;
 mod inventory;
 mod curio;

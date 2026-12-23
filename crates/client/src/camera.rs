@@ -1199,6 +1199,8 @@ impl Controller {
         }
         self.lv.events.append(&mut self.mobs.out.events);
         self.hear(w);
+        // 处理器交出的挥手命令（mod-interaction-events D10）
+        crate::hooks::swing_cmds(&self.lv, &mut self.hands);
         fx.level(&mut self.lv, &mut self.player);
         self.player.rained = self.lv.weather.is_raining() && {
             let b = self.player.bbox();

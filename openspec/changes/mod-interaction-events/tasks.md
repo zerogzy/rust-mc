@@ -55,10 +55,10 @@
 
 ## 6. 去掉效果、放声音、挥手（能力 `world-access`）
 
-- [ ] 6.1 接口定义，函数体 `todo!()`：`Cmd` 末尾加 `RemoveEffect`、`PlaySound`、`Swing`（D10）；挥手要的那条世界事件；同 5.1 补全匹配 `Cmd` 和世界事件的地方。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 6.2 派子代理写场景测试：规格「去掉效果」「放声音」「挥手」的 6 个场景，前 5 个放 `crates/sim/tests/scenario_world_access.rs`，挥手放 client 的 `#[cfg(test)]` 模块 `scenario_world_access`。验证：6 个场景各有一个测试；能编译；现在失败。
-- [ ] 6.3 实现和单元测试：client 的 `apply` 和 `modtest::Game::apply` 去掉效果；`Edits::exec` 把放声音转给 `Level::sound_at`；`camera.rs` 处理世界事件的地方开始挥手。验证：`cargo test -p sim --lib --test scenario_world_access`、`cargo test -p client --bins scenario_world_access`、`cargo test -p modtest` 全过。
-- [ ] 6.4 提交前自查并提交：同 2.4，关联写第 6 组。验证：`git status` 干净。
+- [x] 6.1 接口定义，函数体 `todo!()`：`Cmd` 末尾加 `RemoveEffect`、`PlaySound`、`Swing`（D10）；挥手要的那条世界事件；同 5.1 补全匹配 `Cmd` 和世界事件的地方。验证：`cargo build --workspace` 有 `Finished`。
+- [x] 6.2 派子代理写场景测试：规格「去掉效果」「放声音」「挥手」的 6 个场景，前 5 个放 `crates/sim/tests/scenario_world_access.rs`，挥手放 client 的 `#[cfg(test)]` 模块 `scenario_world_access`。验证：6 个场景各有一个测试；能编译；现在失败。
+- [x] 6.3 实现和单元测试：client 的 `apply` 和 `modtest::Game::apply` 去掉效果；`Edits::exec` 把放声音转给 `Level::sound_at`；`camera.rs` 处理世界事件的地方开始挥手。验证：`cargo test -p sim --lib --test scenario_world_access`、`cargo test -p client --bins scenario_world_access`、`cargo test -p modtest` 全过。
+- [x] 6.4 提交前自查并提交：同 2.4，关联写第 6 组。验证：`git status` 干净。
 
 ## 7. 生物的拿走和放回（能力 `world-access`）
 

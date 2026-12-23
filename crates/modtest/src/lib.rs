@@ -503,7 +503,7 @@ impl Game {
     }
 
     /// 像 client 的 `hooks::apply` 那样按顺序执行命令：方块命令和世界、方块实体的 `SetData` 交给 `Edits::run`，
-    /// 玩家的 `SetData` 改 [`Self::player`] 的附件；别的玩家命令（给物品、扣血……）不做。
+    /// 玩家的 `SetData` 改 [`Self::player`] 的附件，去掉效果、挥手照 client 做；别的玩家命令（给物品、扣血……）不做。
     pub fn apply(&mut self, cmds: Vec<Cmd>) {
         let mut blocks = Vec::new();
         for c in cmds {
@@ -515,8 +515,14 @@ impl Game {
                 let list = std::mem::take(&mut blocks);
                 self.edit(|e, _| e.run(list));
             }
-            if let Cmd::SetData { holder: sim::hooks::Holder::Player, key, value } = c {
-                self.player.attachments.set_any(key, &*value.0);
+            match c {
+                Cmd::SetData { holder: sim::hooks::Holder::Player, key, value } => {
+                    self.player.attachments.set_any(key, &*value.0);
+                }
+                // 像 client 的 hooks::apply（mod-interaction-events D10）
+                Cmd::RemoveEffect(e) => self.player.remove_effect(e),
+                Cmd::Swing { offhand } => self.lv.events.push(Ev::Swing { offhand }),
+                _ => {}
             }
         }
         if !blocks.is_empty() {

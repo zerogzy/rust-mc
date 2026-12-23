@@ -439,6 +439,8 @@ impl<'a> Edits<'a> {
                         world::log::warn(format!("SetData：({},{},{}) 没有方块实体，丢掉这条命令（附件类型 {}）", p.x, p.y, p.z, key.id()));
                     }
                 }
+                // 放声音（mod-interaction-events D10，照 Level.playSound）：名字带命名空间，声音系统认 minecraft: 前缀
+                Cmd::PlaySound { name, pos, volume, pitch } => self.lv.sound_at(pos, name.as_str(), volume, pitch),
                 c => self.lv.events.push(crate::level::Event::Cmd(c)),
             }
         }

@@ -84,7 +84,7 @@ impl Fx {
                 Lv::Scatter { pos, stack } => self.world.scatter_from(pos, stack),
                 Lv::Sound { pos, name, volume, pitch } => self.sounds.play(if name.starts_with("entity.lightning") { SND_WEATHER } else { SND_BLOCK }, &name, Some(pos.as_vec3()), volume, pitch),
                 Lv::Rouse { .. } => {}
-                // 挥手命令（mod-interaction-events D10）：第 6 组接到手的动画上
+                // 挥手命令（mod-interaction-events D10）：camera 在这之前已经交给 hooks::swing_cmds
                 Lv::Swing { .. } => {}
                 Lv::Cry { pos, name, volume, pitch } => self.sounds.play(SND_NEUTRAL, name, Some(pos.as_vec3()), volume, pitch),
                 Lv::Bits { id, pos, count } => self.world.bits(pos, id, count),
