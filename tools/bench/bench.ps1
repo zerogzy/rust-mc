@@ -80,6 +80,27 @@ function Stop-Usage([string]$Why) {
 # 进度写到标准错误：标准输出只放最后的 Markdown，重定向（> x.md）或被别的程序抓输出时不混在一起
 function Write-Status([string]$Text) { [Console]::Error.WriteLine($Text) }
 
+# 本机全局的锁：两个 bench.ps1（比如两个会话）同时跑时，一次只让一个跑 exe，免得两边在同一组核上互相抢。
+# 每次运行（等机器空下来、跑、跑完再查）期间拿着，跑完就放，两边的运行交错进行。开头算 SHA256、查 WMI，结尾重算 SHA256，
+# 也会占核和磁盘，同样拿着锁做，不和另一个脚本正在跑的 exe 重叠。
+$benchMutex = [Threading.Mutex]::new($false, 'Global\rmc-bench')
+function Enter-BenchLock {
+    $deadline = (Get-Date).AddMinutes($WaitMinutes)
+    $said = $false
+    while ($true) {
+        try {
+            if ($benchMutex.WaitOne(15000)) { return }
+        } catch {
+            # 上一个拿锁的进程没放锁就结束了：锁归我。别的异常照样往外抛。
+            if ($_.Exception.GetBaseException() -is [Threading.AbandonedMutexException]) { return }
+            throw
+        }
+        if ((Get-Date) -gt $deadline) { [Console]::Error.WriteLine("bench.ps1：等了 $WaitMinutes 分钟，另一个 bench.ps1 还拿着锁（Global\rmc-bench），不跑了。"); exit 1 }
+        if (-not $said) { Write-Status '  等另一个 bench.ps1 跑完这一次'; $said = $true }
+    }
+}
+function Exit-BenchLock { $benchMutex.ReleaseMutex() }
+
 # ---------- 检查输入 ----------
 foreach ($pair in @(@('BaseExe', $BaseExe), @('BaseLabel', $BaseLabel), @('NewExe', $NewExe), @('NewLabel', $NewLabel))) {
     if ([string]::IsNullOrWhiteSpace($pair[1])) { Stop-Usage "缺少 -$($pair[0])" }
@@ -112,6 +133,8 @@ $kind = switch ($exeName) { 'bench_hooks.exe' { 'sim' } 'client.exe' { 'client' 
 if (-not $kind) { Stop-Usage "不认识的基准 $exeName：只认 bench_hooks.exe（sim）和 client.exe（客户端），别的不知道输出怎么读" }
 # bench_hooks 每种情况打印的项（crates/bench_hooks/src/main.rs 的 main 末尾），顺序照它
 $simItems = @('dig', 'explode', 'spawn', 'census', 'randtick')
+# 从这里到客户端的检查结束，算 SHA256、查 WMI，拿着锁做（中途报错退出时进程结束、锁被遗弃，下一个拿锁的照常接手）
+Enter-BenchLock
 $baseHash = (Get-FileHash -LiteralPath $baseExeFull -Algorithm SHA256).Hash
 $newHash = (Get-FileHash -LiteralPath $newExeFull -Algorithm SHA256).Hash
 if ($baseHash -eq $newHash) { Stop-Usage "两个 exe 内容一模一样（SHA256 $($baseHash.Substring(0, 12))），比不出东西" }
@@ -204,6 +227,7 @@ if ($kind -eq 'client') {
     if ($hashes['对照mods'] -ne $hashes['改后mods']) { Stop-Usage "两边 run\mods\ 里的 jar 不一样（对照：$($hashes['对照mods'])；改后：$($hashes['改后mods'])）" }
     $presetHash = $hashes['对照'].Substring(0, 12)
 }
+Exit-BenchLock
 function Test-UserFiles {
     if (-not $presetInfo) { return }
     foreach ($f in $presetInfo.Keys) {
@@ -273,25 +297,6 @@ function Wait-Quiet {
         Start-Sleep -Seconds 15
     }
 }
-# 本机全局的锁：两个 bench.ps1（比如两个会话）同时跑时，一次只让一个跑 exe，免得两边在同一组核上互相抢。
-# 每次运行（等机器空下来、跑、跑完再查）期间拿着，跑完就放，两边的运行交错进行。
-$benchMutex = [Threading.Mutex]::new($false, 'Global\rmc-bench')
-function Enter-BenchLock {
-    $deadline = (Get-Date).AddMinutes($WaitMinutes)
-    $said = $false
-    while ($true) {
-        try {
-            if ($benchMutex.WaitOne(15000)) { return }
-        } catch {
-            # 上一个拿锁的进程没放锁就结束了：锁归我。别的异常照样往外抛。
-            if ($_.Exception.GetBaseException() -is [Threading.AbandonedMutexException]) { return }
-            throw
-        }
-        if ((Get-Date) -gt $deadline) { [Console]::Error.WriteLine("bench.ps1：等了 $WaitMinutes 分钟，另一个 bench.ps1 还拿着锁（Global\rmc-bench），不跑了。"); exit 1 }
-        if (-not $said) { Write-Status '  等另一个 bench.ps1 跑完这一次'; $said = $true }
-    }
-}
-function Exit-BenchLock { $benchMutex.ReleaseMutex() }
 
 # ---------- 跑一次 ----------
 $tmpDir = Join-Path ([IO.Path]::GetTempPath()) "rmc-test-$PID-bench"
@@ -542,13 +547,16 @@ if ($unchecked -eq 2 * $results.Count) {
     exit 1
 }
 
-# 跑的过程中 exe 被重新编过（表里的 SHA256 是开头算的），数字就不知道是哪个 exe 的
+# 跑的过程中 exe 被重新编过（表里的 SHA256 是开头算的），数字就不知道是哪个 exe 的。重算 SHA256、查 WMI 拿着锁做。
+Enter-BenchLock
 foreach ($pair in @(@($baseExeFull, $baseHash), @($newExeFull, $newHash))) {
     if (-not (Test-Path -LiteralPath $pair[0]) -or (Get-FileHash -LiteralPath $pair[0] -Algorithm SHA256).Hash -ne $pair[1]) {
         [Console]::Error.WriteLine("bench.ps1：跑的过程中 $($pair[0]) 变了（被重新编译或删掉），数字不知道是哪个 exe 的，不出结论")
         exit 1
     }
 }
+$os = (Get-CimInstance Win32_OperatingSystem)
+Exit-BenchLock
 
 # 小数位：sim 照 bench_hooks 打印的位数（census 1 位，其余 0 位）；客户端启动、进世界 1 位，帧时间 4 位
 foreach ($k in $good[0].base.Metrics.Keys) {
@@ -560,7 +568,6 @@ $md = [Collections.Generic.List[string]]::new()
 $fmtArgs = { param($s) if ($kind -eq 'client') { (@($s.Args) + @('--offscreen', '--bench', "$Seconds", '--preset', '上次', '--out', '<临时文件>')) -join ' ' } else { @($s.Args) -join ' ' } }
 $md.Add("### $NewLabel 对 $BaseLabel（$($good.Count) 轮交替，$($started.ToString('yyyy-MM-dd HH:mm'))）")
 $md.Add('')
-$os = (Get-CimInstance Win32_OperatingSystem)
 $md.Add("- 机器：$cpuName，$logical 个逻辑核$(if ($gpuName) { "，$gpuName" })，$($os.Caption) $($os.Version)。")
 $md.Add("- 命令：``cmd /c start `"`" /affinity $maskHex /high /wait /b <exe> <参数>``（钉逻辑核掩码 $maskHex、高优先级），由 ``tools/bench/bench.ps1`` 跑。单数轮先跑对照、双数轮先跑改后；每次跑之前等到没有 cargo、rustc、bench_hooks、client 和别的 worktree 下的进程，且 3 秒内全机 CPU 少于 $QuietCpuSeconds 秒（实测各次最多 $($quietMax.ToString('F1', [Globalization.CultureInfo]::InvariantCulture)) 秒）；跑完立刻再查一次进程。")
 foreach ($s in $sides) {
