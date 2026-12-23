@@ -1,5 +1,5 @@
 //! 场景测试：mcwwindows 能力（openspec 变更 mod-registry，任务 10.2、12.2，
-//! 规格 `openspec/changes/mod-registry/specs/mcwwindows/spec.md`）。
+//! 规格 `openspec/specs/mcwwindows/spec.md`）。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
 //! "创造模式物品页"在 `crates/client/src/scenario_mcwwindows.rs`；其余场景都在本文件。

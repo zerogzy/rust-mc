@@ -1,5 +1,5 @@
 //! 场景测试：mod-resources 的「合成配方」里"配方查看界面里有它"（openspec 变更 mod-registry，任务 11.2，
-//! 规格 `openspec/changes/mod-registry/specs/mod-resources/spec.md`，design.md D9、D13）。
+//! 规格 `openspec/specs/mod-resources/spec.md`，design.md D9、D13）。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
 //! 「合成配方」的"合成橡木窗户"和「方块战利品表」在 `crates/sim/tests/scenario_mod_resources.rs`。

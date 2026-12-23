@@ -1,5 +1,5 @@
 //! 场景测试：content-registry 的「装模组不改原版和老模块的编号」（openspec 变更 mod-registry，任务 10.2，
-//! 规格 `openspec/changes/mod-registry/specs/content-registry/spec.md`）。
+//! 规格 `openspec/specs/content-registry/spec.md`）。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
 //! 其余 content-registry 场景在 world / modtest / client 里测。

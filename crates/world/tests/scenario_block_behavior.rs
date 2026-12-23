@@ -1,5 +1,5 @@
 //! block-behavior 能力在 world 层的场景测试（openspec 变更 mod-registry，任务 7.2，
-//! 规格 `openspec/changes/mod-registry/specs/block-behavior/spec.md`）。
+//! 规格 `openspec/specs/block-behavior/spec.md`）。
 //!
 //! 只有「外形、遮挡和挡光在注册时定下 / 不遮挡的方块不剔除邻居的面」一个场景：world 不能用 modtest、sim，
 //! 所以测试方块 `rmc_test_a:watcher` 在本文件里用 `Builder` 注册（和测试模组 `rmc_test_a` 的一样：

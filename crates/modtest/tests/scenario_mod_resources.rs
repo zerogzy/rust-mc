@@ -1,5 +1,5 @@
 //! 场景测试：mod-resources 的「不随程序分发」（openspec 变更 mod-registry，任务 11.2，
-//! 规格 `openspec/changes/mod-registry/specs/mod-resources/spec.md`，design.md D13）。
+//! 规格 `openspec/specs/mod-resources/spec.md`，design.md D13）。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
 //!

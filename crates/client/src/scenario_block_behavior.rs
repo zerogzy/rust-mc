@@ -1,5 +1,5 @@
 //! client 层的方块行为场景测试（openspec 变更 mod-registry，任务 7.2，
-//! 规格 `openspec/changes/mod-registry/specs/block-behavior/spec.md`）。
+//! 规格 `openspec/specs/block-behavior/spec.md`）。
 //!
 //! 只有「计划刻 / 计划刻随存档」：计划刻存在 `LevelData` 里，存档在 client。其余场景在 sim、world 的场景测试里。
 //!

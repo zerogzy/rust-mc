@@ -626,7 +626,7 @@ fn 改玩家的附件() {
 
 // ---------------- 世界事件（openspec 变更 mod-registry，任务 9.3） ----------------
 
-/// 世界加载、保存、卸载事件的场景（规格 `openspec/changes/mod-registry/specs/mod-events/spec.md`
+/// 世界加载、保存、卸载事件的场景（规格 `openspec/specs/mod-events/spec.md`
 /// 「世界加载事件」「世界保存事件」「世界卸载事件」，design.md D7、D8、D13）。
 ///
 /// 约定：
