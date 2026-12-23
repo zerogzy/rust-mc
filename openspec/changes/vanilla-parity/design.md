@@ -75,7 +75,9 @@ client 加一个函数（放 `client/src/hooks.rs`，下文叫 `settle_death`）
 
 这样任何命令执行时，死了的玩家的物品栏都已经掉空了，和原版 `die()` 当场掉一样。`main.rs` 的 `check_death` 去掉撒东西那几行，只管界面。Carry On 抱着的东西照旧在 `camera.rs` 里另外放下。
 
-`Camera::respawn` 把物品栏每一格清空，清掉"掉过了"的标志；选中的格子不动。
+掉出去的顺序照 `Inventory.dropAll`：先主栏第 0 到 35 格，再按 `EquipmentSlot` 的顺序掉副手、盔甲（脚、腿、胸、头）；原版不在这里掉的鼠标上拿着的、合成格、饰品格排在最后。
+
+`Camera::respawn` 把物品栏每一格清空，选中的格子回到 0（新玩家是新的 `Inventory`，`PlayerList.respawn` 不同步选中格），清掉"掉过了"的标志。死的时候是旁观者的，物品栏和选中格整份留着（`restoreFrom` 在旁观者时 `transferInventoryXpAndScore`）。
 
 对死着的玩家执行命令，现有代码已经和原版一样，不用改：`Potion` 加在旧的 `Player` 上，重生换新的就没了（`LivingEntity.addEffect` 不看死活，`restoreFrom` 不带效果）；`Damage` 在 `hurt` 里对死了的玩家不起作用（`LivingEntity.hurtServer`）；`SetData` 改的附件重生时只留标了 `copy_on_death` 的。
 
@@ -85,7 +87,8 @@ client 加一个函数（放 `client/src/hooks.rs`，下文叫 `settle_death`）
 
 - 没有 `keepInventory` 游戏规则，一律当作不保留。
 - NeoForge 的 `LivingDropsEvent`、`PlayerEvent.Clone` 没有对应的事件。
-- 合成格、饰品格里的东西照现在的做法一起掉。
+- 合成格、饰品格、鼠标上拿着的东西照现在的做法一起四散掉出。原版合成格和鼠标上的东西要等重生移除旧玩家时（`Player.remove` → `AbstractContainerMenu.removed`）才往前扔（`drop(stack, false)`）。
+- 在 `fx` 里死的（爆炸、铁砧这类伤害）要到这一刻末尾的 `settle_death` 才掉，原版是 `die` 当场掉；这一刻里重生不会发生，东西不会丢。
 
 ### D4 两条新命令
 
