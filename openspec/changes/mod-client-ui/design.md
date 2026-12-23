@@ -85,8 +85,8 @@
 
 ### D3 按键
 
-- `modapi::client::KeyMapping`：`KeyMapping::new(name, default_key, category)`，`default_key` 是 GLFW 键码（NeoForge 模组传的就是 `GLFW.GLFW_KEY_*`），`-1` 是不绑。里面是 `Arc`，带"记着的点击数"和"是不是按着"两个原子量；`register_key_mapping` 把它记进 `ClientContent` 并原样还给模组，模组留着这个句柄调 `consume_click()`、`is_down()`。
-- GLFW 键码到 `Bind` 的对照表放新文件 `crates/client/src/modkeys.rs`（字母、数字、F1～F12、空格、回车、Tab、方向键、左右 Shift / Ctrl / Alt 等）；表里没有的键码当成不绑，警告含按键名字。
+- `modapi::client::KeyMapping`：`KeyMapping::new(name, default_key, category)`。`default_key` 是 26.3 `InputConstants` 的键码，`-1` 是不绑。26.3 的键码不是 GLFW 的，是 USB HID 的用法码（和 SDL 的扫描码一样）：原版 `Options.java` 里 `key.forward` 是 26（W）、`key.inventory` 是 8（E）、`key.jump` 是 44（空格）、`key.sneak` 是 225（左 Shift）、`key.sprint` 是 224（左 Ctrl）、`key.hotbar.1` 是 30；Carry On 的 jar 里默认键也是 225。`category` 是一个 id（照 `KeyMapping.Category`，原版的是 `minecraft:movement` 这类），标题的语言键是 `key.category.<命名空间>.<路径>`（`Identifier.toLanguageKey("key.category")`）。里面是 `Arc`，带"记着的点击数"和"是不是按着"两个原子量；`register_key_mapping` 把它记进 `ClientContent` 并原样还给模组，模组留着这个句柄调 `consume_click()`、`is_down()`。
+- 26.3 键码到 `Bind` 的对照表放新文件 `crates/client/src/modkeys.rs`（照 USB HID 键盘页的用法码：字母 4～29、数字 30～39、回车 40、Esc 41、退格 42、Tab 43、空格 44、F1～F12 是 58～69、方向键 79～82、左右 Ctrl / Shift / Alt 是 224～230 等；用原版 `Options.java` 的默认键逐个核对）；表里没有的键码当成不绑，警告含按键名字。
 - `Options` 加一个字段 `mod_keys: BTreeMap<String, Bind>`（`#[serde(default)]`，旧文件能读），键是按键名字。启动时模组注册完以后：有记录的用记录，没有的用默认键；保存时只写已注册的名字（照原版 `Options` 只遍历 `keyMappings`）。
 - 按键设置页：内置按键后面按分类列出模组按键，分类标题和按键名走语言文件（模组 jar 里的 `lang`），找不到时显示语言键。改绑走现有的流程，目标从 `Act` 扩成"内置的 `Act` 或模组按键的名字"。
 - 记点击（照 `KeyboardHandler.keyPress`）：`main.rs` 处理键盘事件时，没有界面开着、不是长按重复，每个绑在这个键上的模组按键点击数加一、标成按着；松开时标成没按着。打开界面时所有模组按键标成没按着（照 `Minecraft.setScreen` 里的 `KeyMapping.releaseAll`）。
@@ -108,7 +108,7 @@
   - 松开：先触发松开事件；没取消才调 `sc.mouse_up`。
   - 移动：有鼠标键按着时先触发拖动事件（键是最早按下、还没松开的那个，照 `MouseHandler` 的 `activeButton`）；没取消才调 `sc.mouse_move`。没有键按着时不触发，直接调 `sc.mouse_move`。
   - 滚轮：`sc.wheel` 改成返回"用掉了没有"（照 `Screen.mouseScrolled` 的返回值：面板、切石机配方列表、创造模式物品网格滚动了算用掉）；没用掉才触发滚轮事件。
-- 事件：`MouseButtonEvent { x, y, button, shift }` 加 `cancel()`（照 `ICancellableEvent.setCanceled`）；`MouseScrollEvent { x, y, scroll_y, shift }`。处理器的第二个参数是 `&mut dyn ContainerScreen`。
+- 事件：`MouseButtonEvent { x, y, button, shift }` 加 `cancel()`（照 `ICancellableEvent.setCanceled`）。`button` 照 26.3 的 `MouseButtonInfo`：1 左、2 中、3 右（26.3 不是 GLFW 的 0、1、2；原版 `AbstractContainerScreen` 里 `event.button() == 1` 是左键、`== 3` 是右键）。`click_slot` 的键是另一套编号，照 `AbstractContainerMenu.clicked` 的 `buttonNum`（0 左、1 右），原版用 `getContainerClickButton` 从前一套换过来；`MouseScrollEvent { x, y, scroll_y, shift }`。处理器的第二个参数是 `&mut dyn ContainerScreen`。
 - `ContainerScreen`（trait，照 `AbstractContainerScreen`、`AbstractContainerMenu`、`Slot`，方法是 Mouse Tweaks 的 `IGuiScreenHandler` 用到的那些）：`slot_count()`、`slot_under_mouse(x, y)`、`stack(slot)`、`carried()`、`max_stack_size(slot, stack)`、`may_place(slot, stack)`、`is_player_inventory(slot)`、`is_crafting_output(slot)`、`is_ignored(slot)`、`click_slot(slot, button, shift)`、`disable_rmb_dragging()`。
 - 客户端的实现放新文件 `crates/client/src/gui/modscreen.rs`：包着 `&mut Screen`、`&mut Inventory` 和点击要用的其余东西。`click_slot` 走玩家点一格时的同一段代码（原版 `slotClicked(slot, index, button, PICKUP 或 QUICK_MOVE)`），不经过拖动的状态机；`Screen` 里要把"点一格"从 `mouse_down` / `mouse_up` 里提出来单独成一个方法，两边共用。
 - 只有 `Screen`（带格子的界面）触发；标题、暂停、设置这些界面不触发。JEI 面板、饰品栏这些盖在容器界面上的老模块，照现状先拿走它们自己的点击（`main.rs` 里 `mine` 为真时不交给 `Screen`，也不触发事件）。

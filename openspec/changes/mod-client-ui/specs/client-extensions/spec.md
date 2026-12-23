@@ -21,12 +21,12 @@
 
 ### Requirement: 模组注册按键
 
-照 26.3 `KeyMapping` 和 NeoForge `RegisterKeyMappingsEvent`。按键有名字（语言键）、分类（语言键）、默认键（GLFW 键码，`-1` 是不绑）。注册的按键 SHALL 出现在按键设置页自己的分类下，能改绑；绑定 SHALL 随设置文件保存和读回。设置文件 SHALL 只写已注册的模组按键（照原版 `Options` 只写已注册的）。两个按键同名 SHALL 报错并停止启动；默认键不认识时 SHALL 当成不绑并写一条警告。
+照 26.3 `KeyMapping` 和 NeoForge `RegisterKeyMappingsEvent`。按键有名字（语言键）、分类（一个 id，照 `KeyMapping.Category`，标题的语言键是 `key.category.<命名空间>.<路径>`）、默认键（26.3 `InputConstants` 的键码：W 是 26、E 是 8、K 是 14、左 Shift 是 225；`-1` 是不绑）。注册的按键 SHALL 出现在按键设置页自己的分类下，能改绑；绑定 SHALL 随设置文件保存和读回。设置文件 SHALL 只写已注册的模组按键（照原版 `Options` 只写已注册的）。两个按键同名 SHALL 报错并停止启动；默认键不认识时 SHALL 当成不绑并写一条警告。
 
 #### Scenario: 出现在按键设置里
 
-- **WHEN** 测试模组注册按键 `key.rmc_test_a.ping`，分类 `key.categories.rmc_test_a`，默认键 75（K）
-- **THEN** 按键设置页的条目里有它，分类是 `key.categories.rmc_test_a`，现在的绑定是 K
+- **WHEN** 测试模组注册按键 `key.rmc_test_a.ping`，分类 `rmc_test_a:main`，默认键 14（K）
+- **THEN** 按键设置页的条目里有它，排在标题语言键是 `key.category.rmc_test_a.main` 的分类下，现在的绑定是 K
 
 #### Scenario: 改绑以后保存读回
 
@@ -161,12 +161,12 @@
 
 ### Requirement: 容器界面的鼠标事件
 
-照 NeoForge `ScreenEvent` 的 `MouseButtonPressed.Pre`、`MouseButtonReleased.Pre`、`MouseDragged.Pre`、`MouseScrolled.Post`。容器界面（物品栏、箱子、工作台这类带格子的界面）开着时：按下、松开、按着键移动 SHALL 在界面自己处理之前触发，处理器取消以后界面 SHALL 不再处理这一下；滚轮 SHALL 在界面自己没有用掉这次滚动时触发，不能取消。事件带鼠标位置、键（0 左、1 右、2 中）、Shift 是否按着，滚轮事件带滚动量。别的界面 SHALL 不触发。
+照 NeoForge `ScreenEvent` 的 `MouseButtonPressed.Pre`、`MouseButtonReleased.Pre`、`MouseDragged.Pre`、`MouseScrolled.Post`。容器界面（物品栏、箱子、工作台这类带格子的界面）开着时：按下、松开、按着键移动 SHALL 在界面自己处理之前触发，处理器取消以后界面 SHALL 不再处理这一下；滚轮 SHALL 在界面自己没有用掉这次滚动时触发，不能取消。事件带鼠标位置、键（照 26.3 `MouseButtonInfo`：1 左、2 中、3 右）、Shift 是否按着，滚轮事件带滚动量。别的界面 SHALL 不触发。
 
 #### Scenario: 按下先到模组
 
 - **WHEN** 物品栏开着，第 3 格有 5 个圆石，手上是空的；测试模组订阅按下事件并记下来；在第 3 格上按下左键
-- **THEN** 处理器收到 1 次，键是 0，位置在第 3 格里；之后手上有 5 个圆石
+- **THEN** 处理器收到 1 次，键是 1，位置在第 3 格里；之后手上有 5 个圆石
 
 #### Scenario: 取消以后界面不处理
 
@@ -176,7 +176,7 @@
 #### Scenario: 拖动
 
 - **WHEN** 物品栏开着，按住右键把鼠标从第 3 格移到第 4 格
-- **THEN** 拖动事件至少触发 1 次，键是 1
+- **THEN** 拖动事件至少触发 1 次，键是 3
 
 #### Scenario: 界面用掉的滚轮不触发
 
@@ -195,7 +195,7 @@
 
 ### Requirement: 容器界面接口
 
-鼠标事件 SHALL 带一个容器界面接口，照 26.3 `AbstractContainerScreen`、`AbstractContainerMenu`、`Slot`。能查：格子总数；一个位置下面是哪一格；一格里的物品；手上拿的物品；一格最多能放几个这种物品；这种物品能不能放进这一格；这一格是不是玩家物品栏的；是不是只出不进的结果格；是不是模组不该碰的格子（创造模式的物品网格、摧毁格）。能做：点一格（键、Shift 是否按着），结果 SHALL 和玩家用鼠标点这一格一样；取消这一次右键拖的"松手才平分"。
+鼠标事件 SHALL 带一个容器界面接口，照 26.3 `AbstractContainerScreen`、`AbstractContainerMenu`、`Slot`。能查：格子总数；一个位置下面是哪一格；一格里的物品；手上拿的物品；一格最多能放几个这种物品；这种物品能不能放进这一格；这一格是不是玩家物品栏的；是不是只出不进的结果格；是不是模组不该碰的格子（创造模式的物品网格、摧毁格）。能做：点一格（点击键的编号照 `AbstractContainerMenu.clicked` 的 `buttonNum`，0 是左键、1 是右键；Shift 是否按着），结果 SHALL 和玩家用鼠标点这一格一样；取消这一次右键拖的"松手才平分"。
 
 #### Scenario: 点一格等于鼠标点
 
