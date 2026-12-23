@@ -13,6 +13,9 @@ pub struct Verts {
     pub solids: Vec<Solid>,
     /// 穿在身上的骨骼模型（WarBorn 护甲）：每根骨头的矩阵已经是画的坐标；不显示的骨头 show = false。
     pub geos: Vec<Geo>,
+    /// 模组用世界画图接口画的动物（mod-client-render D3）：动物的数据和摆放矩阵（相对相机、世界朝向，
+    /// 代替"挪到位置"，身体朝向画的时候按动物自己的转）。交给 mobs.rs 和世界里的动物一起画。
+    pub beasts: Vec<(sim::mob::Mob, Mat4)>,
 }
 
 pub struct Geo {

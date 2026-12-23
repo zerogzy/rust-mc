@@ -36,6 +36,7 @@ mod survey;
 mod projector;
 mod hooks;
 mod modclient;
+mod modworld;
 mod panel;
 mod timeline;
 mod stars;
@@ -58,6 +59,8 @@ mod scenario_mcwwindows;
 mod scenario_incontrol_rules;
 #[cfg(test)]
 mod scenario_client_extensions;
+#[cfg(test)]
+mod scenario_client_render_extensions;
 mod sound;
 mod inventory;
 mod curio;

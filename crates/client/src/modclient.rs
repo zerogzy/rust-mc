@@ -62,6 +62,9 @@ impl LocalPlayer for ClientPlayer<'_> {
     fn natural_regeneration(&self) -> bool {
         true
     }
+    fn attachments(&self) -> &modapi::Attachments {
+        &self.player.attachments
+    }
 }
 
 /// 客户端每刻事件（照 NeoForge `ClientTickEvent.Post`）：按模组列表顺序调 `lv.hooks` 里的客户端每刻处理器。

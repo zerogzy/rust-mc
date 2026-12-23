@@ -51,13 +51,13 @@
 
 ## 3. 世界画图接口和画手之前的事件（`client-render-extensions` 的「世界画图接口」「画手之前的事件」）
 
-- [ ] 3.1 派子代理写场景测试 `crates/client/src/scenario_client_render_extensions.rs`（`#[cfg(test)]` 模块，`main.rs` 加 `mod` 一行）：「画手之前的事件」6 个；「世界画图接口」里不依赖层的部分先用画手事件验证，依赖层的 4 个留到第 4 组一起通过。"不取消时和原来一样"和 1.5 的对照数据比。验证：测试能编译，运行时失败。
-- [ ] 3.2 实现 `crates/client/src/modworld.rs`（`WorldGraphics` 的客户端实现，design.md D3）；`Hands::build` 里触发画手事件、处理取消（design.md D2）。这一步 `Hands::build` 开头 Carry On 的分支和 `carry` 参数还留着。验证：「画手之前的事件」6 个场景通过；`cargo test -p client --bins hand` 现有测试不改、通过。提交。
+- [x] 3.1 派子代理写场景测试 `crates/client/src/scenario_client_render_extensions.rs`（`#[cfg(test)]` 模块，`main.rs` 加 `mod` 一行）：「画手之前的事件」6 个；「世界画图接口」里不依赖层的部分先用画手事件验证，依赖层的 4 个留到第 4 组一起通过。"不取消时和原来一样"和 1.5 的对照数据比。验证：测试能编译，运行时失败。
+- [x] 3.2 实现 `crates/client/src/modworld.rs`（`WorldGraphics` 的客户端实现，design.md D3）；`Hands::build` 里触发画手事件、处理取消（design.md D2）。这一步 `Hands::build` 开头 Carry On 的分支和 `carry` 参数还留着。验证：「画手之前的事件」6 个场景通过；`cargo test -p client --bins hand` 现有测试不改、通过。提交。
 
 ## 4. 玩家模型的层、姿势的后处理和渲染状态（`client-render-extensions` 的「玩家模型的层」其余场景、「玩家模型姿势的后处理」「渲染时能读的玩家状态」）
 
-- [ ] 4.1 先搜出 `player_model::build` 和 `pose` 的全部调用处（含 `realcam.rs`、`gui/preview.rs`、影子），列进 `review.md`。派子代理在 `crates/client/src/scenario_client_render_extensions.rs` 加这三个需求的场景和第 3 组留下的 4 个；"没有处理器时不变"和 1.5 的对照数据比。验证：测试能编译，运行时失败。
-- [ ] 4.2 实现 design.md D4、D5、D6：`build` 和 `pose` 加模组渲染的上下文参数、各调用处都传；层在写死的附加物之后调，`Show::Head`、`Show::Body` 不调；`pose()` 末尾调姿势处理器；现算渲染状态（先用原版 `AvatarRenderer.extractRenderState` 核对那几个标志）；`LocalPlayer::attachments` 的客户端实现。用原版 `LivingEntityRenderer.submit` 核对层进入时的变换，必要时补换算。这一步 `pose()` 里 Carry On 的手臂分支还留着。验证：本组和第 3 组留下的场景全部通过；`cargo test -p client --bins player_model`、`realcam` 现有测试不改、通过。提交。
+- [x] 4.1 先搜出 `player_model::build` 和 `pose` 的全部调用处（含 `realcam.rs`、`gui/preview.rs`、影子），列进 `review.md`。派子代理在 `crates/client/src/scenario_client_render_extensions.rs` 加这三个需求的场景和第 3 组留下的 4 个；"没有处理器时不变"和 1.5 的对照数据比。验证：测试能编译，运行时失败。
+- [x] 4.2 实现 design.md D4、D5、D6：`build` 和 `pose` 加模组渲染的上下文参数、各调用处都传；层在写死的附加物之后调，`Show::Head`、`Show::Body` 不调；`pose()` 末尾调姿势处理器；现算渲染状态（先用原版 `AvatarRenderer.extractRenderState` 核对那几个标志）；`LocalPlayer::attachments` 的客户端实现。用原版 `LivingEntityRenderer.submit` 核对层进入时的变换，必要时补换算。这一步 `pose()` 里 Carry On 的手臂分支还留着。验证：本组和第 3 组留下的场景全部通过；`cargo test -p client --bins player_model`、`realcam` 现有测试不改、通过。提交。
 
 ## 5. Carry On 的画法搬成模组（`carryon` 的「Carry On 在模组列表里」「不装时搬不起来」「第一人称的画法」「第三人称的层」「手臂姿势」；删老写法和加模组在同一个提交里）
 
