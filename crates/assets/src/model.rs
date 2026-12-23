@@ -273,12 +273,12 @@ impl Tex {
     }
 
     /// uv 矩形里有没有（全透明, 半透明）像素。取整照原版 `SpriteContents.computeTransparency`：
-    /// 下界 floor、上界 ceil，不加容差；超出贴图的部分截掉。
+    /// 下界 floor、上界 ceil，不加容差；区间是空的一个像素也不看（算不透明，`NativeImage.computeTransparency`）；
+    /// 超出贴图的部分截掉（26.3 这时烘焙失败，见 vanilla-parity design.md D9）。
     fn transparency(&self, u0: f32, v0: f32, u1: f32, v1: f32) -> (bool, bool) {
-        let lo = |a: f32, n: u32| ((a * n as f32).floor().max(0.0) as u32).min(n - 1);
-        let hi = |a: f32, n: u32| ((a * n as f32).ceil().max(1.0) as u32).min(n);
-        let (x0, y0) = (lo(u0, self.w), lo(v0, self.h));
-        let (x1, y1) = (hi(u1, self.w).max(x0 + 1), hi(v1, self.h).max(y0 + 1));
+        let at = |a: f32, n: u32| (a.max(0.0) as u32).min(n);
+        let (x0, y0) = (at((u0 * self.w as f32).floor(), self.w), at((v0 * self.h as f32).floor(), self.h));
+        let (x1, y1) = (at((u1 * self.w as f32).ceil(), self.w), at((v1 * self.h as f32).ceil(), self.h));
         let (mut none, mut half) = (false, false);
         for f in 0..self.frames {
             for y in y0..y1 {
@@ -514,6 +514,17 @@ mod tests {
         assert_eq!(t.face_transparency([0.0, 0.0, 4.0, 1.0]), (false, false), "上界正好 4 不盖住第 4 列");
         let t = tex(1, &[(0, 0, 3, 128)]);
         assert_eq!(t.face_transparency([0.0, 2.5, 1.0, 3.5]), (false, true), "v 方向同样 floor、ceil");
+    }
+
+    /// uv 宽或高为 0、落在像素边界上：一个像素也不看，算不透明（`NativeImage.computeTransparency` 的循环不进）。
+    #[test]
+    fn transparency_empty_range() {
+        let t = tex(1, &[(0, 0, 0, 0), (0, 4, 0, 0), (0, 15, 15, 128)]);
+        assert_eq!(t.face_transparency([0.0, 0.0, 0.0, 0.0]), (false, false));
+        assert_eq!(t.face_transparency([4.0, 0.0, 4.0, 16.0]), (false, false));
+        assert_eq!(t.face_transparency([0.0, 16.0, 16.0, 16.0]), (false, false));
+        assert_eq!(t.face_transparency([16.0, 0.0, 16.0, 16.0]), (false, false));
+        assert_eq!(t.face_transparency([4.5, 0.0, 4.5, 1.0]), (true, false), "不在边界上的 0 宽：floor、ceil 盖住第 4 列");
     }
 
     /// uv 左右、上下颠倒时取最小和最大。
