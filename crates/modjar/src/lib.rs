@@ -214,7 +214,8 @@ pub fn parse_mods_toml(text: &str) -> Vec<(String, String)> {
         let line = line.trim();
         if line.starts_with('[') {
             flush(&mut cur, &mut out);
-            if line == "[[mods]]" {
+            // 表头后面可以跟 # 注释（Carry On 的 jar 写的是 `[[mods]] #mandatory`）
+            if line.split('#').next().unwrap_or("").trim() == "[[mods]]" {
                 cur = Some((None, None));
             }
             continue;
@@ -264,6 +265,13 @@ mod tests {
     fn toml_reads_first_mods_table() {
         let t = "modLoader=\"javafml\"\nlicense='x'\n[[mods]]\nmodId=\"a_mod\" # 注释\nversion='1.2'\n[[dependencies.a_mod]]\nmodId=\"neoforge\"\nversion=\"[1,)\"\n";
         assert_eq!(parse_mods_toml(t), vec![("a_mod".to_string(), "1.2".to_string())]);
+    }
+
+    /// 表头后面跟注释（Carry On 2.12.4 的写法）照样认；别的表头后面跟注释也照样不算。
+    #[test]
+    fn toml_header_with_comment() {
+        let t = "modLoader = \"javafml\" #mandatory\n[[mods]] #mandatory\nmodId = \"carryon\" #mandatory\nversion = \"2.12.4\" #mandatory\n[[mixins]] # x\nconfig = \"a.json\"\n[[dependencies.carryon]] #optional\nmodId = \"neoforge\" #mandatory\n";
+        assert_eq!(parse_mods_toml(t), vec![("carryon".to_string(), "2.12.4".to_string())]);
     }
 
     /// 解压后超过 MAX_ENTRY 的条目不读（压缩后只有几十 KB 的一串 0，像解压炸弹），别的条目照读。
