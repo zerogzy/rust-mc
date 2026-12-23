@@ -16,6 +16,20 @@ fn game() -> (Game, RulesDir) {
     (g, rules)
 }
 
+/// `Edits::set`、`update_shape` 先看 `behavior::any()` 再查是不是 `Kind::Mod`，靠的是：装了模组以后，每个 `Kind::Mod`
+/// 方块都有行为，`any()` 为真（不装模组时没有 `Kind::Mod` 由 sim 的单元测试 `vanilla_never_mod` 守着）。
+#[test]
+fn every_mod_kind_block_has_behavior() {
+    let (_g, _r) = game();
+    let r = reg();
+    let modded: Vec<(usize, &world::blocks::Block)> = r.blocks.iter().enumerate().filter(|(_, b)| sim::level::kind(b.base) == sim::level::Kind::Mod).collect();
+    assert!(!modded.is_empty(), "测试模组没有 Kind::Mod 方块，测不到");
+    assert!(sim::behavior::any(), "有 Kind::Mod 方块，behavior::any() 却为假");
+    for (i, b) in modded {
+        assert!(sim::behavior::of(i as u16).is_some(), "{} 是 Kind::Mod 却没有行为", b.name);
+    }
+}
+
 /// 邻居变化按 26.3 `NeighborUpdater.UPDATE_ORDER` 发：W E DOWN UP N S。
 #[test]
 fn neighbor_changed_order() {
