@@ -30,6 +30,8 @@ pub use sim::mob::Kind;
 pub use sim::vitals::Effect;
 pub use world::blocks::reg;
 pub use world::{AIR, BlockId, id_of};
+// 方块实体和通用容器（mod-item-blockentity，design.md D4、D7）
+pub use sim::block_entity::{BlockEntityType, OpenerFn};
 
 // mod-interaction-events：交互事件（design.md D1）
 pub use sim::hooks::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Living, LivingDamagePost, LivingDeath, PlayerClone, TriState};

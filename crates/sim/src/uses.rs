@@ -633,6 +633,13 @@ impl Edits<'_> {
     pub fn view(&mut self, m: &Menu, open: bool) {
         let p = m.pos();
         let id = self.get(p);
+        // 模组方块实体的开关回调（mod-item-blockentity design.md D8）；不带方块实体的模组方块下面也是什么都不做
+        if kind(id) == Kind::Mod {
+            if let (Menu::Chest(..), Some(t)) = (m, crate::block_entity::of_state(id)) {
+                self.mod_view(p, t, open);
+            }
+            return;
+        }
         if matches!(m, Menu::Chest(..) | Menu::Device(_)) && crate::furniture::has_entity(kind(id)) {
             let be = self.entity(p);
             let was = be.viewers;

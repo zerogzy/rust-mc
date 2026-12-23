@@ -6,6 +6,7 @@
 pub mod attach;
 pub mod backpack;
 pub mod behavior;
+pub mod block_entity;
 pub mod collide;
 pub mod farm;
 pub mod firework;
