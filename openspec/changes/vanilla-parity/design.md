@@ -199,7 +199,7 @@ pub fn dig(&mut self, p: IVec3, who: &Actor) -> bool {
 `dig_replaced`（新函数，标 `#[inline(never)]`，不挤热路径）照 `destroyBlock` 事件之后的部分，用记下的状态 `id`：
 
 1. `Event::Broke { pos, id }`（`playerWillDestroy` 按记下的状态出粒子和声音，不看这一格现在是什么；`id` 是火时照 `destroy_by` 不发）。
-2. `now` 是这一格现在的方块，`left = leftover(now)`（`level.getFluidState(pos)`）。`now == left` 时这一格已经是空的：`removeBlock` 返回 false，不掉东西，不发掉落事件和方块被破坏事件，到此为止。
+2. `now` 是这一格现在的方块，`left` 是 `level.getFluidState(pos).createLegacyBlock()`：`now` 本身是液体（水、岩浆，`Kind::Liquid`）时就是 `now`，否则是 `leftover(now)`（含水的留下水，别的是空气；`leftover` 对液体返回空气，所以液体要单独判断）。`now == left` 时这一格已经是空的：`removeBlock` 返回 false，不掉东西，不发掉落事件和方块被破坏事件，到此为止。
 3. 生存模式：`harvest = can_harvest(工具, id)`；掉落列表在移除之前算（`harvest` 为真时 `drops(p, id, 工具)`，读到的方块实体是这一格现在的，对应原版"事件之后才读方块实体"）。
 4. `set(p, left)`（标志位 `UPDATE_ALL`），把现在的方块移除。
 5. 生存模式：发掉落事件（列表是第 3 步算的，采集不了时是空的，和 `destroy_by` 现在的规则一样），按列表掉。创造模式不掉、不发掉落事件。
