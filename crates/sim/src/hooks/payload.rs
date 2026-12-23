@@ -51,8 +51,18 @@ impl<T: Send + 'static> Payload<T> {
 
     /// 发出一条（`ClientPacketDistributor.sendToServer`）：进队列，下一个世界刻开始时送达。
     pub fn send_to_server(&self, value: T) {
-        let _ = (value, self.kind, &self.queue);
-        todo!("mod-interaction-events 第 9 组")
+        self.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push_back((self.kind, Box::new(value)));
+    }
+}
+
+/// 处理器 panic 时写"处理消息 `<名字>` 时出错"（名字的命名空间就是注册它的模组），像事件处理器那样；panic 照样往上传。
+struct Blame(Identifier);
+
+impl Drop for Blame {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            world::log::error(format!("模组 {} 处理消息 {} 时出错", self.0.namespace(), self.0));
+        }
     }
 }
 
@@ -60,6 +70,25 @@ impl<T: Send + 'static> Payload<T> {
 /// 调处理器。返回交出的命令（按消息的先后），由调用方照现有规则执行。client 每刻在受伤、死亡、重生的分发之后、玩家每刻
 /// 事件之前调；队列空时什么也不做、不分配。
 pub fn deliver_payloads(lv: &mut Level, view: &dyn View, actor: &Actor) -> Vec<Cmd> {
-    let _ = (lv, view, actor);
-    todo!("mod-interaction-events 第 9 组")
+    let hooks = lv.hooks.clone();
+    let due: Vec<Queued> = {
+        let mut q = hooks.payload_queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if q.is_empty() {
+            return Vec::new();
+        }
+        q.drain(..).collect()
+    };
+    let mut cmds = Vec::new();
+    for (kind, value) in due {
+        let Some(t) = hooks.payloads.get(kind) else { continue };
+        let (rng, out) = {
+            let mut ctx = Ctx::new(view, lv.world_info(), &lv.census, lv.hook_rng, 1).with_data(lv.sources(Some(actor)));
+            let _blame = Blame(t.name);
+            (t.handler)(value, actor, &mut ctx);
+            ctx.finish()
+        };
+        lv.hook_rng = rng;
+        cmds.extend(out);
+    }
+    cmds
 }

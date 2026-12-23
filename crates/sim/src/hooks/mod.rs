@@ -197,8 +197,19 @@ impl Registrar<'_> {
     /// design.md D12）：`handler(内容, 发消息的玩家, 上下文)`。同一个名字注册两次由 `build` 报错，报错里含有这个名字。
     /// 返回的句柄拿去发（[`Payload::send_to_server`]）。
     pub fn play_to_server<T: Send + 'static>(&mut self, path: &str, handler: impl for<'a, 'b> Fn(T, &Actor<'a>, &mut Ctx<'b>) + Send + Sync + 'static) -> Payload<T> {
-        let _ = (path, handler);
-        todo!("mod-interaction-events 第 9 组")
+        let id = self.own_id("消息", path).unwrap_or(Identifier::AIR);
+        if id != Identifier::AIR && self.hooks.payloads.iter().any(|p| p.name == id) {
+            self.errors.push(format!("模组 {} 注册消息 {id}：这个名字已经注册过了", self.mod_id));
+        }
+        // 重名时也占一个序号（build 会报错，不会真用到），句柄和处理器的序号总是对得上
+        let kind = self.hooks.payloads.len();
+        let handler: payload::PayloadHandler = Box::new(move |v, actor, ctx| {
+            if let Ok(v) = v.downcast::<T>() {
+                handler(*v, actor, ctx);
+            }
+        });
+        self.hooks.payloads.push(payload::PayloadType { name: id, handler });
+        Payload::new(id, kind, self.hooks.payload_queue.clone())
     }
 
     /// `<模组 id>:<path>`；路径不合法时记下错误（带模组 id 和路径）。
@@ -451,7 +462,7 @@ impl Hooks {
 
     /// 退出世界时调：丢掉还没送达的消息，不带进下一个世界（design.md D12）。
     pub fn clear_payloads(&self) {
-        todo!("mod-interaction-events 第 9 组")
+        self.payload_queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     }
 
     /// 事件 `E` 有几个处理器。

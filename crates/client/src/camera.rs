@@ -529,6 +529,8 @@ impl Controller {
                 }
                 // 受伤、死亡、重生事件（mod-interaction-events D6），排在玩家每刻事件之前
                 crate::hooks::life_tick(&mut self.life, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
+                // 客户端发给服务端的消息（mod-interaction-events D12），也在玩家每刻事件之前
+                crate::hooks::payload_tick(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
                 crate::hooks::player_tick(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
                 crate::backpack::work::tick(&mut self.pack_work, self.ticks, &mut self.player, &mut self.inv, &mut self.lv, &mut fx.world.items);
                 self.warborn.tick(&mut self.player, &self.inv, self.ticks);

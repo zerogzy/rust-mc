@@ -210,6 +210,8 @@ pub fn close(sv: &mut Option<save::Save>, streamer: &mut Streamer, lod: &LodStre
     if camera.lv.hooks.has::<sim::hooks::LevelUnload>() {
         fire_unload(streamer, lod, camera);
     }
+    // 还没送达的客户端消息丢掉，不带进下一个世界（事件总线各个世界共用；mod-interaction-events D12）
+    camera.lv.hooks.clear_payloads();
 }
 
 /// 世界卸载事件：最后一次保存以后触发，交出的命令丢掉。

@@ -66,6 +66,8 @@ mod scenario_interaction_events_life;
 mod scenario_world_access;
 #[cfg(test)]
 mod scenario_interaction_events_items;
+#[cfg(test)]
+mod scenario_mod_payloads;
 mod sound;
 mod inventory;
 mod curio;

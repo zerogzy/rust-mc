@@ -76,10 +76,10 @@
 
 ## 9. 客户端到服务端的消息（能力 `mod-payloads`）
 
-- [ ] 9.1 接口定义，函数体 `todo!()`：新文件 `crates/sim/src/hooks/payload.rs` 放 `Payload<T>`；`Registrar` 末尾加 `play_to_server`；`Hooks` 末尾加队列；`modapi` 末尾加导出（D12）。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 9.2 派子代理写场景测试：规格「注册客户端到服务端的消息」「发送和送达」的 6 个场景。注册的 2 个和能用 `modtest::Game` 推的放 `crates/sim/tests/scenario_mod_payloads.rs`，要进出世界的放 client 的 `#[cfg(test)]` 模块 `scenario_mod_payloads`。验证：6 个场景各有一个测试；能编译；现在失败。
-- [ ] 9.3 实现和单元测试：注册和重名检查；发送进队列；client 每刻在玩家每刻事件之前送达、执行命令；退出世界清空；`modtest::Game::tick` 跟上。实现前对照 NeoForge 的 `PayloadRegistrar.playToServer`、`ClientPacketDistributor.sendToServer`。验证：`cargo test -p sim --lib --test scenario_mod_payloads`、`cargo test -p client --bins scenario_mod_payloads`、`cargo test -p modtest` 全过。
-- [ ] 9.4 提交前自查并提交：同 2.4，关联写第 9 组。验证：`git status` 干净。
+- [x] 9.1 接口定义，函数体 `todo!()`：新文件 `crates/sim/src/hooks/payload.rs` 放 `Payload<T>`；`Registrar` 末尾加 `play_to_server`；`Hooks` 末尾加队列；`modapi` 末尾加导出（D12）。验证：`cargo build --workspace` 有 `Finished`。
+- [x] 9.2 派子代理写场景测试：规格「注册客户端到服务端的消息」「发送和送达」的 6 个场景。注册的 2 个和能用 `modtest::Game` 推的放 `crates/sim/tests/scenario_mod_payloads.rs`，要进出世界的放 client 的 `#[cfg(test)]` 模块 `scenario_mod_payloads`。验证：6 个场景各有一个测试；能编译；现在失败。
+- [x] 9.3 实现和单元测试：注册和重名检查；发送进队列；client 每刻在玩家每刻事件之前送达、执行命令；退出世界清空；`modtest::Game::tick` 跟上。实现前对照 NeoForge 的 `PayloadRegistrar.playToServer`、`ClientPacketDistributor.sendToServer`。验证：`cargo test -p sim --lib --test scenario_mod_payloads`、`cargo test -p client --bins scenario_mod_payloads`、`cargo test -p modtest` 全过。
+- [x] 9.4 提交前自查并提交：同 2.4，关联写第 9 组。验证：`git status` 干净。
 
 ## 10. 收尾
 

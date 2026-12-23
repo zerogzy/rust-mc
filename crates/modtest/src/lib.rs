@@ -436,6 +436,7 @@ impl Game {
     }
 
     /// 世界走 `n` 刻（`Level::tick`：计划刻、随机刻、方块实体……），改动写回测试世界。随机刻在玩家所在区块周围 2 个区块内。
+    /// 每刻开头像 client 那样：受伤、死亡、重生事件 → 客户端消息送达 → 玩家每刻事件（mod-interaction-events D6、D12）。
     pub fn tick(&mut self, n: u32) {
         for _ in 0..n {
             // 像 client 的 hooks::life_tick：这一刻开始时分发受伤、死亡、重生事件（mod-interaction-events D6）
@@ -445,6 +446,15 @@ impl Game {
                 sim::hooks::life_events(&mut self.lv, &self.world, &mut self.life, &who, hurts)
             };
             self.apply(cmds);
+            // 再像 client 那样送达客户端消息（D12）、触发玩家每刻事件；交出的命令照 client 的路子以 Event::Cmd 放进
+            // lv.events（Game 没有物品栏，测试用 take_cmds 取、要执行的自己 apply）
+            let cmds = {
+                let who = Actor { player: &self.player, held: self.held, offhand: self.offhand, armor: self.armor };
+                sim::hooks::deliver_payloads(&mut self.lv, &self.world, &who)
+            };
+            self.lv.events.extend(cmds.into_iter().map(Ev::Cmd));
+            let f = self.player_tick(self.lv.time);
+            self.lv.events.extend(f.cmds.into_iter().map(Ev::Cmd));
             // 生物命令最迟在下一刻的生物更新之前生效；tick 不走生物更新，在这里做掉（mod-interaction-events D11）
             self.mobs.run_level_cmds(&mut self.lv);
             let center = self.player.pos.floor().as_ivec3();

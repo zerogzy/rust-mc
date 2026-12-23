@@ -369,8 +369,13 @@ pub fn life_tick(life: &mut sim::hooks::Life, p: &mut Player, inv: &mut Inventor
 /// 客户端到服务端的消息送达（design.md D12）：每刻在 [`life_tick`] 之后、[`player_tick`] 之前调，经
 /// `sim::hooks::deliver_payloads` 按发出的先后交给处理器，交出的命令当场执行。队列空时什么也不做。
 pub fn payload_tick(p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
-    let _ = (p, inv, w, lv, note);
-    todo!("mod-interaction-events 第 9 组")
+    let cmds = {
+        let who = actor(p, inv);
+        sim::hooks::deliver_payloads(lv, &Sight(&*w), &who)
+    };
+    if !cmds.is_empty() {
+        apply(cmds, p, inv, w, lv, note);
+    }
 }
 
 /// 捡起之前的事件（design.md D7，NeoForge `ItemEntityPickupEvent.Pre`）：返回处理器定的 `can_pickup`。调用方先判过有人订阅。
