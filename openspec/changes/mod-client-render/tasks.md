@@ -2,7 +2,16 @@
 
 每组是一个功能。组内先写接口定义（函数体 `todo!()`），派子代理写场景测试，再写实现和单元测试；单项测试通过后一起提交，接着做下一组。失败的场景测试不单独提交。审查记录写进本变更目录的 `review.md`。
 
-本变更在三天冲刺里做，例外见 `docs/冲刺.md`：不排源码对照、逐组跑分、测波动；统一审查只一轮；全量测试和端到端过了不等用户确认，直接归档合回 main。它在客户端线第 1 段 `mod-client-ui` 合回 main 之后开始，在同一个 worktree `C:\Users\12953\Desktop\rust-mc-wt\client-ui` 里做。目标是开始后 8 小时内合回 main，最晚不超过 2026-12-25 08:00。
+本变更在三天冲刺里做，例外和几个会话同时做的规矩见 `docs/冲刺.md`（和本文件对不上时以它为准）：不排源码对照、逐组跑分、测波动；不派审查子代理，任务做完主代理自查一次；测试子代理一个只做一件事、可以同时派几个；全量测试和端到端过了不等用户确认，直接归档合回 main。它在自己的 worktree `C:\Users\12953\Desktop\rust-mc-wt\client-render` 里做，和 `mod-client-ui` 同时进行，不等它合回。目标是开始后 8 小时内合回 main，最晚不超过 2026-12-25 08:00。
+
+和 `mod-client-ui` 的衔接：
+
+- 第 1 组不依赖它，现在就做。
+- 第 2 组要用它 2.3 的提交（`modapi::client` 的全部接口定义、扩展槽、`modtest::client`）。做完第 1 组后看 `git log change/mod-client-ui` 里有没有 2.3 的提交（提交说明的关联写着第 2 组），有就 `git merge change/mod-client-ui`；没有就先做 4.1 的搜索、读第 3、4 组要照的原版源码，每 10 分钟看一次。
+- 第 4 组里 `LocalPlayer` 的客户端实现要用它 4.3 的提交，第 6 组要用它第 7 组的提交（`modkeys.rs`）：到那一步再合一次。对方还没做到的，先做本变更不依赖它的部分。
+- 每次合进来以后先 `cargo check --workspace --all-targets`：本变更给 `LocalPlayer` 加了两个方法，对方新写的实现里缺的由本变更补上。
+- `mod-client-ui` 合回 main 以后才能做 7.4 起的几项（从 7.4 起照 `docs/冲刺.md` 用 `merge.lock`）；它还没合回时，先做 7.1～7.3 和 7.8。
+- `vanilla-parity` 可能先合回 main，它在 `crates/client/src/scenario_mod_events.rs` 里加了"Carry On 搬起时不触发右键方块事件"的测试。5.4、6.2 改了搬起的条件以后，那个测试里搬起的前提（模组列表里有 `carryon`、按着 Carry On 的键）要跟着补上，断言不改。
 
 砍线（按这个顺序，各自独立）：
 
@@ -28,7 +37,7 @@
 
 ## 1. 准备（分支、运行文件、改动前的对照数据；不写场景测试：没有新行为）
 
-- [ ] 1.1 确认 `mod-client-ui` 已经合回 main（`git log --first-parent -3 origin/main` 里有它的合并提交）。在本 worktree 里 `git fetch origin`、`git switch change/mod-client-render`、`git merge main`。验证：`openspec list` 里有 `mod-client-render`、没有 `mod-client-ui`；`cargo build --workspace` 有 `Finished`。
+- [ ] 1.1 确认本 worktree：在 `C:\Users\12953\Desktop\rust-mc-wt\client-render` 里，分支是 `change/mod-client-render`，`git status` 干净；`git fetch origin`、`git merge origin/main`。确认运行文件在：`run/presets/上次.json`、`shaders/vanilla/`、`run/mods/` 下窗户的 jar（缺的从主工作区复制，只复制不改原件）。照 `docs/冲刺.md` 先数 `rustc` 进程，再 `cargo build --workspace`。验证：`openspec list` 里有 `mod-client-render`；编译输出里有 `Finished`。
 - [ ] 1.2 Carry On 的 jar：从 `C:\Users\12953\Desktop\rust-mc-wt\jars\carryon-neoforge-26.3-2.12.4.jar` 复制到本 worktree 的 `run/mods/`（那个目录里没有就从 Modrinth 的 carry-on 项目下 26.3 NeoForge 的 2.12.4 版，下载时不带任何个人信息）。验证：文件 379,779 字节，sha1 和 `rust-mc-wt\jars\SHA1.txt` 里记的一样；`git status --short` 里没有它。
 - [ ] 1.3 确认能读字节码：`javap -c -p -classpath <jar>` 读 `CarriedObjectRender` 和 `CarryingItemRenderLayer`（先用 `python -I` 列 jar 目录找到完整类名），输出写到会话的临时目录。把规格里 `carryon` 的「第一人称的画法」「第三人称的层」「手臂姿势」的数值和字节码逐条核对，对不上的先改规格（单独提交）。验证：核对结果（对上，或改了哪几处）记进 `review.md`。
 - [ ] 1.4 改动前的对照截图：用现有的 release 客户端（`client.exe` 的修改时间晚于 1.1 的合并；不是就先 `cargo build --release -p client`）带 `--offscreen --preset 上次` 跑 `--ui-test carry:block`、`carry:block3`、`carry:block5`、`carry:beast`、`carry:beast3`，截图存到会话的临时目录（不进仓库）。照让路规矩拿 `e2e.lock`。验证：5 张截图都在，自己看过：方块和羊在胸前。
@@ -66,7 +75,7 @@
 ## 7. 收尾
 
 - [ ] 7.1 场景对照表：把两份规格的每个场景和对应的测试文件、测试名列成表，写在 `review.md` 开头；没有测试的补上，补不了的写明由端到端的哪一步覆盖。砍掉的在这里写明。验证：表里的场景数和规格一样（用 `openspec show mod-client-render --json --deltas-only` 数）。
-- [ ] 7.2 统一审查，只做一轮：功能、稳定和性能各派一个只读子代理，给它们 `git diff main...HEAD`、本变更的规格和 design.md、7.1 的对照表。稳定和性能审查的重点：处理器里拿锁以后会不会再进同一把锁；画手和画玩家模型每帧有没有新的分配；`build` 和 `pose` 的调用处有没有漏传上下文（漏了就是那条路径上模组的层和姿势不生效）；删掉 `Player.hold` 以后有没有别处还依赖它；不装 `carryon` 时已经搬着东西的存档能不能读、能不能放下。功能审查的重点：每个场景都有测试、测试没被削弱；Carry On 的变换抽查和字节码对不对得上。意见记进 `review.md`。只采纳三类：会崩或卡死、会坏存档或丢数据、展示时看得出来。采纳的改完、单项测试通过后单独提交，不再送审；其余的逐条记进 `debt.md`。验证：每条意见在 `review.md` 里都有"采纳"或"记 debt"的结论；采纳的都有对应的提交。
+- [ ] 7.2 自查，只做一次，不派审查子代理（`docs/冲刺.md` 例外 2）：主代理自己通读 `git diff main...HEAD`，对着 7.1 的对照表看每个场景都有测试、测试没被削弱。重点看：处理器里拿锁以后会不会再进同一把锁；画手和画玩家模型每帧有没有新的分配；`build` 和 `pose` 的调用处有没有漏传上下文（漏了就是那条路径上模组的层和姿势不生效）；删掉 `Player.hold` 以后有没有别处还依赖它；不装 `carryon` 时已经搬着东西的存档能不能读、能不能放下；Carry On 的变换抽查和字节码对不对得上。查了什么、查出什么记进 `review.md`。只改三类：会崩或卡死、会坏存档或丢数据、展示时看得出来。改完、单项测试通过后单独提交，不查第二遍；其余的逐条记进 `debt.md`。验证：查出的每条在 `review.md` 里都有"改了"或"记 debt"的结论；改了的都有对应的提交。
 - [ ] 7.3 `docs/总纲/计划.md`「进度」的「模组接口」小节加一行，写本变更做了什么、试点是什么、逻辑没迁。单独提交。验证：`git diff HEAD~1 --stat` 只有这个文件。
 - [ ] 7.4 把最新的 main 合进分支：`git merge main`（不用 rebase）。和 sim 线的冲突两边的新增都留着（design.md D10）。验证：`cargo build --workspace` 有 `Finished`；`cargo test -p modapi`、`-p carryon`、`-p modlist` 和 client 的两个场景测试模块通过。
 - [ ] 7.5 全量测试，两半都要过。CI 那一半：先 `git log --stat origin/main..HEAD` 看一遍要推的提交（没有 jar、存档、`run/options.json`、`run/presets/上次.json`、反汇编结果、截图），`git push -u origin change/mod-client-render`，按刚推的提交的完整哈希找运行（`gh run list --branch change/mod-client-render --commit <完整哈希> --limit 1`，推完约一分钟才出现）等结果。本机那一半：`pwsh tools/ci/test.ps1 -Local`（新写的测试要读 `run/mods/` 的，同一个提交里加进清单，找不到文件时失败、不静默跳过）。失败的照 `docs/review-and-testing.md` 拿 main 对照：只在分支上失败的返工，main 上也失败的记下来报告。验证：CI 那次运行是成功；本机清单全部通过。
