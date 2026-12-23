@@ -85,23 +85,23 @@
 
 ## 11. 自然生成（能力 `entity-types`、`waddles`，可砍）
 
-- [ ] 11.1 先实测寒冷气候带的地表是什么方块（在测试世界或真实地图的寒冷带取 20 个点，看 `roof` 下面那一格）。全是雪块：企鹅的位置规则只认草方块，一只也刷不出来，这一组照 design.md D17 砍掉，结论写进 `debt.md` 和收尾说明。有草方块：往下做。验证：结论和取的点记在 `review.md`。
-- [ ] 11.2 同时派两个子代理写场景测试：`crates/sim/tests/scenario_entity_spawns.rs`（`entity-types`「自然生成的登记」的 5 个场景，测试 jar 现场拼）；`mods/waddles/tests/scenario_waddles_spawn.rs`（`waddles`「自然生成」里不读 jar 的 4 个场景），"寒冷带的名单多了企鹅"加进 `jar_waddles.rs`。验证：10 个场景各有一个测试；能编译；现在失败。
-- [ ] 11.3 实现和单元测试（design.md D11）：`biome_modifier_serializer`、`spawn_placement`；`build_all` 里读修改器文件和群系标签文件、展开标签、建气候带名单的表；`kind::locals` 有表时读表；`Mobs::group` 里调位置规则；`mods/waddles/src/spawn.rs` 照 `PenguinSpawn$PenguinBiomeModifier` 和 `canPenguinSpawn` 移植。实现前对照 NeoForge `BiomeModifier`、`MobSpawnSettingsBuilder`、`RegisterSpawnPlacementsEvent` 和原版 `Animal.isBrightEnoughToSpawn`。验证：`cargo test -p sim --lib --test scenario_entity_spawns --test scenario_entity_types_builtin`、`cargo test -p waddles` 全过；`cargo test -p sim`、`cargo test -p incontrol` 没有新的失败（没有模组登记时名单不变）。
-- [ ] 11.4 提交前自查并提交：同 2.4，关联写第 11 组。验证：`git status` 干净。
+- [x] 11.1 先实测寒冷气候带的地表是什么方块（在测试世界或真实地图的寒冷带取 20 个点，看 `roof` 下面那一格）。全是雪块：企鹅的位置规则只认草方块，一只也刷不出来，这一组照 design.md D17 砍掉，结论写进 `debt.md` 和收尾说明。有草方块：往下做。验证：结论和取的点记在 `review.md`。
+- [x] 11.2 同时派两个子代理写场景测试：`crates/sim/tests/scenario_entity_spawns.rs`（`entity-types`「自然生成的登记」的 5 个场景，测试 jar 现场拼）；`mods/waddles/tests/scenario_waddles_spawn.rs`（`waddles`「自然生成」里不读 jar 的 4 个场景），"寒冷带的名单多了企鹅"加进 `jar_waddles.rs`。验证：10 个场景各有一个测试；能编译；现在失败。
+- [x] 11.3 实现和单元测试（design.md D11）：`biome_modifier_serializer`、`spawn_placement`；`build_all` 里读修改器文件和群系标签文件、展开标签、建气候带名单的表；`kind::locals` 有表时读表；`Mobs::group` 里调位置规则；`mods/waddles/src/spawn.rs` 照 `PenguinSpawn$PenguinBiomeModifier` 和 `canPenguinSpawn` 移植。实现前对照 NeoForge `BiomeModifier`、`MobSpawnSettingsBuilder`、`RegisterSpawnPlacementsEvent` 和原版 `Animal.isBrightEnoughToSpawn`。验证：`cargo test -p sim --lib --test scenario_entity_spawns --test scenario_entity_types_builtin`、`cargo test -p waddles` 全过；`cargo test -p sim`、`cargo test -p incontrol` 没有新的失败（没有模组登记时名单不变）。
+- [x] 11.4 提交前自查并提交：同 2.4，关联写第 11 组。验证：`git status` 干净。
 
 ## 12. 叫声（能力 `entity-types`、`waddles`，可砍）
 
-- [ ] 12.1 同时派两个子代理写场景测试：`crates/sim/tests/scenario_entity_sounds.rs`（`entity-types`「叫声」的 4 个场景）；`mods/waddles/tests/scenario_waddles_sounds.rs`（`waddles`「叫声」的前 2 个场景），"四个声音都解得出来"照 `crates/audio/tests/scenario_mod_resources.rs` 的写法放 `crates/audio/tests/jar_waddles_sounds.rs`（读 jar，加进本机清单）。验证：7 个场景各有一个测试；能编译；现在失败。
-- [ ] 12.2 实现（design.md D12）：`EntityClass::sounds` 进 `Spec.voice`；`brain.rs` 取平常叫声的通配分支里用 `baby_idle`；`mods/waddles/src/entity.rs` 照 `WaddlesSounds` 和 `getAmbientSound`、`getHurtSound`、`getDeathSound` 登记。验证：`cargo test -p sim --lib --test scenario_entity_sounds`、`cargo test -p waddles`、`cargo test -p audio --test jar_waddles_sounds` 全过；`cargo test -p sim` 没有新的失败（原有种类的叫声不变）。
-- [ ] 12.3 提交前自查并提交：同 2.4，关联写第 12 组。验证：`git status` 干净。
+- [x] 12.1 同时派两个子代理写场景测试：`crates/sim/tests/scenario_entity_sounds.rs`（`entity-types`「叫声」的 4 个场景）；`mods/waddles/tests/scenario_waddles_sounds.rs`（`waddles`「叫声」的前 2 个场景），"四个声音都解得出来"照 `crates/audio/tests/scenario_mod_resources.rs` 的写法放 `crates/audio/tests/jar_waddles_sounds.rs`（读 jar，加进本机清单）。验证：7 个场景各有一个测试；能编译；现在失败。
+- [x] 12.2 实现（design.md D12）：`EntityClass::sounds` 进 `Spec.voice`；`brain.rs` 取平常叫声的通配分支里用 `baby_idle`；`mods/waddles/src/entity.rs` 照 `WaddlesSounds` 和 `getAmbientSound`、`getHurtSound`、`getDeathSound` 登记。验证：`cargo test -p sim --lib --test scenario_entity_sounds`、`cargo test -p waddles`、`cargo test -p audio --test jar_waddles_sounds` 全过；`cargo test -p sim` 没有新的失败（原有种类的叫声不变）。
+- [x] 12.3 提交前自查并提交：同 2.4，关联写第 12 组。验证：`git status` 干净。
 
 ## 13. 按名字换贴图（能力 `entity-types`、`waddles`，可砍）
 
-- [ ] 13.1 （需用户）这一组要往游戏里加原版物品命名牌，属于内容取舍，用户明确同意了才做；做到这里还没有用户的同意，就整组砍掉、记进 `debt.md`，不停下来等。用户同意以后：先加命名牌这个物品（引擎没有，design.md D12）：查清存档里物品按名字存还是按编号存、模组物品的编号会不会因为多一个原有物品而挪动；会坏旧存档就砍掉这一组，结论记进 `review.md`。不会坏：`crates/world/src/extra.rs` 的 `ITEMS` 末尾加 `("name_tag", 64, 5, "", "")`，`crates/world/tests/data/names-v2.tsv` 末尾补它这一行（旧行不动），`cargo test -p world` 全过，单独提交。然后写接口定义：`Mob` 加 `name`；`Mobs::interact` 多传命名牌的 `title`；`MobData` 加可以没有的 `name`。先 grep `crates mods` 里按字段构造或整个比较 `Mob`、`MobData` 的地方（含 `mod-interaction-events` 合进来的），一起补。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 13.2 同时派两个子代理写场景测试：client 的 `#[cfg(test)]` 模块 `scenario_entity_names`（`entity-types`「给生物起名」的 4 个场景）；`mods/waddles/tests/scenario_waddles_names.rs`（`waddles`「按名字换贴图」的前 4 个场景，纯逻辑），"起了名的企鹅画出来换了贴图"加进 client 的 `scenario_waddles`（读 jar）。验证：9 个场景各有一个测试；能编译；起名的 4 个和最后一个现在失败（按名字选贴图的 4 个在第 7 组移植时已经对了，这里补的是守着它的测试）。
-- [ ] 13.3 实现（design.md D12、D7）：`touch.rs` 里命名牌的分支（照原版 `NameTagItem.interactLivingEntity`）；存档读写名字；`modmobs.rs` 填渲染状态的 `custom_name`；试玩视图加 `entities-play:name`。验证：`cargo test -p client --bins scenario_entity_names`、`cargo test -p client --bins scenario_waddles`、`cargo test -p waddles` 全过；`cargo test -p sim`、`cargo test -p client` 没有新的失败（含现有的存档测试）。
-- [ ] 13.4 提交前自查并提交：同 2.4；确认没名字的生物存档里不多写东西、旧存档读得进。关联写第 13 组。验证：`git status` 干净。
+- [x] 13.1 【整组砍掉：用户定了命名牌进待办，需求已拿掉（8bf28d9），记在 debt.md】（需用户）这一组要往游戏里加原版物品命名牌，属于内容取舍，用户明确同意了才做；做到这里还没有用户的同意，就整组砍掉、记进 `debt.md`，不停下来等。用户同意以后：先加命名牌这个物品（引擎没有，design.md D12）：查清存档里物品按名字存还是按编号存、模组物品的编号会不会因为多一个原有物品而挪动；会坏旧存档就砍掉这一组，结论记进 `review.md`。不会坏：`crates/world/src/extra.rs` 的 `ITEMS` 末尾加 `("name_tag", 64, 5, "", "")`，`crates/world/tests/data/names-v2.tsv` 末尾补它这一行（旧行不动），`cargo test -p world` 全过，单独提交。然后写接口定义：`Mob` 加 `name`；`Mobs::interact` 多传命名牌的 `title`；`MobData` 加可以没有的 `name`。先 grep `crates mods` 里按字段构造或整个比较 `Mob`、`MobData` 的地方（含 `mod-interaction-events` 合进来的），一起补。验证：`cargo build --workspace` 有 `Finished`。
+- [x] 13.2 【随 13.1 砍掉】同时派两个子代理写场景测试：client 的 `#[cfg(test)]` 模块 `scenario_entity_names`（`entity-types`「给生物起名」的 4 个场景）；`mods/waddles/tests/scenario_waddles_names.rs`（`waddles`「按名字换贴图」的前 4 个场景，纯逻辑），"起了名的企鹅画出来换了贴图"加进 client 的 `scenario_waddles`（读 jar）。验证：9 个场景各有一个测试；能编译；起名的 4 个和最后一个现在失败（按名字选贴图的 4 个在第 7 组移植时已经对了，这里补的是守着它的测试）。
+- [x] 13.3 【随 13.1 砍掉】实现（design.md D12、D7）：`touch.rs` 里命名牌的分支（照原版 `NameTagItem.interactLivingEntity`）；存档读写名字；`modmobs.rs` 填渲染状态的 `custom_name`；试玩视图加 `entities-play:name`。验证：`cargo test -p client --bins scenario_entity_names`、`cargo test -p client --bins scenario_waddles`、`cargo test -p waddles` 全过；`cargo test -p sim`、`cargo test -p client` 没有新的失败（含现有的存档测试）。
+- [x] 13.4 【随 13.1 砍掉】提交前自查并提交：同 2.4；确认没名字的生物存档里不多写东西、旧存档读得进。关联写第 13 组。验证：`git status` 干净。
 
 ## 14. 收尾
 
