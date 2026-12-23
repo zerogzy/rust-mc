@@ -16,40 +16,40 @@
 
 ## 1. 准备
 
-- [ ] 1.1 确认本 worktree：主会话在 `C:\Users\12953\Desktop\rust-mc-wt\entities`、分支 `change/mod-entities`；帮手会话在 `C:\Users\12953\Desktop\rust-mc-wt\entities-client`、分支 `change/mod-entities-client`。`git status` 干净。验证：`git branch --show-current` 是自己的分支。
-- [ ] 1.2 合进最新的 main：`git fetch origin`，`git merge origin/main`（不用 rebase）。验证：`git log --oneline -3` 看得到最新的 main，`openspec list` 里有本变更。
-- [ ] 1.3 读 `CLAUDE.md`、`docs/冲刺.md`、`docs/review-and-testing.md` 和本变更的 proposal.md、design.md、三份 `specs/`。验证：说得出三个能力、每一组对应哪些需求、两个会话各做哪几组、砍组的规矩和收尾的顺序。
-- [ ] 1.4 确认不进 git 的运行文件都在本 worktree 里：`run/presets/上次.json`、`shaders/vanilla/`、`run/mods/`（窗户的 jar 和 `Waddles-neoforge-26.3-0.15.0.jar`；别的变更合回 main 以后本机那一半测试要的试点 jar 从 `C:\Users\12953\Desktop\rust-mc-wt\jars\` 复制）。缺的从主工作区或 jar 暂存目录复制（只复制，不改原件）。验证：三处都有；Waddles 的 jar 是 332324 字节，SHA-256 是 `fae271009ded5d1729cba2f01a4c6b7d7cf924ac0d3b9496337c57c1d96ccc3b`。
-- [ ] 1.5 确认能编：照 `docs/冲刺.md` 先看锁、数 `rustc` 进程、看 C 盘空间，再 `cargo build --workspace`。验证：输出里有 `Finished`。
-- [ ] 1.6 对照合进来以后的代码，看 design.md「Context」写的现状还对不对：`kind.rs` 的 `Kind`、`Spec`、`SPECS`，`mob/mod.rs` 的 `spawn_egg`、`loot_table`、`group`，`brain.rs` 的 `think`、`mate`，`touch.rs` 的 `interact`，`save.rs` 的 `MobData`，`client/src/mobs.rs` 的 `Herd::load`、`frame`、`look`、`animate`，`interact.rs` 的 `release`。对不上的先改 design.md（单独提交），不改要求的直接改，要删场景或放宽的停下报告用户（需用户）。验证：对过的结论写进 `review.md` 开头，一行一处。
-- [ ] 1.7 看扩展槽在不在（`crates/sim/src/hooks/mod.rs` 里有没有 `Registrar::ext`，`crates/modapi/src/client.rs` 在不在）。在就往下走。不在：`change/mod-client-ui` 分支上已经有了就 `git merge change/mod-client-ui`（合过它的分支，要等它合回 main 以后才能做 14.4 起的几项）；分支上也没有，先做第 2 组，做完再看一次；到第 3 组开始时还没有，照 `mod-client-ui` design.md D1 的签名自己在 `hooks/mod.rs` 加那四个方法、新建只有两行 `pub mod` 的 `crates/modapi/src/client.rs`（单独提交，说明里写明是照它加的，以后合并时两边留一份）。验证：结论写进 `review.md`；`Registrar::ext` 能用。
+- [x] 1.1 确认本 worktree：主会话在 `C:\Users\12953\Desktop\rust-mc-wt\entities`、分支 `change/mod-entities`；帮手会话在 `C:\Users\12953\Desktop\rust-mc-wt\entities-client`、分支 `change/mod-entities-client`。`git status` 干净。验证：`git branch --show-current` 是自己的分支。
+- [x] 1.2 合进最新的 main：`git fetch origin`，`git merge origin/main`（不用 rebase）。验证：`git log --oneline -3` 看得到最新的 main，`openspec list` 里有本变更。
+- [x] 1.3 读 `CLAUDE.md`、`docs/冲刺.md`、`docs/review-and-testing.md` 和本变更的 proposal.md、design.md、三份 `specs/`。验证：说得出三个能力、每一组对应哪些需求、两个会话各做哪几组、砍组的规矩和收尾的顺序。
+- [x] 1.4 确认不进 git 的运行文件都在本 worktree 里：`run/presets/上次.json`、`shaders/vanilla/`、`run/mods/`（窗户的 jar 和 `Waddles-neoforge-26.3-0.15.0.jar`；别的变更合回 main 以后本机那一半测试要的试点 jar 从 `C:\Users\12953\Desktop\rust-mc-wt\jars\` 复制）。缺的从主工作区或 jar 暂存目录复制（只复制，不改原件）。验证：三处都有；Waddles 的 jar 是 332324 字节，SHA-256 是 `fae271009ded5d1729cba2f01a4c6b7d7cf924ac0d3b9496337c57c1d96ccc3b`。
+- [x] 1.5 确认能编：照 `docs/冲刺.md` 先看锁、数 `rustc` 进程、看 C 盘空间，再 `cargo build --workspace`。验证：输出里有 `Finished`。
+- [x] 1.6 对照合进来以后的代码，看 design.md「Context」写的现状还对不对：`kind.rs` 的 `Kind`、`Spec`、`SPECS`，`mob/mod.rs` 的 `spawn_egg`、`loot_table`、`group`，`brain.rs` 的 `think`、`mate`，`touch.rs` 的 `interact`，`save.rs` 的 `MobData`，`client/src/mobs.rs` 的 `Herd::load`、`frame`、`look`、`animate`，`interact.rs` 的 `release`。对不上的先改 design.md（单独提交），不改要求的直接改，要删场景或放宽的停下报告用户（需用户）。验证：对过的结论写进 `review.md` 开头，一行一处。
+- [x] 1.7 看扩展槽在不在（`crates/sim/src/hooks/mod.rs` 里有没有 `Registrar::ext`，`crates/modapi/src/client.rs` 在不在）。在就往下走。不在：`change/mod-client-ui` 分支上已经有了就 `git merge change/mod-client-ui`（合过它的分支，要等它合回 main 以后才能做 14.4 起的几项）；分支上也没有，先做第 2 组，做完再看一次；到第 3 组开始时还没有，照 `mod-client-ui` design.md D1 的签名自己在 `hooks/mod.rs` 加那四个方法、新建只有两行 `pub mod` 的 `crates/modapi/src/client.rs`（单独提交，说明里写明是照它加的，以后合并时两边留一份）。验证：结论写进 `review.md`；`Registrar::ext` 能用。
 
 ## 2. `Kind` 改成运行时编号（能力 `entity-types`，不改行为）
 
-- [ ] 2.1 先搜出要改的地方，记进 `review.md`：`crates mods` 里穷举 `Kind` 的 `match`（design.md 列了 4 处）、`kind as usize` 和 `Kind::X as`、`use …Kind::*`、`kind::ALL` 的用处、写死的 23。别的会话合进 main 的新代码里有没有新增的，一起列。验证：清单里每一处有文件和行号。
-- [ ] 2.2 派子代理写场景测试 `crates/sim/tests/scenario_entity_types_builtin.rs`：规格 `entity-types`「不注册实体类型时原有生物不变」的 4 个场景，照 design.md D1 的接口（`Kind::index`、`Kind::count`、`Kind::all`、`kind::ALL`）写；这个文件不装任何带实体类型的模组。验证：4 个场景各有一个测试。
-- [ ] 2.3 实现（design.md D1）：`Kind` 改成 `struct Kind(u16)` 加 23 个关联常量和 `pub mod names`；`spec()`、`named()`、`ALL`、编译期断言；2.1 清单里的每一处照改；`count_alive` 和计数表的长度用 `Kind::count()`。这一组不加模组类型表，`Kind::count()` 先固定返回 23。验证：`cargo build --workspace` 有 `Finished`，输出里没有新增的 `unreachable pattern`、`unused variable` 警告（有就是裸名字变成了绑定，逐条查）；`cargo test -p sim`、`cargo test -p client`、`cargo test -p incontrol`、`cargo test -p modtest`、`cargo test -p mcwwindows` 全过；`cargo test -p sim --test scenario_entity_types_builtin` 全过；`git diff` 里已有测试的改动只有 `as usize` 换 `.index()` 和 `% 23` 这类机械替换，断言没变。
-- [ ] 2.4 提交前自查并提交：`git diff --stat` 行数对得上（没有整文件换行变化）；没有改已有测试的断言；`cargo build --workspace` 有 `Finished`。提交说明照 `CLAUDE.md` 的格式，关联写 `mod-entities` 第 2 组。验证：`git status` 干净。
+- [x] 2.1 先搜出要改的地方，记进 `review.md`：`crates mods` 里穷举 `Kind` 的 `match`（design.md 列了 4 处）、`kind as usize` 和 `Kind::X as`、`use …Kind::*`、`kind::ALL` 的用处、写死的 23。别的会话合进 main 的新代码里有没有新增的，一起列。验证：清单里每一处有文件和行号。
+- [x] 2.2 派子代理写场景测试 `crates/sim/tests/scenario_entity_types_builtin.rs`：规格 `entity-types`「不注册实体类型时原有生物不变」的 4 个场景，照 design.md D1 的接口（`Kind::index`、`Kind::count`、`Kind::all`、`kind::ALL`）写；这个文件不装任何带实体类型的模组。验证：4 个场景各有一个测试。
+- [x] 2.3 实现（design.md D1）：`Kind` 改成 `struct Kind(u16)` 加 23 个关联常量和 `pub mod names`；`spec()`、`named()`、`ALL`、编译期断言；2.1 清单里的每一处照改；`count_alive` 和计数表的长度用 `Kind::count()`。这一组不加模组类型表，`Kind::count()` 先固定返回 23。验证：`cargo build --workspace` 有 `Finished`，输出里没有新增的 `unreachable pattern`、`unused variable` 警告（有就是裸名字变成了绑定，逐条查）；`cargo test -p sim`、`cargo test -p client`、`cargo test -p incontrol`、`cargo test -p modtest`、`cargo test -p mcwwindows` 全过；`cargo test -p sim --test scenario_entity_types_builtin` 全过；`git diff` 里已有测试的改动只有 `as usize` 换 `.index()` 和 `% 23` 这类机械替换，断言没变。
+- [x] 2.4 提交前自查并提交：`git diff --stat` 行数对得上（没有整文件换行变化）；没有改已有测试的断言；`cargo build --workspace` 有 `Finished`。提交说明照 `CLAUDE.md` 的格式，关联写 `mod-entities` 第 2 组。验证：`git status` 干净。
 
 ## 3. 两侧的接口定义一次写全
 
-- [ ] 3.1 sim 侧接口定义，函数体 `todo!()`（design.md D2～D6、D11、D12）：新文件 `crates/sim/src/mob/types.rs`（`EntityTypeBuilder`、`MobCategory`、`EntityClass`、`Goal`、`MobView`、`AttributeSupplier`、`Attribute`、`Sounds`、`EntityKey`、`SpawnerData`、`SpawnCtx`、`BiomeLookup`、类型表）；新文件 `crates/sim/src/hooks/entity.rs`（`Registrar` 的 `entity_type`、`entity_attributes`、`spawn_egg_item`、`creative_tab_accept`、`biome_modifier_serializer`、`spawn_placement`）；`hooks/mod.rs` 加字段和 `Built` 里装表的几行；`Spec` 加 `mate`（`BASE` 里 1.0）、`Voice` 加 `baby_idle`（现有的都是空串）；`Mob` 加 `doing()`、`pace()`；`Kind::of_spawn_egg`；`crates/modapi/src/lib.rs` 末尾加导出；`crates/modtest` 加 `install_test_mods_with`；`crates/client/src/testkit.rs` 加 `with_mods`。验证：`cargo build --workspace` 有 `Finished`；`cargo test -p sim`、`cargo test -p modtest` 全过（没人调到 `todo!()`）。
-- [ ] 3.2 客户端侧接口定义，函数体 `todo!()`（design.md D9、D10）：新文件 `crates/modapi/src/client/model.rs`、`crates/modapi/src/client/entity.rs`，`crates/modapi/src/client.rs` 加两行 `pub mod`；新文件 `crates/client/src/modmobs.rs`（空壳）；`Herd::load` 加参数，两个调用点传 `hooks::shared().ext()` 取到的内容（没有模组登记时走原来的路，不碰 `todo!()`）。验证：`cargo build --workspace` 有 `Finished`；`cargo test -p client` 没有新的失败。
-- [ ] 3.3 `mods/waddles` 的骨架：`Cargo.toml`（只依赖 `modapi`，dev 依赖 `modtest`）、`src/lib.rs`（`MOD`、`init` 调 `entity::register` 和 `client::register`）、`src/entity.rs`、`src/client.rs`、`src/spawn.rs`（三个文件里的函数体 `todo!()`，文件头写明照抄自 jar 的哪些类）；根 `Cargo.toml` 的成员加上它。这时不加进 `crates/modlist`（`init` 还是 `todo!()`）。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 3.4 提交前自查并提交：同 2.4，关联写第 3 组。验证：`git status` 干净，`git log -1 --stat` 里只有这一组的文件。
-- [ ] 3.5 给帮手建 worktree（帮手没开就跳过）：在本 worktree 里 `git worktree add ..\entities-client -b change/mod-entities-client`（从刚才的提交开出），把 `run/presets/上次.json`、`run/mods/`、`shaders/vanilla/` 复制过去。然后接着做第 4 组，不等帮手。验证：`git worktree list` 里有 `entities-client`，它的 `git log -1` 是 3.4 的提交，三处运行文件都在。
+- [x] 3.1 sim 侧接口定义，函数体 `todo!()`（design.md D2～D6、D11、D12）：新文件 `crates/sim/src/mob/types.rs`（`EntityTypeBuilder`、`MobCategory`、`EntityClass`、`Goal`、`MobView`、`AttributeSupplier`、`Attribute`、`Sounds`、`EntityKey`、`SpawnerData`、`SpawnCtx`、`BiomeLookup`、类型表）；新文件 `crates/sim/src/hooks/entity.rs`（`Registrar` 的 `entity_type`、`entity_attributes`、`spawn_egg_item`、`creative_tab_accept`、`biome_modifier_serializer`、`spawn_placement`）；`hooks/mod.rs` 加字段和 `Built` 里装表的几行；`Spec` 加 `mate`（`BASE` 里 1.0）、`Voice` 加 `baby_idle`（现有的都是空串）；`Mob` 加 `doing()`、`pace()`；`Kind::of_spawn_egg`；`crates/modapi/src/lib.rs` 末尾加导出；`crates/modtest` 加 `install_test_mods_with`；`crates/client/src/testkit.rs` 加 `with_mods`。验证：`cargo build --workspace` 有 `Finished`；`cargo test -p sim`、`cargo test -p modtest` 全过（没人调到 `todo!()`）。
+- [x] 3.2 客户端侧接口定义，函数体 `todo!()`（design.md D9、D10）：新文件 `crates/modapi/src/client/model.rs`、`crates/modapi/src/client/entity.rs`，`crates/modapi/src/client.rs` 加两行 `pub mod`；新文件 `crates/client/src/modmobs.rs`（空壳）；`Herd::load` 加参数，两个调用点传 `hooks::shared().ext()` 取到的内容（没有模组登记时走原来的路，不碰 `todo!()`）。验证：`cargo build --workspace` 有 `Finished`；`cargo test -p client` 没有新的失败。
+- [x] 3.3 `mods/waddles` 的骨架：`Cargo.toml`（只依赖 `modapi`，dev 依赖 `modtest`）、`src/lib.rs`（`MOD`、`init` 调 `entity::register` 和 `client::register`）、`src/entity.rs`、`src/client.rs`、`src/spawn.rs`（三个文件里的函数体 `todo!()`，文件头写明照抄自 jar 的哪些类）；根 `Cargo.toml` 的成员加上它。这时不加进 `crates/modlist`（`init` 还是 `todo!()`）。验证：`cargo build --workspace` 有 `Finished`。
+- [x] 3.4 提交前自查并提交：同 2.4，关联写第 3 组。验证：`git status` 干净，`git log -1 --stat` 里只有这一组的文件。
+- [x] 3.5 给帮手建 worktree（帮手没开就跳过）：在本 worktree 里 `git worktree add ..\entities-client -b change/mod-entities-client`（从刚才的提交开出），把 `run/presets/上次.json`、`run/mods/`、`shaders/vanilla/` 复制过去。然后接着做第 4 组，不等帮手。验证：`git worktree list` 里有 `entities-client`，它的 `git log -1` 是 3.4 的提交，三处运行文件都在。
 
 ## 4. 实体类型、属性、实体类（能力 `entity-types`，主会话）
 
-- [ ] 4.1 同时派两个子代理写场景测试：`crates/sim/tests/scenario_entity_types.rs`（「注册实体类型」「默认属性」的 9 个场景）；`crates/sim/tests/scenario_entity_goals.rs`（「实体类里的 Goal」「动物的喂食和繁殖」「掉落」的 15 个场景）。验证：24 个场景各有一个测试；能编译；现在失败（`todo!()`）。
-- [ ] 4.2 实现和单元测试（design.md D2～D5、D8）：类型表和装表、编号、`build` 结束时的检查；属性进 `Spec`；Goal 清单换算（D4 的表），`brain.rs` 受惊取速度和 `mate()` 走向配偶各改一处；`Mob::scale()` 读幼体倍数；`loot_table` 的通配分支；换算不了的 Goal、要掉落的类型写警告。实现前对照原版 `EntityType.Builder`、`Animal.createAnimalAttributes`、`Attributes`、`PanicGoal`、`BreedGoal`、`TemptGoal`、`FollowParentGoal`、`RandomStrollGoal` 和 NeoForge `EntityAttributeCreationEvent`。验证：`cargo test -p sim --lib --test scenario_entity_types --test scenario_entity_goals --test scenario_entity_types_builtin` 全过；`cargo test -p sim`、`cargo test -p modtest`、`cargo test -p client` 没有新的失败。
-- [ ] 4.3 提交前自查并提交：同 2.4；另外确认没有注册类型时 `brain.rs` 走的路和原来逐行一样（两处改动对原有种类取到的值不变）。关联写第 4 组。验证：`git status` 干净。
+- [x] 4.1 同时派两个子代理写场景测试：`crates/sim/tests/scenario_entity_types.rs`（「注册实体类型」「默认属性」的 9 个场景）；`crates/sim/tests/scenario_entity_goals.rs`（「实体类里的 Goal」「动物的喂食和繁殖」「掉落」的 15 个场景）。验证：24 个场景各有一个测试；能编译；现在失败（`todo!()`）。
+- [x] 4.2 实现和单元测试（design.md D2～D5、D8）：类型表和装表、编号、`build` 结束时的检查；属性进 `Spec`；Goal 清单换算（D4 的表），`brain.rs` 受惊取速度和 `mate()` 走向配偶各改一处；`Mob::scale()` 读幼体倍数；`loot_table` 的通配分支；换算不了的 Goal、要掉落的类型写警告。实现前对照原版 `EntityType.Builder`、`Animal.createAnimalAttributes`、`Attributes`、`PanicGoal`、`BreedGoal`、`TemptGoal`、`FollowParentGoal`、`RandomStrollGoal` 和 NeoForge `EntityAttributeCreationEvent`。验证：`cargo test -p sim --lib --test scenario_entity_types --test scenario_entity_goals --test scenario_entity_types_builtin` 全过；`cargo test -p sim`、`cargo test -p modtest`、`cargo test -p client` 没有新的失败。
+- [x] 4.3 提交前自查并提交：同 2.4；另外确认没有注册类型时 `brain.rs` 走的路和原来逐行一样（两处改动对原有种类取到的值不变）。关联写第 4 组。验证：`git status` 干净。
 
 ## 5. 刷怪蛋、物品页、存档里的名字（能力 `entity-types`，主会话）
 
-- [ ] 5.1 派子代理写场景测试：client 的 `#[cfg(test)]` 模块 `scenario_entity_types`（新文件 `crates/client/src/scenario_entity_types.rs`），「刷怪蛋和物品页」「存档里的名字」的 9 个场景，用 `testkit::with_mods` 在子进程里装测试模组。验证：9 个场景各有一个测试；能编译；除"原有的照旧写短名"外现在失败。
-- [ ] 5.2 实现和单元测试（design.md D6、D7）：`spawn_egg_item` 和蛋到种类的表；`Kind::of_spawn_egg`，`interact.rs` 的 `release` 和 `touch.rs` 各换一行；`world::blocks::Builder` 加"往已有的页末尾加物品"，`creative_tab_accept` 只认 `minecraft:spawn_eggs`；`save.rs` 读到没注册的名字时计数、写警告。实现前对照原版 `SpawnEggItem`、`Item.Properties.spawnEgg` 和 NeoForge `BuildCreativeModeTabContentsEvent`。验证：`cargo test -p client --bins scenario_entity_types` 全过；`cargo test -p sim`、`cargo test -p world`、`cargo test -p client` 没有新的失败（原有的刷怪蛋照常能用）。
-- [ ] 5.3 提交前自查并提交：同 2.4；确认存档格式没变（`MobData` 的字段没动）。关联写第 5 组。验证：`git status` 干净。
+- [x] 5.1 派子代理写场景测试：client 的 `#[cfg(test)]` 模块 `scenario_entity_types`（新文件 `crates/client/src/scenario_entity_types.rs`），「刷怪蛋和物品页」「存档里的名字」的 9 个场景，用 `testkit::with_mods` 在子进程里装测试模组。验证：9 个场景各有一个测试；能编译；除"原有的照旧写短名"外现在失败。
+- [x] 5.2 实现和单元测试（design.md D6、D7）：`spawn_egg_item` 和蛋到种类的表；`Kind::of_spawn_egg`，`interact.rs` 的 `release` 和 `touch.rs` 各换一行；`world::blocks::Builder` 加"往已有的页末尾加物品"，`creative_tab_accept` 只认 `minecraft:spawn_eggs`；`save.rs` 读到没注册的名字时计数、写警告。实现前对照原版 `SpawnEggItem`、`Item.Properties.spawnEgg` 和 NeoForge `BuildCreativeModeTabContentsEvent`。验证：`cargo test -p client --bins scenario_entity_types` 全过；`cargo test -p sim`、`cargo test -p world`、`cargo test -p client` 没有新的失败（原有的刷怪蛋照常能用）。
+- [x] 5.3 提交前自查并提交：同 2.4；确认存档格式没变（`MobData` 的字段没动）。关联写第 5 组。验证：`git status` 干净。
 
 ## 6. 模型层定义和烘焙（能力 `entity-rendering`，帮手会话）
 
@@ -72,9 +72,9 @@
 
 ## 9. 试点 Waddles 的 sim 侧（能力 `waddles`，主会话）
 
-- [ ] 9.1 派子代理写场景测试 `mods/waddles/tests/scenario_waddles.rs`：规格 `waddles`「实体类型和属性」3 个、「Goal 清单」7 个、「喂食和繁殖」4 个、「掉落」2 个、「刷怪蛋」的"在刷怪蛋物品页里"，共 17 个。装 `[waddles::MOD]`，不读 jar。验证：17 个场景各有一个测试；能编译；现在失败。
-- [ ] 9.2 实现（design.md D13）：`mods/waddles/src/entity.rs` 和 `lib.rs` 照 jar 字节码移植 `PenguinRegistry`、`Waddles`、`Waddles$Events`、`AdeliePenguinEntity`、`AdeliePenguinEntity$EntityAIExtinguishFire`，配置写成常量；`resources_from_jar("0.15.0")`。叫声、生成位置规则、群系修改器先不登记（第 11、12 组）。移植时逐个数值对照 `javap` 的输出；`moveFlipper`、战利品目录这两处照搬的失效写注释。验证：`cargo test -p waddles --test scenario_waddles` 全过。
-- [ ] 9.3 提交前自查并提交：同 2.4，关联写第 9 组。验证：`git status` 干净。
+- [x] 9.1 派子代理写场景测试 `mods/waddles/tests/scenario_waddles.rs`：规格 `waddles`「实体类型和属性」3 个、「Goal 清单」7 个、「喂食和繁殖」4 个、「掉落」2 个、「刷怪蛋」的"在刷怪蛋物品页里"，共 17 个。装 `[waddles::MOD]`，不读 jar。验证：17 个场景各有一个测试；能编译；现在失败。
+- [x] 9.2 实现（design.md D13）：`mods/waddles/src/entity.rs` 和 `lib.rs` 照 jar 字节码移植 `PenguinRegistry`、`Waddles`、`Waddles$Events`、`AdeliePenguinEntity`、`AdeliePenguinEntity$EntityAIExtinguishFire`，配置写成常量；`resources_from_jar("0.15.0")`。叫声、生成位置规则、群系修改器先不登记（第 11、12 组）。移植时逐个数值对照 `javap` 的输出；`moveFlipper`、战利品目录这两处照搬的失效写注释。验证：`cargo test -p waddles --test scenario_waddles` 全过。
+- [x] 9.3 提交前自查并提交：同 2.4，关联写第 9 组。验证：`git status` 干净。
 
 ## 10. 合帮手分支，企鹅整只接通（能力 `waddles`，主会话）
 

@@ -10,3 +10,4 @@ modapi = { path = "../../crates/modapi" }
 
 [dev-dependencies]
 modtest = { path = "../../crates/modtest" }
+world = { path = "../../crates/world" }
