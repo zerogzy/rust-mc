@@ -2,6 +2,7 @@
 /target/
 /tools/模型比对/build/
 /tools/食物导出/Dump/build/
+/tools/方块导出/build/
 __pycache__/
 
 # 第三方 / 原版的东西（只读参考，不进仓库；仓库是 GitHub 上的公开仓库，这些推上去就公开了）
@@ -28,5 +29,6 @@ __pycache__/
 
 # 本机配置和秘密文件，不进仓库
 .claude/settings.local.json
+CLAUDE.local.md
 .env
 .env.*
