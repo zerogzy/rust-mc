@@ -27,10 +27,10 @@
 
 ## 2. 右键实体、攻击实体（能力 `interaction-events`）
 
-- [ ] 2.1 接口定义，函数体 `todo!()`：新文件 `crates/sim/src/hooks/interaction.rs` 放 `EntityInteract`、`AttackEntity`（design.md D1、D3）；`Hooks` 末尾加两张处理器表，`freeze` 的排序和 `has` 带上；`crates/modapi` 末尾加导出。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 2.2 派子代理写场景测试：client 的 `#[cfg(test)]` 模块 `scenario_interaction_events`（新文件），规格「没有处理器时行为不变」「右键实体事件」「攻击实体事件」三个需求的 11 个场景。`testkit.rs` 里缺的辅助（对着生物右键、左键，搬起东西）由主代理先补好接口。验证：11 个场景各有一个测试；能编译；两个“不订阅时……照常”的场景现在就通过（守的是现有行为），要事件触发才成立的场景现在失败。
-- [ ] 2.3 实现和单元测试：`interact.rs` 的 `start_use` 里在 `touch` 之前触发 `EntityInteract`，`start_attack` 里在 `strike` 之前触发 `AttackEntity`，取消的处理照 D4；没人订阅时走的路和现在逐行一样。在 `crates/client/src/main.rs` 加试玩视图 `--ui-test interaction-play:<carry|hit|toss>`（照 `windows-play` 的做法走真实输入：`carry` 潜行空手右键箱子搬起来、转身、右键放下；`hit` 打一只羊一下；`toss` 丢 1 个圆石再走过去捡回来），第 10 组端到端用。实现前对照 `reference/NeoForge-26.3` 的 `CommonHooks.onInteractEntity`、`onPlayerAttackTarget` 和原版 `MultiPlayerGameMode.attack`、`interact`。验证：`cargo test -p client --bins scenario_interaction_events`、`cargo test -p sim`、`cargo test -p modtest` 全过；`cargo test -p client` 没有新的失败。
-- [ ] 2.4 提交前自查并提交：`git diff --stat` 行数对得上（没有整文件换行变化）；没有改已有测试的断言；新代码在新文件或末尾；`cargo build --workspace` 有 `Finished`。提交说明照 `CLAUDE.md` 的格式，关联写 `mod-interaction-events` 第 2 组。验证：`git status` 干净，`git log -1 --stat` 里只有这一组的文件。
+- [x] 2.1 接口定义，函数体 `todo!()`：新文件 `crates/sim/src/hooks/interaction.rs` 放 `EntityInteract`、`AttackEntity`（design.md D1、D3）；`Hooks` 末尾加两张处理器表，`freeze` 的排序和 `has` 带上；`crates/modapi` 末尾加导出。验证：`cargo build --workspace` 有 `Finished`。
+- [x] 2.2 派子代理写场景测试：client 的 `#[cfg(test)]` 模块 `scenario_interaction_events`（新文件），规格「没有处理器时行为不变」「右键实体事件」「攻击实体事件」三个需求的 11 个场景。`testkit.rs` 里缺的辅助（对着生物右键、左键，搬起东西）由主代理先补好接口。验证：11 个场景各有一个测试；能编译；两个“不订阅时……照常”的场景现在就通过（守的是现有行为），要事件触发才成立的场景现在失败。
+- [x] 2.3 实现和单元测试：`interact.rs` 的 `start_use` 里在 `touch` 之前触发 `EntityInteract`，`start_attack` 里在 `strike` 之前触发 `AttackEntity`，取消的处理照 D4；没人订阅时走的路和现在逐行一样。在 `crates/client/src/main.rs` 加试玩视图 `--ui-test interaction-play:<carry|hit|toss>`（照 `windows-play` 的做法走真实输入：`carry` 潜行空手右键箱子搬起来、转身、右键放下；`hit` 打一只羊一下；`toss` 丢 1 个圆石再走过去捡回来），第 10 组端到端用。实现前对照 `reference/NeoForge-26.3` 的 `CommonHooks.onInteractEntity`、`onPlayerAttackTarget` 和原版 `MultiPlayerGameMode.attack`、`interact`。验证：`cargo test -p client --bins scenario_interaction_events`、`cargo test -p sim`、`cargo test -p modtest` 全过；`cargo test -p client` 没有新的失败。
+- [x] 2.4 提交前自查并提交：`git diff --stat` 行数对得上（没有整文件换行变化）；没有改已有测试的断言；新代码在新文件或末尾；`cargo build --workspace` 有 `Finished`。提交说明照 `CLAUDE.md` 的格式，关联写 `mod-interaction-events` 第 2 组。验证：`git status` 干净，`git log -1 --stat` 里只有这一组的文件。
 
 ## 3. 挖掘速度（能力 `interaction-events`）
 

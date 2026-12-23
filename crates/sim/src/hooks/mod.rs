@@ -19,6 +19,8 @@ use world::blocks::{BlockProps, Builder, CreativeTab, ItemProps, Registry};
 use world::{BlockId, Identifier};
 
 mod legacy;
+mod interaction;
+pub use interaction::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, Living, LivingDamagePost, LivingDeath, PlayerClone, TriState, life_events};
 
 // ---------------- 模组 ----------------
 
@@ -370,6 +372,16 @@ pub struct Hooks {
     jar_resources: Vec<(&'static str, &'static str)>,
     /// 模组 id，按列表里的位置（处理器 panic 时写日志用，openspec 变更 vanilla-parity 的 design.md D1）。
     mods: Vec<&'static str>,
+    // mod-interaction-events（design.md D1）
+    entity_interact: Vec<Entry<EntityInteract<'static>>>,
+    attack_entity: Vec<Entry<AttackEntity<'static>>>,
+    break_speed: Vec<Entry<BreakSpeed<'static>>>,
+    living_damage_post: Vec<Entry<LivingDamagePost<'static>>>,
+    living_death: Vec<Entry<LivingDeath<'static>>>,
+    player_clone: Vec<Entry<PlayerClone<'static>>>,
+    item_pickup_pre: Vec<Entry<ItemEntityPickupPre<'static>>>,
+    item_pickup_post: Vec<Entry<ItemEntityPickupPost<'static>>>,
+    item_toss: Vec<Entry<ItemToss<'static>>>,
 }
 
 /// 派发时放在栈上的守卫（vanilla-parity design.md D1）：记着现在调到哪个模组的处理器。处理器 panic、守卫随着展开被丢掉时
@@ -468,6 +480,15 @@ impl Hooks {
         sort::<LevelLoad>(self);
         sort::<LevelSave>(self);
         sort::<LevelUnload>(self);
+        sort::<EntityInteract>(self);
+        sort::<AttackEntity>(self);
+        sort::<BreakSpeed>(self);
+        sort::<LivingDamagePost>(self);
+        sort::<LivingDeath>(self);
+        sort::<PlayerClone>(self);
+        sort::<ItemEntityPickupPre>(self);
+        sort::<ItemEntityPickupPost>(self);
+        sort::<ItemToss>(self);
     }
 }
 
@@ -519,6 +540,18 @@ event!(player_tick, PlayerTick<'_>, |e| Some(e.actor));
 event!(level_load, LevelLoad<'_>, |_e| None);
 event!(level_save, LevelSave<'_>, |_e| None);
 event!(level_unload, LevelUnload<'_>, |_e| None);
+event!(entity_interact, EntityInteract<'_>, |e| Some(e.actor));
+event!(attack_entity, AttackEntity<'_>, |e| Some(e.actor));
+event!(break_speed, BreakSpeed<'_>, |e| Some(e.actor));
+event!(living_damage_post, LivingDamagePost<'_>, |e| Some(e.actor));
+event!(living_death, LivingDeath<'_>, |e| match e.entity {
+    Living::Player(a) => Some(a),
+    Living::Mob(_) => None,
+});
+event!(player_clone, PlayerClone<'_>, |e| Some(e.actor));
+event!(item_pickup_pre, ItemEntityPickupPre<'_>, |e| Some(e.actor));
+event!(item_pickup_post, ItemEntityPickupPost<'_>, |e| Some(e.actor));
+event!(item_toss, ItemToss<'_>, |e| Some(e.actor));
 
 // ---------------- 事件上下文和命令 ----------------
 

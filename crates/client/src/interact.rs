@@ -380,6 +380,12 @@ impl Interact {
         (self.destroying, self.progress)
     }
 
+    /// 测试用：攻击冷却蓄了几刻（打一下清 0，每刻 +1；开始时是 100，算满）。
+    #[cfg(test)]
+    pub(crate) fn attack_strength(&self) -> u32 {
+        self.strength
+    }
+
     /// 测试用：不等右键的 4 刻间隔，下一刻就能再右键。
     #[cfg(test)]
     pub(crate) fn ready_use(&mut self) {
@@ -1228,7 +1234,12 @@ impl Interact {
         if let Some(i) = self.tick_mob {
             // 精妙背包工具切换：拿着工具打生物换成剑
             crate::backpack::work::swap_for_mob(inv, lv);
-            self.strike(p, inv, &*w, b, i);
+            // 攻击实体事件（mod-interaction-events D4）：取消了这一下不生效，冷却照样重置（MultiPlayerGameMode.attack）
+            if crate::hooks::attack_entity(lv, &*w, p, inv, &b.mobs.list[i]) {
+                self.strength = 0;
+            } else {
+                self.strike(p, inv, &*w, b, i);
+            }
             self.events.push(Event::ResetSwap);
             self.events.push(Event::Swing);
             return true;
@@ -1460,7 +1471,9 @@ impl Interact {
             self.events.push(Event::Swing);
             return;
         }
+        // 右键实体事件（mod-interaction-events D4）：取消了生物不反应，照没点到往下走
         if let Some(i) = self.tick_mob
+            && !crate::hooks::entity_interact(lv, &*w, p, inv, &b.mobs.list[i])
             && self.touch(p, inv, w, lv, b, i)
         {
             return;

@@ -30,3 +30,8 @@ pub use sim::mob::Kind;
 pub use sim::vitals::Effect;
 pub use world::blocks::reg;
 pub use world::{AIR, BlockId, id_of};
+
+// mod-interaction-events：交互事件（design.md D1）
+pub use sim::hooks::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Living, LivingDamagePost, LivingDeath, PlayerClone, TriState};
+pub use sim::mob::Mob;
+pub use sim::vitals::Cause;

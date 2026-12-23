@@ -318,3 +318,44 @@ mod tests {
         assert_eq!(inv.selected, 0);
     }
 }
+
+// ---------------- mod-interaction-events ----------------
+
+/// 右键实体事件（design.md D2、D4）：没人订阅时不建事件、返回 false。返回事件是不是被取消了；交出的命令进 `lv.events`。
+pub fn entity_interact(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, target: &sim::mob::Mob) -> bool {
+    if !lv.hooks.has::<sim::hooks::EntityInteract>() {
+        return false;
+    }
+    let who = actor(p, inv);
+    fire::<sim::hooks::EntityInteract>(lv, w, &mut sim::hooks::EntityInteract { actor: &who, target, cancel: false })
+}
+
+/// 攻击实体事件（design.md D2、D4）：同 [`entity_interact`]。
+pub fn attack_entity(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, target: &sim::mob::Mob) -> bool {
+    if !lv.hooks.has::<sim::hooks::AttackEntity>() {
+        return false;
+    }
+    let who = actor(p, inv);
+    fire::<sim::hooks::AttackEntity>(lv, w, &mut sim::hooks::AttackEntity { actor: &who, target, cancel: false })
+}
+
+/// 受伤、死亡、重生事件（design.md D6）：每刻在玩家每刻事件之前调一次。取走 `p.hurts`，经 `sim::hooks::life_events`
+/// 按受伤 → 死亡 → 重生触发，交出的命令当场执行。重生时 `Controller::respawn` 已经把旧玩家记进 `life`。
+pub fn life_tick(life: &mut sim::hooks::Life, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
+    let _ = (life, p, inv, w, lv, note);
+    todo!("mod-interaction-events 第 4 组")
+}
+
+/// 把物品丢到世界里（mod-interaction-events design.md D7）：有人订阅就先触发 `ItemToss`，取消了掉落物不出现
+/// （物品已经从物品栏拿走，就没了，照 NeoForge `CommonHooks.onPlayerTossEvent`）；没取消或没人订阅照旧 `items.throw`。
+/// 处理器交出的命令进 `lv.events`，下一次 `drain` 执行。返回掉落物有没有出现。
+pub fn toss(items: &mut crate::entities::World, lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, stack: crate::inventory::Stack) -> bool {
+    let _ = (items, lv, w, p, inv, stack);
+    todo!("mod-interaction-events 第 8 组")
+}
+
+/// 丢弃键：从主手拿出最多 `n` 个，经 [`toss`] 丢出去。主手是空的返回 false（调用方拿到 true 才挥手）。
+pub fn drop_held(items: &mut crate::entities::World, lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &mut Inventory, n: u8) -> bool {
+    let _ = (items, lv, w, p, inv, n);
+    todo!("mod-interaction-events 第 8 组")
+}

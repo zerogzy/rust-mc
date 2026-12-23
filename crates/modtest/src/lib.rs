@@ -224,6 +224,9 @@ pub struct Game {
     pub armor: [Slot; 4],
     /// 玩家在潜行（[`Game::sneak`]）。
     pub sneaking: bool,
+    /// 受伤、死亡、重生事件的每刻分发用（mod-interaction-events design.md D6）：[`Self::tick`] 每刻分发一次，
+    /// [`Self::respawn`] 记下旧玩家。
+    pub life: sim::hooks::Life,
 }
 
 impl Game {
@@ -241,7 +244,7 @@ impl Game {
         let mut mobs = Mobs::new(seed);
         mobs.set_hooks(hooks.clone());
         let player = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        Ok(Self { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false })
+        Ok(Self { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false, life: Default::default() })
     }
 
     /// 事件里的玩家。

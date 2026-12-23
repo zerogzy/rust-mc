@@ -843,7 +843,9 @@ impl World {
     }
 
     /// 每游戏刻。返回这一刻捡起来的东西（播声音用）。
-    pub fn tick(&mut self, w: &impl Blocks, player_box: &Aabb, player_alive: bool, inv: &mut Inventory, lv: &mut sim::level::Level, infinite: bool) -> Vec<DVec3> {
+    /// `p` 是玩家（碰撞箱、捡起事件里的玩家，mod-interaction-events design.md D7）。
+    pub fn tick(&mut self, w: &impl crate::interact::EditWorld, p: &sim::player::Player, player_alive: bool, inv: &mut Inventory, lv: &mut sim::level::Level, infinite: bool) -> Vec<DVec3> {
+        let player_box = &p.bbox();
         let mut picked = Vec::new();
         let feet = DVec3::new((player_box.min.x + player_box.max.x) / 2.0, player_box.min.y, (player_box.min.z + player_box.max.z) / 2.0);
         self.leaves.tick(w, &mut self.rng, feet, self.wind);

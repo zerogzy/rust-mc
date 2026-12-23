@@ -146,6 +146,8 @@ pub struct Controller {
     pub eff_cfg: crate::effortless::Config,
     eff_clicks: Vec<crate::effortless::Click>,
     eff_held: [bool; 2],
+    /// 受伤、死亡、重生事件的每刻分发用：上一刻活没活着、刚重生留下的旧玩家（mod-interaction-events design.md D6；不存档）。
+    pub life: sim::hooks::Life,
 }
 
 impl Controller {
@@ -210,6 +212,7 @@ impl Controller {
             eff_cfg: Default::default(),
             eff_clicks: Vec::new(),
             eff_held: [false; 2],
+            life: Default::default(),
         }
     }
 
@@ -674,7 +677,7 @@ impl Controller {
                 self.hands.scoping = self.interact.scoping.is_some();
                 self.hands.tick(&self.player, self.inv.selected_stack().map(|s| s.id), self.inv.selected_stack().map_or(0, |s| s.tag));
                 let grab = self.player.mode != GameMode::Spectator && self.player.alive();
-                let picked = fx.world.tick(&*w, &self.player.bbox(), grab, &mut self.inv, &mut self.lv, self.player.mode == GameMode::Creative);
+                let picked = fx.world.tick(&*w, &self.player, grab, &mut self.inv, &mut self.lv, self.player.mode == GameMode::Creative);
                 fx.picked(picked);
                 self.machine_items(w, fx);
                 self.inv.tick();

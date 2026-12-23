@@ -32,6 +32,94 @@ pub fn nobody(mobs: &mut sim::mob::Mobs) -> Beasts<'_> {
     Beasts { mobs, env, ride: None }
 }
 
+/// 交互场景的测试台（mod-interaction-events）：一个玩家、物品栏、测试世界（y < 64 是石头）、`Level`、`Mobs`、
+/// 交互状态和掉落物。`Level` 和 `Mobs` 装上同一套事件总线。玩家站在 (0.5, 64, 0.5) 的石头上，朝 +Z（`y_rot` = 0）。
+///
+/// 每刻只走交互（`Interact::tick`，结尾执行 `lv.events` 里的玩家命令），不走生物的 AI、玩家物理。
+pub struct Rig {
+    pub p: sim::player::Player,
+    pub inv: crate::inventory::Inventory,
+    pub w: Flat,
+    pub lv: sim::level::Level,
+    pub mobs: sim::mob::Mobs,
+    pub it: crate::interact::Interact,
+    /// 掉落物和粒子（丢出、捡起用）。
+    pub items: crate::entities::World,
+    /// 这一刻按着潜行。
+    pub shift: bool,
+}
+
+impl Rig {
+    pub fn new(hooks: std::sync::Arc<sim::hooks::Hooks>, mode: sim::player::GameMode) -> Self {
+        let mut lv = sim::level::Level::new(1);
+        lv.set_hooks(hooks.clone());
+        let mut mobs = sim::mob::Mobs::new(1);
+        mobs.set_hooks(hooks);
+        let mut p = sim::player::Player::new(DVec3::new(0.5, 64.0, 0.5), mode);
+        (p.y_rot, p.x_rot, p.on_ground) = (0.0, 0.0, true);
+        Self { p, inv: Default::default(), w: Flat::default(), lv, mobs, it: Default::default(), items: crate::entities::World::new(), shift: false }
+    }
+
+    /// 在玩家正前方 2 格（脚底 (0.5, 64, 2.5)）放一只生物，准星对准它的身体中间。返回它的编号。
+    pub fn mob_ahead(&mut self, kind: sim::mob::Kind, baby: bool) -> u32 {
+        let id = self.mobs.spawn(kind, DVec3::new(0.5, 64.0, 2.5), baby, false);
+        let m = self.mob(id).expect("刚放的生物应在");
+        let center = m.pos + DVec3::Y * (m.height() / 2.0);
+        self.aim(center);
+        id
+    }
+
+    /// 按编号找生物（死了、拿走了是 None）。
+    pub fn mob(&self, id: u32) -> Option<&sim::mob::Mob> {
+        self.mobs.find(id).map(|i| &self.mobs.list[i])
+    }
+
+    /// 俯仰对准 `target`（偏航不变）。
+    pub fn aim(&mut self, target: DVec3) {
+        let d = target - (self.p.pos + DVec3::Y * self.p.eye_height_target() as f64);
+        self.p.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
+    }
+
+    /// 走一刻交互。
+    pub fn tick(&mut self) {
+        let shift = self.shift;
+        self.it.tick(&mut self.p, shift, &mut self.inv, &mut self.w, &mut self.lv, &mut nobody(&mut self.mobs));
+    }
+
+    /// 按下一次右键，走一刻（之后下一刻就能再右键）。
+    pub fn right_click(&mut self) {
+        self.it.press_use();
+        self.tick();
+        self.it.ready_use();
+    }
+
+    /// 按下一次左键，走一刻，松开。
+    pub fn left_click(&mut self) {
+        self.it.press_attack();
+        self.tick();
+        self.it.attack_down = false;
+    }
+
+    /// 在 `pos` 放一个空箱子并建好方块实体。
+    pub fn chest_at(&mut self, pos: glam::IVec3) {
+        let chest = world::blocks::reg().default_of("chest").expect("应有箱子");
+        self.w.apply(&[(pos.to_array(), chest)]);
+        self.lv.restore(pos, sim::level::Kind::Chest, sim::level::BlockEntity::default());
+    }
+
+    /// 写死的搬运：在正前方 (0, 64, 2) 放一个箱子，潜行、双手空着右键把它搬起来。之后 `inv.carry` 是这个箱子。
+    pub fn carry_chest(&mut self) {
+        let pos = glam::IVec3::new(0, 64, 2);
+        self.chest_at(pos);
+        self.aim(pos.as_dvec3() + 0.5);
+        (self.inv.items[self.inv.selected], self.inv.offhand) = (None, None);
+        self.shift = true;
+        self.right_click();
+        self.shift = false;
+        assert!(self.inv.carry.is_some(), "潜行空手右键箱子应搬了起来");
+    }
+}
+
 /// 子进程里的环境变量：值是要跑的那个测试的名字。
 const CHILD: &str = "RMC_TEST_WITH_MODS";
 
