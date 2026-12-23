@@ -236,11 +236,47 @@ pub struct ItemProps {
     pub durability: u16,
     /// 翻译键用 `block.<命名空间>.<路径>`（`useBlockDescriptionPrefix`）；默认 `item.<命名空间>.<路径>`。
     pub block_description: bool,
+    /// 食物数值（`food`，mod-item-blockentity design.md D1）；None = 不能吃。
+    pub food: Option<FoodProps>,
+    /// 吃多少秒（`Consumable.consumeSeconds`），默认 1.6。
+    pub consume_seconds: f32,
+    /// 吃完换成的物品（`usingConvertsTo`），完整 id；所有模组注册完以后解析，解析不到时启动失败。
+    pub using_converts_to: Option<Identifier>,
+}
+
+/// 食物数值，照 26.3 `FoodProperties`（`FoodProperties.Builder` 的 `nutrition`、`saturationModifier`、`alwaysEdible`）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FoodProps {
+    pub nutrition: i32,
+    pub saturation_modifier: f32,
+    pub can_always_eat: bool,
+}
+
+impl FoodProps {
+    /// 营养和饱和系数，饿了才能吃。
+    pub const fn of(nutrition: i32, saturation_modifier: f32) -> Self {
+        Self { nutrition, saturation_modifier, can_always_eat: false }
+    }
+
+    /// `alwaysEdible`。
+    pub const fn always_edible(mut self) -> Self {
+        self.can_always_eat = true;
+        self
+    }
+}
+
+/// 物品自己带的吃法（[`Item::food`]）：食物数值、吃多少刻、吃完换成的物品（背包编号）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ItemFood {
+    pub food: FoodProps,
+    /// 刻数 = 秒数 × 20 取整（`Consumable.consumeTicks`）。
+    pub ticks: u32,
+    pub converts_to: Option<BlockId>,
 }
 
 impl Default for ItemProps {
     fn default() -> Self {
-        Self { max_stack: 64, durability: 0, block_description: false }
+        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, using_converts_to: None }
     }
 }
 
@@ -264,6 +300,24 @@ impl ItemProps {
     /// `useBlockDescriptionPrefix`。
     pub fn use_block_description_prefix(mut self) -> Self {
         self.block_description = true;
+        self
+    }
+
+    /// `food`：有了食物数值就能吃。
+    pub fn food(mut self, f: FoodProps) -> Self {
+        self.food = Some(f);
+        self
+    }
+
+    /// `Consumable.Builder.consumeSeconds`。
+    pub fn consume_seconds(mut self, s: f32) -> Self {
+        self.consume_seconds = s;
+        self
+    }
+
+    /// `usingConvertsTo`：完整 id（`minecraft:bowl`）。id 写法不对时 panic（模组代码里写死的常量）。
+    pub fn using_converts_to(mut self, item: &str) -> Self {
+        self.using_converts_to = Some(Identifier::parse(item).unwrap_or_else(|e| panic!("usingConvertsTo 的物品 id “{item}” 不合法：{}", e.0)));
         self
     }
 }
@@ -389,6 +443,8 @@ pub struct Builder {
     reg: Registry,
     /// 形状 → 形状表下标，第一次追加模组方块时才建（只看原版的不用）。
     shape_index: Option<HashMap<Vec<[u32; 6]>, u16>>,
+    /// 还没解析的 `usingConvertsTo`：(物品下标, 换成的物品 id)，[`Builder::finish`] 时解析。
+    converts: Vec<(usize, Identifier)>,
 }
 
 /// 形状按位比较的键（f32 不能直接当键）。
@@ -403,7 +459,7 @@ impl Builder {
             Some(r) => r.clone(),
             None => super::load(),
         };
-        Self { reg, shape_index: None }
+        Self { reg, shape_index: None, converts: Vec::new() }
     }
 
     fn shape(&mut self, s: &[Box6]) -> Result<u16, String> {
@@ -666,7 +722,11 @@ impl Builder {
             }
         };
         let class = if block.is_some() { "BlockItem" } else { "Item" };
-        r.items.push(Item { name: id.as_str(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability });
+        let food = props.food.map(|food| ItemFood { food, ticks: (props.consume_seconds * 20.0) as u32, converts_to: None });
+        if let Some(to) = props.using_converts_to {
+            self.converts.push((r.items.len(), to));
+        }
+        r.items.push(Item { name: id.as_str(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food });
         r.item_names.insert(id.as_str(), k);
         r.item_ids.insert(id.as_str(), k);
         Ok(inv)
@@ -734,7 +794,16 @@ impl Builder {
     }
 
     /// 建好。
-    pub fn finish(self) -> Result<Registry, String> {
+    pub fn finish(mut self) -> Result<Registry, String> {
+        // usingConvertsTo：所有模组注册完才解析，换成后面模组的物品也行（mod-item-blockentity design.md D1）
+        for (i, to) in std::mem::take(&mut self.converts) {
+            let Some(inv) = self.reg.item(to.as_str()) else {
+                return Err(format!("物品 {} 吃完换成的物品 {to} 没有注册", self.reg.items[i].ident));
+            };
+            if let Some(f) = self.reg.items[i].food.as_mut() {
+                f.converts_to = Some(inv);
+            }
+        }
         Ok(self.reg)
     }
 }

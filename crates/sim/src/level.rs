@@ -219,6 +219,8 @@ pub fn slot_count(id: BlockId) -> usize {
         Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Cloche && !crate::place::on(id, "multiblockslave") => crate::tech::cloche::SLOTS,
         Kind::Tech if matches!(crate::tech::tk(id), crate::tech::Tk::Conveyor(_)) => 1,
         Kind::Tech if matches!(crate::tech::tk(id), crate::tech::Tk::Mek(_)) => crate::tech::mek::kind(id).map_or(0, crate::tech::mek::slots),
+        // 模组方块按方块实体类型（mod-item-blockentity design.md D4）
+        Kind::Mod => crate::block_entity::slots_of(id),
         k => slots(k),
     }
 }
@@ -226,6 +228,12 @@ pub fn slot_count(id: BlockId) -> usize {
 /// 有东西要存 / 每刻要动的方块。
 pub(crate) fn has_entity(k: Kind) -> bool {
     slots(k) > 0 || matches!(k, Kind::Sign | Kind::Comparator | Kind::Daylight | Kind::Printer | Kind::KcOilPot | Kind::KcBite9 | Kind::KcBanner | Kind::KgPress | Kind::KgVat | Kind::KtTap | Kind::BcHead | Kind::BcWallHead | Kind::Tech) || crate::furniture::has_entity(k)
+}
+
+/// 这个方块状态带不带方块实体：[`has_entity`] 按类判断，模组方块（`Kind::Mod`）再查方块实体类型表（mod-item-blockentity design.md D4）。
+pub(crate) fn has_entity_at(id: BlockId) -> bool {
+    let k = kind(id);
+    has_entity(k) || k == Kind::Mod && crate::block_entity::of_state(id).is_some()
 }
 
 fn ticks(k: Kind) -> bool {
@@ -716,7 +724,7 @@ impl Level {
         if k == Kind::Tech && crate::tech::tk(id) == crate::tech::Tk::Feedthrough {
             crate::tech::feedthrough::skin(pos, id, self.entities.get(&pos).and_then(|b| b.tech.as_deref()));
         }
-        if has_entity(k) && !self.entities.contains_key(&pos) {
+        if has_entity_at(id) && !self.entities.contains_key(&pos) {
             self.restore(pos, k, fresh(id));
         } else if ticks(k) && !(k == Kind::IeMultiblock && reg().is(id, "multiblockslave", "true")) {
             self.tickers.insert(pos);
@@ -925,7 +933,7 @@ impl Edits<'_> {
             if kind(was) == Kind::Moving && k != Kind::Moving {
                 self.lv.moving.remove(&p);
             }
-            if has_entity(k) {
+            if has_entity(k) || k == Kind::Mod && crate::block_entity::of_state(id).is_some() {
                 self.entity(p);
             }
             match k {

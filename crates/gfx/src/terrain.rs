@@ -410,13 +410,12 @@ impl Terrain {
             gpu.device.cmd_copy_buffer(cmd, staging.handle, materials.handle, &[vk::BufferCopy { src_offset: 0, dst_offset: 0, size: mat_bytes.len() as u64 }]);
         })?;
 
-        // 烘焙出的面可能比暂存区大（原版加模组已经到 64 MB 上下）：按暂存区大小分段传，immediate 等完一段再写下一段
-        let chunk = (STAGING_PER_FRAME * 2) as usize;
-        for (k, part) in assets.quads.chunks(chunk).enumerate() {
-            staging.write(0, part);
-            let dst_offset = (k * chunk) as u64;
+        // 四边形表可能比暂存缓冲大（原版加模组的模型），按暂存缓冲的大小分块传；immediate 等传完才返回，暂存缓冲可以接着用
+        for (k, chunk) in assets.quads.chunks((STAGING_PER_FRAME * 2) as usize).enumerate() {
+            staging.write(0, chunk);
+            let dst_offset = k as u64 * STAGING_PER_FRAME * 2;
             immediate(gpu, |cmd| unsafe {
-                gpu.device.cmd_copy_buffer(cmd, staging.handle, quads.handle, &[vk::BufferCopy { src_offset: 0, dst_offset, size: part.len() as u64 }]);
+                gpu.device.cmd_copy_buffer(cmd, staging.handle, quads.handle, &[vk::BufferCopy { src_offset: 0, dst_offset, size: chunk.len() as u64 }]);
             })?;
         }
 

@@ -24,8 +24,9 @@ if ($Ci -eq $Local) { throw '用法：tools/ci/test.ps1 -Ci 或 -Local（二选�
 $localTests = @(
     'scenario_mod_resources'  # assets、audio、modjar、modtest、sim、world：原版 jar 和 run/mods/ 里的窗户 jar
     'mod_asset_errors'        # assets：原版 jar
-    'jar_coverage'            # mcwwindows：窗户 jar 和原版 jar
+    'jar_coverage'            # mcwwindows：窗户 jar 和原版 jar；ls_spooky_foods：Spooky Foods jar 和原版 jar；mcwfurnitures：家具 jar 和原版 jar
     'scenario_mcwwindows'     # mcwwindows：窗户 jar
+    'scenario_mcwfurnitures'  # mcwfurnitures：家具 jar
     'jar_waddles'             # waddles：run/mods/ 里的 Waddles jar
     'jar_waddles_sounds'      # audio：Waddles jar 里的声音
 )
@@ -33,6 +34,8 @@ $localTests = @(
 $localUnit = @(
     'scenario_mod_resources::'      # client：原版 jar 和 run/mods/ 里的窗户 jar
     'scenario_mcwwindows::'         # client：hooks::load 扫 run/mods/，要窗户 jar 里的语言文件
+    'scenario_ls_spooky_foods::'    # client：hooks::load 扫 run/mods/，要 Spooky Foods jar 里的模型、贴图和语言文件
+    'scenario_mcwfurnitures::'      # client：hooks::load 扫 run/mods/，要家具 jar
     'scenario_waddles::jar_'        # client：Waddles jar 里的企鹅贴图（读 jar 的测试都以 jar_ 开头）
     'bake::tests::bake_everything'  # assets：原版 jar；找不到时直接返回
     'tests::reads_every_gun'        # geo：本机 CraftSim 资源库里的 pointblank 资源；找不到时直接返回

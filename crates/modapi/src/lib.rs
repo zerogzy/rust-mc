@@ -42,3 +42,8 @@ pub use sim::mob::types::{
 };
 /// 群系修改器的解析函数拿到的 json（[`BiomeModifierFn`]）。
 pub use serde_json;
+// 物品行为（mod-item-blockentity）
+pub use sim::item_behavior::{ItemBehaviour, ItemCtx};
+pub use world::blocks::FoodProps;
+// 方块实体和通用容器（mod-item-blockentity，design.md D4、D7）
+pub use sim::block_entity::{BlockEntityType, OpenerFn};

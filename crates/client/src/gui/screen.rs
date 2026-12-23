@@ -327,6 +327,19 @@ impl Screen {
         self.bag = vec![None; 36];
     }
 
+    /// 模组方块实体的箱子界面（mod-item-blockentity design.md D7）：标题的翻译键（类型注册时给的）。不是模组方块实体时是 None。
+    pub(crate) fn mod_title(&self) -> Option<&'static str> {
+        if !matches!(self.menu, Some(Menu::Chest(..))) {
+            return None;
+        }
+        sim::block_entity::of_state(reg().default_of(self.block)?).map(|t| t.ty.title)
+    }
+
+    /// 箱子界面上半截有几排（格子数 ÷ 9）。
+    pub(crate) fn chest_rows(&self) -> usize {
+        self.bag.len() / 9
+    }
+
     /// 这个界面里的东西存在哪几个方块里。
     fn boxes(&self) -> Vec<IVec3> {
         match self.menu {
@@ -2391,6 +2404,7 @@ impl Screen {
                 "barrel" => ("generic_54", "container.barrel"),
                 _ if b.is_some() => ("generic_54", "container.chestDouble"),
                 n if cabinet(n).is_some() => ("generic_54", cabinet(n).unwrap()),
+                _ if let Some(t) = self.mod_title() => ("generic_54", t),
                 _ => ("generic_54", "container.chest"),
             },
             Menu::Ender(_) => ("generic_54", "container.enderchest"),

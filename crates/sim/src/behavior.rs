@@ -434,11 +434,16 @@ impl Edits<'_> {
         let Some(b) = of_state(id) else { return Did::Pass };
         let hit = Hit { pos: u.pos, face: u.face, point: u.point, inside: u.inside };
         let player = Player { crouching: u.shift };
+        self.open_menu = None;
         let mut c = BlockCtx { e: self };
         let mut r = b.use_item_on(&mut c, *h.held, id, u.pos, &player, hit);
         // 主手才有快捷栏（Hand::hotbar）
         if r == InteractionResult::TryEmptyHand && h.hotbar.is_some() {
             r = b.use_without_item(&mut c, id, u.pos, &player, hit);
+        }
+        // 行为调了 open_container（Player.openMenu）：打开现有的箱子界面（mod-item-blockentity design.md D7）
+        if let Some(q) = self.open_menu.take() {
+            return Did::Open(crate::uses::Menu::Chest(q, None));
         }
         if r.consumes_action() { Did::Done } else { Did::Pass }
     }

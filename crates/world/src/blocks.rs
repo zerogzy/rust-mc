@@ -9,7 +9,7 @@ use crate::id::Identifier;
 use std::collections::HashMap;
 
 mod builder;
-pub use builder::{BlockProps, Builder, CreativeTab, ItemProps, ModTab, Property, RegCell, Shapes, SoundType, StateView, TagFile, during_init, install};
+pub use builder::{BlockProps, Builder, CreativeTab, FoodProps, ItemFood, ItemProps, ModTab, Property, RegCell, Shapes, SoundType, StateView, TagFile, during_init, install};
 
 static DATA: &[u8] = include_bytes!("../data/blocks.bin");
 
@@ -210,6 +210,8 @@ pub struct Item {
     pub max_stack: u8,
     /// 耐久（0 = 没有）。
     pub durability: u16,
+    /// 模组物品自己带的吃法（mod-item-blockentity design.md D1）；原版和老模块的是 None（它们查 `sim::vitals::food` 的固定表）。
+    pub food: Option<ItemFood>,
 }
 
 #[derive(Clone)]
@@ -393,6 +395,7 @@ fn load() -> Registry {
                 class: r.str(),
                 max_stack: r.u8(),
                 durability: r.u16(),
+                food: None,
             }
         })
         .collect();
@@ -415,17 +418,17 @@ fn load() -> Registry {
         }
         let durability = crate::extra::DURABLE.iter().find(|d| d.0 == name).map_or(0, |d| d.1);
         extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability });
+        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability, food: None });
     }
     for &(name, max_stack, ..) in crate::guns::ITEMS {
         tabs[10].push(items.len() as u16);
         extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability: 0 });
+        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability: 0, food: None });
     }
     for (name, max_stack, tab) in crate::farm::PLACED {
         let b = blocks.iter().position(|b| b.name == name).unwrap();
         tabs[tab].push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: Some(b as u16), id: blocks[b].base, wall: None, hanging: false, class: "BlockItem", max_stack, durability: 0 });
+        items.push(Item { name, ident: Identifier::AIR, block: Some(b as u16), id: blocks[b].base, wall: None, hanging: false, class: "BlockItem", max_stack, durability: 0, food: None });
     }
     for p in furniture {
         tabs[crate::furniture::TAB].push(items.len() as u16);
@@ -437,7 +440,7 @@ fn load() -> Registry {
             },
             |b| blocks[b as usize].base,
         );
-        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability });
+        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None });
     }
     // 食物模组：模组自己的页签；和原版同名合并掉的物品不在这里
     for p in food {
@@ -455,18 +458,18 @@ fn load() -> Registry {
             },
             |b| blocks[b as usize].base,
         );
-        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability });
+        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None });
     }
     // 精妙背包：背包不是方块物品（Shift+右键才放下，client 的 backpack 管），放下的方块收回来还是背包
     for &(name, ..) in crate::backpack::TIERS.iter() {
         tabs[crate::backpack::TAB].push(items.len() as u16);
         extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "BackpackItem", max_stack: 1, durability: 0 });
+        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "BackpackItem", max_stack: 1, durability: 0, food: None });
     }
     for &(name, max_stack) in crate::backpack::UPGRADES {
         tabs[crate::backpack::TAB].push(items.len() as u16);
         extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "UpgradeItem", max_stack, durability: 0 });
+        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "UpgradeItem", max_stack, durability: 0, food: None });
     }
     // WarBorn：护甲是 ArmorItem（一格一件），电子战背包戴背上，望远镜按住右键看远处
     let wb = crate::warborn::PIECES.iter().map(|p| (p.name, "ArmorItem", crate::warborn::TAB));
@@ -474,7 +477,7 @@ fn load() -> Registry {
     for (name, class, tab) in wb {
         tabs[tab].push(items.len() as u16);
         extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class, max_stack: 1, durability: 0 });
+        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class, max_stack: 1, durability: 0, food: None });
     }
     // 科技模组：页签接在食物模组后面
     let tech_tab = crate::food::FIRST_TAB + crate::food::own_tab_count();
@@ -488,7 +491,7 @@ fn load() -> Registry {
             },
             |b| blocks[b as usize].base,
         );
-        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability });
+        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None });
     }
     for i in 0..items.len() as u16 {
         if !crate::extra::hidden(items[i as usize].name) && !tabs.iter().any(|t| t.contains(&i)) {
@@ -679,8 +682,13 @@ impl Registry {
 
     /// 编号对应的物品：方块（墙上的火把 → 火把）或 ITEM_BASE 起的普通物品。
     pub fn item_of(&self, id: BlockId) -> Option<&Item> {
-        let i = if id >= ITEM_BASE { *self.extra.get((id - ITEM_BASE) as usize)? } else { self.item_of[self.states[id as usize].block as usize] };
-        self.items.get(i as usize)
+        self.items.get(self.item_index_of(id)? as usize)
+    }
+
+    /// 编号对应的物品在 [`Self::items`] 里的下标；不是物品时是 None。
+    pub fn item_index_of(&self, id: BlockId) -> Option<u16> {
+        let i = if id >= ITEM_BASE { *self.extra.get((id - ITEM_BASE) as usize)? } else { *self.item_of.get(self.states.get(id as usize)?.block as usize)? };
+        ((i as usize) < self.items.len()).then_some(i)
     }
 
     /// 物品在背包里用它方块的默认状态表示；这里把任意状态归到那个编号。

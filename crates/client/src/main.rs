@@ -54,10 +54,20 @@ mod scenario_mod_resources;
 #[cfg(test)]
 mod scenario_mcwwindows;
 #[cfg(test)]
+mod scenario_item_behavior;
+#[cfg(test)]
+mod scenario_ls_spooky_foods;
+mod play_eat;
+#[cfg(test)]
 mod scenario_incontrol_rules;
 #[cfg(test)]
 mod scenario_entity_types;
-#[cfg(test)] mod scenario_waddles;
+#[cfg(test)]
+mod scenario_waddles;
+#[cfg(test)]
+mod scenario_block_entity;
+#[cfg(test)]
+mod scenario_mcwfurnitures;
 mod sound;
 mod inventory;
 mod curio;
@@ -87,6 +97,7 @@ mod weather;
 mod tint;
 mod things;
 mod blockitem;
+mod be_play;
 mod player_model;
 mod parkour;
 mod realcam;
@@ -394,6 +405,10 @@ struct App {
     win_play: Option<WinPlay>,
     /// 企鹅试玩（`--ui-test entities-play:*`，mod-entities 10.3）走到哪一步。
     ent_play: Option<entities_view::EntPlay>,
+    /// 吃东西试玩（`--ui-test item-be-play:eat`）走到哪一步。
+    eat_play: Option<play_eat::EatPlay>,
+    /// 柜台试玩（`--ui-test item-be-play:<open|dig>`，见 `be_play.rs`）走到哪一步。
+    be_play: Option<be_play::BePlay>,
     /// 家具的测试场景：过一会儿打开哪个界面。
     home_open: Option<sim::uses::Menu>,
     /// F3：左上角显示帧率。
@@ -1082,6 +1097,10 @@ impl App {
                 // 模组生物（mod-entities 10.3，见 entities_view.rs）：entities:show、entities-play:<tab|egg|tempt|hit>
                 "entities:show" => self.entities_show(),
                 m if m.starts_with("entities-play:") => self.entities_play_start(&m["entities-play:".len()..]),
+                // 吃东西试玩（mod-item-blockentity 3.4）
+                "item-be-play:eat" => self.eat_play_start(),
+                // 柜台试玩（mod-item-blockentity 5.4）：item-be-play:<open|dig>
+                m if m.starts_with("item-be-play:") => self.be_play_start(&m["item-be-play:".len()..]),
                 // 全部方块各放一个（每种一格，隔一格），检查形状用。
                 "blocks" => {
                     let r = world::blocks::reg();
@@ -1217,8 +1236,14 @@ impl App {
         // 窗户试玩每刻走一步，做完自己截图
         self.windows_play();
         self.entities_play();
-        // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩除外
-        if (self.args.ui_test.as_deref() == Some("shot") || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none()) && self.load_done.is_some() && self.camera.ticks == if self.args.out.is_some() { 60 } else { 40 } {
+        self.eat_play();
+        self.be_play();
+        // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩除外
+        if (self.args.ui_test.as_deref() == Some("shot")
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.be_play.is_none())
+            && self.load_done.is_some()
+            && self.camera.ticks == if self.args.out.is_some() { 60 } else { 40 }
+        {
             self.renderer.as_mut().unwrap().want_shot();
         }
         if self.args.ui_test.as_deref() == Some("trees") && self.load_done.is_some() && matches!(self.camera.ticks, 100 | 180) && self.camera.ticks != self.walk_ticks {
@@ -4536,7 +4561,11 @@ impl App {
                     eprintln!("截图没存上：{e}");
                 }
                 // 窗户试玩出过错：截图照样留着给人看，直接以退出码 1 退出（不走退出时的存档）
-                if self.win_play.as_ref().is_some_and(|p| p.errors > 0) || self.ent_play.as_ref().is_some_and(|p| p.errors > 0) {
+                if self.win_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.ent_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.eat_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.be_play.as_ref().is_some_and(|p| p.errors > 0)
+                {
                     std::process::exit(1);
                 }
                 el.exit();
@@ -7227,6 +7256,8 @@ fn main() {
         eff_test: None,
         win_play: None,
         ent_play: None,
+        eat_play: None,
+        be_play: None,
         home_open: None,
         jitter_index: 0,
         fx,
