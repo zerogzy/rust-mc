@@ -14,3 +14,5 @@ world = { path = "../../crates/world" }
 # 场景测试 scenario_waddles_spawn 在临时目录里现场拼假 jar（mod-entities design.md D14）
 zip = { workspace = true }
 serde_json = { workspace = true }
+# jar_waddles 烘焙刷怪蛋的外观、查语言文件
+assets = { workspace = true }

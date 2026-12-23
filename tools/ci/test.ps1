@@ -26,6 +26,8 @@ $localTests = @(
     'mod_asset_errors'        # assets：原版 jar
     'jar_coverage'            # mcwwindows：窗户 jar 和原版 jar
     'scenario_mcwwindows'     # mcwwindows：窗户 jar
+    'jar_waddles'             # waddles：run/mods/ 里的 Waddles jar
+    'jar_waddles_sounds'      # audio：Waddles jar 里的声音
 )
 # 写在 src 里的单元测试：测试名里含这些串的。
 $localUnit = @(
