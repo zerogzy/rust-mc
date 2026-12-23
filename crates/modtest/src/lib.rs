@@ -4,13 +4,41 @@
 //! - [`Game`]：用一组 `ModDef` 和规则目录建好的 `Level` + `Mobs` + `Hooks`，加一个玩家；
 //!   挖、放、爆炸、刷怪蛋、自然生成、杀生物走 `Edits` / `Mobs` 的真实入口；
 //!   client 触发的几个事件（左键、右键、使用物品、玩家每刻）直接触发，返回 [`Fired`]；
+//! - 测试模组 [`TEST_A`]、[`TEST_B`]（`rmc_test_a`、`rmc_test_b`）：[`install_test_mods`] 装进全局注册表，一个测试二进制只装一次；
+//!   [`Game::new`]、[`block`]、[`stack`] 会先调它（design.md D3、D13）；
 //! - [`RulesDir`]：系统临时目录下的 `rmc-test-<进程号>-<序号>-rules`，drop 时删掉。
 
 /// 测试里要直接用 sim 的类型（`View`、`Kind`、`Event` 这些）时从这里拿：模组的 dev-dependency 只有 modtest。
 pub use sim;
+pub use modjar;
+pub use mcwwindows;
+
+/// 窗户模组 jar 的文件名（mod-resources「不随程序分发」）。
+pub const WINDOWS_JAR: &str = "mcw-windows-2.4.3-mc26.3neoforge.jar";
+
+/// 本机 `run/mods/` 里窗户 jar 的路径（[`windows_jar_in`] 找 `run/mods`）。
+pub fn windows_jar() -> std::path::PathBuf {
+    // 本 crate 在 crates/modtest
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("仓库根目录");
+    windows_jar_in(&root.join("run").join("mods"))
+}
+
+/// 目录 `dir` 里窗户 jar 的路径。jar 不在时 panic，信息里写明缺 [`WINDOWS_JAR`]、要放到 `run/mods`（和找的是哪个目录）。
+pub fn windows_jar_in(dir: &std::path::Path) -> std::path::PathBuf {
+    let p = dir.join(WINDOWS_JAR);
+    if !p.is_file() {
+        panic!("缺窗户模组的 jar：把 {WINDOWS_JAR} 放到仓库的 run/mods 目录里（jar 不随程序分发，找的是 {}）", dir.display());
+    }
+    p
+}
+
+pub mod testmod;
+pub use testmod::{COUNTER, Call, SAVES, SCRATCH, calls, clear_calls, counter, saves, scratch, toggle_also_sets};
 
 use glam::{DVec3, IVec3};
-use sim::hooks::{Actor, Cancel, Cmd, Env, Event, Hooks, LeftClickBlock, ModDef, PlayerTick, UseItem, UseItemOn, build};
+use sim::behavior::Plain;
+use sim::hooks::{Actor, Cancel, Cmd, Env, Event, Hooks, LeftClickBlock, ModDef, PlayerTick, Registrar, UseItem, UseItemOn, build, build_all};
+use world::blocks::{BlockProps, ItemProps};
 use sim::item::{Slot, Stack};
 use sim::level::{Event as Ev, Level, View};
 use sim::mob::{Kind, Mobs};
@@ -60,6 +88,46 @@ impl Drop for RulesDir {
     }
 }
 
+// ---------------- 测试模组和注册表 ----------------
+
+/// 测试模组 `rmc_test_a`：注册整格方块 `widget`（没有属性）和它的同名方块物品 `rmc_test_a:widget`；还有规格 block-behavior
+/// 用的 `toggle`、`keyhole`、`facing`、`picky`、`watcher`、`needs_floor`、`ticker`、`delay`、`tall` 和它们的方块物品（见 [`testmod`]）；
+/// 规格 mod-attachments 用的附件类型 [`COUNTER`]（`u32`，默认 0，随存档、死后保留）和 [`SCRATCH`]（`u32`，默认 0，不存档、死后不留）；
+/// 规格 mod-events 世界事件用的 [`SAVES`]（`u32`，默认 0，随存档）。
+pub static TEST_A: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_a };
+
+/// 测试模组 `rmc_test_b`：注册整格方块 `gadget`（没有属性）和它的同名方块物品 `rmc_test_b:gadget`。
+pub static TEST_B: ModDef = ModDef { id: "rmc_test_b", deps: &[], init: init_b };
+
+fn init_a(r: &mut Registrar) {
+    let w = r.block("widget", BlockProps::of(), Plain);
+    r.block_item(w, ItemProps::of());
+    testmod::register(r);
+}
+
+fn init_b(r: &mut Registrar) {
+    let g = r.block("gadget", BlockProps::of(), Plain);
+    r.block_item(g, ItemProps::of());
+}
+
+/// 用这组模组建事件总线和注册表，装上全局注册表（冻结）。全局注册表已经装过（包括被自动装过）时返回错误，
+/// 错误里含有"冻结"。一个测试二进制里只能成功一次。
+pub fn install_mods(mods: &[&ModDef]) -> Result<(), String> {
+    // 规则目录用临时的：InControl 没有规则文件时会建空文件，不能落在当前目录
+    let rules = RulesDir::new();
+    build_all(mods, &Env { rules_dir: rules.path().to_path_buf() })?.install().map(|_| ())
+}
+
+/// 装上 [`TEST_A`]、[`TEST_B`]（按这个顺序），一个进程只装一次，再调什么也不做。装不上（这个测试二进制里
+/// 先有代码碰了注册表）时 panic，信息里写原因。[`Game::new`]、[`block`]、[`stack`]、[`Flat`] 取方块前都会先调它；
+/// 测试里直接用 `world::reg()` 之前要自己先调。
+pub fn install_test_mods() {
+    static DONE: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+    if let Err(e) = DONE.get_or_init(|| install_mods(&[&TEST_A, &TEST_B])) {
+        panic!("装不上测试模组 rmc_test_a、rmc_test_b：{e}");
+    }
+}
+
 // ---------------- 测试世界 ----------------
 
 /// 测试世界：y < 64 是石头，其余空气；改过的格子和光照记在表里。
@@ -67,6 +135,8 @@ impl Drop for RulesDir {
 pub struct Flat {
     over: RefCell<HashMap<IVec3, BlockId>>,
     light: HashMap<IVec3, [u8; 2]>,
+    /// 哪些区段里有会随机刻的方块（[`View::growing`]，按列、按位）；[`Game::fill_section`] 填。
+    grow: HashMap<(i32, i32), u128>,
     /// 地面换成草地：y < 63 是泥土，y = 63 是草方块（动物自然生成要站在草上）。
     pub grass: bool,
 }
@@ -101,6 +171,9 @@ impl View for Flat {
     fn light(&self, p: IVec3) -> [u8; 2] {
         self.light.get(&p).copied().unwrap_or([15, 0])
     }
+    fn growing(&self, cx: i32, cz: i32) -> u128 {
+        self.grow.get(&(cx, cz)).copied().unwrap_or(0)
+    }
     fn roof(&self, x: i32, z: i32) -> i32 {
         let over = self.over.borrow();
         let top = over.iter().filter(|(p, b)| p.x == x && p.z == z && **b != AIR).map(|(p, _)| p.y + 1).max();
@@ -108,13 +181,25 @@ impl View for Flat {
     }
 }
 
+/// 物理和射线（`Player::tick`、`sim::collide::pick_block`）看到的测试世界，和 [`View`] 一样。
+impl sim::Blocks for Flat {
+    fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
+        View::block(self, IVec3::new(x, y, z))
+    }
+    fn column_loaded(&self, _x: i32, _z: i32) -> bool {
+        true
+    }
+}
+
 /// 按名字取方块的默认状态。
 pub fn block(name: &str) -> BlockId {
+    install_test_mods();
     world::blocks::reg().default_of(name).unwrap_or_else(|| panic!("没有方块 {name}"))
 }
 
 /// 按名字取物品。
 pub fn stack(name: &str, n: u8) -> Stack {
+    install_test_mods();
     Stack::named(name, n).unwrap_or_else(|| panic!("没有物品 {name}"))
 }
 
@@ -137,6 +222,8 @@ pub struct Game {
     pub held: Slot,
     pub offhand: Slot,
     pub armor: [Slot; 4],
+    /// 玩家在潜行（[`Game::sneak`]）。
+    pub sneaking: bool,
 }
 
 impl Game {
@@ -146,6 +233,7 @@ impl Game {
     }
 
     pub fn with_seed(mods: &[&ModDef], rules: &Path, seed: u64) -> Result<Self, String> {
+        install_test_mods();
         let hooks = Arc::new(build(mods, &Env { rules_dir: rules.to_path_buf() })?);
         let mut lv = Level::new(seed);
         lv.set_hooks(hooks.clone());
@@ -153,7 +241,7 @@ impl Game {
         let mut mobs = Mobs::new(seed);
         mobs.set_hooks(hooks.clone());
         let player = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        Ok(Self { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4] })
+        Ok(Self { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false })
     }
 
     /// 事件里的玩家。
@@ -265,10 +353,116 @@ impl Game {
         self.fire::<LeftClickBlock>(|actor| LeftClickBlock { pos: p, state, actor, cancel: false })
     }
 
-    /// 右键方块事件（client 在两只手之前触发）。
-    pub fn right_click(&mut self, p: IVec3, face: IVec3) -> Fired {
+    /// 只触发右键方块事件（client 在两只手之前触发），不走后面的方块反应和物品使用。
+    pub fn use_item_on_event(&mut self, p: IVec3, face: IVec3) -> Fired {
         let state = self.world.block(p);
         self.fire::<UseItemOn>(|actor| UseItemOn { pos: p, state, face, actor, cancel: false })
+    }
+
+    /// 走完整个右键（design.md D13，照 client 的右键和 26.3 `ServerPlayerGameMode#useItemOn`）：右键方块事件 →
+    /// （没潜行或两手空）方块的 `use_item_on` → （交给空手处理且是主手）`use_without_item` → 手里物品自己的使用
+    /// （比如放方块）。主手、副手各走一遍。`face` 是点到的面（`sim::place` 的方向编号），`point` 是点到的点。
+    /// 右键方块事件交出的命令在走完右键以后（事件被取消时就在取消后）用 [`Self::apply`] 执行（像 client 那样），也照样放在返回的
+    /// [`Fired`] 里。
+    /// 返回右键方块事件的结果。
+    pub fn right_click(&mut self, pos: IVec3, face: usize, point: DVec3) -> Fired {
+        use sim::uses::{Did, Hand};
+        let state = self.world.block(pos);
+        let fired = self.fire::<UseItemOn>(|actor| UseItemOn { pos, state, face: sim::place::vec(face), actor, cancel: false });
+        if fired.cancelled {
+            // client 的 hooks::fire：取消时处理器交出的命令照样执行
+            self.apply(fired.cmds.clone());
+            return fired;
+        }
+        let shift = self.sneaking;
+        let u = Use { pos, face, point, inside: false, yaw: self.player.y_rot, pitch: self.player.x_rot, shift };
+        // MultiPlayerGameMode.performUseItemOn：潜行且手里有东西时不理会方块自己的反应
+        let skip = shift && (self.held.is_some() || self.offhand.is_some());
+        let eye = self.player.pos + DVec3::new(0.0, 1.62, 0.0);
+        for off in [false, true] {
+            let mut held = if off { self.offhand } else { self.held };
+            let done = self.edit(|e, who| {
+                let mut hand = Hand {
+                    held: &mut held,
+                    creative: false,
+                    hungry: true,
+                    ate: None,
+                    eye,
+                    give: Vec::new(),
+                    hotbar: (!off).then_some([None; 9]),
+                    seated: false,
+                    meal: None,
+                    bag: None,
+                    shift,
+                    say: None,
+                    hurt: (sim::vitals::Cause::InFire, 0.0),
+                    sel: usize::MAX,
+                    effects: Vec::new(),
+                };
+                if !skip && (!off || hand.held.is_some()) && e.use_block(&u, &mut hand) != Did::Pass {
+                    return true;
+                }
+                let Some(s) = *hand.held else { return false };
+                if e.use_item_on(&u, &mut hand) != Did::Pass {
+                    return true;
+                }
+                // BlockItem.useOn：放方块；放不下也不再轮到副手（返回 FAIL）
+                if world::blocks::reg().as_block(s.id).is_some() {
+                    if e.place_as(s.id, u, who).is_some() {
+                        hand.spend();
+                    }
+                    return true;
+                }
+                false
+            });
+            if off { self.offhand = held } else { self.held = held }
+            if done {
+                break;
+            }
+        }
+        // client 把事件交出的命令放进 lv.events，这一刻里执行
+        self.apply(fired.cmds.clone());
+        fired
+    }
+
+    /// 开关潜行（影响 [`Self::right_click`] 和放置）。
+    pub fn sneak(&mut self, on: bool) {
+        self.sneaking = on;
+    }
+
+    /// 世界走 `n` 刻（`Level::tick`：计划刻、随机刻、方块实体……），改动写回测试世界。随机刻在玩家所在区块周围 2 个区块内。
+    pub fn tick(&mut self, n: u32) {
+        for _ in 0..n {
+            let center = self.player.pos.floor().as_ivec3();
+            let l = self.lv.tick(&self.world, center, 2);
+            self.world.write(l);
+        }
+    }
+
+    /// 把区段 `section`（区段坐标：x、y、z 各除以 16）的 16×16×16 格全部填成 `state`；这个区段算作有随机刻的方块。
+    pub fn fill_section(&mut self, section: IVec3, state: BlockId) {
+        let o = section * 16;
+        for y in 0..16 {
+            for z in 0..16 {
+                for x in 0..16 {
+                    self.world.set(o + IVec3::new(x, y, z), state);
+                }
+            }
+        }
+        *self.world.grow.entry((section.x, section.z)).or_default() |= 1u128 << section.y;
+    }
+
+    /// 玩家按着 `keys` 走 `n` 刻（`Player::tick` 的移动和碰撞，在测试世界里），朝向用 `player.y_rot`。
+    pub fn walk(&mut self, keys: sim::player::Keys, n: u32) {
+        let opts = sim::player::Options::default();
+        for _ in 0..n {
+            self.player.tick(&self.world, keys, &opts);
+        }
+    }
+
+    /// `lv.events` 里到现在为止发出的声音：(声音名, 位置)。
+    pub fn sounds(&self) -> Vec<(String, DVec3)> {
+        self.lv.events.iter().filter_map(|e| if let Ev::Sound { name, pos, .. } = e { Some((name.clone(), *pos)) } else { None }).collect()
     }
 
     /// 使用物品事件（没指着方块时右键）。手里没东西时返回 None。
@@ -298,6 +492,36 @@ impl Game {
         out
     }
 
+    /// 像 client 的 `hooks::apply` 那样按顺序执行命令：方块命令和世界、方块实体的 `SetData` 交给 `Edits::run`，
+    /// 玩家的 `SetData` 改 [`Self::player`] 的附件；别的玩家命令（给物品、扣血……）不做。
+    pub fn apply(&mut self, cmds: Vec<Cmd>) {
+        let mut blocks = Vec::new();
+        for c in cmds {
+            if !c.for_player() {
+                blocks.push(c);
+                continue;
+            }
+            if !blocks.is_empty() {
+                let list = std::mem::take(&mut blocks);
+                self.edit(|e, _| e.run(list));
+            }
+            if let Cmd::SetData { holder: sim::hooks::Holder::Player, key, value } = c {
+                self.player.attachments.set_any(key, &*value.0);
+            }
+        }
+        if !blocks.is_empty() {
+            self.edit(|e, _| e.run(blocks));
+        }
+    }
+
+    /// 玩家死亡后重生（像 client 的 `Camera::respawn`）：换一副新身体站在 (0.5, 64, 0.5)，附件只留标了死后保留的。
+    pub fn respawn(&mut self) {
+        let mut keep = std::mem::take(&mut self.player.attachments);
+        keep.on_death();
+        self.player = Player::new(DVec3::new(0.5, 64.0, 0.5), self.player.mode);
+        self.player.attachments = keep;
+    }
+
     /// `lv.events` 里掉出来的东西（`Pop` 和 `Throw`）。
     pub fn drops(&self) -> Vec<Stack> {
         self.lv.events.iter().filter_map(|e| if let Ev::Pop { stack, .. } | Ev::Throw { stack, .. } = e { Some(*stack) } else { None }).collect()
@@ -317,6 +541,14 @@ mod tests {
         assert!(p.join("breakevents.json").exists());
         drop(d);
         assert!(!p.exists());
+    }
+
+    #[test]
+    fn test_mods_installed() {
+        let w = block("rmc_test_a:widget");
+        let g = block("rmc_test_b:gadget");
+        assert!(w < g, "rmc_test_a 排在 rmc_test_b 前面");
+        assert_eq!(stack("rmc_test_a:widget", 1).id, w);
     }
 
     #[test]

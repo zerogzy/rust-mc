@@ -71,13 +71,25 @@ pub struct Bench {
 /// 一种东西放进去、过一会儿变样的机器。
 pub const BAKES: [&str; 5] = ["oven", "freeze", "fry", "microwave", "toast"];
 
-static RULES: LazyLock<Rules> = LazyLock::new(load);
+static RULES: LazyLock<Rules> = LazyLock::new(|| build(modjar::get()));
+
+mod jar;
+
+/// 用模组 jar 表 `jars` 建规则表：原版和老模块的规则，加上 jar 里 `data/<ns>/recipe/` 的 `crafting_shaped`、
+/// `crafting_shapeless` 配方，`data/<ns>/loot_table/blocks/` 的方块战利品表，`data/<ns>/tags/item/` 的物品标签（design.md D9）。
+/// 其他类型的配方、不支持写法的战利品表跳过并写警告。[`rules`] 用全局的 `modjar::get()` 建一次。
+pub fn build(jars: &modjar::Jars) -> Rules {
+    let mut j = base();
+    jar::merge(&mut j, jars);
+    from_json(j)
+}
 
 pub fn rules() -> &'static Rules {
     &RULES
 }
 
-fn load() -> Rules {
+/// 原版和老模块的规则（data/*.json 合在一起）。
+fn base() -> Value {
     let mut j: Value = serde_json::from_str(include_str!("../data/rules.json")).expect("rules.json 坏了");
     // 动物模组、农夫琐事、枪械带来的接在原版后面
     for more in [include_str!("../data/mob_rules.json"), include_str!("../data/gun_rules.json"), include_str!("../data/furniture_rules.json"), include_str!("../data/backpack_rules.json"), include_str!("../data/warborn_rules.json"), include_str!("../data/food_rules.json"), include_str!("../data/tech_rules.json")] {
@@ -93,6 +105,10 @@ fn load() -> Rules {
             }
         }
     }
+    j
+}
+
+fn from_json(mut j: Value) -> Rules {
     let r = reg();
     let id = |v: &Value| r.item(v.as_str().unwrap_or(""));
     let must = |v: &Value| id(v).unwrap_or_else(|| panic!("rules.json 里的 {v} 不认识"));

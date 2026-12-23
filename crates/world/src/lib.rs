@@ -17,7 +17,10 @@ pub mod food;
 pub mod tech;
 mod pack;
 pub mod guns;
+pub mod id;
+mod legacy;
 pub mod light;
+pub mod log;
 pub mod lod;
 pub mod mesh;
 pub mod ore;
@@ -29,6 +32,7 @@ pub mod turn;
 pub mod visual;
 pub mod warborn;
 pub mod stream;
+pub mod tag;
 
 pub const SECTION: i32 = 16;
 /// 世界高度：0..2048，一列 128 个区段。
@@ -46,10 +50,11 @@ pub const SAND: BlockId = 5;
 pub const BEDROCK: BlockId = 6;
 
 pub use blocks::reg;
+pub use id::{IdError, Identifier};
 
-/// 存档用的名字（带属性），和它的反查。
+/// 存档用的名字（`命名空间:路径[属性]`，见 [`blocks::Registry::full_id`]），和它的反查。
 pub fn name_of(id: BlockId) -> String {
-    reg().full_name(id)
+    reg().full_id(id)
 }
 
 pub fn id_of(name: &str) -> Option<BlockId> {

@@ -86,6 +86,8 @@ pub enum Kind {
     IeMultiblock,
     /// 科技方块（种类细分见 tech::Tk）。
     Tech,
+    /// 模组注册的方块（openspec mod-registry，design.md D6）：行为查 `crate::behavior::of`。
+    Mod,
 }
 
 static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
@@ -127,7 +129,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         ("FdRichSoilBlock", FdRichSoil), ("FdOrganicCompostBlock", FdCompost), ("FdWildCropBlock", FdWild), ("FdWildRiceBlock", FdWildRice),
         ("FdSandyShrubBlock", FdShrub), ("FdRopeBlock", FdRope), ("FdSafetyNetBlock", FdNet), ("FdFeastBlock", FdFeast), ("FdPieBlock", FdPie),
         ("FdStoveBlock", FdStove), ("FdCookingPotBlock", FdPot), ("FdSkilletBlock", FdSkillet), ("FdCuttingBoardBlock", FdBoard),
-        ("FdBasketBlock", FdBasket), ("FdCabinetBlock", FdCabinet), ("CdHighCropBlock", CdCorn), ("KcRiceCropBlock", KcRice), ("KcTeaTreeBlock", KcTea), ("KcPotBlock", KcPot), ("KcStoveBlock", KcStove), ("KcOilPotBlock", KcOilPot), ("KcEnamelBasinBlock", KcBasin), ("KcFoodBiteOneByTwoBlock", KcBite2), ("KcFoodBiteThreeByThreeBlock", KcBite9), ("KcFoodBiteBlock", KcBite), ("KcStockpotBlock", KcStockpot), ("KcSteamerBlock", KcSteamer), ("KcMillstoneBlock", KcMill), ("KcChiliRistraBlock", KcRistra), ("KcStrungMushroomsBlock", KcRistra), ("KcCookStoolBlock", KcStool), ("KcLongBenchBlock", KcBench), ("KcChairBlock", KcChair), ("KcTableBlock", KcTable), ("KcEightImmortalsTableBlock", KcEight), ("KcPlateBlock", KcPlate), ("KcStackableFoodBlock", KcStack), ("KcEmptyCupBlock", KcCup), ("KcTeacupBlock", KcTeacup), ("KcClayPotMilkTeaBlock", KcMilkTea), ("KcChoppingBoardBlock", KcBoard), ("KcBambooTrayBlock", KcTray), ("KcFruitBasketBlock", KcFruit), ("KcKitchenwareRacksBlock", KcRacks), ("KcShawarmaSpitBlock", KcSpit), ("KcTeapotBlock", KcTeapot), ("KcTrashCanBlock", KcTrash), ("KcTeaBannerBlock", KcBanner), ("KcRecipeBlock", KcRecipe), ("KgGrillBlock", KgGrill), ("KgSeasoningBottleBlock", KgBottle), ("KgOilPressBlock", KgPress), ("KgBigVatBlock", KgVat), ("KgSkewerPlateBlock", KgPlate), ("KgSkewerRecipeBlock", KgRecipe), ("KgAdvancedRackBlock", KgRack), ("KgPepperSaplingBlock", Sapling), ("KtDrinkBlock", KtDrink), ("KtBottleBlock", KtBottle), ("KtGlasswareBlock", KtGlass), ("KtBarrelBlock", KtBarrel), ("KtPressingTubBlock", KtTub), ("KtTapBlock", KtTap), ("KtSignatureCocktailBlock", KtSignature), ("KtShakerBlock", KtShaker), ("KtTrellisBlock", KtTrellis), ("KtGrapevineTrellisBlock", KtVineTrellis), ("KtGrapeCropBlock", KtGrape), ("KtWildGrapevineBlock", KtWildVine), ("KtWildGrapevinePlantBlock", KtWildVineBody), ("KtHolderBlock", KtHolder), ("KtTiltedRackBlock", KtTilted), ("KtCircularRackBlock", KtCircular), ("KtCellarCabinetBlock", KtCellar), ("KtBarCabinetBlock", KtBarCab), ("KtGlasswareHolderBlock", KtGlassHolder), ("KtSofaBlock", KtSofa), ("KtBarStoolBlock", KtStool), ("KtChalkboardBlock", KtChalk), ("KtTableBlock", KtTable), ("KtSandwichBoardBlock", KtSandwich), ("KtStringLightsBlock", KtLights), ("KtPaintingBlock", KtPainting), ("KtPendantLampBlock", KtLamp), ("KtIncenseBlock", KtIncense), ("KtBarCounterBlock", KtCounter), ("KtStepladderBlock", KtLadder), ("BcMeatHookBlock", BcHook), ("BcButcherBlockBlock", BcBlock), ("BcGrinderBlock", BcGrinder), ("BcHideBlock", BcHide), ("BcAnimalHeadBlock", BcHead), ("BcAnimalWallHeadBlock", BcWallHead), ("IeMultiblockPartBlock", IeMultiblock),
+        ("FdBasketBlock", FdBasket), ("FdCabinetBlock", FdCabinet), ("CdHighCropBlock", CdCorn), ("KcRiceCropBlock", KcRice), ("KcTeaTreeBlock", KcTea), ("KcPotBlock", KcPot), ("KcStoveBlock", KcStove), ("KcOilPotBlock", KcOilPot), ("KcEnamelBasinBlock", KcBasin), ("KcFoodBiteOneByTwoBlock", KcBite2), ("KcFoodBiteThreeByThreeBlock", KcBite9), ("KcFoodBiteBlock", KcBite), ("KcStockpotBlock", KcStockpot), ("KcSteamerBlock", KcSteamer), ("KcMillstoneBlock", KcMill), ("KcChiliRistraBlock", KcRistra), ("KcStrungMushroomsBlock", KcRistra), ("KcCookStoolBlock", KcStool), ("KcLongBenchBlock", KcBench), ("KcChairBlock", KcChair), ("KcTableBlock", KcTable), ("KcEightImmortalsTableBlock", KcEight), ("KcPlateBlock", KcPlate), ("KcStackableFoodBlock", KcStack), ("KcEmptyCupBlock", KcCup), ("KcTeacupBlock", KcTeacup), ("KcClayPotMilkTeaBlock", KcMilkTea), ("KcChoppingBoardBlock", KcBoard), ("KcBambooTrayBlock", KcTray), ("KcFruitBasketBlock", KcFruit), ("KcKitchenwareRacksBlock", KcRacks), ("KcShawarmaSpitBlock", KcSpit), ("KcTeapotBlock", KcTeapot), ("KcTrashCanBlock", KcTrash), ("KcTeaBannerBlock", KcBanner), ("KcRecipeBlock", KcRecipe), ("KgGrillBlock", KgGrill), ("KgSeasoningBottleBlock", KgBottle), ("KgOilPressBlock", KgPress), ("KgBigVatBlock", KgVat), ("KgSkewerPlateBlock", KgPlate), ("KgSkewerRecipeBlock", KgRecipe), ("KgAdvancedRackBlock", KgRack), ("KgPepperSaplingBlock", Sapling), ("KtDrinkBlock", KtDrink), ("KtBottleBlock", KtBottle), ("KtGlasswareBlock", KtGlass), ("KtBarrelBlock", KtBarrel), ("KtPressingTubBlock", KtTub), ("KtTapBlock", KtTap), ("KtSignatureCocktailBlock", KtSignature), ("KtShakerBlock", KtShaker), ("KtTrellisBlock", KtTrellis), ("KtGrapevineTrellisBlock", KtVineTrellis), ("KtGrapeCropBlock", KtGrape), ("KtWildGrapevineBlock", KtWildVine), ("KtWildGrapevinePlantBlock", KtWildVineBody), ("KtHolderBlock", KtHolder), ("KtTiltedRackBlock", KtTilted), ("KtCircularRackBlock", KtCircular), ("KtCellarCabinetBlock", KtCellar), ("KtBarCabinetBlock", KtBarCab), ("KtGlasswareHolderBlock", KtGlassHolder), ("KtSofaBlock", KtSofa), ("KtBarStoolBlock", KtStool), ("KtChalkboardBlock", KtChalk), ("KtTableBlock", KtTable), ("KtSandwichBoardBlock", KtSandwich), ("KtStringLightsBlock", KtLights), ("KtPaintingBlock", KtPainting), ("KtPendantLampBlock", KtLamp), ("KtIncenseBlock", KtIncense), ("KtBarCounterBlock", KtCounter), ("KtStepladderBlock", KtLadder), ("BcMeatHookBlock", BcHook), ("BcButcherBlockBlock", BcBlock), ("BcGrinderBlock", BcGrinder), ("BcHideBlock", BcHide), ("BcAnimalHeadBlock", BcHead), ("BcAnimalWallHeadBlock", BcWallHead), ("IeMultiblockPartBlock", IeMultiblock), ("ModBlock", Mod),
     ];
     reg()
         .blocks
@@ -166,6 +168,8 @@ pub struct BlockEntity {
     pub home: Option<Box<crate::furniture::Home>>,
     /// 科技方块：电、各自的字段（tech::Tech）。
     pub tech: Option<Box<crate::tech::Tech>>,
+    /// 模组挂在方块实体上的数据（design.md D7）；方块实体被移除时一起没了。
+    pub attachments: crate::attach::Attachments,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -368,6 +372,11 @@ pub enum Event {
     Cmd(crate::hooks::Cmd),
 }
 
+/// 计划刻的排刻方块（[`Tick::owner`]）：原版方块和老模块排的（不记是哪个方块）。
+pub const TICK_VANILLA: u16 = u16::MAX;
+/// 计划刻的排刻方块：从不记排刻方块的旧存档读进来的方块计划刻，不知道是谁排的，到点时是模组方块就调。
+pub const TICK_UNKNOWN: u16 = u16::MAX - 1;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Tick {
     pub at: u64,
@@ -375,6 +384,8 @@ pub struct Tick {
     pub seq: u64,
     pub pos: IVec3,
     pub fluid: bool,
+    /// 排刻的方块（下标，26.3 `ScheduledTick.type`）：到点时这一格不是这个方块就不调；或者 [`TICK_VANILLA`]、[`TICK_UNKNOWN`]。
+    pub owner: u16,
 }
 
 impl Ord for Tick {
@@ -397,7 +408,10 @@ pub struct Level {
     rng: u64,
     seq: u64,
     heap: BinaryHeap<Reverse<Tick>>,
-    pending: Set<(IVec3, bool)>,
+    /// 排着的计划刻（位置, 流体, 排刻方块）：同一格同一个排刻方块只排一个（26.3 `LevelTicks` 按位置和 type 去重）。
+    pending: Set<(IVec3, bool, u16)>,
+    /// `pending` 里排刻方块是 [`TICK_UNKNOWN`] 的有几个（没有时排刻不用多查一次）。
+    unknown_ticks: usize,
     /// 到点了但那一列没加载的。
     asleep: Vec<Tick>,
     pub entities: Map<IVec3, BlockEntity>,
@@ -461,6 +475,8 @@ pub struct Level {
     pub reservoirs: Vec<crate::tech::reservoir::Reservoir>,
     pub res_chunks: Set<(i32, i32)>,
     pub(crate) res_noise: std::sync::OnceLock<crate::tech::mineral::Simplex>,
+    /// 模组挂在世界上的数据（design.md D7）。
+    pub attachments: crate::attach::Attachments,
     /// 扫过了还是没有油藏的列（不存档）。
     pub(crate) res_none: Set<(i32, i32)>,
     /// 液体管道网：从某根管子能送到的接口（indirectConnections，管道一变就清空）。
@@ -496,6 +512,7 @@ impl Level {
             seq: 0,
             heap: BinaryHeap::new(),
             pending: Default::default(),
+            unknown_ticks: 0,
             asleep: Vec::new(),
             entities: Default::default(),
             tickers: Default::default(),
@@ -547,6 +564,7 @@ impl Level {
             reservoirs: Vec::new(),
             res_chunks: Default::default(),
             res_noise: Default::default(),
+            attachments: Default::default(),
             res_none: Default::default(),
             cc: None,
             cc_dir: None,
@@ -567,13 +585,36 @@ impl Level {
         crate::hooks::World { clock: self.clock, rain: self.weather.is_raining(), thunder: self.weather.is_thundering() }
     }
 
+    /// 事件上下文能读的附件：世界的、方块实体的、做这件事的玩家的（design.md D7）。
+    pub(crate) fn sources<'a>(&'a self, actor: Option<&'a crate::hooks::Actor<'a>>) -> crate::hooks::Sources<'a> {
+        crate::hooks::Sources { level: Some(&self.attachments), player: actor.map(|a| &a.player.attachments), entities: Some(&self.entities) }
+    }
+
+    /// 触发带着整个世界的事件（`LevelLoad`、`LevelSave`、`LevelUnload`）：`make` 用 `&Level` 建事件，上下文能读世界和方块实体的附件。
+    /// 返回交出的命令，由调用方执行（或丢掉）。没有处理器时什么也不做、不分配。
+    pub fn fire_world<E: crate::hooks::Event>(&mut self, view: &dyn View, make: impl for<'a> FnOnce(&'a Level) -> E::Of<'a>) -> Vec<crate::hooks::Cmd> {
+        if !self.hooks.has::<E>() {
+            return Vec::new();
+        }
+        let hooks = self.hooks.clone();
+        let (rng, cmds) = {
+            let mut ev = make(self);
+            let mut ctx = crate::hooks::Ctx::new(view, self.world_info(), &self.census, self.hook_rng, 1).with_data(self.sources(None));
+            hooks.fire::<E>(&mut ev, &mut ctx);
+            ctx.finish()
+        };
+        self.hook_rng = rng;
+        cmds
+    }
+
     /// 在 sim 之外（client）触发事件：用 `view` 看世界，世界信息、生物数量、随机数从这里拿。返回交出的命令，由调用方执行
     /// （方块命令交给 `Edits::run`，玩家命令自己执行）。没有处理器时什么也不做、不分配。
     pub fn fire<E: crate::hooks::Event>(&mut self, view: &dyn View, ev: &mut E::Of<'_>) -> Vec<crate::hooks::Cmd> {
         if !self.hooks.has::<E>() {
             return Vec::new();
         }
-        let mut ctx = crate::hooks::Ctx::new(view, self.world_info(), &self.census, self.hook_rng, 1);
+        let data = self.sources(E::actor(ev));
+        let mut ctx = crate::hooks::Ctx::new(view, self.world_info(), &self.census, self.hook_rng, 1).with_data(data);
         self.hooks.fire::<E>(ev, &mut ctx);
         let (rng, cmds) = ctx.finish();
         self.hook_rng = rng;
@@ -608,22 +649,35 @@ impl Level {
         self.sky_darken() >= 4
     }
 
+    /// 原版方块和老模块排计划刻（排刻方块记成 [`TICK_VANILLA`]）。
     pub fn schedule(&mut self, pos: IVec3, delay: u64, prio: i8, fluid: bool) {
-        if self.pending.insert((pos, fluid)) {
+        self.schedule_by(pos, delay, prio, fluid, TICK_VANILLA);
+    }
+
+    /// 排一个计划刻，排刻方块是 `owner`（方块下标，或者 [`TICK_VANILLA`]、[`TICK_UNKNOWN`]）。这一格已经排着同一个排刻方块的
+    /// 就不再排（26.3 `LevelTicks.schedule`）。旧存档读进来、不知道是谁排的方块计划刻（[`TICK_UNKNOWN`]）当作和这一格新排的
+    /// 方块计划刻是同一个（26.3 存档记的 type 几乎总是这一格自己的方块；design.md D6）。
+    pub fn schedule_by(&mut self, pos: IVec3, delay: u64, prio: i8, fluid: bool, owner: u16) {
+        if !fluid && owner != TICK_UNKNOWN && self.unknown_ticks > 0 && self.pending.contains(&(pos, false, TICK_UNKNOWN)) {
+            return;
+        }
+        if self.pending.insert((pos, fluid, owner)) {
+            self.unknown_ticks += (owner == TICK_UNKNOWN) as usize;
             self.seq += 1;
-            self.heap.push(Reverse(Tick { at: self.time + delay, prio, seq: self.seq, pos, fluid }));
+            self.heap.push(Reverse(Tick { at: self.time + delay, prio, seq: self.seq, pos, fluid, owner }));
         }
     }
 
-    pub fn scheduled(&self, pos: IVec3) -> bool {
-        self.pending.contains(&(pos, false))
+    /// 从不记排刻方块的旧存档恢复一个计划刻：方块计划刻记成 [`TICK_UNKNOWN`]。
+    pub fn schedule_saved(&mut self, pos: IVec3, delay: u64, prio: i8, fluid: bool) {
+        self.schedule_by(pos, delay, prio, fluid, if fluid { TICK_VANILLA } else { TICK_UNKNOWN });
     }
 
-    /// 还没到点的（存档用）：(还差几刻, 优先级, 位置, 流体)。
-    pub fn waiting(&self) -> Vec<(u64, i8, IVec3, bool)> {
+    /// 还没到点的（存档用）：(还差几刻, 优先级, 位置, 流体, 排刻方块)。
+    pub fn waiting(&self) -> Vec<(u64, i8, IVec3, bool, u16)> {
         let mut v: Vec<Tick> = self.heap.iter().map(|t| t.0).chain(self.asleep.iter().copied()).collect();
         v.sort();
-        v.iter().map(|t| (t.at.saturating_sub(self.time), t.prio, t.pos, t.fluid)).collect()
+        v.iter().map(|t| (t.at.saturating_sub(self.time), t.prio, t.pos, t.fluid, t.owner)).collect()
     }
 
     /// 读档放回一个方块实体。
@@ -769,8 +823,9 @@ impl Edits<'_> {
         if f & fluid::WATER != 0 && kind(id) != Kind::Liquid { base("water") } else { AIR }
     }
 
-    /// 写进一格之后的全部后果，除了形状更新（Edits::set 里接着做）。
-    pub(crate) fn changed(&mut self, p: IVec3, was: BlockId, id: BlockId) {
+    /// 写进一格之后的全部后果，除了形状更新（Edits::set 里接着做）。返回要不要接着做形状更新：有模组方块参与时由
+    /// [`Edits::mod_changed`] 决定（26.3 `Level.setBlock` 在通知邻居之前看这一格还是不是新状态），没有时总是 true。
+    pub(crate) fn changed(&mut self, p: IVec3, was: BlockId, id: BlockId) -> bool {
         self.put(p, id);
         let r = reg();
         let (a, b) = (*r.state(was), *r.state(id));
@@ -910,6 +965,10 @@ impl Edits<'_> {
         if (a.flags | b.flags) & flag::ANALOG != 0 {
             self.analog_changed(p);
         }
+        if crate::behavior::any() {
+            return self.mod_changed(p, was, id);
+        }
+        true
     }
 
     /// Level.updateNeighbourForOutputSignal：旁边（或隔一个实心方块）的比较器重算。
@@ -1141,7 +1200,10 @@ impl Edits<'_> {
             self.lv.events.push(Event::Broke { pos: p, id });
         }
         let left = self.leftover(id);
+        // 26.3 `Level.destroyBlock`：固定 `setBlock(pos, 流体, 3)`，不继承外面（形状更新里去掉了 UPDATE_NEIGHBORS）的标志位
+        let keep = std::mem::replace(&mut self.set_flags, crate::behavior::UPDATE_ALL);
         self.set(p, left);
+        self.set_flags = keep;
         self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: who });
     }
 
@@ -1167,11 +1229,12 @@ impl Edits<'_> {
                 self.lv.asleep.push(t);
                 continue;
             }
-            self.lv.pending.remove(&(t.pos, t.fluid));
+            self.lv.pending.remove(&(t.pos, t.fluid, t.owner));
+            self.lv.unknown_ticks -= (t.owner == TICK_UNKNOWN) as usize;
             if t.fluid {
                 self.tick_fluid(t.pos);
             } else {
-                self.block_tick(t.pos);
+                self.block_tick(t.pos, t.owner);
             }
             self.flush();
         }

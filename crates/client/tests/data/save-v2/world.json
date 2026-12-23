@@ -1,0 +1,230 @@
+{
+  "version": 2,
+  "name": "rmc-test-save-v2",
+  "seed": 7,
+  "terrain": "flat-1",
+  "time": 3000.0,
+  "player": {
+    "pos": [
+      0.5,
+      65.0,
+      2.5
+    ],
+    "yaw": 0.0,
+    "pitch": 0.0,
+    "mode": "survival",
+    "flying": false,
+    "selected": 0,
+    "items": [
+      {
+        "id": "cookery_tomato",
+        "count": 3
+      },
+      {
+        "id": "stone",
+        "count": 64
+      },
+      {
+        "id": "iron_pickaxe",
+        "count": 1,
+        "damage": 7
+      },
+      {
+        "id": "ie_workbench",
+        "count": 2
+      },
+      {
+        "id": "tomato",
+        "count": 10
+      },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "armor": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "offhand": null,
+    "curios": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "hidden": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "loose": [],
+    "vitals": {
+      "health": 20.0,
+      "absorption": 0.0,
+      "food": 20,
+      "saturation": 5.0,
+      "exhaustion": 0.0,
+      "food_timer": 0,
+      "air": 300,
+      "fire": -20,
+      "frozen": 0,
+      "fall": 0.0,
+      "effects": [],
+      "dead": null
+    }
+  },
+  "drops": [],
+  "level": {
+    "time": 0,
+    "blocks": [
+      {
+        "pos": [
+          3,
+          64,
+          0
+        ],
+        "items": [
+          {
+            "id": "cookery_tomato",
+            "count": 5
+          },
+          null,
+          null,
+          null,
+          {
+            "id": "stone",
+            "count": 1
+          },
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      }
+    ],
+    "ticks": [],
+    "packs": [],
+    "backpacks": [],
+    "upgrades": [],
+    "ender": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "falling": [
+      [
+        [
+          6.5,
+          70.0,
+          0.5
+        ],
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "anvil[facing=east]",
+        3
+      ]
+    ],
+    "tnt": [],
+    "tnt_barrel": [],
+    "moving": [],
+    "spawn": null,
+    "weather": {
+      "raining": false,
+      "thundering": false,
+      "rain_time": 0,
+      "thunder_time": 0
+    },
+    "frames": [],
+    "stands": [],
+    "maps": []
+  },
+  "mobs": []
+}

@@ -6,6 +6,10 @@
 //!   增益 = 1 − 距离 / 最大距离（夹到 0..1）；左右声道按声音相对听者右方向的分量做等功率声像。
 //!   〔原版 OpenAL 的声像是它内部的球面混音，这里用等功率近似〕
 
+pub mod events;
+
+pub use events::{SoundEntry, SoundEvents, read_mod_sound, sound_file};
+
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use glam::Vec3;
 use std::collections::VecDeque;

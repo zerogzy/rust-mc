@@ -19,11 +19,13 @@ cargo test -p sim          # 测某个 crate
 | 目录 | 是什么 | 进不进 git |
 |---|---|---|
 | `Cargo.toml`、`crates\` | **全部代码**：Cargo 工作区，`crates\` 下是各个模块（见下表） | 进 |
-| `mods\` | 按统一接口写的模组：每个模组一个 crate（现在有 `incontrol`），只依赖 `modapi`，测试用 `modtest`；装哪些在 `crates\modlist` | 进 |
+| `mods\` | 按统一接口写的模组：每个模组一个 crate（现在有 `incontrol`、`mcwwindows`），只依赖 `modapi`，测试用 `modtest`；装哪些在 `crates\modlist` | 进 |
+| `mods\mcwwindows` | Macaw 的窗户：照 26.3 NeoForge 版 2.4.3 的 jar 移植的方块、物品、创造模式物品页和方块行为；贴图、模型、语言文件、配方从 `run\mods\` 里的 jar 读 | 进 |
 | `shaders\` | 光影着色器（运行时热重载；`vanilla\` 是首次运行从 jar 提取的原版天空贴图） | 进；`vanilla\` 不进 |
 | `rules\` | 刷怪、掉落等玩法规则 json（InControl） | 进 |
 | `target\` | 编译产物 | 不进 |
 | `run\` | **游戏自己写的东西**：`saves\` 存档、`backups\` 存档备份、`options.json` 设置、`presets\` 光影预设、`screenshots\` 截图、`bench-results\` 跑分 | 只有内置的光影预设进 |
+| `run\mods\` | 模组的 jar（现在是窗户模组 `mcw-windows-2.4.3-mc26.3neoforge.jar`），自己放进来；启动时从这里读模组的资源和数据 | 不进 |
 | `docs\总纲\` | `计划.md`（总体设计和全部进度日志）、`内容取舍.md`（原版内容留哪些、砍哪些） | 进 |
 | `docs\物理\` | 物理引擎（替代 Sable）的设计稿和接入方案 | 进 |
 | `docs\交接单\` | 每批搬运模组的进度、偏差和测试办法：科技、食物、材质包、WarBorn、精妙背包 | 进 |

@@ -58,6 +58,36 @@ pub struct RawModel {
     pub ao: Option<bool>,
     pub side_light: Option<bool>,
     display: HashMap<String, Display>,
+    /// NeoForge 的 `render_type`（去掉命名空间：`cutout`、`translucent`……）。
+    render_type: Option<String>,
+}
+
+/// 模型 `name` 是模组 jar 里的（命名空间不是 `minecraft`）。
+pub fn from_mod_jar(name: &str) -> bool {
+    name.contains(':')
+}
+
+/// 照 26.3 `Identifier.parse` 的字符规则看一个名字（模型、贴图）合不合法：在第一个 `:` 断开，没有 `:` 的命名空间是
+/// `minecraft`。本项目内部的记号（`|k` 切段、`#k` 切块）不合法。
+pub fn valid_id(s: &str) -> bool {
+    let (ns, path) = match s.find(':') {
+        Some(0) => ("minecraft", &s[1..]),
+        Some(i) => (&s[..i], &s[i + 1..]),
+        None => ("minecraft", s),
+    };
+    world::id::valid_namespace(ns) && world::id::valid_path(path)
+}
+
+/// 缺失贴图在贴图表里的名字（26.3 `MissingTextureAtlasSprite`，`minecraft:missingno`）。
+pub const MISSING: &str = "missingno";
+
+/// 26.3 的缺失模型（`ModelBakery.MissingModels`，`minecraft:builtin/missing`），去掉命名空间：缺失贴图的方块。
+pub const MISSING_MODEL: &str = "builtin/missing";
+
+/// 26.3 `MissingTextureAtlasSprite` 的图：16×16，左上、右下黑，右上、左下品红（0xF800F8）。
+pub fn missing_image() -> crate::Rgba {
+    let pixels = (0..16 * 16).flat_map(|i| if (i % 16 < 8) == (i / 16 < 8) { [0, 0, 0, 255] } else { [0xF8, 0, 0xF8, 255] }).collect();
+    crate::Rgba { width: 16, height: 16, pixels }
 }
 
 impl RawModel {
@@ -75,6 +105,7 @@ pub fn parse(v: &Value) -> RawModel {
     let mut m = RawModel { parent: v["parent"].as_str().map(|s| strip(s).to_string()), ..Default::default() };
     m.ao = v["ambientocclusion"].as_bool();
     m.side_light = v["gui_light"].as_str().map(|s| s == "side");
+    m.render_type = v["render_type"].as_str().map(|s| s.rsplit(':').next().unwrap_or(s).to_string());
     for (k, t) in v["textures"].as_object().into_iter().flatten() {
         let (name, force) = match t {
             Value::String(s) => (s.as_str(), false),
@@ -157,6 +188,15 @@ pub fn parse(v: &Value) -> RawModel {
 #[derive(Default)]
 pub struct Models(pub HashMap<String, RawModel>);
 
+impl RawModel {
+    /// 第一个不合法的引用（父模型、贴图名；`#` 开头的贴图键引用不算）。26.3 里这样的模型解析失败，当作找不到。
+    pub fn bad_ref(&self) -> Option<&str> {
+        let parent = self.parent.as_deref().filter(|p| !p.starts_with("builtin/"));
+        let tex = self.textures.values().map(|t| t.name.as_str()).filter(|n| !n.starts_with('#'));
+        parent.into_iter().chain(tex).find(|n| !valid_id(n))
+    }
+}
+
 impl Models {
     /// 自己、父模型、父模型的父模型……
     pub fn chain<'a>(&'a self, name: &str) -> impl Iterator<Item = &'a RawModel> {
@@ -186,6 +226,33 @@ impl Models {
             }
         }
         None
+    }
+
+    /// 模组 jar 的模型 `name` 烘焙时引用不到的贴图（照 26.3 `MaterialBaker.logMissingTextures` / `TextureSlots`）：面的贴图键
+    /// 引用不到的写 `#键`；引用到原版命名空间、`tex` 里没有的贴图写完整名。模组命名空间找不到的贴图读的时候已经写过警告，不算在
+    /// 这里。去重、排序。原版命名空间的模型返回空的。
+    pub fn missing_refs(&self, name: &str, tex: &HashMap<String, Tex>) -> Vec<String> {
+        if !from_mod_jar(name) {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        let faces = self.chain(name).find_map(|m| m.elements.as_ref()).into_iter().flatten().flat_map(|e| e.faces.iter().map(|f| &f.1.tex));
+        let quads = self.chain(name).find_map(|m| m.quads.as_ref()).into_iter().flatten().filter_map(|q| q.tex.strip_prefix('#'));
+        for k in faces.map(String::as_str).chain(quads) {
+            match self.texture(name, k) {
+                None => out.push(format!("#{k}")),
+                Some((t, _)) if !from_mod_jar(&t) && !tex.contains_key(&t) => out.push(format!("minecraft:{t}")),
+                Some(_) => {}
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// NeoForge `render_type`：自己没写的用父模型的。
+    pub fn render_type(&self, name: &str) -> Option<&str> {
+        self.chain(name).find_map(|m| m.render_type.as_deref())
     }
 
     pub fn display(&self, name: &str, k: &str) -> Option<Display> {
@@ -304,6 +371,13 @@ pub fn bake(models: &Models, tex: &HashMap<String, Tex>, name: &str, x: i32, y: 
     let mut out = Vec::new();
     let m = Mat3::from_rotation_y(-(y as f32).to_radians()) * Mat3::from_rotation_x(-(x as f32).to_radians());
     let turned = x != 0 || y != 0;
+    // 面画在哪一层：模型写了 render_type 的照它，没写的按贴图里有没有透明像素
+    let layer_of = |none: bool, half: bool, force: bool| match models.render_type(name) {
+        Some("translucent") => (false, true),
+        Some("cutout" | "cutout_mipped") => (true, false),
+        Some("solid") => (false, false),
+        _ => (none && !half && !force, half || force),
+    };
     if let Some(quads) = models.chain(name).find_map(|m| m.quads.as_ref()) {
         free_quads(models, tex, name, quads, m, turned, &mut out);
     }
@@ -311,8 +385,15 @@ pub fn bake(models: &Models, tex: &HashMap<String, Tex>, name: &str, x: i32, y: 
     for e in elements {
         for (d, f) in &e.faces {
             let d = *d;
-            let Some((tname, force)) = models.texture(name, &f.tex) else { continue };
-            let Some(t) = tex.get(&tname) else { continue };
+            // 模组 jar 的模型：贴图键引用不到、贴图文件找不到的，用缺失贴图（26.3 照样画出来）。原版命名空间的（原版、
+            // 老模块、材质包）照旧不画这个面，不改现有的画面
+            let from_mod = from_mod_jar(name);
+            let (tname, force) = match models.texture(name, &f.tex) {
+                Some(t) => t,
+                None if from_mod => (MISSING.to_string(), false),
+                None => continue,
+            };
+            let Some(t) = tex.get(&tname).or_else(|| if from_mod { tex.get(MISSING) } else { None }) else { continue };
             // 厚度为 0 的轴上，侧边那几个面没有面积。
             let size = e.to - e.from;
             if (0..3).any(|a| DIR_VEC[d][a] == 0 && size[a].abs() < 1e-6) {
@@ -361,6 +442,7 @@ pub fn bake(models: &Models, tex: &HashMap<String, Tex>, name: &str, x: i32, y: 
                     }
                 }
             }
+            let (cutout, translucent) = layer_of(none, half, force);
             let cull = f.cull.map_or(NONE, |c| if turned { nearest_dir(m * Vec3::from(DIR_VEC[c].map(|v| v as f32))).unwrap_or(c) as u8 } else { c as u8 });
             out.push(ModelQuad {
                 pos: pos.map(|p| p.to_array()),
@@ -371,8 +453,8 @@ pub fn bake(models: &Models, tex: &HashMap<String, Tex>, name: &str, x: i32, y: 
                 tint: f.tint,
                 shade: e.shade.map_or(7, |s| s as u32),
                 emit: e.emit,
-                cutout: none && !half && !force,
-                translucent: half || force,
+                cutout,
+                translucent,
                 inside_out: (0..3).any(|a| e.from[a] > e.to[a]),
             });
         }

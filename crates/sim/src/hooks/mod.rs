@@ -12,8 +12,11 @@ use crate::mob::Kind;
 use crate::player::{GameMode, Player};
 use crate::vitals::Effect;
 use glam::{DVec3, IVec3};
+use crate::behavior::BlockBehaviour;
+pub use crate::attach::{AnyKey, AttachData, AttachKey, AttachmentType, Attachments, Holder, Shared, Sources};
 use std::path::{Path, PathBuf};
-use world::BlockId;
+use world::blocks::{BlockProps, Builder, CreativeTab, ItemProps, Registry};
+use world::{BlockId, Identifier};
 
 mod legacy;
 
@@ -46,7 +49,7 @@ pub struct Env {
     pub rules_dir: PathBuf,
 }
 
-/// 模组在 `init` 里用它订阅事件。
+/// 模组在 `init` 里用它订阅事件、注册内容。
 pub struct Registrar<'e> {
     hooks: Hooks,
     env: &'e Env,
@@ -54,6 +57,31 @@ pub struct Registrar<'e> {
     module: i32,
     /// 这个模组注册到第几个了。
     seq: u32,
+    /// 正在初始化的模组 id，注册内容时当命名空间。
+    mod_id: &'static str,
+    /// 注册表；第一次注册内容时才从原版加老模块建起来（只订阅事件的模组列表不用建）。
+    content: Option<Builder>,
+    /// 模组方块的行为：(方块下标, 行为)。
+    behaviors: Vec<(u16, Box<dyn BlockBehaviour>)>,
+    /// 注册时出的错，`build` 最后一起报（报错带模组 id）。
+    errors: Vec<String>,
+}
+
+/// 注册过的方块：完整 id 和编号（原版、老模块先注册，模组注册时编号已经定了，不用延迟解析，design.md D4）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockKey {
+    pub id: Identifier,
+    /// 方块下标。
+    pub block: u16,
+    /// 默认状态。
+    pub default: BlockId,
+}
+
+/// 注册过的物品：完整 id 和背包里的编号。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ItemKey {
+    pub id: Identifier,
+    pub item: BlockId,
 }
 
 impl Registrar<'_> {
@@ -67,16 +95,123 @@ impl Registrar<'_> {
     pub fn rules_dir(&self) -> &Path {
         &self.env.rules_dir
     }
+
+    /// 注册方块 `<模组 id>:<path>`（NeoForge `DeferredRegister.Blocks#registerBlock`）。形状在这里对每个状态算一次。
+    /// 路径不合法或重复时，错误记下来由 `build` 报（报错带模组 id 和路径），这里返回的键不能用。
+    pub fn block(&mut self, path: &str, props: BlockProps, behavior: impl BlockBehaviour) -> BlockKey {
+        let Some(id) = self.own_id("方块", path) else { return BlockKey::NONE };
+        let b = self.content.get_or_insert_with(Builder::vanilla);
+        match b.block_lit(id, &props, &mut |s| (crate::behavior::shapes_of(&behavior, s), behavior.get_light_dampening(s), behavior.get_fluid_state(s).bits())) {
+            Ok(default) => {
+                let block = b.registry().state(default).block;
+                self.behaviors.push((block, Box::new(behavior)));
+                BlockKey { id, block, default }
+            }
+            Err(e) => {
+                self.errors.push(format!("模组 {}：{e}", self.mod_id));
+                BlockKey::NONE
+            }
+        }
+    }
+
+    /// 注册物品 `<模组 id>:<path>`（`DeferredRegister.Items#registerItem`）。出错时同 [`Self::block`]。
+    pub fn item(&mut self, path: &str, props: ItemProps) -> ItemKey {
+        let Some(id) = self.own_id("物品", path) else { return ItemKey::NONE };
+        self.add_item(id, &props, None)
+    }
+
+    /// 给方块注册同名的方块物品（`DeferredRegister.Items#registerSimpleBlockItem`），放下去是这个方块。
+    pub fn block_item(&mut self, block: BlockKey, props: ItemProps) -> ItemKey {
+        if block == BlockKey::NONE {
+            return ItemKey::NONE; // 方块没注册成，错误已经记了
+        }
+        self.add_item(block.id, &props, Some(block.default))
+    }
+
+    fn add_item(&mut self, id: Identifier, props: &ItemProps, block: Option<BlockId>) -> ItemKey {
+        match self.content.get_or_insert_with(Builder::vanilla).item(id, props, block) {
+            Ok(item) => ItemKey { id, item },
+            Err(e) => {
+                self.errors.push(format!("模组 {}：{e}", self.mod_id));
+                ItemKey::NONE
+            }
+        }
+    }
+
+    /// 登记别名 `from` → `to`，两边都是完整 id（`Registry#addAlias`，方块、物品两张表都登记）。
+    /// 一个别名指向两个目标、成环时由 `build` 报错，报错里含有出问题的 id。
+    pub fn alias(&mut self, from: &str, to: &str) {
+        let (f, t) = match (Identifier::parse(from), Identifier::parse(to)) {
+            (Ok(f), Ok(t)) => (f, t),
+            (Err(e), _) | (_, Err(e)) => {
+                self.errors.push(format!("模组 {} 登记别名 {from} → {to}：{}", self.mod_id, e.0));
+                return;
+            }
+        };
+        if let Err(e) = self.content.get_or_insert_with(Builder::vanilla).alias(f, t) {
+            self.errors.push(format!("模组 {}：{e}", self.mod_id));
+        }
+    }
+
+    /// 注册创造模式物品页 `<模组 id>:<path>`，排在已有的页后面。
+    pub fn creative_tab(&mut self, path: &str, tab: CreativeTab) {
+        let Some(id) = self.own_id("创造模式物品页", path) else { return };
+        if let Err(e) = self.content.get_or_insert_with(Builder::vanilla).creative_tab(id, tab) {
+            self.errors.push(format!("模组 {}：{e}", self.mod_id));
+        }
+    }
+
+    /// 声明这个模组的资源和数据（方块状态、模型、贴图、物品模型、语言、声音、标签、配方、战利品表）从 `run/mods/` 里
+    /// modId 相同的 jar 读（design.md D9）；`version` 是移植时对照的 jar 版本。找不到 jar、版本不同时只写警告、照常启动。
+    pub fn resources_from_jar(&mut self, version: &'static str) {
+        let id = self.mod_id;
+        if !self.hooks.jar_resources.iter().any(|j| j.0 == id) {
+            self.hooks.jar_resources.push((id, version));
+        }
+    }
+
+    /// 注册附件类型 `<模组 id>:<path>`（NeoForge `DeferredRegister<AttachmentType<?>>`，design.md D7）。
+    /// 同一个 id 注册两次由 `build` 报错，报错里含有这个 id；出错时返回的键不能用。
+    pub fn attachment<T: AttachData>(&mut self, path: &str, ty: AttachmentType<T>) -> AttachKey<T> {
+        let id = self.own_id("附件类型", path).unwrap_or(Identifier::AIR);
+        // NeoForge `AttachmentType.Builder#build`："copyOnDeath requires a serializer"
+        if ty.copy_on_death && !ty.serialize {
+            self.errors.push(format!("模组 {} 注册附件类型 {id}：标了死后保留（copy_on_death）却不随存档（serialize），NeoForge 不允许", self.mod_id));
+        }
+        let meta = crate::attach::Meta::of(id, ty);
+        if id != Identifier::AIR {
+            if self.hooks.attachments.iter().any(|m| m.id == id) {
+                self.errors.push(format!("模组 {} 注册附件类型 {id}：这个 id 已经注册过了", self.mod_id));
+            } else {
+                self.hooks.attachments.push(meta);
+            }
+        }
+        AttachKey::new(meta)
+    }
+
+    /// `<模组 id>:<path>`；路径不合法时记下错误（带模组 id 和路径）。
+    fn own_id(&mut self, what: &str, path: &str) -> Option<Identifier> {
+        match Identifier::of(self.mod_id, path) {
+            Ok(id) => Some(id),
+            Err(e) => {
+                self.errors.push(format!("模组 {} 注册{what} “{path}”：路径不合法（{}）", self.mod_id, e.0));
+                None
+            }
+        }
+    }
 }
 
-/// `Identifier.validNamespaceChar`。
-fn namespace_char(c: char) -> bool {
-    c == '_' || c == '-' || c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.'
+impl BlockKey {
+    /// 注册失败时返回的键（下标 0 是空气，不会是模组方块）。
+    const NONE: BlockKey = BlockKey { id: Identifier::AIR, block: 0, default: world::AIR };
 }
 
-/// `Identifier.isValidNamespace`，另外不许空（原版的空命名空间会被当成 `minecraft`，模组不能这样）。
+impl ItemKey {
+    const NONE: ItemKey = ItemKey { id: Identifier::AIR, item: world::AIR };
+}
+/// `Identifier.isValidNamespace`（`world::id`），另外不许空（原版的空命名空间会被当成 `minecraft`，模组不能这样）。
 fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id != ".." && id.chars().all(namespace_char)
+    !id.is_empty() && world::id::valid_namespace(id)
 }
 
 /// 只做检查，不初始化。
@@ -102,23 +237,80 @@ fn check(mods: &[&ModDef]) -> Result<(), String> {
 }
 
 /// 检查模组列表，按顺序初始化，建好事件总线。检查不通过返回的信息里写明是哪个模组、哪里不对。
+/// 模组注册的内容建进注册表以后丢掉（要装注册表用 [`build_all`]）；注册内容出的错照样报。
 ///
 /// 检查：id 照 `Identifier.isValidNamespace`（非空、只有 `a-z0-9_.-`、不是 `..`），不是 `minecraft`，不重复，
 /// 依赖存在而且排在前面。
 pub fn build(mods: &[&ModDef], env: &Env) -> Result<Hooks, String> {
-    check(mods)?;
-    let mut r = Registrar { hooks: Hooks::empty(), env, module: -1, seq: 0 };
-    // 框架内的遗留处理器排在所有模组前面（模组位置 -1）
-    legacy::register(&mut r);
-    for (i, m) in mods.iter().enumerate() {
-        (r.module, r.seq) = (i as i32, 0);
-        (m.init)(&mut r);
-    }
-    let mut h = r.hooks;
-    h.freeze();
-    Ok(h)
+    run(mods, env).map(|r| r.hooks)
 }
 
+/// 检查、初始化，返回初始化完的 [`Registrar`]（事件总线已经排好序）。模组初始化期间 `reg()` 给临时表（design.md D3）。
+fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
+    check(mods)?;
+    let mut r = Registrar { hooks: Hooks::empty(), env, module: -1, seq: 0, mod_id: "minecraft", content: None, behaviors: Vec::new(), errors: Vec::new() };
+    world::blocks::during_init(|| {
+        // 框架内的遗留处理器排在所有模组前面（模组位置 -1）
+        legacy::register(&mut r);
+        for (i, m) in mods.iter().enumerate() {
+            (r.module, r.seq, r.mod_id) = (i as i32, 0, m.id);
+            (m.init)(&mut r);
+        }
+    });
+    if !r.errors.is_empty() {
+        return Err(r.errors.join("\n"));
+    }
+    r.hooks.freeze();
+    Ok(r)
+}
+
+/// 建好的事件总线和注册表，还没装（design.md D3）。
+pub struct Built {
+    pub hooks: Hooks,
+    pub registry: Registry,
+    /// 按方块下标的行为，原版和老模块的是 None。
+    pub behaviors: Vec<Option<Box<dyn BlockBehaviour>>>,
+}
+
+/// 和 [`build`] 一样检查、初始化，另外按"原版 → 老模块 → 模组列表的顺序"建好注册表（不装）。
+pub fn build_all(mods: &[&ModDef], env: &Env) -> Result<Built, String> {
+    let r = run(mods, env)?;
+    let mut content = world::blocks::during_init(|| r.content.unwrap_or_else(Builder::vanilla));
+    // 模组 jar 里的方块标签（design.md D9）：没有时不重建，标签就是原版和老模块的
+    let tags: Vec<world::blocks::TagFile> = modjar::get()
+        .data_files("tags/block")
+        .into_iter()
+        .filter_map(|f| {
+            let id = format!("{}:{}", f.namespace, f.path);
+            match world::Identifier::parse(&id) {
+                Ok(id) => Some(world::blocks::TagFile { id, source: f.jar, json: f.bytes }),
+                Err(e) => {
+                    world::log::warn(format!("标签 {id}（{}）的名字不合法：{}", f.jar, e.0));
+                    None
+                }
+            }
+        })
+        .collect();
+    if !tags.is_empty() {
+        content.tags(&tags);
+    }
+    let registry = content.finish()?;
+    let mut behaviors: Vec<Option<Box<dyn BlockBehaviour>>> = Vec::new();
+    behaviors.resize_with(registry.blocks.len(), || None);
+    for (b, f) in r.behaviors {
+        behaviors[b as usize] = Some(f);
+    }
+    Ok(Built { hooks: r.hooks, registry, behaviors })
+}
+
+impl Built {
+    /// 装全局注册表和行为表（冻结），返回事件总线。注册表已经装过时报错，报错里含有"冻结"。
+    pub fn install(self) -> Result<Hooks, String> {
+        world::blocks::install(self.registry)?;
+        crate::behavior::install(self.behaviors)?;
+        Ok(self.hooks)
+    }
+}
 // ---------------- 事件总线 ----------------
 
 /// 能取消的事件实现它返回 `cancel` 字段；不能取消的永远是 false。
@@ -135,6 +327,11 @@ pub trait Event: Sized + 'static {
     fn list(h: &Hooks) -> &Vec<Entry<Self>>;
     #[doc(hidden)]
     fn list_mut(h: &mut Hooks) -> &mut Vec<Entry<Self>>;
+    /// 做这件事的玩家（没有的事件是 None）：上下文读 `Holder::Player` 的附件用。
+    #[doc(hidden)]
+    fn actor<'a>(_ev: &Self::Of<'a>) -> Option<&'a Actor<'a>> {
+        None
+    }
 }
 
 /// 一个处理器。
@@ -163,6 +360,13 @@ pub struct Hooks {
     mob_spawn: Vec<Entry<MobSpawn>>,
     mob_drops: Vec<Entry<MobDrops>>,
     player_tick: Vec<Entry<PlayerTick<'static>>>,
+    level_load: Vec<Entry<LevelLoad<'static>>>,
+    level_save: Vec<Entry<LevelSave<'static>>>,
+    level_unload: Vec<Entry<LevelUnload<'static>>>,
+    /// 注册过的附件类型，按注册顺序。
+    attachments: Vec<&'static crate::attach::Meta>,
+    /// 声明了要从 jar 读资源的模组：(modId, 移植时对照的 jar 版本)，按模组列表的顺序（design.md D9）。
+    jar_resources: Vec<(&'static str, &'static str)>,
 }
 
 impl Hooks {
@@ -181,6 +385,22 @@ impl Hooks {
     #[inline]
     pub fn has<E: Event>(&self) -> bool {
         !E::list(self).is_empty()
+    }
+
+    /// 声明了要从 jar 读资源的模组：(modId, 移植时对照的 jar 版本)，按模组列表的顺序（[`Registrar::resources_from_jar`]）。
+    pub fn jar_resources(&self) -> &[(&'static str, &'static str)] {
+        &self.jar_resources
+    }
+
+    /// 按完整 id 查注册过的附件类型（读档时用）。
+    pub fn attachment_type(&self, id: &str) -> Option<AnyKey> {
+        let id = Identifier::parse(id).ok()?;
+        self.attachments.iter().find(|m| m.id == id).map(|&m| AnyKey(m))
+    }
+
+    /// 按完整 id 查注册过的附件类型，值的类型也要对上（测试、别的模组拿键用）。
+    pub fn attachment<T: AttachData>(&self, id: &str) -> Option<AttachKey<T>> {
+        self.attachment_type(id).filter(|k| k.0.ty == std::any::TypeId::of::<T>()).map(|k| AttachKey::new(k.0))
     }
 
     /// 事件 `E` 有几个处理器。
@@ -214,11 +434,14 @@ impl Hooks {
         sort::<MobSpawn>(self);
         sort::<MobDrops>(self);
         sort::<PlayerTick>(self);
+        sort::<LevelLoad>(self);
+        sort::<LevelSave>(self);
+        sort::<LevelUnload>(self);
     }
 }
 
 macro_rules! event {
-    ($field:ident, $ty:ident<'_>) => {
+    ($field:ident, $ty:ident<'_>, |$ev:ident| $actor:expr) => {
         impl Event for $ty<'static> {
             type Of<'a> = $ty<'a>;
             fn list(h: &Hooks) -> &Vec<Entry<Self>> {
@@ -226,6 +449,9 @@ macro_rules! event {
             }
             fn list_mut(h: &mut Hooks) -> &mut Vec<Entry<Self>> {
                 &mut h.$field
+            }
+            fn actor<'a>($ev: &Self::Of<'a>) -> Option<&'a Actor<'a>> {
+                $actor
             }
         }
     };
@@ -242,16 +468,19 @@ macro_rules! event {
     };
 }
 
-event!(break_block, BreakBlock<'_>);
-event!(block_drops, BlockDrops<'_>);
-event!(block_broken, BlockBroken<'_>);
-event!(place_block, PlaceBlock<'_>);
-event!(left_click_block, LeftClickBlock<'_>);
-event!(use_item_on, UseItemOn<'_>);
-event!(use_item, UseItem<'_>);
+event!(break_block, BreakBlock<'_>, |e| Some(e.actor));
+event!(block_drops, BlockDrops<'_>, |e| e.actor);
+event!(block_broken, BlockBroken<'_>, |e| e.actor);
+event!(place_block, PlaceBlock<'_>, |e| Some(e.actor));
+event!(left_click_block, LeftClickBlock<'_>, |e| Some(e.actor));
+event!(use_item_on, UseItemOn<'_>, |e| Some(e.actor));
+event!(use_item, UseItem<'_>, |e| Some(e.actor));
 event!(mob_spawn, MobSpawn);
 event!(mob_drops, MobDrops);
-event!(player_tick, PlayerTick<'_>);
+event!(player_tick, PlayerTick<'_>, |e| Some(e.actor));
+event!(level_load, LevelLoad<'_>, |_e| None);
+event!(level_save, LevelSave<'_>, |_e| None);
+event!(level_unload, LevelUnload<'_>, |_e| None);
 
 // ---------------- 事件上下文和命令 ----------------
 
@@ -281,13 +510,40 @@ pub struct Ctx<'w> {
     rng: u64,
     cmds: Vec<Cmd>,
     depth: u8,
+    /// 能读的附件。
+    data: Sources<'w>,
 }
 
 impl<'w> Ctx<'w> {
     /// `depth` = 这个事件在第几层（玩家的一次操作直接引起的是 1）；`rng` 是这一路随机数现在的状态。
     pub fn new(view: &'w dyn View, world: World, census: &'w [u32], rng: u64, depth: u8) -> Self {
         // xorshift 的状态不能是 0
-        Self { view, world, census, rng: rng | 1, cmds: Vec::new(), depth }
+        Self { view, world, census, rng: rng | 1, cmds: Vec::new(), depth, data: Sources::default() }
+    }
+
+    /// 给上下文能读的附件（世界、做这件事的玩家、方块实体）。
+    pub fn with_data(mut self, data: Sources<'w>) -> Self {
+        self.data = data;
+        self
+    }
+
+    /// 读一个持有者上的附件，没有时是默认值（照 `getData`）。处理器只读，所以这里不把默认值存进持有者（design.md D7）。
+    /// 持有者不在（那一格没有方块实体，或这个事件没有玩家）时也是默认值。
+    pub fn data<T: AttachData>(&self, holder: Holder, key: AttachKey<T>) -> T {
+        self.holder(holder).and_then(|a| a.get(key)).cloned().unwrap_or_else(|| key.default_value())
+    }
+
+    fn holder(&self, h: Holder) -> Option<&'w Attachments> {
+        match h {
+            Holder::Level => self.data.level,
+            Holder::Player => self.data.player,
+            Holder::BlockEntity(p) => self.data.entities?.get(&p).map(|b| &b.attachments),
+        }
+    }
+
+    /// 持有者上有没有这种附件（`hasData`）。
+    pub fn has_data<T>(&self, holder: Holder, key: AttachKey<T>) -> bool {
+        self.holder(holder).is_some_and(|a| a.has_data(key))
     }
 
     /// 一格的方块。
@@ -379,12 +635,20 @@ pub enum Cmd {
     Potion(Effect, i32, u8),
     /// 快捷栏上方的提示。
     Message(String),
+    /// 把持有者上的附件整值换成 `value`（照 `setData`，执行时 clone 一份放进去）。持有者是方块实体而那一格没有时丢掉、写警告。
+    /// 用 [`Cmd::set_data`] 建。
+    SetData { holder: Holder, key: AnyKey, value: Shared },
 }
 
 impl Cmd {
     /// 是玩家命令（要交给持有玩家数据的一方）。
     pub fn for_player(&self) -> bool {
-        !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..))
+        !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..) | Cmd::SetData { holder: Holder::Level | Holder::BlockEntity(_), .. })
+    }
+
+    /// `SetData` 命令。
+    pub fn set_data<T: AttachData>(holder: Holder, key: AttachKey<T>, value: T) -> Cmd {
+        Cmd::SetData { holder, key: key.erase(), value: Shared(std::sync::Arc::new(value)) }
     }
 }
 
@@ -535,6 +799,21 @@ pub struct PlayerTick<'a> {
     pub tick: u64,
 }
 
+/// 世界打开了（新建或读档）：方块、方块实体、玩家、附件都恢复好以后、第一刻之前（NeoForge `LevelEvent.Load`）。不能取消。
+pub struct LevelLoad<'a> {
+    pub level: &'a crate::level::Level,
+}
+
+/// 世界保存了：这次要写的内容取好以后（`LevelEvent.Save`，在 `ServerLevel#save` 末尾），改的东西进下一次保存。不能取消。
+pub struct LevelSave<'a> {
+    pub level: &'a crate::level::Level,
+}
+
+/// 世界关闭了：最后一次保存以后（`LevelEvent.Unload`）。不能取消；交出的命令不执行。
+pub struct LevelUnload<'a> {
+    pub level: &'a crate::level::Level,
+}
+
 macro_rules! cancel {
     ($($ty:ty),*) => { $(impl Cancel for $ty { fn cancelled(&self) -> bool { self.cancel } })* };
 }
@@ -543,6 +822,9 @@ impl Cancel for BlockDrops<'_> {}
 impl Cancel for BlockBroken<'_> {}
 impl Cancel for MobDrops {}
 impl Cancel for PlayerTick<'_> {}
+impl Cancel for LevelLoad<'_> {}
+impl Cancel for LevelSave<'_> {}
+impl Cancel for LevelUnload<'_> {}
 
 #[cfg(test)]
 mod tests {

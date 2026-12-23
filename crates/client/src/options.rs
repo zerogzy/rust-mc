@@ -497,14 +497,19 @@ impl Options {
     /// 读设置；文件坏了就改名留着，用默认值。
     pub fn load() -> Self {
         let file = crate::paths::options();
-        let mut o: Self = match std::fs::read_to_string(&file) {
-            Ok(s) => serde_json::from_str(&s).unwrap_or_else(|e| {
+        match std::fs::read_to_string(&file) {
+            Ok(s) => Self::parse(&s).unwrap_or_else(|e| {
                 eprintln!("{} 读不了（{e}），改用默认设置，原文件改名为 options.json.damaged", file.display());
                 let _ = std::fs::rename(&file, file.with_extension("json.damaged"));
                 Self::default()
             }),
             Err(_) => Self::default(),
-        };
+        }
+    }
+
+    /// 从 `options.json` 的内容读设置：超出范围的值收回范围里。
+    pub fn parse(s: &str) -> Result<Self, String> {
+        let mut o: Self = serde_json::from_str(s).map_err(|e| e.to_string())?;
         o.fov = o.fov.clamp(30, 110);
         o.sensitivity = o.sensitivity.clamp(0.0, 1.0);
         o.wheel_sensitivity = o.wheel_sensitivity.clamp(0.01, 10.0);
@@ -517,7 +522,14 @@ impl Options {
         o.real_camera.clamp();
         o.blur = o.blur.clamp(0, 10);
         o.sprint_window = o.sprint_window.clamp(0, 10);
-        o
+        // JEI 书签里的物品写完整 id：旧设置里的旧名字按别名找到（design.md D5），下次写出时就是全名；
+        // "页/配方"形式的是配方书签，不动；认不得的原样留着（读书签时跳过）。
+        for n in o.jei.list.iter_mut().filter(|n| !n.contains('/')) {
+            if let Some(id) = world::blocks::reg().item(n) {
+                *n = crate::save::item_name(id);
+            }
+        }
+        Ok(o)
     }
 
     pub fn save(&self) {

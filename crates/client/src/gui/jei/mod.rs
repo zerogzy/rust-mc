@@ -649,7 +649,7 @@ impl Jei {
             (KeyCode::KeyR, _) => self.look(s, Role::Out, recipe),
             (KeyCode::KeyU, _) => self.look(s, Role::In, None),
             (_, Some((c, e))) => self.mark_recipe(c, e),
-            _ => self.toggle_mark(s.name().into(), Stack::new(s.id, 1), None),
+            _ => self.toggle_mark(crate::save::item_name(s.id), Stack::new(s.id, 1), None),
         }
         true
     }

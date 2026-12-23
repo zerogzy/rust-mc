@@ -11,9 +11,19 @@ use std::sync::{Arc, OnceLock};
 
 static HOOKS: OnceLock<Arc<Hooks>> = OnceLock::new();
 
-/// 启动时调一次：用 `modlist::ALL` 和规则目录建事件总线。模组列表有错时返回出错信息。
-pub fn load(rules: &Path) -> Result<(), String> {
-    let hooks = sim::hooks::build(modlist::ALL, &sim::hooks::Env { rules_dir: rules.to_path_buf() })?;
+/// 启动时最先调一次（`modlist::start`）：用 `modlist::ALL`（给了 `only` 就只装其中这些 id，命令行 `--mods`）和规则目录
+/// 建事件总线和注册表，装上注册表（冻结）。模组列表有错、`only` 里有不认识的 id、或者之前有代码碰过注册表时返回出错信息。
+///
+/// 在这之前先扫 `run/mods/` 的模组 jar（design.md D9）：不在选中的模组里的 jar 拿掉并写警告，装进全局（建注册表时合并
+/// jar 里的标签要用）；建好以后对声明了要从 jar 读资源的模组检查 jar 在不在、版本对不对（只写警告）。同一个模组两个 jar
+/// 时返回错误。
+pub fn load(rules: &Path, only: Option<&[&str]>) -> Result<(), String> {
+    let ids: Vec<&str> = modlist::selected(only)?.iter().map(|m| m.id).collect();
+    let mut jars = modjar::Jars::scan(&crate::paths::mods())?;
+    jars.check(&ids, &[]);
+    modjar::install(jars)?;
+    let hooks = modlist::start(only, &sim::hooks::Env { rules_dir: rules.to_path_buf() })?;
+    modjar::get().warn_wanted(hooks.jar_resources());
     // 只在启动时调一次；再调（不会发生）就留着第一次的
     let _ = HOOKS.set(Arc::new(hooks));
     Ok(())
@@ -67,6 +77,9 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
             Cmd::Fire(secs) if secs > 0 => p.vitals.fire = p.vitals.fire.max(secs.saturating_mul(20)),
             Cmd::Potion(e, ticks, amp) => p.affect(e, ticks, amp),
             Cmd::Message(m) => *note = Some(m),
+            Cmd::SetData { holder: sim::hooks::Holder::Player, key, value } => {
+                p.attachments.set_any(key, &*value.0);
+            }
             _ => {}
         }
     }
