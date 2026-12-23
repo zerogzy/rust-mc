@@ -36,9 +36,9 @@
 
 ## 3. 画图接口和模组贴图（`client-extensions` 的「画图接口」）
 
-- [ ] 3.1 先试风险：在一个临时测试里把 AppleSkin jar 的 `assets/appleskin/textures/icons.png` 读出来放进 GUI 图集。验证：放得进去（放不进去时照 design.md「Risks」处理，处理不了就停下报告）。临时测试不提交。
-- [ ] 3.2 派子代理写场景测试 `crates/client/src/scenario_client_extensions.rs`（`#[cfg(test)]` 模块，`main.rs` 加 `mod` 一行），本组写「画图接口」4 个场景；测试 jar 在 `rmc-test-` 临时目录里用 `zip` 现场拼。验证：测试能编译，运行时失败。
-- [ ] 3.3 实现 `crates/client/src/gui/modgfx.rs`（`GuiGraphics` 的客户端实现）和 `Gui::tex` 按命名空间从模组 jar 读贴图、精灵（design.md D2）；实现 `modtest::client::Recorded`。单元测试：`Recorded` 按调用顺序记录；找不到的贴图只警告一次。验证：本组场景测试通过；`cargo test -p client --bins gui`、`cargo test -p modtest` 通过。提交。
+- [x] 3.1 先试风险：在一个临时测试里把 AppleSkin jar 的 `assets/appleskin/textures/icons.png` 读出来放进 GUI 图集。验证：放得进去（放不进去时照 design.md「Risks」处理，处理不了就停下报告）。临时测试不提交。
+- [x] 3.2 派子代理写场景测试 `crates/client/src/scenario_client_extensions.rs`（`#[cfg(test)]` 模块，`main.rs` 加 `mod` 一行），本组写「画图接口」4 个场景；测试 jar 在 `rmc-test-` 临时目录里用 `zip` 现场拼。验证：测试能编译，运行时失败。
+- [x] 3.3 实现 `crates/client/src/gui/modgfx.rs`（`GuiGraphics` 的客户端实现）和 `Gui::tex` 按命名空间从模组 jar 读贴图、精灵（design.md D2）；实现 `modtest::client::Recorded`。单元测试：`Recorded` 按调用顺序记录；找不到的贴图只警告一次。验证：本组场景测试通过；`cargo test -p client --bins gui`、`cargo test -p modtest` 通过。提交。
 
 ## 4. HUD 层的调用、客户端每刻和玩家数据（`client-extensions` 的「HUD 层的调用」「客户端每刻事件」）
 
