@@ -23,10 +23,10 @@
 - 端到端测试（截图自测、跑分）和 sim 基准同一时间只跑一个，跑的时候别的 worktree 不编译，否则抢 CPU 和 GPU，数字没法比。
 - 和变更相关的设计修改（`docs/总纲/计划.md`、design.md、specs）留在变更分支上，不直接提交到 main。
 - 最后一次跑全量测试之前，先用 merge（不用 rebase）把最新的 main 合进分支，保证合回 main 的结果是测过的。一次只合一个变更回 main：跑完全量测试后 main 又有了新提交，就再 merge 一次 main、重跑全量测试，再合回。
-- 全量测试通过、用户确认后才合回 main（main 本身有失败时的例外，见 `docs/review-and-testing.md`「什么时候跑什么」里拿 main 对照的规定）。合并用 `git merge --no-ff`，保留分支上的小步提交；整个变更要撤掉时，回退这一个合并提交即可。合并后删除分支。
+- 全量测试通过、用户确认后才合回 main（main 本身有失败时的例外，见 `docs/review-and-testing.md`「什么时候跑什么」里拿 main 对照的规定）。合并用 `git merge --no-ff`，保留分支上的小步提交；整个变更要撤掉时，回退这一个合并提交即可。合并后推 main，删除分支。
 - 变更做砸了就整个丢弃分支，不合回 main。
 - 不属于 OpenSpec 变更的改动：纯文档的可以直接提交到 main（改本文件要先经用户同意）；要改代码的（比如修试玩时发现的 bug），开 `fix/<名称>` 分支，同样要过单项测试、审查和全量测试，用户确认后再合回 main。
-- 仓库只在本机，不推到任何远端。
+- 仓库推到 GitHub 公开仓库 `zerogzy/rust-mc`，只推 main 和要跑 CI 的 `change/`、`fix/` 分支，合回或丢弃后连远端分支一起删。推之前用 `git log --stat @{u}..HEAD`（新分支用 `origin/main..HEAD`）看一遍要推的提交，不推密钥、令牌和用户的个人文件（存档、`run/options.json`、`run/presets/上次.json`），也不推「第三方资源」一节里不进仓库的东西。
 
 ### 提交说明
 
@@ -61,7 +61,7 @@
 实施时按 tasks.md 做。不读那份文件时，也必须守住这几条：
 
 - 不许为了让测试通过而削弱测试：不改断言迁就实现，不加 `#[ignore]`，不删测试，不靠放宽容差、加大超时或加重试。
-- 开发中只跑单项测试 `cargo test -p <改动的 crate>`（加上当前能力的场景测试 `--test scenario_<能力>`）；全量 `cargo build --release --workspace` 加 `cargo test --workspace` 在变更的任务全部完成后跑；端到端（release 客户端 `--offscreen` 截图自测和跑分）按 tasks.md 跑；试玩由主代理用测试视图走真实输入自己做、自己看截图，符合规格就通过，不等用户检查。
+- 开发中只跑单项测试 `cargo test -p <改动的 crate>`（加上当前能力的场景测试 `--test scenario_<能力>`）；全量测试在变更的任务全部完成后跑，分两半：把分支推到 GitHub，由 CI 跑 release 编译和不依赖本机文件的测试；本机只跑要读本机文件（原版 jar、`run/mods/` 里的模组 jar、本机资源库）的测试（清单和命令见 `docs/review-and-testing.md`）。两半都过才算全量通过。端到端（release 客户端 `--offscreen` 截图自测和跑分）按 tasks.md 跑；试玩由主代理用测试视图走真实输入自己做、自己看截图，符合规格就通过，不等用户检查。
 - 测试只结束自己启动的进程（按 PID），不按进程名结束 `client.exe`（用户可能开着游戏）；不碰用户的存档和 `run/options.json`，测试世界和临时目录一律用 `rmc-test-` 前缀，测完自己删。
 - 原版对照数据从原版导出（`tools/`、`research/参考数据/`），不凭空编。
 - 审查子代理只读；返工 3 轮后第 4 次审查仍有采纳的意见，停下报告用户。

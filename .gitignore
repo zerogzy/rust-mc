@@ -2,12 +2,15 @@
 /target/
 /tools/模型比对/build/
 /tools/食物导出/Dump/build/
+/tools/方块导出/build/
 __pycache__/
 
-# 第三方 / 原版的东西（只读参考，不进仓库；仓库只在本机，不要推到任何远端）
-/reference/原版源码-26.3/
-/reference/参考光影/
-/reference/NeoForge-26.3/
+# 第三方 / 原版的东西（只读参考，不进仓库；仓库是 GitHub 上的公开仓库，这些推上去就公开了）
+/reference/*
+!/reference/原版交互参考.md
+!/reference/原版渲染参考.md
+*.jar
+*.class
 /tools/模型比对/libs/
 /tools/模型比对/原版客户端/
 /shaders/vanilla/
@@ -26,5 +29,6 @@ __pycache__/
 
 # 本机配置和秘密文件，不进仓库
 .claude/settings.local.json
+CLAUDE.local.md
 .env
 .env.*

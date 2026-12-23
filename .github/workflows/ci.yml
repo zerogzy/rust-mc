@@ -1,0 +1,54 @@
+# 全量测试的 CI 那一半（docs/review-and-testing.md「什么时候跑什么」）：release 编译，加上不依赖本机文件的全部测试。
+# 要读本机文件的测试（清单在 tools/ci/test.ps1）、端到端和跑分照旧在本机跑。
+name: 全量测试（CI 部分）
+
+on:
+  push:
+    branches: [main, 'change/**', 'fix/**']
+  workflow_dispatch:
+
+# 只读：CI 不往仓库写东西。
+permissions:
+  contents: read
+
+# 同一个分支又推了新提交时，取消还在跑和排队的旧运行。
+# main 每次推送的最新提交都要有自己的结果（对照、二分要用）：按提交分组，不和别的提交排在同一组里
+# （同一组里排队的运行会被后来的顶掉，cancel-in-progress 为 false 也一样）。
+concurrency:
+  group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      CARGO_TERM_COLOR: never
+      RUST_BACKTRACE: 1
+    steps:
+      # 第三方 action 钉在提交上（公开仓库，标签可以被挪），注释里是对应的标签。
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: 装 rust-toolchain.toml 锁定的工具链
+        run: |
+          $ch = (Select-String -Path rust-toolchain.toml -Pattern 'channel\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          rustup toolchain install $ch --profile minimal
+          rustc -Vv
+
+      # 只有 main 存缓存（仓库的缓存总共 10 GB，一份约 700 MB）；别的分支读 main 的缓存。
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: 磁盘空间
+        run: Get-PSDrive C, D -ErrorAction SilentlyContinue | Format-Table Name, @{ n = '空闲 GB'; e = { [int]($_.Free / 1GB) } }
+
+      - name: release 编译
+        run: cargo build --release --workspace --locked
+
+      # release 编译失败也照跑测试（测试用 test 配置，不依赖 release 的产物），拿到逐个测试的结果好和 main 对照。
+      - name: 测试（不含要本机文件的）
+        if: ${{ !cancelled() }}
+        run: ./tools/ci/test.ps1 -Ci
