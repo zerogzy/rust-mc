@@ -178,3 +178,9 @@
 - 现象：fix/github-ci 第一版规则写的是 `gh run list --branch <分支> --limit 1` 找运行，再 `gh run watch --exit-status` 等。审查指出：刚推完新运行还没建出来，查到的是这个分支上一次的运行，它已经成功，watch 立刻 0 退出，新提交就被当成通过（审查 G1-4）。改成 `--commit` 以后实际跑时又踩到：给短哈希什么都查不到。
 - 原因：不按提交过滤时，`gh run list` 返回分支上最新的那次；`--commit` 只认完整的 40 位哈希；推送后 GitHub 要一分钟左右才建出运行。
 - 做法：按刚推的提交找运行：`gh run list --branch <分支> --commit (git rev-parse HEAD) --limit 1`，查不到就隔半分钟再查，不拿更早的运行代替，5 分钟还没有就按 `docs/review-and-testing.md`「全量基准测试」查原因；拿 main 对照时，也按合进分支的那个 main 提交的完整哈希查。
+
+## 2026-12-24 提案里的键码、鼠标键编号、按键分类是凭旧版本印象写的，26.3 全改了
+
+- 现象：写 `mod-client-ui` 的提案时，把模组按键的默认键写成"GLFW 键码，K 是 75"，鼠标键写成"0 左、1 右、2 中"，按键分类写成一个语言键。提案提交以后，读 Carry On 26.3 的 jar 看到它的默认键是 225，对不上 GLFW，回头查原版 26.3 源码才发现三处都错了，补了一个提交改规格、设计和任务。当时实施还没开始，没有返工代码。
+- 原因：这三样在旧版本里多年没变过，就当成了常识，没去查目标版本。26.3 的 `Options.java` 里 `key.forward` 是 26、`key.inventory` 是 8、`key.sneak` 是 225，是 USB HID 的用法码（和 SDL 的扫描码一样），不是 GLFW 的；`MouseHandler.java` 和 `AbstractContainerScreen.java` 里鼠标键是 1 左、2 中、3 右；`KeyMapping.Category` 是一个带 id 的记录，标题的语言键是 `key.category.<命名空间>.<路径>`。
+- 做法：规格、设计里写到"照 26.3 / NeoForge 的 X"而且带具体数值、编号、名字的地方，先在 `reference/原版源码-26.3` 或 `reference/NeoForge-26.3` 里查到再写，越是"一直都是这样"的越要查。查的时候找用到这个值的地方（比如 `Options.java` 里各按键的默认值、界面代码里 `event.button() == 1`），不只看常量名。
