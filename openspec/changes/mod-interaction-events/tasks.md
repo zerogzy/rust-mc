@@ -2,7 +2,11 @@
 
 每组是一个功能。组内先写接口定义（函数体 `todo!()`），派子代理写场景测试，再写实现和单元测试；单项测试通过后一起提交，接着做下一组。失败的场景测试不单独提交。审查记录写进本变更目录的 `review.md`。标“需用户”的任务，要先经用户同意或由用户完成。
 
-本变更在三天冲刺里做，例外见 `docs/冲刺.md`：不排源码对照、逐组跑分、测波动；统一审查只一轮；全量测试和端到端过了不等用户确认，直接归档合回 main。目标是 2026-12-25 00:00 前合回 main。开始每一组之前看一眼时间：过了 2026-12-24 22:00 就不再开新的组，还没开始的整组砍掉、记进 `debt.md`，直接去第 10 组；砍法见 design.md D16（从后往前，第 2 组和第 10 组不砍）。
+本变更在三天冲刺里做，例外和几个会话同时做的规矩见 `docs/冲刺.md`（和本文件对不上时以它为准）：不排源码对照、逐组跑分、测波动；不派审查子代理，任务做完主代理自查一次；测试子代理一个只做一件事、可以同时派几个；全量测试和端到端过了不等用户确认，直接归档合回 main。它在自己的 worktree `C:\Users\12953\Desktop\rust-mc-wt\interaction` 里做，不等 `mod-item-blockentity` 合回。
+
+和 `mod-item-blockentity` 的衔接：只有第 5 组要用它的东西（它 4.6 的提交，在帮手分支 `change/mod-item-blockentity-be` 上，里面有 `crates/sim/src/block_entity.rs`）。组的先后改成 2、3、4、6、7、8、9，最后做第 5 组。做第 5 组之前：`mod-item-blockentity` 合回 main 了就 `git merge origin/main`；没合回、但帮手分支上已经有 4.6 的提交，就 `git merge change/mod-item-blockentity-be`；两样都没有，先做 10.1、10.3 和 10.8 的底稿，每 10 分钟看一次，到 22:00 还没有就照 D16 砍掉第 5 组。合过帮手分支的，要等 `mod-item-blockentity` 合回 main 以后才能做 10.4 起的几项（从 10.4 起照 `docs/冲刺.md` 用 `merge.lock`）。
+
+目标是 2026-12-25 00:00 前合回 main。开始每一组之前看一眼时间：过了 2026-12-24 22:00 就不再开新的组，还没开始的整组砍掉、记进 `debt.md`，直接去第 10 组；砍法见 design.md D16（从后往前，第 2 组和第 10 组不砍）。
 
 场景测试交给子代理写：子代理只看本变更的 `specs/`、`design.md` 和这一组的接口定义，不看实现代码，可以读公共测试辅助（`crates/modtest`、`crates/client/src/testkit.rs`、各场景测试文件开头的辅助函数）。规格里每个场景对应一个测试，测试函数上的注释按「能力 / 需求 / 场景名」写。测试模组写在测试文件里（照 `crates/sim/tests/scenario_mod_events.rs`），不加进 `modlist::ALL`。子代理在后台写测试时，主代理读这一组要照的原版和 NeoForge 源码，把实现要点记下来，不改子代理会编译到的文件。
 
@@ -14,11 +18,11 @@
 
 ## 1. 准备
 
-- [ ] 1.1 确认第 1 段已经合回：`git fetch origin`，`git log --first-parent --oneline -10 origin/main` 里有 `mod-item-blockentity` 的合并提交。没有就不开始，报告后等。验证：看得到那个合并提交。
-- [ ] 1.2 在 `C:\Users\12953\Desktop\rust-mc-wt\item-be` 里切到本分支：先 `git status` 确认干净（不干净先查清是什么，不丢东西），`git switch change/mod-interaction-events`，`git merge main`（不用 rebase；合之前看 `git rev-parse main origin/main` 是同一个提交，不一样就合 `origin/main`）。验证：`git log --oneline -3` 里有这次合并，`openspec list` 里有本变更，`crates/sim/src/block_entity.rs`（第 1 段加的）在。
+- [ ] 1.1 确认本 worktree：在 `C:\Users\12953\Desktop\rust-mc-wt\interaction` 里，分支是 `change/mod-interaction-events`，`git status` 干净。验证：`git branch --show-current` 是本分支。
+- [ ] 1.2 合进最新的 main：`git fetch origin`，`git merge origin/main`（不用 rebase）。验证：`git log --oneline -3` 看得到最新的 main，`openspec list` 里有本变更。`crates/sim/src/block_entity.rs`（`mod-item-blockentity` 加的）这时还没有，做第 5 组之前才合进来，见开头的衔接。
 - [ ] 1.3 读 `CLAUDE.md`、`docs/冲刺.md`、`docs/review-and-testing.md` 和本变更的 proposal.md、design.md、三份 `specs/`。验证：说得出三个能力、每一组对应哪些需求、砍组的规矩和收尾的顺序。
-- [ ] 1.4 确认不进 git 的运行文件都在本 worktree 里：`run/presets/上次.json`、`run/mods/`（窗户的 jar 和第 1 段的两个 jar）、`shaders/vanilla/`。缺的从主工作区复制（只复制，不改原件）。验证：三处都有，文件数和主工作区一样（第 1 段的两个 jar 主工作区可能还没有，以本 worktree 为准）。
-- [ ] 1.5 确认能编：先看 `e2e.lock` 在不在（在就等），再 `cargo build --workspace`。验证：输出里有 `Finished`。
+- [ ] 1.4 确认不进 git 的运行文件都在本 worktree 里：`run/presets/上次.json`、`run/mods/`（窗户的 jar）、`shaders/vanilla/`。缺的从主工作区复制（只复制，不改原件）。别的变更合回 main 以后，本机那一半测试会要它们的试点 jar，到时从 `C:\Users\12953\Desktop\rust-mc-wt\jars\` 复制。验证：三处都有。
+- [ ] 1.5 确认能编：照 `docs/冲刺.md` 先看锁、数 `rustc` 进程，再 `cargo build --workspace`。验证：输出里有 `Finished`。
 - [ ] 1.6 对照第 1 段合回以后的代码，看 design.md 里写的现状还对不对：`Ctx`、`Cmd`、`Hooks` 的形状，`interact.rs` 的 `start_use`、`start_attack`、`destroy_progress`，`hooks.rs` 的 `apply`，`camera.rs` 的 `respawn`，`entities.rs` 的捡起循环。对不上的先改 design.md（单独提交），不改要求的直接改，要删场景或放宽的停下报告用户（需用户）。验证：对过的结论写进 `review.md` 开头，一行一处。
 
 ## 2. 右键实体、攻击实体（能力 `interaction-events`）
@@ -80,7 +84,7 @@
 ## 10. 收尾
 
 - [ ] 10.1 场景对照表：把三份规格的每个场景和对应的测试名列成表，写在 `review.md` 里（1.6 的结论后面）；没有测试的场景补上，补不了的写明由端到端的哪一步覆盖。砍掉的组在这里写明，对应的需求照 D16 从规格里拿掉（单独提交）。验证：表里场景数和规格一样（31、21、6，砍掉的除外）。
-- [ ] 10.2 统一审查，只做一轮：功能、稳定和性能各派一个只读子代理，给它们 `git diff main...HEAD` 和本变更的规格、design.md。意见记进 `review.md`。只采纳三类：会崩或卡死、会坏存档或丢数据、展示时看得出来。采纳的改完、单项测试通过后单独提交，不再送审；其余的逐条记进 `debt.md`。验证：每条意见在 `review.md` 里都有“采纳”或“记 debt”的结论；采纳的都有对应的提交。
+- [ ] 10.2 自查，只做一次，不派审查子代理（`docs/冲刺.md` 例外 2）：主代理自己通读 `git diff main...HEAD`，对着 10.1 的对照表看每个场景都有测试、测试没被削弱。重点看：没有模组订阅时每条路径是不是和原来逐行一样；处理器里拿锁以后会不会再进同一把锁；取消事件以后有没有东西丢了或多了（物品、方块实体里的东西、生物）；`Player` 的新字段进没进存档；消息队列退出世界时清没清。查了什么、查出什么记进 `review.md`。只改三类：会崩或卡死、会坏存档或丢数据、展示时看得出来。改完、单项测试通过后单独提交，不查第二遍；其余的逐条记进 `debt.md`。验证：查出的每条在 `review.md` 里都有“改了”或“记 debt”的结论；改了的都有对应的提交。
 - [ ] 10.3 `docs/总纲/计划.md`「进度」的「模组接口」小节末尾加一行，写本变更做了什么。不动第 10 节的路线（客户端线在改）。单独提交。验证：`git diff` 里这个文件只多了一行。
 - [ ] 10.4 把最新的 main 合进分支：`git merge main`（不用 rebase）。和客户端线的冲突（`hooks/mod.rs`、`modapi` 导出、client 的 `hooks.rs`、`interact.rs`、`camera.rs`、`main.rs`）两边的新增都留着。验证：`cargo build --workspace` 有 `Finished`；三个能力的场景测试全过。
 - [ ] 10.5 全量测试，两半都要过。CI 那一半：先 `git log --stat origin/main..HEAD` 看一遍要推的提交（没有 jar、存档、`run/options.json`、`run/presets/上次.json`），推分支，按刚推的提交的完整哈希找运行（`gh run list --branch change/mod-interaction-events --commit <完整哈希> --limit 1`）等结果。本机那一半：`pwsh tools/ci/test.ps1 -Local`。失败的照 `docs/review-and-testing.md` 拿 main 对照：只在分支上失败的返工，main 上也失败的告诉用户、不在这里修。验证：CI 结论是 success；本机那一半全过。
