@@ -22,11 +22,13 @@ pub struct Inventory {
     pub carry: Option<Box<sim::haul::Load>>,
     /// 森罗烧烤高级厨具架：每个快捷栏格子上次从哪个架子的哪一格拿的。
     pub rack: sim::food::kg::RackMem,
+    /// 玩家死了以后物品栏已经掉出去了（[`crate::hooks::settle_death`]）；重生时清掉。不进存档。
+    pub death_dropped: bool,
 }
 
 impl Default for Inventory {
     fn default() -> Self {
-        Self { items: [None; 36], armor: [None; 4], offhand: None, selected: 0, carried: None, craft: [None; 9], pop: [0; 36], curios: Default::default(), carry: None, rack: [None; 9] }
+        Self { items: [None; 36], armor: [None; 4], offhand: None, selected: 0, carried: None, craft: [None; 9], pop: [0; 36], curios: Default::default(), carry: None, rack: [None; 9], death_dropped: false }
     }
 }
 

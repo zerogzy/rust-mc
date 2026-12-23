@@ -3,8 +3,9 @@
 //! 只写和 client 有关的场景：命令真的进了物品栏、显示出提示，以及在 client 触发的左键、右键、使用物品、玩家每刻，
 //! 还有通过 `Interact` 驱动的挖、放、刷怪蛋。其余场景在 `crates/sim/tests/scenario_mod_events.rs` 测过。
 //!
-//! 不驱动 `Controller`：每刻直接调 `Interact::tick`（结尾会执行 `lv.events` 里的玩家命令），
-//! 玩家每刻事件直接调 `hooks::player_tick`。
+//! 不驱动 `Controller` 的每刻：每刻直接调 `Interact::tick`（结尾会执行 `lv.events` 里的玩家命令），
+//! 玩家每刻事件直接调 `hooks::player_tick`。要重生的场景（死着的玩家照常收到命令）用 `Controller` 的
+//! 玩家、物品栏和 `Level`，只借它的 `respawn`。
 //!
 //! cargo 的测试多线程并行跑：处理器要记东西就写进 `thread_local!`，每个测试开头清空。
 
@@ -562,7 +563,7 @@ fn run_ticks(g: &mut Rig, start: u64, k: u64) {
     }
 }
 
-// mod-events / 玩家每刻事件 / 每刻一次
+// mod-events / 玩家每刻事件（含死着、睡着） / 每刻一次
 #[test]
 fn player_tick_every_tick() {
     clear_all();
@@ -573,26 +574,155 @@ fn player_tick_every_tick() {
     assert!(got.windows(2).all(|w| w[1] == w[0] + 1), "游戏刻应一次比一次大 1：{got:?}");
 }
 
-// mod-events / 玩家每刻事件 / 死了和睡觉时不触发（死了）
+// mod-events / 玩家每刻事件（含死着、睡着） / 死着和睡着时照常触发（死着）
 #[test]
-fn player_tick_not_when_dead() {
+fn player_tick_while_dead() {
     clear_all();
     let mut g = Rig::on_stone(&[&TICK_REC]);
     // 只把血量设成 0 时 alive() 仍为真；走真实的受伤致死
     g.p.hurt(sim::vitals::Cause::Magic, f32::MAX);
     assert!(!g.p.alive(), "前提：玩家已死");
     run_ticks(&mut g, 1000, 20);
-    assert!(TICKS.with(|l| l.borrow().is_empty()), "死了以后 20 刻里不应触发");
+    assert!(!g.p.alive(), "前提：这 20 刻里玩家一直死着（没有重生）");
+    let got = TICKS.with(|l| l.borrow().clone());
+    assert_eq!(got.len(), 20, "死着的 20 刻里应触发 20 次：{got:?}");
 }
 
-// mod-events / 玩家每刻事件 / 死了和睡觉时不触发（睡觉）
+// mod-events / 玩家每刻事件（含死着、睡着） / 死着和睡着时照常触发（睡着）
 #[test]
-fn player_tick_not_when_asleep() {
+fn player_tick_while_asleep() {
     clear_all();
     let mut g = Rig::on_stone(&[&TICK_REC]);
     g.p.vitals.asleep = true;
     run_ticks(&mut g, 1000, 20);
-    assert!(TICKS.with(|l| l.borrow().is_empty()), "睡着时 20 刻里不应触发");
+    assert!(g.p.vitals.asleep, "前提：这 20 刻里玩家一直睡着");
+    let got = TICKS.with(|l| l.borrow().clone());
+    assert_eq!(got.len(), 20, "睡着的 20 刻里应触发 20 次：{got:?}");
+}
+
+// ---------------- 死着的玩家照常收到命令 ----------------
+
+/// 玩家每刻事件：依次交出"扣 100 点血""给玩家 1 个绿宝石"。
+fn kill_then_give(r: &mut Registrar) {
+    r.on::<PlayerTick>(Prio::Normal, |_, ctx| {
+        ctx.cmd(Cmd::Damage(100.0));
+        ctx.cmd(Cmd::Give(Stack::named("emerald", 1).unwrap()));
+    });
+}
+const KILL_GIVE: ModDef = ModDef { id: "killgive", deps: &[], init: kill_then_give };
+
+/// 玩家每刻事件：交出"速度效果（speed）100 刻 1 级"。
+fn speed_each_tick(r: &mut Registrar) {
+    r.on::<PlayerTick>(Prio::Normal, |_, ctx| ctx.cmd(Cmd::Potion(Effect::Speed, 100, 1)));
+}
+const SPEED: ModDef = ModDef { id: "speedtick", deps: &[], init: speed_each_tick };
+
+/// 生存模式的 `Controller` 站在 (0.5,64,0.5)，装上这组模组的事件总线，物品栏各格清空。
+fn controller(mods: &[&ModDef]) -> crate::camera::Controller {
+    let mut c = crate::camera::Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+    c.lv.set_hooks(hooks_of(mods));
+    c.inv.items = [None; 36];
+    c.inv.armor = [None; 4];
+    c.inv.offhand = None;
+    c.inv.carried = None;
+    c.inv.craft = [None; 9];
+    c
+}
+
+/// 对 `Controller` 走一刻玩家每刻事件（client 每刻的真实路径），之后把 `lv.events` 全部挪进 `log`，
+/// 免得别处取走或清掉，整个过程里出现过的世界事件都留在 `log` 里。
+fn ctl_tick(c: &mut crate::camera::Controller, w: &mut Flat, n: u64, log: &mut Vec<Event>) {
+    hooks::player_tick(n, &mut c.player, &mut c.inv, w, &mut c.lv, &mut c.interact.note);
+    log.extend(c.lv.events.drain(..));
+}
+
+/// `events` 里撒出去（`Scatter`）的东西：名字 → 总个数。
+fn scatters(events: &[Event]) -> BTreeMap<&'static str, u32> {
+    let mut m = BTreeMap::new();
+    for e in events {
+        if let Event::Scatter { stack, .. } = e {
+            *m.entry(stack.name()).or_insert(0) += stack.count as u32;
+        }
+    }
+    m
+}
+
+/// `events` 里落到地上（`Scatter`、`Pop`、`Throw`）的某种物品总数。
+fn on_ground(events: &[Event], name: &str) -> u32 {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Scatter { stack, .. } | Event::Pop { stack, .. } | Event::Throw { stack, .. } => (stack.name() == name).then_some(stack.count as u32),
+            _ => None,
+        })
+        .sum()
+}
+
+/// 物品栏各格（主栏、盔甲、副手、鼠标上、合成格）里的东西：名字 → 总个数。
+fn inv_contents(inv: &Inventory) -> BTreeMap<&'static str, u32> {
+    let mut m = BTreeMap::new();
+    let slots = inv.items.iter().chain(inv.armor.iter()).chain(std::iter::once(&inv.offhand)).chain(std::iter::once(&inv.carried)).chain(inv.craft.iter());
+    for s in slots.flatten() {
+        *m.entry(s.name()).or_insert(0) += s.count as u32;
+    }
+    m
+}
+
+/// 「物品栏在死的那一刻掉出去」的前半：物品栏里放 3 个钻石，走一刻（处理器扣 100 点血、给 1 个绿宝石）。
+/// 返回 `Controller`、测试世界和这一刻里出现过的世界事件。
+fn die_with_diamonds() -> (crate::camera::Controller, Flat, Vec<Event>) {
+    let mut c = controller(&[&KILL_GIVE]);
+    let mut w = Flat::default();
+    c.inv.items[0] = Some(stack("diamond", 3));
+    assert!(c.player.alive(), "前提：开始时玩家活着");
+    assert_eq!(inv_contents(&c.inv), BTreeMap::from([("diamond", 3)]), "前提：物品栏里只有 3 个钻石");
+    let mut log = Vec::new();
+    c.lv.events.clear();
+    ctl_tick(&mut c, &mut w, 1000, &mut log);
+    (c, w, log)
+}
+
+// mod-events / 死着的玩家照常收到命令 / 物品栏在死的那一刻掉出去
+#[test]
+fn death_drops_inventory_at_once() {
+    clear_all();
+    let (c, _w, log) = die_with_diamonds();
+    assert!(!c.player.alive(), "这一刻结束时玩家应已死");
+    assert_eq!(scatters(&log), BTreeMap::from([("diamond", 3)]), "应在玩家周围撒出 3 个钻石，别的不撒");
+    assert_eq!(on_ground(&log, "diamond"), 3, "地上的钻石应正好 3 个（不应再以别的方式掉一次）");
+    assert_eq!(inv_contents(&c.inv), BTreeMap::from([("emerald", 1)]), "物品栏里应只有 1 个绿宝石");
+}
+
+// mod-events / 死着的玩家照常收到命令 / 死着时给的物品重生后没有了
+#[test]
+fn death_given_items_gone_after_respawn() {
+    clear_all();
+    let (mut c, _w, mut log) = die_with_diamonds();
+    assert!(!c.player.alive(), "前提：玩家已死");
+    assert_eq!(inv_contents(&c.inv), BTreeMap::from([("emerald", 1)]), "前提：死着时物品栏里有 1 个绿宝石");
+    c.respawn();
+    log.extend(c.lv.events.drain(..));
+    assert!(c.player.alive(), "前提：重生后玩家活着");
+    assert!(inv_contents(&c.inv).is_empty(), "重生后物品栏应是空的：{:?}", inv_contents(&c.inv));
+    assert_eq!(on_ground(&log, "emerald"), 0, "整个过程里地上不应有绿宝石");
+}
+
+// mod-events / 死着的玩家照常收到命令 / 死着时加的效果重生后没有了
+#[test]
+fn death_effects_gone_after_respawn() {
+    clear_all();
+    let mut c = controller(&[&SPEED]);
+    let mut w = Flat::default();
+    c.player.hurt(sim::vitals::Cause::Magic, f32::MAX);
+    assert!(!c.player.alive(), "前提：玩家已死");
+    let mut log = Vec::new();
+    ctl_tick(&mut c, &mut w, 1000, &mut log);
+    assert!(!c.player.alive(), "前提：这一刻里玩家一直死着");
+    let speed: Vec<_> = c.player.vitals.effects.iter().filter(|e| e.0 == Effect::Speed).map(|e| (e.1, e.2)).collect();
+    assert_eq!(speed, vec![(100, 1)], "前提：死着时处理器交的速度效果应加在玩家身上");
+    c.respawn();
+    assert!(c.player.alive(), "前提：重生后玩家活着");
+    assert!(!c.player.vitals.effects.iter().any(|e| e.0 == Effect::Speed), "重生后玩家身上不应有速度效果：{:?}", c.player.vitals.effects);
 }
 
 // ---------------- 改玩家的附件（openspec 变更 mod-registry，任务 8.2） ----------------

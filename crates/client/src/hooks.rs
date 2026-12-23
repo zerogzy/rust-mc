@@ -52,7 +52,10 @@ pub fn fire<E: Event>(lv: &mut Level, w: &impl EditWorld, ev: &mut E::Of<'_>) ->
 
 /// 按顺序执行命令：方块命令（换方块、拆方块、扔物品）交给 `Edits::run`，玩家命令改玩家、物品栏和快捷栏上方的提示。
 /// 给的物品放不下的掉在玩家脚下；扣血按魔法伤害；着火取较长的；药水是（效果，刻，等级）。
+/// 玩家死着时命令照常执行在他身上；执行任何命令之前、每条扣血之后先 [`settle_death`]，命令看到的是已经掉空的物品栏
+/// （vanilla-parity design.md D3）。
 pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
+    settle_death(p, inv, lv);
     let mut blocks = Vec::new();
     for c in cmds {
         if !c.for_player() {
@@ -73,6 +76,7 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
             }
             Cmd::Damage(d) if d > 0.0 => {
                 p.hurt(sim::vitals::Cause::Magic, d);
+                settle_death(p, inv, lv);
             }
             Cmd::Fire(secs) if secs > 0 => p.vitals.fire = p.vitals.fire.max(secs.saturating_mul(20)),
             Cmd::Potion(e, ticks, amp) => p.affect(e, ticks, amp),
@@ -85,6 +89,24 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
     }
     if !blocks.is_empty() {
         crate::interact::edit(w, lv, |e| e.run(blocks));
+    }
+}
+
+/// 玩家已经死了、物品栏还没掉过时，把物品栏每一格（主栏、盔甲、副手、鼠标上拿着的、合成格、饰品格）取出来，
+/// 每一叠交一个 `Event::Scatter` 掉出去，并记下"掉过了"（照 26.3 `ServerPlayer.die` 当场 `dropAllDeathLoot`，
+/// openspec 变更 vanilla-parity 的 design.md D3）。活着或已经掉过时什么也不做。旁观者不掉（`die` 里 `!isSpectator()`）。
+pub fn settle_death(p: &Player, inv: &mut Inventory, lv: &mut Level) {
+    if p.alive() || inv.death_dropped {
+        return;
+    }
+    inv.death_dropped = true;
+    if p.mode == sim::player::GameMode::Spectator {
+        return;
+    }
+    let pos = p.pos + glam::DVec3::new(0.0, p.eye_height_target() as f64 - 0.3, 0.0);
+    let all = inv.items.iter_mut().chain(&mut inv.armor).chain([&mut inv.offhand, &mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.curios.slots);
+    for stack in all.filter_map(Option::take) {
+        lv.events.push(Ev::Scatter { pos, stack });
     }
 }
 
@@ -105,9 +127,10 @@ pub fn drain(p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &m
     }
 }
 
-/// 玩家每刻事件：活着、没在睡觉（`p.vitals.asleep`）时触发一次，交出的命令当场执行。`n` 是游戏刻。
+/// 玩家每刻事件：每刻触发一次，死着、睡着时也照常触发（26.3 `ServerPlayer.doTick` 每刻都调 `Player.tick()`，
+/// vanilla-parity design.md D2），交出的命令当场执行。`n` 是游戏刻。
 pub fn player_tick(n: u64, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
-    if !lv.hooks.has::<sim::hooks::PlayerTick>() || !p.alive() || p.vitals.asleep {
+    if !lv.hooks.has::<sim::hooks::PlayerTick>() {
         return;
     }
     let cmds = {
@@ -118,3 +141,74 @@ pub fn player_tick(n: u64, p: &mut Player, inv: &mut Inventory, w: &mut impl Edi
     apply(cmds, p, inv, w, lv, note);
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sim::player::GameMode;
+
+    fn diamonds(n: u8) -> crate::inventory::Stack {
+        crate::inventory::Stack::named("diamond", n).unwrap()
+    }
+
+    fn scattered(lv: &Level) -> u32 {
+        lv.events.iter().filter_map(|e| if let Ev::Scatter { stack, .. } = e { Some(stack.count as u32) } else { None }).sum()
+    }
+
+    /// 活着时不掉；死了掉一次，之后再调不再掉（vanilla-parity design.md D3）。
+    #[test]
+    fn settle_death_once() {
+        let mut p = Player::new(glam::DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+        let mut inv = Inventory::default();
+        let mut lv = Level::new(1);
+        inv.items[3] = Some(diamonds(3));
+        inv.armor[0] = Some(diamonds(1));
+        inv.curios.slots[0] = Some(diamonds(2));
+        settle_death(&p, &mut inv, &mut lv);
+        assert_eq!(scattered(&lv), 0, "活着不掉");
+        p.hurt(sim::vitals::Cause::Magic, f32::MAX);
+        assert!(!p.alive());
+        settle_death(&p, &mut inv, &mut lv);
+        assert_eq!(scattered(&lv), 6, "主栏、盔甲、饰品格都掉");
+        assert!(inv.death_dropped && inv.items[3].is_none() && inv.armor[0].is_none() && inv.curios.slots[0].is_none());
+        // 死着时又给了东西：不再掉（重生时清掉）
+        inv.items[0] = Some(diamonds(1));
+        settle_death(&p, &mut inv, &mut lv);
+        assert_eq!(scattered(&lv), 6);
+        assert!(inv.items[0].is_some());
+        // 起点是死的那一刻眼睛下 0.3
+        let Some(Ev::Scatter { pos, .. }) = lv.events.first() else { panic!("应有 Scatter") };
+        assert!((pos.y - (64.0 + p.eye_height_target() as f64 - 0.3)).abs() < 1e-9, "{pos}");
+    }
+
+    /// 旁观者死了也不掉（26.3 `ServerPlayer.die`：`!isSpectator()` 才 `dropAllDeathLoot`）。
+    #[test]
+    fn spectator_keeps_inventory() {
+        let mut p = Player::new(glam::DVec3::ZERO, GameMode::Survival);
+        p.hurt(sim::vitals::Cause::Magic, f32::MAX);
+        p.mode = GameMode::Spectator;
+        let mut inv = Inventory::default();
+        inv.items[0] = Some(diamonds(1));
+        let mut lv = Level::new(1);
+        settle_death(&p, &mut inv, &mut lv);
+        assert_eq!(scattered(&lv), 0);
+        assert!(inv.items[0].is_some());
+    }
+
+    /// 重生：物品栏每一格清空，"掉过了"清掉，选中的格子不动。
+    #[test]
+    fn respawn_clears_inventory() {
+        let mut c = crate::camera::Controller::new(glam::DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+        c.inv.selected = 4;
+        c.player.hurt(sim::vitals::Cause::Magic, f32::MAX);
+        settle_death(&c.player, &mut c.inv, &mut c.lv);
+        c.inv.items[2] = Some(diamonds(1));
+        c.inv.offhand = Some(diamonds(1));
+        c.inv.carried = Some(diamonds(1));
+        c.inv.craft[1] = Some(diamonds(1));
+        c.respawn();
+        let inv = &c.inv;
+        assert!(inv.items.iter().chain(&inv.armor).chain([&inv.offhand, &inv.carried]).chain(&inv.craft).chain(&inv.curios.slots).all(Option::is_none));
+        assert!(!inv.death_dropped);
+        assert_eq!(inv.selected, 4);
+    }
+}

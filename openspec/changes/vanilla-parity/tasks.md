@@ -26,7 +26,7 @@
 
 ## 3. 玩家每刻事件和死着的玩家（能力 `mod-events` 的「玩家每刻事件（含死着、睡着）」「死着的玩家照常收到命令」；原来的「玩家每刻事件」删掉）
 
-- [ ] 3.1 先 grep 出依赖旧行为的测试，列进本任务下面：`crates/client/src/scenario_mod_events.rs` 的 `player_tick_not_when_dead`、`player_tick_not_when_asleep`；`crates/client/src/camera.rs` 测试里断言重生的（`sleeping`）；`crates/client/src/scenario_mod_attachments.rs` 的「死后保留和不保留」；另外搜 `respawn`、`check_death`、`vitals.dead` 在测试里的用法，看有没有靠"死了以后物品栏还在"的。验证：清单写在本任务下面，每条写明要不要改、谁改（规格场景的测试归 3.2 的子代理，单元测试归主代理）。
+- [x] 3.1 先 grep 出依赖旧行为的测试，列进本任务下面：`crates/client/src/scenario_mod_events.rs` 的 `player_tick_not_when_dead`、`player_tick_not_when_asleep`；`crates/client/src/camera.rs` 测试里断言重生的（`sleeping`）；`crates/client/src/scenario_mod_attachments.rs` 的「死后保留和不保留」；另外搜 `respawn`、`check_death`、`vitals.dead` 在测试里的用法，看有没有靠"死了以后物品栏还在"的。验证：清单写在本任务下面，每条写明要不要改、谁改（规格场景的测试归 3.2 的子代理，单元测试归主代理）。
   清单（2026-12-24 grep `respawn`、`check_death`、`vitals.dead`、`alive()`、`asleep`）：
   - `crates/client/src/scenario_mod_events.rs` 的 `player_tick_not_when_dead`、`player_tick_not_when_asleep`：随旧需求删掉，换成「死着和睡着时照常触发」；`player_tick_every_tick` 注释换成新需求名。3.2 的子代理改。
   - `crates/client/src/camera.rs` 测试（约 1700 行，睡觉、在床边重生）：只看位置、血量、`spawned`，不看物品栏，不用改。
@@ -34,9 +34,9 @@
   - `mods/incontrol/tests/scenario_incontrol_rules.rs` 约 278 行（`effects_not_when_dead`）：靠的是 InControl 自己的提前返回，不靠物品栏；归第 5 组随旧需求删。
   - `crates/modtest` 的 `Game::respawn`、`Game::apply`：不经过 client 的物品栏，本组不用改；`apply` 的新命令归 4.1。
   - `main.rs` 的 `--ui-test respawn`（约 1215 行）：不是测试函数，走 `camera.respawn()`，新行为下照常。
-- [ ] 3.2 派子代理改 `crates/client/src/scenario_mod_events.rs`：「玩家每刻事件（含死着、睡着）」的 2 个场景（原来「玩家每刻事件」的"每刻一次"的测试留着、注释换成新需求名；"死了和睡觉时不触发"的两个测试随旧需求删掉，换成"死着和睡着时照常触发"）；「死着的玩家照常收到命令」的 3 个场景。告诉它怎么用 `testkit` 让玩家死亡、睡觉、重生，怎么看地上的掉落。验证：测试能编译；新场景因为还没实现而失败。
-- [ ] 3.3 实现（design.md D2、D3）：`hooks::player_tick` 去掉死着、睡着的提前返回；`settle_death`、新的世界事件、三处调用；`check_death` 去掉撒东西；`Camera::respawn` 清空物品栏。按 3.1 的清单改单元测试。验证：`cargo test -p client --bins scenario_mod_events` 通过；提交前 `cargo test -p client`、`cargo test -p sim` 通过。
-- [ ] 3.4 提交前自查（同 2.4 的三项；稳定性能必查项里看每刻的路径：`settle_death` 在玩家活着时只是一次判断）。验证：查出的问题已改掉。
+- [x] 3.2 派子代理改 `crates/client/src/scenario_mod_events.rs`：「玩家每刻事件（含死着、睡着）」的 2 个场景（原来「玩家每刻事件」的"每刻一次"的测试留着、注释换成新需求名；"死了和睡觉时不触发"的两个测试随旧需求删掉，换成"死着和睡着时照常触发"）；「死着的玩家照常收到命令」的 3 个场景。告诉它怎么用 `testkit` 让玩家死亡、睡觉、重生，怎么看地上的掉落。验证：测试能编译；新场景因为还没实现而失败。
+- [x] 3.3 实现（design.md D2、D3）：`hooks::player_tick` 去掉死着、睡着的提前返回；`settle_death`、新的世界事件、三处调用；`check_death` 去掉撒东西；`Camera::respawn` 清空物品栏。按 3.1 的清单改单元测试。验证：`cargo test -p client --bins scenario_mod_events` 通过；提交前 `cargo test -p client`、`cargo test -p sim` 通过。
+- [x] 3.4 提交前自查（同 2.4 的三项；稳定性能必查项里看每刻的路径：`settle_death` 在玩家活着时只是一次判断）。验证：查出的问题已改掉。
 - [ ] 3.5 源码对照：照文件开头的做法，对照 design.md D2、D3 列的源文件。验证：`review.md` 里有这一组的对照意见和处理。
 
 ## 4. 两条新命令（能力 `mod-events` 的「往玩家物品栏里加物品的命令」「在玩家身上生成掉落物的命令」「处理器通过命令改动世界」）

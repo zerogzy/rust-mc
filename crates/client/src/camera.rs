@@ -679,6 +679,8 @@ impl Controller {
                 self.machine_items(w, fx);
                 self.inv.tick();
                 self.tick_nausea();
+                // 这一刻里不管怎么死的，物品栏都在这一刻掉出去（26.3 `ServerPlayer.die` 当场掉，vanilla-parity design.md D3）
+                crate::hooks::settle_death(&self.player, &mut self.inv, &mut self.lv);
                 self.ticks += 1;
             }
             n += 1;
@@ -1340,6 +1342,13 @@ impl Controller {
         keep.on_death();
         self.player = Player::new(at, self.player.mode);
         self.player.attachments = keep;
+        // 不保留物品栏（没有 keepInventory）：新玩家的物品栏是空的，死着期间进去的东西也没了（26.3 `ServerPlayer.restoreFrom`，
+        // vanilla-parity design.md D3）；选中的格子不动
+        let inv = &mut self.inv;
+        for s in inv.items.iter_mut().chain(&mut inv.armor).chain([&mut inv.offhand, &mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.curios.slots) {
+            *s = None;
+        }
+        inv.death_dropped = false;
         self.hands = Default::default();
         self.interact = Default::default();
         self.guns.reset();
