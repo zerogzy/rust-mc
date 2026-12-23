@@ -266,6 +266,26 @@ fn place_rule() {
     assert_eq!(name_at(&g, on + IVec3::Y), "cobblestone");
 }
 
+// incontrol-rules / 玩家操作类规则只取第一条对上的 / 放置被拒绝时换上的方块被盖掉
+//
+// 走 `Game::right_click`（像 client 那样只在放下时扣手里的物品），手里的数量直接看 `g.held`。
+// 玩家挪到 (2.5,64,2.5)：默认站的 (0.5,64,0.5) 正好占着要放的 (0,64,0)。
+#[test]
+fn place_deny_overrides_setblock() {
+    let json = r#"[{"block": "minecraft:dirt", "result": "deny", "setblock": "minecraft:gold_block"}]"#;
+    let (_d, mut g) = game(&[("placeevents.json", json)]);
+    let stand = DVec3::new(2.5, 64.0, 2.5);
+    g.player.pos = stand;
+    g.player.old_pos = stand;
+    let on = IVec3::new(0, 63, 0);
+    assert_eq!(name_at(&g, on), "stone", "前提：(0,63,0) 是石头");
+    g.held = Some(stack("dirt", 64));
+    g.right_click(on, modtest::sim::place::UP, on.as_dvec3() + DVec3::new(0.5, 1.0, 0.5));
+    assert_eq!(name_at(&g, on + IVec3::Y), "air", "(0,64,0) 应是空气");
+    let held = g.held.map(|s| (s.name(), s.count));
+    assert_eq!(held, Some(("dirt", 64)), "手里应还是 64 个泥土");
+}
+
 // incontrol-rules / 玩家操作类规则只取第一条对上的 / 左键规则
 #[test]
 fn left_click_rule() {

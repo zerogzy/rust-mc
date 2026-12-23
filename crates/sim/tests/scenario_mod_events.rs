@@ -8,19 +8,55 @@
 //!
 //! cargo 的测试多线程并行跑：处理器要记东西就写进 `thread_local!`，每个测试开头清空。
 //! 处理器在测试自己的线程里同步调用，所以每个测试看到的只是自己的记录。
+//!
+//! 「放置事件」的 6 个新场景（openspec 变更 vanilla-parity，design.md D8）走 `Edits::place_as`（[`place_on_stone`]）。
+//! 场景里"手里的数量"在这一层按 `place_as` 的返回值断言（client 只在返回 Some 时扣物品）；走 client 真实右键、
+//! 断言物品栏数量的同名场景（取消时命令换上的被盖掉、没取消时留着命令换上的、两格方块只触发一次）在
+//! `crates/client/src/scenario_mod_events.rs`。
+//! 测试方块 `rmc_test_a:marker` 在本文件里定义：全局注册表要有它，所以本文件的测试碰注册表之前一律先 [`setup`]，
+//! 装上 [`TEST_A_MARKER`]（模组 id 就是 `rmc_test_a`：先照 `modtest::TEST_A` 注册，再加上 `marker`）。
 
 use glam::{DVec3, IVec3};
-use sim::hooks::{Actor, BlockBroken, BlockDrops, BreakBlock, Cmd, Ctx, Env, Hooks, MobDrops, MobSpawn, ModDef, Prio, Registrar, Why, World, build};
+use sim::behavior::{BlockBehaviour, BlockCtx};
+use sim::hooks::{Actor, BlockBroken, BlockDrops, BreakBlock, Cmd, Ctx, Env, Hooks, MobDrops, MobSpawn, ModDef, PlaceBlock, Prio, Registrar, Why, World, build};
 use sim::item::{Slot, Stack};
 use sim::level::{Event, Level, View};
 use sim::mob::{Kind, Mobs};
-use sim::place::Edits;
+use sim::place::{Edits, UP, Use};
 use sim::player::{GameMode, Player};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use world::blocks::reg;
+use world::blocks::{BlockProps, ItemProps, reg};
 use world::{AIR, BlockId, STONE};
+
+// ---------------- 全局注册表 ----------------
+
+/// 测试方块 `rmc_test_a:marker`：`on_place` 把上面一格换成金块（规格「放置事件」）。
+struct Marker;
+
+impl BlockBehaviour for Marker {
+    fn on_place(&self, c: &mut BlockCtx, _state: BlockId, pos: IVec3, _old: BlockId) {
+        c.set(pos + IVec3::Y, reg().default_of("gold_block").expect("有金块"));
+    }
+}
+
+fn init_test_a_marker(r: &mut Registrar) {
+    (modtest::TEST_A.init)(r);
+    let b = r.block("marker", BlockProps::of(), Marker);
+    r.block_item(b, ItemProps::of());
+}
+
+/// `modtest::TEST_A` 的全部内容加上 `marker`，模组 id 同样是 `rmc_test_a`。
+static TEST_A_MARKER: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_test_a_marker };
+
+/// 装上带 `rmc_test_a:marker` 的全局注册表，一个测试二进制只装一次。本文件的辅助函数在碰注册表之前都先调它。
+fn setup() {
+    static DONE: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+    if let Err(e) = DONE.get_or_init(|| modtest::install_mods(&[&TEST_A_MARKER])) {
+        panic!("装不上带 rmc_test_a:marker 的注册表：{e}");
+    }
+}
 
 // ---------------- 测试世界 ----------------
 
@@ -85,20 +121,24 @@ impl View for Map {
 }
 
 fn id(name: &str) -> BlockId {
+    setup();
     reg().default_of(name).unwrap_or_else(|| panic!("没有方块 {name}"))
 }
 
 fn stack(name: &str, n: u8) -> Stack {
+    setup();
     Stack::named(name, n).unwrap_or_else(|| panic!("没有物品 {name}"))
 }
 
 fn level(seed: u64, hooks: &Arc<Hooks>) -> Level {
+    setup();
     let mut lv = Level::new(seed);
     lv.set_hooks(hooks.clone());
     lv
 }
 
 fn hooks(mods: &[&ModDef]) -> Arc<Hooks> {
+    setup();
     Arc::new(build(mods, &Env::default()).expect("测试模组应通过启动检查"))
 }
 
@@ -802,6 +842,169 @@ fn break_event_cmd_break_no_double_drop() {
     assert_eq!(ground_items(&lv.events), BTreeMap::from([("dirt", 1)]), "地上应只有 1 个泥土");
 }
 
+// ---------------- 放置事件 ----------------
+
+const P0: IVec3 = IVec3::new(0, 64, 0);
+const P1: IVec3 = IVec3::new(0, 65, 0);
+
+/// 生存模式玩家手拿 `n` 个 `item`，对着 (0,63,0) 石头的顶面右键放方块（走 `Edits::place_as`），改动写回世界。
+/// 玩家站在 (2.5,64,2.5)：不占 (0,64,0)、(0,65,0)。返回 `place_as` 的结果（被取消或放不下是 None，client 就不扣物品）。
+fn place_on_stone(map: &Map, lv: &mut Level, item: &str, n: u8) -> Option<(IVec3, BlockId)> {
+    let on = IVec3::new(0, 63, 0);
+    assert_eq!(map.name(on), "stone", "前提：(0,63,0) 是石头");
+    let pl = Player::new(DVec3::new(2.5, 64.0, 2.5), GameMode::Survival);
+    let held = stack(item, n);
+    let who = Actor::new(&pl, Some(held));
+    let u = Use { pos: on, face: UP, point: DVec3::new(0.5, 64.0, 0.5), inside: false, yaw: 0.0, pitch: 90.0, shift: false };
+    let mut e = Edits::new(map, lv);
+    let r = e.place_as(id(item), u, &who);
+    e.flush();
+    let l = e.finish();
+    drop(e);
+    map.write(l);
+    r
+}
+
+thread_local! {
+    /// 放置事件：(事件位置, 处理器读到的这些格子的方块)。
+    static PLACES: RefCell<Vec<(IVec3, Vec<BlockId>)>> = const { RefCell::new(Vec::new()) };
+}
+
+fn take_places() -> Vec<(IVec3, Vec<BlockId>)> {
+    PLACES.with(|l| std::mem::take(&mut *l.borrow_mut()))
+}
+
+fn gold() -> BlockId {
+    reg().default_of("gold_block").unwrap()
+}
+
+fn see_placed(r: &mut Registrar) {
+    r.on::<PlaceBlock>(Prio::Normal, |ev, ctx| {
+        let seen = vec![ctx.block(ev.pos)];
+        PLACES.with(|l| l.borrow_mut().push((ev.pos, seen)));
+    });
+}
+const SEE_PLACED: ModDef = ModDef { id: "seeplaced", deps: &[], init: see_placed };
+
+// mod-events / 放置事件 / 处理器看到放下的方块
+#[test]
+fn place_event_sees_placed_block() {
+    take_places();
+    let h = hooks(&[&SEE_PLACED]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    place_on_stone(&map, &mut lv, "dirt", 64);
+    let got: Vec<(IVec3, Vec<&str>)> = take_places().into_iter().map(|(p, b)| (p, b.iter().map(|&b| reg().block(b).name).collect())).collect();
+    assert_eq!(got, vec![(P0, vec!["dirt"])], "放置事件应在 (0,64,0) 触发一次，处理器读到的 (0,64,0) 应是泥土");
+}
+
+fn cancel_place_gold(r: &mut Registrar) {
+    r.on::<PlaceBlock>(Prio::Normal, |ev, ctx| {
+        ev.cancel = true;
+        ctx.cmd(Cmd::SetBlock(P0, gold()));
+    });
+}
+const CANCEL_PLACE_GOLD: ModDef = ModDef { id: "cancelplacegold", deps: &[], init: cancel_place_gold };
+
+// mod-events / 放置事件 / 取消时命令换上的被盖掉
+#[test]
+fn place_cancel_overrides_cmd_block() {
+    let h = hooks(&[&CANCEL_PLACE_GOLD]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let r = place_on_stone(&map, &mut lv, "dirt", 64);
+    assert_eq!(r, None, "事件被取消，place_as 应返回 None（手里还是 64 个泥土）");
+    assert_eq!(map.name(P0), "air", "(0,64,0) 应是空气");
+}
+
+fn place_gold(r: &mut Registrar) {
+    r.on::<PlaceBlock>(Prio::Normal, |_, ctx| ctx.cmd(Cmd::SetBlock(P0, gold())));
+}
+const PLACE_GOLD: ModDef = ModDef { id: "placegold", deps: &[], init: place_gold };
+
+// mod-events / 放置事件 / 没取消时留着命令换上的
+#[test]
+fn place_keeps_cmd_block() {
+    let h = hooks(&[&PLACE_GOLD]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let r = place_on_stone(&map, &mut lv, "dirt", 64);
+    assert!(r.is_some(), "事件没被取消，place_as 应返回 Some（手里扣成 63 个泥土）");
+    assert_eq!(map.name(P0), "gold_block", "(0,64,0) 应是金块");
+}
+
+fn cancel_all_places(r: &mut Registrar) {
+    r.on::<PlaceBlock>(Prio::Normal, |ev, _| ev.cancel = true);
+}
+const CANCEL_ALL_PLACES: ModDef = ModDef { id: "cancelallplaces", deps: &[], init: cancel_all_places };
+
+// mod-events / 放置事件 / 取消时方块自己的放下反应没有发生
+#[test]
+fn place_cancel_no_on_place() {
+    let h = hooks(&[&CANCEL_ALL_PLACES]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let r = place_on_stone(&map, &mut lv, "rmc_test_a:marker", 1);
+    assert_eq!(r, None, "事件被取消，place_as 应返回 None");
+    assert_eq!(map.name(P0), "air", "(0,64,0) 应还是空气");
+    assert_eq!(map.name(P1), "air", "(0,65,0) 应还是空气");
+}
+
+fn see_above(r: &mut Registrar) {
+    r.on::<PlaceBlock>(Prio::Normal, |ev, ctx| {
+        let seen = vec![ctx.block(P1)];
+        PLACES.with(|l| l.borrow_mut().push((ev.pos, seen)));
+    });
+}
+const SEE_ABOVE: ModDef = ModDef { id: "seeabove", deps: &[], init: see_above };
+
+// mod-events / 放置事件 / 放行以后才做放下反应
+#[test]
+fn place_on_place_after_event() {
+    take_places();
+    let h = hooks(&[&SEE_ABOVE]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let r = place_on_stone(&map, &mut lv, "rmc_test_a:marker", 1);
+    assert!(r.is_some(), "事件没被取消，应放下了");
+    let got = take_places();
+    assert_eq!(got.len(), 1, "放置事件应触发一次");
+    assert_eq!(reg().block(got[0].1[0]).name, "air", "处理器读到的 (0,65,0) 应是空气");
+    assert_eq!(map.name(P0), "rmc_test_a:marker", "这一刻结束时 (0,64,0) 应是 rmc_test_a:marker");
+    assert_eq!(map.name(P1), "gold_block", "这一刻结束时 (0,65,0) 应是金块");
+}
+
+fn see_door_cancel(r: &mut Registrar) {
+    r.on::<PlaceBlock>(Prio::Normal, |ev, ctx| {
+        let seen = vec![ctx.block(P0), ctx.block(P1)];
+        PLACES.with(|l| l.borrow_mut().push((ev.pos, seen)));
+        ev.cancel = true;
+    });
+}
+const SEE_DOOR_CANCEL: ModDef = ModDef { id: "seedoorcancel", deps: &[], init: see_door_cancel };
+
+/// 方块名和 `half` 属性（门的下半、上半）。
+fn door_half(b: BlockId) -> (&'static str, Option<&'static str>) {
+    (reg().block(b).name, reg().get(b, "half"))
+}
+
+// mod-events / 放置事件 / 两格方块只触发一次，取消时两格都还原
+#[test]
+fn place_two_block_once_both_restored() {
+    take_places();
+    let h = hooks(&[&SEE_DOOR_CANCEL]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let r = place_on_stone(&map, &mut lv, "oak_door", 1);
+    let got = take_places();
+    assert_eq!(got.len(), 1, "放置事件应只触发 1 次");
+    let seen: Vec<_> = got[0].1.iter().map(|&b| door_half(b)).collect();
+    assert_eq!(seen, vec![("oak_door", Some("lower")), ("oak_door", Some("upper"))], "处理器读到的应是橡木门的下半和上半");
+    assert_eq!(r, None, "事件被取消，place_as 应返回 None（手里还是 1 个橡木门）");
+    assert_eq!(map.name(P0), "air", "之后 (0,64,0) 应是空气");
+    assert_eq!(map.name(P1), "air", "之后 (0,65,0) 应是空气");
+}
+
 // ---------------- 掉落事件 ----------------
 
 fn drops_init(r: &mut Registrar) {
@@ -1014,6 +1217,7 @@ const CLEAR_MOB: ModDef = ModDef { id: "clearmob", deps: &[], init: clear_mob_dr
 
 /// 在石头世界里放一头成年牛，让玩家打死，返回生物这边的事件。
 fn kill_cow(h: &Arc<Hooks>) -> Vec<Event> {
+    setup();
     let map = Map::stone();
     let mut mb = mobs(1, h);
     let id = mb.spawn(Kind::Cow, DVec3::new(0.5, 64.0, 0.5), false, false);

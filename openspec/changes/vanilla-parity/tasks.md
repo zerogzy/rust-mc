@@ -84,9 +84,9 @@
   - `place_cancel_keeps_block_reaction`：右键箱子打开界面，不经过放置，不改。
   - `mods/incontrol/tests/scenario_incontrol_rules.rs` 的 `place_rule`：拒绝时返回 None、那一格是空气，不改。
   - `crates/sim/tests/scenario_block_behavior.rs` 的 `放置事件看到的状态`：只看 `ev.state`，不改。
-- [ ] 7.2 派子代理写场景测试：`crates/sim/tests/scenario_mod_events.rs` 加「放置事件」新增的 6 个场景（处理器看到放下的方块、取消时命令换上的被盖掉、没取消时留着命令换上的、取消时方块自己的放下反应没有发生、放行以后才做放下反应、两格方块只触发一次取消时两格都还原）；测试模组的方块 `rmc_test_a:marker` 在测试文件里定义（`on_place` 把上面一格换成金块），照 `crates/sim/tests/scenario_block_behavior.rs` 的写法注册。`mods/incontrol/tests/scenario_incontrol_rules.rs` 加"放置被拒绝时换上的方块被盖掉"。手里物品数量的断言要走 client 的放置流程的，放 `crates/client/src/scenario_mod_events.rs`，在任务回报里写明哪几个场景拆在了两层。验证：测试能编译；新场景因为还没实现而失败。
-- [ ] 7.3 实现（design.md D8）：`put_placed` 里床、门、双格植物另一半的位置和状态提成一个函数；`Edits::place_as` 的四步。单元测试：没有处理器时 `place_as` 和 `place` 的结果逐格一样；取消时对着这一格的侦测器收到一次形状更新；主格被命令换掉、门的上半还在时，上半按形状更新自己消失。按 7.1 的清单改单元测试。验证：`cargo test -p sim --lib --test scenario_mod_events` 通过，`cargo test -p incontrol --test scenario_incontrol_rules` 通过；提交前 `cargo test -p sim`、`cargo test -p incontrol`、`cargo test -p client`、`cargo test -p mcwwindows` 通过。
-- [ ] 7.4 提交前自查（同 2.4 的三项）。验证：查出的问题已改掉。
+- [x] 7.2 派子代理写场景测试：`crates/sim/tests/scenario_mod_events.rs` 加「放置事件」新增的 6 个场景（处理器看到放下的方块、取消时命令换上的被盖掉、没取消时留着命令换上的、取消时方块自己的放下反应没有发生、放行以后才做放下反应、两格方块只触发一次取消时两格都还原）；测试模组的方块 `rmc_test_a:marker` 在测试文件里定义（`on_place` 把上面一格换成金块），照 `crates/sim/tests/scenario_block_behavior.rs` 的写法注册。`mods/incontrol/tests/scenario_incontrol_rules.rs` 加"放置被拒绝时换上的方块被盖掉"。手里物品数量的断言要走 client 的放置流程的，放 `crates/client/src/scenario_mod_events.rs`，在任务回报里写明哪几个场景拆在了两层。验证：测试能编译；新场景因为还没实现而失败。
+- [x] 7.3 实现（design.md D8）：`put_placed` 里床、门、双格植物另一半的位置和状态提成一个函数；`Edits::place_as` 的四步。单元测试：没有处理器时 `place_as` 和 `place` 的结果逐格一样；取消时对着这一格的侦测器收到一次形状更新；主格被命令换掉、门的上半还在时，上半按形状更新自己消失。按 7.1 的清单改单元测试。验证：`cargo test -p sim --lib --test scenario_mod_events` 通过，`cargo test -p incontrol --test scenario_incontrol_rules` 通过；提交前 `cargo test -p sim`、`cargo test -p incontrol`、`cargo test -p client`、`cargo test -p mcwwindows` 通过。
+- [x] 7.4 提交前自查（同 2.4 的三项）。验证：查出的问题已改掉。
 - [ ] 7.5 源码对照：对照 design.md D8 列的源文件。验证：`review.md` 里有这一组的对照意见和处理。
 
 ## 8. 右键方块事件的 Carry On 例外（能力 `mod-events` 的「右键方块事件」；只补测试，不改实现）

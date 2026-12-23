@@ -345,6 +345,85 @@ fn place_cancel_keeps_block_reaction() {
     assert!(g.opened(), "箱子的界面应打开：{} 个界面事件", g.it.events.len());
 }
 
+// 下面三个场景在 sim 层（`crates/sim/tests/scenario_mod_events.rs`）断言了世界和 `place_as` 的返回值，
+// 这里走 client 的真实右键，断言物品栏里的数量（openspec 变更 vanilla-parity，design.md D8）。
+
+/// 站在 (0,63,-1) 上，朝 +Z 对准 (0,63,0) 顶面的中心，手拿 `n` 个 `item` 右键一次。
+/// 放下的 (0,64,0)、(0,65,0) 不和玩家的碰撞箱重叠。
+fn place_on_stone(mods: &[&ModDef], item: &str, n: u8) -> Rig {
+    let mut g = Rig::new(mods, DVec3::new(0.5, 64.0, -0.5));
+    assert_eq!(g.w.block(0, 63, 0), STONE, "前提：(0,63,0) 是石头");
+    g.aim(DVec3::new(0.5, 64.0, 0.5));
+    g.inv.items[0] = Some(stack(item, n));
+    g.right_click();
+    g
+}
+
+fn cancel_place_gold(r: &mut Registrar) {
+    r.on::<PlaceBlock>(Prio::Normal, |ev, ctx| {
+        bump("place");
+        ev.cancel = true;
+        ctx.cmd(Cmd::SetBlock(IVec3::new(0, 64, 0), id("gold_block")));
+    });
+}
+const CANCEL_PLACE_GOLD: ModDef = ModDef { id: "cancelplacegold", deps: &[], init: cancel_place_gold };
+
+// mod-events / 放置事件 / 取消时命令换上的被盖掉
+#[test]
+fn place_cancel_overrides_cmd_block() {
+    clear_all();
+    let g = place_on_stone(&[&CANCEL_PLACE_GOLD], "dirt", 64);
+    assert_eq!(count("place"), 1, "放置事件应触发一次");
+    assert_eq!(reg().block(g.w.block(0, 64, 0)).name, "air", "(0,64,0) 应是空气");
+    assert_eq!(g.held_total("dirt"), 64, "手里应还是 64 个泥土");
+}
+
+fn place_gold(r: &mut Registrar) {
+    r.on::<PlaceBlock>(Prio::Normal, |_, ctx| {
+        bump("place");
+        ctx.cmd(Cmd::SetBlock(IVec3::new(0, 64, 0), id("gold_block")));
+    });
+}
+const PLACE_GOLD: ModDef = ModDef { id: "placegold", deps: &[], init: place_gold };
+
+// mod-events / 放置事件 / 没取消时留着命令换上的
+#[test]
+fn place_keeps_cmd_block() {
+    clear_all();
+    let g = place_on_stone(&[&PLACE_GOLD], "dirt", 64);
+    assert_eq!(count("place"), 1, "放置事件应触发一次");
+    assert_eq!(reg().block(g.w.block(0, 64, 0)).name, "gold_block", "(0,64,0) 应是金块");
+    assert_eq!(g.held_total("dirt"), 63, "手里应是 63 个泥土");
+}
+
+thread_local! {
+    /// 放置事件里处理器读到的 (0,64,0) 和 (0,65,0)。
+    static DOOR_SEEN: RefCell<Vec<[BlockId; 2]>> = const { RefCell::new(Vec::new()) };
+}
+
+fn see_door_cancel(r: &mut Registrar) {
+    r.on::<PlaceBlock>(Prio::Normal, |ev, ctx| {
+        let seen = [ctx.block(IVec3::new(0, 64, 0)), ctx.block(IVec3::new(0, 65, 0))];
+        DOOR_SEEN.with(|l| l.borrow_mut().push(seen));
+        ev.cancel = true;
+    });
+}
+const SEE_DOOR_CANCEL: ModDef = ModDef { id: "seedoorcancel", deps: &[], init: see_door_cancel };
+
+// mod-events / 放置事件 / 两格方块只触发一次，取消时两格都还原
+#[test]
+fn place_two_block_once_both_restored() {
+    DOOR_SEEN.with(|l| l.borrow_mut().clear());
+    let g = place_on_stone(&[&SEE_DOOR_CANCEL], "oak_door", 1);
+    let seen = DOOR_SEEN.with(|l| l.borrow().clone());
+    assert_eq!(seen.len(), 1, "放置事件应只触发 1 次");
+    let half = |b: BlockId| (reg().block(b).name, reg().get(b, "half"));
+    assert_eq!(seen[0].map(half), [("oak_door", Some("lower")), ("oak_door", Some("upper"))], "处理器读到的应是橡木门的下半和上半");
+    assert_eq!(reg().block(g.w.block(0, 64, 0)).name, "air", "之后 (0,64,0) 应是空气");
+    assert_eq!(reg().block(g.w.block(0, 65, 0)).name, "air", "之后 (0,65,0) 应是空气");
+    assert_eq!(g.held_total("oak_door"), 1, "手里应还是 1 个橡木门");
+}
+
 // ---------------- 左键方块事件 ----------------
 
 fn record_left(r: &mut Registrar) {

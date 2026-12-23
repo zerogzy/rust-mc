@@ -1042,7 +1042,7 @@ mod tests {
     }
 
     /// 没取消的破坏、放置事件。破坏（按 vanilla-parity design.md D7 的新规格改）：命令先执行，换上的金块也被挖掉，
-    /// 按原来的泥土掉落。放置：交出的命令在放下以后执行（mod-event-bus D6），换上的金块留下来。
+    /// 按原来的泥土掉落。放置（vanilla-parity design.md D8）：命令在事件里马上执行，主格被换成金块就不再正式放，金块留下来。
     #[test]
     fn break_and_place_cmds_run_after() {
         const M: ModDef = ModDef { id: "m", deps: &[], init: init_swap };
@@ -1141,6 +1141,82 @@ mod tests {
         drop(e);
         assert!(take_log().is_empty(), "不发掉落事件和方块被破坏事件");
         assert!(!lv.events.iter().any(|ev| matches!(ev, crate::level::Event::Pop { .. })));
+    }
+
+    fn up_use(at: IVec3) -> crate::place::Use {
+        crate::place::Use { pos: at, face: crate::place::UP, point: at.as_dvec3() + DVec3::new(0.5, 1.0, 0.5), inside: false, yaw: 0.0, pitch: 90.0, shift: false }
+    }
+
+    /// 没有处理器时 `place_as` 和 `place` 的结果逐格一样（门、床、泥土；vanilla-parity design.md D8）。
+    #[test]
+    fn place_as_without_handlers_same_as_place() {
+        let r = world::blocks::reg();
+        // 地面是泥土：高草要种在泥土上
+        let dirt = r.default_of("dirt").unwrap();
+        let ground = move |p: IVec3| if p.y < 64 { dirt } else { AIR };
+        let pl = Player::new(DVec3::new(6.5, 64.0, 6.5), GameMode::Survival);
+        let who = Actor::new(&pl, None);
+        for name in ["oak_door", "red_bed", "dirt", "tall_grass"] {
+            let item = r.default_of(name).unwrap();
+            let (mut la, mut lb) = (Level::new(1), Level::new(1));
+            let mut a = Edits::new(&ground, &mut la);
+            let mut b = Edits::new(&ground, &mut lb);
+            let at = IVec3::new(0, 63, 0);
+            let ra = a.place_as(item, up_use(at), &who);
+            let rb = b.place(item, up_use(at), &pl.bbox());
+            assert_eq!(ra, rb, "{name}");
+            assert!(ra.is_some(), "{name} 应放得下");
+            for x in -2..=2 {
+                for y in 62..=67 {
+                    for z in -2..=2 {
+                        let q = IVec3::new(x, y, z);
+                        assert_eq!(a.get(q), b.get(q), "{name} 在 {q}");
+                    }
+                }
+            }
+        }
+    }
+
+    fn init_cancel_place(r: &mut Registrar) {
+        r.on::<PlaceBlock>(Prio::Normal, |ev, _| ev.cancel = true);
+    }
+
+    /// 取消时写回原来的方块是普通的 `set`：对着这一格的侦测器收到形状更新、排上计划刻（`BlockSnapshot.restoreToLocation`）。
+    #[test]
+    fn place_cancel_updates_observer() {
+        const M: ModDef = ModDef { id: "m", deps: &[], init: init_cancel_place };
+        let r = world::blocks::reg();
+        // (1,64,0) 的侦测器脸朝西，看着 (0,64,0)
+        let observer = r.with(r.default_of("observer").unwrap(), "facing", "west");
+        let obs = IVec3::new(1, 64, 0);
+        let ground = move |p: IVec3| if p == obs { observer } else if p.y < 64 { STONE } else { AIR };
+        let mut lv = Level::new(1);
+        lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+        let pl = Player::new(DVec3::new(6.5, 64.0, 6.5), GameMode::Survival);
+        let who = Actor::new(&pl, None);
+        let mut e = Edits::new(&ground, &mut lv);
+        assert_eq!(e.place_as(r.default_of("dirt").unwrap(), up_use(IVec3::new(0, 63, 0)), &who), None);
+        assert_eq!(e.get(IVec3::new(0, 64, 0)), AIR);
+        drop(e);
+        assert!(lv.scheduled(obs), "侦测器应收到形状更新");
+    }
+
+    /// 主格被命令换掉、门的上半还在：换主格时上半收到形状更新，自己消失（vanilla-parity design.md D8 第 4 步）。
+    #[test]
+    fn place_main_replaced_door_upper_goes() {
+        const M: ModDef = ModDef { id: "m", deps: &[], init: init_swap };
+        let r = world::blocks::reg();
+        let gold = r.default_of("gold_block").unwrap();
+        let ground = |p: IVec3| if p.y < 64 { STONE } else { AIR };
+        let mut lv = Level::new(1);
+        lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+        let pl = Player::new(DVec3::new(6.5, 64.0, 6.5), GameMode::Survival);
+        let who = Actor::new(&pl, None);
+        let mut e = Edits::new(&ground, &mut lv);
+        let p = IVec3::new(0, 64, 0);
+        assert_eq!(e.place_as(r.default_of("oak_door").unwrap(), up_use(IVec3::new(0, 63, 0)), &who), Some((p, gold)));
+        assert_eq!(e.get(p), gold);
+        assert_eq!(e.get(p + IVec3::Y), AIR, "门的上半应自己消失");
     }
 
     fn init_drops_log(r: &mut Registrar) {

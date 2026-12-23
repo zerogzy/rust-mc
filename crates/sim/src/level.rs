@@ -672,6 +672,12 @@ impl Level {
         }
     }
 
+    /// 测试用：这一格有没有原版方块排的计划刻（不是流体的）。
+    #[cfg(test)]
+    pub(crate) fn scheduled(&self, pos: IVec3) -> bool {
+        self.pending.contains(&(pos, false, TICK_VANILLA))
+    }
+
     /// 从不记排刻方块的旧存档恢复一个计划刻：方块计划刻记成 [`TICK_UNKNOWN`]。
     pub fn schedule_saved(&mut self, pos: IVec3, delay: u64, prio: i8, fluid: bool) {
         self.schedule_by(pos, delay, prio, fluid, if fluid { TICK_VANILLA } else { TICK_UNKNOWN });
