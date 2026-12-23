@@ -15,3 +15,14 @@
 5. 在 `fx` 里死的要到这一刻末尾才掉。不改：design 定的三个调用点；这一刻里不会重生，东西不会丢。记进 design「有意不照搬」（`2527ad2`）。
 
 对上了的：起点高度、速度、拾取延迟；只掉一次；旁观者死时不掉；玩家每刻事件死着、睡着照常触发。没照搬的"旁观者碰到未加载区块时跳过 `doTick`"、Pre 和 Post 两次触发是原有设计，不在本组范围。
+
+### 第 4 组（D4；改动 `a6be0a3..db23b4e`）
+
+1. 叠进副手时原版 `setPopTime(5)`，我们只有主栏 36 格有弹跳计时。不改：只是画面，现有的 `Inventory::add` 也这样；记进 design D4「有意不照搬」（`c15deeb`）。
+2. 掉落物初速度原版用掉落物自己的 `nextDouble`，我们取 `lv` 的 24 位 `float`，挪动世界随机序列。不改：`Throw` 的初速度在 sim 这边算，手里只有 `lv` 的随机数；记进 design D4「有意不照搬」（`c15deeb`）。
+3. 每格上限原版是 `min(99, 物品上限)`（`Container.getMaxStackSize`），我们没封顶。采纳：`has_space` 和 `add_resource` 用 `slot_max`。现在注册表里没有上限超过 99 的物品，没有加测试。
+4. `free_slot` 在抱着东西时跳过选中格：Carry On 的 mixin，原有的，不算问题。
+
+对上了的：查找顺序、`has_space` 的条件、`add_resource` 放进 0 个时不弹跳、do-while 的结束条件和返回值、创造模式、空物品、`spawn_at` 的位置、y 初速度、拾取延迟。
+
+另：实施第 5 组前发现 design D5 要的"玩家附件标 `copy_on_death`、不带存档写法"注册时就会报错（框架照 NeoForge），改成挂世界附件（`c15deeb`）。

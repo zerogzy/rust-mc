@@ -46,7 +46,12 @@ impl Inventory {
 
     /// 原版 hasRemainingSpaceForItem。
     fn has_space(s: Slot, o: &Stack) -> bool {
-        s.is_some_and(|s| s.same(o) && s.count < s.max())
+        s.is_some_and(|s| s.same(o) && s.count < Self::slot_max(&s))
+    }
+
+    /// 一格最多放几个：`Container.getMaxStackSize(ItemStack)`，物品自己的上限和 99 取小。
+    fn slot_max(s: &Stack) -> u8 {
+        s.max().min(99)
     }
 
     /// getSlotWithRemainingSpace：先看选中格，再看副手（40），再 0..36。
@@ -120,7 +125,7 @@ impl Inventory {
         let Some(i) = self.slot_with_space(&item).or_else(|| self.free_slot()) else { return count };
         let dst = self.slot_mut(i);
         let have = dst.map_or(0, |d| d.count);
-        let n = (item.max().saturating_sub(have) as i32).min(count);
+        let n = (Self::slot_max(&item).saturating_sub(have) as i32).min(count);
         if n == 0 {
             return count;
         }

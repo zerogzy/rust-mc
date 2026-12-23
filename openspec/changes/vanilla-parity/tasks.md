@@ -45,7 +45,7 @@
 - [x] 4.2 派子代理在 `crates/client/src/scenario_mod_events.rs` 加「往玩家物品栏里加物品的命令」的 4 个场景（超过一组的拆开放、没全放进去时执行后续命令、数量是 0 时不成功、创造模式放不下也算成功）和「在玩家身上生成掉落物的命令」的 2 个场景（在玩家身上生成掉落物、数量是 0 时不生成）；「处理器通过命令改动世界」只是在命令清单里加了这两条的名字，原有 5 个场景的测试不动。验证：测试能编译，新场景因为 `todo!()` 而失败。
 - [x] 4.3 实现（design.md D4）：`Inventory` 的新方法（单元测试逐条对照 `Inventory.add`：先叠选中格、再副手、再第 0 到 35 格，没有能叠的放第一个空格；一轮没放进去就停；创造模式丢掉剩下的算成功；数量小于等于 0 不成功）；`apply` 的两支；`SpawnAtPlayer` 的拆分和 64 个的上限（单元测试：300 个拆成 255 + 45；超过上限时写一条警告）。验证：`cargo test -p client --bins scenario_mod_events` 通过；提交前 `cargo test -p client`、`cargo test -p sim`、`cargo test -p modtest` 通过，`cargo check --workspace --all-targets` 通过。
 - [x] 4.4 提交前自查（同 2.4 的三项；坏数据：`count` 是 `i32::MAX`、`i32::MIN` 时不卡、不崩，各有一个单元测试）。验证：查出的问题已改掉。
-- [ ] 4.5 源码对照：对照 design.md D4 列的源文件。验证：`review.md` 里有这一组的对照意见和处理。
+- [x] 4.5 源码对照：对照 design.md D4 列的源文件。验证：`review.md` 里有这一组的对照意见和处理。
 
 ## 5. InControl 的间隔计数、give 和 drop（能力 `incontrol-rules` 的「玩家效果规则按每个玩家的刻数看」「give 和 drop 的物品写法」「give 和 drop 有几项时只挑一项」「give 给物品的做法」；原来的「玩家效果规则按间隔看」删掉）
 
