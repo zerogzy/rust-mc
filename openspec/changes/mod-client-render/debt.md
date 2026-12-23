@@ -30,3 +30,4 @@
 - `hooks::load` 只从 `run/mods/` 读 jar，测试"不放 jar 也能启动"只能照它的步骤手工走一遍（`crates/client/src/scenario_carryon.rs`），`hooks::load` 以后改了步骤，这个测试不会跟着变。以后：给 `hooks::load` 加能指定目录的入口。
 - 第一人称搬动物时 jar 两只手各画一遍，动物一帧画两次（照搬），多占一只动物的名额。
 - 真实相机（`realcam` 的 `Body::Bound`，看得见自己身体的第一人称）搬着动物时：老写法 `carry::beast` 在这种模式下按第三人称的位置画羊，现在这条路径不调层（Non-Goals），羊不画了；搬方块时老写法本来就不画。以后：给 `Body::Bound` 调层时一起补上。
+- 搬动物时每帧会克隆一次 `Mob`，`Verts::beasts` 每帧被 `mem::take` 取走后重新分配（7.2 自查）。没搬动物的帧不分配。以后：`Verts` 跨帧复用时连 `beasts` 的容量一起留着。

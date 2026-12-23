@@ -130,3 +130,16 @@ debug 客户端带 `--offscreen --preset 上次` 截了 `carry:block`、`carry:b
 - `carry:beast3`（背后看搬羊）：和对照一样。
 
 截图时日志里有"carryon 的 neoforge.mods.toml 里没有 [[mods]] 的 modId"：jar 的表头写的是 `[[mods]] #mandatory`，`modjar` 不认表头后的注释，语言文件读不到。顺手修了（`modjar` 单独提交）。
+
+## 7.2 自查（只做一次）
+
+通读 `git diff origin/main...HEAD` 里本变更自己的部分（mod-client-ui 合进来的那部分由它自己查），对照 7.1 的表。
+
+- **场景和测试**：47 个场景都有测试（7.1）。现有的手、玩家模型、搬运、真实第一人称的测试没改断言：`carry_on`、`sneak_lift_chest`、`use_on_not_fired_when_carry_on_lifts` 只补了"模组列表里有 carryon"这个前提；场景测试里 3 个画方块的测试挪进子进程、先装物品模型，断言没动。结论：没问题。
+- **锁**：`RenderContent::fire_render_hand`、`fire_layers`、`fire_setup_anim` 都只遍历建好以后只读的 `Vec`，不拿锁；carryon 的处理器也不拿锁、没有 static。结论：不会重入，没问题。
+- **每帧分配**：画手、`pose`、`build` 里新加的只有栈上的 `ModRender`、`ClientPlayer`、`HumanoidRenderState`、`HumanoidPose`；没装订阅的模组时 `has_render_hand`、`has_setup_anim`、`has_layers` 直接跳过。搬动物时 `ModWorld::entity` 克隆一次 `Mob`、往 `Verts::beasts` 里 push，`main.rs` 用 `mem::take` 取走，所以只在搬动物的那几帧分配。结论：可以接受，记 debt。
+- **调用处漏传上下文**：6 处见 4.1，各自传的上下文和设计一致。`preview.rs`、`realcam.rs` 有意传 `none`（4.1 写了理由）。结论：没问题。
+- **删掉 `Player.hold` 后**：在 `crates`、`mods` 里搜 `.hold`、`hold:`，剩下的都是别的字段（声音、配方书、枪械界面）。结论：没问题。
+- **不装 carryon 时已经搬着东西的存档**：`CarryData` 照常读写（没改）。`interact.rs` 里放下走在 `has_mod` 判断前面，所以照样能放下（测试 `without_carryon_carried_chest_can_be_placed`）；只是手上什么都不画。结论：不坏档，没问题。
+- **Carry On 的变换和字节码**：用 javap 抽查 `CarryRenderHelper.applyEntityTransformations`，-3.1、-0.65、1.666、9.9、10、0.08、0.1、0.7 都和 `apply_entity_transformations` 对得上；`setYRot`、`setYHeadRot`、`setXRot` 清零在 `draw_entity` 里也有。结论：没问题。
+- **格式**：`camera.rs` 删掉 `hold` 赋值时把下一句挤到了同一行，`hand.rs` 写成了 `let a =if`。只改空白，不改行为，顺手改了（单独提交）。
