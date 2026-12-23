@@ -43,6 +43,16 @@ mod interact;
 mod testkit;
 #[cfg(test)]
 mod scenario_mod_events;
+#[cfg(test)]
+mod scenario_content_registry;
+#[cfg(test)]
+mod scenario_block_behavior;
+#[cfg(test)]
+mod scenario_mod_attachments;
+#[cfg(test)]
+mod scenario_mod_resources;
+#[cfg(test)]
+mod scenario_mcwwindows;
 mod sound;
 mod inventory;
 mod curio;
@@ -53,6 +63,7 @@ mod gui;
 mod fx;
 mod fireworks;
 mod save;
+mod session;
 mod entities;
 mod foliage;
 mod glass;
@@ -142,6 +153,28 @@ struct Args {
     phys_sea: bool,
 }
 
+/// `--mods <id,id,…>`：只装这些模组（跑分、测试对照"不装某个模组"用，specs/mod-loading）。要在装模组之前读，
+/// 所以不放进 [`parse_args`]。
+fn mods_arg() -> Option<String> {
+    let mut it = std::env::args().skip(1);
+    while let Some(a) = it.next() {
+        if a == "--mods" {
+            return Some(it.next().unwrap_or_default());
+        }
+    }
+    None
+}
+
+/// `--mods` 后面的模组 id 列表（逗号分隔）。一个 id 都没有（参数在命令行末尾、写成 `--mods ""`）时报错：
+/// 什么都不装又不提示，跑分对照时容易测错对象。
+fn parse_mods(s: &str) -> Result<Vec<&str>, String> {
+    let v: Vec<&str> = s.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+    if v.is_empty() {
+        return Err("--mods 后面要跟模组 id，用逗号分隔（例如 --mods incontrol）".into());
+    }
+    Ok(v)
+}
+
 fn parse_args() -> Args {
     let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, minimap: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, phys_ships: None, phys_sea: false };
     let mut it = std::env::args().skip(1);
@@ -165,6 +198,8 @@ fn parse_args() -> Args {
             "--time" => a.time = it.next().and_then(|s| s.parse().ok()),
             "--preset" => a.preset = it.next(),
             "--world" => a.world = it.next(),
+            // 启动时 mods_arg 已经读过
+            "--mods" => drop(it.next()),
             "--phys-ships" => a.phys_ships = it.next().and_then(|s| s.parse().ok()),
             "--phys-sea" => a.phys_sea = true,
             "--offscreen" => a.offscreen = true,
@@ -206,7 +241,10 @@ struct BenchReport {
     lod_reach_blocks: f32,
     lod_tiles: usize,
     occlusion: bool,
+    /// 启动到第一帧。`--bench` 直接进世界，第一帧就在世界里。
     startup_ms: f32,
+    /// 进世界：打开世界（读存档、建世界）的耗时，加上从"世界打开完、渲染器也就绪"到进世界后第一帧（见 `App::enter`）。
+    enter_ms: f32,
     /// 视距内全部生成、网格化、上传完的耗时（从第一帧算起）。
     load_ms: f32,
     resident_sections: u32,
@@ -311,6 +349,11 @@ struct App {
     title_timer: Instant,
     title_frames: u32,
     startup_ms: f32,
+    /// 正在进的世界：打开用了多少毫秒、什么时候打开完。进世界后第一帧算出 `enter_ms` 后清掉。
+    enter: Option<(f32, Instant)>,
+    /// 渲染器建好的时刻（`--bench` 直接进世界时，世界在建窗口之前就打开了，要等它）。
+    ready_at: Option<Instant>,
+    enter_ms: f32,
     error: Option<String>,
     egui_ctx: egui::Context,
     egui_state: Option<egui_winit::State>,
@@ -340,6 +383,8 @@ struct App {
     edit_test: (u32, f32, f32, Option<Instant>),
     /// 轻松建造自测：第一下点在第几刻。
     eff_test: Option<u64>,
+    /// 窗户试玩（`--ui-test windows-play:*`）走到哪一步。
+    win_play: Option<WinPlay>,
     /// 家具的测试场景：过一会儿打开哪个界面。
     home_open: Option<sim::uses::Menu>,
     /// F3：左上角显示帧率。
@@ -1021,6 +1066,10 @@ impl App {
                     c.camera_type = camera::CameraType::ThirdBack;
                     c.act(Act::Forward, true);
                 }
+                // 窗户模组的一排窗户（mod-registry 13.1，配 tools/模组接口/窗户截图检查.py）。
+                "windows" => self.windows_scene(),
+                // 窗户试玩（mod-registry 13.5）：windows-play:<place|use|dig>
+                m if m.starts_with("windows-play:") => self.windows_play_start(&m["windows-play:".len()..]),
                 // 全部方块各放一个（每种一格，隔一格），检查形状用。
                 "blocks" => {
                     let r = world::blocks::reg();
@@ -1153,8 +1202,10 @@ impl App {
             c.player.pk.anim = Some(Animator { kind, tick: tick.parse().unwrap_or(5) });
             c.player.pk.stamina.value = 1200 + (c.ticks % 2) as i32 * 40;
         }
-        // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）
-        if (self.args.ui_test.as_deref() == Some("shot") || self.args.ui_test.is_some() && self.args.out.is_some()) && self.load_done.is_some() && self.camera.ticks == if self.args.out.is_some() { 60 } else { 40 } {
+        // 窗户试玩每刻走一步，做完自己截图
+        self.windows_play();
+        // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩除外
+        if (self.args.ui_test.as_deref() == Some("shot") || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none()) && self.load_done.is_some() && self.camera.ticks == if self.args.out.is_some() { 60 } else { 40 } {
             self.renderer.as_mut().unwrap().want_shot();
         }
         if self.args.ui_test.as_deref() == Some("trees") && self.load_done.is_some() && matches!(self.camera.ticks, 100 | 180) && self.camera.ticks != self.walk_ticks {
@@ -2167,6 +2218,182 @@ impl App {
         if let Some(m) = open {
             c.player.pos = m.pos().as_dvec3() + DVec3::new(0.5, 0.0, -2.0);
             self.home_open = Some(m);
+        }
+    }
+
+    /// `--ui-test windows`（openspec 变更 mod-registry 任务 13.1）：在 (-6..=6, 64..=65, 0) 摆一排窗户模组的方块（平开窗开关、
+    /// 连体窗一行、竖排窗、百叶窗、窗帘、护窗板、哥特窗、箭孔、马赛克玻璃和玻璃板、单向玻璃），状态直接写好、不走放置。
+    /// 相机用 `--start` 放（截图脚本放在 (0.5, 64, 6.5) 朝北）。窗户模组没装时少的那几格写一行说明。
+    fn windows_scene(&mut self) {
+        let r = world::blocks::reg();
+        let row: [(i32, i32, &str); 22] = [
+            (-6, 64, "mcwwindows:oak_window2[facing=north,windowstate=closed]"),
+            (-6, 65, "mcwwindows:oak_window2[facing=north,windowstate=locked]"),
+            (-5, 64, "mcwwindows:oak_window2[facing=north,windowstate=open_left]"),
+            (-4, 64, "mcwwindows:oak_window2[facing=north,windowstate=open_right]"),
+            (-3, 64, "mcwwindows:oak_window[facing=north,part=bot_r]"),
+            (-2, 64, "mcwwindows:oak_window[facing=north,part=bot_l]"),
+            (-3, 65, "mcwwindows:oak_window[facing=north,part=top_r]"),
+            (-2, 65, "mcwwindows:oak_window[facing=north,part=top_l]"),
+            (-1, 64, "mcwwindows:oak_pane_window[facing=north,part=above,windowstate=closed]"),
+            (-1, 65, "mcwwindows:oak_pane_window[facing=north,part=below,windowstate=open_left]"),
+            (0, 64, "mcwwindows:oak_blinds[facing=south,blindsstate=closed,part=top]"),
+            (0, 65, "mcwwindows:oak_blinds[facing=south,blindsstate=raised,part=bottom]"),
+            (1, 64, "mcwwindows:red_curtain[facing=east,tied=left]"),
+            (1, 65, "mcwwindows:oak_curtain_rod[facing=south]"),
+            (2, 64, "mcwwindows:oak_shutter[facing=east,open=false,hinge=left]"),
+            (2, 65, "mcwwindows:oak_shutter[facing=east,open=true,hinge=right]"),
+            (3, 64, "mcwwindows:end_brick_gothic[facing=south,open=false,part=top]"),
+            (3, 65, "mcwwindows:end_brick_gothic[facing=south,open=true,part=bottom]"),
+            (4, 64, "mcwwindows:prismarine_brick_arrow_slit[facing=west,part=base]"),
+            (5, 64, "mcwwindows:white_mosaic_glass[part=base]"),
+            (5, 65, "mcwwindows:white_mosaic_glass_pane[east=true,west=true]"),
+            (6, 64, "mcwwindows:one_way_glass[facing=west]"),
+        ];
+        let mut list = Vec::with_capacity(row.len());
+        for (x, y, spec) in row {
+            match r.parse(spec) {
+                Some(id) if r.block_ident(id).namespace() == "mcwwindows" => list.push(([x, y, 0], id)),
+                _ => eprintln!("窗户测试视图：没有方块 {spec}（窗户模组没装？）"),
+            }
+        }
+        self.streamer.set_blocks(&list);
+    }
+
+    /// 窗户试玩（`--ui-test windows-play:<place|use|dig>`，mod-registry 13.5）：创造模式拿着窗户，走玩家真实的放置、右键、
+    /// 挖掘（右键在同一次里按下松开 `Act::Use`、左键按住 `Act::Attack`），每一步前把玩家挪到那一格前面、对准。`place` 只放，
+    /// `use` 放完再右键，`dig` 再换生存模式拿铁斧挖几个。做完打印这一带每格的方块和地上的掉落物，截一张图；配 `--out` 时
+    /// 截完退出，出过错（缺物品、挖不掉、步骤名不认得）退出码是 1。
+    fn windows_play_start(&mut self, step: &str) {
+        use PlayDo::*;
+        let mut errors = 0;
+        let c = &mut self.camera;
+        c.player.set_mode(GameMode::Creative);
+        c.player.flying = true;
+        // 通用准备给的副手基岩、地上的草方块掉落都清掉：主手不管时右键会改用副手，掉落物会混进打印
+        c.inv.items = [None; 36];
+        c.inv.offhand = None;
+        self.fx.world.items.clear();
+        for (i, n) in ["mcwwindows:oak_window2", "mcwwindows:oak_window", "mcwwindows:oak_blinds", "mcwwindows:oak_shutter", "mcwwindows:red_curtain", "mcwwindows:end_brick_gothic", "iron_axe"].into_iter().enumerate() {
+            c.inv.items[i] = sim::item::Stack::named(n, 16);
+            if c.inv.items[i].is_none() {
+                eprintln!("窗户试玩：没有物品 {n}");
+                errors += 1;
+            }
+        }
+        let v = glam::IVec3::new;
+        let mut s = Vec::new();
+        if matches!(step, "place" | "use" | "dig") {
+            // 竖排平开窗三格、连体窗一行三格、两个并排的百叶窗、护窗板、窗帘、两个并排的哥特窗
+            s.extend((64..=66).map(|y| Place(0, v(-4, y, 0))));
+            s.extend((-2..=0).map(|x| Place(1, v(x, 64, 0))));
+            s.extend([Place(2, v(2, 64, 0)), Place(2, v(3, 64, 0)), Place(3, v(5, 64, 0)), Place(4, v(7, 64, 0)), Place(5, v(9, 64, 0)), Place(5, v(10, 64, 0))]);
+        } else {
+            eprintln!("窗户试玩：不认得步骤 {step}（只有 place、use、dig）");
+            errors += 1;
+        }
+        if matches!(step, "use" | "dig") {
+            // 空手右键：竖排中间那格、左边的百叶窗、护窗板、窗帘、左边的哥特窗
+            s.extend([Use(v(-4, 65, 0)), Use(v(2, 64, 0)), Use(v(5, 64, 0)), Use(v(7, 64, 0)), Use(v(9, 64, 0))]);
+        }
+        if step == "dig" {
+            s.extend([Survival, Dig(6, v(-4, 66, 0)), Dig(6, v(3, 64, 0)), Dig(6, v(5, 64, 0)), Dig(6, v(-2, 64, 0))]);
+        }
+        self.win_play = Some(WinPlay { script: s, at: 0, last: u64::MAX, held: None, was: world::AIR, done: None, shot: false, errors });
+    }
+
+    /// 窗户试玩每刻走一步（见 [`Self::windows_play_start`]）。
+    fn windows_play(&mut self) {
+        let Some(mut p) = self.win_play.take() else { return };
+        let t = self.camera.ticks;
+        if t != p.last {
+            p.last = t;
+            self.windows_play_tick(&mut p, t);
+        }
+        self.win_play = Some(p);
+    }
+
+    fn windows_play_tick(&mut self, p: &mut WinPlay, t: u64) {
+        use glam::DVec3;
+        // 玩家站到 `stand`，看向 `target`（原版约定：yaw 0 朝 +z、-90 朝 +x，pitch 正数往下）。
+        fn aim(c: &mut Controller, stand: DVec3, target: DVec3) {
+            c.player.pos = stand;
+            let d = target - (stand + DVec3::Y * c.player.eye_height_target() as f64);
+            c.player.y_rot = (-d.x).atan2(d.z).to_degrees() as f32;
+            c.player.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
+        }
+        let f = |q: glam::IVec3| DVec3::new(q.x as f64, q.y as f64, q.z as f64);
+        // 左键按到那格变了为止（跳刻时也按刻数算超时）
+        if let Some((since, at)) = p.held {
+            let gone = self.streamer.block(at.x, at.y, at.z) != Some(p.was);
+            if gone || t > since + 300 {
+                self.camera.act(Act::Attack, false);
+                if !gone {
+                    eprintln!("窗户试玩：{at} 挖了 300 刻没挖掉");
+                    p.errors += 1;
+                }
+                p.held = None;
+                p.at += 1;
+            }
+            return;
+        }
+        if let Some(&d) = p.script.get(p.at) {
+            let c = &mut self.camera;
+            match d {
+                PlayDo::Survival => {
+                    c.player.set_mode(GameMode::Survival);
+                    c.player.flying = false;
+                    p.at += 1;
+                }
+                // 点下面那格的顶面正中（BlockItem.useOn）。右键在同一次里按下松开（照 eff:world），点击排进下一刻处理，
+                // 不留着按住的状态：一帧追好几刻时也不会过了右键间隔又点一次
+                PlayDo::Place(slot, at) => {
+                    c.inv.selected = slot;
+                    aim(c, f(at) + DVec3::new(0.5, 0.0, 3.0), f(at) + DVec3::new(0.5, -0.01, 0.5));
+                    c.act(Act::Use, true);
+                    c.act(Act::Use, false);
+                    p.at += 1;
+                }
+                // 空手（第 9 格空着）从南边对着格子中间那条线点过去
+                PlayDo::Use(at) => {
+                    c.inv.selected = 8;
+                    aim(c, DVec3::new(at.x as f64 + 0.5, 64.0, at.z as f64 + 2.5), f(at) + DVec3::new(0.5, 0.5, 0.05));
+                    c.act(Act::Use, true);
+                    c.act(Act::Use, false);
+                    p.at += 1;
+                }
+                PlayDo::Dig(slot, at) => {
+                    c.inv.selected = slot;
+                    aim(c, DVec3::new(at.x as f64 + 0.5, 64.0, at.z as f64 + 2.5), f(at) + DVec3::new(0.5, 0.5, 0.05));
+                    p.was = self.streamer.block(at.x, at.y, at.z).unwrap_or(world::AIR);
+                    c.act(Act::Attack, true);
+                    p.held = Some((t, at));
+                }
+            }
+            return;
+        }
+        // 做完：马上退到能看全这一排的地方（离掉落物远，捡不到），等掉落物落地，打印、截图。用 >= 判断，跳刻也不会错过
+        let done = *p.done.get_or_insert_with(|| {
+            aim(&mut self.camera, DVec3::new(3.0, 64.0, 9.5), DVec3::new(3.0, 64.5, 0.0));
+            t
+        });
+        if t >= done + 40 && !p.shot {
+            p.shot = true;
+            let r = world::blocks::reg();
+            for x in -6..=12 {
+                for y in 64..=67 {
+                    for z in -2..=1 {
+                        if let Some(id) = self.streamer.block(x, y, z).filter(|&id| id != world::AIR) {
+                            println!("窗户试玩 方块 ({x},{y},{z}) {}", r.full_id(id));
+                        }
+                    }
+                }
+            }
+            for it in &self.fx.world.items {
+                println!("窗户试玩 掉落 {} ×{} 在 ({:.1},{:.1},{:.1})", r.full_id(it.stack.id), it.stack.count, it.pos.x, it.pos.y, it.pos.z);
+            }
+            println!("窗户试玩 做完 {} 步（共 {} 步），模式 {:?}，出错 {} 处（方块只写和默认值不同的属性）", p.at, p.script.len(), self.camera.player.mode, p.errors);
+            self.renderer.as_mut().unwrap().want_shot();
         }
     }
 
@@ -4295,6 +4522,10 @@ impl App {
                 if let Err(e) = write_shot(out, &shot) {
                     eprintln!("截图没存上：{e}");
                 }
+                // 窗户试玩出过错：截图照样留着给人看，直接以退出码 1 退出（不走退出时的存档）
+                if self.win_play.as_ref().is_some_and(|p| p.errors > 0) {
+                    std::process::exit(1);
+                }
                 el.exit();
                 return;
             }
@@ -4322,6 +4553,12 @@ impl App {
         if !self.in_world {
             self.title_bar(now, None);
             return;
+        }
+        if let Some((open_ms, opened)) = self.enter.take() {
+            // 菜单里点进去时渲染器早就绪，就是"从开始打开到第一帧"；直接进世界时不算建窗口、建渲染器的时间
+            let from = self.ready_at.map_or(opened, |r| r.max(opened));
+            self.enter_ms = open_ms + (now - from).as_secs_f32() * 1000.0;
+            println!("进世界：{:.1} ms（打开 {open_ms:.1} ms）", self.enter_ms);
         }
         let from = *self.load_from.get_or_insert(now);
         if self.load_done.is_none() && self.streamer.settled() && (self.lod_levels == 0 || self.lod.settled()) && self.pending_meshes.is_empty() {
@@ -4459,6 +4696,7 @@ impl App {
             lod_tiles: self.lod.tile_count(),
             occlusion: self.occlusion,
             startup_ms: self.startup_ms,
+            enter_ms: self.enter_ms,
             load_ms: self.load_done.unwrap_or(0.0),
             resident_sections: st.resident_sections,
             resident_faces: st.resident_faces,
@@ -4495,23 +4733,10 @@ impl App {
 
     /// 存档：只把引用交给后台线程，磁盘由它写。
     fn save_world(&mut self) {
-        if self.save.is_none() {
-            return;
-        }
-        {
-            // 通用机械的网：缓冲写回各段再存
-            let edit = WorldEdit(&mut self.streamer, &self.lod);
-            let v = interact::Sight(&edit);
-            sim::place::Edits::new(&v, &mut self.camera.lv).mek_net_flush();
-        }
         let Some(sv) = self.save.as_mut() else { return };
         self.last_save = Instant::now();
-        let player = save::PlayerData::capture(&self.camera.player, &self.camera.inv);
-        let level = save::LevelData::capture(&self.camera.lv, self.camera.spawn);
-        let mut data = save::WorldData::capture(&self.world_name, self.seed, self.earth, self.time.ticks, player, &self.fx.world, level, &self.camera.mobs, &self.camera.told);
-        data.bare = self.bare.clone();
-        data.ess = self.camera.ess.clone();
-        sv.submit(&mut self.streamer, data);
+        let info = session::Info { name: &self.world_name, seed: self.seed, earth: self.earth, time: self.time.ticks, bare: &self.bare };
+        session::save(sv, &mut self.streamer, &self.lod, &mut self.camera, &self.fx.world, info);
     }
 
     fn status(&self) -> String {
@@ -4551,92 +4776,39 @@ impl App {
 
     /// 进入一个世界。loaded = None：不读写存档（基准、自测）。
     fn start_world(&mut self, loaded: Option<save::Loaded>, new: Option<NewWorld>, dir: &str) {
-        let loaded_or_new = loaded.is_some() || new.is_some();
         self.map.reset(loaded.is_some().then(|| paths::saves().join(dir)).as_deref());
-        let (sv, saved, edits) = match loaded {
-            Some(l) => (Some(l.save), l.world, l.edits),
-            None => (None, None, Default::default()),
-        };
-        self.seed = saved.as_ref().map(|w| w.seed).or(new.as_ref().map(|n| n.seed)).unwrap_or(self.args.seed);
-        self.world_name = match (&saved, &new) {
-            (Some(w), _) if !w.name.is_empty() => w.name.clone(),
-            (None, Some(n)) => n.name.clone(),
-            _ => dir.into(),
-        };
-        self.earth = match (&saved, &new) {
-            (Some(w), _) => w.earth,
-            (_, Some(n)) => n.earth,
-            _ => self.args.earth.map(|(a, o)| save::EarthData::new(a, o)),
-        };
-        earth::net::cancel();
-        self.bare = saved.as_ref().map(|w| w.bare.clone()).unwrap_or_default();
-        let terrain = save::terrain(self.earth, &self.bare);
-        // 跑分：等数据下到，镜头放在地面上方
-        let bench_y = self.args.bench.map(|_| loop {
-            match terrain.grounds(0, 0, 1, 1) {
-                Some(g) => break g[0].top.max(g[0].water) as f64 + self.args.eye,
-                None => std::thread::sleep(std::time::Duration::from_millis(50)),
-            }
-        });
         self.light_window = 0;
-        self.tint = tint::ClimateTint::new(&terrain);
-        self.streamer = Streamer::new(terrain.clone(), self.view, self.pools.clone());
-        let mut lv = sim::level::Level::new(self.seed as u64);
-        // CC 电脑的硬盘、ids.json（<世界>/computercraft）；不存档的自测世界用临时目录
-        if loaded_or_new {
-            lv.cc_dir = Some(paths::saves().join(dir).join("computercraft"));
-        }
-        if let Some(w) = &saved {
-            w.level.restore(&mut lv, &edits);
-        }
-        self.streamer.load_edits(edits);
-        self.lod = LodStreamer::new(terrain, ((self.view - 1) * 16) as f32, self.lod_levels, self.pools.clone());
-        let mode = match (&saved, &new) {
-            _ if self.args.bench.is_some() => GameMode::Spectator,
-            (Some(w), _) => w.player.game_mode(),
-            (_, Some(n)) if !n.creative => GameMode::Survival,
-            _ => GameMode::Creative,
-        };
-        let mut camera = Controller::new(glam::DVec3::new(0.5, 150.0, 0.5), mode);
-        camera.apply_options(&self.options);
-        lv.set_hooks(hooks::shared());
-        camera.lv = lv;
-        camera.mobs = sim::mob::Mobs::new(self.seed as u64);
-        camera.mobs.set_hooks(hooks::shared());
         self.maps.forget();
         if let Some(g) = self.gui.as_mut() {
             g.forget_tips();
         }
-        if let Some(w) = &saved {
-            w.restore_mobs(&mut camera.mobs);
-            camera.told = w.told();
-            camera.ess = w.ess.clone();
-        }
-        camera.spawn = saved.as_ref().and_then(|w| w.level.spawn).map(|(p, y)| (p.into(), y));
-        if let Some([x, y, z, yaw, pitch]) = self.args.start {
-            camera.place(glam::DVec3::new(x, y, z), yaw as f32, pitch as f32);
-        } else if let Some(y) = bench_y {
-            camera.place(glam::DVec3::new(0.5, y, 0.5), 0.0, 20.0);
-        } else if let Some(w) = &saved {
-            camera.place(w.player.pos.into(), w.player.yaw, w.player.pitch);
-            camera.player.flying = w.player.flying;
-            w.player.restore_vitals(&mut camera.player);
-        } else if self.earth.is_some() {
-            camera.player.y_rot = 90.0; // 朝西：默认地点的雪山在那边
-        }
         self.fx.reset();
-        if let Some(w) = &saved {
-            for s in w.player.restore(&mut camera.inv) {
-                self.fx.world.spawn_item(w.player.pos.into(), glam::DVec3::ZERO, s, 10);
-            }
-            w.restore_drops(&mut self.fx.world);
-        }
-        self.camera = camera;
+        let root = paths::saves();
+        let cfg = session::Config {
+            root: &root,
+            view: self.view,
+            lod_levels: self.lod_levels,
+            pools: self.pools.clone(),
+            options: &self.options,
+            seed: self.args.seed,
+            earth: self.args.earth,
+            bench: self.args.bench.is_some(),
+            eye: self.args.eye,
+            start: self.args.start,
+            time: self.args.time,
+            hooks: hooks::shared(),
+        };
+        let o = session::open(&cfg, loaded, new.as_ref(), dir, &mut self.fx.world);
+        let sv = o.save;
+        (self.seed, self.world_name, self.earth, self.bare) = (o.seed, o.name, o.earth, o.bare);
+        self.tint = tint::ClimateTint::new(&o.terrain);
+        (self.streamer, self.lod) = (o.streamer, o.lod);
+        self.camera = o.camera;
         if let Some(g) = self.gui.as_mut() {
             g.chat.clear();
         }
         self.grant_kits();
-        self.time.ticks = self.args.time.or(saved.as_ref().map(|w| w.time)).unwrap_or(if new.is_some() { 0.0 } else { 3000.0 });
+        self.time.ticks = o.time;
         self.time.paused = self.args.time.is_some();
         self.flicker.1 = i64::MIN;
         self.frozen_cull = None;
@@ -4651,9 +4823,11 @@ impl App {
 
     /// 从菜单打开 saves 里的世界。打不开就说明原因，留在菜单。
     fn open_world(&mut self, dir: &str, new: Option<NewWorld>) {
+        let t = Instant::now();
         match save::open(&paths::saves(),dir) {
             Ok(l) => {
                 self.start_world(Some(l), new, dir);
+                self.enter = Some((t.elapsed().as_secs_f32() * 1000.0, Instant::now()));
                 self.set_grab(true);
                 self.hold_pressed();
             }
@@ -4666,14 +4840,20 @@ impl App {
         }
     }
 
+    /// 关闭世界里不依赖窗口的部分：最后一次保存，等后台写完（回到标题和退出游戏都走这里）。
+    fn end_session(&mut self) {
+        if !self.in_world {
+            return;
+        }
+        let info = session::Info { name: &self.world_name, seed: self.seed, earth: self.earth, time: self.time.ticks, bare: &self.bare };
+        session::close(&mut self.save, &mut self.streamer, &self.lod, &mut self.camera, &self.fx.world, info);
+    }
+
     /// 存好并退出世界，回标题画面。
     fn close_world(&mut self) {
         self.map.close();
         self.map.reset(None);
-        self.save_world();
-        if let Some(mut s) = self.save.take() {
-            s.finish();
-        }
+        self.end_session();
         let old = (
             std::mem::replace(&mut self.streamer, Streamer::new(save::terrain(None, &[]), self.view, self.pools.clone())),
             std::mem::replace(&mut self.lod, LodStreamer::new(save::terrain(None, &[]), ((self.view - 1) * 16) as f32, self.lod_levels, self.pools.clone())),
@@ -6259,6 +6439,7 @@ impl ApplicationHandler for App {
                     None,
                 ));
                 self.renderer = Some(r);
+                self.ready_at = Some(Instant::now());
                 self.window = Some(window);
                 self.update_cursor();
             }
@@ -6433,11 +6614,8 @@ impl ApplicationHandler for App {
             self.close_screen();
         }
         self.close_page();
-        self.save_world();
+        self.end_session();
         self.save_options();
-        if let Some(mut s) = self.save.take() {
-            s.finish();
-        }
         // 退出时自动保存光影设置。
         if let Some(r) = self.renderer.as_mut()
             && let Ok(s) = serde_json::to_string_pretty(&r.post().to_json())
@@ -6514,6 +6692,34 @@ fn sc_hover_grid(_sc: &gui::screen::Screen) -> bool {
     true
 }
 
+/// 窗户试玩的一步：`Place(快捷栏第几格, 放到哪格)`、`Use(空手右键哪格)`、`Dig(快捷栏第几格, 挖哪格)`、换生存模式。
+#[derive(Clone, Copy)]
+enum PlayDo {
+    Place(usize, glam::IVec3),
+    Use(glam::IVec3),
+    Dig(usize, glam::IVec3),
+    Survival,
+}
+
+/// 窗户试玩的进度。
+struct WinPlay {
+    script: Vec<PlayDo>,
+    /// 下一步是第几步。
+    at: usize,
+    /// 上次走的是第几刻（一刻只走一次）。
+    last: u64,
+    /// 正按着的左键：(第几刻按下的, 挖哪格)，按到那格变了为止。右键在同一次里按下松开，不记在这里。
+    held: Option<(u64, glam::IVec3)>,
+    /// 挖之前那格是什么。
+    was: world::BlockId,
+    /// 全部做完的那一刻。
+    done: Option<u64>,
+    /// 已经要过截图了。
+    shot: bool,
+    /// 出了几处错（缺物品、挖不掉、步骤名不认得）；配 `--out` 截完图时不是 0 就以退出码 1 退出。
+    errors: u32,
+}
+
 /// run\screenshots\年-月-日_时.分.秒.png，重名加 _1、_2……
 fn new_shot_path() -> (std::path::PathBuf, String) {
     let dir = &paths::screenshots();
@@ -6578,7 +6784,7 @@ fn load_panorama(index: Option<assets::AssetIndex>, tx: std::sync::mpsc::Sender<
 struct WorldView<'a>(&'a Streamer);
 
 /// 能改方块的世界视图（交互用）。
-struct WorldEdit<'a>(&'a mut Streamer, &'a LodStreamer);
+pub(crate) struct WorldEdit<'a>(pub(crate) &'a mut Streamer, pub(crate) &'a LodStreamer);
 
 impl sim::Blocks for WorldEdit<'_> {
     fn block(&self, x: i32, y: i32, z: i32) -> world::BlockId {
@@ -6874,6 +7080,19 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
 fn main() {
     let process_start = Instant::now();
     profile::init();
+    // 模组（modlist::ALL）：初始化、建注册表并冻结，必须是第一件碰注册表的事（design.md D3）；模组列表有错就不启动
+    let only = mods_arg();
+    let only: Option<Vec<&str>> = match only.as_deref().map(parse_mods).transpose() {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("模组加载失败：{e}");
+            std::process::exit(1);
+        }
+    };
+    if let Err(e) = hooks::load(&paths::rules(), only.as_deref()) {
+        eprintln!("模组加载失败：{e}");
+        std::process::exit(1);
+    }
     if map::tool::run(|| {
         let a = load_assets(None).terrain;
         [a.layers.into(), a.big.into()]
@@ -6881,11 +7100,6 @@ fn main() {
         return;
     }
     let args = parse_args();
-    // 模组（modlist::ALL）：模组列表有错就不启动
-    if let Err(e) = hooks::load(&paths::rules()) {
-        eprintln!("模组加载失败：{e}");
-        std::process::exit(1);
-    }
     let asset_index = assets::find_jar(args.jar.as_deref()).and_then(|j| assets::AssetIndex::find(&j));
 
     let topo = jobs::topology();
@@ -6989,6 +7203,9 @@ fn main() {
         title_timer: Instant::now(),
         title_frames: 0,
         startup_ms: 0.0,
+        enter: None,
+        ready_at: None,
+        enter_ms: 0.0,
         error: None,
         egui_ctx: egui::Context::default(),
         egui_state: None,
@@ -7000,6 +7217,7 @@ fn main() {
         rain_fog: 0.0, fells: Default::default(), tread: Default::default(), ships: Default::default(), ship_bench: None,
         edit_test: (0, 0.0, 0.0, None),
         eff_test: None,
+        win_play: None,
         home_open: None,
         jitter_index: 0,
         fx,
@@ -7015,6 +7233,7 @@ fn main() {
     };
 
     if direct {
+        let enter_t = Instant::now();
         let name = app.args.world.clone().unwrap_or_else(|| DEFAULT_WORLD.into());
         let loaded = if app.args.world.is_some() || !automated {
             let t = Instant::now();
@@ -7033,6 +7252,7 @@ fn main() {
             None
         };
         app.start_world(loaded, None, &name);
+        app.enter = Some((enter_t.elapsed().as_secs_f32() * 1000.0, Instant::now()));
     }
 
     let event_loop = EventLoop::new().expect("创建事件循环失败");
@@ -7044,6 +7264,18 @@ fn main() {
     if let Some(e) = app.error {
         eprintln!("{e}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod mods_arg_tests {
+    use super::parse_mods;
+
+    #[test]
+    fn empty_list_is_an_error() {
+        assert_eq!(parse_mods("incontrol, mcwwindows ,"), Ok(vec!["incontrol", "mcwwindows"]));
+        assert!(parse_mods("").is_err());
+        assert!(parse_mods(" , ").is_err());
     }
 }
 

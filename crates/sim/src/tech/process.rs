@@ -67,7 +67,7 @@ mod stacks {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     pub fn serialize<S: Serializer>(v: &[Stack], s: S) -> Result<S::Ok, S::Error> {
-        v.iter().map(|x| (world::name_of(x.id), x.count, x.damage)).collect::<Vec<_>>().serialize(s)
+        v.iter().map(|x| (world::reg().item_ident(x.id).map_or_else(|| world::name_of(x.id), |i| i.as_str().to_string()), x.count, x.damage)).collect::<Vec<_>>().serialize(s)
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Stack>, D::Error> {

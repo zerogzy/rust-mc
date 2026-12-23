@@ -1,0 +1,77 @@
+{
+  "version": 2,
+  "name": "rmc-test-unknown",
+  "seed": 7,
+  "terrain": "flat-1",
+  "time": 3000.0,
+  "player": {
+    "pos": [
+      0.5,
+      65.0,
+      2.5
+    ],
+    "yaw": 0.0,
+    "pitch": 0.0,
+    "mode": "survival",
+    "flying": false,
+    "selected": 0,
+    "items": [
+      {
+        "id": "rmc_test_missing:thing",
+        "count": 1
+      },
+      {
+        "id": "minecraft:stone",
+        "count": 1
+      },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "armor": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "offhand": null,
+    "loose": []
+  },
+  "drops": [],
+  "level": {
+    "attachments": {
+      "rmc_test_a:counter": 5
+    }
+  }
+}

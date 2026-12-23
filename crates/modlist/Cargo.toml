@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 modapi = { path = "../modapi" }
 incontrol = { path = "../../mods/incontrol" }
+mcwwindows = { path = "../../mods/mcwwindows" }
 
 [dev-dependencies]
 modtest = { path = "../modtest" }

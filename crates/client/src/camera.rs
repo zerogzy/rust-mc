@@ -1335,7 +1335,11 @@ impl Controller {
     /// 死亡界面点了重生：换一副新身体，等重生点加载好再站过去（PlayerList.respawn）。
     pub fn respawn(&mut self) {
         let at = self.spawn.map_or(DVec3::new(0.5, 150.0, 0.5), |(p, _)| p.as_dvec3() + DVec3::new(0.5, 0.6, 0.5));
+        // 附件只留标了 copyOnDeath 的（design.md D7）
+        let mut keep = std::mem::take(&mut self.player.attachments);
+        keep.on_death();
         self.player = Player::new(at, self.player.mode);
+        self.player.attachments = keep;
         self.hands = Default::default();
         self.interact = Default::default();
         self.guns.reset();

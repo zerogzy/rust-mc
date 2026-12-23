@@ -6,6 +6,13 @@ edition.workspace = true
 [dependencies]
 glam.workspace = true
 world = { path = "../world" }
+modjar = { path = "../modjar" }
 computer = { path = "../computer" }
 serde.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+# 集成测试（tests/*.rs）用测试模组和 Game（design.md D13）；sim 自己的单元测试不能用（会编出两份 sim）
+modtest = { path = "../modtest" }
+# 场景测试 scenario_mod_resources 在临时目录里现场拼假模组 jar
+zip = { workspace = true }

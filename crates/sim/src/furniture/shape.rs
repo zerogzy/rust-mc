@@ -173,7 +173,7 @@ impl Edits<'_> {
             Form::Table => if horizontal(d) { withb(id, DIR_NAMES[d], form(n) == Form::Table) } else { id },
             Form::Hedge | Form::Lattice => if horizontal(d) { withb(id, DIR_NAMES[d], self.crosses(form(id), p, d)) } else { id },
             Form::Desk | Form::Sofa | Form::Cabinetry | Form::Trampoline => self.joined_up(id, p),
-            Form::Chair if on(id, "tucked") && d == opposite(facing_of(id)) && !tag(n, "tuckable") => withb(id, "tucked", false),
+            Form::Chair if on(id, "tucked") && d == opposite(facing_of(id)) && !tag(n, "refurbished_furniture:tuckable") => withb(id, "tucked", false),
             Form::Doorbell if !self.home_survives(id, p) => AIR,
             // 底下的灶台烧着就热着
             Form::Pan if d == DOWN => withb(id, "lit", on(n, "lit") && is(n, "StoveBlock")),

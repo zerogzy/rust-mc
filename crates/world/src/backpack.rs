@@ -161,6 +161,7 @@ pub(crate) fn append(blocks: &mut Vec<Block>, states: &mut Vec<State>, shapes: &
             });
         }
         blocks.push(Block {
+            ident: crate::id::Identifier::AIR,
             name,
             class: "BackpackBlock>Block>BlockBehaviour",
             props,

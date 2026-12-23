@@ -82,6 +82,7 @@ pub(crate) fn append(
         };
         let (volume, pitch) = if name == "frying_pan" { (1.0, 1.0) } else { (like.volume, like.pitch) };
         blocks.push(Block {
+            ident: crate::id::Identifier::AIR,
             name,
             class,
             props,

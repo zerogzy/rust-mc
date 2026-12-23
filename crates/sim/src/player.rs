@@ -112,6 +112,8 @@ const WING_REST: glam::Vec3 = glam::Vec3::new(0.261_799_4, 0.0, -0.261_799_4);
 
 #[derive(Clone)]
 pub struct Player {
+    /// 模组挂在玩家上的数据（design.md D7）。
+    pub attachments: crate::attach::Attachments,
     /// 森罗酒馆草丛潜行藏住了（PlayerRenderEvent：第三人称不画；生物丢目标）。
     pub hidden: bool,
     pub pos: DVec3,
@@ -239,6 +241,7 @@ fn impulse(pos: bool, neg: bool) -> f32 {
 impl Player {
     pub fn new(pos: DVec3, mode: GameMode) -> Self {
         Self {
+            attachments: Default::default(),
             hidden: false,
             pos,
             old_pos: pos,

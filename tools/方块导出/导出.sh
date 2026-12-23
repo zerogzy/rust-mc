@@ -11,5 +11,6 @@ $T/jdk-25/bin/javac -encoding UTF-8 -nowarn -cp "$CP" -d build Dump.java
 $T/jdk-25/bin/java -Dstdout.encoding=UTF-8 -cp "build;$CP" Dump "$(cygpath -w $JAR)" $OUT/blocks.bin build/items.txt
 $T/jdk-25/bin/javac -encoding UTF-8 -nowarn -cp "$CP" -d build MapColors.java
 $T/jdk-25/bin/java -cp "build;$CP" MapColors $OUT/mapcolor.txt
+python vanilla_tags.py "$(cygpath -w $JAR)" $OUT/vanilla_tags.json
 python rules.py "$(cygpath -w $JAR)" $OUT/blocks.bin build/items.txt ../../crates/sim/data/rules.json
 rm -rf build logs
