@@ -267,9 +267,9 @@ plan → (p, state)
 `crates/assets/src/model.rs`：
 
 - 删掉模型的 `render_type` 字段、读它的那一行、`Models::render_type`。`layer_of` 只剩现在的最后一支：`(none && !half && !force, half || force)`，其中 `none`、`half` 是这个面 uv 盖住的区域里有没有全透明、半透明像素，`force` 是贴图引用写了 `force_translucent`。
-- `Tex::transparency` 的取整照 `SpriteContents.computeTransparency`：下界 `floor(u0 * 宽)`、`floor(v0 * 高)`，上界 `ceil(u1 * 宽)`、`ceil(v1 * 高)`，去掉现在的 `1e-4` 容差；uv 取这个面四个值里的最小和最大再除以 16（现在已经是这样）。
+- `Tex::transparency` 的取整照 `SpriteContents.computeTransparency`：下界 `floor(u0 * 宽)`、`floor(v0 * 高)`，上界 `ceil(u1 * 宽)`、`ceil(v1 * 高)`，去掉现在的 `1e-4` 容差；uv 取这个面四个值里的最小和最大再除以 16（现在已经是这样）。区间是空的（uv 宽或高为 0、落在像素边界上）时一个像素也不看，算不透明（`NativeImage.computeTransparency` 的循环一次也不进，返回 NONE；reference 里没有这个类，按 26.3 jar 的字节码核对），去掉现在"至少看一个像素"的处理。
 - 对所有命名空间都这样：原版模型本来就没有 `render_type`；老模块的叠加包里写了的，回到 mod-registry 之前的分法。
-- 没有 uv 的面用 `default_uv`，不经过旋转和 `uvlock`（现在已经是这样）。OBJ 四边形不走这里，不动。
+- 没有 uv 的面用 `default_uv`，不经过旋转和 `uvlock`（现在已经是这样）。OBJ 四边形不走 `layer_of`，但和模型面共用 `Tex::transparency`，取整和空区间跟着一起改。
 
 对照：`VAN/client/resources/model/cuboid/FaceBakery.java` 37～48 行 `computeMaterialTransparency`；`VAN/client/renderer/texture/SpriteContents.java` 的 `computeTransparency`；`NativeImage.computeTransparency`（透明度 0 算全透明，不是 0 也不是 255 算半透明）；`VAN/client/renderer/chunk/ChunkSectionLayer.java` 的 `byTransparency`；`VAN/client/resources/model/sprite/Material.java` 的 `CODEC`、`TextureSlots.java` 的 `parseEntry`（`force_translucent`）。NeoForge 这边：`NF/src`、`NF/patches` 里搜不到 `render_type`。
 
@@ -278,6 +278,7 @@ plan → (p, state)
 - 原版动画贴图只看动画用到的帧，我们看贴图里的每一帧。
 - 原版在"镂空树叶"选项关掉时把树叶强制放进实心层，我们没有这个选项。
 - `crates/assets/src/bake.rs` 里对 `item/` 开头的贴图把透明度 200、252、253 当成 255 的处理，这次不动。
+- 待用户定（第 9 组源码对照意见 2）：uv 超出 0～16、贴图又不是全不透明时，26.3 的 `NativeImage.computeTransparency` 抛异常，`ModelBakery` 记一条 `Unable to bake model` 警告、这个方块状态烘焙失败；我们把区间截在贴图里照常画。窗户 jar 里没有这样的面。照搬要加"烘焙失败回落到缺失模型"，在收尾报告里交用户定。
 
 ### D10 只改规格文字的两处
 
