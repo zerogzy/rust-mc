@@ -42,9 +42,9 @@
 
 ## 4. HUD 层的调用、客户端每刻和玩家数据（`client-extensions` 的「HUD 层的调用」「客户端每刻事件」）
 
-- [ ] 4.1 派子代理在 `crates/client/src/scenario_client_extensions.rs` 加「HUD 层的调用」6 个场景、「客户端每刻事件」3 个场景。验证：测试能编译，运行时失败。
-- [ ] 4.2 拆 `gui/vitals.rs` 的 `draw_meters`，按层的顺序表画（design.md D4），算左右高度；`main.rs` 调用处换成新入口。先写一个单元测试：没有模组层时，新入口的绘制调用序列和拆之前的 `draw_meters` 逐个一样（生存满状态、濒死抖动、饥饿效果、创造模式四种情况）。验证：这个测试通过；现有血条、饥饿条测试不改、通过。
-- [ ] 4.3 `crates/client/src/hooks.rs` 加 `LocalPlayer` 的客户端实现和 `client_tick`，`camera.rs` 每刻里在 `player_tick` 后面调（design.md D7、D8）。验证：本组场景测试通过；`cargo test -p client --bins` 里 `vitals`、`scenario_mod_events`、`scenario_client_extensions` 通过。提交。
+- [x] 4.1 派子代理在 `crates/client/src/scenario_client_extensions.rs` 加「HUD 层的调用」6 个场景、「客户端每刻事件」3 个场景。验证：测试能编译，运行时失败。
+- [x] 4.2 拆 `gui/vitals.rs` 的 `draw_meters`，按层的顺序表画（design.md D4），算左右高度；`main.rs` 调用处换成新入口。先写一个单元测试：没有模组层时，新入口的绘制调用序列和拆之前的 `draw_meters` 逐个一样（生存满状态、濒死抖动、饥饿效果、创造模式四种情况）。验证：这个测试通过；现有血条、饥饿条测试不改、通过。
+- [x] 4.3 `crates/client/src/hooks.rs` 加 `LocalPlayer` 的客户端实现和 `client_tick`，`camera.rs` 每刻里在 `player_tick` 后面调（design.md D7、D8）。验证：本组场景测试通过；`cargo test -p client --bins` 里 `vitals`、`scenario_mod_events`、`scenario_client_extensions` 通过。提交。
 
 ## 5. AppleSkin 的 HUD（`appleskin` 的「AppleSkin 在模组列表里」「AppleSkin 的 HUD 层」「HUD 叠加的显示条件」「饱和度外框」「消耗度进度条」「闪烁」「手上食物的饥饿和饱和度预览」「血量预览」）
 

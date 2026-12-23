@@ -6,6 +6,7 @@ pub mod canvas;
 pub mod chat;
 pub mod death;
 pub mod font;
+pub mod hudlayers;
 pub mod icons;
 pub mod jei;
 pub mod menu;
