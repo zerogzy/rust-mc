@@ -1,6 +1,7 @@
-//! 柜台试玩（`--ui-test item-be-play:<open|dig>`，openspec 变更 mod-item-blockentity 任务 5.4）：创造模式拿着
+//! 柜台试玩（`--ui-test item-be-play:<place|open|dig>`，openspec 变更 mod-item-blockentity 任务 5.4）：创造模式拿着
 //! `mcwfurnitures:oak_drawer_counter`，走玩家真实的放置、右键（`Act::Use` 同一次里按下松开），界面开着时按住 Shift 左键点
 //! 物品栏里的圆石（`Screen::mouse_down` / `mouse_up`，之后和 `screen_input` 一样 `update`、`store`）。
+//! - `place`：站在南边面朝北放下，退到南边 6 格外截图（看朝向，日志打 facing）。
 //! - `open`：放下、右键打开、放进 5 个圆石，界面开着截图（应是 3 排的家具界面，圆石在第一格）。
 //! - `dig`：再关上界面（`close_screen`，和按 E 同一条路），换生存模式拿铁斧挖掉，等掉落物落地后截图。
 //!
@@ -62,10 +63,11 @@ impl App {
             }
         }
         let script = match step {
+            "place" => vec![Place],
             "open" => vec![Place, Use, WaitOpen, Put],
             "dig" => vec![Place, Use, WaitOpen, Put, Close, Dig],
             _ => {
-                eprintln!("柜台试玩：不认得步骤 {step}（只有 open、dig）");
+                eprintln!("柜台试玩：不认得步骤 {step}（只有 place、open、dig）");
                 errors += 1;
                 Vec::new()
             }
@@ -178,7 +180,7 @@ impl App {
             p.shot = true;
             let r = world::blocks::reg();
             let id = self.streamer.block(AT.x, AT.y, AT.z).unwrap_or(world::AIR);
-            println!("柜台试玩 方块 {AT} {}", r.full_id(id));
+            println!("柜台试玩 方块 {AT} {} facing={}", r.full_id(id), r.get(id, "facing").unwrap_or("-"));
             if let Some(b) = self.camera.lv.entities.get(&AT) {
                 for (i, s) in b.items.iter().enumerate() {
                     if let Some(s) = s {
