@@ -134,6 +134,23 @@
 
 本次自查没有要改代码的条目，没有修复提交。
 
+## 6.5 全量测试
+
+在 `eb5944b` 上：CI（`gh run` 51447384424，test 和 release 两个 job）success；本机 `pwsh tools/ci/test.ps1 -Local` 全部通过（含 `jar_coverage`（Spooky Foods、家具、窗户）、`scenario_mcwfurnitures`、client 的 `scenario_ls_spooky_foods::` 9 个和 `scenario_mcwfurnitures::` 4 个）。之后只多了 `8381a49`（试玩视图加 `place` 步骤，只在 `--ui-test item-be-play:*` 时生效）和文档。
+
+## 6.6 端到端（release，`--offscreen --preset 上次`，2026-12-24）
+
+| 跑的 | 结果 |
+|---|---|
+| `--ui-test item-be-play:eat --no-minimap` | 退出码 0。第 474 刻吃完灰烬苹果，饥饿值 6 → 10、饱和 9.6，手里剩 3 个；截图右上角有抗火的效果图标（这次三成概率抽中了中毒，也有中毒图标），心变成中毒的颜色。不带 `--no-minimap` 时效果图标被小地图挡住大半（记 debt）。 |
+| `--ui-test item-be-play:place` | 退出码 0。站在南边面朝北放下 `oak_drawer_counter`，日志 facing=north；截图里抽屉面朝放置的玩家，模型、贴图从 jar 读，没有缺贴图。 |
+| `--ui-test item-be-play:open` | 退出码 0。3 排的界面，标题键 `mcwfurnitures.container.threerows`，截图标题“家具”（jar 里 zh_cn 的翻译）；Shift 点进去的 5 个圆石在第一格，方块实体里也是 5 个。 |
+| `--ui-test item-be-play:dig` | 退出码 0。生存模式拿铁斧挖掉，方块变空气；地上有柜台 ×1 和圆石 ×5，截图里看得见。 |
+| `--ui-test shot --lod 0` | 退出码 0，截图正常，没有缺贴图、没有个人信息。 |
+| `--ui-test shot`（带 `上次` 的 7 级远景） | 两次都等到 240 秒超时（按 PID 结束）。原因见下。 |
+
+`--ui-test shot` 只在 `camera.ticks == 60` 那一帧判断要不要截图，还要求那时加载已经完成。`上次` 预设是视距 16 加 7 级远景，跑端到端时别的会话在编译，加载要 18～81 秒（安静时 0.6 秒，见 `bench.md`），早过了第 60 刻，永远不截图；关掉远景（`--lod 0`）时 1～2 秒加载完，能截到。一帧追好几刻时也会跳过第 60 刻（试玩视图在 `98c0f79` 已经改成 `>=` 加标志，`shot` 没改）。这段条件是 main 上原有的，本分支只在条件里加了两个试玩视图的除外。这次没有改它，记 debt。
+
 ## 4.1 存档确认（帮手会话，2026-12-24）
 
 读 `crates/client/src/save.rs` 里方块实体的存和读：
