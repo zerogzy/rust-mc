@@ -19,18 +19,20 @@
 #   别的 exe 名字一律报错：不知道输出怎么读。
 #
 # 每一次运行：
+#   0. 拿本机全局的锁 Global\rmc-bench（另一个 bench.ps1 在跑这一次就等它），这一次跑完就放。
 #   1. 先等机器空下来（最多 -WaitMinutes 分钟，超时报错退出）：没有 cargo、rustc、bench_hooks、client 进程；没有可执行文件在
 #      本仓库任何一个 worktree（git worktree list）、..\rust-mc-wt\ 下或路径里带 \rmc-test- 的进程（别的 worktree 直接跑的
-#      测试程序、cgu1 + fat LTO 的临时 target）；3 秒内全机用掉的 CPU 少于 -QuietCpuSeconds 秒。
+#      测试程序、cgu1 + fat LTO 的临时 target）；3 秒内全机用掉的 CPU（GetSystemTimes）少于 -QuietCpuSeconds 秒。
 #      用户开着游戏（client.exe）时也会一直等，到时间就报错退出，不结束任何进程。
 #   2. 钉 P 核、高优先级跑：cmd /d /v:on /c start "" /affinity <掩码> /high /wait /b <exe> <参数> & exit !errorlevel!
 #      （start /wait 自己总是返回 0，后半句把 exe 的退出码带出来）。掩码默认 FFF（逻辑核 0～11），只认本机的 i5-14600KF
 #      （20 个逻辑核）；别的机器要用 -Affinity 明确给出 P 核的掩码。跑起来以后查一次子进程的亲和性和优先级，对不上就结束它
 #      （按 PID，只结束自己启动的）并报错退出。
 #   3. 退出码不是 0、超过 -RunTimeoutSeconds、输出里读不出数字，都报错退出。
+#   4. 跑完立刻再按第 1 步查一次进程：查到了（跑的过程中开始的编译、测试程序），这一轮作废。
 #
-# 交替：单数轮先跑对照、双数轮先跑改后。某一轮里任何一项是这个 exe 各轮中位数的 2 倍以上（量级翻倍），整轮作废、补跑一轮，
-# 一共最多补 -Rounds 轮，补完还不够就报错退出。作废的轮在输出里列出来。
+# 交替：单数轮先跑对照、双数轮先跑改后。跑完时查到别的负载的轮，和任何一项是这个 exe 各轮中位数 2 倍以上（量级翻倍）的轮，
+# 整轮作废、补跑，一共最多补 -Rounds 轮，补完还不够就报错退出。作废的轮和原因在输出里列出来。
 #
 # 客户端的额外检查：两边的仓库根目录（-BaseRoot、-NewRoot；不给就按 <根>\target\release\client.exe 推，推不出来报错；
 # 推得出来时给的要和推出来的一样）下 run\presets\上次.json 要有、内容要一样；shaders\vanilla\ 要有、各文件的 SHA256 要一样；
@@ -58,7 +60,9 @@ param(
     [string]$NewRoot,
     [string]$Affinity,
     [double]$WaitMinutes = 30,
-    [double]$QuietCpuSeconds = 6,
+    # 3 秒内全机忙的 CPU 秒（GetSystemTimes，含中断、DPC 和读不到的系统进程）。2026-12-24 本机没有编译、测试时连采 10 次是
+    # 5.1～23.1（开着编辑器、启动器等）；默认 10 约等于后台占 3 个核。编译、测试程序另有按进程的检查，不靠这个数。
+    [double]$QuietCpuSeconds = 10,
     [int]$RunTimeoutSeconds = 900,
     [string]$Out
 )
@@ -71,6 +75,7 @@ function Stop-Usage([string]$Why) {
     [Console]::Error.WriteLine('用法见 tools/bench/bench.ps1 开头的注释。')
     exit 1
 }
+function Write-Status([string]$Text) { Write-Host $Text }
 
 # ---------- 检查输入 ----------
 foreach ($pair in @(@('BaseExe', $BaseExe), @('BaseLabel', $BaseLabel), @('NewExe', $NewExe), @('NewLabel', $NewLabel))) {
@@ -223,24 +228,28 @@ function Get-Blockers {
     }
     , $found.ToArray()
 }
-function Get-CpuSeconds {
-    $s = 0.0
-    foreach ($p in Get-Process) {
-        if ($p.Id -eq 0) { continue }
-        try { $t = $p.TotalProcessorTime; if ($t) { $s += $t.TotalSeconds } } catch { }
-    }
-    $s
+# 全机 CPU 忙的时间（所有核的内核 + 用户 − 空闲，秒）。用 GetSystemTimes，不按进程加总：按进程加总时，
+# 采样中途退出的进程会把它的全部累计时间从差值里减掉，忙的机器也能算成 0。
+Add-Type -Namespace RmcBench -Name Kernel32 -MemberDefinition @'
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+'@
+function Get-BusyCpuSeconds {
+    $idle = 0L; $kernel = 0L; $user = 0L
+    if (-not [RmcBench.Kernel32]::GetSystemTimes([ref]$idle, [ref]$kernel, [ref]$user)) { throw 'GetSystemTimes 失败' }
+    ($kernel + $user - $idle) / 1e7
 }
+# 返回跑之前那 3 秒全机用掉的 CPU 秒（记进输出）
 function Wait-Quiet {
     $deadline = (Get-Date).AddMinutes($WaitMinutes)
     $last = ''
     while ($true) {
         $b = Get-Blockers
         if (-not $b.Count) {
-            $c0 = Get-CpuSeconds; Start-Sleep -Seconds 3; $c1 = Get-CpuSeconds
-            $busy = [math]::Max(0, $c1 - $c0)
+            $c0 = Get-BusyCpuSeconds; Start-Sleep -Seconds 3; $c1 = Get-BusyCpuSeconds
+            $busy = $c1 - $c0
             $b = Get-Blockers
-            if (-not $b.Count -and $busy -lt $QuietCpuSeconds) { return }
+            if (-not $b.Count -and $busy -lt $QuietCpuSeconds) { return $busy }
             $why = if ($b.Count) { "有进程：$($b -join ' ')" } else { "3 秒内全机用了 $([math]::Round($busy, 1)) 秒 CPU（要少于 $QuietCpuSeconds）" }
         } else {
             $why = "有进程：$($b -join ' ')"
@@ -249,10 +258,29 @@ function Wait-Quiet {
             [Console]::Error.WriteLine("bench.ps1：等了 $WaitMinutes 分钟机器还没空下来（$why），不跑了。")
             exit 1
         }
-        if ($why -ne $last) { Write-Host "  等机器空下来：$why"; $last = $why }
+        if ($why -ne $last) { Write-Status "  等机器空下来：$why"; $last = $why }
         Start-Sleep -Seconds 15
     }
 }
+# 本机全局的锁：两个 bench.ps1（比如两个会话）同时跑时，一次只让一个跑 exe，免得两边在同一组核上互相抢。
+# 每次运行（等机器空下来、跑、跑完再查）期间拿着，跑完就放，两边的运行交错进行。
+$benchMutex = [Threading.Mutex]::new($false, 'Global\rmc-bench')
+function Enter-BenchLock {
+    $deadline = (Get-Date).AddMinutes($WaitMinutes)
+    $said = $false
+    while ($true) {
+        try {
+            if ($benchMutex.WaitOne(15000)) { return }
+        } catch {
+            # 上一个拿锁的进程没放锁就结束了：锁归我。别的异常照样往外抛。
+            if ($_.Exception.GetBaseException() -is [Threading.AbandonedMutexException]) { return }
+            throw
+        }
+        if ((Get-Date) -gt $deadline) { [Console]::Error.WriteLine("bench.ps1：等了 $WaitMinutes 分钟，另一个 bench.ps1 还拿着锁（Global\rmc-bench），不跑了。"); exit 1 }
+        if (-not $said) { Write-Status '  等另一个 bench.ps1 跑完这一次'; $said = $true }
+    }
+}
+function Exit-BenchLock { $benchMutex.ReleaseMutex() }
 
 # ---------- 跑一次 ----------
 $tmpDir = Join-Path ([IO.Path]::GetTempPath()) "rmc-test-$PID-bench"
@@ -398,46 +426,61 @@ $sides = @(
     [pscustomobject]@{ Name = 'base'; Label = $BaseLabel; Exe = $baseExeFull; Args = $baseArgList; Root = $(if ($kind -eq 'client') { $baseRootFull } else { $null }) }
     [pscustomobject]@{ Name = 'new'; Label = $NewLabel; Exe = $newExeFull; Args = $newArgList; Root = $(if ($kind -eq 'client') { $newRootFull } else { $null }) }
 )
-$results = [Collections.Generic.List[object]]::new()   # 每轮：@{ Round; base; new }
+$results = [Collections.Generic.List[object]]::new()   # 每轮：@{ Round; base; new; Disturbed }
 $gpuName = ''
 $unchecked = 0
+$quietMax = 0.0   # 各次运行之前那 3 秒全机用掉的 CPU 秒，最大的一次
 $started = Get-Date
 $maxTotal = 2 * $Rounds
 $index = 0
 try {
     while ($true) {
-        # 量级翻倍的轮作废：用全部轮次算各 exe 各项的中位数
+        # 跑的过程中出现了别的负载（跑完立刻查到的）的轮作废；剩下的轮里，量级翻倍的也作废：用这些轮算各 exe 各项的中位数
+        $calm = @($results | Where-Object { -not $_.Disturbed })
         $bad = @()
-        if ($results.Count) {
-            $keys = @($results[0].base.Metrics.Keys)
-            foreach ($r in $results) {
+        if ($calm.Count) {
+            $keys = @($calm[0].base.Metrics.Keys)
+            foreach ($r in $calm) {
                 foreach ($sn in 'base', 'new') {
                     foreach ($k in $keys) {
-                        $med = Get-Median @($results | ForEach-Object { $_.$sn.Metrics[$k] })
+                        $med = Get-Median @($calm | ForEach-Object { $_.$sn.Metrics[$k] })
                         if ($med -gt 0 -and $r.$sn.Metrics[$k] -ge 2 * $med) { $bad += $r.Round; break }
                     }
                     if ($bad -contains $r.Round) { break }
                 }
             }
         }
-        $good = @($results | Where-Object { $bad -notcontains $_.Round })
+        $disturbed = @($results | Where-Object { $_.Disturbed })
+        $good = @($calm | Where-Object { $bad -notcontains $_.Round })
         if ($good.Count -ge $Rounds) { break }
         if ($results.Count -ge $maxTotal) {
-            [Console]::Error.WriteLine("bench.ps1：跑了 $($results.Count) 轮，作废 $($bad.Count) 轮（第 $($bad -join '、') 轮量级翻倍），有效的不到 $Rounds 轮，机器不安静，不出结论。")
+            [Console]::Error.WriteLine("bench.ps1：跑了 $($results.Count) 轮，量级翻倍作废 $($bad.Count) 轮、跑的过程中有别的负载作废 $($disturbed.Count) 轮，有效的不到 $Rounds 轮，机器不安静，不出结论。")
             exit 1
         }
         $round = $results.Count + 1
         $order = if ($round % 2) { @($sides[0], $sides[1]) } else { @($sides[1], $sides[0]) }
-        $row = @{ Round = $round }
+        $row = @{ Round = $round; Disturbed = '' }
         foreach ($s in $order) {
-            Wait-Quiet
-            $index++
-            Write-Host "第 $round 轮：$($s.Label) …"
-            $r = Invoke-Once $s.Exe $s.Args $s.Root $index
+            Enter-BenchLock
+            try {
+                $q = Wait-Quiet
+                if ($q -gt $quietMax) { $quietMax = $q }
+                $index++
+                Write-Status "第 $round 轮：$($s.Label) …"
+                $r = Invoke-Once $s.Exe $s.Args $s.Root $index
+                # 跑完立刻再查一次：跑的过程中开始的编译、测试程序，跑之前的检查看不到
+                $after = Get-Blockers
+                if ($after.Count) {
+                    $row.Disturbed += "$($s.Label) 跑完时有 $($after -join ' ')；"
+                    Write-Status "  跑完时有别的负载（$($after -join ' ')），这一轮作废、补跑"
+                }
+            } finally {
+                Exit-BenchLock
+            }
             Test-UserFiles
             if (-not $r.Checked) { $unchecked++ }
             $row[$s.Name] = $r
-            Write-Host ('  ' + (@($r.Metrics.Keys | ForEach-Object { "$_ $($r.Metrics[$_])" }) -join '；'))
+            Write-Status ('  ' + (@($r.Metrics.Keys | ForEach-Object { "$_ $($r.Metrics[$_])" }) -join '；'))
         }
         $bk = @($row.base.Metrics.Keys) -join '|'
         $nk = @($row.new.Metrics.Keys) -join '|'
@@ -473,7 +516,7 @@ $md.Add("### $NewLabel 对 $BaseLabel（$($good.Count) 轮交替，$($started.To
 $md.Add('')
 $os = (Get-CimInstance Win32_OperatingSystem)
 $md.Add("- 机器：$cpuName，$logical 个逻辑核$(if ($gpuName) { "，$gpuName" })，$($os.Caption) $($os.Version)。")
-$md.Add("- 命令：``cmd /c start `"`" /affinity $maskHex /high /wait /b <exe> <参数>``（钉逻辑核掩码 $maskHex、高优先级），由 ``tools/bench/bench.ps1`` 跑。单数轮先跑对照、双数轮先跑改后；每次跑之前等到没有 cargo、rustc、bench_hooks、client 和别的 worktree 下的进程，且 3 秒内全机 CPU 少于 $QuietCpuSeconds 秒。")
+$md.Add("- 命令：``cmd /c start `"`" /affinity $maskHex /high /wait /b <exe> <参数>``（钉逻辑核掩码 $maskHex、高优先级），由 ``tools/bench/bench.ps1`` 跑。单数轮先跑对照、双数轮先跑改后；每次跑之前等到没有 cargo、rustc、bench_hooks、client 和别的 worktree 下的进程，且 3 秒内全机 CPU 少于 $QuietCpuSeconds 秒（实测各次最多 $($quietMax.ToString('F1', [Globalization.CultureInfo]::InvariantCulture)) 秒）；跑完立刻再查一次进程。")
 foreach ($s in $sides) {
     $h = if ($s.Name -eq 'base') { $baseHash } else { $newHash }
     $role = if ($s.Name -eq 'base') { '对照' } else { '改后' }
@@ -484,6 +527,7 @@ foreach ($s in $sides) {
     $md.Add(('- {0} `{1}`：`{2}`（修改时间 {3}，SHA256 `{4}`），参数 `{5}`{6}。' -f $role, $s.Label, $s.Exe, $mtime, $h.Substring(0, 12), $argText, $rootText))
 }
 if ($kind -eq 'client') { $md.Add("- 两边 ``run\presets\上次.json`` 内容一样（SHA256 ``$presetHash``），``shaders\vanilla\``、``run\mods\`` 的文件一样；每次运行后 ``上次.json``、``run\options.json`` 的修改时间都没变。") }
+if ($disturbed.Count) { $md.Add("- 作废的轮（跑完时有别的负载）：$(@($disturbed | ForEach-Object { "第 $($_.Round) 轮（$($_.Disturbed.TrimEnd('；'))）" }) -join '、')，已补跑，不进下表。") }
 if ($bad.Count) { $md.Add("- 作废的轮（某一项是这个 exe 中位数的 2 倍以上）：第 $($bad -join '、') 轮，已补跑，不进下表。") }
 $runs = 2 * $results.Count
 if ($unchecked) { $md.Add("- $runs 次运行里有 $unchecked 次结束得太快，没查到子进程的亲和性和优先级；查到的 $($runs - $unchecked) 次都是 $maskHex、High。") }
