@@ -32,7 +32,7 @@
 #   4. 跑完立刻再按第 1 步查一次进程：查到了（跑的过程中开始的编译、测试程序），这一轮作废。跑的过程中后台平均占了几个核
 #      （前后两次 GetSystemTimes 之差减去 exe 自己用的 CPU）逐轮记进输出，只记录、不作废：中途开始又中途结束的负载靠它看出来。
 #
-# 交替：单数轮先跑对照、双数轮先跑改后。跑完时查到别的负载的轮，和任何一项是这个 exe 各轮中位数 2 倍以上（量级翻倍）的轮，
+# 交替：每轮先跑哪边，看已有的有效轮里哪种顺序少（一样多先跑对照），作废补跑以后两种顺序也各占一半。跑完时查到别的负载的轮，和任何一项是这个 exe 各轮中位数 2 倍以上（量级翻倍）的轮，
 # 整轮作废、补跑，一共最多补 -Rounds 轮，补完还不够就报错退出。作废的轮和原因在输出里列出来。
 #
 # 客户端的额外检查：两边的仓库根目录（-BaseRoot、-NewRoot；不给就按 <根>\target\release\client.exe 推，推不出来报错；
@@ -528,8 +528,11 @@ try {
             exit 1
         }
         $round = $results.Count + 1
-        $order = if ($round % 2) { @($sides[0], $sides[1]) } else { @($sides[1], $sides[0]) }
-        $row = @{ Round = $round; Disturbed = '' }
+        # 先跑哪边：有效的轮里哪种顺序少就先跑哪边（一样多先跑对照），作废补跑以后两种顺序照样各占一半
+        $baseFirstCount = @($good | Where-Object { $_.BaseFirst }).Count
+        $baseFirst = $baseFirstCount -le ($good.Count - $baseFirstCount)
+        $order = if ($baseFirst) { @($sides[0], $sides[1]) } else { @($sides[1], $sides[0]) }
+        $row = @{ Round = $round; Disturbed = ''; BaseFirst = $baseFirst }
         foreach ($s in $order) {
             Enter-BenchLock
             try {
@@ -588,7 +591,7 @@ $fmtArgs = { param($s) if ($kind -eq 'client') { (@($s.Args) + @('--offscreen', 
 $md.Add("### $NewLabel 对 $BaseLabel（$($good.Count) 轮交替，$($started.ToString('yyyy-MM-dd HH:mm'))）")
 $md.Add('')
 $md.Add("- 机器：$cpuName，$logical 个逻辑核$(if ($gpuName) { "，$gpuName" })，$($os.Caption) $($os.Version)。")
-$md.Add("- 命令：``cmd /c start `"`" /affinity $maskHex /high /wait /b <exe> <参数>``（钉逻辑核掩码 $maskHex、高优先级），由 ``tools/bench/bench.ps1`` 跑。单数轮先跑对照、双数轮先跑改后；每次跑之前等到没有 cargo、rustc、bench_hooks、client 和别的 worktree 下的进程，且 3 秒内全机 CPU 少于 $QuietCpuSeconds 秒（实测各次最多 $($quietMax.ToString('F1', [Globalization.CultureInfo]::InvariantCulture)) 秒）；跑完立刻再查一次进程。")
+$md.Add("- 命令：``cmd /c start `"`" /affinity $maskHex /high /wait /b <exe> <参数>``（钉逻辑核掩码 $maskHex、高优先级），由 ``tools/bench/bench.ps1`` 跑。两边交替，有效的轮里先跑对照 $(@($good | Where-Object { $_.BaseFirst }).Count) 轮、先跑改后 $(@($good | Where-Object { -not $_.BaseFirst }).Count) 轮；每次跑之前等到没有 cargo、rustc、bench_hooks、client 和别的 worktree 下的进程，且 3 秒内全机 CPU 少于 $QuietCpuSeconds 秒（实测各次最多 $($quietMax.ToString('F1', [Globalization.CultureInfo]::InvariantCulture)) 秒）；跑完立刻再查一次进程。")
 foreach ($s in $sides) {
     $h = if ($s.Name -eq 'base') { $baseHash } else { $newHash }
     $role = if ($s.Name -eq 'base') { '对照' } else { '改后' }
