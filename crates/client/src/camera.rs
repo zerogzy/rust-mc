@@ -679,6 +679,8 @@ impl Controller {
                 self.machine_items(w, fx);
                 self.inv.tick();
                 self.tick_nausea();
+                // 这一刻里不管怎么死的，物品栏都在这一刻掉出去（26.3 `ServerPlayer.die` 当场掉，vanilla-parity design.md D3）
+                crate::hooks::settle_death(&self.player, &mut self.inv, &mut self.lv);
                 self.ticks += 1;
             }
             n += 1;
@@ -1338,8 +1340,19 @@ impl Controller {
         // 附件只留标了 copyOnDeath 的（design.md D7）
         let mut keep = std::mem::take(&mut self.player.attachments);
         keep.on_death();
+        let spectator = self.player.mode == sim::player::GameMode::Spectator;
         self.player = Player::new(at, self.player.mode);
         self.player.attachments = keep;
+        // 不保留物品栏（没有 keepInventory）：新玩家是新的物品栏，全空、选中第 0 格，死着期间进去的东西也没了；
+        // 旁观者整份留着（26.3 `ServerPlayer.restoreFrom`，vanilla-parity design.md D3）
+        let inv = &mut self.inv;
+        if !spectator {
+            for s in inv.items.iter_mut().chain(&mut inv.armor).chain([&mut inv.offhand, &mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.curios.slots) {
+                *s = None;
+            }
+            inv.selected = 0;
+        }
+        inv.death_dropped = false;
         self.hands = Default::default();
         self.interact = Default::default();
         self.guns.reset();

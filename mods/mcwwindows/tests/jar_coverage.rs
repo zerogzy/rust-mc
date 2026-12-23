@@ -46,13 +46,11 @@ fn check_when(block: &world::blocks::Block, w: &Value, file: &str, bad: &mut Vec
     }
 }
 
-/// 认得的键：模型顶层、元素、面、元素旋转。`credit`、`groups` 是 Blockbench 写的，26.3 也不读。
+/// 认得的键：模型顶层、元素、面、元素旋转。`credit`、`groups` 是 Blockbench 写的，`render_type` 是 jar 里写了的，26.3 都不读。
 const MODEL_KEYS: [&str; 9] = ["parent", "textures", "elements", "display", "render_type", "ambientocclusion", "gui_light", "credit", "groups"];
 const ELEMENT_KEYS: [&str; 6] = ["from", "to", "rotation", "faces", "shade", "light_emission"];
 const FACE_KEYS: [&str; 5] = ["uv", "texture", "cullface", "rotation", "tintindex"];
 const ROTATION_KEYS: [&str; 4] = ["origin", "axis", "angle", "rescale"];
-const RENDER_TYPES: [&str; 5] = ["solid", "cutout", "cutout_mipped", "translucent", "minecraft:translucent"];
-
 /// 模型 `name`（带命名空间）的 json：模组的从模组 jar 读，原版的从原版 jar 读。
 fn model_json(jar: &Jar, name: &str) -> Option<Value> {
     let name = if name.contains(':') { name.to_string() } else { format!("minecraft:{name}") };
@@ -178,11 +176,6 @@ fn every_jar_file_parses() {
             continue;
         };
         unknown_keys(&v, &MODEL_KEYS, &format!("模型 {f}"), &mut bad);
-        if let Some(t) = v.get("render_type")
-            && !t.as_str().is_some_and(|t| RENDER_TYPES.contains(&t) || t.strip_prefix("minecraft:").is_some_and(|t| RENDER_TYPES.contains(&t)))
-        {
-            bad.push(format!("模型 {f}：render_type {t} 不认识"));
-        }
         for e in v["elements"].as_array().into_iter().flatten() {
             unknown_keys(e, &ELEMENT_KEYS, &format!("模型 {f} 的元素"), &mut bad);
             if e.get("rotation").is_some() {

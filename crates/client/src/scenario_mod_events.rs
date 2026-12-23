@@ -3,8 +3,9 @@
 //! 只写和 client 有关的场景：命令真的进了物品栏、显示出提示，以及在 client 触发的左键、右键、使用物品、玩家每刻，
 //! 还有通过 `Interact` 驱动的挖、放、刷怪蛋。其余场景在 `crates/sim/tests/scenario_mod_events.rs` 测过。
 //!
-//! 不驱动 `Controller`：每刻直接调 `Interact::tick`（结尾会执行 `lv.events` 里的玩家命令），
-//! 玩家每刻事件直接调 `hooks::player_tick`。
+//! 不驱动 `Controller` 的每刻：每刻直接调 `Interact::tick`（结尾会执行 `lv.events` 里的玩家命令），
+//! 玩家每刻事件直接调 `hooks::player_tick`。要重生的场景（死着的玩家照常收到命令）用 `Controller` 的
+//! 玩家、物品栏和 `Level`，只借它的 `respawn`。
 //!
 //! cargo 的测试多线程并行跑：处理器要记东西就写进 `thread_local!`，每个测试开头清空。
 
@@ -344,6 +345,85 @@ fn place_cancel_keeps_block_reaction() {
     assert!(g.opened(), "箱子的界面应打开：{} 个界面事件", g.it.events.len());
 }
 
+// 下面三个场景在 sim 层（`crates/sim/tests/scenario_mod_events.rs`）断言了世界和 `place_as` 的返回值，
+// 这里走 client 的真实右键，断言物品栏里的数量（openspec 变更 vanilla-parity，design.md D8）。
+
+/// 站在 (0,63,-1) 上，朝 +Z 对准 (0,63,0) 顶面的中心，手拿 `n` 个 `item` 右键一次。
+/// 放下的 (0,64,0)、(0,65,0) 不和玩家的碰撞箱重叠。
+fn place_on_stone(mods: &[&ModDef], item: &str, n: u8) -> Rig {
+    let mut g = Rig::new(mods, DVec3::new(0.5, 64.0, -0.5));
+    assert_eq!(g.w.block(0, 63, 0), STONE, "前提：(0,63,0) 是石头");
+    g.aim(DVec3::new(0.5, 64.0, 0.5));
+    g.inv.items[0] = Some(stack(item, n));
+    g.right_click();
+    g
+}
+
+fn cancel_place_gold(r: &mut Registrar) {
+    r.on::<PlaceBlock>(Prio::Normal, |ev, ctx| {
+        bump("place");
+        ev.cancel = true;
+        ctx.cmd(Cmd::SetBlock(IVec3::new(0, 64, 0), id("gold_block")));
+    });
+}
+const CANCEL_PLACE_GOLD: ModDef = ModDef { id: "cancelplacegold", deps: &[], init: cancel_place_gold };
+
+// mod-events / 放置事件 / 取消时命令换上的被盖掉
+#[test]
+fn place_cancel_overrides_cmd_block() {
+    clear_all();
+    let g = place_on_stone(&[&CANCEL_PLACE_GOLD], "dirt", 64);
+    assert_eq!(count("place"), 1, "放置事件应触发一次");
+    assert_eq!(reg().block(g.w.block(0, 64, 0)).name, "air", "(0,64,0) 应是空气");
+    assert_eq!(g.held_total("dirt"), 64, "手里应还是 64 个泥土");
+}
+
+fn place_gold(r: &mut Registrar) {
+    r.on::<PlaceBlock>(Prio::Normal, |_, ctx| {
+        bump("place");
+        ctx.cmd(Cmd::SetBlock(IVec3::new(0, 64, 0), id("gold_block")));
+    });
+}
+const PLACE_GOLD: ModDef = ModDef { id: "placegold", deps: &[], init: place_gold };
+
+// mod-events / 放置事件 / 没取消时留着命令换上的
+#[test]
+fn place_keeps_cmd_block() {
+    clear_all();
+    let g = place_on_stone(&[&PLACE_GOLD], "dirt", 64);
+    assert_eq!(count("place"), 1, "放置事件应触发一次");
+    assert_eq!(reg().block(g.w.block(0, 64, 0)).name, "gold_block", "(0,64,0) 应是金块");
+    assert_eq!(g.held_total("dirt"), 63, "手里应是 63 个泥土");
+}
+
+thread_local! {
+    /// 放置事件里处理器读到的 (0,64,0) 和 (0,65,0)。
+    static DOOR_SEEN: RefCell<Vec<[BlockId; 2]>> = const { RefCell::new(Vec::new()) };
+}
+
+fn see_door_cancel(r: &mut Registrar) {
+    r.on::<PlaceBlock>(Prio::Normal, |ev, ctx| {
+        let seen = [ctx.block(IVec3::new(0, 64, 0)), ctx.block(IVec3::new(0, 65, 0))];
+        DOOR_SEEN.with(|l| l.borrow_mut().push(seen));
+        ev.cancel = true;
+    });
+}
+const SEE_DOOR_CANCEL: ModDef = ModDef { id: "seedoorcancel", deps: &[], init: see_door_cancel };
+
+// mod-events / 放置事件 / 两格方块只触发一次，取消时两格都还原
+#[test]
+fn place_two_block_once_both_restored() {
+    DOOR_SEEN.with(|l| l.borrow_mut().clear());
+    let g = place_on_stone(&[&SEE_DOOR_CANCEL], "oak_door", 1);
+    let seen = DOOR_SEEN.with(|l| l.borrow().clone());
+    assert_eq!(seen.len(), 1, "放置事件应只触发 1 次");
+    let half = |b: BlockId| (reg().block(b).name, reg().get(b, "half"));
+    assert_eq!(seen[0].map(half), [("oak_door", Some("lower")), ("oak_door", Some("upper"))], "处理器读到的应是橡木门的下半和上半");
+    assert_eq!(reg().block(g.w.block(0, 64, 0)).name, "air", "之后 (0,64,0) 应是空气");
+    assert_eq!(reg().block(g.w.block(0, 65, 0)).name, "air", "之后 (0,65,0) 应是空气");
+    assert_eq!(g.held_total("oak_door"), 1, "手里应还是 1 个橡木门");
+}
+
 // ---------------- 左键方块事件 ----------------
 
 fn record_left(r: &mut Registrar) {
@@ -478,6 +558,26 @@ fn use_on_fires_when_lift_fails() {
     assert_eq!(count("use_on"), 1, "右键方块事件应触发 1 次");
 }
 
+// mod-events / 右键方块事件 / Carry On 搬起时不触发
+#[test]
+fn use_on_not_fired_when_carry_on_lifts() {
+    clear_all();
+    let mut g = Rig::on_stone(&[&USE_ON_REC]);
+    let pos = IVec3::new(0, 64, 1);
+    g.chest_at(pos);
+    g.p.x_rot = 48.0;
+    g.inv.items = [None; 36];
+    g.inv.offhand = None;
+    g.it.press_use();
+    g.it.tick(&mut g.p, true, &mut g.inv, &mut g.w, &mut g.lv, &mut nobody(&mut g.mobs));
+    assert_eq!(g.w.block(pos.x, pos.y, pos.z), AIR, "箱子原来那一格应是空气");
+    match g.inv.carry.as_deref() {
+        Some(sim::haul::Load::Block { id: got, .. }) => assert_eq!(*got, id("chest"), "玩家应抱着箱子"),
+        other => panic!("玩家应抱着箱子，实际 {other:?}"),
+    }
+    assert_eq!(count("use_on"), 0, "搬起成功时右键方块事件一次也不应触发");
+}
+
 // ---------------- 使用物品事件 ----------------
 
 fn cancel_use(r: &mut Registrar) {
@@ -562,7 +662,7 @@ fn run_ticks(g: &mut Rig, start: u64, k: u64) {
     }
 }
 
-// mod-events / 玩家每刻事件 / 每刻一次
+// mod-events / 玩家每刻事件（含死着、睡着） / 每刻一次
 #[test]
 fn player_tick_every_tick() {
     clear_all();
@@ -573,26 +673,293 @@ fn player_tick_every_tick() {
     assert!(got.windows(2).all(|w| w[1] == w[0] + 1), "游戏刻应一次比一次大 1：{got:?}");
 }
 
-// mod-events / 玩家每刻事件 / 死了和睡觉时不触发（死了）
+// mod-events / 玩家每刻事件（含死着、睡着） / 死着和睡着时照常触发（死着）
 #[test]
-fn player_tick_not_when_dead() {
+fn player_tick_while_dead() {
     clear_all();
     let mut g = Rig::on_stone(&[&TICK_REC]);
     // 只把血量设成 0 时 alive() 仍为真；走真实的受伤致死
     g.p.hurt(sim::vitals::Cause::Magic, f32::MAX);
     assert!(!g.p.alive(), "前提：玩家已死");
     run_ticks(&mut g, 1000, 20);
-    assert!(TICKS.with(|l| l.borrow().is_empty()), "死了以后 20 刻里不应触发");
+    assert!(!g.p.alive(), "前提：这 20 刻里玩家一直死着（没有重生）");
+    let got = TICKS.with(|l| l.borrow().clone());
+    assert_eq!(got.len(), 20, "死着的 20 刻里应触发 20 次：{got:?}");
 }
 
-// mod-events / 玩家每刻事件 / 死了和睡觉时不触发（睡觉）
+// mod-events / 玩家每刻事件（含死着、睡着） / 死着和睡着时照常触发（睡着）
 #[test]
-fn player_tick_not_when_asleep() {
+fn player_tick_while_asleep() {
     clear_all();
     let mut g = Rig::on_stone(&[&TICK_REC]);
     g.p.vitals.asleep = true;
     run_ticks(&mut g, 1000, 20);
-    assert!(TICKS.with(|l| l.borrow().is_empty()), "睡着时 20 刻里不应触发");
+    assert!(g.p.vitals.asleep, "前提：这 20 刻里玩家一直睡着");
+    let got = TICKS.with(|l| l.borrow().clone());
+    assert_eq!(got.len(), 20, "睡着的 20 刻里应触发 20 次：{got:?}");
+}
+
+// ---------------- 死着的玩家照常收到命令 ----------------
+
+/// 玩家每刻事件：依次交出"扣 100 点血""给玩家 1 个绿宝石"。
+fn kill_then_give(r: &mut Registrar) {
+    r.on::<PlayerTick>(Prio::Normal, |_, ctx| {
+        ctx.cmd(Cmd::Damage(100.0));
+        ctx.cmd(Cmd::Give(Stack::named("emerald", 1).unwrap()));
+    });
+}
+const KILL_GIVE: ModDef = ModDef { id: "killgive", deps: &[], init: kill_then_give };
+
+/// 玩家每刻事件：交出"速度效果（speed）100 刻 1 级"。
+fn speed_each_tick(r: &mut Registrar) {
+    r.on::<PlayerTick>(Prio::Normal, |_, ctx| ctx.cmd(Cmd::Potion(Effect::Speed, 100, 1)));
+}
+const SPEED: ModDef = ModDef { id: "speedtick", deps: &[], init: speed_each_tick };
+
+/// 生存模式的 `Controller` 站在 (0.5,64,0.5)，装上这组模组的事件总线，物品栏各格清空。
+fn controller(mods: &[&ModDef]) -> crate::camera::Controller {
+    let mut c = crate::camera::Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+    c.lv.set_hooks(hooks_of(mods));
+    c.inv.items = [None; 36];
+    c.inv.armor = [None; 4];
+    c.inv.offhand = None;
+    c.inv.carried = None;
+    c.inv.craft = [None; 9];
+    c
+}
+
+/// 对 `Controller` 走一刻玩家每刻事件（client 每刻的真实路径），之后把 `lv.events` 全部挪进 `log`，
+/// 免得别处取走或清掉，整个过程里出现过的世界事件都留在 `log` 里。
+fn ctl_tick(c: &mut crate::camera::Controller, w: &mut Flat, n: u64, log: &mut Vec<Event>) {
+    hooks::player_tick(n, &mut c.player, &mut c.inv, w, &mut c.lv, &mut c.interact.note);
+    log.extend(c.lv.events.drain(..));
+}
+
+/// `events` 里撒出去（`Scatter`）的东西：名字 → 总个数。
+fn scatters(events: &[Event]) -> BTreeMap<&'static str, u32> {
+    let mut m = BTreeMap::new();
+    for e in events {
+        if let Event::Scatter { stack, .. } = e {
+            *m.entry(stack.name()).or_insert(0) += stack.count as u32;
+        }
+    }
+    m
+}
+
+/// `events` 里落到地上（`Scatter`、`Pop`、`Throw`）的某种物品总数。
+fn on_ground(events: &[Event], name: &str) -> u32 {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Scatter { stack, .. } | Event::Pop { stack, .. } | Event::Throw { stack, .. } => (stack.name() == name).then_some(stack.count as u32),
+            _ => None,
+        })
+        .sum()
+}
+
+/// 物品栏各格（主栏、盔甲、副手、鼠标上、合成格）里的东西：名字 → 总个数。
+fn inv_contents(inv: &Inventory) -> BTreeMap<&'static str, u32> {
+    let mut m = BTreeMap::new();
+    let slots = inv.items.iter().chain(inv.armor.iter()).chain(std::iter::once(&inv.offhand)).chain(std::iter::once(&inv.carried)).chain(inv.craft.iter());
+    for s in slots.flatten() {
+        *m.entry(s.name()).or_insert(0) += s.count as u32;
+    }
+    m
+}
+
+/// 「物品栏在死的那一刻掉出去」的前半：物品栏里放 3 个钻石，走一刻（处理器扣 100 点血、给 1 个绿宝石）。
+/// 返回 `Controller`、测试世界和这一刻里出现过的世界事件。
+fn die_with_diamonds() -> (crate::camera::Controller, Flat, Vec<Event>) {
+    let mut c = controller(&[&KILL_GIVE]);
+    let mut w = Flat::default();
+    c.inv.items[0] = Some(stack("diamond", 3));
+    assert!(c.player.alive(), "前提：开始时玩家活着");
+    assert_eq!(inv_contents(&c.inv), BTreeMap::from([("diamond", 3)]), "前提：物品栏里只有 3 个钻石");
+    let mut log = Vec::new();
+    c.lv.events.clear();
+    ctl_tick(&mut c, &mut w, 1000, &mut log);
+    (c, w, log)
+}
+
+// mod-events / 死着的玩家照常收到命令 / 物品栏在死的那一刻掉出去
+#[test]
+fn death_drops_inventory_at_once() {
+    clear_all();
+    let (c, _w, log) = die_with_diamonds();
+    assert!(!c.player.alive(), "这一刻结束时玩家应已死");
+    assert_eq!(scatters(&log), BTreeMap::from([("diamond", 3)]), "应在玩家周围撒出 3 个钻石，别的不撒");
+    assert_eq!(on_ground(&log, "diamond"), 3, "地上的钻石应正好 3 个（不应再以别的方式掉一次）");
+    assert_eq!(inv_contents(&c.inv), BTreeMap::from([("emerald", 1)]), "物品栏里应只有 1 个绿宝石");
+}
+
+// mod-events / 死着的玩家照常收到命令 / 死着时给的物品重生后没有了
+#[test]
+fn death_given_items_gone_after_respawn() {
+    clear_all();
+    let (mut c, _w, mut log) = die_with_diamonds();
+    assert!(!c.player.alive(), "前提：玩家已死");
+    assert_eq!(inv_contents(&c.inv), BTreeMap::from([("emerald", 1)]), "前提：死着时物品栏里有 1 个绿宝石");
+    c.respawn();
+    log.extend(c.lv.events.drain(..));
+    assert!(c.player.alive(), "前提：重生后玩家活着");
+    assert!(inv_contents(&c.inv).is_empty(), "重生后物品栏应是空的：{:?}", inv_contents(&c.inv));
+    assert_eq!(on_ground(&log, "emerald"), 0, "整个过程里地上不应有绿宝石");
+}
+
+// mod-events / 死着的玩家照常收到命令 / 死着时加的效果重生后没有了
+#[test]
+fn death_effects_gone_after_respawn() {
+    clear_all();
+    let mut c = controller(&[&SPEED]);
+    let mut w = Flat::default();
+    c.player.hurt(sim::vitals::Cause::Magic, f32::MAX);
+    assert!(!c.player.alive(), "前提：玩家已死");
+    let mut log = Vec::new();
+    ctl_tick(&mut c, &mut w, 1000, &mut log);
+    assert!(!c.player.alive(), "前提：这一刻里玩家一直死着");
+    let speed: Vec<_> = c.player.vitals.effects.iter().filter(|e| e.0 == Effect::Speed).map(|e| (e.1, e.2)).collect();
+    assert_eq!(speed, vec![(100, 1)], "前提：死着时处理器交的速度效果应加在玩家身上");
+    c.respawn();
+    assert!(c.player.alive(), "前提：重生后玩家活着");
+    assert!(!c.player.vitals.effects.iter().any(|e| e.0 == Effect::Speed), "重生后玩家身上不应有速度效果：{:?}", c.player.vitals.effects);
+}
+
+// ---------------- 往玩家物品栏里加物品的命令（openspec 变更 vanilla-parity） ----------------
+
+/// 玩家每刻事件：交出 `InventoryAdd`：`n` 个钻石，后续命令是"提示 满了"。
+fn add_diamonds(ctx: &mut sim::hooks::Ctx<'_>, n: i32) {
+    ctx.cmd(Cmd::InventoryAdd { item: Stack::named("diamond", 1).unwrap(), count: n, or_else: vec![Cmd::Message("满了".to_string())] });
+}
+
+fn add_100(r: &mut Registrar) {
+    r.on::<PlayerTick>(Prio::Normal, |_, ctx| add_diamonds(ctx, 100));
+}
+const ADD_100: ModDef = ModDef { id: "add100", deps: &[], init: add_100 };
+
+fn add_0(r: &mut Registrar) {
+    r.on::<PlayerTick>(Prio::Normal, |_, ctx| add_diamonds(ctx, 0));
+}
+const ADD_0: ModDef = ModDef { id: "add0", deps: &[], init: add_0 };
+
+fn add_3(r: &mut Registrar) {
+    r.on::<PlayerTick>(Prio::Normal, |_, ctx| add_diamonds(ctx, 3));
+}
+const ADD_3: ModDef = ModDef { id: "add3", deps: &[], init: add_3 };
+
+/// 走一刻玩家每刻事件（client 每刻的真实路径，交出的命令当场执行）；返回这一刻里出现过的世界事件。
+fn run_add(g: &mut Rig) -> Vec<Event> {
+    g.lv.events.clear();
+    assert!(g.it.note.is_none(), "前提：开始时没有提示");
+    hooks::player_tick(1000, &mut g.p, &mut g.inv, &mut g.w, &mut g.lv, &mut g.it.note);
+    g.lv.events.drain(..).collect()
+}
+
+/// 生存模式玩家站在 (0.5,64,0.5)，物品栏 36 格和副手清空。
+fn empty_rig(mods: &[&ModDef]) -> Rig {
+    let mut g = Rig::on_stone(mods);
+    g.inv.items = [None; 36];
+    g.inv.offhand = None;
+    g
+}
+
+// mod-events / 往玩家物品栏里加物品的命令 / 超过一组的拆开放
+#[test]
+fn inventory_add_splits_over_a_stack() {
+    clear_all();
+    let mut g = empty_rig(&[&ADD_100]);
+    let log = run_add(&mut g);
+    let s = snapshot(&g.inv);
+    assert_eq!(s[0], Some(("diamond", 64)), "第 1 格应是 64 个钻石：{s:?}");
+    assert_eq!(s[1], Some(("diamond", 36)), "第 2 格应是 36 个钻石：{s:?}");
+    assert!(s[2..].iter().all(|x| x.is_none()), "其余格应是空的：{s:?}");
+    assert!(g.inv.offhand.is_none(), "副手应是空的");
+    assert_eq!(g.it.note, None, "快捷栏上方不应有提示");
+    assert_eq!(on_ground(&log, "diamond"), 0, "地上不应有钻石");
+}
+
+// mod-events / 往玩家物品栏里加物品的命令 / 没全放进去时执行后续命令
+#[test]
+fn inventory_add_partial_runs_or_else() {
+    clear_all();
+    let mut g = empty_rig(&[&ADD_100]);
+    const EMPTY: usize = 20;
+    for (i, s) in g.inv.items.iter_mut().enumerate() {
+        if i != EMPTY {
+            *s = Some(stack("stone", 64));
+        }
+    }
+    let log = run_add(&mut g);
+    let s = snapshot(&g.inv);
+    assert_eq!(s[EMPTY], Some(("diamond", 64)), "空着的那一格应是 64 个钻石：{s:?}");
+    assert!(s.iter().enumerate().filter(|(i, _)| *i != EMPTY).all(|(_, x)| *x == Some(("stone", 64))), "其余格应还是石头：{s:?}");
+    assert_eq!(g.it.note.as_deref(), Some("满了"), "快捷栏上方的提示");
+    assert_eq!(on_ground(&log, "diamond"), 0, "地上不应有钻石");
+}
+
+// mod-events / 往玩家物品栏里加物品的命令 / 数量是 0 时不成功
+#[test]
+fn inventory_add_zero_fails() {
+    clear_all();
+    let mut g = empty_rig(&[&ADD_0]);
+    run_add(&mut g);
+    assert!(inv_contents(&g.inv).is_empty(), "物品栏应还是空的：{:?}", inv_contents(&g.inv));
+    assert_eq!(g.it.note.as_deref(), Some("满了"), "快捷栏上方的提示");
+}
+
+// mod-events / 往玩家物品栏里加物品的命令 / 创造模式放不下也算成功
+#[test]
+fn inventory_add_creative_full_succeeds() {
+    clear_all();
+    let mut g = empty_rig(&[&ADD_3]);
+    g.p = Player::new(g.p.pos, GameMode::Creative);
+    for s in g.inv.items.iter_mut() {
+        *s = Some(stack("stone", 64));
+    }
+    let before = snapshot(&g.inv);
+    let log = run_add(&mut g);
+    assert_eq!(snapshot(&g.inv), before, "物品栏不应有变化");
+    assert!(g.inv.offhand.is_none(), "副手也不应多出东西");
+    assert_eq!(g.it.note, None, "快捷栏上方不应有提示");
+    assert_eq!(on_ground(&log, "diamond"), 0, "地上不应有钻石");
+}
+
+// ---------------- 在玩家身上生成掉落物的命令（openspec 变更 vanilla-parity） ----------------
+
+fn spawn_3(r: &mut Registrar) {
+    r.on::<PlayerTick>(Prio::Normal, |_, ctx| ctx.cmd(Cmd::SpawnAtPlayer { item: Stack::named("diamond", 1).unwrap(), count: 3, dy: 1.05 }));
+}
+const SPAWN_3: ModDef = ModDef { id: "spawn3", deps: &[], init: spawn_3 };
+
+fn spawn_0(r: &mut Registrar) {
+    r.on::<PlayerTick>(Prio::Normal, |_, ctx| ctx.cmd(Cmd::SpawnAtPlayer { item: Stack::named("diamond", 1).unwrap(), count: 0, dy: 1.05 }));
+}
+const SPAWN_0: ModDef = ModDef { id: "spawn0", deps: &[], init: spawn_0 };
+
+// mod-events / 在玩家身上生成掉落物的命令 / 在玩家身上生成掉落物
+#[test]
+fn spawn_at_player_drops() {
+    clear_all();
+    let mut g = Rig::on_stone(&[&SPAWN_3]);
+    assert_eq!(g.p.pos, DVec3::new(0.5, 64.0, 0.5), "前提：玩家站在 (0.5,64,0.5)");
+    let log = run_add(&mut g);
+    let thrown: Vec<_> = log.iter().filter_map(|e| if let Event::Throw { pos, vel, stack } = e { Some((*pos, *vel, *stack)) } else { None }).collect();
+    assert_eq!(throws(&log), BTreeMap::from([("diamond", 3)]), "应掉出 3 个钻石，别的不掉：{thrown:?}");
+    assert_eq!(on_ground(&log, "diamond"), 3, "地上的钻石应正好 3 个");
+    for (pos, vel, _) in &thrown {
+        assert!((*pos - DVec3::new(0.5, 65.05, 0.5)).length() < 1e-6, "起点应在 (0.5,65.05,0.5)：{pos}");
+        assert!((vel.y - 0.2).abs() < 1e-6, "竖直初速度应是 0.2：{vel}");
+        assert!((-0.1..0.1).contains(&vel.x) && (-0.1..0.1).contains(&vel.z), "水平初速度应在 -0.1 到 0.1 之间：{vel}");
+    }
+}
+
+// mod-events / 在玩家身上生成掉落物的命令 / 数量是 0 时不生成
+#[test]
+fn spawn_at_player_zero_nothing() {
+    clear_all();
+    let mut g = Rig::on_stone(&[&SPAWN_0]);
+    let log = run_add(&mut g);
+    assert_eq!(on_ground(&log, "diamond"), 0, "不应有钻石掉落物");
+    assert!(pops(&log).is_empty() && throws(&log).is_empty() && scatters(&log).is_empty(), "不应有任何掉落物：{log:?}");
 }
 
 // ---------------- 改玩家的附件（openspec 变更 mod-registry，任务 8.2） ----------------
