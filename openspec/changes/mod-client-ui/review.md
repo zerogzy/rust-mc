@@ -148,3 +148,26 @@ HUD 和提示框另有端到端截图（10.6）。
 
 和原件不一样、规格之外的：原件在界面换了时（`updateScreen`）清掉状态，`ContainerScreen` 没有界面身份；
 这里改成按下时照原件重设、界面关着时由客户端清掉拖动键（`Gui.mod_mouse_held`），状态留到下次按下（记 debt）。
+
+## 10.2 自查（只做一次，不派审查子代理）
+
+对着 10.1 的对照表通读了 `git diff main...HEAD`，每个场景都有测试；现有的界面、血条、饥饿条、设置、提示框测试没有改断言
+（第 9 组按 tasks 删了 `mouse_tweaks` 和只给它用的辅助 `at`；`assert_tip_hunger` 改成只数不透明的，见第 6 组记录，是对着规格改的不是放宽）。
+
+- 拿锁以后再进同一把锁：AppleSkin 的层、每刻处理器各自只锁一次自己的 `State`，层里调的 `LocalPlayer`（`modclient.rs`）不拿锁；
+  Mouse Tweaks 每个事件锁一次自己的 `State`，`click_slot` 不再触发鼠标事件；模组 jar 的 zip 锁只在 `read` 里拿、不嵌套。
+  锁中毒时都用 `into_inner` 接着用，不会因为一次 panic 以后每帧再 panic。没问题。
+- 模组贴图读不到、jar 是坏的：`Gui::mod_texture` 读不到或不是能读的 png 时返回 `None`、同一个名字只警告一次；
+  `modjar` 读条目出错、解压后过大都返回 `None`；图集放不下时 `add_raw` 返回空的 `Rect`。不会崩。
+- HUD 每帧分配：`Gui::mod_sprite` 每次调用拼一次贴图名（`format!`），AppleSkin 画原版精灵时每帧有几次小分配；
+  不属于三类问题，记 debt。层的顺序表在注册时排好，每帧不重排。
+- 鼠标分发丢松开事件：松开被 JEI 拿走、或者容器界面开着时按下、关掉以后才松开，原来 `Gui.mod_mouse_held` 会一直留着，
+  之后每次移动都当成拖动发给模组（Mouse Tweaks 会在鼠标划过时点格子）。第 8 组提交前已改：JEI 拿走松开时、容器界面关着时清掉。
+  Mouse Tweaks 自己的"能拖"标记照原件在下次按下时重设，极少的残留情况记 debt。
+- `options.json` 旧文件、坏字段：`mod_keys` 带 `#[serde(default)]`，旧文件读得进（场景 `mod_key_old_options_file`、单元测试
+  `old_options_file_reads`）。`mod_keys` 里有坏的值时和别的坏字段一样整份改用默认设置、原文件改名为 `options.json.damaged`
+  （现有的做法，不丢原文件），记 debt。
+- 数值抽查：AppleSkin 的外框档位、消耗度条宽、闪烁步长、提示框图标数在 5.1、6.3 对过字节码；Mouse Tweaks 的
+  推、拉格子的顺序和结果格的处理在 9.1 对过，12 个场景按字节码推的结果和规格一致。
+
+只改三类问题：本次没有新发现要改的（拖动键残留那条在第 8 组提交前已经改掉，见 `ad07962`）。
