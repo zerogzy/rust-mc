@@ -6,6 +6,7 @@
 pub mod attach;
 pub mod backpack;
 pub mod behavior;
+pub mod block_entity;
 pub mod collide;
 pub mod farm;
 pub mod firework;
@@ -16,6 +17,7 @@ pub mod grow;
 pub mod hooks;
 pub mod haul;
 pub mod item;
+pub mod item_behavior;
 pub mod level;
 pub mod map;
 pub mod mob;

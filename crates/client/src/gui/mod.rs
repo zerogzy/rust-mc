@@ -240,7 +240,9 @@ impl Gui {
 
     pub fn item_name(&self, id: BlockId) -> String {
         let Some(it) = world::blocks::reg().item_of(id) else { return String::new() };
-        let k = ["item", "block"].iter().find_map(|k| self.lang.get(&format!("{k}.minecraft.{}", it.name)));
+        // 模组物品的短名是完整 id，翻译键是 item.<命名空间>.<路径>（26.3 Util.makeDescriptionId）
+        let (ns, path) = if it.name.contains(':') { (it.ident.namespace(), it.ident.path()) } else { ("minecraft", it.name) };
+        let k = ["item", "block"].iter().find_map(|k| self.lang.get(&format!("{k}.{ns}.{path}")));
         k.cloned().unwrap_or_else(|| it.name.to_string())
     }
 
