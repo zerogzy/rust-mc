@@ -63,7 +63,7 @@
 ## 2026-12-23 跑分前只等 cargo、rustc 结束，另一个 worktree 跑测试时数字被挤乱
 
 - 现象：mod-registry 13.4 交替跑 bench_hooks，脚本每次跑之前等到没有 cargo、rustc 进程才开始。前三轮的数字还是翻了 2～3 倍，有两批只好整批作废重跑。
-- 原因：另一个 worktree（`rust-mc-wt\fix-build-speed`，用的是 `rust-mc-wt\tgt-*` 的 target）编完以后直接跑测试二进制。这时已经没有 cargo、rustc 进程了，但 CPU 还是被它们占着。
+- 原因：没查明。当时以为是另一个 worktree（`rust-mc-wt\fix-build-speed`，用的是 `rust-mc-wt\tgt-*` 的 target）编完以后直接跑测试二进制：这时已经没有 cargo、rustc 进程了，CPU 却还被占着。后来对了那边的记录，05:05、05:16 两次数字被挤乱时它既没有编译，也没跑过测试二进制（它 04:55 到 05:52 之间什么都没跑，见下文「另一个变更在跑全量测试时，我在别的 worktree 开了编译」那条的补充）。真正的干扰源没找到。
 - 做法：跑分脚本每次跑之前等两样都没有了再开始：一是 cargo、rustc 进程；二是可执行文件在别的 worktree 或它们的 target 下的进程（`Get-Process | Where-Object { $_.Path -match 'rust-mc-wt\\(其他 worktree 名|tgt)' }`）。
   - 自己对照用的 `rust-mc-wt\main` 不算在内。
   - 数字和同一批的 main 比，量级突然翻倍的那一轮整轮作废。
