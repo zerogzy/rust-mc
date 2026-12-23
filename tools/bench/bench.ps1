@@ -134,8 +134,16 @@ $kind = switch ($exeName) { 'bench_hooks.exe' { 'sim' } 'client.exe' { 'client' 
 if (-not $kind) { Stop-Usage "不认识的基准 $exeName：只认 bench_hooks.exe（sim）和 client.exe（客户端），别的不知道输出怎么读" }
 # bench_hooks 每种情况打印的项（crates/bench_hooks/src/main.rs 的 main 末尾），顺序照它
 $simItems = @('dig', 'explode', 'spawn', 'census', 'randtick')
-# 从这里到客户端的检查结束，算 SHA256、查 WMI，拿着锁做（中途报错退出时进程结束、锁被遗弃，下一个拿锁的照常接手）
+# 从这里到客户端的检查结束，算 SHA256、查 WMI、编 GetSystemTimes 的声明，都吃 CPU，拿着锁做。中途报错退出时 finally 放锁：
+# 在常开的 pwsh 里用 .\bench.ps1 跑时，exit 只结束脚本、不结束进程，不放锁就一直占着。
 Enter-BenchLock
+try {
+# 全机 CPU 忙的时间（所有核的内核 + 用户 − 空闲，秒）。用 GetSystemTimes，不按进程加总：按进程加总时，
+# 采样中途退出的进程会把它的全部累计时间从差值里减掉，忙的机器也能算成 0。
+Add-Type -Namespace RmcBench -Name Kernel32 -MemberDefinition @'
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+'@
 $baseHash = (Get-FileHash -LiteralPath $baseExeFull -Algorithm SHA256).Hash
 $newHash = (Get-FileHash -LiteralPath $newExeFull -Algorithm SHA256).Hash
 if ($baseHash -eq $newHash) { Stop-Usage "两个 exe 内容一模一样（SHA256 $($baseHash.Substring(0, 12))），比不出东西" }
@@ -228,7 +236,9 @@ if ($kind -eq 'client') {
     if ($hashes['对照mods'] -ne $hashes['改后mods']) { Stop-Usage "两边 run\mods\ 里的 jar 不一样（对照：$($hashes['对照mods'])；改后：$($hashes['改后mods'])）" }
     $presetHash = $hashes['对照'].Substring(0, 12)
 }
-Exit-BenchLock
+} finally {
+    Exit-BenchLock
+}
 function Test-UserFiles {
     if (-not $presetInfo) { return }
     foreach ($f in $presetInfo.Keys) {
@@ -264,12 +274,7 @@ function Get-Blockers {
     }
     , $found.ToArray()
 }
-# 全机 CPU 忙的时间（所有核的内核 + 用户 − 空闲，秒）。用 GetSystemTimes，不按进程加总：按进程加总时，
-# 采样中途退出的进程会把它的全部累计时间从差值里减掉，忙的机器也能算成 0。
-Add-Type -Namespace RmcBench -Name Kernel32 -MemberDefinition @'
-[DllImport("kernel32.dll", SetLastError = true)]
-public static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
-'@
+# GetSystemTimes 的声明在开头拿锁那段里
 function Get-BusyCpuSeconds {
     $idle = 0L; $kernel = 0L; $user = 0L
     if (-not [RmcBench.Kernel32]::GetSystemTimes([ref]$idle, [ref]$kernel, [ref]$user)) { throw 'GetSystemTimes 失败' }
@@ -571,14 +576,17 @@ if ($unchecked -eq 2 * $results.Count) {
 
 # 跑的过程中 exe 被重新编过（表里的 SHA256 是开头算的），数字就不知道是哪个 exe 的。重算 SHA256、查 WMI 拿着锁做。
 Enter-BenchLock
-foreach ($pair in @(@($baseExeFull, $baseHash), @($newExeFull, $newHash))) {
-    if (-not (Test-Path -LiteralPath $pair[0]) -or (Get-FileHash -LiteralPath $pair[0] -Algorithm SHA256).Hash -ne $pair[1]) {
-        [Console]::Error.WriteLine("bench.ps1：跑的过程中 $($pair[0]) 变了（被重新编译或删掉），数字不知道是哪个 exe 的，不出结论")
-        exit 1
+try {
+    foreach ($pair in @(@($baseExeFull, $baseHash), @($newExeFull, $newHash))) {
+        if (-not (Test-Path -LiteralPath $pair[0]) -or (Get-FileHash -LiteralPath $pair[0] -Algorithm SHA256).Hash -ne $pair[1]) {
+            [Console]::Error.WriteLine("bench.ps1：跑的过程中 $($pair[0]) 变了（被重新编译或删掉），数字不知道是哪个 exe 的，不出结论")
+            exit 1
+        }
     }
+    $os = (Get-CimInstance Win32_OperatingSystem)
+} finally {
+    Exit-BenchLock
 }
-$os = (Get-CimInstance Win32_OperatingSystem)
-Exit-BenchLock
 
 # 小数位：sim 照 bench_hooks 打印的位数（census 1 位，其余 0 位）；客户端启动、进世界 1 位，帧时间 4 位
 foreach ($k in $good[0].base.Metrics.Keys) {
