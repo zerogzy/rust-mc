@@ -304,46 +304,59 @@ function Invoke-Once([string]$Exe, [string[]]$ExeArgs, [string]$Root, [int]$Inde
     $psi.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
     $psi.WorkingDirectory = if ($Root) { $Root } else { Split-Path $Exe -Parent }
     $p = [Diagnostics.Process]::Start($psi)
-    $so = $p.StandardOutput.ReadToEndAsync()
-    $se = $p.StandardError.ReadToEndAsync()
-    # 查子进程的亲和性和优先级（跑得太快、查不到时记下来，不算错）
-    $checked = $false
     $child = $null
-    $until = (Get-Date).AddSeconds(5)
-    $exeBase = [IO.Path]::GetFileNameWithoutExtension($Exe)
-    while (-not $p.HasExited -and (Get-Date) -lt $until) {
-        $c = @(Get-Process -Name $exeBase -ErrorAction SilentlyContinue | Where-Object { $_.Parent -and $_.Parent.Id -eq $p.Id -and $_.Path -eq $Exe })
-        if ($c.Count) {
-            $child = $c[0]
-            $aff = $null
-            $pri = $null
-            try {
-                $aff = [uint64]$child.ProcessorAffinity.ToInt64()
-                $pri = "$($child.PriorityClass)"
-            } catch {
-                # 读的时候它刚好退出了：当作没查到。别的原因读不出来，照样报错。
-                if (-not $child.HasExited) { throw }
-            }
-            if ($null -ne $aff) {
-                $checked = $true
-                if ($aff -ne $mask -or $pri -ne 'High') {
-                    Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue
-                    Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-                    [Console]::Error.WriteLine("bench.ps1：子进程的亲和性是 $($aff.ToString('X'))、优先级是 $pri，不是 $maskHex、High，钉核没生效，不跑了。")
-                    exit 1
+    try {
+        $so = $p.StandardOutput.ReadToEndAsync()
+        $se = $p.StandardError.ReadToEndAsync()
+        # 查子进程的亲和性和优先级（跑得太快、查不到时记下来，不算错）。cmd 只起这一个子进程，按父进程和名字找。
+        $checked = $false
+        $until = (Get-Date).AddSeconds(5)
+        $exeBase = [IO.Path]::GetFileNameWithoutExtension($Exe)
+        while (-not $p.HasExited -and (Get-Date) -lt $until) {
+            $c = @(Get-Process -Name $exeBase -ErrorAction SilentlyContinue | Where-Object { $_.Parent -and $_.Parent.Id -eq $p.Id })
+            if ($c.Count) {
+                $child = $c[0]
+                $aff = $null
+                $pri = $null
+                try {
+                    $aff = [uint64]$child.ProcessorAffinity.ToInt64()
+                    $pri = "$($child.PriorityClass)"
+                } catch {
+                    # 读的时候它刚好退出了：当作没查到。别的原因读不出来，照样报错。
+                    if (-not $child.HasExited) { throw }
                 }
+                if ($null -ne $aff) {
+                    $checked = $true
+                    if ($aff -ne $mask -or $pri -ne 'High') {
+                        [Console]::Error.WriteLine("bench.ps1：子进程的亲和性是 $($aff.ToString('X'))、优先级是 $pri，不是 $maskHex、High，钉核没生效，不跑了。")
+                        exit 1   # finally 里结束它
+                    }
+                }
+                break
             }
-            break
+            Start-Sleep -Milliseconds 100
         }
-        Start-Sleep -Milliseconds 100
+        if (-not $p.WaitForExit($RunTimeoutSeconds * 1000)) {
+            [Console]::Error.WriteLine("bench.ps1：$Exe 跑了 $RunTimeoutSeconds 秒还没结束，结束它（按 PID），不跑了。")
+            exit 1   # finally 里结束它
+        }
+        $p.WaitForExit()
+        # exe 退出以后输出管道应该马上关；它起的孙进程还拿着管道时会一直读不完，有上限
+        if (-not $so.Wait(30000) -or -not $se.Wait(30000)) {
+            [Console]::Error.WriteLine("bench.ps1：$Exe 退出 30 秒后输出还没读完（它起的进程还拿着输出管道？），不跑了。")
+            exit 1
+        }
+    } finally {
+        # 不管怎么离开（报错、超时、钉核没生效、Ctrl+C），自己启动的进程都按 PID 结束：先找 cmd 的子进程，再结束 cmd
+        if (-not $p.HasExited) {
+            $kids = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Parent -and $_.Parent.Id -eq $p.Id })
+            if ($child) { $kids += $child }
+            foreach ($k in $kids) { if (-not $k.HasExited) { Stop-Process -Id $k.Id -Force -ErrorAction SilentlyContinue } }
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+        } elseif ($child -and -not $child.HasExited) {
+            Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue
+        }
     }
-    if (-not $p.WaitForExit($RunTimeoutSeconds * 1000)) {
-        if ($child) { Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue }
-        Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-        [Console]::Error.WriteLine("bench.ps1：$Exe 跑了 $RunTimeoutSeconds 秒还没结束，已结束它（按 PID），不跑了。")
-        exit 1
-    }
-    $p.WaitForExit()
     $stdout = $so.Result
     $stderr = $se.Result
     if ($p.ExitCode -ne 0) {
