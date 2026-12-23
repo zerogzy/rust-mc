@@ -1158,6 +1158,10 @@ impl Screen {
     /// 滚轮：往下把指着的那格推到另一边，往上拉过来，一格滚轮一个。返回 true = 用掉了。
     fn tweak_wheel(&mut self, inv: &mut Inventory, mx: f32, my: f32, dy: f32) -> bool {
         let Some(i) = self.hovered(mx, my).filter(|&i| self.tweakable(i)) else { return false };
+        // 空格子挪不了东西，算没用掉这次滚动（滚轮事件才会发给模组）
+        if self.get(inv, self.slots[i].0).is_none() {
+            return false;
+        }
         // 工位、切石机的列表也用滚轮，但那在格子外面
         if self.rolled != 0.0 && self.rolled.signum() != dy.signum() {
             self.rolled = 0.0;
@@ -1820,17 +1824,22 @@ impl Screen {
         self.last_click = Some((now, slot, button));
         if inv.carried.is_none() {
             let clone = button == 2 && self.creative;
-            if self.creative_click(inv, if out { OUTSIDE } else { slot }, button, shift, clone) {
-            } else if clone {
-                if let Some(i) = slot {
+            if clone {
+                if !self.creative_click(inv, if out { OUTSIDE } else { slot }, button, shift, clone)
+                    && let Some(i) = slot
+                {
                     self.clone_slot(inv, i);
                 }
-            } else if shift && slot.is_some() {
-                self.quick_move(inv, slot.unwrap());
             } else if out {
-                // THROW（手上空，服务端不处理）
+                // THROW（手上空，服务端不处理）；创造模式的特殊格照样先看，按着 Shift 而且鼠标下有格子时照旧快速移动
+                if !self.creative_click(inv, OUTSIDE, button, shift, false)
+                    && shift
+                    && let Some(i) = slot
+                {
+                    self.quick_move(inv, i);
+                }
             } else {
-                self.pickup(inv, slot, button);
+                self.click_at(inv, slot, button, shift);
             }
             self.skip_release = true;
         } else {
@@ -1958,12 +1967,20 @@ impl Screen {
                 if let Some(i) = tgt {
                     self.clone_slot(inv, i);
                 }
-            } else if self.creative_click(inv, tgt, button, shift, false) {
-            } else if shift && tgt.is_some() {
-                self.quick_move(inv, tgt.unwrap());
             } else {
-                self.pickup(inv, tgt, button);
+                self.click_at(inv, tgt, button, shift);
             }
+        }
+    }
+
+    /// 点一格（原版 `slotClicked(slot, index, button, PICKUP 或 QUICK_MOVE)`）：创造模式的特殊格先看，按着 Shift 是快速移动，
+    /// 否则拿起 / 放下；`tgt` 是 `OUTSIDE` 时是往界面外扔。鼠标点（`mouse_down` / `mouse_up`）和模组（`click_slot`）共用。
+    fn click_at(&mut self, inv: &mut Inventory, tgt: Option<usize>, button: u8, shift: bool) {
+        if self.creative_click(inv, tgt, button, shift, false) {
+        } else if shift && tgt.is_some() {
+            self.quick_move(inv, tgt.unwrap());
+        } else {
+            self.pickup(inv, tgt, button);
         }
     }
 
@@ -1981,31 +1998,34 @@ impl Screen {
         (self.scroll * self.cut_rows(id) as f32 + 0.5) as usize * 4
     }
 
-    pub fn wheel(&mut self, inv: &mut Inventory, mx: f32, my: f32, dy: f32) {
+    /// 滚轮；返回界面自己用掉了没有（照 `Screen.mouseScrolled` 的返回值，mod-client-ui D5：面板、切石机配方列表、
+    /// 创造模式物品网格能滚的算用掉）。
+    pub fn wheel(&mut self, inv: &mut Inventory, mx: f32, my: f32, dy: f32) -> bool {
         if self.tweak_wheel(inv, mx, my, dy) {
-            return;
+            return true;
         }
         if let Some(p) = &mut self.panel {
             let mut todo = Vec::new();
             p.wheel(dy, &mut todo);
             self.actions.extend(todo.into_iter().map(Action::Home));
-            return;
+            return true;
         }
         if let (Some(Menu::Cutter(_)), Some(id)) = (self.menu, self.pick_for) {
             let rows = self.cut_rows(id);
             if rows > 0 {
                 self.scroll = (self.scroll - dy / rows as f32).clamp(0.0, 1.0);
             }
-            return;
+            return rows > 0;
         }
         if !self.creative || self.tab == Tab::Inventory {
-            return;
+            return false;
         }
         let rows = self.rows();
         if rows == 0 {
-            return;
+            return false;
         }
         self.scroll = (self.scroll - dy / rows as f32).clamp(0.0, 1.0);
+        true
     }
 
     /// 数字键 / F / Q。返回 true = 用掉了这个键。
@@ -2749,6 +2769,64 @@ fn farm_lines(gui: &Gui, s: &Stack, out: &mut Vec<(String, u32)>) {
     for k in keys {
         let args: &[&str] = if *k == "sickle.range" { &[&range, &range] } else if k.starts_with("partial") { &[&full, "3"] } else { &[] };
         out.push((gui.fill(&format!("farm.tip.{k}"), args), 0xFFAA_AAAA));
+    }
+}
+
+/// 给模组的容器界面接口用的（mod-client-ui D5，实现在 `gui/modscreen.rs`）。
+impl Screen {
+    pub(super) fn slot_count(&self) -> usize {
+        self.slots.len()
+    }
+
+    /// 测试用：界面里显示 `r` 这一格的是第几格（`ContainerScreen` 的编号）。
+    #[cfg(test)]
+    pub fn test_slot_of(&self, r: SlotRef) -> Option<usize> {
+        self.slots.iter().position(|s| s.0 == r)
+    }
+
+    /// 测试用：第 i 格中心在界面上的位置（GUI 像素，鼠标用的坐标）。
+    #[cfg(test)]
+    pub fn test_slot_center(&self, i: usize) -> (f32, f32) {
+        let (_, x, y) = self.slots[i];
+        (self.left + x + 8.0, self.top + y + 8.0)
+    }
+
+    pub(super) fn slot_ref(&self, i: usize) -> Option<SlotRef> {
+        self.slots.get(i).map(|s| s.0)
+    }
+
+    pub(super) fn slot_under(&self, mx: f32, my: f32) -> Option<usize> {
+        self.hovered(mx, my)
+    }
+
+    pub(super) fn slot_stack(&self, inv: &Inventory, i: usize) -> Slot {
+        self.slots.get(i).and_then(|s| self.get(inv, s.0))
+    }
+
+    pub(super) fn slot_max(&self, i: usize, id: BlockId) -> u8 {
+        self.slots.get(i).map_or(0, |s| self.max_for(s.0, id))
+    }
+
+    pub(super) fn slot_may_place(&self, i: usize, id: BlockId) -> bool {
+        self.slots.get(i).is_some_and(|s| self.may_place(s.0, id))
+    }
+
+    /// 模组点第 i 格（`button` 0 左 1 右，照 `AbstractContainerMenu.clicked` 的 `buttonNum`）：和鼠标点这一格一样。
+    pub fn click_slot(&mut self, inv: &mut Inventory, i: usize, button: u8, shift: bool) {
+        if i < self.slots.len() {
+            self.click_at(inv, Some(i), button, shift);
+        }
+    }
+
+    /// 取消这一次右键拖的"松手才平分"（照 Mouse Tweaks `GuiContainerHandler.disableRMBDraggingFunctionality`：
+    /// 总是跳过下一次松开；正在右键拖就停掉）。返回停掉了没有。
+    pub(super) fn disable_rmb_drag(&mut self) -> bool {
+        self.skip_release = true;
+        if self.quick.as_ref().is_some_and(|q| q.button == 1) {
+            self.quick = None;
+            return true;
+        }
+        false
     }
 }
 

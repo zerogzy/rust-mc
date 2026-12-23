@@ -11,6 +11,7 @@ pub mod icons;
 pub mod jei;
 pub mod menu;
 pub mod modgfx;
+pub mod modscreen;
 pub mod preview;
 pub mod raster;
 pub mod recipe_book;
@@ -88,6 +89,8 @@ pub struct Gui {
     pub mod_missing: std::collections::HashSet<String>,
     /// 发提示框收集事件用的事件总线（`None` 是全局的 `hooks::shared()`；测试用自己建的时设，mod-client-ui D6）。
     pub mod_hooks: Option<std::sync::Arc<sim::hooks::Hooks>>,
+    /// 容器界面里最早按下、还没松开的鼠标键（拖动事件用，mod-client-ui D5）。
+    pub mod_mouse_held: Option<u8>,
 }
 
 impl Gui {
@@ -131,6 +134,7 @@ impl Gui {
             mod_jars: None,
             mod_missing: Default::default(),
             mod_hooks: None,
+            mod_mouse_held: None,
         };
         g.load_lang(lang);
         g

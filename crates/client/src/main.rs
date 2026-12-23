@@ -1253,6 +1253,10 @@ impl App {
         if self.menu.is_some() || self.map.screen.is_some() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.chat.open.is_some()) {
             modkeys::release_all(modapi::client::ClientContent::of(&self.camera.lv.hooks));
         }
+        // 容器界面关着时没有拖动（界面开着时松开的键可能没送到，mod-client-ui D5）
+        if let Some(g) = self.gui.as_mut().filter(|g| g.screen.is_none()) {
+            g.mod_mouse_held = None;
+        }
         if self.args.ui_test.as_deref() == Some("appleskin:hud") && self.load_done.is_some() {
             modclient::ui_test_appleskin_tick(&mut self.camera.inv, self.camera.ticks);
         }
@@ -6225,10 +6229,20 @@ impl App {
             }
         }
         g.jei = jei;
+        // 鼠标先给模组（容器界面的鼠标事件，mod-client-ui D5），见 gui/modscreen.rs
+        use gui::modscreen::{MouseIn, dispatch};
+        let content = modapi::client::ClientContent::of(&self.camera.lv.hooks);
+        let creative = mode == GameMode::Creative;
         let used = match event {
-            _ if mine => true,
+            _ if mine => {
+                // 松开被 JEI 拿走时也要清掉模组的拖动键，不然之后每次移动都当成拖动
+                if let WindowEvent::MouseInput { state: ElementState::Released, .. } = event {
+                    g.mod_mouse_held = None;
+                }
+                true
+            }
             WindowEvent::CursorMoved { .. } => {
-                sc.mouse_move(inv, mx, my, self.shift);
+                dispatch(content, &mut sc, g, inv, mx, my, self.shift, creative, MouseIn::Move);
                 true
             }
             WindowEvent::MouseInput { state, button, .. } => {
@@ -6239,17 +6253,14 @@ impl App {
                     _ => None,
                 };
                 if let Some(b) = b {
-                    if *state == ElementState::Pressed {
-                        sc.mouse_down(g, inv, mx, my, b, self.shift, mode == GameMode::Creative);
-                    } else {
-                        sc.mouse_up(g, inv, mx, my, b, self.shift);
-                    }
+                    let m = if *state == ElementState::Pressed { MouseIn::Down(b) } else { MouseIn::Up(b) };
+                    dispatch(content, &mut sc, g, inv, mx, my, self.shift, creative, m);
                 }
                 true
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let y = wheel(&self.options, delta) as f32;
-                sc.wheel(inv, mx, my, y);
+                dispatch(content, &mut sc, g, inv, mx, my, self.shift, creative, MouseIn::Wheel(y));
                 true
             }
             WindowEvent::KeyboardInput { event: k, .. } => {

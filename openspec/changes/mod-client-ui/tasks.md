@@ -62,13 +62,13 @@
 
 ## 7. 按键（`client-extensions` 的「模组注册按键」其余 5 个场景、「查询按键有没有按下」，「模组在初始化时注册客户端内容」里"按键设置页的条目数"那一半）
 
-- [ ] 7.1 派子代理在 `crates/client/src/scenario_client_extensions.rs` 加这些场景；设置文件读写到 `rmc-test-` 临时目录，不碰 `run/options.json`。验证：测试能编译，运行时失败。
-- [ ] 7.2 实现 design.md D3：`crates/client/src/modkeys.rs`（26.3 键码对照表、启动时套用绑定、记点击）、`Options.mod_keys`、按键设置页列出和改绑、`main.rs` 键盘事件里记点击和打开界面时全部松开。单元测试：对照表和原版 26.3 `Options.java` 里的默认键逐个对上（`key.forward` 26 是 W、`key.left` 4 是 A、`key.inventory` 8 是 E、`key.jump` 44 是空格、`key.sneak` 225 是左 Shift、`key.sprint` 224 是左 Ctrl、`key.hotbar.1` 30 是 1、`key.togglePerspective` 62 是 F5）；旧设置文件（`crates/client` 现有的设置测试数据）读得进。验证：本组场景测试通过；`cargo test -p client --bins options`、`pages` 相关测试通过。提交。
+- [x] 7.1 派子代理在 `crates/client/src/scenario_client_extensions.rs` 加这些场景；设置文件读写到 `rmc-test-` 临时目录，不碰 `run/options.json`。验证：测试能编译，运行时失败。
+- [x] 7.2 实现 design.md D3：`crates/client/src/modkeys.rs`（26.3 键码对照表、启动时套用绑定、记点击）、`Options.mod_keys`、按键设置页列出和改绑、`main.rs` 键盘事件里记点击和打开界面时全部松开。单元测试：对照表和原版 26.3 `Options.java` 里的默认键逐个对上（`key.forward` 26 是 W、`key.left` 4 是 A、`key.inventory` 8 是 E、`key.jump` 44 是空格、`key.sneak` 225 是左 Shift、`key.sprint` 224 是左 Ctrl、`key.hotbar.1` 30 是 1、`key.togglePerspective` 62 是 F5）；旧设置文件（`crates/client` 现有的设置测试数据）读得进。验证：本组场景测试通过；`cargo test -p client --bins options`、`pages` 相关测试通过。提交。
 
 ## 8. 容器界面的鼠标事件和容器界面接口（`client-extensions` 的「容器界面的鼠标事件」「容器界面接口」；可砍，见开头）
 
-- [ ] 8.1 派子代理在 `crates/client/src/scenario_client_extensions.rs` 加「容器界面的鼠标事件」6 个、「容器界面接口」5 个。验证：测试能编译，运行时失败。
-- [ ] 8.2 实现 design.md D5：`Screen` 里把"点一格"提成一个方法；`crates/client/src/gui/modscreen.rs` 实现 `ContainerScreen`；鼠标分发提成不依赖窗口的函数，`main.rs` 原来调 `sc.mouse_down` / `mouse_move` / `mouse_up` / `wheel` 的地方换成调它；`Screen::wheel` 返回用掉了没有（这一步 `tweak_wheel` 还留着、仍然先调，行为不变）。验证：本组场景测试通过（"界面没用掉的滚轮触发"要在物品栏里没有可滚的东西时通过）；`cargo test -p client --bins screen` 现有测试不改、通过。提交。
+- [x] 8.1 派子代理在 `crates/client/src/scenario_client_extensions.rs` 加「容器界面的鼠标事件」6 个、「容器界面接口」5 个。验证：测试能编译，运行时失败。
+- [x] 8.2 实现 design.md D5：`Screen` 里把"点一格"提成一个方法；`crates/client/src/gui/modscreen.rs` 实现 `ContainerScreen`；鼠标分发提成不依赖窗口的函数，`main.rs` 原来调 `sc.mouse_down` / `mouse_move` / `mouse_up` / `wheel` 的地方换成调它；`Screen::wheel` 返回用掉了没有（这一步 `tweak_wheel` 还留着、仍然先调，行为不变）。验证：本组场景测试通过（"界面没用掉的滚轮触发"要在物品栏里没有可滚的东西时通过）；`cargo test -p client --bins screen` 现有测试不改、通过。提交。
 
 ## 9. Mouse Tweaks 搬成模组（`mousetweaks`；可砍，见开头；删老写法和加模组在同一个提交里）
 
