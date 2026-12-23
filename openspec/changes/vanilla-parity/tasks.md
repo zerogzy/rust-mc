@@ -96,11 +96,15 @@
 
 ## 9. 模型分层（能力 `mod-resources` 的「方块状态和模型的写法」）
 
-- [ ] 9.1 改之前导出对照数据（design.md D12）：用一次性的测试代码（不提交）把窗户 jar 里每个方块状态用到的模型、每个面的层（实心、镂空、半透明）写到系统临时目录下 `rmc-test-vp-layers-before.tsv`。再 grep 出断言旧行为的测试，列进本任务下面：`crates/assets/tests/scenario_mod_resources.rs` 的 `translucent_model_goes_to_translucent_layer`；`mods/mcwwindows/tests/jar_coverage.rs` 里检查 `render_type` 取值的那一段。验证：导出文件的行数大于 0；清单写在本任务下面。
-- [ ] 9.2 派子代理改 `crates/assets/tests/scenario_mod_resources.rs`："半透明的模型画在半透明层"的测试按新内容改（模型不写 `render_type`，贴图透明度 128），再加 3 个新场景（写了 render_type 也按贴图分层、一个模型里的面各算各的、force_translucent），"变体旋转"不动。测试模组的 jar 用文件里现有的 `write_jar` 现场拼，贴图用代码生成 PNG（16×16，按场景写的透明度）。验证：测试能编译；"写了 render_type 也按贴图分层"因为还没实现而失败。
-- [ ] 9.3 实现（design.md D9）：删掉读 `render_type` 的代码；`Tex::transparency` 的取整照 `SpriteContents.computeTransparency`。单元测试：uv 不在像素边界上时下界取 floor、上界取 ceil；uv 左右颠倒（u0 大于 u1）时取最小最大；动画贴图只有第二帧有透明像素时也算。`jar_coverage.rs` 里检查 `render_type` 取值的那一段删掉（26.3 不读这个键），提交说明里写明。验证：`cargo test -p assets --lib --test scenario_mod_resources` 通过；提交前 `cargo test -p assets`、`cargo test -p mcwwindows`、`cargo test -p client` 通过。
-- [ ] 9.4 改之后再导出一次（`rmc-test-vp-layers-after.tsv`），和 9.1 的比，把换了层的面按模型列进 `review.md`（哪个模型、哪个面、从哪层到哪层），测完删掉两个临时文件。验证：`review.md` 里有这张表（没有换层的也写明"没有"）。
-- [ ] 9.5 提交前自查（同 2.4 的三项）。验证：查出的问题已改掉。
+- [x] 9.1 改之前导出对照数据（design.md D12）：用一次性的测试代码（不提交）把窗户 jar 里每个方块状态用到的模型、每个面的层（实心、镂空、半透明）写到系统临时目录下 `rmc-test-vp-layers-before.tsv`。再 grep 出断言旧行为的测试，列进本任务下面：`crates/assets/tests/scenario_mod_resources.rs` 的 `translucent_model_goes_to_translucent_layer`；`mods/mcwwindows/tests/jar_coverage.rs` 里检查 `render_type` 取值的那一段。验证：导出文件的行数大于 0；清单写在本任务下面。
+  导出：一次性测试 `crates/assets/tests/rmc_tmp_layers.rs`（不提交，9.4 用完删），每行是模型、x、y、uvlock、朝向、贴图、四个角、层；改之前 163370 行（2026-12-24）。
+  清单（grep `render_type`）：
+  - `crates/assets/tests/scenario_mod_resources.rs` 的 `translucent_model_goes_to_translucent_layer`：断言"写了 render_type 就按它分层"，随需求改写，9.2 的子代理改。
+  - `mods/mcwwindows/tests/jar_coverage.rs` 181～185 行检查 `render_type` 取值认不认识的那一段和 `RENDER_TYPES`：26.3 不读这个键，删掉，主代理在 9.3 删、提交说明里写明；`MODEL_KEYS` 里的 `"render_type"` 留着（jar 里确实有这个键，只是不读）。
+- [x] 9.2 派子代理改 `crates/assets/tests/scenario_mod_resources.rs`："半透明的模型画在半透明层"的测试按新内容改（模型不写 `render_type`，贴图透明度 128），再加 3 个新场景（写了 render_type 也按贴图分层、一个模型里的面各算各的、force_translucent），"变体旋转"不动。测试模组的 jar 用文件里现有的 `write_jar` 现场拼，贴图用代码生成 PNG（16×16，按场景写的透明度）。验证：测试能编译；"写了 render_type 也按贴图分层"因为还没实现而失败。
+- [x] 9.3 实现（design.md D9）：删掉读 `render_type` 的代码；`Tex::transparency` 的取整照 `SpriteContents.computeTransparency`。单元测试：uv 不在像素边界上时下界取 floor、上界取 ceil；uv 左右颠倒（u0 大于 u1）时取最小最大；动画贴图只有第二帧有透明像素时也算。`jar_coverage.rs` 里检查 `render_type` 取值的那一段删掉（26.3 不读这个键），提交说明里写明。验证：`cargo test -p assets --lib --test scenario_mod_resources` 通过；提交前 `cargo test -p assets`、`cargo test -p mcwwindows`、`cargo test -p client` 通过。
+- [x] 9.4 改之后再导出一次（`rmc-test-vp-layers-after.tsv`），和 9.1 的比，把换了层的面按模型列进 `review.md`（哪个模型、哪个面、从哪层到哪层），测完删掉两个临时文件。验证：`review.md` 里有这张表（没有换层的也写明"没有"）。
+- [x] 9.5 提交前自查（同 2.4 的三项）。验证：查出的问题已改掉。
 - [ ] 9.6 这一组提交后量一次（design.md D11）：先 `cargo build --release -p client`，看 `client.exe` 的修改时间是刚才；客户端启动、进世界、平均帧时间、1% 低帧，和 main 比，按 1.3 定的判法。验证：`bench.md` 里有这一组的数字，在线内；没过线的已经在这一组处理，或者连续 3 次改动都看不出差别后报告了用户。
 - [ ] 9.7 源码对照：对照 design.md D9 列的源文件。验证：`review.md` 里有这一组的对照意见和处理。
 

@@ -56,3 +56,20 @@
 5. `PlaceBlock` 的文档注释还写着"还没写进世界"。采纳，改成发事件时已经悄悄写上。
 
 对上了的：快照的格子和顺序、取消时倒着还原用 UPDATE_ALL、命令马上执行、主格没动时撤掉悄悄写的再正式放、调用方取消不扣物品不出声、没有处理器时不变。
+
+### 第 9 组换层对照（9.4）
+
+窗户 jar 每个方块状态用到的模型、每个面，改前改后各导出 163370 行，逐行一一对应（键是模型、x、y、uvlock、朝向、贴图、四个角）。换了层的 138706 个面：
+
+| 模型 | 面数 | 从 → 到 | 原因 |
+|---|---|---|---|
+| `mcwwindows:block/window/*` | 42728 | 镂空 → 实心 | jar 写了 `render_type: cutout`，贴图本身不透明（木头、原木、石头、砖、模组的百叶窗和窗帘贴图，共 133 张） |
+| `mcwwindows:block/window_barred/*` | 33516 | 镂空 → 实心 | 同上 |
+| `mcwwindows:block/curtain/*` | 26880 | 镂空 → 实心 | 同上 |
+| `mcwwindows:block/resizeable/*` | 17248 | 镂空 → 实心 | 同上 |
+| `mcwwindows:block/blinds/*` | 13920 | 镂空 → 实心 | 同上 |
+| `mcwwindows:block/shutter/*` | 2432 | 镂空 → 实心 | 同上 |
+| `mcwwindows:block/gothic/*` | 1974 | 镂空 → 实心 | 同上 |
+| `mcwwindows:block/window/one_way_glass`、`one_way_glass_pane`（x=0，y=0/90/180/270 各 1 面） | 8 | 半透明 → 实心 | jar 写了 `render_type: translucent`，贴图 `mcwwindows:block/one_way_glass` 这几个面 uv 盖住的是不透明的部分 |
+
+没有面换进镂空层或半透明层。没换层的：实心 5688、镂空 18136、半透明 840 个面（贴图确实有透明像素的照旧）。
