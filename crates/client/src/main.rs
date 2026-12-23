@@ -55,6 +55,8 @@ mod scenario_mod_resources;
 mod scenario_mcwwindows;
 #[cfg(test)]
 mod scenario_incontrol_rules;
+#[cfg(test)]
+mod scenario_block_entity;
 mod sound;
 mod inventory;
 mod curio;

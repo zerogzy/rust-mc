@@ -30,3 +30,5 @@ pub use sim::mob::Kind;
 pub use sim::vitals::Effect;
 pub use world::blocks::reg;
 pub use world::{AIR, BlockId, id_of};
+// 方块实体和通用容器（mod-item-blockentity，design.md D4、D7）
+pub use sim::block_entity::{BlockEntityType, OpenerFn};
