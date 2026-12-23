@@ -81,6 +81,7 @@ impl Fx {
                 }
                 Lv::Pop { pos, stack } => self.world.pop_resource(pos, stack),
                 Lv::Throw { pos, vel, stack } => self.world.spawn_item(pos, vel, stack, 10),
+                Lv::Scatter { pos, stack } => self.world.scatter_from(pos, stack),
                 Lv::Sound { pos, name, volume, pitch } => self.sounds.play(if name.starts_with("entity.lightning") { SND_WEATHER } else { SND_BLOCK }, &name, Some(pos.as_vec3()), volume, pitch),
                 Lv::Rouse { .. } => {}
                 Lv::Cry { pos, name, volume, pitch } => self.sounds.play(SND_NEUTRAL, name, Some(pos.as_vec3()), volume, pitch),

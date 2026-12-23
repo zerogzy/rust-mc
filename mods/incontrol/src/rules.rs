@@ -162,14 +162,24 @@ enum Herd {
     None,
 }
 
+/// `give`、`drop` 里的一项（`Tools.parseStackWithFactor` 读出来的 `Pair<Float, ItemStack>`）：物品、数量、权重、是不是空的。
+/// 空的（`{"empty": ...}`）时 `item` 是空串。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pick {
+    pub item: String,
+    pub count: i32,
+    pub weight: f32,
+    pub empty: bool,
+}
+
 /// 要做的事。
 #[derive(Clone, Debug, Default)]
 pub struct Acts {
     pub message: Option<String>,
-    /// 给玩家（物品, 数量）。
-    pub give: Vec<(String, u8)>,
-    /// 掉在那个位置。
-    pub drop: Vec<(String, u8)>,
+    /// 给玩家：几项里挑一项（design.md D6）。
+    pub give: Vec<Pick>,
+    /// 掉在那个位置：几项里挑一项。
+    pub drop: Vec<Pick>,
     /// 打玩家几点。
     pub damage: f32,
     /// 着火几秒。
@@ -340,32 +350,74 @@ pub fn load(dir: &Path) -> (Rules, Vec<String>) {
     (out, said)
 }
 
+/// `drop` 最多拆成几条 `Drop`（每条最多 255 个）：规则里写了离谱的数量时不卡死（design.md D6）。
+pub const DROP_SPLIT_MAX: i32 = 64;
+
+/// `give`、`drop` 挑一项：没有项不挑；只有一项用它，不抽随机数；几项照 `getRandomItem` 抽（[`choose`]）。
+/// 挑中的是空的、或者数量小于等于 0 时返回 None（原模组 `Inventory.add` 返回 false、`spawnAtLocation` 返回 null，什么也不发生）。
+fn pick(list: &[Pick], ctx: &mut Ctx) -> Option<(Stack, i32)> {
+    let p = match list {
+        [] => return None,
+        [one] => one,
+        _ => {
+            let total: f32 = list.iter().map(|p| p.weight).sum();
+            choose(list, ctx.random() * total)?
+        }
+    };
+    if p.empty || p.count <= 0 {
+        return None;
+    }
+    Some((Stack::named(&p.item, 1)?, p.count))
+}
+
+/// `RuleBase.getRandomItem`：`r` 已经是随机数乘权重总和；按书写顺序 `r <= 权重` 就挑它，否则减掉看下一项，都没挑中是 None。
+pub fn choose(list: &[Pick], mut r: f32) -> Option<&Pick> {
+    for p in list {
+        if r <= p.weight {
+            return Some(p);
+        }
+        r -= p.weight;
+    }
+    None
+}
+
 /// 玩家操作类规则的动作换成命令（design.md D10），`at` 是发生事的那一格。
-/// 顺序和改写前一样：提示、给东西、掉东西、扣血、着火、效果、换方块。
+/// 顺序照原模组 `RuleBase.addActions` 登记动作的顺序：效果、着火、扣血、提示、给东西、掉东西、换方块
+/// （扣血能打死玩家时先死后给，给的东西进了掉空的物品栏）。
 pub fn commands(acts: &Acts, at: IVec3, ctx: &mut Ctx) {
     use modapi::Cmd;
-    if let Some(m) = &acts.message {
-        ctx.cmd(Cmd::Message(m.clone()));
-    }
-    for (n, k) in &acts.give {
-        if let Some(s) = Stack::named(n, *k) {
-            ctx.cmd(Cmd::Give(s));
+    for (n, t, amp) in &acts.potion {
+        if let Some(e) = modapi::Effect::parse(n) {
+            ctx.cmd(Cmd::Potion(e, *t, *amp));
         }
-    }
-    for (n, k) in &acts.drop {
-        if let Some(s) = Stack::named(n, *k) {
-            ctx.cmd(Cmd::Drop(at, s));
-        }
-    }
-    if acts.damage > 0.0 {
-        ctx.cmd(Cmd::Damage(acts.damage));
     }
     if acts.fire > 0 {
         ctx.cmd(Cmd::Fire(acts.fire));
     }
-    for (n, t, amp) in &acts.potion {
-        if let Some(e) = modapi::Effect::parse(n) {
-            ctx.cmd(Cmd::Potion(e, *t, *amp));
+    if acts.damage > 0.0 {
+        ctx.cmd(Cmd::Damage(acts.damage));
+    }
+    if let Some(m) = &acts.message {
+        ctx.cmd(Cmd::Message(m.clone()));
+    }
+    // addGiveAction：`Inventory.add` 不成功就在玩家身上 `spawnAtLocation` 一整份（原模组这样，放进去一部分也再掉一整份）
+    if let Some((s, count)) = pick(&acts.give, ctx) {
+        ctx.cmd(Cmd::InventoryAdd { item: s, count, or_else: vec![Cmd::SpawnAtPlayer { item: s, count, dy: 1.05 }] });
+    }
+    // addDropAction：一个掉落物装下全部；我们一个最多 255 个，拆成几条，最多 DROP_SPLIT_MAX 条
+    if let Some((s, count)) = pick(&acts.drop, ctx) {
+        let mut left = count;
+        for _ in 0..DROP_SPLIT_MAX {
+            if left <= 0 {
+                break;
+            }
+            let n = left.min(255);
+            ctx.cmd(Cmd::Drop(at, Stack { count: n as u8, ..s }));
+            left -= n;
+        }
+        if left > 0 {
+            // 和规则写错的提示一样打印（modapi 没有日志接口）
+            eprintln!("InControl：drop {count} 个 {} 超过上限 {}，多出的 {left} 个丢掉", s.name(), DROP_SPLIT_MAX * 255);
         }
     }
     if let Some(id) = acts.set_block {
@@ -393,34 +445,85 @@ fn expr(v: &Value) -> Result<Expr, String> {
     Expr::parse(v).ok_or_else(|| format!("{v} 不是表达式"))
 }
 
-/// "minecraft:diamond" / "3 minecraft:diamond" / {"item": ..., "count": n}
-fn stack(v: &Value) -> Result<(String, u8), String> {
-    let (n, k) = match v {
+/// `give`、`drop` 的一项（design.md D6）。
+/// 字符串照 `Tools.parseStackWithFactor(String)`："0.5=minecraft:diamond" 前面是权重（解析不了取 1.0），否则整串是物品 id，数量 1。
+/// 对象照 `parseStackWithFactor(JsonObject)`、`parseStack(JsonObject)`：有 `empty` 就是空的；`item` 是 id；`count` 照 gson
+/// `getAsInt`，不写是 1；`factor` 是权重，不写是 1.0。认不出的 id、带 `{` 的组件写法、超出 32 位的数量报错。
+fn stack(v: &Value) -> Result<Pick, String> {
+    let known = |n: &str| if Stack::named(n, 1).is_some() { Ok(n.to_string()) } else { Err(format!("没有物品 {n}")) };
+    match v {
         Value::Object(o) => {
-            let k = match o.get("count") {
-                None => 1,
-                Some(c) => num(c).filter(|f| (1.0..=64.0).contains(f)).ok_or_else(|| format!("count {c} 要是 1 到 64"))? as u8,
+            let weight = match o.get("factor") {
+                None => 1.0,
+                Some(f) => num(f).ok_or_else(|| format!("factor {f} 不是数字"))? as f32,
             };
-            (o.get("item").and_then(Value::as_str).unwrap_or("").to_string(), k)
+            if o.contains_key("empty") {
+                return Ok(Pick { item: String::new(), count: 1, weight, empty: true });
+            }
+            let item = match o.get("item") {
+                Some(Value::String(s)) => known(s)?,
+                Some(Value::Number(n)) => known(&n.to_string())?,
+                Some(x) => return Err(format!("item {x} 不是物品")),
+                None => return Err(format!("{v} 没写 item")),
+            };
+            let count = match o.get("count") {
+                None => 1,
+                Some(c) => gson_int(c).ok_or_else(|| format!("count {c} 不是 32 位整数"))?,
+            };
+            Ok(Pick { item, count, weight, empty: false })
+        }
+        Value::String(s) => {
+            let i = s.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(s.len());
+            let (weight, id) = match s[i..].strip_prefix('=') {
+                Some(rest) => (s[..i].parse::<f32>().unwrap_or(1.0), rest),
+                None => (1.0, s.as_str()),
+            };
+            Ok(Pick { item: known(id)?, count: 1, weight, empty: false })
+        }
+        _ => Err(format!("{v} 不是物品")),
+    }
+}
+
+/// loot.json 的 `item`：物品名。写法和检查照改写 give 之前的（"名字"、"3 名字"、`{"item": ..., "count": n}`，
+/// 数量要是 1 到 64，但不用），这次不动（原模组 `LootRule.getItems` 用 `Tools.parseStack`，等迁移掉落规则时再对照）。
+fn loot_item(v: &Value) -> Result<String, String> {
+    let n = match v {
+        Value::Object(o) => {
+            if let Some(c) = o.get("count") {
+                num(c).filter(|f| (1.0..=64.0).contains(f)).ok_or_else(|| format!("count {c} 要是 1 到 64"))?;
+            }
+            o.get("item").and_then(Value::as_str).unwrap_or("").to_string()
         }
         _ => {
             let s = v.as_str().ok_or_else(|| format!("{v} 不是物品"))?.trim();
             match s.split_once(' ') {
                 Some((k, n)) if k.parse::<u32>().is_ok() => {
-                    let k: u32 = k.parse().unwrap();
-                    if !(1..=64).contains(&k) {
+                    if !(1..=64).contains(&k.parse::<u32>().unwrap()) {
                         return Err(format!("{s} 的数量要是 1 到 64"));
                     }
-                    (n.trim().to_string(), k as u8)
+                    n.trim().to_string()
                 }
-                _ => (s.to_string(), 1),
+                _ => s.to_string(),
             }
         }
     };
     if Stack::named(&n, 1).is_none() {
         return Err(format!("没有物品 {n}"));
     }
-    Ok((n, k))
+    Ok(n)
+}
+
+/// gson `JsonPrimitive.getAsInt`：数字截掉小数部分，能解析成整数的字符串也行；超出 32 位、别的写法返回 None（design.md D6）。
+fn gson_int(v: &Value) -> Option<i32> {
+    match v {
+        Value::Number(n) => {
+            let f = n.as_i64().map(|i| i as f64).or_else(|| n.as_f64())?;
+            let t = f.trunc();
+            (t >= i32::MIN as f64 && t <= i32::MAX as f64).then_some(t as i32)
+        }
+        Value::String(s) => s.parse::<i32>().ok(),
+        _ => None,
+    }
 }
 
 fn list(v: &Value) -> Vec<&Value> {
@@ -581,7 +684,7 @@ fn parse(v: &Value) -> Result<Rule, String> {
                     }
                 };
                 for s in list(v) {
-                    let (n, _) = stack(s)?;
+                    let n = loot_item(s)?;
                     a.add.push((n, lo, hi.max(lo)));
                 }
             }
@@ -637,7 +740,7 @@ mod tests {
             r#"{"item": "minecraft:diamond", "itemcount": "a-b"}"#,
             r#"{"item": "minecraft:diamond", "itemcount": 3}"#,
             r#"{"give": {"item": "minecraft:diamond", "count": "x"}}"#,
-            r#"{"give": {"item": "minecraft:diamond", "count": 65}}"#,
+            // 前面带数量的旧写法：整串当物品 id，认不出（design.md D6）
             r#"{"give": "100 minecraft:diamond"}"#,
             r#"{"give": "0 minecraft:diamond"}"#,
             r#"{"item": "minecraft:diamond", "itemcount": "2-200"}"#,
@@ -656,9 +759,137 @@ mod tests {
         // itemcount 下限 0 保留（可能不掉），上限 64 能过
         let ok = one(r#"{"item": "minecraft:diamond", "itemcount": "0-64"}"#).unwrap();
         assert_eq!(ok.acts.add, [("minecraft:diamond".to_string(), 0, 64)]);
-        // 两种写法的数量上下限一样：1 到 64
-        let ok = one(r#"{"give": ["64 minecraft:diamond", {"item": "minecraft:diamond", "count": 64}, "1 minecraft:diamond"]}"#).unwrap();
-        assert_eq!(ok.acts.give, [("minecraft:diamond".to_string(), 64), ("minecraft:diamond".to_string(), 64), ("minecraft:diamond".to_string(), 1)]);
+        // 数量没有上下限（照 gson getAsInt 读成 i32，design.md D6）；字符串写法数量是 1
+        let ok = one(r#"{"give": [{"item": "minecraft:diamond", "count": 65}, {"item": "minecraft:diamond", "count": 0}, "minecraft:diamond"]}"#).unwrap();
+        assert_eq!(ok.acts.give.iter().map(|p| p.count).collect::<Vec<_>>(), [65, 0, 1]);
+    }
+
+    fn give_of(j: &str) -> Result<Vec<Pick>, String> {
+        parse(&serde_json::from_str::<Value>(j).unwrap()).map(|r| r.acts.give)
+    }
+
+    fn diamond(count: i32, weight: f32) -> Pick {
+        Pick { item: "minecraft:diamond".into(), count, weight, empty: false }
+    }
+
+    /// 字符串写法照 `parseStackWithFactor(String)`：`数字和点=` 前面是权重，解析不了取 1.0；否则整串是 id。
+    #[test]
+    fn stack_string_factor() {
+        assert_eq!(give_of(r#"{"give": "0.5=minecraft:diamond"}"#).unwrap(), [diamond(1, 0.5)]);
+        assert_eq!(give_of(r#"{"give": "3=minecraft:diamond"}"#).unwrap(), [diamond(1, 3.0)]);
+        assert_eq!(give_of(r#"{"give": "1.2.3=minecraft:diamond"}"#).unwrap(), [diamond(1, 1.0)], "解析不了的权重取 1.0");
+        assert_eq!(give_of(r#"{"give": "=minecraft:diamond"}"#).unwrap(), [diamond(1, 1.0)]);
+        assert_eq!(give_of(r#"{"give": "minecraft:diamond"}"#).unwrap(), [diamond(1, 1.0)]);
+        // 前面不全是数字和点：整串当 id，认不出
+        assert!(give_of(r#"{"give": "x=minecraft:diamond"}"#).is_err());
+        // 组件写法：认不出物品
+        assert!(give_of(r#"{"give": "minecraft:diamond{a:1}"}"#).is_err());
+    }
+
+    /// 对象写法照 `parseStackWithFactor(JsonObject)`、`parseStack(JsonObject)`，`count` 照 gson `getAsInt`。
+    #[test]
+    fn stack_object() {
+        assert_eq!(give_of(r#"{"give": {"item": "minecraft:diamond", "count": 3.7}}"#).unwrap(), [diamond(3, 1.0)]);
+        assert_eq!(give_of(r#"{"give": {"item": "minecraft:diamond", "count": -3.7}}"#).unwrap(), [diamond(-3, 1.0)]);
+        assert_eq!(give_of(r#"{"give": {"item": "minecraft:diamond", "count": "5"}}"#).unwrap(), [diamond(5, 1.0)]);
+        assert_eq!(give_of(r#"{"give": {"item": "minecraft:diamond", "factor": 2.5}}"#).unwrap(), [diamond(1, 2.5)]);
+        assert_eq!(give_of(r#"{"give": {"item": "minecraft:diamond", "count": 2147483647}}"#).unwrap(), [diamond(i32::MAX, 1.0)]);
+        for bad in [
+            r#"{"give": {"item": "minecraft:diamond", "count": "x"}}"#,
+            r#"{"give": {"item": "minecraft:diamond", "count": "3.7"}}"#,
+            r#"{"give": {"item": "minecraft:diamond", "count": 2147483648}}"#,
+            r#"{"give": {"item": "minecraft:diamond", "count": -1e10}}"#,
+            r#"{"give": {"item": "minecraft:diamond", "count": true}}"#,
+            r#"{"give": {"item": "minecraft:no_such_item"}}"#,
+            r#"{"give": {"count": 3}}"#,
+            r#"{"give": {"item": "minecraft:diamond", "factor": "x"}}"#,
+        ] {
+            assert!(give_of(bad).is_err(), "应报错：{bad}");
+        }
+        // 有 empty 就是空的，别的键不看
+        let e = give_of(r#"{"give": [{"empty": true, "factor": 3}, {"empty": false, "item": "x"}]}"#).unwrap();
+        assert!(e.iter().all(|p| p.empty) && e[0].weight == 3.0);
+    }
+
+    /// 坏数据：give、drop 写成数字、null、嵌套数组时报错，不崩。
+    #[test]
+    fn stack_bad_shapes() {
+        for bad in [r#"{"give": 5}"#, r#"{"give": null}"#, r#"{"give": [["minecraft:diamond"]]}"#, r#"{"drop": [1, 2]}"#, r#"{"drop": null}"#] {
+            assert!(parse(&serde_json::from_str::<Value>(bad).unwrap()).is_err(), "应报错：{bad}");
+        }
+    }
+
+    /// `getRandomItem`：`r <= 权重` 就挑它，否则减掉看下一项；都没挑中是 None。
+    #[test]
+    fn choose_weighted() {
+        let list = [diamond(1, 1.0), diamond(2, 1.0)];
+        assert_eq!(choose(&list, 0.0).unwrap().count, 1);
+        assert_eq!(choose(&list, 1.0).unwrap().count, 1, "等于权重算挑中");
+        assert_eq!(choose(&list, 1.5).unwrap().count, 2);
+        assert_eq!(choose(&list, 2.0).unwrap().count, 2);
+        assert!(choose(&list, 2.5).is_none());
+        let zero = [diamond(1, 0.0), diamond(2, 0.0)];
+        assert_eq!(choose(&zero, 0.0).unwrap().count, 1, "权重全是 0 时 r 是 0，挑第一项");
+    }
+
+    /// 跑一遍 `commands`，返回（随机数的新状态，交出的命令）。
+    fn run(json: &str) -> (u64, Vec<modapi::Cmd>) {
+        let acts = parse(&serde_json::from_str::<Value>(json).unwrap()).unwrap().acts;
+        let w = modtest::Flat::default();
+        let c = census(0, 0);
+        let mut ctx = Ctx::new(&w, World { clock: 6000, rain: false, thunder: false }, &c, 7, 1);
+        commands(&acts, IVec3::new(1, 2, 3), &mut ctx);
+        ctx.finish()
+    }
+
+    /// give 交出 `InventoryAdd`，放不全时 `SpawnAtPlayer` 一整份（`addGiveAction`）；只有一项时不抽随机数。
+    #[test]
+    fn give_commands() {
+        use modapi::Cmd;
+        let (rng, cmds) = run(r#"{"give": {"item": "minecraft:diamond", "count": 100}}"#);
+        assert_eq!(rng, 7, "只有一项不抽随机数");
+        let s = Stack::named("diamond", 1).unwrap();
+        assert_eq!(cmds, [Cmd::InventoryAdd { item: s, count: 100, or_else: vec![Cmd::SpawnAtPlayer { item: s, count: 100, dy: 1.05 }] }]);
+        // 几项时抽一次随机数，只交一条
+        let (rng, cmds) = run(r#"{"give": ["minecraft:diamond", "minecraft:emerald"]}"#);
+        assert_ne!(rng, 7);
+        assert_eq!(cmds.len(), 1);
+        // 挑中的是空的、数量是 0 或负数：不交命令
+        for j in [r#"{"give": {"empty": true}}"#, r#"{"give": [{"empty": 1}, {"empty": 2}]}"#, r#"{"give": {"item": "minecraft:diamond", "count": 0}}"#, r#"{"drop": {"item": "minecraft:diamond", "count": -2147483648}}"#] {
+            assert!(run(j).1.is_empty(), "不应交命令：{j}");
+        }
+    }
+
+    /// 动作的顺序照 `RuleBase.addActions`：效果、着火、扣血、提示、给东西、掉东西、换方块。
+    #[test]
+    fn commands_order() {
+        use modapi::Cmd;
+        let (_, cmds) = run(r#"{"potion": "minecraft:speed,100,1", "fire": 3, "damage": 2, "message": "m", "give": "minecraft:diamond", "drop": "minecraft:dirt", "setblock": "minecraft:stone"}"#);
+        let order: Vec<&str> = cmds
+            .iter()
+            .map(|c| match c {
+                Cmd::Potion(..) => "potion",
+                Cmd::Fire(_) => "fire",
+                Cmd::Damage(_) => "damage",
+                Cmd::Message(_) => "message",
+                Cmd::InventoryAdd { .. } => "give",
+                Cmd::Drop(..) => "drop",
+                Cmd::SetBlock(..) => "setblock",
+                _ => "?",
+            })
+            .collect();
+        assert_eq!(order, ["potion", "fire", "damage", "message", "give", "drop", "setblock"]);
+    }
+
+    /// drop 超过 255 个拆成几条，最多 64 条；`i32::MAX` 不卡（design.md D6）。
+    #[test]
+    fn drop_commands() {
+        use modapi::Cmd;
+        let counts = |cmds: &[Cmd]| cmds.iter().map(|c| if let Cmd::Drop(p, s) = c { assert_eq!(*p, IVec3::new(1, 2, 3)); s.count as i32 } else { panic!("{c:?}") }).collect::<Vec<_>>();
+        assert_eq!(counts(&run(r#"{"drop": {"item": "minecraft:diamond", "count": 300}}"#).1), [255, 45]);
+        let big = counts(&run(r#"{"drop": {"item": "minecraft:diamond", "count": 2147483647}}"#).1);
+        assert_eq!(big.len(), DROP_SPLIT_MAX as usize);
+        assert!(big.iter().all(|&n| n == 255));
     }
 
     #[test]
