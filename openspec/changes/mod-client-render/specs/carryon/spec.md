@@ -131,7 +131,7 @@
 
 ### Requirement: 手臂姿势
 
-照 `HumanoidModelMixin#onSetupAnimations`。搬着东西、不在游泳或滑翔姿势时，模组 SHALL 把两条手臂摆成往前端着：`x` 取 1.0，潜行加 0.2，搬的不是方块再加 0.3；`offset` 取 (形状宽 - 1) / 1.5 和 0.2 里小的那个；右臂 `x_rot` 是 -x、`y_rot` 是 offset、`z_rot` 是 -0.05；左臂 `x_rot` 是 -x、`y_rot` 是 -offset、`z_rot` 是 0.05。别的情况 SHALL 不改手臂。
+照 `HumanoidModelMixin#onSetupAnimations`。搬着东西、不在游泳或滑翔姿势时，模组 SHALL 把两条手臂摆成往前端着：`x` 取 1.0，潜行加 0.2，搬的不是方块再加 0.3；`offset` 取 (渲染宽 - 1) / 1.5 和 0.2 里小的那个（渲染宽照 `CarryRenderHelper#getRenderWidth`：方块是形状的宽，动物是实体宽 × 0.9）；右臂 `x_rot` 是 -x、`y_rot` 是 offset、`z_rot` 是 -0.05；左臂 `x_rot` 是 -x、`y_rot` 是 -offset、`z_rot` 是 0.05。别的情况 SHALL 不改手臂。
 
 #### Scenario: 站着搬熔炉
 
@@ -145,8 +145,8 @@
 
 #### Scenario: 搬着羊
 
-- **WHEN** 玩家站着搬一只羊（宽 0.9）
-- **THEN** 两臂的 `x_rot` 都是 -1.3；右臂的 `y_rot` 是 -0.1 / 1.5，左臂的是 0.1 / 1.5
+- **WHEN** 玩家站着搬一只羊（宽 0.9，渲染宽 0.81）
+- **THEN** 两臂的 `x_rot` 都是 -1.3；右臂的 `y_rot` 是 -0.19 / 1.5，左臂的是 0.19 / 1.5
 
 #### Scenario: 游泳姿势不改
 
