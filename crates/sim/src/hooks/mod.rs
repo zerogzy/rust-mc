@@ -623,7 +623,7 @@ impl<'w> Ctx<'w> {
     /// 世界里活着的某种生物几只；None = 全部。
     pub fn count(&self, kind: Option<Kind>) -> usize {
         match kind {
-            Some(k) => self.census.get(k as usize).copied().unwrap_or(0) as usize,
+            Some(k) => self.census.get(k.index()).copied().unwrap_or(0) as usize,
             None => self.census.iter().map(|&n| n as usize).sum(),
         }
     }

@@ -546,6 +546,8 @@ fn look(m: &Mob, night: bool) -> Look {
         Kind::Sparrow => ("sparrow", "sparrow".into(), 1.0),
         Kind::Scarecrow => ("scarecrow", "scarecrow".into(), 1.0),
         Kind::Turkey => ("turkey", if baby { "turkey_baby".into() } else { format!("turkey_{}", v % 4 + 1) }, small(0.8, 0.5)),
+        // 模组类型在 frame 里走 modmobs，到不了这里（mod-entities design.md D10）
+        _ => ("", String::new(), 1.0),
     };
     Look { model, skin, scale, extra }
 }
@@ -802,6 +804,8 @@ fn animate(p: &mut Pose, m: &Mob, pt: f32, night: bool, clock: f32) -> f32 {
                 p.hide(B::RFeather);
             }
         }
+        // 模组类型在 frame 里走 modmobs，到不了这里（mod-entities design.md D10）
+        _ => {}
     }
     0.0
 }

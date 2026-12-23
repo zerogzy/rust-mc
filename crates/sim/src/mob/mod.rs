@@ -856,6 +856,8 @@ impl Mobs {
                 }
             }
             Kind::Wolf | Kind::Fox | Kind::Cat | Kind::Coyote | Kind::Badger | Kind::Squirrel | Kind::Bee | Kind::Rat | Kind::Sparrow | Kind::Scarecrow => {}
+            // 模组类型：只有上面缰绳、鞍那一段（mod-entities design.md D8）
+            _ => {}
         }
     }
 
@@ -1478,12 +1480,12 @@ struct HookState {
     world: crate::hooks::World,
 }
 
-/// 每种活着的生物几只（按 Kind as usize）。
+/// 每种活着的生物几只（按 `Kind::index`）。
 fn count_alive(list: &[Mob], out: &mut Vec<u32>) {
     out.clear();
-    out.resize(kind::ALL.len(), 0);
+    out.resize(Kind::count(), 0);
     for m in list.iter().filter(|m| m.alive()) {
-        out[m.kind as usize] += 1;
+        out[m.kind.index()] += 1;
     }
 }
 

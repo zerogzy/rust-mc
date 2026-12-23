@@ -1062,7 +1062,7 @@ impl App {
                     let at = c.player.pos;
                     let id = c.mobs.spawn(sim::mob::Kind::Reindeer, at, false, false);
                     for k in sim::mob::kind::ALL {
-                        c.mobs.spawn(k, at + glam::DVec3::new(k as u8 as f64 - 9.0, 0.0, 12.0), false, false);
+                        c.mobs.spawn(k, at + glam::DVec3::new(k.index() as f64 - 9.0, 0.0, 12.0), false, false);
                     }
                     c.ride = Some(id);
                     c.camera_type = camera::CameraType::ThirdBack;

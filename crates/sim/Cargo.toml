@@ -16,3 +16,5 @@ serde_json.workspace = true
 modtest = { path = "../modtest" }
 # 场景测试 scenario_mod_resources 在临时目录里现场拼假模组 jar
 zip = { workspace = true }
+# 场景测试 scenario_entity_types_builtin 只装 incontrol（mod-entities design.md D14）
+incontrol = { path = "../../mods/incontrol" }
