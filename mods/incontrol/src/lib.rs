@@ -4,7 +4,7 @@
 
 pub mod rules;
 
-use modapi::{Actor, BreakBlock, Ctx, IVec3, LeftClickBlock, MobDrops, MobSpawn, ModDef, PlaceBlock, PlayerTick, Prio, Registrar, Stack, UseItemOn, Who, Why};
+use modapi::{Actor, AttachKey, AttachmentType, BreakBlock, Cmd, Ctx, Holder, IVec3, LeftClickBlock, MobDrops, MobSpawn, ModDef, PlaceBlock, PlayerTick, Prio, Registrar, Stack, UseItemOn, Who, Why};
 use rules::{Ask, List, Rule, Rules, Someone, Verdict};
 use std::sync::Arc;
 
@@ -15,6 +15,8 @@ pub static MOD: ModDef = ModDef { id: "incontrol", deps: &[], init };
 /// `breakevents` → 破坏方块，`placeevents` → 放置，`leftclicks` → 左键方块，`rightclicks` → 右键方块，
 /// `effects` → 玩家每刻，`spawn` → 自然生成的生物生成，`loot` → 生物掉落。规则写错的打印出来。
 pub fn init(r: &mut Registrar) {
+    // 玩家效果规则的刻数（原模组 `ForgeEventHandlers.tickCounters`）：挂在世界上，不存档，总是注册（design.md D5）
+    let counter = r.attachment("tick_counter", AttachmentType::builder(|| 0i32).build());
     let (rules, said) = rules::load(r.rules_dir());
     for m in said {
         eprintln!("InControl：{m}");
@@ -39,7 +41,7 @@ pub fn init(r: &mut Registrar) {
     }
     if !rules.effects.is_empty() {
         let k = rules.clone();
-        r.on::<PlayerTick>(Prio::Normal, move |ev, ctx| effects(&k, ev.tick, ev.actor, ctx));
+        r.on::<PlayerTick>(Prio::Normal, move |ev, ctx| effects(&k, counter, ev.actor, ctx));
     }
     if !rules.spawn.is_empty() {
         let k = rules.clone();
@@ -63,13 +65,13 @@ fn player_rule(list: &List, pos: IVec3, placing: Option<modapi::BlockId>, actor:
     r.result == Verdict::Deny
 }
 
-/// effects.json：只看间隔能整除这一刻的规则，第一条对上的做。
-fn effects(k: &Rules, tick: u64, actor: &Actor, ctx: &mut Ctx) {
-    // 玩家死了或者在睡觉时不看（client 这时本来就不触发，这里再守一道）
-    if !actor.player.alive() || actor.player.vitals.asleep {
-        return;
-    }
-    let due = |r: &&Rule| tick % r.timeout as u64 == 0;
+/// effects.json（`ForgeEventHandlers.onPlayerTick`）：刻数加 1 写回，只看间隔能整除刻数的规则，第一条对上的做。
+/// 死着、睡着照常看（design.md D5）。
+fn effects(k: &Rules, counter: AttachKey<i32>, actor: &Actor, ctx: &mut Ctx) {
+    let n = ctx.data(Holder::Level, counter).wrapping_add(1);
+    ctx.cmd(Cmd::set_data(Holder::Level, counter, n));
+    // Java int 的 %：负数取余的正负不影响是不是 0
+    let due = |r: &&Rule| n as i64 % r.timeout as i64 == 0;
     if !k.effects.iter().any(|r| due(&r)) {
         return;
     }

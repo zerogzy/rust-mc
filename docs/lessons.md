@@ -179,6 +179,12 @@
 - 原因：不按提交过滤时，`gh run list` 返回分支上最新的那次；`--commit` 只认完整的 40 位哈希；推送后 GitHub 要一分钟左右才建出运行。
 - 做法：按刚推的提交找运行：`gh run list --branch <分支> --commit (git rev-parse HEAD) --limit 1`，查不到就隔半分钟再查，不拿更早的运行代替，5 分钟还没有就按 `docs/review-and-testing.md`「全量基准测试」查原因；拿 main 对照时，也按合进分支的那个 main 提交的完整哈希查。
 
+## 2026-12-24 写规格增量时，行为反过来的需求用 MODIFIED 改写，校验不过
+
+- 现象：vanilla-parity 的提案里，「玩家每刻事件」从"死了和睡觉时不触发"改成"照常触发"，「玩家效果规则按间隔看」的"死了不给"、「方块状态和模型的写法」的"半透明的模型画在半透明层"也跟着换了。三条都写成 MODIFIED、把旧场景换成新场景，四份文件全写完以后 `openspec validate --strict` 才报 `omits scenario(s) the current spec still has`。接着试同一个需求名又 REMOVED 又 ADDED，报 `Requirement present in both ADDED and REMOVED`。另外两条说明超过 500 字，`--strict` 下也算不过。
+- 原因：OpenSpec 归档时 MODIFIED 是整条替换，校验不让它丢掉现行规格里还有的场景（按场景名比）；同一个需求名不能在一份增量里又删又加。写之前没先跑校验，也没看 `openspec instructions specs` 里关于长度和 REMOVED 的说明。
+- 做法：每写完一份规格增量就跑一次 `openspec validate <变更> --strict`，不等四份文件都写完。旧场景的名字在新行为下还说得通的，留着名字改内容（MODIFIED）；说不通的（行为反过来了），把旧需求放进 REMOVED（写 **Reason** 和 **Migration**），用一个新名字 ADDED，再把 proposal 的 Capabilities、tasks 里引用的需求名一起改。新增需求的说明控制在 500 字以内，一条只讲一个行为，放不下就拆成几条；MODIFIED 的需求不要往说明里塞新行为，新行为另开 ADDED。
+
 ## 2026-12-24 提案里的键码、鼠标键编号、按键分类是凭旧版本印象写的，26.3 全改了
 
 - 现象：写 `mod-client-ui` 的提案时，把模组按键的默认键写成"GLFW 键码，K 是 75"，鼠标键写成"0 左、1 右、2 中"，按键分类写成一个语言键。提案提交以后，读 Carry On 26.3 的 jar 看到它的默认键是 225，对不上 GLFW，回头查原版 26.3 源码才发现三处都错了，补了一个提交改规格、设计和任务。当时实施还没开始，没有返工代码。

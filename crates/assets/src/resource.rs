@@ -58,7 +58,7 @@ pub fn state_models(jar: &Jar, state: BlockId) -> Vec<StateModel> {
 }
 
 /// 烘焙模型 `model`（带命名空间的 id），绕 x、y 转（度，90 的倍数），`uvlock` 照方块状态文件的写法。父模型、贴图引用
-/// 能跨命名空间；`render_type`（NeoForge）决定面画在哪一层。找不到的模型、贴图用缺失贴图，写一条含那个引用的警告。
+/// 能跨命名空间；面画在哪一层按它 uv 盖住的像素有没有透明的（不读 `render_type`）。找不到的模型、贴图用缺失贴图，写一条含那个引用的警告。
 pub fn bake_model(jar: &Jar, model: &str, x: i32, y: i32, uvlock: bool) -> Vec<Face> {
     let name = model::strip(model).to_string();
     let models = load_models(jar, std::iter::once(name.clone()));
