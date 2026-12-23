@@ -26,7 +26,7 @@
 - 全量测试通过、用户确认后才合回 main（main 本身有失败时的例外，见 `docs/review-and-testing.md`「什么时候跑什么」里拿 main 对照的规定）。合并用 `git merge --no-ff`，保留分支上的小步提交；整个变更要撤掉时，回退这一个合并提交即可。合并后推 main，删除分支。
 - 变更做砸了就整个丢弃分支，不合回 main。
 - 不属于 OpenSpec 变更的改动：纯文档的可以直接提交到 main（改本文件要先经用户同意）；要改代码的（比如修试玩时发现的 bug），开 `fix/<名称>` 分支，同样要过单项测试、审查和全量测试，用户确认后再合回 main。
-- 仓库推到 GitHub 公开仓库 `zerogzy/rust-mc`，只推 main 和要跑 CI 的 `change/`、`fix/` 分支，合回或丢弃后连远端分支一起删。推之前看一遍要推的提交，不推密钥、令牌和用户的个人文件（存档、`run/options.json`、`run/presets/上次.json`）。
+- 仓库推到 GitHub 公开仓库 `zerogzy/rust-mc`，只推 main 和要跑 CI 的 `change/`、`fix/` 分支，合回或丢弃后连远端分支一起删。推之前用 `git log --stat @{u}..HEAD`（新分支用 `origin/main..HEAD`）看一遍要推的提交，不推密钥、令牌和用户的个人文件（存档、`run/options.json`、`run/presets/上次.json`），也不推「第三方资源」一节里不进仓库的东西。
 
 ### 提交说明
 
