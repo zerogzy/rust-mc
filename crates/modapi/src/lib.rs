@@ -34,3 +34,9 @@ pub use sim::vitals::{Food, food};
 
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;
+
+/// 实体类型（mod-entities design.md D3）：`EntityType.Builder`、属性、实体类（Goal、食物、幼体、掉落、叫声）、自然生成。
+pub use sim::mob::types::{
+    Attribute, AttributeSupplier, BiomeLookup, BiomeModifierFn, EntityClass, EntityKey, EntityTypeBuilder, Goal, Heightmap, MobCategory, MobView, Operation, PanicWhen, Sounds, SpawnCtx, SpawnPlacementType, SpawnRule,
+    SpawnerData,
+};

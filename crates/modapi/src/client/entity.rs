@@ -1,0 +1,163 @@
+//! 实体渲染器的登记和每帧的渲染状态（openspec 变更 mod-entities，design.md D9）。
+//!
+//! | 这里 | 照的原件 |
+//! |---|---|
+//! | [`LivingEntityRenderState`] | 26.3 `LivingEntityRenderState` / `EntityRenderState`（只有试点用到的字段） |
+//! | [`EntityModel`] | 26.3 `EntityModel<S>`（`setupAnim`） |
+//! | [`EntityRenderer`] | 26.3 `EntityRenderer` / `LivingEntityRenderer`（`getTextureLocation`、`shadowRadius`） |
+//! | [`AgeableMobRenderer`] | 26.3 `AgeableMobRenderer`（成体、幼体两个模型） |
+//! | [`EntityRendererContext`] | 26.3 `EntityRendererProvider.Context`（`bakeLayer`） |
+//! | [`EntityRenderersRegistrar`] | NeoForge `EntityRenderersEvent.RegisterLayerDefinitions.registerLayerDefinition`、`RegisterRenderers.registerEntityRenderer` |
+//!
+//! 登记的东西放在事件总线的扩展槽里（[`EntityRenderContent`]），客户端加载生物模型时用 [`EntityRenderContent::of`] 取。
+
+use super::model::{LayerDefinition, ModelLayerLocation, ModelPart};
+use crate::{Hooks, Identifier, Registrar};
+use sim::mob::types::EntityKey;
+
+/// 每帧填给模型和渲染器的状态（照 `LivingEntityRenderState`）。角度是度，和原版一样。
+#[derive(Clone, Debug, PartialEq)]
+pub struct LivingEntityRenderState {
+    pub entity_type: Identifier,
+    /// 存在了多少刻（带小数）。
+    pub age_in_ticks: f32,
+    /// 身体朝向（度）。
+    pub body_rot: f32,
+    /// 头相对身体的左右角（度，折到 ±180）。
+    pub y_rot: f32,
+    /// 俯仰（度）。
+    pub x_rot: f32,
+    pub walk_animation_pos: f32,
+    pub walk_animation_speed: f32,
+    pub is_baby: bool,
+    /// 整只的缩放（引擎里是 1）。
+    pub scale: f32,
+    /// 幼体的缩放（`getAgeScale`）。
+    pub age_scale: f32,
+    /// 死亡进度（刻，带小数；活着是 0）。
+    pub death_time: f32,
+    /// 受伤、死亡时变红。
+    pub has_red_overlay: bool,
+    pub is_in_water: bool,
+    /// 自定义名字（引擎现在没有命名牌，永远是 None）。
+    pub custom_name: Option<String>,
+}
+
+/// `EntityModel<S>`：一棵零件树和每帧摆姿势。
+pub trait EntityModel: Send + 'static {
+    fn root(&self) -> &ModelPart;
+    fn root_mut(&mut self) -> &mut ModelPart;
+    /// 调之前引擎已经把所有零件还原成初始姿势。
+    fn setup_anim(&mut self, state: &LivingEntityRenderState);
+}
+
+/// 一个类型的渲染器。
+pub trait EntityRenderer: Send + 'static {
+    /// 会用到的贴图（`命名空间:textures/….png`），加载时一次读进图集（design.md Non-Goals 14）。
+    fn textures(&self) -> Vec<Identifier>;
+    /// `getTextureLocation(state)`。
+    fn get_texture_location(&self, state: &LivingEntityRenderState) -> Identifier;
+    /// 这一帧用哪个模型（`AgeableMobRenderer`：幼体给幼体的）。
+    fn model(&mut self, state: &LivingEntityRenderState) -> &mut dyn EntityModel;
+    /// `shadowRadius`（登记了不用，引擎用阴影贴图）。
+    fn shadow_radius(&self) -> f32;
+}
+
+/// 选贴图的函数。
+pub type TextureFn = Box<dyn Fn(&LivingEntityRenderState) -> Identifier + Send>;
+
+/// `AgeableMobRenderer`：成体、幼体各一个模型。
+pub struct AgeableMobRenderer<M: EntityModel> {
+    pub adult: M,
+    pub baby: M,
+    pub shadow_radius: f32,
+    textures: Vec<Identifier>,
+    texture: TextureFn,
+}
+
+impl<M: EntityModel> AgeableMobRenderer<M> {
+    /// `new AgeableMobRenderer(context, adultModel, babyModel, shadowRadius)`，加上要声明的贴图和 `getTextureLocation`。
+    pub fn new(adult: M, baby: M, shadow_radius: f32, textures: Vec<Identifier>, texture: impl Fn(&LivingEntityRenderState) -> Identifier + Send + 'static) -> Self {
+        Self { adult, baby, shadow_radius, textures, texture: Box::new(texture) }
+    }
+}
+
+impl<M: EntityModel> EntityRenderer for AgeableMobRenderer<M> {
+    fn textures(&self) -> Vec<Identifier> {
+        self.textures.clone()
+    }
+    fn get_texture_location(&self, state: &LivingEntityRenderState) -> Identifier {
+        (self.texture)(state)
+    }
+    fn model(&mut self, state: &LivingEntityRenderState) -> &mut dyn EntityModel {
+        if state.is_baby { &mut self.baby } else { &mut self.adult }
+    }
+    fn shadow_radius(&self) -> f32 {
+        self.shadow_radius
+    }
+}
+
+/// `EntityRendererProvider.Context`：建渲染器时烘焙层。
+pub struct EntityRendererContext<'a> {
+    /// 按层名找登记的定义（同名的取最后登记的）。
+    layers: &'a dyn Fn(&ModelLayerLocation) -> Option<LayerDefinition>,
+    /// 正在建哪个类型的渲染器（报错用）。
+    entity: Identifier,
+}
+
+impl<'a> EntityRendererContext<'a> {
+    pub fn new(layers: &'a dyn Fn(&ModelLayerLocation) -> Option<LayerDefinition>, entity: Identifier) -> Self {
+        Self { layers, entity }
+    }
+    /// 正在建哪个类型的渲染器。
+    pub fn entity(&self) -> Identifier {
+        self.entity
+    }
+    /// `bakeLayer(location)`：层没登记时报错，报错里有层名和类型全名。
+    pub fn bake_layer(&mut self, at: &ModelLayerLocation) -> Result<ModelPart, String> {
+        let _ = (at, &self.layers);
+        todo!("mod-entities 第 8 组")
+    }
+}
+
+/// 造渲染器的函数（`EntityRendererProvider`）。
+pub type RendererFactory = fn(&mut EntityRendererContext) -> Result<Box<dyn EntityRenderer>, String>;
+
+/// 登记在扩展槽里的模型层和渲染器（按登记顺序；同名、同类型的后一次盖掉前一次，查的时候取最后一个）。
+#[derive(Default)]
+pub struct EntityRenderContent {
+    pub layers: Vec<(ModelLayerLocation, fn() -> LayerDefinition)>,
+    pub renderers: Vec<(EntityKey, RendererFactory)>,
+}
+
+impl EntityRenderContent {
+    /// 建好的事件总线里的那份；没有模组登记时是 None。
+    pub fn of(hooks: &Hooks) -> Option<&EntityRenderContent> {
+        hooks.ext::<EntityRenderContent>()
+    }
+    /// 层名对应的定义（最后登记的那个）。
+    pub fn layer(&self, at: &ModelLayerLocation) -> Option<fn() -> LayerDefinition> {
+        self.layers.iter().rev().find(|l| l.0 == *at).map(|l| l.1)
+    }
+    /// 类型对应的渲染器建法（最后登记的那个）。
+    pub fn renderer(&self, ty: EntityKey) -> Option<RendererFactory> {
+        self.renderers.iter().rev().find(|r| r.0 == ty).map(|r| r.1)
+    }
+}
+
+/// 模组在 `init` 里登记模型层和渲染器：`use modapi::client::entity::EntityRenderersRegistrar;`。
+pub trait EntityRenderersRegistrar {
+    /// `registerLayerDefinition(location, supplier)`。
+    fn register_layer_definition(&mut self, at: ModelLayerLocation, f: fn() -> LayerDefinition);
+    /// `registerEntityRenderer(type, provider)`。
+    fn register_entity_renderer(&mut self, ty: EntityKey, f: RendererFactory);
+}
+
+impl EntityRenderersRegistrar for Registrar<'_> {
+    fn register_layer_definition(&mut self, at: ModelLayerLocation, f: fn() -> LayerDefinition) {
+        self.ext::<EntityRenderContent>().layers.push((at, f));
+    }
+    fn register_entity_renderer(&mut self, ty: EntityKey, f: RendererFactory) {
+        self.ext::<EntityRenderContent>().renderers.push((ty, f));
+    }
+}

@@ -13,6 +13,7 @@ pub mod leash;
 mod path;
 mod pest;
 mod touch;
+pub mod types;
 
 use crate::collide::{self, Aabb, Blocks, Ctx};
 use crate::item::Stack;
@@ -178,6 +179,14 @@ impl Mob {
     }
     pub fn baby(&self) -> bool {
         self.age < 0
+    }
+    /// 正在做什么（场景测试看得见行为用，mod-entities design.md D4）。
+    pub fn doing(&self) -> Act {
+        self.act
+    }
+    /// 正在走的速度倍数（乘种类的速度）。
+    pub fn pace(&self) -> f32 {
+        self.pace
     }
     pub fn scale(&self) -> f64 {
         if self.baby() { 0.5 } else { 1.0 }

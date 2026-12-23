@@ -240,6 +240,8 @@ pub struct Herd {
     pub clock: f32,
     /// 鸡笼界面里的那只鸡：自己的面（和传给显卡的一样）、皮（宽、高、像素）。
     hen: (&'static [u8], (u32, u32, Vec<u8>)),
+    /// 模组生物（mod-entities design.md D10）；没有模组登记时是 None。
+    modded: Option<crate::modmobs::ModMobs>,
 }
 
 /// 顺着读二进制。
@@ -274,7 +276,14 @@ impl<'a> Reader<'a> {
 }
 
 impl Herd {
-    pub fn load() -> (Self, MobModels) {
+    /// 用 `hooks::shared()` 里模组登记的层和渲染器加载（mod-entities design.md D10）。
+    pub fn load_shared() -> (Self, MobModels) {
+        let h = crate::hooks::shared();
+        Self::load(modapi::client::entity::EntityRenderContent::of(&h))
+    }
+
+    /// 读内置模型和图集；`content` 有模组登记的层和渲染器时接在后面（没有时和原来一样）。
+    pub fn load(content: Option<&modapi::client::entity::EntityRenderContent>) -> (Self, MobModels) {
         let mut r = Reader(include_bytes!("../data/mobs.bin"));
         let mut skins = HashMap::new();
         let mut hen: (&'static [u8], [u32; 4]) = (&[], [0; 4]);
@@ -317,7 +326,10 @@ impl Herd {
         let buckets = rigs.iter().map(|_| Default::default()).collect();
         let [x, y, w, h] = hen.1;
         let skin = (y..y + h).flat_map(|y| (x..x + w).map(move |x| (x, y))).flat_map(|(x, y)| img.get(x, y)).collect();
-        (Self { rigs, names, skins, buckets, clock: 0.0, hen: (hen.0, (w, h, skin)) }, MobModels { vertices, skins: gfx::Skin { width: img.width, height: img.height, pixels: img.pixels } })
+        let mut models = MobModels { vertices, skins: gfx::Skin { width: img.width, height: img.height, pixels: img.pixels } };
+        // 模组登记的层和渲染器接在内置的后面（mod-entities design.md D10）
+        let modded = content.map(|c| crate::modmobs::ModMobs::load(c, &mut models.vertices, &mut models.skins).unwrap_or_else(|e| panic!("加载模组生物模型失败：{e}")));
+        (Self { rigs, names, skins, buckets, clock: 0.0, hen: (hen.0, (w, h, skin)), modded }, models)
     }
 
     /// 这一帧要画的动物。
@@ -828,7 +840,7 @@ mod tests {
     /// 每种动物、每个花色都有模型和皮肤，脚都在地上。
     #[test]
     fn every_look_exists() {
-        let (mut herd, _) = Herd::load();
+        let (mut herd, _) = Herd::load(None);
         let cam = gfx::Camera { block: Default::default(), frac: Vec3::ZERO, view: Mat4::IDENTITY, fov_y: 1.2 };
         for kind in sim::mob::kind::ALL.into_iter().filter(|k| *k != Kind::Bee) {
             for variant in 0..kind.spec().variants {

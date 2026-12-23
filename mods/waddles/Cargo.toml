@@ -1,0 +1,12 @@
+[package]
+name = "waddles"
+version.workspace = true
+edition.workspace = true
+
+# Waddles 0.15.0（NeoForge 26.3）的阿德利企鹅，照 jar 字节码手工移植（openspec 变更 mod-entities，design.md D13）。只依赖 modapi。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }

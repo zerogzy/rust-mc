@@ -20,6 +20,7 @@ use world::{BlockId, Identifier};
 
 mod legacy;
 mod ext;
+mod entity;
 
 // ---------------- 模组 ----------------
 
@@ -66,6 +67,8 @@ pub struct Registrar<'e> {
     behaviors: Vec<(u16, Box<dyn BlockBehaviour>)>,
     /// 注册时出的错，`build` 最后一起报（报错带模组 id）。
     errors: Vec<String>,
+    /// 注册的实体类型（mod-entities，见 `entity.rs`）。
+    entities: entity::Pending,
 }
 
 /// 注册过的方块：完整 id 和编号（原版、老模块先注册，模组注册时编号已经定了，不用延迟解析，design.md D4）。
@@ -249,7 +252,7 @@ pub fn build(mods: &[&ModDef], env: &Env) -> Result<Hooks, String> {
 /// 检查、初始化，返回初始化完的 [`Registrar`]（事件总线已经排好序）。模组初始化期间 `reg()` 给临时表（design.md D3）。
 fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
     check(mods)?;
-    let mut r = Registrar { hooks: Hooks::empty(), env, module: -1, seq: 0, mod_id: "minecraft", content: None, behaviors: Vec::new(), errors: Vec::new() };
+    let mut r = Registrar { hooks: Hooks::empty(), env, module: -1, seq: 0, mod_id: "minecraft", content: None, behaviors: Vec::new(), errors: Vec::new(), entities: Default::default() };
     world::blocks::during_init(|| {
         // 框架内的遗留处理器排在所有模组前面（模组位置 -1）
         legacy::register(&mut r);
@@ -257,6 +260,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
             (r.module, r.seq, r.mod_id) = (i as i32, 0, m.id);
             (m.init)(&mut r);
         }
+        entity::finish(&mut r);
     });
     if !r.errors.is_empty() {
         return Err(r.errors.join("\n"));
@@ -272,11 +276,14 @@ pub struct Built {
     pub registry: Registry,
     /// 按方块下标的行为，原版和老模块的是 None。
     pub behaviors: Vec<Option<Box<dyn BlockBehaviour>>>,
+    /// 模组注册的实体类型，按编号（mod-entities）。
+    pub entities: Vec<crate::mob::types::EntityType>,
 }
 
 /// 和 [`build`] 一样检查、初始化，另外按"原版 → 老模块 → 模组列表的顺序"建好注册表（不装）。
 pub fn build_all(mods: &[&ModDef], env: &Env) -> Result<Built, String> {
-    let r = run(mods, env)?;
+    let mut r = run(mods, env)?;
+    let entities = std::mem::take(&mut r.entities.done);
     let mut content = world::blocks::during_init(|| r.content.unwrap_or_else(Builder::vanilla));
     // 模组 jar 里的方块标签（design.md D9）：没有时不重建，标签就是原版和老模块的
     let tags: Vec<world::blocks::TagFile> = modjar::get()
@@ -302,7 +309,7 @@ pub fn build_all(mods: &[&ModDef], env: &Env) -> Result<Built, String> {
     for (b, f) in r.behaviors {
         behaviors[b as usize] = Some(f);
     }
-    Ok(Built { hooks: r.hooks, registry, behaviors })
+    Ok(Built { hooks: r.hooks, registry, behaviors, entities })
 }
 
 impl Built {
@@ -310,6 +317,9 @@ impl Built {
     pub fn install(self) -> Result<Hooks, String> {
         world::blocks::install(self.registry)?;
         crate::behavior::install(self.behaviors)?;
+        if !self.entities.is_empty() {
+            crate::mob::types::install(self.entities)?;
+        }
         Ok(self.hooks)
     }
 }

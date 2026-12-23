@@ -77,6 +77,7 @@ mod lids;
 mod home;
 mod clips;
 mod mobs;
+mod modmobs;
 mod ambient;
 mod weather;
 mod tint;
@@ -6373,7 +6374,7 @@ impl ApplicationHandler for App {
         let size = window.inner_size();
         let Loaded { herd, terrain: assets, skin, animations } = self.assets.take().and_then(|h| h.join().ok()).unwrap_or_default();
         self.animations = animations;
-        let (herd, models) = herd.unwrap_or_else(mobs::Herd::load);
+        let (herd, models) = herd.unwrap_or_else(mobs::Herd::load_shared);
         self.herd = Some(herd);
         // 游戏界面：自己开一个 jar 句柄（界面贴图第一次用时才读）。
         {
@@ -7063,7 +7064,7 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
             eprintln!("读不到 Steve 皮肤，第三人称不画玩家");
         }
         println!("从 {} 读取原版资源：{:.1} ms", path.display(), t.elapsed().as_secs_f32() * 1000.0);
-        Ok(Loaded { herd: Some(mobs::Herd::load()), terrain: terrain_assets(baked.layers, baked.big), skin, animations: baked.animations })
+        Ok(Loaded { herd: Some(mobs::Herd::load_shared()), terrain: terrain_assets(baked.layers, baked.big), skin, animations: baked.animations })
     };
     match load() {
         Ok(a) => a,

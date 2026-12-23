@@ -58,7 +58,7 @@ impl Kind {
 
     /// 生物种类一共几种：原有 23 种加装进来的模组类型。
     pub fn count() -> usize {
-        BUILTIN
+        BUILTIN + super::types::installed_count()
     }
 
     /// 按编号的全部种类（原有的在前）。
@@ -125,6 +125,8 @@ pub struct Voice {
     pub death: &'static str,
     pub step: &'static str,
     pub volume: f32,
+    /// 幼体的平常叫声；空串 = 和成体一样（模组类型用，mod-entities design.md D12）。
+    pub baby_idle: &'static str,
 }
 
 pub struct Spec {
@@ -141,6 +143,8 @@ pub struct Spec {
     pub panic: f32,
     /// 跟着拿食物的人走的速度；0 = 不跟。
     pub tempt: f32,
+    /// 求偶时走向配偶的速度（`BreedGoal` 的速度，原有种类都是 1.0；mod-entities design.md D4）。
+    pub mate: f32,
     /// 喂什么会繁殖。
     pub food: &'static [&'static str],
     /// 小的跟着大的走；0 = 不跟。
@@ -165,7 +169,7 @@ pub struct Spec {
 }
 
 const fn voice(idle: &'static str, hurt: &'static str, death: &'static str, step: &'static str, volume: f32) -> Voice {
-    Voice { idle, hurt, death, step, volume }
+    Voice { idle, hurt, death, step, volume, baby_idle: "" }
 }
 
 const COW_V: Voice = voice("entity.cow.ambient", "entity.cow.hurt", "entity.cow.death", "entity.cow.step", 0.4);
@@ -176,7 +180,10 @@ const BEAR_V: Voice = voice("entity.polar_bear.ambient", "entity.polar_bear.hurt
 /// 没有自己的叫声：只有受伤的闷响和蹄子声。
 const QUIET_V: Voice = voice("", "entity.generic.hurt", "entity.generic.hurt", "entity.sheep.step", 1.0);
 
-const BASE: Spec = Spec {
+/// 编号对不上任何种类时给的空表（名字是空串，查不到、生不出）。
+static UNKNOWN: Spec = Spec { herd: [1, 1], ..BASE };
+
+pub(crate) const BASE: Spec = Spec {
     name: "",
     size: [0.9, 1.4],
     hp: 10.0,
@@ -185,6 +192,7 @@ const BASE: Spec = Spec {
     stroll: 1.0,
     panic: 0.0,
     tempt: 0.0,
+    mate: 1.0,
     food: &[],
     parent: 0.0,
     chase: 0.0,
@@ -286,11 +294,21 @@ static SPECS: [Spec; BUILTIN] = [
 impl Kind {
     #[inline]
     pub fn spec(self) -> &'static Spec {
-        &SPECS[self.index()]
+        match SPECS.get(self.index()) {
+            Some(s) => s,
+            // 模组类型（design.md D2）；类型表没装、编号越界（`build` 给的临时编号、`EntityKey::NONE`）时给一份不能用的空表，不崩
+            None => super::types::get(self).map_or(&UNKNOWN, |t| t.spec),
+        }
     }
 
+    /// 按存档名找：原有的是短名（`cow`），模组类型是全名（`waddles:adelie_penguin`）。
     pub fn named(name: &str) -> Option<Self> {
-        ALL.into_iter().find(|k| k.spec().name == name)
+        ALL.into_iter().find(|k| k.spec().name == name).or_else(|| super::types::all().iter().find(|t| t.spec.name == name).map(|t| t.kind))
+    }
+
+    /// 刷怪蛋物品（名字）对应的种类：先查模组注册的蛋，再照原来去掉 `_spawn_egg` 按名字找（design.md D6）。
+    pub fn of_spawn_egg(item: &str) -> Option<Self> {
+        super::types::of_egg(item).or_else(|| item.strip_suffix("_spawn_egg").and_then(Self::named))
     }
 
     /// 鸟（会扇翅膀、慢慢落下）。
