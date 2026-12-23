@@ -32,10 +32,12 @@
 # 交替：单数轮先跑对照、双数轮先跑改后。某一轮里任何一项是这个 exe 各轮中位数的 2 倍以上（量级翻倍），整轮作废、补跑一轮，
 # 一共最多补 -Rounds 轮，补完还不够就报错退出。作废的轮在输出里列出来。
 #
-# 客户端的额外检查：两边的仓库根目录（-BaseRoot、-NewRoot；不给就按 <根>\target\release\client.exe 推，推不出来报错）下
-# run\presets\上次.json 要有、内容要一样；shaders\vanilla\ 要有；run\mods\ 里的 jar（名字和大小）要一样。
-# 跑前跑后 上次.json 的修改时间不能变。客户端的根目录是编译时的源码目录，不是 exe 放在哪（踩坑记录「用 worktree 编的
-# main 客户端」），用 worktree 编的要先把这几样复制过去。
+# 客户端的额外检查：两边的仓库根目录（-BaseRoot、-NewRoot；不给就按 <根>\target\release\client.exe 推，推不出来报错；
+# 推得出来时给的要和推出来的一样）下 run\presets\上次.json 要有、内容要一样；shaders\vanilla\ 要有、各文件的 SHA256 要一样；
+# run\mods\ 里的 jar（名字和 SHA256）要一样。每次运行后 上次.json 和 run\options.json 的修改时间不能变。输出里有
+# "忽略未知参数"（参数拼错了，客户端照样跑）就报错。客户端的根目录是编译时的源码目录，不是 exe 放在哪（踩坑记录「用
+# worktree 编的 main 客户端」），用 worktree 编的要先把这几样复制过去。
+# 两种基准都在跑完后再算一次两个 exe 的 SHA256，跑的过程中被重新编译过就不出结论。
 #
 # 输出：进度写到屏幕（Write-Host），最后的 Markdown 写到标准输出；给了 -Out 就同时写进那个文件（文件不能已经存在）。
 # 拿不准的输入（参数缺了、路径不存在、两个 exe 一样、参数里有 cmd 的特殊字符、读不出数字……）一律非 0 退出。
@@ -150,37 +152,56 @@ $maskHex = $mask.ToString('X')
 $presetInfo = $null
 if ($kind -eq 'client') {
     function Resolve-Root([string]$Which, [string]$Given, [string]$Exe) {
+        # 按 <根>\target\release\client.exe 推；推得出时给的根目录要和它一样（给错了，下面的检查就查到别的目录去了）
+        $d = Split-Path $Exe -Parent
+        $guess = if ((Split-Path $d -Leaf) -eq 'release' -and (Split-Path (Split-Path $d -Parent) -Leaf) -eq 'target') { Split-Path (Split-Path $d -Parent) -Parent } else { $null }
         if ($Given) {
             if (-not (Test-Path -LiteralPath $Given -PathType Container)) { Stop-Usage "-$Which 不是目录：$Given" }
-            $r = (Get-Item -LiteralPath $Given).FullName
+            $r = (Get-Item -LiteralPath $Given).FullName.TrimEnd('\')
+            if ($guess -and $r -ne $guess) { Stop-Usage "-$Which 给的是 $r，可 $Exe 在 $guess\target\release\ 下：编它的源码目录应该是 $guess" }
+        } elseif ($guess) {
+            $r = $guess
         } else {
-            $d = Split-Path $Exe -Parent
-            if ((Split-Path $d -Leaf) -ne 'release' -or (Split-Path (Split-Path $d -Parent) -Leaf) -ne 'target') {
-                Stop-Usage "推不出 $Exe 是哪个源码目录编的（不在 <根>\target\release\ 下）：用 -$Which 给出编它的仓库根目录"
-            }
-            $r = Split-Path (Split-Path $d -Parent) -Parent
+            Stop-Usage "推不出 $Exe 是哪个源码目录编的（不在 <根>\target\release\ 下）：用 -$Which 给出编它的仓库根目录"
         }
         if (-not (Test-Path -LiteralPath (Join-Path $r 'crates\client\Cargo.toml'))) { Stop-Usage "$r 不像仓库根目录（没有 crates\client\Cargo.toml）" }
         $r
     }
+    # 一个目录下全部文件的"相对路径:SHA256"，按路径排序；目录不存在时是空串
+    function Get-DirDigest([string]$Dir, [string]$Filter) {
+        if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return '' }
+        @(Get-ChildItem -LiteralPath $Dir -Recurse -File -Filter $Filter | Sort-Object FullName | ForEach-Object {
+                $_.FullName.Substring($Dir.Length).TrimStart('\') + ':' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.Substring(0, 12)
+            }) -join ';'
+    }
     $baseRootFull = Resolve-Root 'BaseRoot' $BaseRoot $baseExeFull
     $newRootFull = Resolve-Root 'NewRoot' $NewRoot $newExeFull
-    $presetInfo = @{}
+    $presetInfo = [ordered]@{}   # 每次运行后都查修改时间：上次.json 和 options.json（客户端带 --bench 时不该写它们）
     $hashes = @{}
     foreach ($side in @(@('对照', $baseRootFull), @('改后', $newRootFull))) {
         $r = $side[1]
         $pf = Join-Path $r 'run\presets\上次.json'
         if (-not (Test-Path -LiteralPath $pf -PathType Leaf)) { Stop-Usage "$($side[0]) 的 $pf 不存在：先从主工作区复制过去（只复制）" }
-        if (-not (Test-Path -LiteralPath (Join-Path $r 'shaders\vanilla') -PathType Container)) { Stop-Usage "$($side[0]) 的 $r\shaders\vanilla\ 不存在：先从主工作区复制过去" }
+        $sv = Join-Path $r 'shaders\vanilla'
+        if (-not (Test-Path -LiteralPath $sv -PathType Container)) { Stop-Usage "$($side[0]) 的 $sv\ 不存在：先从主工作区复制过去" }
         $presetInfo[$pf] = (Get-Item -LiteralPath $pf).LastWriteTimeUtc
+        $of = Join-Path $r 'run\options.json'
+        $presetInfo[$of] = if (Test-Path -LiteralPath $of) { (Get-Item -LiteralPath $of).LastWriteTimeUtc } else { $null }
         $hashes[$side[0]] = (Get-FileHash -LiteralPath $pf -Algorithm SHA256).Hash
-        $md = Join-Path $r 'run\mods'
-        $jars = if (Test-Path -LiteralPath $md) { @(Get-ChildItem -LiteralPath $md -Filter *.jar -File | Sort-Object Name | ForEach-Object { "$($_.Name):$($_.Length)" }) -join ';' } else { '' }
-        $hashes["$($side[0])mods"] = $jars
+        $hashes["$($side[0])vanilla"] = Get-DirDigest $sv '*'
+        $hashes["$($side[0])mods"] = Get-DirDigest (Join-Path $r 'run\mods') '*.jar'
     }
     if ($hashes['对照'] -ne $hashes['改后']) { Stop-Usage '两边的 run\presets\上次.json 内容不一样，光影负载不同，数字没法比' }
+    if ($hashes['对照vanilla'] -ne $hashes['改后vanilla']) { Stop-Usage '两边的 shaders\vanilla\ 内容不一样（文件或 SHA256 不同）' }
     if ($hashes['对照mods'] -ne $hashes['改后mods']) { Stop-Usage "两边 run\mods\ 里的 jar 不一样（对照：$($hashes['对照mods'])；改后：$($hashes['改后mods'])）" }
     $presetHash = $hashes['对照'].Substring(0, 12)
+}
+function Test-UserFiles {
+    if (-not $presetInfo) { return }
+    foreach ($f in $presetInfo.Keys) {
+        $now = if (Test-Path -LiteralPath $f) { (Get-Item -LiteralPath $f).LastWriteTimeUtc } else { $null }
+        if ($now -ne $presetInfo[$f]) { [Console]::Error.WriteLine("bench.ps1：跑完一次以后 $f 的修改时间变了（客户端写了用户的文件），不跑了，查原因"); exit 1 }
+    }
 }
 
 # ---------- 等机器空下来 ----------
@@ -302,6 +323,11 @@ function Invoke-Once([string]$Exe, [string[]]$ExeArgs, [string]$Root, [int]$Inde
         ($stdout + "`n" + $stderr) -split "`r?`n" | Where-Object { $_ } | Select-Object -Last 15 | ForEach-Object { [Console]::Error.WriteLine("  $_") }
         exit 1
     }
+    # 客户端遇到不认识的参数只打印一句"忽略未知参数"照样跑（crates/client/src/main.rs 的 parse_args）：拼错的参数会让两边跑成一样的
+    if ($kind -eq 'client') {
+        $ignored = @(($stdout + "`n" + $stderr) -split "`r?`n" | Where-Object { $_ -match '忽略未知参数' })
+        if ($ignored.Count) { [Console]::Error.WriteLine("bench.ps1：客户端没认出参数：$($ignored -join '；')"); exit 1 }
+    }
     $m = [ordered]@{}
     $stages = [ordered]@{}
     if ($kind -eq 'sim') {
@@ -408,6 +434,7 @@ try {
             $index++
             Write-Host "第 $round 轮：$($s.Label) …"
             $r = Invoke-Once $s.Exe $s.Args $s.Root $index
+            Test-UserFiles
             if (-not $r.Checked) { $unchecked++ }
             $row[$s.Name] = $r
             Write-Host ('  ' + (@($r.Metrics.Keys | ForEach-Object { "$_ $($r.Metrics[$_])" }) -join '；'))
@@ -426,10 +453,11 @@ if ($unchecked -eq 2 * $results.Count) {
     exit 1
 }
 
-# 预设的修改时间不能变
-if ($presetInfo) {
-    foreach ($pf in $presetInfo.Keys) {
-        if ((Get-Item -LiteralPath $pf).LastWriteTimeUtc -ne $presetInfo[$pf]) { [Console]::Error.WriteLine("bench.ps1：跑完以后 $pf 的修改时间变了（客户端写了用户的预设），数字照样不可信，查原因"); exit 1 }
+# 跑的过程中 exe 被重新编过（表里的 SHA256 是开头算的），数字就不知道是哪个 exe 的
+foreach ($pair in @(@($baseExeFull, $baseHash), @($newExeFull, $newHash))) {
+    if (-not (Test-Path -LiteralPath $pair[0]) -or (Get-FileHash -LiteralPath $pair[0] -Algorithm SHA256).Hash -ne $pair[1]) {
+        [Console]::Error.WriteLine("bench.ps1：跑的过程中 $($pair[0]) 变了（被重新编译或删掉），数字不知道是哪个 exe 的，不出结论")
+        exit 1
     }
 }
 
@@ -455,7 +483,7 @@ foreach ($s in $sides) {
     $rootText = if ($s.Root) { '，根目录 `' + $s.Root + '`' } else { '' }
     $md.Add(('- {0} `{1}`：`{2}`（修改时间 {3}，SHA256 `{4}`），参数 `{5}`{6}。' -f $role, $s.Label, $s.Exe, $mtime, $h.Substring(0, 12), $argText, $rootText))
 }
-if ($kind -eq 'client') { $md.Add("- 两边 ``run\presets\上次.json`` 内容一样（SHA256 ``$presetHash``），跑前跑后修改时间没变；``run\mods\`` 里的 jar 一样。") }
+if ($kind -eq 'client') { $md.Add("- 两边 ``run\presets\上次.json`` 内容一样（SHA256 ``$presetHash``），``shaders\vanilla\``、``run\mods\`` 的文件一样；每次运行后 ``上次.json``、``run\options.json`` 的修改时间都没变。") }
 if ($bad.Count) { $md.Add("- 作废的轮（某一项是这个 exe 中位数的 2 倍以上）：第 $($bad -join '、') 轮，已补跑，不进下表。") }
 $runs = 2 * $results.Count
 if ($unchecked) { $md.Add("- $runs 次运行里有 $unchecked 次结束得太快，没查到子进程的亲和性和优先级；查到的 $($runs - $unchecked) 次都是 $maskHex、High。") }
