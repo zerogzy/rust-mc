@@ -25,7 +25,7 @@
 #      测试程序、cgu1 + fat LTO 的临时 target）；3 秒内全机用掉的 CPU（GetSystemTimes）少于 -QuietCpuSeconds 秒。
 #      用户开着游戏（client.exe）时也会一直等，到时间就报错退出，不结束任何进程。
 #   2. 钉 P 核、高优先级跑：cmd /d /v:on /c start "" /affinity <掩码> /high /wait /b <exe> <参数> & exit !errorlevel!
-#      （start /wait 自己总是返回 0，后半句把 exe 的退出码带出来）。掩码默认 FFF（逻辑核 0～11），只认本机的 i5-14600KF
+#      （cmd /c start /wait 这个 cmd 进程的退出码总是 0，exe 的退出码在 ERRORLEVEL 里，后半句把它带出来）。掩码默认 FFF（逻辑核 0～11），只认本机的 i5-14600KF
 #      （20 个逻辑核）；别的机器要用 -Affinity 明确给出 P 核的掩码。跑起来以后查一次子进程的亲和性和优先级，对不上就结束它
 #      （按 PID，只结束自己启动的）并报错退出。
 #   3. 退出码不是 0、超过 -RunTimeoutSeconds、输出里读不出数字，都报错退出。
@@ -340,21 +340,29 @@ function Invoke-Once([string]$Exe, [string[]]$ExeArgs, [string]$Root, [int]$Inde
             $c = @(Get-MyChildren $p $exeBase | Where-Object { -not $_.Path -or $_.Path -eq $Exe })
             if ($c.Count) {
                 $child = $c[0]
-                $aff = $null
-                $pri = $null
-                try {
-                    $aff = [uint64]$child.ProcessorAffinity.ToInt64()
-                    $pri = "$($child.PriorityClass)"
-                } catch {
-                    # 读的时候它刚好退出了：当作没查到。别的原因读不出来，照样报错。
-                    if (-not $child.HasExited) { throw }
-                }
-                if ($null -ne $aff) {
+                # 优先级是建进程时一起设的，亲和性要等进程建出来以后才设：刚起来的一小段时间里读到的可能还是默认值（全部核）。
+                # 对不上就每 50 毫秒重读，1 秒内对上了算对；一直对不上才报错。
+                $rereadUntil = (Get-Date).AddSeconds(1)
+                while ($true) {
+                    $aff = $null
+                    $pri = $null
+                    try {
+                        $child.Refresh()
+                        $aff = [uint64]$child.ProcessorAffinity.ToInt64()
+                        $pri = "$($child.PriorityClass)"
+                    } catch {
+                        # 读的时候它刚好退出了：当作没查到。别的原因读不出来，照样报错。
+                        if (-not $child.HasExited) { throw }
+                    }
+                    if ($null -eq $aff) { break }
                     $checked = $true
-                    if ($aff -ne $mask -or $pri -ne 'High') {
-                        [Console]::Error.WriteLine("bench.ps1：子进程的亲和性是 $($aff.ToString('X'))、优先级是 $pri，不是 $maskHex、High，钉核没生效，不跑了。")
+                    if ($aff -eq $mask -and $pri -eq 'High') { break }
+                    if ((Get-Date) -gt $rereadUntil) {
+                        [Console]::Error.WriteLine("bench.ps1：子进程的亲和性是 $($aff.ToString('X'))、优先级是 $pri，1 秒内一直不是 $maskHex、High，钉核没生效，不跑了。")
                         exit 1   # finally 里结束它
                     }
+                    $script:rereads++
+                    Start-Sleep -Milliseconds 50
                 }
                 break
             }
@@ -466,6 +474,7 @@ $sides = @(
 $results = [Collections.Generic.List[object]]::new()   # 每轮：@{ Round; base; new; Disturbed }
 $gpuName = ''
 $unchecked = 0
+$rereads = 0   # 亲和性一开始读到不对、重读的次数
 $quietMax = 0.0   # 各次运行之前那 3 秒全机用掉的 CPU 秒，最大的一次
 $started = Get-Date
 $maxTotal = 2 * $Rounds
@@ -569,6 +578,7 @@ if ($bad.Count) { $md.Add("- 作废的轮（某一项是这个 exe 中位数的 
 $runs = 2 * $results.Count
 if ($unchecked) { $md.Add("- $runs 次运行里有 $unchecked 次结束得太快，没查到子进程的亲和性和优先级；查到的 $($runs - $unchecked) 次都是 $maskHex、High。") }
 else { $md.Add("- 每次运行都查过子进程的亲和性和优先级，是 $maskHex、High。") }
+if ($rereads) { $md.Add("- 有 $rereads 次刚读到的亲和性还不是 $maskHex（进程刚建出来、start 还没设上），隔 50 毫秒重读后对上了。") }
 $md.Add('')
 $md.Add("| 项 | $BaseLabel 各轮 | 中位数 | $NewLabel 各轮 | 中位数 | 中位数差 | 逐轮配对差 | 改后更慢的轮 |")
 $md.Add('|---|---|---|---|---|---|---|---|')
