@@ -146,20 +146,43 @@ const DYES: [&str; 16] = ["white", "orange", "magenta", "light_blue", "yellow", 
 #[derive(Default)]
 struct Out {
     quads: Vec<Quad>,
-    quad_ids: HashMap<[u8; 96], u32>,
+    /// 四边形的 32 位哈希 → 第一个这样哈希的四边形（见 [`Out::quad`]）
+    quad_ids: world::fast::Map<u32, u32>,
+    /// 和 `quad_ids` 里的哈希撞了、内容不同的四边形
+    quad_clash: world::fast::Map<[u8; 96], u32>,
     materials: Vec<Material>,
     models: Vec<Vec<Entry>>,
-    model_ids: HashMap<Vec<Entry>, u32>,
+    model_ids: world::fast::Map<Vec<Entry>, u32>,
 }
 
 impl Out {
     fn quad(&mut self, q: Quad) -> u32 {
-        // Quad 是 repr(C)、没有空隙的 96 字节。
-        let key: [u8; 96] = unsafe { std::mem::transmute(q) };
-        *self.quad_ids.entry(key).or_insert_with(|| {
-            self.quads.push(q);
-            self.quads.len() as u32 - 1
-        })
+        // 表里存完整的 96 字节键时，几十万项的表有几十 MB，每次查都不在缓存里（实测每次约 240 ns）。
+        // 所以主表只存 32 位哈希 → 第一个这样哈希的四边形，命中后再按字节核对；
+        // 哈希一样、内容不同的放进按完整字节查的备用表（几十万个里只有几个）。
+        use std::hash::BuildHasher;
+        let key = quad_bytes(&q);
+        let h = self.quad_ids.hasher().hash_one(key) as u32;
+        let next = self.quads.len() as u32;
+        match self.quad_ids.entry(h) {
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(next);
+            }
+            std::collections::hash_map::Entry::Occupied(e) => {
+                let i = *e.get();
+                if quad_bytes(&self.quads[i as usize]) == key {
+                    return i;
+                }
+                match self.quad_clash.entry(key) {
+                    std::collections::hash_map::Entry::Occupied(c) => return *c.get(),
+                    std::collections::hash_map::Entry::Vacant(c) => {
+                        c.insert(next);
+                    }
+                }
+            }
+        }
+        self.quads.push(q);
+        next
     }
 
     fn material(&mut self, m: Material) -> u16 {
@@ -178,6 +201,79 @@ impl Out {
         self.model_ids.insert(e, i);
         i
     }
+}
+
+/// 一种方块样子：已经算好、还没登记进 [`Out`]。
+enum Draft {
+    /// 整格方块的候选（权重, 六面材质），随机转向已经合并过。
+    Cube(Vec<(u32, [Material; 6])>),
+    /// 选中的各部分里每个变体的（权重, 四边形和剔除方向）；特殊模型（箱子、旗帜……）的四边形接在最后。
+    Parts { multi: bool, parts: Vec<Vec<(u32, VariantQuads)>>, special: Option<Vec<Quad>> },
+}
+
+/// 一个变体的四边形（带剔除方向）和所在方块要不要随机偏移：登记出来的模型只由这两样决定，
+/// 登记时按它整体查缓存，省掉逐个四边形查表。哈希在并行的那一步先算好。
+struct VariantQuads {
+    hash: u64,
+    offset: bool,
+    qs: Vec<(Quad, u8)>,
+}
+
+impl VariantQuads {
+    fn new(qs: Vec<(Quad, u8)>, offset: bool) -> Self {
+        use std::hash::Hasher;
+        let mut h = world::fast::Mix::default();
+        h.write_u8(offset as u8);
+        for (q, cull) in &qs {
+            h.write(&quad_bytes(q));
+            h.write_u8(*cull);
+        }
+        VariantQuads { hash: h.finish(), offset, qs }
+    }
+}
+
+impl PartialEq for VariantQuads {
+    fn eq(&self, o: &Self) -> bool {
+        // 和 `Out::quad` 一样按字节比
+        self.offset == o.offset && self.qs.len() == o.qs.len() && self.qs.iter().zip(&o.qs).all(|(a, b)| a.1 == b.1 && quad_bytes(&a.0) == quad_bytes(&b.0))
+    }
+}
+impl Eq for VariantQuads {}
+impl std::hash::Hash for VariantQuads {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        h.write_u64(self.hash);
+    }
+}
+
+/// 直接用 [`VariantQuads`] 先算好的哈希。
+#[derive(Default)]
+struct Passed(u64);
+
+impl std::hash::Hasher for Passed {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, _: &[u8]) {
+        unreachable!("只给 VariantQuads 用")
+    }
+    fn write_u64(&mut self, v: u64) {
+        self.0 = v;
+    }
+}
+
+fn quad_bytes(q: &Quad) -> [u8; 96] {
+    // Quad 是 repr(C)、没有空隙的 96 字节。
+    unsafe { std::mem::transmute(*q) }
+}
+
+/// 一个方块全部状态的样子（`bake` 里并行算的那一步的结果）。
+struct BlockDraft {
+    /// 每个状态用 `drafts` 里的第几种。
+    which: Vec<u32>,
+    /// 每个状态的粒子贴图层和染色；None = 没有，保持默认。
+    particle: Vec<Option<(u32, u32)>>,
+    /// 按第一次出现的顺序。
+    drafts: Vec<Draft>,
 }
 
 // ---------------- 整格方块 ----------------
@@ -996,10 +1092,13 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
     let mut looks = vec![Look::None];
     let mut of_state = vec![0u32; r.states.len()];
     let mut particle = vec![(0u32, WHITE); r.states.len()];
-    for (b, bs) in r.blocks.iter().zip(&states) {
+    // 各方块的状态先各自算好样子（`draft_block`，按方块并行），再按方块、状态的顺序登记进输出表（单线程）：
+    // 登记的先后和逐个状态边算边登记时一样，四边形、材质、模型的下标都不变。启动时要等它，单线程算要一秒多。
+    let draft_block = |b: &world::blocks::Block, bs: &BlockStates| -> BlockDraft {
         // 同一个方块里，(选中的部分, 染色, 自发光, 整格碰撞, 特殊模型) 一样的状态共用一份。
         let mut cache: HashMap<(Vec<usize>, [u32; 2], bool, bool, u16), u32> = HashMap::new();
         let mut vals = vec![0usize; b.props.len()];
+        let mut d = BlockDraft { which: Vec::with_capacity(b.count as usize), particle: Vec::with_capacity(b.count as usize), drafts: Vec::new() };
         for k in 0..b.count {
             let id = b.base + k;
             let st = r.state(id);
@@ -1010,17 +1109,18 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
             }
             let hit = bs.matching(&vals);
             let tint = |i: i32| colors.tint(r, id, i);
-            if let Some(v) = hit.first().and_then(|&i| bs.parts[i].1.first())
-                && let Some(t) = models.texture(&v.model, "particle").and_then(|(t, _)| tex.get(&t))
-            {
-                // 原版 TerrainParticle：草方块的碎屑不染色。
-                particle[id as usize] = (t.layer, if b.name == "grass_block" { WHITE } else { tint(0) & WHITE });
-            }
+            d.particle.push(
+                hit.first()
+                    .and_then(|&i| bs.parts[i].1.first())
+                    .and_then(|v| models.texture(&v.model, "particle").and_then(|(t, _)| tex.get(&t)))
+                    // 原版 TerrainParticle：草方块的碎屑不染色。
+                    .map(|t| (t.layer, if b.name == "grass_block" { WHITE } else { tint(0) & WHITE })),
+            );
             let full = st.flag(flag::COLLISION_FULL);
             let sway = if sways(b) { 1 + r.is(id, "half", "upper") as u32 } else { 0 };
             let key = (hit, [tint(0), tint(1)], st.light > 0, full, st.special);
-            if let Some(&l) = cache.get(&key) {
-                of_state[id as usize] = l;
+            if let Some(&i) = cache.get(&key) {
+                d.which.push(i);
                 continue;
             }
             let model_of = |v: &Variant| &baked[&(v.model.clone(), v.x, v.y, v.uvlock)];
@@ -1028,48 +1128,111 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
             let cube = (key.0.len() == 1 && st.special == 0 && b.offset == 0)
                 .then(|| bs.parts[key.0[0]].1.iter().map(|v| as_cube(model_of(v), flat_of(v), &tint).map(|c| (v.weight, c))).collect::<Option<Vec<_>>>())
                 .flatten()
-                .map(|c| {
-                    let list = fold_random(&c).map_or(c, |m| vec![(1, m)]);
-                    let list: Vec<(u32, [u16; 6])> = list.into_iter().map(|(w, m)| (w, m.map(|m| out.material(m)))).collect();
-                    Look::Cube(Choice { total: list.iter().map(|l| l.0).sum(), list })
-                });
-            let look = cube.unwrap_or_else(|| {
-                let mut parts = Vec::new();
-                for &i in &key.0 {
-                    let mut list: Vec<(u32, u32)> = Vec::new();
-                    for v in &bs.parts[i].1 {
-                        let flat = flat_of(v);
-                        let mut es = Vec::new();
-                        for q in model_of(v) {
-                            let mut f = final_quad(q, tint(q.tint), flat);
-                            let edge = if q.dir % 2 == 0 { 1.0 } else { 0.0 };
-                            if plane(&f).is_some_and(|p| full || (p - edge).abs() < 1e-4) {
-                                f.flags |= qflag::CUBIC;
-                            }
-                            f.flags |= sway << qflag::SWAY;
-                            es.push(entry(&mut out, f, q.cull, b.offset != 0));
-                        }
-                        list.push((v.weight, out.model(es)));
-                    }
-                    if list.iter().any(|l| !out.models[l.1 as usize].is_empty()) {
-                        parts.push(Choice { total: list.iter().map(|l| l.0).sum(), list });
-                    }
-                }
-                if st.special != 0 {
-                    let es = special_quads(r, &tex, st.special).into_iter().map(|q| entry(&mut out, q, NONE, b.offset != 0)).collect();
-                    parts.push(Choice { total: 1, list: vec![(1, out.model(es))] });
-                }
-                if parts.is_empty() { Look::None } else { Look::Parts { multi: bs.multi_at(&key.0), parts } }
+                .map(|c| Draft::Cube(fold_random(&c).map_or(c, |m| vec![(1, m)])));
+            let draft = cube.unwrap_or_else(|| {
+                let parts = key
+                    .0
+                    .iter()
+                    .map(|&i| {
+                        bs.parts[i]
+                            .1
+                            .iter()
+                            .map(|v| {
+                                let flat = flat_of(v);
+                                let qs = model_of(v)
+                                    .iter()
+                                    .map(|q| {
+                                        let mut f = final_quad(q, tint(q.tint), flat);
+                                        let edge = if q.dir % 2 == 0 { 1.0 } else { 0.0 };
+                                        if plane(&f).is_some_and(|p| full || (p - edge).abs() < 1e-4) {
+                                            f.flags |= qflag::CUBIC;
+                                        }
+                                        f.flags |= sway << qflag::SWAY;
+                                        (f, q.cull)
+                                    })
+                                    .collect();
+                                (v.weight, VariantQuads::new(qs, b.offset != 0))
+                            })
+                            .collect()
+                    })
+                    .collect();
+                let special = (st.special != 0).then(|| special_quads(r, &tex, st.special));
+                Draft::Parts { multi: bs.multi_at(&key.0), parts, special }
             });
-            let l = if matches!(look, Look::None) {
-                0
-            } else {
-                looks.push(look);
-                looks.len() as u32 - 1
-            };
-            cache.insert(key, l);
-            of_state[id as usize] = l;
+            let i = d.drafts.len() as u32;
+            cache.insert(key, i);
+            d.which.push(i);
+            d.drafts.push(draft);
         }
+        d
+    };
+    let blocks: Vec<(&world::blocks::Block, &BlockStates)> = r.blocks.iter().zip(&states).collect();
+    let mut variant_models: HashMap<VariantQuads, u32, std::hash::BuildHasherDefault<Passed>> = HashMap::default();
+    let mut register = |chunk: &[(&world::blocks::Block, &BlockStates)], drafted: Vec<BlockDraft>| {
+        for (&(b, _), d) in chunk.iter().zip(drafted) {
+            let offset = b.offset != 0;
+            let ls: Vec<u32> = d
+                .drafts
+                .into_iter()
+                .map(|draft| {
+                    let look = match draft {
+                        Draft::Cube(list) => {
+                            let list: Vec<(u32, [u16; 6])> = list.into_iter().map(|(w, m)| (w, m.map(|m| out.material(m)))).collect();
+                            Look::Cube(Choice { total: list.iter().map(|l| l.0).sum(), list })
+                        }
+                        Draft::Parts { multi, parts: drafted, special } => {
+                            let mut parts = Vec::new();
+                            for variants in drafted {
+                                // 每个变体都登记模型，空的也登记（和逐个算时一样）
+                                // 一样的变体登记出来是同一个模型，四边形也都已经在表里：直接用上次的
+                                let list: Vec<(u32, u32)> = variants
+                                    .into_iter()
+                                    .map(|(w, v)| {
+                                        if let Some(&m) = variant_models.get(&v) {
+                                            return (w, m);
+                                        }
+                                        let es = v.qs.iter().map(|&(f, cull)| entry(&mut out, f, cull, offset)).collect();
+                                        let m = out.model(es);
+                                        variant_models.insert(v, m);
+                                        (w, m)
+                                    })
+                                    .collect();
+                                if list.iter().any(|l| !out.models[l.1 as usize].is_empty()) {
+                                    parts.push(Choice { total: list.iter().map(|l| l.0).sum(), list });
+                                }
+                            }
+                            if let Some(qs) = special {
+                                let es = qs.into_iter().map(|q| entry(&mut out, q, NONE, offset)).collect();
+                                parts.push(Choice { total: 1, list: vec![(1, out.model(es))] });
+                            }
+                            if parts.is_empty() { Look::None } else { Look::Parts { multi, parts } }
+                        }
+                    };
+                    if matches!(look, Look::None) {
+                        0
+                    } else {
+                        looks.push(look);
+                        looks.len() as u32 - 1
+                    }
+                })
+                .collect();
+            for (k, (&i, p)) in d.which.iter().zip(d.particle).enumerate() {
+                let id = (b.base as usize) + k;
+                of_state[id] = ls[i as usize];
+                if let Some(p) = p {
+                    particle[id] = p;
+                }
+            }
+        }
+    };
+    // 流水线：这一批在本线程登记的同时，下一批交给线程池去算
+    let draft_chunk = |chunk: &[(&world::blocks::Block, &BlockStates)]| -> Vec<BlockDraft> { chunk.par_iter().map(|&(b, bs)| draft_block(b, bs)).collect() };
+    let chunks: Vec<_> = blocks.chunks(256).collect();
+    let mut next = chunks.first().map(|c| draft_chunk(c));
+    for (i, chunk) in chunks.iter().enumerate() {
+        let cur = next.take().expect("上一轮算好了这一批");
+        let ((), n) = rayon::join(|| register(chunk, cur), || chunks.get(i + 1).map(|c| draft_chunk(c)));
+        next = n;
     }
 
     // 圆枝干、树叶片
@@ -1130,7 +1293,9 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
     let alts: Vec<Vec<ItemPart>> = alt_models.iter().map(|m| vec![ItemPart { model: Some(m.clone()), base: None, shift: [0.0; 3], tints: marks(m) }]).collect();
     let mut item_looks = Vec::with_capacity(items.len() + alts.len());
     let held_blocks = held_of.iter().map(|&(i, _)| r.items[i].block);
-    for (block, parts) in r.items.iter().map(|i| i.block).zip(&items).chain(alts.iter().map(|a| (None, a))).chain(held_blocks.zip(&held)) {
+    let all: Vec<_> = r.items.iter().map(|i| i.block).zip(&items).chain(alts.iter().map(|a| (None, a))).chain(held_blocks.zip(&held)).collect();
+    // 各物品的样子先并行算好，四边形再按顺序登记（和方块一样，登记的先后不变）
+    let drafted: Vec<(ItemLook, Vec<Quad>)> = all.par_iter().map(|&(block, parts)| {
         let mut look = ItemLook { side_light: true, ..Default::default() };
         let mut quads: Vec<Quad> = Vec::new();
         if let Some(n) = parts.first().and_then(|p| p.model.as_ref().or(p.base.as_ref())) {
@@ -1169,6 +1334,9 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
                 q.pos = q.pos.map(|v| std::array::from_fn(|i| v[i] + p.shift[i]));
             }
         }
+        (look, quads)
+    }).collect();
+    for (mut look, quads) in drafted {
         look.quads = quads.into_iter().map(|q| out.quad(q)).collect();
         item_looks.push(look);
     }
@@ -1200,12 +1368,56 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
         held_looks,
         turning,
     };
+    // 这些只在烘焙时用：几百 MB、几十万个小块，放到后台线程去还，启动不等它（在这里还要约 270 ms）
+    drop(chunks);
+    drop(blocks);
+    std::thread::spawn(move || drop((states, items, models, tex, baked, variant_models, out.quad_ids, out.quad_clash, out.model_ids)));
     Ok(Baked { visuals, layers, big, animations, extra })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 第 i 个各不相同的四边形（位置、贴图层都跟着 i 变）。
+    fn nth_quad(i: u32) -> Quad {
+        let f = i as f32;
+        Quad { pos: [[f, 0.0, 0.0], [f, 1.0, 0.0], [f, 1.0, 1.0], [f, 0.0, 1.0]], uv: [[0.0; 2]; 4], layer: i, flags: i & 7, tint: WHITE, pad: 0 }
+    }
+
+    /// 四边形去重表只存 32 位哈希：哈希撞了的走备用表，去重结果仍按完整字节，下标按第一次出现的顺序。
+    #[test]
+    fn quad_table_dedups_by_bytes_even_when_hashes_clash() {
+        let n = 400_000;
+        let mut out = Out::default();
+        for i in 0..n {
+            assert_eq!(out.quad(nth_quad(i)), i, "新的四边形接在最后");
+        }
+        // 几十万个 32 位哈希里必然有撞的（生日问题），先确认备用表真的用上了，不然这个测试守不住它
+        assert!(!out.quad_clash.is_empty(), "这组输入没有撞哈希，测不到备用表");
+        for i in (0..n).rev() {
+            assert_eq!(out.quad(nth_quad(i)), i, "已有的四边形找回原来的下标");
+        }
+        assert_eq!(out.quads.len(), n as usize);
+        assert!(out.quads.iter().enumerate().all(|(i, q)| quad_bytes(q) == quad_bytes(&nth_quad(i as u32))));
+    }
+
+    /// 变体缓存的键：四边形字节、剔除方向、要不要随机偏移，任何一样不同都不能算同一个。
+    #[test]
+    fn variant_key_compares_quads_cull_and_offset() {
+        let qs = || vec![(nth_quad(1), 2u8), (nth_quad(2), NONE)];
+        let a = VariantQuads::new(qs(), false);
+        let same = VariantQuads::new(qs(), false);
+        assert!(a == same && a.hash == same.hash);
+        assert!(a != VariantQuads::new(qs(), true), "偏移不同");
+        let mut cull = qs();
+        cull[0].1 = 3;
+        assert!(a != VariantQuads::new(cull, false), "剔除方向不同");
+        let mut quad = qs();
+        quad[1].0.tint = 0x123456;
+        assert!(a != VariantQuads::new(quad, false), "四边形不同");
+        assert!(a != VariantQuads::new(qs()[..1].to_vec(), false), "个数不同");
+    }
 
     /// 模组模型里不合法的引用（本项目内部的 `|k`、`#k` 记号、大写）认得出来（统一审查第 1 轮 A3）。
     #[test]
