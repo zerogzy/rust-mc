@@ -121,18 +121,22 @@ SpawnAtPlayer { item: Stack, count: i32, dy: f32 },
 
 - 原版一个掉落物能装任意多个；我们的 `Stack.count` 是 `u8`，拆成几个，总数一样。超过 16320 个的部分丢掉，是为了规则里写了离谱的数量时不卡死。
 - `Inventory.add` 对有损伤的物品走另一支（整个放进一个空格）；现有的 `Inventory::add` 怎么处理有损伤的物品，这次不动。
+- 掉落物的初速度：原版用新掉落物自己的随机数（`nextDouble`，53 位），我们取 `lv` 的随机数（24 位的 `float`），每生成一个掉落物世界随机数往后走两步。
+- 叠进副手时副手不弹跳：现有的弹跳计时只有主栏 36 格（现有的 `Inventory::add` 也这样）。
 
 考虑过只加一条"加不全就再掉一整份"的命令：那是把 InControl 的 bug 做进了框架。分成两条照原版方法的命令，bug 留在 InControl 模组里（D6）。
 
-### D5 InControl 的间隔计数放在玩家的附件上
+### D5 InControl 的间隔计数放在世界的附件上
 
-InControl 注册附件类型 `incontrol:tick_counter`：`i32`，默认 0，标 `copy_on_death`，不带存档写法。玩家每刻事件的处理器里：
+InControl 注册附件类型 `incontrol:tick_counter`：`i32`，默认 0，不带存档写法，不标 `copy_on_death`，挂在世界（`Holder::Level`）上。玩家每刻事件的处理器里：
 
-1. 从上下文读这个玩家的计数，加 1（`wrapping_add`，照 Java `int`），交出 `SetData` 写回去。
+1. 从上下文读世界上的计数，加 1（`wrapping_add`，照 Java `int`），交出 `SetData`（`Holder::Level`）写回去。
 2. 按文件顺序看每条规则：`计数 % timeout == 0` 而且条件全满足的第一条，执行它的动作，然后结束。
 3. 去掉处理器开头"死了或睡着就返回"的判断。
 
-这样得到的行为：进世界第一刻是 1；重生不清零（附件留着）；重新进世界从 1 起（没存档，读档后是默认值）。附件类型总是注册，不看 `effects.json` 空不空；`effects.json` 是 `[]` 时照旧不订阅玩家每刻事件。
+这样得到的行为：进世界第一刻是 1；重生不清零（世界没换）；重新进世界从 1 起（没存档，读档后是默认值）。附件类型总是注册，不看 `effects.json` 空不空；`effects.json` 是 `[]` 时照旧不订阅玩家每刻事件。
+
+不挂在玩家上：玩家附件要重生后留着得标 `copy_on_death`，而框架照 NeoForge 规定 `copy_on_death` 必须带存档写法（`NF/src/main/java/net/neoforged/neoforge/attachment/AttachmentType.java` 244～247 行 "copyOnDeath requires a serializer"），带了存档写法重新进世界就不会从 1 数起。NeoForge 里要做到"死后留着、不进存档"得另写 `copyHandler` 和不写盘的序列化器，框架没有这两样，为这一个计数加接口不值。我们只有一个玩家，世界上的一个计数和原模组按玩家实体编号记的一个计数是一回事。
 
 装了 effects 规则时，每刻多一条 `SetData` 命令（一次分配），只在规则非空时发生。
 
@@ -140,7 +144,11 @@ InControl 注册附件类型 `incontrol:tick_counter`：`i32`，默认 0，标 `
 
 对照：`IC/ForgeEventHandlers.java` 323 行 `tickCounters`、454～479 行 `onPlayerTick`；`IC/rules/EffectRule.java` 180、231 行 `timeout`；`VAN/server/players/PlayerList.java` 400 行 `player.setId(serverPlayer.getId())`。
 
-考虑过照原模组用一张全局表：我们的处理器在整个进程里只有一份，同一个进程里的几个世界、几个测试会共用这张表，而且我们的玩家没有实体编号可以当键。放在玩家附件上，计数跟着玩家走。
+考虑过照原模组用一张全局表：我们的处理器在整个进程里只有一份，同一个进程里的几个世界、几个测试会共用这张表，而且我们的玩家没有实体编号可以当键。放在世界附件上，每个世界各有一份。
+
+有意不照搬：
+
+- 将来有多个玩家时，一个世界只有一个计数，几个玩家共用；原模组是每个玩家一个。到那时再换成按玩家记。
 
 ### D6 InControl 的 give 和 drop
 
