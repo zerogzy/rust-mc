@@ -820,8 +820,8 @@ impl World {
     }
 
     /// Player.die → Inventory.dropAll：往四周随便撒。
-    pub fn scatter(&mut self, p: &sim::player::Player, stack: Stack) {
-        let pos = p.pos + DVec3::new(0.0, p.eye_height_target() as f64 - 0.3, 0.0);
+    /// 起点 `pos` 是死的那一刻玩家眼睛下 0.3 处（`sim::level::Event::Scatter` 带着，处理时玩家可能已经重生了）。
+    pub fn scatter_from(&mut self, pos: DVec3, stack: Stack) {
         let (k, a) = (self.rng.d() * 0.5, self.rng.d() * std::f64::consts::TAU);
         self.spawn_item(pos, DVec3::new(-a.sin() * k, 0.2, a.cos() * k), stack, 40);
     }

@@ -217,25 +217,157 @@ fn missing_texture_uses_missingno() {
 
 // ---------------- 方块状态和模型的写法 ----------------
 
+/// 16×16 的 RGBA PNG，像素 (x, y) 的透明度是 `alpha(x, y)`（颜色固定灰色）。
+fn png_16(alpha: impl Fn(u32, u32) -> u8) -> Vec<u8> {
+    let mut data = Vec::with_capacity(16 * 16 * 4);
+    for y in 0..16 {
+        for x in 0..16 {
+            data.extend_from_slice(&[180, 180, 180, alpha(x, y)]);
+        }
+    }
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, 16, 16);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut w = enc.write_header().expect("写 PNG 头");
+        w.write_image_data(&data).expect("写 PNG 数据");
+    }
+    out
+}
+
+/// 在 `dir` 里拼一个假模组 `rmc_test_a` 的 jar（`entries` 是 `assets/rmc_test_a/` 下的条目），返回原版 + 这个 jar 的读取器。
+fn rmc_test_a(dir: &Temp, entries: &[(&str, &[u8])]) -> Jar {
+    let toml = "modLoader=\"javafml\"\nloaderVersion=\"[1,)\"\nlicense=\"rmc test\"\n\n[[mods]]\nmodId=\"rmc_test_a\"\nversion=\"1.0\"\n";
+    let names: Vec<String> = entries.iter().map(|(n, _)| format!("assets/rmc_test_a/{n}")).collect();
+    let mut all: Vec<(&str, &[u8])> = vec![("META-INF/neoforge.mods.toml", toml.as_bytes())];
+    all.extend(names.iter().zip(entries).map(|(n, (_, b))| (n.as_str(), *b)));
+    write_jar(&dir.path().join("rmc-test-a.jar"), &all);
+    let jars = Jars::scan(dir.path()).unwrap_or_else(|e| panic!("扫假 jar 失败：{e}"));
+    assert!(jars.by_mod("rmc_test_a").is_some(), "应认出假模组 rmc_test_a");
+    vanilla().with_mods(Box::leak(Box::new(jars)))
+}
+
+/// 面在哪一层：实心、镂空、半透明三选一，标志位不对（两个都设）时 panic。
+#[derive(Debug, PartialEq)]
+enum Layer {
+    Solid,
+    Cutout,
+    Translucent,
+}
+
+fn layer(f: &Face) -> Layer {
+    match (f.cutout, f.translucent) {
+        (false, false) => Layer::Solid,
+        (true, false) => Layer::Cutout,
+        (false, true) => Layer::Translucent,
+        (true, true) => panic!("面不应同时在镂空层和半透明层：{f:?}"),
+    }
+}
+
+/// 父模型是原版 `minecraft:block/cube_all`、贴图 `all` 是 `tex` 的模型 JSON，`extra` 是额外的顶层字段（以逗号开头或空）。
+fn cube_all(tex: &str, extra: &str) -> Vec<u8> {
+    format!(r#"{{"parent": "minecraft:block/cube_all", "textures": {{"all": "{tex}", "particle": "{tex}"}}{extra}}}"#).into_bytes()
+}
+
 // mod-resources / 方块状态和模型的写法 / 半透明的模型画在半透明层
 #[test]
 fn translucent_model_goes_to_translucent_layer() {
-    let jar = with_windows();
-    // 单向玻璃的模型写着 "render_type": "translucent"
-    let m = only_model(&jar, "mcwwindows:one_way_glass[facing=east]");
-    assert_eq!(m.model, "mcwwindows:block/window/one_way_glass");
-    let faces = resource::bake_model(&jar, &m.model, m.x, m.y, m.uvlock);
-    assert!(!faces.is_empty());
+    let dir = Temp::new("translucent");
+    // 模型没写 render_type，贴图每个像素的透明度都是 128
+    let tex = png_16(|_, _| 128);
+    let model = cube_all("rmc_test_a:block/glass", "");
+    let jar = rmc_test_a(&dir, &[("textures/block/glass.png", &tex), ("models/block/glass.json", &model)]);
+    let faces = resource::bake_model(&jar, "rmc_test_a:block/glass", 0, 0, false);
+    assert_eq!(faces.len(), 6, "父模型 minecraft:block/cube_all 应给出 6 个面：{faces:?}");
     for f in &faces {
-        assert!(f.translucent, "render_type 是 translucent 的模型，面都应进半透明层：{f:?}");
-        assert!(!f.cutout, "进了半透明层的面不应同时在镂空层：{f:?}");
+        assert_eq!(f.texture, "rmc_test_a:block/glass", "面应用测试模组的贴图：{f:?}");
+        assert_eq!(layer(f), Layer::Translucent, "贴图全是半透明像素的面应在半透明层：{f:?}");
     }
-    // 对照：橡木窗户的父模型写着 "render_type": "cutout"，画在镂空层
-    let faces = resource::bake_model(&jar, "mcwwindows:block/resizeable/oak_single", 0, 0, false);
-    assert!(!faces.is_empty());
+}
+
+// mod-resources / 方块状态和模型的写法 / 写了 render_type 也按贴图分层
+#[test]
+fn render_type_is_ignored() {
+    let dir = Temp::new("render-type");
+    // 模型写着 "render_type": "minecraft:translucent"，贴图每个像素的透明度都是 255
+    let tex = png_16(|_, _| 255);
+    let model = cube_all("rmc_test_a:block/opaque", r#", "render_type": "minecraft:translucent""#);
+    let jar = rmc_test_a(&dir, &[("textures/block/opaque.png", &tex), ("models/block/opaque.json", &model)]);
+    let log = Capture::start();
+    let faces = resource::bake_model(&jar, "rmc_test_a:block/opaque", 0, 0, false);
+    assert_eq!(faces.len(), 6, "父模型 minecraft:block/cube_all 应给出 6 个面：{faces:?}");
     for f in &faces {
-        assert!(f.cutout && !f.translucent, "render_type 是 cutout 的模型，面都应在镂空层：{f:?}");
+        assert_eq!(f.texture, "rmc_test_a:block/opaque", "面应用测试模组的贴图：{f:?}");
+        assert_eq!(layer(f), Layer::Solid, "贴图全不透明的面应在实心层，不管模型写的 render_type：{f:?}");
     }
+    assert!(!log.has("render_type"), "日志里不应有关于 render_type 的警告：{:#?}", log.lines());
+}
+
+// mod-resources / 方块状态和模型的写法 / 一个模型里的面各算各的
+#[test]
+fn faces_layered_independently() {
+    let dir = Temp::new("per-face");
+    // 左半（x 0～7）255；右上（x 8～15，y 0～7）0；右下（x 8～15，y 8～15）128
+    let tex = png_16(|x, y| if x < 8 { 255 } else if y < 8 { 0 } else { 128 });
+    // 四个面都用这张贴图，uv 依次 [0,0,8,16]（北）、[8,0,16,8]（东）、[8,8,16,16]（南）、[0,0,16,16]（西）
+    let model = br##"{
+        "textures": {"t": "rmc_test_a:block/mixed", "particle": "rmc_test_a:block/mixed"},
+        "elements": [{
+            "from": [0, 0, 0], "to": [16, 16, 16],
+            "faces": {
+                "north": {"uv": [0, 0, 8, 16], "texture": "#t"},
+                "east": {"uv": [8, 0, 16, 8], "texture": "#t"},
+                "south": {"uv": [8, 8, 16, 16], "texture": "#t"},
+                "west": {"uv": [0, 0, 16, 16], "texture": "#t"}
+            }
+        }]
+    }"##;
+    let jar = rmc_test_a(&dir, &[("textures/block/mixed.png", &tex), ("models/block/mixed.json", model)]);
+    let faces = resource::bake_model(&jar, "rmc_test_a:block/mixed", 0, 0, false);
+    assert_eq!(faces.len(), 4, "模型有四个面：{faces:?}");
+    // 方向编号 E W UP DOWN S N
+    let of = |dir: usize| {
+        let f: Vec<&Face> = faces.iter().filter(|f| f.dir == dir).collect();
+        assert_eq!(f.len(), 1, "方向 {dir} 应正好一个面：{faces:?}");
+        assert_eq!(f[0].texture, "rmc_test_a:block/mixed", "面应用测试模组的贴图：{:?}", f[0]);
+        layer(f[0])
+    };
+    assert_eq!(of(5), Layer::Solid, "uv [0,0,8,16] 只盖住透明度 255 的像素，应在实心层");
+    assert_eq!(of(0), Layer::Cutout, "uv [8,0,16,8] 只盖住透明度 0 的像素，应在镂空层");
+    assert_eq!(of(4), Layer::Translucent, "uv [8,8,16,16] 盖住透明度 128 的像素，应在半透明层");
+    assert_eq!(of(1), Layer::Translucent, "uv [0,0,16,16] 盖住了透明度 128 的像素，应在半透明层");
+}
+
+// mod-resources / 方块状态和模型的写法 / force_translucent
+#[test]
+fn force_translucent_goes_to_translucent_layer() {
+    let dir = Temp::new("force");
+    let tex = png_16(|_, _| 255);
+    // 北面的贴图引用写了 force_translucent；对照：南面用同一张贴图的普通引用
+    let model = br##"{
+        "textures": {
+            "f": {"sprite": "rmc_test_a:block/solid", "force_translucent": true},
+            "p": "rmc_test_a:block/solid",
+            "particle": "rmc_test_a:block/solid"
+        },
+        "elements": [{
+            "from": [0, 0, 0], "to": [16, 16, 16],
+            "faces": {
+                "north": {"texture": "#f"},
+                "south": {"texture": "#p"}
+            }
+        }]
+    }"##;
+    let jar = rmc_test_a(&dir, &[("textures/block/solid.png", &tex), ("models/block/force.json", model)]);
+    let faces = resource::bake_model(&jar, "rmc_test_a:block/force", 0, 0, false);
+    assert_eq!(faces.len(), 2, "模型有两个面：{faces:?}");
+    let north = faces.iter().find(|f| f.dir == 5).expect("应有北面");
+    let south = faces.iter().find(|f| f.dir == 4).expect("应有南面");
+    assert_eq!(north.texture, "rmc_test_a:block/solid", "北面应用测试模组的贴图：{north:?}");
+    assert_eq!(layer(north), Layer::Translucent, "贴图引用写了 force_translucent 的面应在半透明层：{north:?}");
+    assert_eq!(south.texture, "rmc_test_a:block/solid", "南面应用测试模组的贴图：{south:?}");
+    assert_eq!(layer(south), Layer::Solid, "对照：同一张不透明贴图的普通引用应在实心层：{south:?}");
 }
 
 // mod-resources / 方块状态和模型的写法 / 变体旋转

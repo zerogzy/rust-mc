@@ -53,6 +53,8 @@ mod scenario_mod_attachments;
 mod scenario_mod_resources;
 #[cfg(test)]
 mod scenario_mcwwindows;
+#[cfg(test)]
+mod scenario_incontrol_rules;
 mod sound;
 mod inventory;
 mod curio;
@@ -5862,7 +5864,7 @@ impl App {
         }
     }
 
-    /// 死了：关掉开着的界面，东西撒一地，打开死亡界面。
+    /// 死了：关掉开着的界面，打开死亡界面。物品栏在死的那一刻就掉出去了（`hooks::settle_death`，vanilla-parity design.md D3）。
     fn check_death(&mut self) {
         let Some(key) = self.camera.player.vitals.dead.clone() else { return };
         if self.gui.as_ref().is_none_or(|g| g.death.is_some()) {
@@ -5881,11 +5883,6 @@ impl App {
         self.close_page();
         if self.gui.as_ref().is_some_and(|g| g.screen.is_some()) {
             self.close_screen();
-        }
-        let inv = &mut self.camera.inv;
-        let all = inv.items.iter_mut().chain(&mut inv.armor).chain([&mut inv.offhand, &mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.curios.slots);
-        for s in all.filter_map(Option::take) {
-            self.fx.world.scatter(&self.camera.player, s);
         }
         self.camera.release_all();
         self.set_grab(false);

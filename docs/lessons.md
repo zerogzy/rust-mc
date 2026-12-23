@@ -196,3 +196,15 @@
 - 现象：fix/dev-tools 的 `bench.ps1` 第一版按"3 秒内所有进程 `TotalProcessorTime` 之和的差"判断机器空不空，阈值照 mod-registry 的做法写 6 秒。审查指出采样中途退出的进程会把它的累计时间从差值里减掉，忙的机器也能算成 0。改用 `GetSystemTimes`（内核 + 用户 − 空闲）以后，本机没有编译、测试时连采 10 次是 5.1～23.1 CPU 秒，按进程加总的同一时刻只有 4～5 秒；阈值 6 照搬过去，脚本就永远等不到机器空。
 - 原因：两种量法量的不是一个东西：`GetSystemTimes` 还算中断、DPC 和读不到的系统进程，按进程加总会漏、还会被退出的进程抵消。
 - 做法：全机 CPU 用 `GetSystemTimes` 量。阈值换量法时重新实测本机平时的范围再定（现在默认 10）。跑分输出里写上各次运行前实测值的最大值，以及逐轮"跑的过程中后台平均占了几个核"，事后能看出哪一轮不安静。编译、测试程序靠按进程名和路径的检查，不靠 CPU 阈值。另外 PowerShell 里 `[math]::Max(0, 3.7)` 得 4（选了 `Max(int, int)`），和小数比大小时写 `0.0`。
+
+## 2026-12-24 写规格增量时，行为反过来的需求用 MODIFIED 改写，校验不过
+
+- 现象：vanilla-parity 的提案里，「玩家每刻事件」从"死了和睡觉时不触发"改成"照常触发"，「玩家效果规则按间隔看」的"死了不给"、「方块状态和模型的写法」的"半透明的模型画在半透明层"也跟着换了。三条都写成 MODIFIED、把旧场景换成新场景，四份文件全写完以后 `openspec validate --strict` 才报 `omits scenario(s) the current spec still has`。接着试同一个需求名又 REMOVED 又 ADDED，报 `Requirement present in both ADDED and REMOVED`。另外两条说明超过 500 字，`--strict` 下也算不过。
+- 原因：OpenSpec 归档时 MODIFIED 是整条替换，校验不让它丢掉现行规格里还有的场景（按场景名比）；同一个需求名不能在一份增量里又删又加。写之前没先跑校验，也没看 `openspec instructions specs` 里关于长度和 REMOVED 的说明。
+- 做法：每写完一份规格增量就跑一次 `openspec validate <变更> --strict`，不等四份文件都写完。旧场景的名字在新行为下还说得通的，留着名字改内容（MODIFIED）；说不通的（行为反过来了），把旧需求放进 REMOVED（写 **Reason** 和 **Migration**），用一个新名字 ADDED，再把 proposal 的 Capabilities、tasks 里引用的需求名一起改。新增需求的说明控制在 500 字以内，一条只讲一个行为，放不下就拆成几条；MODIFIED 的需求不要往说明里塞新行为，新行为另开 ADDED。
+
+## 2026-12-24 提案里的键码、鼠标键编号、按键分类是凭旧版本印象写的，26.3 全改了
+
+- 现象：写 `mod-client-ui` 的提案时，把模组按键的默认键写成"GLFW 键码，K 是 75"，鼠标键写成"0 左、1 右、2 中"，按键分类写成一个语言键。提案提交以后，读 Carry On 26.3 的 jar 看到它的默认键是 225，对不上 GLFW，回头查原版 26.3 源码才发现三处都错了，补了一个提交改规格、设计和任务。当时实施还没开始，没有返工代码。
+- 原因：这三样在旧版本里多年没变过，就当成了常识，没去查目标版本。26.3 的 `Options.java` 里 `key.forward` 是 26、`key.inventory` 是 8、`key.sneak` 是 225，是 USB HID 的用法码（和 SDL 的扫描码一样），不是 GLFW 的；`MouseHandler.java` 和 `AbstractContainerScreen.java` 里鼠标键是 1 左、2 中、3 右；`KeyMapping.Category` 是一个带 id 的记录，标题的语言键是 `key.category.<命名空间>.<路径>`。
+- 做法：规格、设计里写到"照 26.3 / NeoForge 的 X"而且带具体数值、编号、名字的地方，先在 `reference/原版源码-26.3` 或 `reference/NeoForge-26.3` 里查到再写，越是"一直都是这样"的越要查。查的时候找用到这个值的地方（比如 `Options.java` 里各按键的默认值、界面代码里 `event.button() == 1`），不只看常量名。

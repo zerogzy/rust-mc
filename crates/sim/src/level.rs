@@ -370,6 +370,10 @@ pub enum Event {
     Harm { body: usize, cause: crate::vitals::Cause, damage: f32 },
     /// 事件处理器交出的命令：玩家命令（持有玩家数据的一方执行），或者 `Mobs` 里交出的方块命令（交给 `Edits::run`）。
     Cmd(crate::hooks::Cmd),
+    /// 玩家死的那一刻物品栏里的一叠东西撒出去（`Inventory.dropAll` → `Player.drop(stack, true, false)`）：
+    /// 从 `pos`（死的那一刻玩家眼睛下 0.3 处）往随机水平方向扔出（速度 0～0.5，竖直 0.2），40 刻后才能捡。
+    /// 位置在死的时候就定下来：处理这个事件时玩家可能已经重生了。
+    Scatter { pos: DVec3, stack: Stack },
 }
 
 /// 计划刻的排刻方块（[`Tick::owner`]）：原版方块和老模块排的（不记是哪个方块）。
@@ -666,6 +670,12 @@ impl Level {
             self.seq += 1;
             self.heap.push(Reverse(Tick { at: self.time + delay, prio, seq: self.seq, pos, fluid, owner }));
         }
+    }
+
+    /// 测试用：这一格有没有原版方块排的计划刻（不是流体的）。
+    #[cfg(test)]
+    pub(crate) fn scheduled(&self, pos: IVec3) -> bool {
+        self.pending.contains(&(pos, false, TICK_VANILLA))
     }
 
     /// 从不记排刻方块的旧存档恢复一个计划刻：方块计划刻记成 [`TICK_UNKNOWN`]。
