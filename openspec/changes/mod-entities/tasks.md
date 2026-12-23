@@ -41,15 +41,15 @@
 
 ## 4. 实体类型、属性、实体类（能力 `entity-types`，主会话）
 
-- [ ] 4.1 同时派两个子代理写场景测试：`crates/sim/tests/scenario_entity_types.rs`（「注册实体类型」「默认属性」的 9 个场景）；`crates/sim/tests/scenario_entity_goals.rs`（「实体类里的 Goal」「动物的喂食和繁殖」「掉落」的 15 个场景）。验证：24 个场景各有一个测试；能编译；现在失败（`todo!()`）。
-- [ ] 4.2 实现和单元测试（design.md D2～D5、D8）：类型表和装表、编号、`build` 结束时的检查；属性进 `Spec`；Goal 清单换算（D4 的表），`brain.rs` 受惊取速度和 `mate()` 走向配偶各改一处；`Mob::scale()` 读幼体倍数；`loot_table` 的通配分支；换算不了的 Goal、要掉落的类型写警告。实现前对照原版 `EntityType.Builder`、`Animal.createAnimalAttributes`、`Attributes`、`PanicGoal`、`BreedGoal`、`TemptGoal`、`FollowParentGoal`、`RandomStrollGoal` 和 NeoForge `EntityAttributeCreationEvent`。验证：`cargo test -p sim --lib --test scenario_entity_types --test scenario_entity_goals --test scenario_entity_types_builtin` 全过；`cargo test -p sim`、`cargo test -p modtest`、`cargo test -p client` 没有新的失败。
-- [ ] 4.3 提交前自查并提交：同 2.4；另外确认没有注册类型时 `brain.rs` 走的路和原来逐行一样（两处改动对原有种类取到的值不变）。关联写第 4 组。验证：`git status` 干净。
+- [x] 4.1 同时派两个子代理写场景测试：`crates/sim/tests/scenario_entity_types.rs`（「注册实体类型」「默认属性」的 9 个场景）；`crates/sim/tests/scenario_entity_goals.rs`（「实体类里的 Goal」「动物的喂食和繁殖」「掉落」的 15 个场景）。验证：24 个场景各有一个测试；能编译；现在失败（`todo!()`）。
+- [x] 4.2 实现和单元测试（design.md D2～D5、D8）：类型表和装表、编号、`build` 结束时的检查；属性进 `Spec`；Goal 清单换算（D4 的表），`brain.rs` 受惊取速度和 `mate()` 走向配偶各改一处；`Mob::scale()` 读幼体倍数；`loot_table` 的通配分支；换算不了的 Goal、要掉落的类型写警告。实现前对照原版 `EntityType.Builder`、`Animal.createAnimalAttributes`、`Attributes`、`PanicGoal`、`BreedGoal`、`TemptGoal`、`FollowParentGoal`、`RandomStrollGoal` 和 NeoForge `EntityAttributeCreationEvent`。验证：`cargo test -p sim --lib --test scenario_entity_types --test scenario_entity_goals --test scenario_entity_types_builtin` 全过；`cargo test -p sim`、`cargo test -p modtest`、`cargo test -p client` 没有新的失败。
+- [x] 4.3 提交前自查并提交：同 2.4；另外确认没有注册类型时 `brain.rs` 走的路和原来逐行一样（两处改动对原有种类取到的值不变）。关联写第 4 组。验证：`git status` 干净。
 
 ## 5. 刷怪蛋、物品页、存档里的名字（能力 `entity-types`，主会话）
 
-- [ ] 5.1 派子代理写场景测试：client 的 `#[cfg(test)]` 模块 `scenario_entity_types`（新文件 `crates/client/src/scenario_entity_types.rs`），「刷怪蛋和物品页」「存档里的名字」的 9 个场景，用 `testkit::with_mods` 在子进程里装测试模组。验证：9 个场景各有一个测试；能编译；除"原有的照旧写短名"外现在失败。
-- [ ] 5.2 实现和单元测试（design.md D6、D7）：`spawn_egg_item` 和蛋到种类的表；`Kind::of_spawn_egg`，`interact.rs` 的 `release` 和 `touch.rs` 各换一行；`world::blocks::Builder` 加"往已有的页末尾加物品"，`creative_tab_accept` 只认 `minecraft:spawn_eggs`；`save.rs` 读到没注册的名字时计数、写警告。实现前对照原版 `SpawnEggItem`、`Item.Properties.spawnEgg` 和 NeoForge `BuildCreativeModeTabContentsEvent`。验证：`cargo test -p client --bins scenario_entity_types` 全过；`cargo test -p sim`、`cargo test -p world`、`cargo test -p client` 没有新的失败（原有的刷怪蛋照常能用）。
-- [ ] 5.3 提交前自查并提交：同 2.4；确认存档格式没变（`MobData` 的字段没动）。关联写第 5 组。验证：`git status` 干净。
+- [x] 5.1 派子代理写场景测试：client 的 `#[cfg(test)]` 模块 `scenario_entity_types`（新文件 `crates/client/src/scenario_entity_types.rs`），「刷怪蛋和物品页」「存档里的名字」的 9 个场景，用 `testkit::with_mods` 在子进程里装测试模组。验证：9 个场景各有一个测试；能编译；除"原有的照旧写短名"外现在失败。
+- [x] 5.2 实现和单元测试（design.md D6、D7）：`spawn_egg_item` 和蛋到种类的表；`Kind::of_spawn_egg`，`interact.rs` 的 `release` 和 `touch.rs` 各换一行；`world::blocks::Builder` 加"往已有的页末尾加物品"，`creative_tab_accept` 只认 `minecraft:spawn_eggs`；`save.rs` 读到没注册的名字时计数、写警告。实现前对照原版 `SpawnEggItem`、`Item.Properties.spawnEgg` 和 NeoForge `BuildCreativeModeTabContentsEvent`。验证：`cargo test -p client --bins scenario_entity_types` 全过；`cargo test -p sim`、`cargo test -p world`、`cargo test -p client` 没有新的失败（原有的刷怪蛋照常能用）。
+- [x] 5.3 提交前自查并提交：同 2.4；确认存档格式没变（`MobData` 的字段没动）。关联写第 5 组。验证：`git status` 干净。
 
 ## 6. 模型层定义和烘焙（能力 `entity-rendering`，帮手会话）
 
@@ -72,9 +72,9 @@
 
 ## 9. 试点 Waddles 的 sim 侧（能力 `waddles`，主会话）
 
-- [ ] 9.1 派子代理写场景测试 `mods/waddles/tests/scenario_waddles.rs`：规格 `waddles`「实体类型和属性」3 个、「Goal 清单」7 个、「喂食和繁殖」4 个、「掉落」2 个、「刷怪蛋」的"在刷怪蛋物品页里"，共 17 个。装 `[waddles::MOD]`，不读 jar。验证：17 个场景各有一个测试；能编译；现在失败。
-- [ ] 9.2 实现（design.md D13）：`mods/waddles/src/entity.rs` 和 `lib.rs` 照 jar 字节码移植 `PenguinRegistry`、`Waddles`、`Waddles$Events`、`AdeliePenguinEntity`、`AdeliePenguinEntity$EntityAIExtinguishFire`，配置写成常量；`resources_from_jar("0.15.0")`。叫声、生成位置规则、群系修改器先不登记（第 11、12 组）。移植时逐个数值对照 `javap` 的输出；`moveFlipper`、战利品目录这两处照搬的失效写注释。验证：`cargo test -p waddles --test scenario_waddles` 全过。
-- [ ] 9.3 提交前自查并提交：同 2.4，关联写第 9 组。验证：`git status` 干净。
+- [x] 9.1 派子代理写场景测试 `mods/waddles/tests/scenario_waddles.rs`：规格 `waddles`「实体类型和属性」3 个、「Goal 清单」7 个、「喂食和繁殖」4 个、「掉落」2 个、「刷怪蛋」的"在刷怪蛋物品页里"，共 17 个。装 `[waddles::MOD]`，不读 jar。验证：17 个场景各有一个测试；能编译；现在失败。
+- [x] 9.2 实现（design.md D13）：`mods/waddles/src/entity.rs` 和 `lib.rs` 照 jar 字节码移植 `PenguinRegistry`、`Waddles`、`Waddles$Events`、`AdeliePenguinEntity`、`AdeliePenguinEntity$EntityAIExtinguishFire`，配置写成常量；`resources_from_jar("0.15.0")`。叫声、生成位置规则、群系修改器先不登记（第 11、12 组）。移植时逐个数值对照 `javap` 的输出；`moveFlipper`、战利品目录这两处照搬的失效写注释。验证：`cargo test -p waddles --test scenario_waddles` 全过。
+- [x] 9.3 提交前自查并提交：同 2.4，关联写第 9 组。验证：`git status` 干净。
 
 ## 10. 合帮手分支，企鹅整只接通（能力 `waddles`，主会话）
 
