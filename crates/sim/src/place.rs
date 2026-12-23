@@ -28,6 +28,19 @@ pub fn vec(d: usize) -> IVec3 {
     IVec3::from(DIR_VEC[d])
 }
 
+/// 放下 `state` 时另一半的位置和状态：床的床头（`BedBlock.setPlacedBy`）、门和双格植物的上半（`DoorBlock`、
+/// `DoublePlantBlock.setPlacedBy`）；别的方块是 None。`put_placed` 和放置事件的快照（vanilla-parity design.md D8）共用。
+pub fn other_half(p: IVec3, state: BlockId) -> Option<(IVec3, BlockId)> {
+    let b = reg().block(state);
+    if b.is("AbstractBedBlock") {
+        Some((p + vec(facing_of(state)), with(state, "part", "head")))
+    } else if b.is("DoorBlock") || b.is("DoublePlantBlock") {
+        Some((p + vec(UP), with(state, "half", "upper")))
+    } else {
+        None
+    }
+}
+
 pub fn dir_of(n: IVec3) -> usize {
     (0..6).find(|&d| vec(d) == n).unwrap_or(UP)
 }
@@ -1467,23 +1480,72 @@ impl<'a> Edits<'a> {
         if left { "left" } else { "right" }
     }
 
-    /// 玩家放方块：和 `place` 一样，另外在放成什么状态定了以后、写进世界之前触发放置事件；被取消返回 None。
-    /// 没被取消时，事件交出的命令等方块放下以后再执行（design.md D6）。
+    /// 玩家放方块：和 `place` 一样，另外触发放置事件；被取消返回 None（调用方不扣物品、不出声）。
+    /// 有处理器时照 NeoForge 记快照的做法走 [`Self::place_hooked`]（vanilla-parity design.md D8）。
     pub fn place_as(&mut self, item: BlockId, u: Use, who: &crate::hooks::Actor) -> Option<(IVec3, BlockId)> {
         let (p, state) = self.plan(item, u, &who.player.bbox())?;
-        let mut ev = crate::hooks::PlaceBlock { pos: p, state, actor: who, cancel: false };
-        let (cmds, layer) = self.fire_later::<crate::hooks::PlaceBlock>(&mut ev);
-        if ev.cancel {
-            self.exec(cmds, layer);
-            self.flush();
-            return None;
+        if self.lv.hooks.has::<crate::hooks::PlaceBlock>() {
+            return self.place_hooked(p, state, u, who);
         }
         self.placer_shift = u.shift;
         self.placer_use = Some(u);
         let r = self.put_placed(p, state);
         self.placer_use = None;
-        self.exec(cmds, layer);
         Some(r)
+    }
+
+    /// 有放置事件处理器时放方块（NeoForge `CommonHooks.onPlaceItemIntoWorld`，vanilla-parity design.md D8）：
+    /// 1. 用 `put` 悄悄写上主格（床、门、双格植物连另一半），不引起任何后果（记快照期间推迟的 `onPlace`、通知）；
+    /// 2. 发放置事件（处理器读到的是写上以后的），交出的命令马上执行；
+    /// 3. 取消：倒着把每一格 `set` 回原来的方块（`BlockSnapshot.restoreToLocation`，邻居收到一次形状更新），返回 None；
+    /// 4. 放行：主格还是同一种方块（状态可能被形状更新改了）就撤掉悄悄写的、按现在的状态正式 `put_placed`；
+    ///    主格被命令换成别的方块就不动它，别的格子还保持悄悄写的
+    ///    先写回原来的、再 `set` 成悄悄写的（补上写入后果），返回主格现在的方块。
+    #[inline(never)]
+    fn place_hooked(&mut self, p: IVec3, state: BlockId, u: Use, who: &crate::hooks::Actor) -> Option<(IVec3, BlockId)> {
+        let mut snap = [(p, self.get(p), state); 2];
+        let mut n = 1;
+        self.put(p, state);
+        if let Some((q, s)) = other_half(p, state) {
+            snap[1] = (q, self.get(q), s);
+            n = 2;
+            self.put(q, s);
+        }
+        let snap = &snap[..n];
+        let mut ev = crate::hooks::PlaceBlock { pos: p, state, actor: who, cancel: false };
+        let (cmds, layer) = self.fire_later::<crate::hooks::PlaceBlock>(&mut ev);
+        self.exec(cmds, layer);
+        if ev.cancel {
+            // 还原期间形状更新拆掉另一半不掉东西（NeoForge `restoringBlockSnapshots` 压住掉落）
+            let keep = std::mem::replace(&mut self.set_flags, crate::behavior::UPDATE_ALL);
+            let quiet = std::mem::replace(&mut self.quiet, Some(reg().state(state).block));
+            for &(q, was, _) in snap.iter().rev() {
+                self.set(q, was);
+            }
+            self.set_flags = keep;
+            self.flush();
+            self.quiet = quiet;
+            return None;
+        }
+        let now = self.get(p);
+        if reg().same_block(now, state) {
+            // `set` 看到新旧一样会直接返回：先撤掉悄悄写的，再和没有处理器时一样放
+            for &(q, was, _) in snap {
+                self.put(q, was);
+            }
+            self.placer_shift = u.shift;
+            self.placer_use = Some(u);
+            let r = self.put_placed(p, now);
+            self.placer_use = None;
+            return Some(r);
+        }
+        for &(q, was, s) in &snap[1..] {
+            if self.get(q) == s {
+                self.put(q, was);
+                self.set(q, s);
+            }
+        }
+        Some((p, self.get(p)))
     }
 
     /// BlockItem.useOn：把手里的方块放下去。`player` = 玩家碰撞箱。成功返回 (位置, 状态)。
@@ -1508,14 +1570,13 @@ impl<'a> Edits<'a> {
     }
 
     /// 放成这个确切的状态，再做放下以后的事（床头、门上半、铁轨接上……；BlockItem.setBlockOnly + Block.setPlacedBy）。
+    /// 床头、门上半、双格植物上半的位置和状态见 [`other_half`]。
     pub fn put_placed(&mut self, p: IVec3, state: BlockId) -> (IVec3, BlockId) {
         let r = reg();
         self.set(p, state);
         let b = r.block(state);
-        if b.is("AbstractBedBlock") {
-            self.set(p + vec(facing_of(state)), with(state, "part", "head"));
-        } else if b.is("DoorBlock") || b.is("DoublePlantBlock") {
-            self.set(p + vec(UP), with(state, "half", "upper"));
+        if let Some((q, s)) = other_half(p, state) {
+            self.set(q, s);
         } else if b.is("MossyCarpetBlock") {
             self.moss_topper(p);
         } else if b.is("KcFoodBiteOneByTwoBlock") {

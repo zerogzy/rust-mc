@@ -274,6 +274,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
     if !r.errors.is_empty() {
         return Err(r.errors.join("\n"));
     }
+    r.hooks.mods = mods.iter().map(|m| m.id).collect();
     r.hooks.freeze();
     Ok(r)
 }
@@ -389,6 +390,25 @@ pub struct Hooks {
     attachments: Vec<&'static crate::attach::Meta>,
     /// 声明了要从 jar 读资源的模组：(modId, 移植时对照的 jar 版本)，按模组列表的顺序（design.md D9）。
     jar_resources: Vec<(&'static str, &'static str)>,
+    /// 模组 id，按列表里的位置（处理器 panic 时写日志用，openspec 变更 vanilla-parity 的 design.md D1）。
+    mods: Vec<&'static str>,
+}
+
+/// 派发时放在栈上的守卫（vanilla-parity design.md D1）：记着现在调到哪个模组的处理器。处理器 panic、守卫随着展开被丢掉时
+/// 写一条错误日志（模组 id 和事件名），panic 照常往外传，照 NeoForge 事件总线 `EventBus.post`（记日志后原样再抛）。
+struct Firing<'h, E: Event> {
+    hooks: &'h Hooks,
+    /// 模组在列表里的位置；遗留处理器是 -1。
+    module: i32,
+    _e: std::marker::PhantomData<fn() -> E>,
+}
+
+impl<E: Event> Drop for Firing<'_, E> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.hooks.log_panic::<E>(self.module);
+        }
+    }
 }
 
 impl Hooks {
@@ -431,14 +451,25 @@ impl Hooks {
     }
 
     /// 按顺序调用 `E` 的处理器；事件被取消就不再往后调。命令留在 `ctx` 里，由调用方执行。
+    /// 处理器 panic 时不接住：先写一条含模组 id 和事件名的错误日志，panic 照常往外传（vanilla-parity design.md D1）。
     #[inline]
     pub fn fire<E: Event>(&self, ev: &mut E::Of<'_>, ctx: &mut Ctx<'_>) {
+        let mut at = Firing::<E> { hooks: self, module: -1, _e: std::marker::PhantomData };
         for e in E::list(self) {
+            at.module = e.key.1;
             (e.f)(ev, ctx);
             if ev.cancelled() {
                 break;
             }
         }
+    }
+
+    /// 处理器 panic 了：写"模组 `<id>` 处理 `<事件名>` 时出错"。不内联，不挤派发的循环。
+    #[cold]
+    #[inline(never)]
+    fn log_panic<E: Event>(&self, module: i32) {
+        let id = usize::try_from(module).ok().and_then(|i| self.mods.get(i)).copied().unwrap_or("内置");
+        world::log::error(format!("模组 {id} 处理 {} 时出错", event_name::<E>()));
     }
 
     /// 所有模组都注册完：各个事件的处理器按（优先级，模组位置，注册顺序）排好。
@@ -460,6 +491,13 @@ impl Hooks {
         sort::<LevelSave>(self);
         sort::<LevelUnload>(self);
     }
+}
+
+/// 事件名：类型名的最后一段（`BreakBlock`、`PlaceBlock`……）。
+fn event_name<E: Event>() -> &'static str {
+    let full = std::any::type_name::<E>();
+    let path = full.split('<').next().unwrap_or(full);
+    path.rsplit("::").next().unwrap_or(path)
 }
 
 macro_rules! event {
@@ -660,6 +698,12 @@ pub enum Cmd {
     /// 把持有者上的附件整值换成 `value`（照 `setData`，执行时 clone 一份放进去）。持有者是方块实体而那一格没有时丢掉、写警告。
     /// 用 [`Cmd::set_data`] 建。
     SetData { holder: Holder, key: AnyKey, value: Shared },
+    /// 往玩家物品栏里加 `count` 个 `item`（`item.count` 不看），照 26.3 `Inventory.add(ItemStack)`。
+    /// 没全放进去（原版返回 false）时接着执行 `or_else`（vanilla-parity design.md D4）。
+    InventoryAdd { item: Stack, count: i32, or_else: Vec<Cmd> },
+    /// 在玩家身上生成 `count` 个 `item` 的掉落物，照 26.3 `Entity.spawnAtLocation(ItemStack, float)`：
+    /// 位置是玩家坐标、y 加 `dy`（vanilla-parity design.md D4）。
+    SpawnAtPlayer { item: Stack, count: i32, dy: f32 },
 }
 
 impl Cmd {
@@ -741,7 +785,8 @@ pub struct BlockBroken<'a> {
     pub actor: Option<&'a Actor<'a>>,
 }
 
-/// 玩家用方块物品放方块，放成什么状态已经定了、还没写进世界。能取消：那一格不变，手里数量不变。
+/// 玩家用方块物品放方块，放成什么状态已经定了；发事件时已经悄悄写进世界（床、门、双格植物连另一半），
+/// 处理器读世界看到的是放上以后的，写入后果要等放行才补上。能取消：那几格还原，手里数量不变。
 pub struct PlaceBlock<'a> {
     pub pos: IVec3,
     pub state: BlockId,
@@ -1019,7 +1064,8 @@ mod tests {
         r.on::<PlaceBlock>(Prio::Normal, move |ev, ctx| ctx.cmd(Cmd::SetBlock(ev.pos, gold())));
     }
 
-    /// 没取消的破坏、放置事件：交出的命令在挖掉、放下以后执行（D6）。挖掉的是原来的泥土，换上的金块留下来。
+    /// 没取消的破坏、放置事件。破坏（按 vanilla-parity design.md D7 的新规格改）：命令先执行，换上的金块也被挖掉，
+    /// 按原来的泥土掉落。放置（vanilla-parity design.md D8）：命令在事件里马上执行，主格被换成金块就不再正式放，金块留下来。
     #[test]
     fn break_and_place_cmds_run_after() {
         const M: ModDef = ModDef { id: "m", deps: &[], init: init_swap };
@@ -1032,13 +1078,222 @@ mod tests {
         let who = Actor::new(&pl, None);
         let mut e = Edits::new(&ground, &mut lv);
         assert!(e.dig(IVec3::new(0, 63, 0), &who));
-        assert_eq!(e.get(IVec3::new(0, 63, 0)), gold);
+        assert_eq!(e.get(IVec3::new(0, 63, 0)), AIR);
         let u = crate::place::Use { pos: IVec3::new(2, 63, 0), face: crate::place::UP, point: DVec3::new(2.5, 64.0, 0.5), inside: false, yaw: 0.0, pitch: 90.0, shift: false };
         assert!(e.place_as(dirt, u, &who).is_some());
         assert_eq!(e.get(IVec3::new(2, 64, 0)), gold);
         drop(e);
         let pops: Vec<&str> = lv.events.iter().filter_map(|ev| if let crate::level::Event::Pop { stack, .. } = ev { Some(stack.name()) } else { None }).collect();
         assert_eq!(pops, ["dirt"]);
+    }
+
+    fn init_turn_chest(r: &mut Registrar) {
+        r.on::<BreakBlock>(Prio::Normal, |ev, ctx| {
+            let r = world::blocks::reg();
+            ctx.cmd(Cmd::SetBlock(ev.pos, r.with(r.default_of("chest").unwrap(), "facing", "east")));
+        });
+    }
+
+    /// 换上的方块带方块实体（箱子里有东西）：箱子里的东西掉出来，按记下的方块（朝北的箱子）掉落（vanilla-parity design.md D7）。
+    #[test]
+    fn dig_replaced_with_block_entity() {
+        const M: ModDef = ModDef { id: "m", deps: &[], init: init_turn_chest };
+        let r = world::blocks::reg();
+        let chest = r.default_of("chest").unwrap();
+        let mut lv = Level::new(1);
+        lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+        let p = IVec3::new(0, 64, 0);
+        let ground = move |q: IVec3| if q == p { chest } else if q.y < 64 { STONE } else { AIR };
+        let pl = Player::new(DVec3::new(3.5, 64.0, 3.5), GameMode::Survival);
+        let who = Actor::new(&pl, None);
+        let mut e = Edits::new(&ground, &mut lv);
+        e.entity(p).items[0] = Some(Stack::named("diamond", 5).unwrap());
+        assert!(e.dig(p, &who));
+        assert_eq!(e.get(p), AIR);
+        drop(e);
+        let mut pops: Vec<(&str, u8)> = lv.events.iter().filter_map(|ev| if let crate::level::Event::Pop { stack, .. } = ev { Some((stack.name(), stack.count)) } else { None }).collect();
+        pops.sort();
+        assert_eq!(pops, [("chest", 1), ("diamond", 5)]);
+        assert!(lv.events.iter().any(|ev| matches!(ev, crate::level::Event::Broke { id, .. } if *id == chest)), "按记下的状态出粒子和声音");
+    }
+
+    /// 创造模式：换上的方块被挖空，什么也不掉。
+    #[test]
+    fn dig_replaced_creative_drops_nothing() {
+        const M: ModDef = ModDef { id: "m", deps: &[], init: init_swap };
+        let dirt = world::blocks::reg().default_of("dirt").unwrap();
+        let mut lv = Level::new(1);
+        lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+        let ground = move |p: IVec3| if p.y < 64 { dirt } else { AIR };
+        let pl = Player::new(DVec3::new(5.5, 64.0, 5.5), GameMode::Creative);
+        let who = Actor::new(&pl, None);
+        let mut e = Edits::new(&ground, &mut lv);
+        assert!(e.dig(IVec3::new(0, 63, 0), &who));
+        assert_eq!(e.get(IVec3::new(0, 63, 0)), AIR);
+        drop(e);
+        assert!(!lv.events.iter().any(|ev| matches!(ev, crate::level::Event::Pop { .. } | crate::level::Event::Throw { .. })));
+    }
+
+    fn init_clear_and_log(r: &mut Registrar) {
+        r.on::<BreakBlock>(Prio::Normal, |ev, ctx| {
+            let water = world::blocks::reg().default_of("water").unwrap();
+            ctx.cmd(Cmd::SetBlock(ev.pos, if ev.pos.x == 0 { AIR } else { water }));
+        });
+        r.on::<BlockDrops>(Prio::Normal, |_, _| log("drops"));
+        r.on::<BlockBroken>(Prio::Normal, |_, _| log("broken"));
+    }
+
+    /// 事件后这一格已经是空的（命令换成空气，或者换成水：`getFluidState` 写回的还是水）：`removeBlock` 返回 false，
+    /// 不掉东西，不发掉落事件和方块被破坏事件。
+    #[test]
+    fn dig_replaced_already_empty() {
+        const M: ModDef = ModDef { id: "m", deps: &[], init: init_clear_and_log };
+        let r = world::blocks::reg();
+        let (dirt, water) = (r.default_of("dirt").unwrap(), r.default_of("water").unwrap());
+        let mut lv = Level::new(1);
+        lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+        let ground = move |p: IVec3| if p.y < 64 { dirt } else { AIR };
+        let pl = Player::new(DVec3::new(5.5, 64.0, 5.5), GameMode::Survival);
+        let who = Actor::new(&pl, None);
+        take_log();
+        let mut e = Edits::new(&ground, &mut lv);
+        assert!(e.dig(IVec3::new(0, 63, 0), &who));
+        assert!(e.dig(IVec3::new(2, 63, 0), &who));
+        assert_eq!(e.get(IVec3::new(0, 63, 0)), AIR);
+        assert_eq!(e.get(IVec3::new(2, 63, 0)), water, "命令放的水留着");
+        drop(e);
+        assert!(take_log().is_empty(), "不发掉落事件和方块被破坏事件");
+        assert!(!lv.events.iter().any(|ev| matches!(ev, crate::level::Event::Pop { .. })));
+    }
+
+    fn up_use(at: IVec3) -> crate::place::Use {
+        crate::place::Use { pos: at, face: crate::place::UP, point: at.as_dvec3() + DVec3::new(0.5, 1.0, 0.5), inside: false, yaw: 0.0, pitch: 90.0, shift: false }
+    }
+
+    /// 没有处理器时 `place_as` 和 `place` 的结果逐格一样（门、床、泥土；vanilla-parity design.md D8）。
+    #[test]
+    fn place_as_without_handlers_same_as_place() {
+        let r = world::blocks::reg();
+        // 地面是泥土：高草要种在泥土上
+        let dirt = r.default_of("dirt").unwrap();
+        let ground = move |p: IVec3| if p.y < 64 { dirt } else { AIR };
+        let pl = Player::new(DVec3::new(6.5, 64.0, 6.5), GameMode::Survival);
+        let who = Actor::new(&pl, None);
+        for name in ["oak_door", "red_bed", "dirt", "tall_grass"] {
+            let item = r.default_of(name).unwrap();
+            let (mut la, mut lb) = (Level::new(1), Level::new(1));
+            let mut a = Edits::new(&ground, &mut la);
+            let mut b = Edits::new(&ground, &mut lb);
+            let at = IVec3::new(0, 63, 0);
+            let ra = a.place_as(item, up_use(at), &who);
+            let rb = b.place(item, up_use(at), &pl.bbox());
+            assert_eq!(ra, rb, "{name}");
+            assert!(ra.is_some(), "{name} 应放得下");
+            for x in -2..=2 {
+                for y in 62..=67 {
+                    for z in -2..=2 {
+                        let q = IVec3::new(x, y, z);
+                        assert_eq!(a.get(q), b.get(q), "{name} 在 {q}");
+                    }
+                }
+            }
+        }
+    }
+
+    fn init_cancel_place(r: &mut Registrar) {
+        r.on::<PlaceBlock>(Prio::Normal, |ev, _| ev.cancel = true);
+    }
+
+    /// 取消时写回原来的方块是普通的 `set`：对着这一格的侦测器收到形状更新、排上计划刻（`BlockSnapshot.restoreToLocation`）。
+    #[test]
+    fn place_cancel_updates_observer() {
+        const M: ModDef = ModDef { id: "m", deps: &[], init: init_cancel_place };
+        let r = world::blocks::reg();
+        // (1,64,0) 的侦测器脸朝西，看着 (0,64,0)
+        let observer = r.with(r.default_of("observer").unwrap(), "facing", "west");
+        let obs = IVec3::new(1, 64, 0);
+        let ground = move |p: IVec3| if p == obs { observer } else if p.y < 64 { STONE } else { AIR };
+        let mut lv = Level::new(1);
+        lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+        let pl = Player::new(DVec3::new(6.5, 64.0, 6.5), GameMode::Survival);
+        let who = Actor::new(&pl, None);
+        let mut e = Edits::new(&ground, &mut lv);
+        assert_eq!(e.place_as(r.default_of("dirt").unwrap(), up_use(IVec3::new(0, 63, 0)), &who), None);
+        assert_eq!(e.get(IVec3::new(0, 64, 0)), AIR);
+        drop(e);
+        assert!(lv.scheduled(obs), "侦测器应收到形状更新");
+    }
+
+    /// 取消放门、床、高草：还原时形状更新拆掉另一半不掉东西（NeoForge `restoringBlockSnapshots`），不会多出物品。
+    #[test]
+    fn place_cancel_two_block_no_drops() {
+        const M: ModDef = ModDef { id: "m", deps: &[], init: init_cancel_place };
+        let r = world::blocks::reg();
+        let dirt = r.default_of("dirt").unwrap();
+        let ground = move |p: IVec3| if p.y < 64 { dirt } else { AIR };
+        let pl = Player::new(DVec3::new(6.5, 64.0, 6.5), GameMode::Survival);
+        let who = Actor::new(&pl, None);
+        for name in ["oak_door", "red_bed", "tall_grass", "sunflower"] {
+            let mut lv = Level::new(1);
+            lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+            let mut e = Edits::new(&ground, &mut lv);
+            assert_eq!(e.place_as(r.default_of(name).unwrap(), up_use(IVec3::new(0, 63, 0)), &who), None);
+            for q in [IVec3::new(0, 64, 0), IVec3::new(0, 65, 0), IVec3::new(0, 64, 1), IVec3::new(0, 64, -1)] {
+                assert_eq!(e.get(q), AIR, "{name} 在 {q}");
+            }
+            drop(e);
+            let pops: Vec<_> = lv.events.iter().filter(|ev| matches!(ev, crate::level::Event::Pop { .. } | crate::level::Event::Throw { .. })).collect();
+            assert!(pops.is_empty(), "{name} 不应掉东西：{pops:?}");
+        }
+    }
+
+    fn init_chest_beside(r: &mut Registrar) {
+        r.on::<PlaceBlock>(Prio::Normal, |ev, ctx| {
+            let r = world::blocks::reg();
+            let right = r.with(r.with(r.default_of("chest").unwrap(), "facing", "north"), "type", "right");
+            ctx.cmd(Cmd::SetBlock(ev.pos + IVec3::X, right));
+        });
+    }
+
+    /// 命令在旁边放了箱子，主格的箱子在形状更新里连过去（同一种方块、状态变了）：照常正式放，有方块实体
+    /// （NeoForge 放行后对快照格照样 `onPlace`、`markAndNotifyBlock`）。
+    #[test]
+    fn place_main_state_changed_still_placed() {
+        const M: ModDef = ModDef { id: "m", deps: &[], init: init_chest_beside };
+        let r = world::blocks::reg();
+        let chest = r.default_of("chest").unwrap();
+        let ground = |p: IVec3| if p.y < 64 { STONE } else { AIR };
+        let mut lv = Level::new(1);
+        lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+        let pl = Player::new(DVec3::new(6.5, 64.0, 6.5), GameMode::Survival);
+        let who = Actor::new(&pl, None);
+        let mut e = Edits::new(&ground, &mut lv);
+        let p = IVec3::new(0, 64, 0);
+        let got = e.place_as(chest, up_use(IVec3::new(0, 63, 0)), &who).expect("应放下");
+        let now = e.get(p);
+        assert!(r.same_block(now, chest), "主格应还是箱子：{}", r.full_name(now));
+        assert_eq!(r.get(now, "type"), Some("left"), "应和旁边的箱子连上");
+        assert_eq!(got, (p, now));
+        drop(e);
+        assert!(lv.entities.contains_key(&p), "主格的箱子应有方块实体");
+    }
+
+    /// 主格被命令换掉、门的上半还在：换主格时上半收到形状更新，自己消失（vanilla-parity design.md D8 第 4 步）。
+    #[test]
+    fn place_main_replaced_door_upper_goes() {
+        const M: ModDef = ModDef { id: "m", deps: &[], init: init_swap };
+        let r = world::blocks::reg();
+        let gold = r.default_of("gold_block").unwrap();
+        let ground = |p: IVec3| if p.y < 64 { STONE } else { AIR };
+        let mut lv = Level::new(1);
+        lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+        let pl = Player::new(DVec3::new(6.5, 64.0, 6.5), GameMode::Survival);
+        let who = Actor::new(&pl, None);
+        let mut e = Edits::new(&ground, &mut lv);
+        let p = IVec3::new(0, 64, 0);
+        assert_eq!(e.place_as(r.default_of("oak_door").unwrap(), up_use(IVec3::new(0, 63, 0)), &who), Some((p, gold)));
+        assert_eq!(e.get(p), gold);
+        assert_eq!(e.get(p + IVec3::Y), AIR, "门的上半应自己消失");
     }
 
     fn init_drops_log(r: &mut Registrar) {
@@ -1078,6 +1333,55 @@ mod tests {
         e.fire::<BlockBroken>(&mut BlockBroken { pos: IVec3::ZERO, state: AIR, actor: None });
         e.fire::<BreakBlock>(&mut BreakBlock { pos: IVec3::ZERO, state: AIR, actor: &who, cancel: false });
         assert_eq!(allocs(), before, "Edits::fire 没有处理器时分配了内存");
+    }
+
+    #[test]
+    fn event_names() {
+        assert_eq!(event_name::<BreakBlock>(), "BreakBlock");
+        assert_eq!(event_name::<MobSpawn>(), "MobSpawn");
+        assert_eq!(event_name::<PlayerTick>(), "PlayerTick");
+    }
+
+    /// 遗留处理器（模组位置 -1）panic：日志写"内置"（vanilla-parity design.md D1）。
+    #[test]
+    fn legacy_panic_logged_as_builtin() {
+        let mut h = Hooks::empty();
+        BlockBroken::list_mut(&mut h).push(Entry { key: (Prio::Normal, -1, 0), f: Box::new(|_, _| panic!("rmc-test 遗留处理器出错")) });
+        let cap = world::log::Capture::start();
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| broke(&h)));
+        assert!(r.is_err(), "panic 应传到触发的地方");
+        assert!(cap.lines().iter().any(|l| l.contains("内置") && l.contains("BlockBroken")), "{:?}", cap.lines());
+    }
+
+    fn init_nested_panic(r: &mut Registrar) {
+        // 第 1 层：拆上面一格；第 2 层（拆那一格引起的方块被破坏事件）panic
+        r.on::<BlockBroken>(Prio::Normal, |ev, ctx| {
+            if ctx.depth() >= 2 {
+                panic!("rmc-test 第二层出错");
+            }
+            ctx.cmd(Cmd::Break(ev.pos + IVec3::Y));
+        });
+    }
+
+    /// 处理器交出的命令又引起别的事件、在里面那层 panic：命令在外层的 `fire` 返回以后才执行，栈上只有里面那层的守卫，
+    /// 只写一条（vanilla-parity design.md D1）。
+    #[test]
+    fn nested_panic_logged_once() {
+        const M: ModDef = ModDef { id: "rmc_nest_panic", deps: &[], init: init_nested_panic };
+        let mut lv = Level::new(1);
+        lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+        let pillar = |p: IVec3| if p.x == 0 && p.z == 0 && (0..3).contains(&p.y) { STONE } else { AIR };
+        let pl = Player::new(DVec3::new(5.5, 64.0, 5.5), GameMode::Survival);
+        let who = Actor::new(&pl, None);
+        let cap = world::log::Capture::start();
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut e = Edits::new(&pillar, &mut lv);
+            e.dig(IVec3::ZERO, &who);
+        }));
+        assert!(r.is_err(), "panic 应传到触发的地方");
+        let mine: Vec<String> = cap.lines().into_iter().filter(|l| l.contains("rmc_nest_panic")).collect();
+        assert_eq!(mine.len(), 1, "只有出错的那一层写一条：{mine:?}");
+        assert!(mine.iter().all(|l| l.contains("BlockBroken")), "{mine:?}");
     }
 
     #[test]

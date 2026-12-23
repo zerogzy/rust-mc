@@ -998,7 +998,9 @@ impl Edits<'_> {
         self.flush();
     }
 
-    /// 玩家挖掉一格：先触发破坏方块事件，被取消就什么也不做，返回 false（client 不扣耐久、不加疲劳）。
+    /// 玩家挖掉一格：先触发破坏方块事件，交出的命令不论取消没有马上执行（NeoForge `fireBlockBreak` 在 `destroyBlock`
+    /// 开头）；被取消就到此为止，返回 false（client 不扣耐久、不加疲劳）。没取消、这一格被命令换掉或拆掉了时
+    /// 走 [`Self::dig_replaced`]，否则照常挖（vanilla-parity design.md D7）。
     pub fn dig(&mut self, p: IVec3, who: &crate::hooks::Actor) -> bool {
         let id = self.get(p);
         if id == AIR {
@@ -1007,19 +1009,56 @@ impl Edits<'_> {
         if self.lv.hooks.has::<crate::hooks::BreakBlock>() {
             let mut ev = crate::hooks::BreakBlock { pos: p, state: id, actor: who, cancel: false };
             let (cmds, layer) = self.fire_later::<crate::hooks::BreakBlock>(&mut ev);
+            self.exec(cmds, layer);
             if ev.cancel {
-                self.exec(cmds, layer);
                 self.flush();
                 return false;
             }
-            // 没取消：先按原来的方块挖掉、掉东西，再执行交出的命令（design.md D6）
-            self.dig_as(p, who.held, who.creative(), Some(who));
-            self.exec(cmds, layer);
-            self.flush();
-            return true;
+            if self.get(p) != id {
+                self.dig_replaced(p, id, who);
+                return true;
+            }
         }
         self.dig_as(p, who.held, who.creative(), Some(who));
         true
+    }
+
+    /// 破坏方块事件的命令把这一格换掉或拆掉了：照 26.3 `ServerPlayerGameMode.destroyBlock` 事件之后的部分（NeoForge 补丁），
+    /// 用事件前记下的状态 `id` 出粒子和声音、算能不能采集和掉落，把这一格现在的方块移除（`removeBlock`）。
+    /// 这一格已经是空的（只剩流体）时 `removeBlock` 返回 false：不掉东西、不发掉落事件和方块被破坏事件。
+    /// `dig_as` 里按方块种类的特殊处理都不做：那个方块已经不在了（vanilla-parity design.md D7）。
+    #[inline(never)]
+    fn dig_replaced(&mut self, p: IVec3, id: BlockId, who: &crate::hooks::Actor) {
+        // playerWillDestroy：按记下的状态出粒子和声音（火不出，同 destroy_by）
+        if kind(id) != Kind::Fire {
+            self.lv.events.push(crate::level::Event::Broke { pos: p, id });
+        }
+        let now = self.get(p);
+        // level.getFluidState(pos).createLegacyBlock()：液体本身就是它的流体方块
+        let left = if kind(now) == Kind::Liquid { now } else { self.leftover(now) };
+        if now == left {
+            self.flush();
+            return;
+        }
+        // 生存模式：采集判断和掉落列表用记下的状态，在移除之前算（读到的方块实体是这一格现在的）
+        let survival = !who.creative();
+        let list = if survival && can_harvest(who.held, id) { self.drops(p, id, who.held) } else { Vec::new() };
+        let keep = std::mem::replace(&mut self.set_flags, crate::behavior::UPDATE_ALL);
+        self.set(p, left);
+        self.set_flags = keep;
+        if survival {
+            let mut list = list;
+            if self.lv.hooks.has::<crate::hooks::BlockDrops>() {
+                let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, actor: Some(who) };
+                self.fire::<crate::hooks::BlockDrops>(&mut ev);
+                list = ev.drops;
+            }
+            for stack in list {
+                self.pop(p, stack);
+            }
+        }
+        self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: Some(who) });
+        self.flush();
     }
 
     /// 不是玩家亲手挖的（建造工具、测试场景、连带拆掉的）：照玩家挖的规则拆，不触发破坏方块事件，掉落事件不带玩家。
