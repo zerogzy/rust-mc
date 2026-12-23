@@ -196,35 +196,6 @@
 - **WHEN** `run/mods/` 里有 Waddles 的 jar，加载生物模型；画一帧有一只成体企鹅
 - **THEN** 加载时没有贴图读不到的警告；这只企鹅的实例指向的那 32×32 像素和 jar 里 `adelie.png` 解出来的一样
 
-### Requirement: 按名字换贴图
-
-有名字的企鹅 SHALL 照 `PenguinRenderer.getTextureLocation` 换贴图：名字转小写、去掉两头的空白以后，是 `joshie` 或 `joshiejack` 用 `joshie.png`；是 `darkosto` 用 `darkosto.png`；是 `waddles`、`adelie`、`girafi`、`wiiv` 用不看配置的默认贴图（幼体 `adelie_child`，成体 `adelie`）；别的名字和没有名字一样。前两种不分成体幼体。
-
-#### Scenario: 叫 joshie 的
-
-- **WHEN** 渲染状态的名字是 ` Joshie `（两头有空格），分别是成体和幼体
-- **THEN** 两次都回答 `waddles:textures/entity/penguin/joshie.png`
-
-#### Scenario: 叫 joshiejack 和 darkosto 的
-
-- **WHEN** 名字分别是 `JoshieJack` 和 `darkosto`，成体
-- **THEN** 分别回答 `joshie.png` 和 `darkosto.png` 那两张
-
-#### Scenario: 叫 girafi 的幼体
-
-- **WHEN** 名字是 `Girafi`，幼体
-- **THEN** 回答 `waddles:textures/entity/penguin/adelie_child.png`
-
-#### Scenario: 别的名字
-
-- **WHEN** 名字是 `pingu`，成体
-- **THEN** 回答 `waddles:textures/entity/penguin/adelie.png`
-
-#### Scenario: 起了名的企鹅画出来换了贴图
-
-- **WHEN** `run/mods/` 里有 Waddles 的 jar；玩家用改名为 `joshie` 的命名牌右键一只成体企鹅，画一帧
-- **THEN** 这只企鹅的实例指向的像素和 jar 里 `joshie.png` 解出来的一样
-
 ### Requirement: 叫声
 
 企鹅 SHALL 照 `AdeliePenguinEntity` 和 `WaddlesSounds` 用这 4 个声音事件：平常叫成体 `waddles:adelie.ambient`、幼体 `waddles:adelie.baby.ambient`，受伤 `waddles:adelie.hurt`，死亡 `waddles:adelie.death`。声音文件从 jar 读（`assets/waddles/sounds.json` 里每个事件对应一个 ogg）。
