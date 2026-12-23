@@ -349,8 +349,17 @@ pub fn all() -> &'static [EntityType] {
 
 /// 装类型表（冻结）。已经装过时报错，报错里含有"冻结"。
 pub fn install(types: Vec<EntityType>) -> Result<(), String> {
-    let _ = types;
-    todo!("mod-entities 第 4 组")
+    for (i, t) in types.iter().enumerate() {
+        if t.kind.index() != BUILTIN + i {
+            return Err(format!("实体类型 {} 的编号是 {}，应该是 {}", t.id, t.kind.index(), BUILTIN + i));
+        }
+    }
+    TABLE.set(types.into_boxed_slice()).map_err(|_| "实体类型表已经装过了（冻结），不能再装".to_string())
+}
+
+/// 类型表装过没有。
+pub fn is_installed() -> bool {
+    TABLE.get().is_some()
 }
 
 /// 刷怪蛋物品全名 → 种类（模组注册的蛋）。

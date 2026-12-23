@@ -189,7 +189,14 @@ impl Mob {
         self.pace
     }
     pub fn scale(&self) -> f64 {
-        if self.baby() { 0.5 } else { 1.0 }
+        if !self.baby() {
+            1.0
+        } else if self.kind.is_builtin() {
+            0.5
+        } else {
+            // 模组类型的幼体倍数（实体类的 baby_dimensions，不写是 0.5；mod-entities design.md D5）
+            types::get(self.kind).map_or(0.5, |t| t.builder.class.baby_scale as f64)
+        }
     }
     pub fn width(&self) -> f64 {
         self.kind.spec().size[0] * self.scale()
@@ -792,7 +799,8 @@ impl Mobs {
         for (on, n) in [(m.leash.is_some(), "lead"), (m.has(flag::SADDLE), "saddle")] {
             self.out.drop(m.pos + DVec3::Y * 0.3, n, on as u32);
         }
-        if m.baby() {
+        // 模组类型不读战利品表，只有上面缰绳、鞍那一段（mod-entities design.md D8）
+        if m.baby() || !m.kind.is_builtin() {
             return;
         }
         let pos = m.pos + DVec3::Y * 0.3;
@@ -865,7 +873,7 @@ impl Mobs {
                 }
             }
             Kind::Wolf | Kind::Fox | Kind::Cat | Kind::Coyote | Kind::Badger | Kind::Squirrel | Kind::Bee | Kind::Rat | Kind::Sparrow | Kind::Scarecrow => {}
-            // 模组类型：只有上面缰绳、鞍那一段（mod-entities design.md D8）
+            // 模组类型在上面就返回了
             _ => {}
         }
     }

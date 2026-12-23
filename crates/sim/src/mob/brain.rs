@@ -15,6 +15,18 @@ fn tempting(m: &Mob, env: &Env) -> bool {
             || crate::food::bc::hood_for(m.kind.spec().name).is_some_and(|h| env.worn.contains(&Some(h))))
 }
 
+/// 受惊逃跑的速度倍数。原有种类：`spec.panic` 至少 1.2（原来的算法）。模组类型（mod-entities design.md D4）：带条件的
+/// `PanicGoal` 按优先级第一个条件成立的；都不成立用 `PanicGoal` 的速度，没登记 `PanicGoal` 是 1.2。
+fn panic_speed(m: &Mob) -> f32 {
+    let spec = m.kind.spec();
+    if m.kind.is_builtin() {
+        return spec.panic.max(1.2);
+    }
+    let view = super::types::MobView { mob: m };
+    let when = super::types::get(m.kind).and_then(|t| t.panics.iter().find(|p| (p.2)(&view)));
+    when.map_or(if spec.panic > 0.0 { spec.panic } else { 1.2 }, |p| p.1)
+}
+
 impl Mobs {
     /// step = 离上次想隔了几刻。
     pub(super) fn think(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, step: u16, d2: f64) {
@@ -105,7 +117,7 @@ impl Mobs {
         if m.scare > 0 && spec.chase == 0.0 || m.scare > 0 && (spec.panic > 0.0 || m.baby()) && m.target == 0 {
             m.act = Act::Flee;
             if m.goal.is_none() {
-                self.wander(w, m, 8, spec.panic.max(1.2), None);
+                self.wander(w, m, 8, panic_speed(m), None);
                 m.set(flag::RUN, true);
             }
             return;
@@ -388,7 +400,8 @@ impl Mobs {
             if m.kind == Kind::Bee {
                 (m.goal, m.pace) = (Some(p), 1.0);
             } else {
-                self.go(w, m, p, 1.0, true);
+                // BreedGoal 的速度：原有种类都是 1.0（mod-entities design.md D4）
+                self.go(w, m, p, m.kind.spec().mate, true);
             }
         } else {
             m.stop();
