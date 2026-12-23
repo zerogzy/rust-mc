@@ -18,8 +18,11 @@ concurrency:
   group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# 编译和测试是两个 job，各在自己的机器上同时跑，两个都过这次运行才算通过（运行的结论是 success）。
+# 测试用 test 配置，不依赖 release 的产物，所以不用等编译；一个失败也不影响另一个跑完，逐个测试的结果照样拿得到，好和 main 对照。
+# 两个 job 的前四步（checkout、工具链、缓存、磁盘空间）一样，环境变量也一样，改的时候两边一起改。
 jobs:
-  test:
+  release:
     runs-on: windows-latest
     timeout-minutes: 150
     env:
@@ -37,7 +40,8 @@ jobs:
           rustup toolchain install $ch --profile minimal
           rustc -Vv
 
-      # 只有 main 存缓存（仓库的缓存总共 10 GB，一份约 700 MB）；别的分支读 main 的缓存。
+      # 缓存的键里带 job 名，两个 job 各存各的（仓库的缓存总共 10 GB，拆分前一份约 700 MB）。
+      # 只有 main 存缓存；别的分支读 main 的缓存。
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -48,7 +52,30 @@ jobs:
       - name: release 编译
         run: cargo build --release --workspace --locked
 
-      # release 编译失败也照跑测试（测试用 test 配置，不依赖 release 的产物），拿到逐个测试的结果好和 main 对照。
+  # job 名沿用拆分前的 test，缓存的键不变，拆分后第一次运行照样能读到 main 已有的缓存。
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      CARGO_TERM_COLOR: never
+      RUST_BACKTRACE: 1
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: 装 rust-toolchain.toml 锁定的工具链
+        run: |
+          $ch = (Select-String -Path rust-toolchain.toml -Pattern 'channel\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          rustup toolchain install $ch --profile minimal
+          rustc -Vv
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: 磁盘空间
+        run: Get-PSDrive C, D -ErrorAction SilentlyContinue | Format-Table Name, @{ n = '空闲 GB'; e = { [int]($_.Free / 1GB) } }
+
       - name: 测试（不含要本机文件的）
-        if: ${{ !cancelled() }}
         run: ./tools/ci/test.ps1 -Ci
