@@ -364,6 +364,5 @@ pub fn is_installed() -> bool {
 
 /// 刷怪蛋物品全名 → 种类（模组注册的蛋）。
 pub fn of_egg(item: &str) -> Option<Kind> {
-    let _ = item;
-    todo!("mod-entities 第 5 组")
+    all().iter().find(|t| t.eggs.iter().any(|e| e.as_str() == item)).map(|t| t.kind)
 }

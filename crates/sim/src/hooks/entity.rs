@@ -16,6 +16,9 @@ use crate::mob::types::{self, Attribute, AttributeSupplier, BiomeModifierFn, Ent
 use world::Identifier;
 use world::blocks::{Builder, ItemProps};
 
+/// 引擎的刷怪蛋物品页（`world::blocks` 建页时把 `_spawn_egg` 结尾的放进第 9 页）。
+const SPAWN_EGG_TAB: usize = 9;
+
 /// 这次初始化里注册的实体类型和相关登记，`build` 结束时检查、换算（`Registrar` 的字段）。
 #[derive(Default)]
 pub(super) struct Pending {
@@ -80,15 +83,30 @@ impl Registrar<'_> {
 
     /// 注册刷怪蛋物品 `<模组 id>:<path>`，对应类型 `ty`（`new SpawnEggItem(props.spawnEgg(ty))`）。
     pub fn spawn_egg_item(&mut self, path: &str, props: ItemProps, ty: EntityKey) -> ItemKey {
-        let _ = (path, props, ty);
-        todo!("mod-entities 第 5 组")
+        let key = self.item(path, props);
+        if key.item != world::AIR
+            && let Some(t) = self.pending_type(ty)
+        {
+            t.eggs.push(key.id);
+        }
+        key
     }
 
     /// 把物品加到原版物品页 `tab` 的末尾（`BuildCreativeModeTabContentsEvent.accept`）。只认 `minecraft:spawn_eggs`，
     /// 别的页名由 `build` 报错，报错里有页名。
     pub fn creative_tab_accept(&mut self, tab: &str, item: ItemKey) {
-        let _ = (tab, item);
-        todo!("mod-entities 第 5 组")
+        if tab != "minecraft:spawn_eggs" {
+            // 原版其余几页的名字和引擎页号的对应没有核实过，这次不接（design.md D6）
+            self.errors.push(format!("模组 {}：物品页 {tab} 不认识，现在只能加到 minecraft:spawn_eggs", self.mod_id));
+            return;
+        }
+        if item.item == world::AIR {
+            return; // 物品没注册成，错误已经记了
+        }
+        if let Err(e) = self.content.get_or_insert_with(Builder::vanilla).append_to_tab(SPAWN_EGG_TAB, item.item) {
+            self.errors.push(format!("模组 {}：{e}", self.mod_id));
+        }
+        self.entities.tab_eggs.push(item);
     }
 
     /// 登记群系修改器类型 `<模组 id>:<path>`：修改器文件的 `type` 是它的，交给 `f`（design.md D11）。

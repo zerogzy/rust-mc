@@ -868,6 +868,17 @@ impl WorldData {
         let now = mobs.now();
         mobs.spent = r.spent.iter().map(|&(p, t)| (p.into(), now + t)).collect();
         let Some(list) = &self.mobs else { return };
+        // 种类名没注册的（模组卸掉了）丢掉，每个名字写一条警告（mod-entities design.md D7）
+        let mut gone: Vec<(&str, u32)> = Vec::new();
+        for d in list.iter().filter(|d| sim::mob::Kind::named(&d.kind).is_none()) {
+            match gone.iter_mut().find(|g| g.0 == d.kind) {
+                Some(g) => g.1 += 1,
+                None => gone.push((&d.kind, 1)),
+            }
+        }
+        for (name, n) in gone {
+            world::log::warn(format!("存档里有 {n} 只种类是 {name} 的生物，这种生物没有注册（模组卸掉了？），丢掉"));
+        }
         mobs.restore(list.iter().filter_map(MobData::back).collect());
     }
 }
