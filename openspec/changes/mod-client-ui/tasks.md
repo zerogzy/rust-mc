@@ -24,15 +24,15 @@
 
 ## 1. 准备（文档和运行文件，不写场景测试：没有行为）
 
-- [ ] 1.1 文档（单独提交）：`docs/总纲/计划.md` 第 10 节「路线」的第 3、4、5 步换成 design.md D13 的文字；「进度」的「模组接口」小节末尾加一句冲刺开始和 `docs/冲刺.md` 的位置。验证：`git show --stat HEAD` 只有这一个文件；路线的文字和 D13 一致；「原则」一节没有改动。
-- [ ] 1.2 运行文件：确认本 worktree 里有 `run/presets/上次.json`、`shaders/vanilla/`、`run/mods/` 下的三个 jar（缺的从主工作区复制，只复制不改原件；两个试点 jar 缺的从 design.md「Context」写的文件名对应的 Modrinth 地址下载）：`mcw-windows-2.4.3-mc26.3neoforge.jar`、`appleskin-neoforge-mc26.3-3.0.10.jar`（80,755 字节，sha1 `1eaf890236c4d0815a3bd0933fd55174ff6249cd`）、`MouseTweaks-neoforge-mc26.3-2.31.jar`（74,133 字节，sha1 `de224d4e3c270b749345c3a6703b51336a3ce5d3`）。验证：三个 jar 的 sha1 对得上（窗户的是 `24c3cf603bba458f2b8dc06e3739cb9dc755b6cf`）；`git status --short` 里没有这些文件。
-- [ ] 1.3 确认能读字节码：用 JDK 17 的 `javap -c -p -classpath <jar> squeek.appleskin.client.HUDOverlayHandler` 和 `yalter.mousetweaks.Main` 各跑一次，输出写到会话的临时目录（不是仓库里）。验证：两次都有方法的字节码输出。
+- [x] 1.1 文档（单独提交）：`docs/总纲/计划.md` 第 10 节「路线」的第 3、4、5 步换成 design.md D13 的文字；「进度」的「模组接口」小节末尾加一句冲刺开始和 `docs/冲刺.md` 的位置。验证：`git show --stat HEAD` 只有这一个文件；路线的文字和 D13 一致；「原则」一节没有改动。
+- [x] 1.2 运行文件：确认本 worktree 里有 `run/presets/上次.json`、`shaders/vanilla/`、`run/mods/` 下的三个 jar（缺的从主工作区复制，只复制不改原件；两个试点 jar 缺的从 design.md「Context」写的文件名对应的 Modrinth 地址下载）：`mcw-windows-2.4.3-mc26.3neoforge.jar`、`appleskin-neoforge-mc26.3-3.0.10.jar`（80,755 字节，sha1 `1eaf890236c4d0815a3bd0933fd55174ff6249cd`）、`MouseTweaks-neoforge-mc26.3-2.31.jar`（74,133 字节，sha1 `de224d4e3c270b749345c3a6703b51336a3ce5d3`）。验证：三个 jar 的 sha1 对得上（窗户的是 `24c3cf603bba458f2b8dc06e3739cb9dc755b6cf`）；`git status --short` 里没有这些文件。
+- [x] 1.3 确认能读字节码：用 JDK 17 的 `javap -c -p -classpath <jar> squeek.appleskin.client.HUDOverlayHandler` 和 `yalter.mousetweaks.Main` 各跑一次，输出写到会话的临时目录（不是仓库里）。验证：两次都有方法的字节码输出。
 
 ## 2. 扩展槽、注册和层的顺序（`client-extensions` 的「模组在初始化时注册客户端内容」「模组注册 HUD 层」，「模组注册按键」的"重名"）
 
-- [ ] 2.1 主代理写接口定义（design.md D1～D8 的全部接口，一次写全，后面各组的子代理都照它写测试）：`crates/sim/src/hooks/mod.rs` 的 `Registrar::ext`、`mod_id`、`error` 和 `Hooks::ext`（这四个直接写实现，带单元测试）；`crates/modapi/src/client.rs` 的 `ClientContent`、`ClientRegistrar`、`KeyMapping`、`GuiGraphics`、`LayerCtx`、`LocalPlayer`、`ContainerScreen`、`MouseButtonEvent`、`MouseScrollEvent`、`GatherTooltip`、`ClientTooltipComponent`、`ClientTick`，方法体 `todo!()`；`crates/modapi/src/lib.rs` 加 `pub mod client;`；`crates/modtest/src/client.rs` 的 `Recorded` 和假的 `LocalPlayer`（方法体 `todo!()`）。验证：`cargo check --workspace --all-targets` 有 `Finished`；`cargo test -p sim --lib hooks` 通过。
-- [ ] 2.2 派子代理写场景测试 `crates/modapi/tests/scenario_client_extensions.rs`：「模组在初始化时注册客户端内容」的"注册的内容查得到""处理器的先后"和"没有模组注册时只有原版的"的层顺序那一半；「模组注册 HUD 层」4 个；「模组注册按键」的"重名"。测试模组定义在测试文件里，用 `sim::hooks::build` 建。验证：测试能编译，运行时因为 `todo!()` 而失败。
-- [ ] 2.3 实现 `ClientRegistrar` 和 `ClientContent`（注册、层的插入顺序照 `RegisterGuiLayersEvent.register`、重名和找不到参照时报错）。单元测试：插在最前、最后，连着插多个。验证：2.2 的场景测试通过；`cargo test -p modapi`、`cargo test -p sim` 通过。提交。
+- [x] 2.1 主代理写接口定义（design.md D1～D8 的全部接口，一次写全，后面各组的子代理都照它写测试）：`crates/sim/src/hooks/mod.rs` 的 `Registrar::ext`、`mod_id`、`error` 和 `Hooks::ext`（这四个直接写实现，带单元测试）；`crates/modapi/src/client.rs` 的 `ClientContent`、`ClientRegistrar`、`KeyMapping`、`GuiGraphics`、`LayerCtx`、`LocalPlayer`、`ContainerScreen`、`MouseButtonEvent`、`MouseScrollEvent`、`GatherTooltip`、`ClientTooltipComponent`、`ClientTick`，方法体 `todo!()`；`crates/modapi/src/lib.rs` 加 `pub mod client;`；`crates/modtest/src/client.rs` 的 `Recorded` 和假的 `LocalPlayer`（方法体 `todo!()`）。验证：`cargo check --workspace --all-targets` 有 `Finished`；`cargo test -p sim --lib hooks` 通过。
+- [x] 2.2 派子代理写场景测试 `crates/modapi/tests/scenario_client_extensions.rs`：「模组在初始化时注册客户端内容」的"注册的内容查得到""处理器的先后"和"没有模组注册时只有原版的"的层顺序那一半；「模组注册 HUD 层」4 个；「模组注册按键」的"重名"。测试模组定义在测试文件里，用 `sim::hooks::build` 建。验证：测试能编译，运行时因为 `todo!()` 而失败。
+- [x] 2.3 实现 `ClientRegistrar` 和 `ClientContent`（注册、层的插入顺序照 `RegisterGuiLayersEvent.register`、重名和找不到参照时报错）。单元测试：插在最前、最后，连着插多个。验证：2.2 的场景测试通过；`cargo test -p modapi`、`cargo test -p sim` 通过。提交。
 
 ## 3. 画图接口和模组贴图（`client-extensions` 的「画图接口」）
 

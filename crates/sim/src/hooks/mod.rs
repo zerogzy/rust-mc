@@ -19,6 +19,7 @@ use world::blocks::{BlockProps, Builder, CreativeTab, ItemProps, Registry};
 use world::{BlockId, Identifier};
 
 mod legacy;
+mod ext;
 
 // ---------------- 模组 ----------------
 
@@ -367,6 +368,8 @@ pub struct Hooks {
     attachments: Vec<&'static crate::attach::Meta>,
     /// 声明了要从 jar 读资源的模组：(modId, 移植时对照的 jar 版本)，按模组列表的顺序（design.md D9）。
     jar_resources: Vec<(&'static str, &'static str)>,
+    /// 按类型存的扩展数据（mod-client-ui D1，见 `ext.rs`）。
+    exts: ext::Exts,
 }
 
 impl Hooks {
