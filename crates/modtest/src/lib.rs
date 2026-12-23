@@ -318,6 +318,8 @@ impl Game {
     pub fn mob_ticks(&mut self, n: u32) {
         for _ in 0..n {
             let env = self.env();
+            // 像 client：处理器交出的生物拿走、放回在生物更新之前（mod-interaction-events D11）
+            self.mobs.run_level_cmds(&mut self.lv);
             self.mobs.tick(&self.world, &env);
         }
     }
@@ -443,6 +445,8 @@ impl Game {
                 sim::hooks::life_events(&mut self.lv, &self.world, &mut self.life, &who, hurts)
             };
             self.apply(cmds);
+            // 生物命令最迟在下一刻的生物更新之前生效；tick 不走生物更新，在这里做掉（mod-interaction-events D11）
+            self.mobs.run_level_cmds(&mut self.lv);
             let center = self.player.pos.floor().as_ivec3();
             let l = self.lv.tick(&self.world, center, 2);
             self.world.write(l);

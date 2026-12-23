@@ -1005,6 +1005,8 @@ impl Controller {
     fn mob_tick(&mut self, day: f64, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
         self.survey(&*w, fx);
         let env = self.mob_env(day);
+        // 处理器交出的生物拿走、放回（mod-interaction-events D11），在生物更新之前
+        self.mobs.run_level_cmds(&mut self.lv);
         self.mobs.tick(&crate::interact::Sight(&*w), &env);
         // 沉浸工程：动物碰到带电的裸线
         if !self.lv.wirenet.is_empty() {

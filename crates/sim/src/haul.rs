@@ -133,7 +133,18 @@ impl Mobs {
 
     /// 抱起来：绳子掉地上，头上摞着的下来。
     pub fn lift(&mut self, i: usize) -> Mob {
-        let mut m = self.list.remove(i);
+        let mut m = self.take_out(i);
+        if m.leash.take().is_some() {
+            self.out.drop(m.pos, "lead", 1);
+        }
+        m.set_down();
+        m
+    }
+
+    /// 从世界里拿走第 i 只（`lift` 和 `Cmd::RemoveMob` 共用）：头上摞着的下来，拴在它身上的绳子掉地上。
+    /// 它自己身上的绳子留给调用方处理。
+    fn take_out(&mut self, i: usize) -> Mob {
+        let m = self.list.remove(i);
         for o in self.list.iter_mut() {
             if o.on == m.id {
                 o.on = 0;
@@ -143,10 +154,6 @@ impl Mobs {
                 self.out.drop(m.pos, "lead", 1);
             }
         }
-        if m.leash.take().is_some() {
-            self.out.drop(m.pos, "lead", 1);
-        }
-        m.set_down();
         m
     }
 
@@ -172,7 +179,24 @@ impl Mobs {
         if lv.mob_cmds.is_empty() {
             return;
         }
-        todo!("mod-interaction-events 第 7 组")
+        for c in std::mem::take(&mut lv.mob_cmds) {
+            match c {
+                // Entity.remove（不是死亡）：不掉落、不触发死亡和掉落事件；它自己身上的绳子跟着没了（原版拿走的生物不再走
+                // tickLeash，不掉绳子），拴在它身上的照原版下一刻 tickLeash 发现拴绳的没了、掉一根绳子
+                crate::hooks::Cmd::RemoveMob(id) => {
+                    if let Some(i) = self.find(id) {
+                        self.take_out(i);
+                    }
+                }
+                // ServerLevel.addFreshEntity：数据照给的，编号是新的，不触发生物生成事件
+                crate::hooks::Cmd::AddMob { mob, pos } => {
+                    let mut m = (*mob.0).clone();
+                    (m.pos, m.old) = (pos, pos);
+                    self.add_fresh(m);
+                }
+                _ => {}
+            }
+        }
     }
 
     /// 摞到第 i 只上面。放不上去原样还回来。

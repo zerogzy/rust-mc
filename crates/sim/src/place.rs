@@ -441,6 +441,8 @@ impl<'a> Edits<'a> {
                 }
                 // 放声音（mod-interaction-events D10，照 Level.playSound）：名字带命名空间，声音系统认 minecraft: 前缀
                 Cmd::PlaySound { name, pos, volume, pitch } => self.lv.sound_at(pos, name.as_str(), volume, pitch),
+                // 生物的拿走、放回（D11）：这里手里没有 Mobs，进待办表，Mobs::run_level_cmds 在下一次生物更新之前做
+                c @ (Cmd::RemoveMob(_) | Cmd::AddMob { .. }) => self.lv.mob_cmds.push(c),
                 c => self.lv.events.push(crate::level::Event::Cmd(c)),
             }
         }

@@ -576,6 +576,15 @@ impl Mobs {
         self.next_id - 1
     }
 
+    /// 原样放进一只（ServerLevel.addFreshEntity，`Cmd::AddMob` 用，mod-interaction-events D11）：只换一个新编号，
+    /// 别的数据（计时、朝向）照给的，不动随机数。返回新编号。
+    pub(crate) fn add_fresh(&mut self, mut m: Mob) -> u32 {
+        m.id = self.next_id;
+        self.next_id += 1;
+        self.list.push(m);
+        self.next_id - 1
+    }
+
     /// 放一只。cold = 雪地里（皮毛不一样）。
     pub fn spawn(&mut self, kind: Kind, pos: DVec3, baby: bool, cold: bool) -> u32 {
         let yaw = self.f() * 360.0;

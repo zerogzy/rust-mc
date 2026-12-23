@@ -62,10 +62,10 @@
 
 ## 7. 生物的拿走和放回（能力 `world-access`）
 
-- [ ] 7.1 接口定义，函数体 `todo!()`：`Cmd` 末尾加 `RemoveMob`、`AddMob`（D11，`Mob` 照 `Shared` 的做法包一层）；`Level` 上只在内存里的待办表；同 5.1 补全匹配 `Cmd` 的地方。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 7.2 派子代理写场景测试：规格「生物的拿走和放回」的 3 个场景，加进 `crates/sim/tests/scenario_world_access.rs`（`modtest::Game` 推不动右键实体事件的话放 client 的 `scenario_world_access`）。验证：3 个场景各有一个测试；能编译；现在失败。
-- [ ] 7.3 实现和单元测试：命令执行时进待办表；`Mobs` 每刻更新开头取走执行；`haul.rs` 的 `Mobs::lift`、`set_beast` 抽出公共部分，它们自己的行为不变；不触发生物生成、掉落、死亡事件。实现前对照原版 `Entity.remove`、`ServerLevel.addFreshEntity`。验证：这一组的场景测试全过；`cargo test -p sim`、`cargo test -p client` 没有新的失败。
-- [ ] 7.4 提交前自查并提交：同 2.4，关联写第 7 组。验证：`git status` 干净。
+- [x] 7.1 接口定义，函数体 `todo!()`：`Cmd` 末尾加 `RemoveMob`、`AddMob`（D11，`Mob` 照 `Shared` 的做法包一层）；`Level` 上只在内存里的待办表；同 5.1 补全匹配 `Cmd` 的地方。验证：`cargo build --workspace` 有 `Finished`。
+- [x] 7.2 派子代理写场景测试：规格「生物的拿走和放回」的 3 个场景，加进 `crates/sim/tests/scenario_world_access.rs`（`modtest::Game` 推不动右键实体事件的话放 client 的 `scenario_world_access`）。验证：3 个场景各有一个测试；能编译；现在失败。
+- [x] 7.3 实现和单元测试：命令执行时进待办表；`Mobs` 每刻更新开头取走执行；`haul.rs` 的 `Mobs::lift`、`set_beast` 抽出公共部分，它们自己的行为不变；不触发生物生成、掉落、死亡事件。实现前对照原版 `Entity.remove`、`ServerLevel.addFreshEntity`。验证：这一组的场景测试全过；`cargo test -p sim`、`cargo test -p client` 没有新的失败。
+- [x] 7.4 提交前自查并提交：同 2.4，关联写第 7 组。验证：`git status` 干净。
 
 ## 8. 捡起、丢出（能力 `interaction-events`）
 
