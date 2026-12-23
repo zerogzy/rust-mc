@@ -1,0 +1,16 @@
+[package]
+name = "mcwfurnitures"
+version.workspace = true
+edition.workspace = true
+
+# Macaw 的家具（Macaw's Furniture 3.4.2，mc26.3 neoforge）里柜台一族的移植（openspec 变更 mod-item-blockentity 第 5 组）。只依赖 modapi。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }
+# jar 覆盖测试：烘焙 jar 里的模型、读方块状态（assets）、注册表和日志（world）、读 json
+assets = { workspace = true }
+world = { workspace = true }
+serde_json.workspace = true

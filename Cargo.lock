@@ -1516,6 +1516,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mcwfurnitures"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "modapi",
+ "modtest",
+ "serde_json",
+ "world",
+]
+
+[[package]]
 name = "mcwwindows"
 version = "0.1.0"
 dependencies = [
@@ -1612,6 +1623,7 @@ name = "modlist"
 version = "0.1.0"
 dependencies = [
  "incontrol",
+ "mcwfurnitures",
  "mcwwindows",
  "modapi",
  "modtest",
