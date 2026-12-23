@@ -302,9 +302,46 @@ const SAME_B: ModDef = ModDef { id: "b", deps: &[], init: same_b };
 // mod-events / 处理器的调用顺序 / 同一优先级
 #[test]
 fn order_same_priority() {
-    // 规格写"b 先注册"，但 build 按列表顺序初始化，b 排在 a 后面就不可能先注册；这里只按列表 a、b 建。
     let h = hooks(&[&SAME_A, &SAME_B]);
     assert_eq!(fire_broken(&h), vec!["A1", "A2", "B1"]);
+}
+
+// ---------------- 处理器出错 ----------------
+
+thread_local! {
+    /// `rmc_test_b` 的记数处理器被调用的次数。
+    static B_CALLS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+fn panic_a(r: &mut Registrar) {
+    r.on::<BreakBlock>(Prio::Normal, |_, _| panic!("rmc-test 处理器故意 panic"));
+}
+fn count_b(r: &mut Registrar) {
+    r.on::<BreakBlock>(Prio::Normal, |_, _| B_CALLS.with(|n| n.set(n.get() + 1)));
+}
+const PANIC_A: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: panic_a };
+const COUNT_B: ModDef = ModDef { id: "rmc_test_b", deps: &[], init: count_b };
+
+// mod-events / 处理器出错 / 出错的模组和事件写进日志
+#[test]
+fn handler_panic_logged() {
+    B_CALLS.with(|n| n.set(0));
+    let cap = world::log::Capture::start();
+    let h = hooks(&[&PANIC_A, &COUNT_B]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let p = IVec3::new(0, 64, 0);
+    map.put(p, id("dirt"));
+    let pl = survival();
+    let who = Actor::new(&pl, None);
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dig(&map, &mut lv, p, &who)));
+    assert!(r.is_err(), "panic 应传到触发的地方");
+    assert_eq!(B_CALLS.with(|n| n.get()), 0, "rmc_test_b 的处理器不应被调用");
+    let lines = cap.lines();
+    assert!(
+        lines.iter().any(|l| l.contains("rmc_test_a") && l.contains("BreakBlock")),
+        "日志里应有一条同时含 rmc_test_a 和 BreakBlock 的：{lines:?}"
+    );
 }
 
 // ---------------- 取消 ----------------

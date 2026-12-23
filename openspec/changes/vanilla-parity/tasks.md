@@ -12,21 +12,28 @@
 
 ## 1. 文档和基线（不写场景测试：只有文档和数字）
 
-- [ ] 1.1 文档（单独提交）：`docs/总纲/计划.md`「架构」第 10 节讲事件总线的那一条，加上"处理器 panic 时不接住，游戏崩溃，照 NeoForge 事件总线（接住、记日志、原样再抛）；往外传之前写一条含模组 ID 和事件名的日志"，以及"破坏、放置事件里命令的执行时机见 OpenSpec 变更 `vanilla-parity` 的 design.md D7、D8"。验证：`git show --stat HEAD` 只有 `docs/总纲/计划.md`；文字和 design.md D1 一致。
+- [x] 1.1 文档（单独提交）：`docs/总纲/计划.md`「架构」第 10 节讲事件总线的那一条，加上"处理器 panic 时不接住，游戏崩溃，照 NeoForge 事件总线（接住、记日志、原样再抛）；往外传之前写一条含模组 ID 和事件名的日志"，以及"破坏、放置事件里命令的执行时机见 OpenSpec 变更 `vanilla-parity` 的 design.md D7、D8"。验证：`git show --stat HEAD` 只有 `docs/总纲/计划.md`；文字和 design.md D1 一致。
 - [ ] 1.2 准备对照用的 main：`git -C ..\rust-mc-wt\main checkout --detach main`（没有这个 worktree 就 `git worktree add --detach ..\rust-mc-wt\main main`），把 `run/presets/上次.json`、`run/mods/`、`shaders/vanilla/` 复制过去（只复制）。在那里编产品配置的 `bench_hooks` 和 `client`（`cargo build --release -p bench_hooks -p client`），再用 `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1`、`CARGO_PROFILE_RELEASE_LTO=fat`、`CARGO_TARGET_DIR=<系统临时目录>\rmc-test-vp-main-fat` 编一个 `bench_hooks`，这个 exe 留到收尾。验证：三个 exe 都在，`bench.md` 记下 main 的提交号和三条命令。
 - [ ] 1.3 量波动，定判法（design.md D11）。挖方块已有记录（3.6%），判法是 cgu1 + fat LTO。爆炸、自然生成、随机刻、客户端的平均帧时间、1% 低帧、启动、进世界没记过：先看归档的 `openspec/changes/archive/2026-12-23-mod-registry/bench.md` 第 5.3、5.4 节里同一份代码两个 exe 的数字够不够算出这几项的波动；不够的，在 main 的 worktree 里多编一个只加了一个不调用的函数的产品配置 exe（改动不提交），两个 exe 交替跑 7 轮，取各 exe 中位数之间的差。把波动记进 `docs/bench-noise.md`（单独提交），逐项按"线不小于波动的两倍用产品配置，否则用 cgu1 + fat LTO"定判法，写在本任务下面。验证：`docs/bench-noise.md` 里这几项都有一行；本任务下面逐项写着判法；`bench.md` 里有 main 各项的基线数字。
 
 ## 2. 处理器出错和调用顺序（能力 `mod-events` 的「处理器出错」「处理器的调用顺序」）
 
-- [ ] 2.1 先读 `docs/review-and-testing.md`「审查循环」的稳定性能审查必查项：本组改的是每次派发都走的循环，不分配、不加锁。验证：2.3 的实现里循环内没有分配和加锁（自查时对着代码看）。
-- [ ] 2.2 派子代理改 `crates/sim/tests/scenario_mod_events.rs`：加「处理器出错」的 1 个场景（触发处用 `std::panic::catch_unwind` 接住，日志用 `world::log::Capture`）；「同一优先级」对照新写法核对已有的 `order_same_priority`，不一样就改，注释照新场景。不用先写接口：处理器的注册方式不变。验证：测试能编译；「处理器出错」因为日志里没有那一条而失败，其余通过。
-- [ ] 2.3 实现（design.md D1）：`world::log::error`；`Hooks` 记下模组 ID 列表；`Hooks::fire` 里的守卫。单元测试：遗留处理器 panic 时日志写"内置"；嵌套两层时两层各写一条；`no_handlers_no_alloc` 照样通过。验证：`cargo test -p sim --lib --test scenario_mod_events` 通过；提交前 `cargo test -p sim`、`cargo test -p world` 通过。
-- [ ] 2.4 提交前自查：对照规格这两条需求，每个场景都有测试、注释按「能力 / 需求 / 场景名」；`git diff` 里测试文件的删除行没有改弱断言；稳定性能必查项逐条过。验证：查出的问题已改掉。
+- [x] 2.1 先读 `docs/review-and-testing.md`「审查循环」的稳定性能审查必查项：本组改的是每次派发都走的循环，不分配、不加锁。验证：2.3 的实现里循环内没有分配和加锁（自查时对着代码看）。
+- [x] 2.2 派子代理改 `crates/sim/tests/scenario_mod_events.rs`：加「处理器出错」的 1 个场景（触发处用 `std::panic::catch_unwind` 接住，日志用 `world::log::Capture`）；「同一优先级」对照新写法核对已有的 `order_same_priority`，不一样就改，注释照新场景。不用先写接口：处理器的注册方式不变。验证：测试能编译；「处理器出错」因为日志里没有那一条而失败，其余通过。
+- [x] 2.3 实现（design.md D1）：`world::log::error`；`Hooks` 记下模组 ID 列表；`Hooks::fire` 里的守卫。单元测试：遗留处理器 panic 时日志写"内置"；命令引起的第二层事件里 panic 时只写一条（design.md D1，命令在 `fire` 返回以后才执行）；`no_handlers_no_alloc` 照样通过。验证：`cargo test -p sim --lib --test scenario_mod_events` 通过；提交前 `cargo test -p sim`、`cargo test -p world` 通过。
+- [x] 2.4 提交前自查：对照规格这两条需求，每个场景都有测试、注释按「能力 / 需求 / 场景名」；`git diff` 里测试文件的删除行没有改弱断言；稳定性能必查项逐条过。验证：查出的问题已改掉。
 - [ ] 2.5 这一组提交后量一次（design.md D11）：`bench_hooks` 四项，和 main 比，各按 1.3 定的判法（用 cgu1 + fat LTO 的，本分支编到 `rmc-test-vp-branch-fat`，这个 exe 留着给第 6 组当对照）。验证：`bench.md` 里有这一组四项的数字，都在线内；没过线的已经在这一组处理，或者连续 3 次改动都看不出差别后报告了用户。
 
 ## 3. 玩家每刻事件和死着的玩家（能力 `mod-events` 的「玩家每刻事件（含死着、睡着）」「死着的玩家照常收到命令」；原来的「玩家每刻事件」删掉）
 
 - [ ] 3.1 先 grep 出依赖旧行为的测试，列进本任务下面：`crates/client/src/scenario_mod_events.rs` 的 `player_tick_not_when_dead`、`player_tick_not_when_asleep`；`crates/client/src/camera.rs` 测试里断言重生的（`sleeping`）；`crates/client/src/scenario_mod_attachments.rs` 的「死后保留和不保留」；另外搜 `respawn`、`check_death`、`vitals.dead` 在测试里的用法，看有没有靠"死了以后物品栏还在"的。验证：清单写在本任务下面，每条写明要不要改、谁改（规格场景的测试归 3.2 的子代理，单元测试归主代理）。
+  清单（2026-12-24 grep `respawn`、`check_death`、`vitals.dead`、`alive()`、`asleep`）：
+  - `crates/client/src/scenario_mod_events.rs` 的 `player_tick_not_when_dead`、`player_tick_not_when_asleep`：随旧需求删掉，换成「死着和睡着时照常触发」；`player_tick_every_tick` 注释换成新需求名。3.2 的子代理改。
+  - `crates/client/src/camera.rs` 测试（约 1700 行，睡觉、在床边重生）：只看位置、血量、`spawned`，不看物品栏，不用改。
+  - `crates/client/src/scenario_mod_attachments.rs` 的 `死后保留和不保留`：只看附件，不看物品栏，不用改。
+  - `mods/incontrol/tests/scenario_incontrol_rules.rs` 约 278 行（`effects_not_when_dead`）：靠的是 InControl 自己的提前返回，不靠物品栏；归第 5 组随旧需求删。
+  - `crates/modtest` 的 `Game::respawn`、`Game::apply`：不经过 client 的物品栏，本组不用改；`apply` 的新命令归 4.1。
+  - `main.rs` 的 `--ui-test respawn`（约 1215 行）：不是测试函数，走 `camera.respawn()`，新行为下照常。
 - [ ] 3.2 派子代理改 `crates/client/src/scenario_mod_events.rs`：「玩家每刻事件（含死着、睡着）」的 2 个场景（原来「玩家每刻事件」的"每刻一次"的测试留着、注释换成新需求名；"死了和睡觉时不触发"的两个测试随旧需求删掉，换成"死着和睡着时照常触发"）；「死着的玩家照常收到命令」的 3 个场景。告诉它怎么用 `testkit` 让玩家死亡、睡觉、重生，怎么看地上的掉落。验证：测试能编译；新场景因为还没实现而失败。
 - [ ] 3.3 实现（design.md D2、D3）：`hooks::player_tick` 去掉死着、睡着的提前返回；`settle_death`、新的世界事件、三处调用；`check_death` 去掉撒东西；`Camera::respawn` 清空物品栏。按 3.1 的清单改单元测试。验证：`cargo test -p client --bins scenario_mod_events` 通过；提交前 `cargo test -p client`、`cargo test -p sim` 通过。
 - [ ] 3.4 提交前自查（同 2.4 的三项；稳定性能必查项里看每刻的路径：`settle_death` 在玩家活着时只是一次判断）。验证：查出的问题已改掉。

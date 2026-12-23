@@ -260,6 +260,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
     if !r.errors.is_empty() {
         return Err(r.errors.join("\n"));
     }
+    r.hooks.mods = mods.iter().map(|m| m.id).collect();
     r.hooks.freeze();
     Ok(r)
 }
@@ -367,6 +368,25 @@ pub struct Hooks {
     attachments: Vec<&'static crate::attach::Meta>,
     /// 声明了要从 jar 读资源的模组：(modId, 移植时对照的 jar 版本)，按模组列表的顺序（design.md D9）。
     jar_resources: Vec<(&'static str, &'static str)>,
+    /// 模组 id，按列表里的位置（处理器 panic 时写日志用，openspec 变更 vanilla-parity 的 design.md D1）。
+    mods: Vec<&'static str>,
+}
+
+/// 派发时放在栈上的守卫（vanilla-parity design.md D1）：记着现在调到哪个模组的处理器。处理器 panic、守卫随着展开被丢掉时
+/// 写一条错误日志（模组 id 和事件名），panic 照常往外传，照 NeoForge 事件总线 `EventBus.post`（记日志后原样再抛）。
+struct Firing<'h, E: Event> {
+    hooks: &'h Hooks,
+    /// 模组在列表里的位置；遗留处理器是 -1。
+    module: i32,
+    _e: std::marker::PhantomData<fn() -> E>,
+}
+
+impl<E: Event> Drop for Firing<'_, E> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.hooks.log_panic::<E>(self.module);
+        }
+    }
 }
 
 impl Hooks {
@@ -409,14 +429,25 @@ impl Hooks {
     }
 
     /// 按顺序调用 `E` 的处理器；事件被取消就不再往后调。命令留在 `ctx` 里，由调用方执行。
+    /// 处理器 panic 时不接住：先写一条含模组 id 和事件名的错误日志，panic 照常往外传（vanilla-parity design.md D1）。
     #[inline]
     pub fn fire<E: Event>(&self, ev: &mut E::Of<'_>, ctx: &mut Ctx<'_>) {
+        let mut at = Firing::<E> { hooks: self, module: -1, _e: std::marker::PhantomData };
         for e in E::list(self) {
+            at.module = e.key.1;
             (e.f)(ev, ctx);
             if ev.cancelled() {
                 break;
             }
         }
+    }
+
+    /// 处理器 panic 了：写"模组 `<id>` 处理 `<事件名>` 时出错"。不内联，不挤派发的循环。
+    #[cold]
+    #[inline(never)]
+    fn log_panic<E: Event>(&self, module: i32) {
+        let id = usize::try_from(module).ok().and_then(|i| self.mods.get(i)).copied().unwrap_or("内置");
+        world::log::error(format!("模组 {id} 处理 {} 时出错", event_name::<E>()));
     }
 
     /// 所有模组都注册完：各个事件的处理器按（优先级，模组位置，注册顺序）排好。
@@ -438,6 +469,13 @@ impl Hooks {
         sort::<LevelSave>(self);
         sort::<LevelUnload>(self);
     }
+}
+
+/// 事件名：类型名的最后一段（`BreakBlock`、`PlaceBlock`……）。
+fn event_name<E: Event>() -> &'static str {
+    let full = std::any::type_name::<E>();
+    let path = full.split('<').next().unwrap_or(full);
+    path.rsplit("::").next().unwrap_or(path)
 }
 
 macro_rules! event {
@@ -1056,6 +1094,55 @@ mod tests {
         e.fire::<BlockBroken>(&mut BlockBroken { pos: IVec3::ZERO, state: AIR, actor: None });
         e.fire::<BreakBlock>(&mut BreakBlock { pos: IVec3::ZERO, state: AIR, actor: &who, cancel: false });
         assert_eq!(allocs(), before, "Edits::fire 没有处理器时分配了内存");
+    }
+
+    #[test]
+    fn event_names() {
+        assert_eq!(event_name::<BreakBlock>(), "BreakBlock");
+        assert_eq!(event_name::<MobSpawn>(), "MobSpawn");
+        assert_eq!(event_name::<PlayerTick>(), "PlayerTick");
+    }
+
+    /// 遗留处理器（模组位置 -1）panic：日志写"内置"（vanilla-parity design.md D1）。
+    #[test]
+    fn legacy_panic_logged_as_builtin() {
+        let mut h = Hooks::empty();
+        BlockBroken::list_mut(&mut h).push(Entry { key: (Prio::Normal, -1, 0), f: Box::new(|_, _| panic!("rmc-test 遗留处理器出错")) });
+        let cap = world::log::Capture::start();
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| broke(&h)));
+        assert!(r.is_err(), "panic 应传到触发的地方");
+        assert!(cap.lines().iter().any(|l| l.contains("内置") && l.contains("BlockBroken")), "{:?}", cap.lines());
+    }
+
+    fn init_nested_panic(r: &mut Registrar) {
+        // 第 1 层：拆上面一格；第 2 层（拆那一格引起的方块被破坏事件）panic
+        r.on::<BlockBroken>(Prio::Normal, |ev, ctx| {
+            if ctx.depth() >= 2 {
+                panic!("rmc-test 第二层出错");
+            }
+            ctx.cmd(Cmd::Break(ev.pos + IVec3::Y));
+        });
+    }
+
+    /// 处理器交出的命令又引起别的事件、在里面那层 panic：命令在外层的 `fire` 返回以后才执行，栈上只有里面那层的守卫，
+    /// 只写一条（vanilla-parity design.md D1）。
+    #[test]
+    fn nested_panic_logged_once() {
+        const M: ModDef = ModDef { id: "rmc_nest_panic", deps: &[], init: init_nested_panic };
+        let mut lv = Level::new(1);
+        lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+        let pillar = |p: IVec3| if p.x == 0 && p.z == 0 && (0..3).contains(&p.y) { STONE } else { AIR };
+        let pl = Player::new(DVec3::new(5.5, 64.0, 5.5), GameMode::Survival);
+        let who = Actor::new(&pl, None);
+        let cap = world::log::Capture::start();
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut e = Edits::new(&pillar, &mut lv);
+            e.dig(IVec3::ZERO, &who);
+        }));
+        assert!(r.is_err(), "panic 应传到触发的地方");
+        let mine: Vec<String> = cap.lines().into_iter().filter(|l| l.contains("rmc_nest_panic")).collect();
+        assert_eq!(mine.len(), 1, "只有出错的那一层写一条：{mine:?}");
+        assert!(mine.iter().all(|l| l.contains("BlockBroken")), "{mine:?}");
     }
 
     #[test]
