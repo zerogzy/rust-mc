@@ -1,0 +1,39 @@
+# 全量测试的 CI 那一半（docs/review-and-testing.md「什么时候跑什么」）：release 编译，加上不依赖本机文件的全部测试。
+# 要读本机原版 jar、run/mods/ 的测试（清单在 tools/ci/test.ps1）、端到端和跑分照旧在本机跑。
+name: 全量测试（CI 部分）
+
+on:
+  push:
+    branches: [main, 'change/**', 'fix/**']
+  workflow_dispatch:
+
+# 同一个分支又推了新提交时，取消还在跑的旧运行。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: 装 rust-toolchain.toml 锁定的工具链
+        run: |
+          $ch = (Select-String -Path rust-toolchain.toml -Pattern 'channel\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          rustup toolchain install $ch --profile minimal
+          rustc -Vv
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: 磁盘空间
+        run: Get-PSDrive C, D -ErrorAction SilentlyContinue | Format-Table Name, @{ n = '空闲 GB'; e = { [int]($_.Free / 1GB) } }
+
+      - name: release 编译
+        run: cargo build --release --workspace
+
+      - name: 测试（不含要本机文件的）
+        run: ./tools/ci/test.ps1 -Ci
