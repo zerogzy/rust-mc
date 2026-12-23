@@ -323,6 +323,8 @@ struct App {
     walk_start: Option<(Instant, glam::DVec3)>,
     flight: Option<Flight>,
     walk_ticks: u64,
+    /// `--ui-test` 的自动截图已经要过了（一帧追几刻时第 60 刻会被跳过，所以按"到了没有"判断，只要一次）。
+    shot_asked: bool,
     walk_max_dt: f32,
     frozen_cull: Option<gfx::Camera>,
     occlusion: bool,
@@ -1207,7 +1209,8 @@ impl App {
         // 窗户试玩每刻走一步，做完自己截图
         self.windows_play();
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩除外
-        if (self.args.ui_test.as_deref() == Some("shot") || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none()) && self.load_done.is_some() && self.camera.ticks == if self.args.out.is_some() { 60 } else { 40 } {
+        if (self.args.ui_test.as_deref() == Some("shot") || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none()) && self.load_done.is_some() && !self.shot_asked && self.camera.ticks >= if self.args.out.is_some() { 60 } else { 40 } {
+            self.shot_asked = true;
             self.renderer.as_mut().unwrap().want_shot();
         }
         if self.args.ui_test.as_deref() == Some("trees") && self.load_done.is_some() && matches!(self.camera.ticks, 100 | 180) && self.camera.ticks != self.walk_ticks {
@@ -7179,6 +7182,7 @@ fn main() {
         walk_start: None,
         flight: None,
         walk_ticks: 0,
+        shot_asked: false,
         walk_max_dt: 0.0,
         frozen_cull: None,
         occlusion,
