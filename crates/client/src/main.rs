@@ -60,6 +60,8 @@ mod scenario_incontrol_rules;
 mod scenario_client_extensions;
 #[cfg(test)]
 mod scenario_appleskin;
+#[cfg(test)]
+mod scenario_mousetweaks;
 mod modkeys;
 mod sound;
 mod inventory;

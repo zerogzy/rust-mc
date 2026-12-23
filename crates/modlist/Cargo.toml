@@ -8,6 +8,7 @@ modapi = { path = "../modapi" }
 incontrol = { path = "../../mods/incontrol" }
 mcwwindows = { path = "../../mods/mcwwindows" }
 appleskin = { path = "../../mods/appleskin" }
+mousetweaks = { path = "../../mods/mousetweaks" }
 
 [dev-dependencies]
 modtest = { path = "../modtest" }

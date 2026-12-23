@@ -236,9 +236,6 @@ pub struct Screen {
     chosen: Slot,
     /// 正开着那排可选的结果。
     choosing: bool,
-    /// Mouse Tweaks：拖着的是哪个键、上次在哪一格、右键有没有离开过第一格、没凑够一格的滚轮。
-    tweak: Option<(u8, Option<usize>, bool)>,
-    rolled: f32,
     /// 手上拿着开的（工具箱）：快捷栏这一格动不了（ToolboxMenu.setBlockedSlot）。
     pub held: Option<usize>,
 }
@@ -292,8 +289,6 @@ impl Screen {
             outs: Vec::new(),
             chosen: None,
             choosing: false,
-            tweak: None,
-            rolled: 0.0,
             held: None,
         };
         s.layout(gui_size);
@@ -1096,160 +1091,6 @@ impl Screen {
         [x - 4.0 + off + 25.0 * k as f32, y - 26.0, 25.0, 25.0]
     }
 
-    // ---------------- 鼠标手势（Mouse Tweaks 的 Main） ----------------
-
-    /// 能不能碰这一格：创造模式的物品网格、摧毁格不算。
-    fn tweakable(&self, i: usize) -> bool {
-        !self.ghost(self.slots[i].0) && !matches!(self.slots[i].0, SlotRef::Grid(_) | SlotRef::Bin | SlotRef::Show) && !(self.creative && self.tab != Tab::Inventory) && !(matches!(self.slots[i].0, SlotRef::Result) && self.panel.is_some())
-    }
-
-    fn mine(&self, i: usize) -> bool {
-        !matches!(self.slots[i].0, SlotRef::Craft(_) | SlotRef::Result | SlotRef::Box(_))
-    }
-
-    /// 右键拖：划过一格放一个。
-    fn tweak_put(&mut self, inv: &mut Inventory, i: Option<usize>) {
-        let (Some(i), Some(c)) = (i, inv.carried) else { return };
-        let r = self.slots[i].0;
-        if !self.tweakable(i) || r == SlotRef::Result || !self.may_place(r, c.id) {
-            return;
-        }
-        if self.get_raw(inv, r).is_none_or(|s| s.same(&c) && s.count < self.max_for(r, c.id)) {
-            self.pickup(inv, Some(i), 1);
-        }
-    }
-
-    fn tweak_drag(&mut self, inv: &mut Inventory, mx: f32, my: f32, shift: bool) {
-        let Some((button, old, left)) = self.tweak else { return };
-        let i = self.hovered(mx, my);
-        if i == old {
-            return;
-        }
-        self.tweak = Some((button, i, true));
-        if button == 1 {
-            if !left {
-                // 第一次离开起点：原版那种“松手才平分”换成边划边放
-                self.quick = None;
-                self.skip_release = true;
-                self.tweak_put(inv, old);
-            }
-            self.tweak_put(inv, i);
-            return;
-        }
-        let Some(i) = i.filter(|&i| self.tweakable(i)) else { return };
-        let r = self.slots[i].0;
-        let Some(s) = self.get(inv, r) else { return };
-        match inv.carried {
-            None if shift => self.quick_move(inv, i),
-            None => {}
-            Some(c) if !c.same(&s) => {}
-            Some(_) if shift => self.quick_move(inv, i),
-            Some(c) => {
-                if c.count as u32 + s.count as u32 <= c.max() as u32 {
-                    self.pickup(inv, Some(i), 0);
-                    if r != SlotRef::Result {
-                        self.pickup(inv, Some(i), 0);
-                    }
-                }
-            }
-        }
-    }
-
-    /// 滚轮：往下把指着的那格推到另一边，往上拉过来，一格滚轮一个。返回 true = 用掉了。
-    fn tweak_wheel(&mut self, inv: &mut Inventory, mx: f32, my: f32, dy: f32) -> bool {
-        let Some(i) = self.hovered(mx, my).filter(|&i| self.tweakable(i)) else { return false };
-        // 空格子挪不了东西，算没用掉这次滚动（滚轮事件才会发给模组）
-        if self.get(inv, self.slots[i].0).is_none() {
-            return false;
-        }
-        // 工位、切石机的列表也用滚轮，但那在格子外面
-        if self.rolled != 0.0 && self.rolled.signum() != dy.signum() {
-            self.rolled = 0.0;
-        }
-        self.rolled += dy;
-        let n = self.rolled.trunc();
-        self.rolled -= n;
-        for _ in 0..n.abs() as u32 {
-            let r = self.slots[i].0;
-            let Some(s) = self.get(inv, r) else { break };
-            if r == SlotRef::Result {
-                self.wheel_result(inv, i, s, n < 0.0);
-            } else if n < 0.0 {
-                // 推出去：先凑没满的，再找空格
-                let Some(to) = self.push_to(inv, i, s, 1).and_then(|v| v.first().map(|t| t.0)) else { break };
-                self.give(inv, to, s, 1);
-                self.set(inv, r, s.with(s.count - 1));
-            } else {
-                if s.count >= self.max_for(r, s.id) {
-                    break;
-                }
-                // 拉过来：从后往前找
-                let from = (0..self.slots.len()).rev().find(|&k| k != i && self.tweakable(k) && self.mine(k) != self.mine(i) && self.get(inv, self.slots[k].0).is_some_and(|o| o.same(&s)));
-                let Some(k) = from else { break };
-                let kr = self.slots[k].0;
-                let Some(o) = self.get(inv, kr) else { break };
-                if kr == SlotRef::Result {
-                    if s.count + o.count > self.max_for(r, s.id) {
-                        break;
-                    }
-                    self.take_result(inv);
-                    self.set(inv, r, s.with(s.count + o.count));
-                } else {
-                    self.set(inv, kr, o.with(o.count - 1));
-                    self.set(inv, r, s.with(s.count + 1));
-                }
-            }
-            self.calc(inv);
-        }
-        true
-    }
-
-    /// 在结果格上滚：往下做一份放进背包；手上拿着同样的就叠到手上。
-    fn wheel_result(&mut self, inv: &mut Inventory, i: usize, s: Stack, push: bool) {
-        if inv.carried.is_some() {
-            self.pickup(inv, Some(i), 0);
-        } else if push && let Some(to) = self.push_to(inv, i, s, s.count) {
-            self.take_result(inv);
-            for (k, n) in to {
-                self.give(inv, k, s, n);
-            }
-        }
-    }
-
-    /// n 个东西能分到另一边的哪几格、各几个；放不下 = None。
-    fn push_to(&self, inv: &Inventory, i: usize, s: Stack, n: u8) -> Option<Vec<(usize, u8)>> {
-        let mut left = n;
-        let mut out = Vec::new();
-        for empty in [false, true] {
-            for k in 0..self.slots.len() {
-                let r = self.slots[k].0;
-                if left == 0 {
-                    break;
-                }
-                if self.mine(k) == self.mine(i) || !self.tweakable(k) || r == SlotRef::Result || !self.may_place(r, s.id) {
-                    continue;
-                }
-                let have = match self.get_raw(inv, r) {
-                    None if empty => 0,
-                    Some(o) if !empty && o.same(&s) => o.count,
-                    _ => continue,
-                };
-                let m = self.max_for(r, s.id).saturating_sub(have).min(left);
-                if m > 0 {
-                    out.push((k, m));
-                    left -= m;
-                }
-            }
-        }
-        (left == 0).then_some(out)
-    }
-
-    fn give(&mut self, inv: &mut Inventory, k: usize, s: Stack, n: u8) {
-        let r = self.slots[k].0;
-        let have = self.get_raw(inv, r).map_or(0, |o| o.count);
-        self.set(inv, r, s.with(have + n));
-    }
-
     // ---------------- 点击逻辑（AbstractContainerMenu.doClick） ----------------
 
     fn pickup(&mut self, inv: &mut Inventory, slot: Option<usize>, button: u8) {
@@ -1814,11 +1655,6 @@ impl Screen {
         {
             b.forget();
         }
-        self.tweak = match button {
-            0 if inv.carried.is_none() => Some((0, slot, false)),
-            1 if inv.carried.is_some() => Some((1, slot, false)),
-            _ => None,
-        };
         let now = Instant::now();
         self.double = self.last_click.is_some_and(|(t, s, b)| now.duration_since(t).as_millis() < 250 && s == slot && b == button);
         self.last_click = Some((now, slot, button));
@@ -1855,7 +1691,7 @@ impl Screen {
         }
     }
 
-    pub fn mouse_move(&mut self, inv: &mut Inventory, mx: f32, my: f32, shift: bool) {
+    pub fn mouse_move(&mut self, inv: &mut Inventory, mx: f32, my: f32, _shift: bool) {
         let top = self.top;
         if self.panel.as_mut().is_some_and(|p| p.slide(my - top)) {
             return;
@@ -1872,7 +1708,6 @@ impl Screen {
             self.drag_scroll(my);
             return;
         }
-        self.tweak_drag(inv, mx, my, shift);
         let Some(q) = &self.quick else { return };
         let Some(i) = self.hovered(mx, my) else { return };
         let Some(c) = inv.carried else { return };
@@ -1903,9 +1738,6 @@ impl Screen {
                 self.layout((gui.size.0, gui.size.1));
             }
             return;
-        }
-        if self.tweak.is_some_and(|t| t.0 == button) {
-            self.tweak = None;
         }
         let slot = self.hovered(mx, my);
         let out = self.outside(mx, my);
@@ -2000,10 +1832,7 @@ impl Screen {
 
     /// 滚轮；返回界面自己用掉了没有（照 `Screen.mouseScrolled` 的返回值，mod-client-ui D5：面板、切石机配方列表、
     /// 创造模式物品网格能滚的算用掉）。
-    pub fn wheel(&mut self, inv: &mut Inventory, mx: f32, my: f32, dy: f32) -> bool {
-        if self.tweak_wheel(inv, mx, my, dy) {
-            return true;
-        }
+    pub fn wheel(&mut self, _inv: &mut Inventory, _mx: f32, _my: f32, dy: f32) -> bool {
         if let Some(p) = &mut self.panel {
             let mut todo = Vec::new();
             p.wheel(dy, &mut todo);
@@ -2811,6 +2640,14 @@ impl Screen {
         self.slots.get(i).is_some_and(|s| self.may_place(s.0, id))
     }
 
+    /// 模组不该碰的格子：创造模式的物品网格、摧毁格；还有原版没有的只看不能拿的格子（合成器的结果、
+    /// 设备面板关掉的格子、有面板时的结果格）。
+    pub(super) fn slot_ignored(&self, i: usize) -> bool {
+        self.slots.get(i).is_none_or(|s| {
+            matches!(s.0, SlotRef::Grid(_) | SlotRef::Bin | SlotRef::Show) || self.ghost(s.0) || (s.0 == SlotRef::Result && self.panel.is_some())
+        })
+    }
+
     /// 模组点第 i 格（`button` 0 左 1 右，照 `AbstractContainerMenu.clicked` 的 `buttonNum`）：和鼠标点这一格一样。
     pub fn click_slot(&mut self, inv: &mut Inventory, i: usize, button: u8, shift: bool) {
         if i < self.slots.len() {
@@ -2818,7 +2655,7 @@ impl Screen {
         }
     }
 
-    /// 取消这一次右键拖的"松手才平分"（照 Mouse Tweaks `GuiContainerHandler.disableRMBDraggingFunctionality`：
+    /// 取消这一次右键拖的"松手才平分"（照鼠标手势模组 `GuiContainerHandler.disableRMBDraggingFunctionality`：
     /// 总是跳过下一次松开；正在右键拖就停掉）。返回停掉了没有。
     pub(super) fn disable_rmb_drag(&mut self) -> bool {
         self.skip_release = true;
@@ -3024,51 +2861,8 @@ fn repair(a: Slot, b: Slot) -> (Slot, u8) {
 mod tests {
     use super::*;
 
-    fn at(s: &Screen, r: SlotRef) -> (f32, f32) {
-        let k = s.slots.iter().find(|k| k.0 == r).unwrap();
-        (s.left + k.1 + 8.0, s.top + k.2 + 8.0)
-    }
-
     fn own() -> (Screen, Inventory) {
         (Screen::open(false, Tab::Inventory, (640.0, 360.0), &[[false; 2]; 4]), Inventory::default())
-    }
-
-    #[test]
-    fn mouse_tweaks() {
-        let st = |n: &str, c| Stack::named(n, c);
-        let (mut s, mut inv) = own();
-        // 滚轮：往下把快捷栏的木板推进合成格，往上拉回来
-        inv.items[0] = st("oak_planks", 3);
-        let (x, y) = at(&s, SlotRef::Inv(0));
-        s.wheel(&mut inv, x, y, -2.0);
-        assert_eq!((inv.items[0].unwrap().count, inv.craft[0].unwrap().count), (1, 2));
-        s.wheel(&mut inv, x, y, 1.0);
-        assert_eq!((inv.items[0].unwrap().count, inv.craft[0].unwrap().count), (2, 1));
-        // 右键拖：划过一格放一个，回头再划又放一个
-        inv.carried = st("stone", 9);
-        s.tweak = Some((1, s.hovered(at(&s, SlotRef::Inv(9)).0, at(&s, SlotRef::Inv(9)).1), false));
-        for k in [10, 11, 10] {
-            let (x, y) = at(&s, SlotRef::Inv(k));
-            s.mouse_move(&mut inv, x, y, false);
-        }
-        assert_eq!([9, 10, 11].map(|k| inv.items[k].unwrap().count), [1, 2, 1]);
-        assert_eq!(inv.carried.unwrap().count, 5);
-        // 左键拖：把同样的收到手上
-        s.tweak = Some((0, None, false));
-        for k in [9, 10, 11] {
-            let (x, y) = at(&s, SlotRef::Inv(k));
-            s.mouse_move(&mut inv, x, y, false);
-        }
-        assert!(inv.carried.unwrap().count == 9 && inv.items[9..12].iter().all(|s| s.is_none()));
-        // 空手 Shift 拖：划过的都挪走
-        inv.carried = None;
-        (inv.items[12], inv.items[13]) = (st("dirt", 4), st("sand", 5));
-        s.tweak = Some((0, None, false));
-        for k in [12, 13] {
-            let (x, y) = at(&s, SlotRef::Inv(k));
-            s.mouse_move(&mut inv, x, y, true);
-        }
-        assert!(inv.items[12].is_none() && inv.items[13].is_none() && inv.items[1..9].iter().flatten().count() == 2);
     }
 
     /// 一种摆法合出好几样的有哪些；挑了哪个就出哪个。

@@ -51,9 +51,9 @@ impl ContainerScreen for ModScreen<'_> {
         matches!(self.sc.slot_ref(slot), Some(SlotRef::Result))
     }
 
-    /// 创造模式的物品网格、摧毁格。
+    /// 创造模式的物品网格、摧毁格（和只看不能拿的格子，见 `Screen::slot_ignored`）。
     fn is_ignored(&self, slot: usize) -> bool {
-        matches!(self.sc.slot_ref(slot), Some(SlotRef::Grid(_) | SlotRef::Bin))
+        self.sc.slot_ignored(slot)
     }
 
     fn click_slot(&mut self, slot: usize, button: i32, shift: bool) {
