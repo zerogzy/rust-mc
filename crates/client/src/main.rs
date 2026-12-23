@@ -35,6 +35,7 @@ mod manual;
 mod survey;
 mod projector;
 mod hooks;
+mod modclient;
 mod panel;
 mod timeline;
 mod stars;
@@ -55,6 +56,8 @@ mod scenario_mod_resources;
 mod scenario_mcwwindows;
 #[cfg(test)]
 mod scenario_incontrol_rules;
+#[cfg(test)]
+mod scenario_client_extensions;
 mod sound;
 mod inventory;
 mod curio;
@@ -4341,7 +4344,7 @@ impl App {
                     {
                         g.hive_care(&mut cv, care);
                     }
-                    g.draw_meters(&mut cv, p);
+                    g.draw_hud_layers(&mut cv, p, &self.camera.inv, modapi::client::ClientContent::of(&self.camera.lv.hooks), self.camera.pt(), self.hide_gui);
                     if !spectator && g.screen.is_none() && g.page.is_none() {
                         let i = &self.camera.interact;
                         let aimed = self.camera.frame_hit(&WorldView(&self.streamer)).map(|h| h.pos);

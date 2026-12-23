@@ -30,3 +30,7 @@ pub use sim::mob::Kind;
 pub use sim::vitals::Effect;
 pub use world::blocks::reg;
 pub use world::{AIR, BlockId, id_of};
+pub use sim::vitals::{Food, food};
+
+/// 客户端扩展点（mod-client-ui）。
+pub mod client;

@@ -6,9 +6,11 @@ pub mod canvas;
 pub mod chat;
 pub mod death;
 pub mod font;
+pub mod hudlayers;
 pub mod icons;
 pub mod jei;
 pub mod menu;
+pub mod modgfx;
 pub mod preview;
 pub mod raster;
 pub mod recipe_book;
@@ -80,6 +82,10 @@ pub struct Gui {
     pub creative_tab: screen::Tab,
     /// 世界时间（提示框里热菜还能热多久）。
     pub time: u64,
+    /// 模组贴图从哪个 jar 表读（`None` 是全局的 `modjar::get()`；测试用自己拼的 jar 时设，mod-client-ui D2）。
+    pub mod_jars: Option<&'static modjar::Jars>,
+    /// 模组画图时找不到、已经警告过的名字（同一个名字只警告一次）。
+    pub mod_missing: std::collections::HashSet<String>,
 }
 
 impl Gui {
@@ -120,6 +126,8 @@ impl Gui {
             hen: None,
             creative_tab: screen::Tab::Items(0),
             time: 0,
+            mod_jars: None,
+            mod_missing: Default::default(),
         };
         g.load_lang(lang);
         g

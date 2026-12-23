@@ -404,6 +404,7 @@ dependencies = [
  "glam",
  "image-webp",
  "jobs",
+ "modapi",
  "modjar",
  "modlist",
  "modtest",
@@ -1623,6 +1624,7 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "mcwwindows",
+ "modapi",
  "modjar",
  "sim",
  "world",
