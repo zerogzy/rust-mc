@@ -75,14 +75,18 @@
 - 单项测试：只跑当前改动相关的单元测试和集成测试。开发过程中只跑这个，不跑全量，也不跑无关的测试。范围分两档：
   - 改代码时：改动的 crate 加上当前这组的场景测试（`cargo test -p <crate> --test scenario_<能力> <本组测试名>` 按名字过滤）。不带上前面各组的场景测试，否则测试越积越多，每次单项测试越跑越慢。
   - 一组提交前：改动的 crate 的全部测试，加上当前能力的整个场景测试文件，确认没有碰坏前面各组。
-- 全量基准测试：`cargo build --release --workspace` 和 `cargo test --workspace` 都通过。当前 OpenSpec 变更的任务全部完成后跑，有失败就返工。
-- 全量测试失败时，先拿 main 跑一次对照，按单个测试比：main 上也失败的测试，不是本次变更引入的，按范围外的问题处理，告诉用户，不在本次修；只在分支上失败的，是本次引入的，要返工，返工同样要过单项测试和审查；返工 3 轮后仍有本次引入的失败，停下来报告用户。对照时用固定的一份 main worktree：`..\rust-mc-wt\main`（分离头指针检出，没有就 `git worktree add --detach ..\rust-mc-wt\main main` 建一份），用前 `git -C ..\rust-mc-wt\main checkout --detach main` 更新到最新，用完不删，下次增量编译，省掉每次从零编的十来分钟。它有自己的 `target\`，不和主工作区抢；跑客户端对照时照踩坑记录把预设复制过去。不在当前工作区来回切分支。
+- 全量基准测试：`cargo build --release --workspace` 和 `cargo test --workspace` 都通过。当前 OpenSpec 变更的任务全部完成后跑，有失败就返工。分两半跑，两半都过才算通过：
+  - CI 那一半：把分支推到 GitHub（`git push -u origin <分支>`），CI（`.github/workflows/ci.yml`）跑 release 编译和清单以外的全部测试（`tools/ci/test.ps1 -Ci`）。本机不再跑这一半，把 CPU 让给别的 worktree 和项目。推送后用 `gh run list --branch <分支> --limit 1` 查运行编号，在后台跑 `gh run watch <编号> --exit-status` 等结果，等的时候做不碰编译的事；失败时用 `gh run view <编号> --log-failed` 看日志。
+  - 本机那一半：`pwsh tools/ci/test.ps1 -Local`，只跑清单里的测试。它们要读本机的原版客户端 jar 或 `run/mods/` 里的模组 jar，这些 jar 不进仓库，CI 上没有。
+  - 清单在 `tools/ci/test.ps1` 开头。新写的测试要读这些 jar 的，同一个提交里加进清单。漏了的会在 CI 上找不到 jar 直接失败（这类测试一律不静默跳过），CI 变红就补上。
+  - GitHub 不可用时，在本机跑 `cargo build --release --workspace` 和 `cargo test --workspace` 代替，提交说明里写明。
+- 全量测试失败时，先拿 main 跑一次对照，按单个测试比：main 上也失败的测试，不是本次变更引入的，按范围外的问题处理，告诉用户，不在本次修；只在分支上失败的，是本次引入的，要返工，返工同样要过单项测试和审查；返工 3 轮后仍有本次引入的失败，停下来报告用户。CI 那一半的失败，先看 main 最新提交的 CI 结果（`gh run list --branch main --limit 1`）做对照，不用在本机编 main。本机对照时用固定的一份 main worktree：`..\rust-mc-wt\main`（分离头指针检出，没有就 `git worktree add --detach ..\rust-mc-wt\main main` 建一份），用前 `git -C ..\rust-mc-wt\main checkout --detach main` 更新到最新，用完不删，下次增量编译，省掉每次从零编的十来分钟。它有自己的 `target\`，不和主工作区抢；跑客户端对照时照踩坑记录把预设复制过去。不在当前工作区来回切分支。
 - main 必须一直保持全量测试通过。如果分支上的失败和 main 完全一样、没有新增失败，报告用户，由用户决定先修 main，还是带着这些失败合并。用户同意带着合并的，把这些失败列进 `docs/known-failures.md`，之后不再重复问；"main 保持全量通过"不含这份清单里的测试。
 - 端到端测试：单独一档，按 tasks.md 跑，在每个阶段（M0、M1……）收尾时必须跑。要真实 GPU、真实窗口的测试都归这一档，不进全量基准测试。截图自测和跑分主代理自己跑；用户试玩验收要先经用户同意。
 - 测试按位置分层：`#[cfg(test)]` 单元；`crates/<crate>/tests/*.rs` 集成；场景测试是 `crates/<crate>/tests/scenario_<能力>.rs`；端到端是 release 客户端的 `--offscreen` 运行（截图脚本放 `tools/`，跑分报告在 `run/bench-results/`）。很慢的基准不写成 `cargo test`，写成 `src/bin/` 里的程序或客户端的 `--bench`，由端到端这一档跑。
 - 命令（都在仓库根目录跑）：
   - 单项：`cargo test -p <改动的 crate>`，当前能力的场景测试 `cargo test -p <crate> --test scenario_<能力>`；改了别的 crate 依赖的公开接口时，再加 `cargo check --workspace --all-targets`，并跑依赖它的 crate 里用到这个接口的测试
-  - 全量基准：`cargo build --release --workspace`，再 `cargo test --workspace`
+  - 全量基准：推分支跑 CI（release 编译，再 `tools/ci/test.ps1 -Ci`），本机跑 `pwsh tools/ci/test.ps1 -Local`
   - 端到端：`target\release\client.exe --offscreen ...`（测试视图 `--ui-test <名字>`、固定时间 `--time`、固定预设 `--preset`、输出 `--out`；跑分 `--bench <秒>`）
 - 相关单项测试的认定：改动所在的 crate 的全部测试，加上当前能力的场景测试；改了公开接口的，加上依赖它的 crate 里引用这个接口的测试（用 `cargo tree -i <crate>` 找出依赖它的 crate，再 grep 出用到的地方）。
 - 测试资源清理：测试世界、临时目录一律 `rmc-test-<运行编号>-*`，放在系统临时目录或 `run/saves/` 下，测完自己删；只删 `rmc-test-` 前缀的、而且没有存活进程在用的。

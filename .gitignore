@@ -3,7 +3,7 @@
 /tools/模型比对/build/
 __pycache__/
 
-# 第三方 / 原版的东西（只读参考，不进仓库；仓库只在本机，不要推到任何远端）
+# 第三方 / 原版的东西（只读参考，不进仓库；仓库是 GitHub 上的公开仓库，这些推上去就公开了）
 /reference/原版源码-26.3/
 /reference/参考光影/
 /reference/NeoForge-26.3/
