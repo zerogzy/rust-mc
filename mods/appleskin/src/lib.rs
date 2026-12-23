@@ -28,4 +28,6 @@ pub fn init(r: &mut Registrar) {
     hud::register(r, &state);
     // `HUDOverlayHandler.onClientTick`
     r.on_client_tick(move |_| hud::lock(&state).on_client_tick());
+    // `TooltipOverlayHandler.gatherTooltips`
+    r.on_gather_tooltip(tooltip::gather);
 }

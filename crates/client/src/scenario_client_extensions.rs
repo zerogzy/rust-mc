@@ -512,3 +512,136 @@ fn client_tick_after_player_tick() {
     g.run(1);
     assert_eq!(*ORDER.lock().unwrap(), ["玩家每刻", "客户端每刻"]);
 }
+
+// ---------------- 提示框组件 ----------------
+
+use crate::gui::screen::{item_tooltip, tooltip};
+use modapi::client::ClientTooltipComponent;
+
+/// 界面 320×240、缩放 1，事件总线是 `m` 的；鼠标放在屏幕中间（提示框不会因越界挪动）。
+const TIP_MOUSE: (f32, f32) = (160.0, 120.0);
+
+fn tooltip_gui(m: &'static modapi::ModDef) -> Gui {
+    let mut gui = Gui::new(None, None, "en_us");
+    gui.size = (320.0, 240.0);
+    gui.mod_hooks = Some(hooks_of(m));
+    gui
+}
+
+/// 一行短名字（宽度小于 40）。
+fn stick_lines() -> Vec<(String, u32)> {
+    vec![("Stick".into(), 0xFFFF_FFFF)]
+}
+
+/// 测试用的组件：报给定的宽高，画的时候把 (名字, x, y) 记进 `log`。
+struct Comp {
+    name: &'static str,
+    w: i32,
+    h: i32,
+    log: &'static Mutex<Vec<(&'static str, i32, i32)>>,
+}
+
+impl ClientTooltipComponent for Comp {
+    fn height(&self) -> i32 {
+        self.h
+    }
+    fn width(&self, _g: &mut dyn GuiGraphics) -> i32 {
+        self.w
+    }
+    fn render(&self, _g: &mut dyn GuiGraphics, x: i32, y: i32) {
+        self.log.lock().unwrap().push((self.name, x, y));
+    }
+}
+
+static ONE_COMP_LOG: Mutex<Vec<(&'static str, i32, i32)>> = Mutex::new(Vec::new());
+
+fn init_one_comp(r: &mut modapi::Registrar) {
+    use modapi::client::ClientRegistrar;
+    r.on_gather_tooltip(|ev| ev.add(Box::new(Comp { name: "组件", w: 40, h: 9, log: &ONE_COMP_LOG })));
+}
+static ONE_COMP: modapi::ModDef = modapi::ModDef { id: "rmc_test_a", deps: &[], init: init_one_comp };
+
+/// client-extensions / 提示框组件 / 追加一个组件
+#[test]
+fn tooltip_one_component() {
+    let mut gui = tooltip_gui(&ONE_COMP);
+    let lines = stick_lines();
+    assert!(gui.text_width(&lines[0].0) < 40.0, "前提：名字宽度小于 40，实际 {}", gui.text_width(&lines[0].0));
+    let stack = sim::item::Stack::named("stick", 1).expect("前提：有木棍这种物品");
+    let mut cv = Canvas::new(1.0, gui.atlas.white);
+    let r = item_tooltip(&mut gui, &mut cv, &stack, &lines, TIP_MOUSE.0, TIP_MOUSE.1).expect("有文字行，应画出提示框");
+    assert_eq!([r[2], r[3]], [40.0, 19.0], "内容区宽 40、高 19（名字一行 10 加组件 9）");
+    assert_eq!(*ONE_COMP_LOG.lock().unwrap(), [("组件", r[0] as i32, r[1] as i32 + 12)], "组件画 1 次，左上角在内容区左边、顶部往下 12");
+}
+
+static TWO_COMP_LOG: Mutex<Vec<(&'static str, i32, i32)>> = Mutex::new(Vec::new());
+
+fn init_two_comp(r: &mut modapi::Registrar) {
+    use modapi::client::ClientRegistrar;
+    r.on_gather_tooltip(|ev| ev.add(Box::new(Comp { name: "A", w: 20, h: 9, log: &TWO_COMP_LOG })));
+    r.on_gather_tooltip(|ev| ev.add(Box::new(Comp { name: "B", w: 20, h: 7, log: &TWO_COMP_LOG })));
+}
+static TWO_COMP: modapi::ModDef = modapi::ModDef { id: "rmc_test_a", deps: &[], init: init_two_comp };
+
+/// client-extensions / 提示框组件 / 组件的先后
+#[test]
+fn tooltip_component_order() {
+    let mut gui = tooltip_gui(&TWO_COMP);
+    let lines = stick_lines();
+    let stack = sim::item::Stack::named("stick", 1).expect("前提：有木棍这种物品");
+    let mut cv = Canvas::new(1.0, gui.atlas.white);
+    let r = item_tooltip(&mut gui, &mut cv, &stack, &lines, TIP_MOUSE.0, TIP_MOUSE.1).expect("有文字行，应画出提示框");
+    assert_eq!(r[3], 26.0, "内容区高 26（10 + 9 + 7）");
+    let (x, y) = (r[0] as i32, r[1] as i32);
+    assert_eq!(*TWO_COMP_LOG.lock().unwrap(), [("A", x, y + 12), ("B", x, y + 21)], "A 的顶在内容区顶部往下 12，B 在往下 21");
+}
+
+static NO_COMP_CALLS: AtomicU32 = AtomicU32::new(0);
+
+fn init_no_comp(r: &mut modapi::Registrar) {
+    use modapi::client::ClientRegistrar;
+    // 订阅了收集事件但不追加组件
+    r.on_gather_tooltip(|_ev| {
+        NO_COMP_CALLS.fetch_add(1, Ordering::SeqCst);
+    });
+}
+static NO_COMP: modapi::ModDef = modapi::ModDef { id: "rmc_test_a", deps: &[], init: init_no_comp };
+
+/// client-extensions / 提示框组件 / 没有追加时不变
+#[test]
+fn tooltip_unchanged_without_components() {
+    let mut gui = tooltip_gui(&NO_COMP);
+    let lines = stick_lines();
+    let stack = sim::item::Stack::named("stick", 1).expect("前提：有木棍这种物品");
+    let mut old = Canvas::new(1.0, gui.atlas.white);
+    tooltip(&mut gui, &mut old, &lines, TIP_MOUSE.0, TIP_MOUSE.1, true);
+    let mut new = Canvas::new(1.0, gui.atlas.white);
+    let r = item_tooltip(&mut gui, &mut new, &stack, &lines, TIP_MOUSE.0, TIP_MOUSE.1).expect("有文字行，应画出提示框");
+    assert_eq!(NO_COMP_CALLS.load(Ordering::SeqCst), 1, "收集事件应触发 1 次");
+    let w = gui.text_width(&lines[0].0);
+    assert_eq!([r[2], r[3]], [w, 8.0], "内容区的宽高和只画文字行时一样（文字宽、一行高 8）");
+    assert!(!old.verts.is_empty(), "前提：只画文字行时画出了东西");
+    let key = |v: &GuiVertex| (v.pos, v.uv, v.color, v.layer);
+    let (a, b): (Vec<_>, Vec<_>) = (old.verts.iter().map(key).collect(), new.verts.iter().map(key).collect());
+    assert_eq!(a, b, "画出的顶点应和只画文字行时一样");
+}
+
+static SEEN_TIP: Mutex<Vec<(&'static str, bool)>> = Mutex::new(Vec::new());
+
+fn init_seen_tip(r: &mut modapi::Registrar) {
+    use modapi::client::ClientRegistrar;
+    r.on_gather_tooltip(|ev| SEEN_TIP.lock().unwrap().push((ev.stack.name(), ev.shift)));
+}
+static SEEN_TIP_MOD: modapi::ModDef = modapi::ModDef { id: "rmc_test_a", deps: &[], init: init_seen_tip };
+
+/// client-extensions / 提示框组件 / 处理器看得到物品和 Shift
+#[test]
+fn tooltip_sees_stack_and_shift() {
+    let mut gui = tooltip_gui(&SEEN_TIP_MOD);
+    gui.shift = true;
+    let stack = sim::item::Stack::named("bread", 1).expect("前提：有面包这种物品");
+    let lines = vec![("Bread".to_string(), 0xFFFF_FFFF)];
+    let mut cv = Canvas::new(1.0, gui.atlas.white);
+    item_tooltip(&mut gui, &mut cv, &stack, &lines, TIP_MOUSE.0, TIP_MOUSE.1);
+    assert_eq!(*SEEN_TIP.lock().unwrap(), [("bread", true)], "（物品, Shift）");
+}

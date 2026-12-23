@@ -265,7 +265,7 @@ impl State {
 // ---------------- TextureHelper ----------------
 
 #[derive(Clone, Copy)]
-enum FoodType {
+pub(crate) enum FoodType {
     Empty,
     Half,
     Full,
@@ -279,7 +279,7 @@ enum HeartType {
 }
 
 /// `TextureHelper.getFoodTexture`。
-fn food_texture(rotten: bool, t: FoodType) -> &'static str {
+pub(crate) fn food_texture(rotten: bool, t: FoodType) -> &'static str {
     match (rotten, t) {
         (true, FoodType::Empty) => "minecraft:hud/food_empty_hunger",
         (true, FoodType::Half) => "minecraft:hud/food_half_hunger",

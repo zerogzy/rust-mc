@@ -408,3 +408,114 @@ fn health_preview_not_hurt_not_drawn() {
     let rec = draw(c, &player, 1);
     assert!(rec.of_layer(HEALTH_RESTORED).is_empty(), "{:?}", rec.of_layer(HEALTH_RESTORED));
 }
+
+// ---------------- 食物提示框 ----------------
+
+use modapi::client::{ClientTooltipComponent, GatherTooltip};
+
+/// 提示框组件画在这里（左上角）。
+const TIP_X: i32 = 100;
+const TIP_Y: i32 = 50;
+
+/// 鼠标指着 `name` 时追加的提示框组件。
+fn gather(c: &ClientContent, name: &str, shift: bool) -> Vec<Box<dyn ClientTooltipComponent>> {
+    let stack = item(name).unwrap();
+    let mut ev = GatherTooltip::new(stack, shift);
+    c.fire_gather_tooltip(&mut ev);
+    ev.into_components()
+}
+
+/// 量一个组件的宽高，再在 (TIP_X, TIP_Y) 画出来。
+fn measure_and_render(comp: &dyn ClientTooltipComponent) -> (i32, i32, Recorded) {
+    let mut rec = Recorded::new(320, 240);
+    let w = comp.width(&mut rec);
+    let h = comp.height();
+    comp.render(&mut rec, TIP_X, TIP_Y);
+    (w, h, rec)
+}
+
+/// 第一行的饥饿图标：不透明的 `minecraft:hud/food_full` 和 `minecraft:hud/food_half` 正好是 `want`（名字、相对位置），
+/// 都是精灵。规格只说不透明的这几个；原件在同一位置还先画一层半透明的（默认食物值），不算在内。
+fn assert_tip_hunger(rec: &Recorded, want: &[(&str, i32, i32)]) {
+    let got: Vec<&Draw> = rec
+        .calls
+        .iter()
+        .filter(|d| d.name == "minecraft:hud/food_full" || d.name == "minecraft:hud/food_half")
+        .filter(|d| (d.alpha() - 1.0).abs() < 0.005)
+        .collect();
+    assert_eq!(got.len(), want.len(), "饥饿图标个数：{got:?}");
+    for &(name, dx, dy) in want {
+        let (x, y) = (TIP_X + dx, TIP_Y + dy);
+        let d = got
+            .iter()
+            .find(|d| d.name == name && (d.x, d.y) == (x, y))
+            .unwrap_or_else(|| panic!("({x}, {y}) 没有 {name}：{got:?}"));
+        assert_eq!(d.kind, DrawKind::Sprite, "{d:?}");
+        assert_alpha(d, 1.0);
+    }
+}
+
+/// 第二行的饱和度图标：图标图上 7×7 的块正好是 `want`（相对位置、u），v 都是 27。
+fn assert_tip_saturation(rec: &Recorded, want: &[(i32, i32, f32)]) {
+    let got: Vec<&Draw> = rec
+        .calls
+        .iter()
+        .filter(|d| d.kind == DrawKind::Blit && d.name == MOD_ICONS && (d.w, d.h) == (7, 7))
+        .collect();
+    assert_eq!(got.len(), want.len(), "饱和度图标个数：{got:?}");
+    for &(dx, dy, u) in want {
+        let (x, y) = (TIP_X + dx, TIP_Y + dy);
+        let d = got
+            .iter()
+            .find(|d| (d.x, d.y) == (x, y))
+            .unwrap_or_else(|| panic!("({x}, {y}) 没有饱和度图标：{got:?}"));
+        assert_eq!((d.u, d.v), (u, 27.0), "{d:?}");
+    }
+}
+
+// appleskin / 食物提示框 / 面包
+#[test]
+fn tooltip_bread() {
+    let hooks = hooks();
+    let c = ClientContent::of(&hooks);
+    let comps = gather(c, "bread", true);
+    assert_eq!(comps.len(), 1, "组件个数");
+    let (w, h, rec) = measure_and_render(comps[0].as_ref());
+    assert_eq!((w, h), (29, 20));
+    assert_tip_hunger(
+        &rec,
+        &[("minecraft:hud/food_full", 18, 0), ("minecraft:hud/food_full", 9, 0), ("minecraft:hud/food_half", 0, 0)],
+    );
+    assert_tip_saturation(&rec, &[(14, 10, 21.0), (7, 10, 21.0), (0, 10, 21.0)]);
+}
+
+// appleskin / 食物提示框 / 苹果
+#[test]
+fn tooltip_apple() {
+    let hooks = hooks();
+    let c = ClientContent::of(&hooks);
+    let comps = gather(c, "apple", true);
+    assert_eq!(comps.len(), 1, "组件个数");
+    let (w, h, rec) = measure_and_render(comps[0].as_ref());
+    assert_eq!((w, h), (20, 20));
+    assert_tip_hunger(&rec, &[("minecraft:hud/food_full", 9, 0), ("minecraft:hud/food_full", 0, 0)]);
+    assert_tip_saturation(&rec, &[(7, 10, 21.0), (0, 10, 0.0)]);
+}
+
+// appleskin / 食物提示框 / 不是食物
+#[test]
+fn tooltip_not_food() {
+    let hooks = hooks();
+    let c = ClientContent::of(&hooks);
+    let comps = gather(c, "cobblestone", true);
+    assert!(comps.is_empty(), "圆石多出了 {} 个组件", comps.len());
+}
+
+// appleskin / 食物提示框 / 不用按 Shift
+#[test]
+fn tooltip_without_shift() {
+    let hooks = hooks();
+    let c = ClientContent::of(&hooks);
+    let comps = gather(c, "bread", false);
+    assert_eq!(comps.len(), 1, "不按 Shift 时组件个数");
+}
