@@ -104,7 +104,8 @@ pub fn settle_death(p: &Player, inv: &mut Inventory, lv: &mut Level) {
         return;
     }
     let pos = p.pos + glam::DVec3::new(0.0, p.eye_height_target() as f64 - 0.3, 0.0);
-    let all = inv.items.iter_mut().chain(&mut inv.armor).chain([&mut inv.offhand, &mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.curios.slots);
+    // 顺序照 `Inventory.dropAll`：主栏，再按 `EquipmentSlot` 副手、盔甲（脚到头）；原版不在这里掉的排在最后
+    let all = inv.items.iter_mut().chain([&mut inv.offhand]).chain(&mut inv.armor).chain([&mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.curios.slots);
     for stack in all.filter_map(Option::take) {
         lv.events.push(Ev::Scatter { pos, stack });
     }
@@ -194,7 +195,43 @@ mod tests {
         assert!(inv.items[0].is_some());
     }
 
-    /// 重生：物品栏每一格清空，"掉过了"清掉，选中的格子不动。
+    /// 掉出去的顺序：主栏、副手、盔甲（脚到头），再鼠标上、合成格、饰品格（vanilla-parity design.md D3）。
+    #[test]
+    fn settle_death_order() {
+        let mut p = Player::new(glam::DVec3::ZERO, GameMode::Survival);
+        p.hurt(sim::vitals::Cause::Magic, f32::MAX);
+        let mut inv = Inventory::default();
+        inv.curios.slots[0] = Some(diamonds(9));
+        inv.craft[0] = Some(diamonds(8));
+        inv.carried = Some(diamonds(7));
+        inv.armor[3] = Some(diamonds(6));
+        inv.armor[0] = Some(diamonds(5));
+        inv.offhand = Some(diamonds(4));
+        inv.items[35] = Some(diamonds(3));
+        inv.items[0] = Some(diamonds(2));
+        let mut lv = Level::new(1);
+        settle_death(&p, &mut inv, &mut lv);
+        let order: Vec<u8> = lv.events.iter().filter_map(|e| if let Ev::Scatter { stack, .. } = e { Some(stack.count) } else { None }).collect();
+        assert_eq!(order, [2, 3, 4, 5, 6, 7, 8, 9]);
+    }
+
+    /// 死的时候是旁观者：重生后物品栏和选中格整份留着（26.3 `restoreFrom` 在旁观者时 `transferInventoryXpAndScore`）。
+    #[test]
+    fn spectator_respawn_keeps_inventory() {
+        let mut c = crate::camera::Controller::new(glam::DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+        c.inv.selected = 4;
+        c.inv.items[2] = Some(diamonds(1));
+        c.inv.armor[1] = Some(diamonds(1));
+        c.player.hurt(sim::vitals::Cause::Magic, f32::MAX);
+        c.player.mode = GameMode::Spectator;
+        settle_death(&c.player, &mut c.inv, &mut c.lv);
+        c.respawn();
+        assert!(c.inv.items[2].is_some() && c.inv.armor[1].is_some());
+        assert_eq!(c.inv.selected, 4);
+        assert!(!c.inv.death_dropped);
+    }
+
+    /// 重生：物品栏每一格清空，"掉过了"清掉，选中的格子回到 0（新玩家是新的物品栏；design D3 原来写"不动"，按源码对照改正）。
     #[test]
     fn respawn_clears_inventory() {
         let mut c = crate::camera::Controller::new(glam::DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
@@ -209,6 +246,6 @@ mod tests {
         let inv = &c.inv;
         assert!(inv.items.iter().chain(&inv.armor).chain([&inv.offhand, &inv.carried]).chain(&inv.craft).chain(&inv.curios.slots).all(Option::is_none));
         assert!(!inv.death_dropped);
-        assert_eq!(inv.selected, 4);
+        assert_eq!(inv.selected, 0);
     }
 }
