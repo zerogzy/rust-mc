@@ -113,9 +113,9 @@
 
 ## 10. 收尾
 
-- [ ] 10.1 文档（单独提交）：`docs/待办.md` 删掉第 4 节和第 9 节，Carry On 的两件事（右键方块事件的例外在迁 Carry On 时去掉；Carry On 自己发破坏、放置事件）并成一小节留下，第 10 节留着；`docs/总纲/计划.md`「进度」记一笔。验证：`git show --stat HEAD` 只有这两个文件。
-- [ ] 10.2 不新写端到端测试：本变更的场景都能在集成层验证，没有要真实 GPU 才看得到的（design.md D12）。端到端用已有的窗户截图检查、窗户试玩视图和跑分。验证：本任务勾上时，`review.md` 的场景对照表里每个场景都有集成层或单元层的测试。
-- [ ] 10.3 统一审查：送审前把本变更三份规格的全部场景逐个写上对应的测试文件和测试名，写进 `review.md` 开头。按 `docs/review-and-testing.md`「审查循环」派功能审查和稳定性能审查，改动从提案提交算起（`git diff <提案提交>..HEAD`），按模块拆：sim（派发、挖、放）、client（玩家每刻、死亡和重生、命令执行）、`mods/incontrol`、assets。稳定性能审查重点：没有处理器时 `dig`、`place_as`、`Hooks::fire` 有没有多做事；`settle_death` 会不会掉两次或漏掉；规则 json 里离谱的数量会不会卡住或崩；每刻的 `SetData` 之外有没有新的分配。功能审查重点：每个场景都有测试、测试没被削弱；各组的源码对照意见都处理了；抽查和 design.md 列的源码对不对得上。验证：本轮没有采纳的意见，或者采纳的都不改实现。
+- [x] 10.1 文档（单独提交）：`docs/待办.md` 删掉第 4 节和第 9 节，Carry On 的两件事（右键方块事件的例外在迁 Carry On 时去掉；Carry On 自己发破坏、放置事件）并成一小节留下，第 10 节留着；`docs/总纲/计划.md`「进度」记一笔。验证：`git show --stat HEAD` 只有这两个文件。
+- [x] 10.2 不新写端到端测试：本变更的场景都能在集成层验证，没有要真实 GPU 才看得到的（design.md D12）。端到端用已有的窗户截图检查、窗户试玩视图和跑分。验证：本任务勾上时，`review.md` 的场景对照表里每个场景都有集成层或单元层的测试。
+- [x] 10.3 统一审查（冲刺：照 `docs/冲刺.md` 临时例外 2 改成主代理自查一次，记在 `review.md`「收尾自查」，欠的统一审查记在 `debt.md`）：送审前把本变更三份规格的全部场景逐个写上对应的测试文件和测试名，写进 `review.md` 开头。按 `docs/review-and-testing.md`「审查循环」派功能审查和稳定性能审查，改动从提案提交算起（`git diff <提案提交>..HEAD`），按模块拆：sim（派发、挖、放）、client（玩家每刻、死亡和重生、命令执行）、`mods/incontrol`、assets。稳定性能审查重点：没有处理器时 `dig`、`place_as`、`Hooks::fire` 有没有多做事；`settle_death` 会不会掉两次或漏掉；规则 json 里离谱的数量会不会卡住或崩；每刻的 `SetData` 之外有没有新的分配。功能审查重点：每个场景都有测试、测试没被削弱；各组的源码对照意见都处理了；抽查和 design.md 列的源码对不对得上。验证：本轮没有采纳的意见，或者采纳的都不改实现。
 - [ ] 10.4 用 merge 把最新的 main 合进分支，跑全量测试：推分支，CI 跑 release 编译和 `tools/ci/test.ps1 -Ci`（按刚推的提交的完整哈希找运行，后台 `gh run watch`）；等 CI 的时候本机跑 `pwsh tools/ci/test.ps1 -Local`。看一次各测试程序的 `finished in`，最慢的几个里超预算又没写理由的记进 `review.md`。验证：两半在同一个提交上都通过。
 - [ ] 10.5 端到端：本机 `cargo build --release --workspace`，有 `Compiling client` 的看 `client.exe` 的修改时间。跑 `tools/模组接口/窗户截图检查.py`；跑 `--ui-test windows-play:place`、`use`、`dig` 三步，看截图和退出码；用 main 的 exe 和本分支的 exe 各截一张 `--ui-test windows`，对着 9.4 的表看换了层的面。跑分：`bench_hooks` 四项和客户端各项，对 main，各按 1.3 定的判法（main 的 exe 用 1.2 留下的；main 有了新提交就重编）。验证：截图检查通过、三步试玩退出码为 0、截图和规格对得上；`bench.md` 里各项都在 `mod-loading`「不装新模组时不变慢」的线内；窗户截图的差别和 9.4 的表对得上，写进收尾报告。
 - [ ] 10.6 清理：删掉 `rmc-test-vp-*` 的 target 目录和临时文件；`..\rust-mc-wt\main` 留着。验证：系统临时目录下没有 `rmc-test-vp-*`。
