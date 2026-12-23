@@ -39,3 +39,163 @@ main 上还没有；`change/mod-client-ui` 分支上有（c43c0ee：`Registrar::
 取的前 20 点（北坡）：(−480,66,−480)、(−416,66,−480)、(−352,66,−480)、(−288,66,−480)、(96,66,−480)、(160,66,−480)、(224,67,−480)、(288,66,−480)、(352,66,−480)、(416,66,−480)、(480,66,−480)、(−480,66,−416)、(−416,66,−416)、(−352,66,−416)、(−288,66,−416)、(96,67,−416)、(160,67,−416)、(224,67,−416)、(288,67,−416) 是草，(32,66,−480) 是砾石。苔原的覆盖多是湿地 90、苔藓 100、灌木 20，`earth::surface` 都落到草；只有覆盖是冰雪 70 或没数据才铺雪块。世界生成不铺雪层（`terrain_gen.rs` 没有 `snow`），`roof` 下面那一格就是地表方块。
 
 结论：寒冷带有大片草方块，企鹅刷得出来，第 11 组往下做。
+
+## 14.1 场景对照表
+
+砍掉的第 13 组的两条需求（`entity-types`「给生物起名」4 个场景、`waddles`「按名字换贴图」5 个场景）已在 8bf28d9 从规格里拿掉，所以下表是 46、26、40 个，不是 50、26、45。读 jar 的测试（`jar_` 开头）找不到 jar 时 panic，不会悄悄跳过。
+
+来源：worktree rust-mc-wt/entities 的 openspec/changes/mod-entities/specs/。对照方式：测试函数上方的 `// <能力> / <需求> / <场景>` 注释，逐条核对函数带 #[test]。
+
+### entity-types
+
+| 需求 | 场景 | 测试（文件::函数） |
+|---|---|---|
+| 不注册实体类型时原有生物不变 | 原有 23 种的编号和数值 | `crates/sim/tests/scenario_entity_types_builtin.rs::builtin_ids_and_values` |
+| 不注册实体类型时原有生物不变 | 按短名查原有的种类 | `crates/sim/tests/scenario_entity_types_builtin.rs::builtin_lookup_by_short_name` |
+| 不注册实体类型时原有生物不变 | 自然生成的名单不变 | `crates/sim/tests/scenario_entity_types_builtin.rs::builtin_cold_spawn_list` |
+| 不注册实体类型时原有生物不变 | 生物计数的长度 | `crates/sim/tests/scenario_entity_types_builtin.rs::builtin_census_length` |
+| 注册实体类型 | 注册后按全名查得到 | `crates/sim/tests/scenario_entity_types.rs::registered_type_found_by_full_name` |
+| 注册实体类型 | 编号接在原有的后面 | `crates/sim/tests/scenario_entity_types.rs::ids_follow_builtin` |
+| 注册实体类型 | 不写尺寸取默认值 | `crates/sim/tests/scenario_entity_types.rs::default_size_when_not_sized` |
+| 注册实体类型 | 同名注册两次 | `crates/sim/tests/scenario_entity_types.rs::duplicate_name_fails` |
+| 注册实体类型 | 路径不合法 | `crates/sim/tests/scenario_entity_types.rs::bad_path_fails` |
+| 默认属性 | 生成出来的血量和速度 | `crates/sim/tests/scenario_entity_types.rs::spawned_health_and_speed` |
+| 默认属性 | 不改时是默认值 | `crates/sim/tests/scenario_entity_types.rs::default_attributes` |
+| 默认属性 | 没登记属性 | `crates/sim/tests/scenario_entity_types.rs::missing_attributes_fails` |
+| 默认属性 | 属性登记两次 | `crates/sim/tests/scenario_entity_types.rs::attributes_twice_fails` |
+| 实体类里的 Goal | 受惊按登记的速度逃 | `crates/sim/tests/scenario_entity_goals.rs::panic_speed` |
+| 实体类里的 Goal | 带条件的逃跑优先 | `crates/sim/tests/scenario_entity_goals.rs::panic_conditional_first` |
+| 实体类里的 Goal | 跟着拿食物的玩家 | `crates/sim/tests/scenario_entity_goals.rs::tempt_follows_food` |
+| 实体类里的 Goal | 手里不是那种物品就不跟 | `crates/sim/tests/scenario_entity_goals.rs::tempt_ignores_other_item` |
+| 实体类里的 Goal | 幼体跟成体 | `crates/sim/tests/scenario_entity_goals.rs::baby_follows_parent` |
+| 实体类里的 Goal | 走向配偶的速度 | `crates/sim/tests/scenario_entity_goals.rs::mate_speed` |
+| 实体类里的 Goal | 换算不了的写警告 | `crates/sim/tests/scenario_entity_goals.rs::unknown_goal_warns` |
+| 动物的喂食和繁殖 | 喂食进入求偶 | `crates/sim/tests/scenario_entity_goals.rs::feed_enters_love` |
+| 动物的喂食和繁殖 | 不是食物 | `crates/sim/tests/scenario_entity_goals.rs::feed_not_food` |
+| 动物的喂食和繁殖 | 繁殖出幼体 | `crates/sim/tests/scenario_entity_goals.rs::breed_makes_baby` |
+| 动物的喂食和繁殖 | 喂幼体长得快 | `crates/sim/tests/scenario_entity_goals.rs::feed_baby_grows` |
+| 动物的喂食和繁殖 | 幼体的碰撞箱 | `crates/sim/tests/scenario_entity_goals.rs::baby_hitbox` |
+| 刷怪蛋和物品页 | 用蛋放一只 | `crates/client/src/scenario_entity_types.rs::用蛋放一只` |
+| 刷怪蛋和物品页 | 生成事件带着类型，能取消 | `crates/client/src/scenario_entity_types.rs::生成事件带着类型能取消` |
+| 刷怪蛋和物品页 | 蛋点在同类身上 | `crates/client/src/scenario_entity_types.rs::蛋点在同类身上` |
+| 刷怪蛋和物品页 | 蛋点在别的种类身上 | `crates/client/src/scenario_entity_types.rs::蛋点在别的种类身上` |
+| 刷怪蛋和物品页 | 在刷怪蛋物品页里 | `crates/client/src/scenario_entity_types.rs::在刷怪蛋物品页里` |
+| 刷怪蛋和物品页 | 别的页名 | `crates/client/src/scenario_entity_types.rs::别的页名` |
+| 存档里的名字 | 存全名、读得回 | `crates/client/src/scenario_entity_types.rs::存全名读得回` |
+| 存档里的名字 | 原有的照旧写短名 | `crates/client/src/scenario_entity_types.rs::原有的照旧写短名` |
+| 存档里的名字 | 模组卸掉以后 | `crates/client/src/scenario_entity_types.rs::模组卸掉以后` |
+| 掉落 | 不掉落 | `crates/sim/tests/scenario_entity_goals.rs::no_loot` |
+| 掉落 | 掉落事件照常触发 | `crates/sim/tests/scenario_entity_goals.rs::loot_event_still_fires` |
+| 掉落 | 要掉落的写警告 | `crates/sim/tests/scenario_entity_goals.rs::drop_loot_warns` |
+| 自然生成的登记 | 修改器加的生成项进了名单 | `crates/sim/tests/scenario_entity_spawns.rs::modifier_adds_to_cold_list` |
+| 自然生成的登记 | 经过标签文件再指到群系标签 | `crates/sim/tests/scenario_entity_spawns.rs::modifier_through_tag_file` |
+| 自然生成的登记 | 位置规则不过就不生成 | `crates/sim/tests/scenario_entity_spawns.rs::placement_rule_fails_no_spawn` |
+| 自然生成的登记 | 位置规则过了就生成 | `crates/sim/tests/scenario_entity_spawns.rs::placement_rule_passes_spawns` |
+| 自然生成的登记 | 没人登记的修改器类型 | `crates/sim/tests/scenario_entity_spawns.rs::unregistered_modifier_type_warns` |
+| 叫声 | 挨打出受伤声 | `crates/sim/tests/scenario_entity_sounds.rs::hurt_sound` |
+| 叫声 | 死亡出死亡声 | `crates/sim/tests/scenario_entity_sounds.rs::death_sound` |
+| 叫声 | 幼体的平常叫声 | `crates/sim/tests/scenario_entity_sounds.rs::baby_ambient_sound` |
+| 叫声 | 没登记就不出声 | `crates/sim/tests/scenario_entity_sounds.rs::no_sounds_when_not_registered` |
+
+场景总数 46，有测试 46，无测试 0。
+
+无测试的场景：无。
+
+### entity-rendering
+
+| 需求 | 场景 | 测试（文件::函数） |
+|---|---|---|
+| 没有模组登记时原有生物的画法不变 | 没有模组登记时的模型和图集 | `crates/client/src/scenario_entity_rendering.rs::没有模组登记时的模型和图集` |
+| 没有模组登记时原有生物的画法不变 | 原有生物一帧的结果 | `crates/client/src/scenario_entity_rendering.rs::原有生物一帧的结果` |
+| 模型层定义 | 一个方块的 6 个面 | `crates/modapi/tests/scenario_entity_rendering.rs::one_cube_six_faces` |
+| 模型层定义 | 镜像的方块 | `crates/modapi/tests/scenario_entity_rendering.rs::mirrored_cube` |
+| 模型层定义 | 初始姿势和还原 | `crates/modapi/tests/scenario_entity_rendering.rs::initial_pose_and_reset` |
+| 模型层定义 | 幼体变换 | `crates/modapi/tests/scenario_entity_rendering.rs::baby_model_transform` |
+| 模型层定义 | 同名零件后加的替换先加的 | `crates/modapi/tests/scenario_entity_rendering.rs::same_name_child_replaces` |
+| 模型层定义 | 取不存在的子零件 | `crates/modapi/tests/scenario_entity_rendering.rs::missing_child_is_error` |
+| 登记模型层和渲染器 | 登记了就画得出 | `crates/client/src/scenario_entity_rendering.rs::登记了就画得出` |
+| 登记模型层和渲染器 | 幼体用幼体的层 | `crates/client/src/scenario_entity_rendering.rs::幼体用幼体的层` |
+| 登记模型层和渲染器 | 后登记的盖掉先登记的 | `crates/client/src/scenario_entity_rendering.rs::后登记的盖掉先登记的` |
+| 登记模型层和渲染器 | 要的层没登记 | `crates/client/src/scenario_entity_rendering.rs::要的层没登记` |
+| 登记模型层和渲染器 | 没有渲染器的类型 | `crates/client/src/scenario_entity_rendering.rs::没有渲染器的类型` |
+| 登记模型层和渲染器 | 不建客户端时不受影响 | `crates/client/src/scenario_entity_rendering.rs::不建客户端时不受影响` |
+| 渲染状态和摆姿势 | 头的角度 | `crates/client/src/scenario_entity_pose.rs::头的角度` |
+| 渲染状态和摆姿势 | 头的角度折到 ±180 | `crates/client/src/scenario_entity_pose.rs::头的角度折到正负180` |
+| 渲染状态和摆姿势 | 走路的位置和幅度 | `crates/client/src/scenario_entity_pose.rs::走路的位置和幅度` |
+| 渲染状态和摆姿势 | 幼体和变红 | `crates/client/src/scenario_entity_pose.rs::幼体和变红` |
+| 渲染状态和摆姿势 | 每帧先还原 | `crates/client/src/scenario_entity_pose.rs::每帧先还原` |
+| 渲染状态和摆姿势 | 零件的矩阵 | `crates/client/src/scenario_entity_pose.rs::零件的矩阵` |
+| 渲染状态和摆姿势 | 带缩放的零件 | `crates/client/src/scenario_entity_pose.rs::带缩放的零件` |
+| 渲染状态和摆姿势 | 整只的摆放 | `crates/client/src/scenario_entity_pose.rs::整只的摆放` |
+| 贴图从模组 jar 读 | 贴图进了图集 | `crates/client/src/scenario_entity_rendering.rs::贴图进了图集` |
+| 贴图从模组 jar 读 | 按状态换贴图 | `crates/client/src/scenario_entity_rendering.rs::按状态换贴图` |
+| 贴图从模组 jar 读 | 读不到的贴图 | `crates/client/src/scenario_entity_rendering.rs::读不到的贴图` |
+| 贴图从模组 jar 读 | 回答了没声明的贴图 | `crates/client/src/scenario_entity_rendering.rs::回答了没声明的贴图` |
+
+场景总数 26，有测试 26，无测试 0。
+
+无测试的场景：无。
+
+### waddles
+
+| 需求 | 场景 | 测试（文件::函数） |
+|---|---|---|
+| 模组和资源 | 在模组列表里 | `crates/modlist/tests/scenario_mod_loading.rs::waddles_在模组列表里` |
+| 模组和资源 | 刷怪蛋的名字从 jar 的语言文件来 | `mods/waddles/tests/jar_waddles.rs::spawn_egg_name_from_jar_lang` |
+| 模组和资源 | 刷怪蛋的图标从 jar 来 | `mods/waddles/tests/jar_waddles.rs::spawn_egg_icon_from_jar` |
+| 模组和资源 | jar 不在 | `crates/modlist/tests/scenario_mod_loading.rs::waddles_jar_不在` |
+| 实体类型和属性 | 类型的尺寸 | `mods/waddles/tests/scenario_waddles.rs::type_size` |
+| 实体类型和属性 | 血量和速度 | `mods/waddles/tests/scenario_waddles.rs::health_and_speed` |
+| 实体类型和属性 | 幼体的尺寸 | `mods/waddles/tests/scenario_waddles.rs::baby_size` |
+| Goal 清单 | 成体受惊 | `mods/waddles/tests/scenario_waddles.rs::adult_panic` |
+| Goal 清单 | 幼体受惊 | `mods/waddles/tests/scenario_waddles.rs::baby_panic` |
+| Goal 清单 | 鳕鱼和鲑鱼引得动 | `mods/waddles/tests/scenario_waddles.rs::tempt_cod_and_salmon` |
+| Goal 清单 | 别的东西引不动 | `mods/waddles/tests/scenario_waddles.rs::tempt_ignores_cooked_cod` |
+| Goal 清单 | 幼体跟成体 | `mods/waddles/tests/scenario_waddles.rs::baby_follows_adult` |
+| Goal 清单 | 走向配偶 | `mods/waddles/tests/scenario_waddles.rs::mate_speed` |
+| Goal 清单 | 北极熊那一条写警告 | `mods/waddles/tests/scenario_waddles.rs::polar_bear_goal_warns` |
+| 喂食和繁殖 | 喂鳕鱼进入求偶 | `mods/waddles/tests/scenario_waddles.rs::feed_cod_enters_love` |
+| 喂食和繁殖 | 喂鲑鱼也行 | `mods/waddles/tests/scenario_waddles.rs::feed_salmon_enters_love` |
+| 喂食和繁殖 | 熟鳕鱼不行 | `mods/waddles/tests/scenario_waddles.rs::feed_cooked_cod_rejected` |
+| 喂食和繁殖 | 生出小企鹅 | `mods/waddles/tests/scenario_waddles.rs::breed_makes_baby_penguin` |
+| 刷怪蛋 | 在刷怪蛋物品页里 | `mods/waddles/tests/scenario_waddles.rs::egg_in_spawn_egg_tab` |
+| 刷怪蛋 | 用蛋放一只企鹅 | `crates/client/src/scenario_waddles.rs::用蛋放一只企鹅` |
+| 刷怪蛋 | 蛋点在企鹅身上 | `crates/client/src/scenario_waddles.rs::蛋点在企鹅身上` |
+| 掉落 | 死了什么都不掉 | `mods/waddles/tests/scenario_waddles.rs::adult_drops_nothing` |
+| 掉落 | 幼体也不掉 | `mods/waddles/tests/scenario_waddles.rs::baby_drops_nothing` |
+| 模型 | 成体的 8 个零件 | `mods/waddles/tests/scenario_waddles_model.rs::adult_layer_has_eight_parts` |
+| 模型 | 幼体的层 | `mods/waddles/tests/scenario_waddles_model.rs::baby_layer_moves_and_scales_parts` |
+| 模型 | 一共多少个面 | `crates/client/src/scenario_waddles.rs::一共多少个面` |
+| 动作 | 站着不动 | `mods/waddles/tests/scenario_waddles_model.rs::standing_still` |
+| 动作 | 走路时 | `mods/waddles/tests/scenario_waddles_model.rs::walking` |
+| 动作 | 鳍不拍动 | `mods/waddles/tests/scenario_waddles_model.rs::flippers_do_not_flap` |
+| 动作 | 幼体的头 | `mods/waddles/tests/scenario_waddles_model.rs::baby_head_position` |
+| 贴图 | 成体和幼体的贴图 | `mods/waddles/tests/scenario_waddles_model.rs::adult_and_baby_textures` |
+| 贴图 | 贴图从 jar 读进图集 | `crates/client/src/scenario_waddles.rs::jar_贴图从jar读进图集` |
+| 叫声 | 挨打和死亡的声音 | `mods/waddles/tests/scenario_waddles_sounds.rs::hurt_and_death_sounds` |
+| 叫声 | 幼体的平常叫声 | `mods/waddles/tests/scenario_waddles_sounds.rs::baby_ambient_sound` |
+| 叫声 | 四个声音都解得出来 | `crates/audio/tests/jar_waddles_sounds.rs::four_sounds_decode` |
+| 自然生成 | 寒冷带的名单多了企鹅 | `mods/waddles/tests/jar_waddles.rs::cold_band_list_gains_penguin` |
+| 自然生成 | 草方块上亮的地方能生成 | `mods/waddles/tests/scenario_waddles_spawn.rs::spawns_on_bright_grass` |
+| 自然生成 | 雪块上不生成 | `mods/waddles/tests/scenario_waddles_spawn.rs::no_spawn_on_snow_block` |
+| 自然生成 | 暗的地方不生成 | `mods/waddles/tests/scenario_waddles_spawn.rs::no_spawn_in_dark` |
+| 自然生成 | jar 不在就不自然生成 | `mods/waddles/tests/scenario_waddles_spawn.rs::no_jar_no_natural_spawn` |
+
+场景总数 40，有测试 40，无测试 0。
+
+无测试的场景：无。
+
+### 总计
+
+| 能力 | 场景数 | 有测试 | 无测试 |
+|---|---|---|---|
+| entity-types | 46 | 46 | 0 |
+| entity-rendering | 26 | 26 | 0 |
+| waddles | 40 | 40 | 0 |
+| 合计 | 112 | 112 | 0 |
+
+关于被拿掉的需求：规格文件里没有 `## REMOVED Requirements` 段。提交 8bf28d9（「mod-entities 砍掉第 13 组」）直接把两条需求从 ADDED 段删掉了，所以上面的数字里本来就不含它们：
+- entity-types「给生物起名」：4 个场景（起名、没改名的命名牌、名字随存档、旧存档）。删之前 entity-types 共 50 个。
+- waddles「按名字换贴图」：5 个场景（叫 joshie 的、叫 joshiejack 和 darkosto 的、叫 girafi 的幼体、别的名字、起了名的企鹅画出来换了贴图）。删之前 waddles 共 45 个。
+
+备注：名字以 `jar_` 开头的测试，以及 mods/waddles/tests/jar_waddles.rs、crates/audio/tests/jar_waddles_sounds.rs 里的测试，要读本机的模组 jar。按踩坑记录，这类测试在 CI 上可能找不到文件就直接返回、空跑也算通过。本表只核对了测试存在，没有核对它们找不到 jar 时会不会失败。
