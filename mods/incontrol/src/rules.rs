@@ -382,9 +382,21 @@ pub fn choose(list: &[Pick], mut r: f32) -> Option<&Pick> {
 }
 
 /// 玩家操作类规则的动作换成命令（design.md D10），`at` 是发生事的那一格。
-/// 顺序和改写前一样：提示、给东西、掉东西、扣血、着火、效果、换方块。
+/// 顺序照原模组 `RuleBase.addActions` 登记动作的顺序：效果、着火、扣血、提示、给东西、掉东西、换方块
+/// （扣血能打死玩家时先死后给，给的东西进了掉空的物品栏）。
 pub fn commands(acts: &Acts, at: IVec3, ctx: &mut Ctx) {
     use modapi::Cmd;
+    for (n, t, amp) in &acts.potion {
+        if let Some(e) = modapi::Effect::parse(n) {
+            ctx.cmd(Cmd::Potion(e, *t, *amp));
+        }
+    }
+    if acts.fire > 0 {
+        ctx.cmd(Cmd::Fire(acts.fire));
+    }
+    if acts.damage > 0.0 {
+        ctx.cmd(Cmd::Damage(acts.damage));
+    }
     if let Some(m) = &acts.message {
         ctx.cmd(Cmd::Message(m.clone()));
     }
@@ -406,17 +418,6 @@ pub fn commands(acts: &Acts, at: IVec3, ctx: &mut Ctx) {
         if left > 0 {
             // 和规则写错的提示一样打印（modapi 没有日志接口）
             eprintln!("InControl：drop {count} 个 {} 超过上限 {}，多出的 {left} 个丢掉", s.name(), DROP_SPLIT_MAX * 255);
-        }
-    }
-    if acts.damage > 0.0 {
-        ctx.cmd(Cmd::Damage(acts.damage));
-    }
-    if acts.fire > 0 {
-        ctx.cmd(Cmd::Fire(acts.fire));
-    }
-    for (n, t, amp) in &acts.potion {
-        if let Some(e) = modapi::Effect::parse(n) {
-            ctx.cmd(Cmd::Potion(e, *t, *amp));
         }
     }
     if let Some(id) = acts.set_block {
@@ -857,6 +858,27 @@ mod tests {
         for j in [r#"{"give": {"empty": true}}"#, r#"{"give": [{"empty": 1}, {"empty": 2}]}"#, r#"{"give": {"item": "minecraft:diamond", "count": 0}}"#, r#"{"drop": {"item": "minecraft:diamond", "count": -2147483648}}"#] {
             assert!(run(j).1.is_empty(), "不应交命令：{j}");
         }
+    }
+
+    /// 动作的顺序照 `RuleBase.addActions`：效果、着火、扣血、提示、给东西、掉东西、换方块。
+    #[test]
+    fn commands_order() {
+        use modapi::Cmd;
+        let (_, cmds) = run(r#"{"potion": "minecraft:speed,100,1", "fire": 3, "damage": 2, "message": "m", "give": "minecraft:diamond", "drop": "minecraft:dirt", "setblock": "minecraft:stone"}"#);
+        let order: Vec<&str> = cmds
+            .iter()
+            .map(|c| match c {
+                Cmd::Potion(..) => "potion",
+                Cmd::Fire(_) => "fire",
+                Cmd::Damage(_) => "damage",
+                Cmd::Message(_) => "message",
+                Cmd::InventoryAdd { .. } => "give",
+                Cmd::Drop(..) => "drop",
+                Cmd::SetBlock(..) => "setblock",
+                _ => "?",
+            })
+            .collect();
+        assert_eq!(order, ["potion", "fire", "damage", "message", "give", "drop", "setblock"]);
     }
 
     /// drop 超过 255 个拆成几条，最多 64 条；`i32::MAX` 不卡（design.md D6）。
