@@ -40,3 +40,14 @@
 - 渲染状态：原版 `HumanoidMobRenderer.extractHumanoidRenderState` 是 `isCrouching = entity.isCrouching()`（姿势是 CROUCHING）、`isFallFlying = entity.isFallFlying()`、`isVisuallySwimming = entity.isVisuallySwimming()`（姿势是 SWIMMING，或没在滑翔但姿势是 FALL_FLYING）、`swimAmount = getSwimAmount(pt)`。design.md D6 写的 `is_crouching_pose() && !flying`、`swim_amount > 0 且没滑翔` 和原版不一样，照 D6 的"对不上以原版为准"：`is_crouching` 取 `is_crouching_pose()`，`is_visually_swimming` 取 `is_crawling_pose()`（本项目的 `Pose::Crawling` 就是原版的 SWIMMING；没有单独的 FALL_FLYING 姿势，后一半不存在），`is_fall_flying` 取 `gliding > 0`。Carry On 的 `doSneakCheck` 另有"不在飞"的条件，由模组自己判断（它能读 `LocalPlayer`）。
 - 姿势处理器的位置：在 `pose()` 里 setupAnim 那段的末尾（老的 Carry On 手臂分支之后、ParCool 的 post 之前）。ParCool 的 `anim_pre` 取消了整个 setupAnim 时，处理器跟着跳过（Mixin 注入在被取消的方法末尾，不会执行）。拿枪时 `Pose::shoulder` 在 `pose()` 之后改姿势，处理器改的手臂会被枪的姿势盖掉，和老写法一样。
 - 层在写死的附加物（翅膀、饰品、WarBorn 护甲、草帽、着火、右手拿的物品）之后调；原版 NeoForge `AddLayers` 加的层排在原版层后面，顺序一致。
+
+## 5.3、5.4 移植时的近似和取舍
+
+- `doSneakCheck` 是"不在飞，且按着潜行键或姿势是潜行"。模组拿不到"按着潜行键"和"在飞"，用渲染状态的 `is_crouching`（姿势是潜行）近似：本项目飞行时不进潜行姿势，按着潜行键站着不动时姿势就是潜行，实际差别只在"按着潜行键但姿势还没切过去"的那一刻。
+- 游泳 / 滑翔看的是玩家的 `Pose`（`SWIMMING`、`FALL_FLYING`）；用渲染状态的 `is_visually_swimming || is_fall_flying` 近似。本项目没有单独的 `FALL_FLYING` 姿势。
+- 脚本（`CarryOnScript`）和模型替换（`ModelOverrideHandler`）没有移植，按"没有脚本、没有替换"走：画的就是方块默认状态 `asItem` 的物品。记 debt。
+- `SizeHelper.getEntityWidth/Height` 有配置覆盖表，没有移植，用实体自己的宽高。记 debt。
+- 第一人称搬动物：jar 的 `renderHand` 两只手都调 `draw`，动物一帧画两次，位置一样。照搬（mobs.rs 多占一只动物的名额）。
+- 搬着的动物：`WorldGraphics::entity` 收到的是进 `EntityRenderer.submit` 时的变换，客户端在 mobs.rs 里照原版 `LivingEntityRenderer.setupRotations` 再乘身体朝向 `rotY(180 - 身体朝向)`（模组把朝向清零了，就是 `rotY(180)`），和老写法 `carry::beast` 最后乘的 `rotY(180)` 一样。
+- 搬起的条件：`interact.rs` 右键里加了"`lv.hooks` 的模组列表里有 `carryon`"（遗留，design.md D7）。为此给 `Hooks` 加了 `has_mod`（照 NeoForge `ModList.isLoaded`，3 行）。现有的 `interact.rs` `carry_on` 测试和 `scenario_mod_events.rs` 两个搬运测试照 tasks.md 开头的说明补上了"模组列表里有 carryon"的前提，断言没改。
+- `Player.hold` 只有 `pose()` 里老的手臂分支读，删分支时一起删了；赋值只有 `camera.rs` 一处。
