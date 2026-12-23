@@ -91,8 +91,8 @@
 
 ## 8. 右键方块事件的 Carry On 例外（能力 `mod-events` 的「右键方块事件」；只补测试，不改实现）
 
-- [ ] 8.1 派子代理在 `crates/client/src/scenario_mod_events.rs` 加"Carry On 搬起时不触发"。实现本来就是这样（design.md D10），测试应该直接通过。验证：`cargo test -p client --bins scenario_mod_events` 通过；测试不通过时不改实现去迁就，停下报告用户（说明现有行为和规格写的例外对不上在哪）。
-- [ ] 8.2 提交前自查：「右键方块事件」的 3 个场景都有测试。验证：`cargo test -p client` 通过。
+- [x] 8.1 派子代理在 `crates/client/src/scenario_mod_events.rs` 加"Carry On 搬起时不触发"。实现本来就是这样（design.md D10），测试应该直接通过。验证：`cargo test -p client --bins scenario_mod_events` 通过；测试不通过时不改实现去迁就，停下报告用户（说明现有行为和规格写的例外对不上在哪）。
+- [x] 8.2 提交前自查：「右键方块事件」的 3 个场景都有测试。验证：`cargo test -p client` 通过。
 
 ## 9. 模型分层（能力 `mod-resources` 的「方块状态和模型的写法」）
 

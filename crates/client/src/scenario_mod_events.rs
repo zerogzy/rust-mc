@@ -558,6 +558,26 @@ fn use_on_fires_when_lift_fails() {
     assert_eq!(count("use_on"), 1, "右键方块事件应触发 1 次");
 }
 
+// mod-events / 右键方块事件 / Carry On 搬起时不触发
+#[test]
+fn use_on_not_fired_when_carry_on_lifts() {
+    clear_all();
+    let mut g = Rig::on_stone(&[&USE_ON_REC]);
+    let pos = IVec3::new(0, 64, 1);
+    g.chest_at(pos);
+    g.p.x_rot = 48.0;
+    g.inv.items = [None; 36];
+    g.inv.offhand = None;
+    g.it.press_use();
+    g.it.tick(&mut g.p, true, &mut g.inv, &mut g.w, &mut g.lv, &mut nobody(&mut g.mobs));
+    assert_eq!(g.w.block(pos.x, pos.y, pos.z), AIR, "箱子原来那一格应是空气");
+    match g.inv.carry.as_deref() {
+        Some(sim::haul::Load::Block { id: got, .. }) => assert_eq!(*got, id("chest"), "玩家应抱着箱子"),
+        other => panic!("玩家应抱着箱子，实际 {other:?}"),
+    }
+    assert_eq!(count("use_on"), 0, "搬起成功时右键方块事件一次也不应触发");
+}
+
 // ---------------- 使用物品事件 ----------------
 
 fn cancel_use(r: &mut Registrar) {
