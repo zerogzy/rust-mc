@@ -177,4 +177,4 @@
 
 - 现象：fix/github-ci 第一版规则写的是 `gh run list --branch <分支> --limit 1` 找运行，再 `gh run watch --exit-status` 等。审查指出：刚推完新运行还没建出来，查到的是这个分支上一次的运行，它已经成功，watch 立刻 0 退出，新提交就被当成通过（审查 G1-4）。改成 `--commit` 以后实际跑时又踩到：给短哈希什么都查不到。
 - 原因：不按提交过滤时，`gh run list` 返回分支上最新的那次；`--commit` 只认完整的 40 位哈希；推送后 GitHub 要一分钟左右才建出运行。
-- 做法：按刚推的提交找运行：`gh run list --branch <分支> --commit (git rev-parse HEAD) --limit 1`，查不到就隔半分钟再查，不拿更早的运行代替；拿 main 对照时，也按合进分支的那个 main 提交的完整哈希查。
+- 做法：按刚推的提交找运行：`gh run list --branch <分支> --commit (git rev-parse HEAD) --limit 1`，查不到就隔半分钟再查，不拿更早的运行代替，5 分钟还没有就按 `docs/review-and-testing.md`「全量基准测试」查原因；拿 main 对照时，也按合进分支的那个 main 提交的完整哈希查。
