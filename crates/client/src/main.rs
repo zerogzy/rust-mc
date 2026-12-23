@@ -4526,6 +4526,7 @@ impl App {
             {
                 if let Err(e) = write_shot(out, &shot) {
                     eprintln!("截图没存上：{e}");
+                    std::process::exit(1);
                 }
                 // 窗户试玩出过错：截图照样留着给人看，直接以退出码 1 退出（不走退出时的存档）
                 if self.win_play.as_ref().is_some_and(|p| p.errors > 0) {
