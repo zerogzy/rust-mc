@@ -10,7 +10,9 @@
 #        -NewExe target\release\client.exe -NewLabel 分支 -NewArgs '--mods incontrol' -Seconds 10 -Rounds 3
 #
 # 认哪种基准看 exe 的文件名（两边要一样）：
-#   bench_hooks.exe  sim 基准：读输出里每项的 ns 数（"== none ==" 下面的 dig、explode……），按"情况 项目"分开比。
+#   bench_hooks.exe  sim 基准：-BaseArgs、-NewArgs 各点名一种情况（none、empty、ten；不给参数时 bench_hooks 起子进程跑，
+#                    子进程不继承高优先级，所以不许）。读输出里 dig、explode、spawn、census、randtick 五项的 ns 数，
+#                    多了、少了、有读不懂的行都报错。
 #   client.exe       客户端：脚本自己加 --offscreen --bench <Seconds> --preset 上次 --out <临时文件>，读报告里的启动、进世界、
 #                    平均帧、p99 帧时间、平均 GPU 时间；还读输出里的"分段 GPU ms"，两边负载不一样（某段中位数差 10% 以上
 #                    且超过 0.05 ms）时照样输出表，但以退出码 2 结束，表里写明数字不能比。
@@ -98,6 +100,8 @@ if ([IO.Path]::GetFileName($newExeFull).ToLowerInvariant() -ne $exeName) {
 }
 $kind = switch ($exeName) { 'bench_hooks.exe' { 'sim' } 'client.exe' { 'client' } default { $null } }
 if (-not $kind) { Stop-Usage "不认识的基准 $exeName：只认 bench_hooks.exe（sim）和 client.exe（客户端），别的不知道输出怎么读" }
+# bench_hooks 每种情况打印的项（crates/bench_hooks/src/main.rs 的 main 末尾），顺序照它
+$simItems = @('dig', 'explode', 'spawn', 'census', 'randtick')
 $baseHash = (Get-FileHash -LiteralPath $baseExeFull -Algorithm SHA256).Hash
 $newHash = (Get-FileHash -LiteralPath $newExeFull -Algorithm SHA256).Hash
 if ($baseHash -eq $newHash) { Stop-Usage "两个 exe 内容一模一样（SHA256 $($baseHash.Substring(0, 12))），比不出东西" }
@@ -106,8 +110,9 @@ function Split-Args([string]$Which, [string]$Text) {
     if ($Text -match '["''%!^&|<>`]') { Stop-Usage "-$Which 里有引号或 cmd 的特殊字符（`" ' % ! ^ & | < > 反引号）：$Text" }
     $a = @($Text -split '\s+' | Where-Object { $_ -ne '' })
     if ($kind -eq 'sim') {
-        if ($a.Count -gt 1) { Stop-Usage "-$Which：bench_hooks 只收一个参数（none、empty、ten，或者不给就三种都跑），现在是 $Text" }
-        if ($a.Count -eq 1 -and $a[0] -notin 'none', 'empty', 'ten') { Stop-Usage "-$Which：bench_hooks 不认识 $($a[0])（none、empty、ten）" }
+        # 不给参数时 bench_hooks 起三个子进程各跑一种，子进程不继承 start /high 的高优先级：所以一定要点名一种。
+        if ($a.Count -ne 1) { Stop-Usage "-$Which：bench_hooks 要正好一个参数（none、empty、ten；三种都要就分三次跑脚本），现在是「$Text」" }
+        if ($a[0] -notin 'none', 'empty', 'ten') { Stop-Usage "-$Which：bench_hooks 不认识 $($a[0])（none、empty、ten）" }
     } else {
         foreach ($x in $a) {
             if ($x -in '--preset', '--out', '--bench', '--offscreen') { Stop-Usage "-$Which 里不要写 $x：脚本自己加，两边要一样" }
@@ -300,14 +305,26 @@ function Invoke-Once([string]$Exe, [string[]]$ExeArgs, [string]$Root, [int]$Inde
     $m = [ordered]@{}
     $stages = [ordered]@{}
     if ($kind -eq 'sim') {
+        # 输出要正好是"== 情况 =="加上 simItems 这几项，每项一行；多了、少了、有读不懂的行都报错（bench_hooks 改了输出就要改这里）。
         $case = $null
+        $seen = @()
         foreach ($line in $stdout -split "`r?`n") {
-            if ($line -match '^== (\S+) ==$') { $case = $Matches[1]; continue }
+            if (-not $line.Trim()) { continue }
+            if ($line -match '^== (\S+) ==$') {
+                if ($case) { [Console]::Error.WriteLine("bench.ps1：输出里有不止一种情况（$case 之后又有 $($Matches[1])）"); exit 1 }
+                $case = $Matches[1]; continue
+            }
             if ($line -match '^(\w+)\s+([0-9]+(?:\.[0-9]+)?) (ns/\S+)') {
                 if (-not $case) { [Console]::Error.WriteLine("bench.ps1：输出里 $($Matches[1]) 前面没有 == 情况 == 的行，读不懂：$line"); exit 1 }
+                if ($simItems -notcontains $Matches[1] -or $seen -contains $Matches[1]) { [Console]::Error.WriteLine("bench.ps1：输出里的 $($Matches[1]) 不认识或重复了：$line"); exit 1 }
+                $seen += $Matches[1]
                 $m["$case $($Matches[1])（$($Matches[3])）"] = [double]$Matches[2]
+                continue
             }
+            [Console]::Error.WriteLine("bench.ps1：读不懂 bench_hooks 输出的这一行：$line"); exit 1
         }
+        if ($m.Count -and $seen.Count -ne $simItems.Count) { [Console]::Error.WriteLine("bench.ps1：输出里只有 $($seen -join '、')，要有 $($simItems -join '、')"); exit 1 }
+        if ($m.Count -and $case -ne $ExeArgs[0]) { [Console]::Error.WriteLine("bench.ps1：参数是 $($ExeArgs[0])，输出里的情况却是 $case"); exit 1 }
     } else {
         if (-not (Test-Path -LiteralPath $report)) { [Console]::Error.WriteLine("bench.ps1：客户端退出码 0，但没写出报告 $report"); exit 1 }
         $j = Get-Content -LiteralPath $report -Raw -Encoding utf8 | ConvertFrom-Json
