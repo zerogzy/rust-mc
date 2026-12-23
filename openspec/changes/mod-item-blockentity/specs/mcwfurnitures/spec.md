@@ -8,7 +8,7 @@
 
 ### Requirement: 模组和柜台方块注册
 
-模组列表里 SHALL 有 `mcwfurnitures`，版本 `3.4.2`。它 SHALL 注册 96 个柜台方块和同名的方块物品，名字是 `mcwfurnitures:<木头><后缀>`，木头 24 种、后缀 4 种（`_counter`、`_drawer_counter`、`_double_drawer_counter`、`_cupboard_counter`）。方块的硬度是 2.0、爆炸抗性是 2.3，不挡光（照 `BlockInit` 里的 `strength(2.0, 2.3)`、`noOcclusion`）。方块状态、模型、贴图、战利品表、名字 SHALL 从 `run/mods/` 里这个模组的 jar 读。创造模式物品栏 SHALL 有它的一页，标题翻译键 `itemGroup.mcwfurnitures`。
+模组列表里 SHALL 有 `mcwfurnitures`，版本 `3.4.2`。它 SHALL 注册 96 个柜台方块和同名的方块物品，名字是 `mcwfurnitures:<木头><后缀>`，木头 24 种、后缀 4 种（`_counter`、`_drawer_counter`、`_double_drawer_counter`、`_cupboard_counter`）。硬度 2.0、爆炸抗性 2.3，属性照 jar 的 `BlockInit`（只有 `oak_` 开头的 4 个带 `noOcclusion`）。方块状态、模型、贴图、战利品表、名字 SHALL 从 `run/mods/` 里这个模组的 jar 读。创造模式物品栏 SHALL 有它的一页，标题翻译键 `itemGroup.mcwfurnitures`。
 
 #### Scenario: 模组列表里有它
 
