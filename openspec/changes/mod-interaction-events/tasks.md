@@ -69,10 +69,10 @@
 
 ## 8. 捡起、丢出（能力 `interaction-events`）
 
-- [ ] 8.1 接口定义，函数体 `todo!()`：`interaction.rs` 加 `TriState`、`ItemEntityPickupPre`、`ItemEntityPickupPost`、`ItemToss`；`Hooks` 末尾加表；`modapi` 末尾加导出；client `hooks.rs` 末尾放丢出的辅助函数。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 8.2 派子代理写场景测试：加进 client 的 `scenario_interaction_events`，规格「捡起物品事件」「丢出物品事件」的 7 个场景。验证：7 个场景各有一个测试；能编译；现在失败。
-- [ ] 8.3 实现和单元测试：`entities.rs` 捡起循环照 D7 的三步；`main.rs` 三处 `fx.world.throw` 换成辅助函数。实现前对照 NeoForge 的 `ItemEntity.java.patch`（`playerTouch`）和 `CommonHooks.onPlayerTossEvent`。验证：`cargo test -p client --bins scenario_interaction_events` 全过；`cargo test -p client` 没有新的失败。
-- [ ] 8.4 提交前自查并提交：同 2.4，关联写第 8 组。验证：`git status` 干净。
+- [x] 8.1 接口定义，函数体 `todo!()`：`interaction.rs` 加 `TriState`、`ItemEntityPickupPre`、`ItemEntityPickupPost`、`ItemToss`；`Hooks` 末尾加表；`modapi` 末尾加导出；client `hooks.rs` 末尾放丢出的辅助函数。验证：`cargo build --workspace` 有 `Finished`。
+- [x] 8.2 派子代理写场景测试：加进 client 的 `scenario_interaction_events`，规格「捡起物品事件」「丢出物品事件」的 7 个场景。验证：7 个场景各有一个测试；能编译；现在失败。
+- [x] 8.3 实现和单元测试：`entities.rs` 捡起循环照 D7 的三步；`main.rs` 三处 `fx.world.throw` 换成辅助函数。实现前对照 NeoForge 的 `ItemEntity.java.patch`（`playerTouch`）和 `CommonHooks.onPlayerTossEvent`。验证：`cargo test -p client --bins scenario_interaction_events` 全过；`cargo test -p client` 没有新的失败。
+- [x] 8.4 提交前自查并提交：同 2.4，关联写第 8 组。验证：`git status` 干净。
 
 ## 9. 客户端到服务端的消息（能力 `mod-payloads`）
 

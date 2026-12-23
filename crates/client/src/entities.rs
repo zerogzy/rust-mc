@@ -1131,11 +1131,20 @@ impl World {
         // 玩家拾取（Player.aiStep → touch → ItemEntity.playerTouch）
         if player_alive {
             let reach = player_box.inflate(DVec3::new(1.0, 0.5, 1.0));
+            // 捡起事件（mod-interaction-events D7，照 NeoForge ItemEntity.playerTouch）：碰到了就先问 Pre，延迟没到也问
+            let ask = lv.hooks.has::<sim::hooks::ItemEntityPickupPre>();
             for it in &mut self.items {
-                if it.picked.is_some() || it.stack.count == 0 || it.pickup_delay > 0 || !reach.intersects(&it.bbox()) {
+                if it.picked.is_some() || it.stack.count == 0 || !ask && it.pickup_delay > 0 || !reach.intersects(&it.bbox()) {
                     continue;
                 }
-                let before = it.stack.count;
+                if ask {
+                    match crate::hooks::pickup_pre(lv, w, p, inv, it.stack) {
+                        sim::hooks::TriState::False => continue,
+                        sim::hooks::TriState::Default if it.pickup_delay > 0 => continue,
+                        _ => {}
+                    }
+                }
+                let (before, original) = (it.stack.count, it.stack);
                 // 精妙背包：拾取 / 磁铁升级先收
                 let kept = crate::backpack::work::pickup(inv, lv, it.stack);
                 let left = match it.stack.with(kept) {
@@ -1149,6 +1158,7 @@ impl World {
                     } else {
                         it.stack.count = left;
                     }
+                    crate::hooks::pickup_post(lv, w, p, inv, original, crate::inventory::Stack { count: left, ..original });
                 }
             }
         }

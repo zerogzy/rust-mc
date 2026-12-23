@@ -373,6 +373,23 @@ pub fn payload_tick(p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld,
     todo!("mod-interaction-events 第 9 组")
 }
 
+/// 捡起之前的事件（design.md D7，NeoForge `ItemEntityPickupEvent.Pre`）：返回处理器定的 `can_pickup`。调用方先判过有人订阅。
+pub fn pickup_pre(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, stack: crate::inventory::Stack) -> sim::hooks::TriState {
+    let who = actor(p, inv);
+    let mut ev = sim::hooks::ItemEntityPickupPre { actor: &who, stack, can_pickup: sim::hooks::TriState::Default };
+    fire::<sim::hooks::ItemEntityPickupPre>(lv, w, &mut ev);
+    ev.can_pickup
+}
+
+/// 捡到以后的事件（design.md D7，NeoForge `ItemEntityPickupEvent.Post`）：`current_stack` 是地上剩下的（全捡完时数量 0）。
+pub fn pickup_post(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, original_stack: crate::inventory::Stack, current_stack: crate::inventory::Stack) {
+    if !lv.hooks.has::<sim::hooks::ItemEntityPickupPost>() {
+        return;
+    }
+    let who = actor(p, inv);
+    fire::<sim::hooks::ItemEntityPickupPost>(lv, w, &mut sim::hooks::ItemEntityPickupPost { actor: &who, original_stack, current_stack });
+}
+
 /// 挥手命令（design.md D10）：`lv.events` 里处理器交出的 `Event::Swing` 让手的挥手动画从头开始（照 `LivingEntity.swing`）。
 /// 不取走事件。camera 每刻在 `fx.level` 取走世界事件之前调。
 pub fn swing_cmds(lv: &Level, hands: &mut crate::hand::Hands) {
@@ -386,12 +403,19 @@ pub fn swing_cmds(lv: &Level, hands: &mut crate::hand::Hands) {
 /// （物品已经从物品栏拿走，就没了，照 NeoForge `CommonHooks.onPlayerTossEvent`）；没取消或没人订阅照旧 `items.throw`。
 /// 处理器交出的命令进 `lv.events`，下一次 `drain` 执行。返回掉落物有没有出现。
 pub fn toss(items: &mut crate::entities::World, lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, stack: crate::inventory::Stack) -> bool {
-    let _ = (items, lv, w, p, inv, stack);
-    todo!("mod-interaction-events 第 8 组")
+    if lv.hooks.has::<sim::hooks::ItemToss>() {
+        let who = actor(p, inv);
+        if fire::<sim::hooks::ItemToss>(lv, w, &mut sim::hooks::ItemToss { actor: &who, stack, cancel: false }) {
+            return false;
+        }
+    }
+    items.throw(p, stack);
+    true
 }
 
 /// 丢弃键：从主手拿出最多 `n` 个，经 [`toss`] 丢出去。主手是空的返回 false（调用方拿到 true 才挥手）。
 pub fn drop_held(items: &mut crate::entities::World, lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &mut Inventory, n: u8) -> bool {
-    let _ = (items, lv, w, p, inv, n);
-    todo!("mod-interaction-events 第 8 组")
+    let Some(st) = inv.take(false, n) else { return false };
+    toss(items, lv, w, p, inv, st);
+    true
 }
