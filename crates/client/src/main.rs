@@ -679,6 +679,17 @@ impl App {
             }
             self.fx.world.destroy_particles(glam::IVec3::new(p.x.floor() as i32 + 2, p.y.floor() as i32, p.z.floor() as i32 + 3), world::STONE);
             match mode.as_str() {
+                // AppleSkin：appleskin:hud、appleskin:tooltip（开物品栏，鼠标停在快捷栏第 2 格的面包上）
+                m if m.starts_with("appleskin:") => {
+                    modclient::ui_test_appleskin(&mut self.camera.player, &mut self.camera.inv, m);
+                    if m == "appleskin:tooltip" {
+                        self.open_inventory();
+                        if let Some(g) = self.gui.as_mut() {
+                            let (gw, gh) = g.size;
+                            g.mouse = ((gw - 176.0) / 2.0 + 8.0 + 18.0 + 8.0, (gh - 166.0) / 2.0 + 142.0 + 8.0);
+                        }
+                    }
+                }
                 // 搬运：carry:block / carry:beast，后面加 3 是背后看、加 5 是正面看
                 m if m.starts_with("carry:") => {
                     let c = &mut self.camera;
@@ -1236,6 +1247,9 @@ impl App {
         {
             let x = self.camera.ticks as f64 * 7.0 % 40.0 - 20.0;
             self.camera.lv.launch(glam::DVec3::new(x, 64.0, 34.0), None, &s, false);
+        }
+        if self.args.ui_test.as_deref() == Some("appleskin:hud") && self.load_done.is_some() {
+            modclient::ui_test_appleskin_tick(&mut self.camera.inv, self.camera.ticks);
         }
         if self.args.ui_test.as_deref() == Some("hud") && self.load_done.is_some() && self.camera.ticks % 15 == 0 {
             let p = self.camera.player.pos;

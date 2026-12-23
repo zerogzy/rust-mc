@@ -48,17 +48,17 @@
 
 ## 5. AppleSkin 的 HUD（`appleskin` 的「AppleSkin 在模组列表里」「AppleSkin 的 HUD 层」「HUD 叠加的显示条件」「饱和度外框」「消耗度进度条」「闪烁」「手上食物的饥饿和饱和度预览」「血量预览」）
 
-- [ ] 5.1 主代理建 crate `mods/appleskin`（进工作区成员、只依赖 `modapi`），写 `MOD` 和各模块的空壳；`crates/modlist` 的 `ALL` 末尾加 `&appleskin::MOD`。读 `HUDOverlayHandler`（含 `Overlay` 和子类、`HeldFoodCache`）、`FoodHelper`、`ModConfig` 的字节码，和 `specs/appleskin` 的数字逐条核对；对不上的先改规格（单独提交）。验证：`cargo check --workspace --all-targets` 有 `Finished`；核对结果（对上，或改了哪几处）记进 `review.md`。
-- [ ] 5.2 派子代理写场景测试 `mods/appleskin/tests/scenario_appleskin.rs`（用 `modtest::client::Recorded` 和假的 `LocalPlayer`，不读本机文件）：上面列的需求里除"图标图从 jar 读到"以外的全部场景；`crates/modlist/tests/scenario_mod_loading.rs` 加"列表里有 AppleSkin"；"图标图从 jar 读到"写在 `crates/client/src/scenario_appleskin.rs`，读 `run/mods/` 的 jar，找不到 jar 时失败，同一个提交里加进 `tools/ci/test.ps1` 的本机清单。验证：测试能编译，运行时失败。
-- [ ] 5.3 照字节码移植六个层、每刻的闪烁、`HeldFoodCache`、`FoodHelper`（design.md D9），文件头写来源，配置写成常量。验证：本组场景测试通过；`cargo test -p appleskin`、`cargo test -p modlist`、`cargo test -p client --bins scenario_appleskin` 通过。提交。
-- [ ] 5.4 测试视图 `--ui-test appleskin:hud`（design.md D12）。验证：debug 客户端带 `--offscreen --preset 上次 --ui-test appleskin:hud` 出一张截图，自己看：饥饿条上有饱和度的黄色外框、下面有消耗度进度条、面包能恢复的三格在闪。提交。
+- [x] 5.1 主代理建 crate `mods/appleskin`（进工作区成员、只依赖 `modapi`），写 `MOD` 和各模块的空壳；`crates/modlist` 的 `ALL` 末尾加 `&appleskin::MOD`。读 `HUDOverlayHandler`（含 `Overlay` 和子类、`HeldFoodCache`）、`FoodHelper`、`ModConfig` 的字节码，和 `specs/appleskin` 的数字逐条核对；对不上的先改规格（单独提交）。验证：`cargo check --workspace --all-targets` 有 `Finished`；核对结果（对上，或改了哪几处）记进 `review.md`。
+- [x] 5.2 派子代理写场景测试 `mods/appleskin/tests/scenario_appleskin.rs`（用 `modtest::client::Recorded` 和假的 `LocalPlayer`，不读本机文件）：上面列的需求里除"图标图从 jar 读到"以外的全部场景；`crates/modlist/tests/scenario_mod_loading.rs` 加"列表里有 AppleSkin"；"图标图从 jar 读到"写在 `crates/client/src/scenario_appleskin.rs`，读 `run/mods/` 的 jar，找不到 jar 时失败，同一个提交里加进 `tools/ci/test.ps1` 的本机清单。验证：测试能编译，运行时失败。
+- [x] 5.3 照字节码移植六个层、每刻的闪烁、`HeldFoodCache`、`FoodHelper`（design.md D9），文件头写来源，配置写成常量。验证：本组场景测试通过；`cargo test -p appleskin`、`cargo test -p modlist`、`cargo test -p client --bins scenario_appleskin` 通过。提交。
+- [x] 5.4 测试视图 `--ui-test appleskin:hud`（design.md D12）。验证：debug 客户端带 `--offscreen --preset 上次 --ui-test appleskin:hud` 出一张截图，自己看：饥饿条上有饱和度的黄色外框、下面有消耗度进度条、面包能恢复的三格在闪。提交。
 
 ## 6. 提示框组件和 AppleSkin 的食物提示框（`client-extensions` 的「提示框组件」，`appleskin` 的「食物提示框」）
 
-- [ ] 6.1 派子代理写场景测试：`crates/client/src/scenario_client_extensions.rs` 加「提示框组件」4 个；`mods/appleskin/tests/scenario_appleskin.rs` 加「食物提示框」的全部场景。验证：测试能编译，运行时失败。
-- [ ] 6.2 `gui/screen.rs` 的 `tooltip` 加组件列表、照 design.md D6 排版；`Screen` 画物品提示框的地方触发收集事件。单元测试：没有组件时，位置和大小与改之前逐像素一样（一行、多行、带物品的三种）。验证：「提示框组件」场景通过；现有提示框测试不改、通过。
-- [ ] 6.3 照字节码移植 `TooltipOverlayHandler`、`FoodTooltip`、`FoodTooltipRenderer`；先和规格的数字核对，对不上的先改规格。验证：「食物提示框」场景通过；`cargo test -p appleskin` 通过。
-- [ ] 6.4 测试视图 `--ui-test appleskin:tooltip`。验证：截图里面包的提示框有三个饥饿图标和三个饱和度图标。提交。
+- [x] 6.1 派子代理写场景测试：`crates/client/src/scenario_client_extensions.rs` 加「提示框组件」4 个；`mods/appleskin/tests/scenario_appleskin.rs` 加「食物提示框」的全部场景。验证：测试能编译，运行时失败。
+- [x] 6.2 `gui/screen.rs` 的 `tooltip` 加组件列表、照 design.md D6 排版；`Screen` 画物品提示框的地方触发收集事件。单元测试：没有组件时，位置和大小与改之前逐像素一样（一行、多行、带物品的三种）。验证：「提示框组件」场景通过；现有提示框测试不改、通过。
+- [x] 6.3 照字节码移植 `TooltipOverlayHandler`、`FoodTooltip`、`FoodTooltipRenderer`；先和规格的数字核对，对不上的先改规格。验证：「食物提示框」场景通过；`cargo test -p appleskin` 通过。
+- [x] 6.4 测试视图 `--ui-test appleskin:tooltip`。验证：截图里面包的提示框有三个饥饿图标和三个饱和度图标。提交。
 
 ## 7. 按键（`client-extensions` 的「模组注册按键」其余 5 个场景、「查询按键有没有按下」，「模组在初始化时注册客户端内容」里"按键设置页的条目数"那一半）
 
