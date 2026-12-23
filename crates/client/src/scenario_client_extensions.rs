@@ -645,3 +645,262 @@ fn tooltip_sees_stack_and_shift() {
     item_tooltip(&mut gui, &mut cv, &stack, &lines, TIP_MOUSE.0, TIP_MOUSE.1);
     assert_eq!(*SEEN_TIP.lock().unwrap(), [("bread", true)], "（物品, Shift）");
 }
+
+// ---------------- 模组注册按键、查询按键的辅助 ----------------
+
+use crate::gui::menu::Menu;
+use crate::options::{Bind, KEYS, Options};
+use modapi::client::KeyMapping;
+use std::sync::OnceLock;
+use winit::keyboard::KeyCode;
+
+/// 测试模组注册的按键：`key.rmc_test_a.ping`，分类 `rmc_test_a:main`，默认键 14（K）。
+fn init_ping(r: &mut modapi::Registrar) {
+    use modapi::client::ClientRegistrar;
+    r.register_key_mapping(KeyMapping::new("key.rmc_test_a.ping", 14, "rmc_test_a:main"));
+}
+static PING_MOD: modapi::ModDef = modapi::ModDef { id: "rmc_test_a", deps: &[], init: init_ping };
+
+/// 事件总线里名字是 `name` 的模组按键。
+fn key_named(hooks: &modapi::Hooks, name: &str) -> KeyMapping {
+    ClientContent::of(hooks).keys().iter().find(|k| k.name() == name).cloned().unwrap_or_else(|| panic!("没有注册 {name}"))
+}
+
+/// 按键设置页（界面 1280×720，用 `hooks` 里的模组按键）。
+fn keys_page(hooks: &std::sync::Arc<modapi::Hooks>, o: &Options) -> (Gui, Menu) {
+    let mut g = Gui::new(None, None, "en_us");
+    g.resize(1280, 720);
+    g.mod_hooks = Some(hooks.clone());
+    let mut m = Menu::title(&mut g, o, false);
+    m.test_open(&mut g, o, "keys");
+    (g, m)
+}
+
+/// 把设置写成 json 存到 `tmp` 下的文件，再从那个文件读回。
+fn save_and_reload(tmp: &Temp, o: &Options) -> (Options, String) {
+    let file = tmp.path().join("options.json");
+    std::fs::write(&file, serde_json::to_string_pretty(o).expect("设置写成 json")).expect("写设置文件");
+    let text = std::fs::read_to_string(&file).expect("读设置文件");
+    (Options::parse(&text).expect("读回设置"), text)
+}
+
+/// client-extensions / 模组注册按键 / 出现在按键设置里
+#[test]
+fn mod_key_in_keybinds_page() {
+    let hooks = hooks_of(&PING_MOD);
+    let mut o = Options::default();
+    crate::modkeys::apply(&mut o, ClientContent::of(&hooks));
+    let (mut g, mut m) = keys_page(&hooks, &o);
+    let w = m.test_widgets(&mut g, &o);
+    let at = w.iter().position(|x| x.0 == "BindMod(0)").expect("按键设置页里应有模组按键的条目 BindMod(0)");
+    assert_eq!(w[at].2, "K", "现在的绑定应是 K");
+    let head = w[..at].iter().rposition(|x| x.1).expect("模组按键前面应有分类标题");
+    assert_eq!(w[head].2, "key.category.rmc_test_a.main", "模组按键所在分类的标题");
+    assert!(w[head..at].iter().any(|x| !x.1 && x.2 == "key.rmc_test_a.ping"), "分类标题和按钮之间应有按键名 key.rmc_test_a.ping：{:?}", &w[head..=at]);
+}
+
+/// client-extensions / 模组注册按键 / 改绑以后保存读回
+#[test]
+fn mod_key_rebind_save_reload() {
+    let tmp = Temp::new("mod_key_rebind_save_reload");
+    let hooks = hooks_of(&PING_MOD);
+    let content = ClientContent::of(&hooks);
+    let mut o = Options::default();
+    crate::modkeys::apply(&mut o, content);
+    let (mut g, mut m) = keys_page(&hooks, &o);
+    m.test_click(&mut g, &mut o, "BindMod(0)");
+    m.test_key(&mut g, &mut o, KeyCode::KeyJ);
+    let ping = key_named(&hooks, "key.rmc_test_a.ping");
+    assert_eq!(crate::modkeys::bind_of(&o, &ping), Bind::Key(KeyCode::KeyJ), "前提：改绑到了 J");
+    let before: Vec<Bind> = KEYS.iter().map(|k| o.bind(k.act)).collect();
+    let (mut back, _) = save_and_reload(&tmp, &o);
+    crate::modkeys::apply(&mut back, content);
+    assert_eq!(crate::modkeys::bind_of(&back, &ping), Bind::Key(KeyCode::KeyJ), "读回以后 key.rmc_test_a.ping 应绑在 J");
+    let after: Vec<Bind> = KEYS.iter().map(|k| back.bind(k.act)).collect();
+    assert_eq!(after, before, "内置按键的绑定应和保存前一样");
+    assert_eq!(back.keys, o.keys, "内置按键的绑定记录应和保存前一样");
+}
+
+/// client-extensions / 模组注册按键 / 旧设置文件能读
+#[test]
+fn mod_key_old_options_file() {
+    // 本变更之前写的设置文件：现在的默认设置去掉 mod_keys 这一项
+    let mut v = serde_json::to_value(Options::default()).expect("设置写成 json");
+    v.as_object_mut().expect("设置是 json 对象").remove("mod_keys").expect("前提：现在的设置文件有 mod_keys");
+    let text = serde_json::to_string_pretty(&v).unwrap();
+    assert!(!text.contains("mod_keys"), "前提：文件里没有模组按键的内容");
+    let mut o = Options::parse(&text).expect("旧设置文件应读取成功");
+    let hooks = hooks_of(&PING_MOD);
+    crate::modkeys::apply(&mut o, ClientContent::of(&hooks));
+    assert_eq!(crate::modkeys::bind_of(&o, &key_named(&hooks, "key.rmc_test_a.ping")), Bind::Key(KeyCode::KeyK), "绑定应是默认的 K");
+}
+
+/// client-extensions / 模组注册按键 / 没注册的名字不写回
+#[test]
+fn mod_key_unregistered_not_written() {
+    let tmp = Temp::new("mod_key_unregistered_not_written");
+    let mut v = serde_json::to_value(Options::default()).expect("设置写成 json");
+    v["mod_keys"] = serde_json::json!({ "key.gone.x": { "Key": "KeyG" } });
+    let text = serde_json::to_string_pretty(&v).unwrap();
+    let mut o = Options::parse(&text).expect("读设置文件");
+    assert!(o.mod_keys.contains_key("key.gone.x"), "前提：读进来的设置里有 key.gone.x");
+    let hooks = hooks_of(&PING_MOD);
+    crate::modkeys::apply(&mut o, ClientContent::of(&hooks));
+    let (_, written) = save_and_reload(&tmp, &o);
+    assert!(!written.contains("key.gone.x"), "新写的文件里不应有 key.gone.x：\n{written}");
+}
+
+fn init_bad_default(r: &mut modapi::Registrar) {
+    use modapi::client::ClientRegistrar;
+    r.register_key_mapping(KeyMapping::new("key.rmc_test_a.weird", 99999, "rmc_test_a:main"));
+}
+static BAD_DEFAULT_MOD: modapi::ModDef = modapi::ModDef { id: "rmc_test_a", deps: &[], init: init_bad_default };
+
+/// client-extensions / 模组注册按键 / 默认键不认识
+#[test]
+fn mod_key_unknown_default() {
+    let hooks = std::sync::Arc::new(modapi::build(&[&BAD_DEFAULT_MOD], &modapi::Env::default()).unwrap_or_else(|e| panic!("默认键不认识时应启动成功：{e}")));
+    let cap = world::log::Capture::start();
+    let mut o = Options::default();
+    crate::modkeys::apply(&mut o, ClientContent::of(&hooks));
+    let k = key_named(&hooks, "key.rmc_test_a.weird");
+    assert_eq!(crate::modkeys::bind_of(&o, &k), Bind::None, "默认键不认识的按键应没有绑定");
+    assert!(cap.has("key.rmc_test_a.weird"), "日志里应有一条含 key.rmc_test_a.weird 的警告：{:?}", cap.lines());
+}
+
+fn init_same_a(r: &mut modapi::Registrar) {
+    use modapi::client::ClientRegistrar;
+    r.register_key_mapping(KeyMapping::new("key.same", 14, "rmc_test_a:main"));
+}
+fn init_same_b(r: &mut modapi::Registrar) {
+    use modapi::client::ClientRegistrar;
+    r.register_key_mapping(KeyMapping::new("key.same", 15, "rmc_test_b:main"));
+}
+static SAME_A: modapi::ModDef = modapi::ModDef { id: "rmc_test_a", deps: &[], init: init_same_a };
+static SAME_B: modapi::ModDef = modapi::ModDef { id: "rmc_test_b", deps: &[], init: init_same_b };
+
+/// client-extensions / 模组注册按键 / 重名
+#[test]
+fn mod_key_duplicate_name() {
+    match modapi::build(&[&SAME_A, &SAME_B], &modapi::Env::default()) {
+        Ok(_) => panic!("两个按键同名时应启动失败"),
+        Err(e) => assert!(e.contains("key.same"), "报错里应含有 key.same：{e}"),
+    }
+}
+
+/// 模拟一次按下再松开 K（没有长按重复）。
+fn tap_k(o: &Options, content: &ClientContent, screen_open: bool) {
+    let k = Bind::Key(KeyCode::KeyK);
+    crate::modkeys::on_input(o, content, k, true, false, screen_open);
+    crate::modkeys::on_input(o, content, k, false, false, screen_open);
+}
+
+/// 世界推进一刻：触发客户端每刻事件。
+fn client_tick(content: &ClientContent) {
+    let player = modtest::client::FakePlayer::default();
+    content.fire_client_tick(&modapi::client::ClientTick { player: &player });
+}
+
+static ONCE_KEY: OnceLock<KeyMapping> = OnceLock::new();
+static ONCE_SEEN: Mutex<Vec<bool>> = Mutex::new(Vec::new());
+
+fn init_once(r: &mut modapi::Registrar) {
+    use modapi::client::ClientRegistrar;
+    let _ = ONCE_KEY.set(r.register_key_mapping(KeyMapping::new("key.rmc_test_a.ping", 14, "rmc_test_a:main")));
+    r.on_client_tick(|_| ONCE_SEEN.lock().unwrap().push(ONCE_KEY.get().expect("按键句柄").consume_click()));
+}
+static ONCE_MOD: modapi::ModDef = modapi::ModDef { id: "rmc_test_a", deps: &[], init: init_once };
+
+/// client-extensions / 查询按键有没有按下 / 按一次消费一次
+#[test]
+fn consume_click_once() {
+    let hooks = hooks_of(&ONCE_MOD);
+    let content = ClientContent::of(&hooks);
+    let o = Options::default();
+    tap_k(&o, content, false);
+    client_tick(content);
+    client_tick(content);
+    assert_eq!(*ONCE_SEEN.lock().unwrap(), [true, false], "第 1 刻返回真，第 2 刻返回假");
+}
+
+static TWICE_KEY: OnceLock<KeyMapping> = OnceLock::new();
+static TWICE_TRUES: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+fn init_twice(r: &mut modapi::Registrar) {
+    use modapi::client::ClientRegistrar;
+    let _ = TWICE_KEY.set(r.register_key_mapping(KeyMapping::new("key.rmc_test_a.ping", 14, "rmc_test_a:main")));
+    r.on_client_tick(|_| {
+        let k = TWICE_KEY.get().expect("按键句柄");
+        let mut n = 0;
+        while k.consume_click() {
+            n += 1;
+            assert!(n <= 100, "consume_click 一直返回真");
+        }
+        TWICE_TRUES.lock().unwrap().push(n);
+    });
+}
+static TWICE_MOD: modapi::ModDef = modapi::ModDef { id: "rmc_test_a", deps: &[], init: init_twice };
+
+/// client-extensions / 查询按键有没有按下 / 一刻之内按了两次
+#[test]
+fn consume_click_twice_in_one_tick() {
+    let hooks = hooks_of(&TWICE_MOD);
+    let content = ClientContent::of(&hooks);
+    let o = Options::default();
+    tap_k(&o, content, false);
+    tap_k(&o, content, false);
+    client_tick(content);
+    assert_eq!(*TWICE_TRUES.lock().unwrap(), [2], "下一刻里 consume_click 应返回真 2 次");
+}
+
+static SCREEN_KEY: OnceLock<KeyMapping> = OnceLock::new();
+static SCREEN_SEEN: Mutex<Vec<bool>> = Mutex::new(Vec::new());
+
+fn init_screen(r: &mut modapi::Registrar) {
+    use modapi::client::ClientRegistrar;
+    let _ = SCREEN_KEY.set(r.register_key_mapping(KeyMapping::new("key.rmc_test_a.ping", 14, "rmc_test_a:main")));
+    r.on_client_tick(|_| SCREEN_SEEN.lock().unwrap().push(SCREEN_KEY.get().expect("按键句柄").consume_click()));
+}
+static SCREEN_MOD: modapi::ModDef = modapi::ModDef { id: "rmc_test_a", deps: &[], init: init_screen };
+
+/// client-extensions / 查询按键有没有按下 / 界面开着不记
+#[test]
+fn no_click_while_screen_open() {
+    let hooks = hooks_of(&SCREEN_MOD);
+    let content = ClientContent::of(&hooks);
+    let o = Options::default();
+    // 物品栏开着：main.rs 每帧调 release_all，按键事件带 screen_open
+    crate::modkeys::release_all(content);
+    tap_k(&o, content, true);
+    // 关掉物品栏，世界推进 1 刻
+    client_tick(content);
+    assert_eq!(*SCREEN_SEEN.lock().unwrap(), [false], "consume_click 应返回假");
+}
+
+/// client-extensions / 查询按键有没有按下 / 按着
+#[test]
+fn is_down_while_held() {
+    let hooks = hooks_of(&PING_MOD);
+    let content = ClientContent::of(&hooks);
+    let o = Options::default();
+    let ping = key_named(&hooks, "key.rmc_test_a.ping");
+    let k = Bind::Key(KeyCode::KeyK);
+    crate::modkeys::on_input(&o, content, k, true, false, false);
+    assert!(ping.is_down(), "按住 K 时 is_down 应为真");
+    crate::modkeys::on_input(&o, content, k, true, true, false);
+    assert!(ping.is_down(), "长按重复期间 is_down 仍为真");
+    crate::modkeys::on_input(&o, content, k, false, false, false);
+    assert!(!ping.is_down(), "松开以后 is_down 应为假");
+}
+
+/// client-extensions / 模组在初始化时注册客户端内容 / 没有模组注册时只有原版的（按键设置页的条目数）
+#[test]
+fn vanilla_only_keybinds_count() {
+    let mods = modlist::selected(Some(&["incontrol"])).unwrap_or_else(|e| panic!("模组列表里应有 incontrol：{e}"));
+    assert_eq!(mods.iter().map(|m| m.id).collect::<Vec<_>>(), ["incontrol"], "前提：模组列表只有 incontrol");
+    let hooks = std::sync::Arc::new(modapi::build(&mods, &modapi::Env::default()).unwrap_or_else(|e| panic!("只有 incontrol 时应启动成功：{e}")));
+    let o = Options::default();
+    let (mut g, mut m) = keys_page(&hooks, &o);
+    let n = m.test_widgets(&mut g, &o).iter().filter(|w| w.0.starts_with("Bind(") || w.0.starts_with("BindMod(")).count();
+    assert_eq!(n, KEYS.len(), "按键设置页的条目数应等于内置按键表的长度");
+}

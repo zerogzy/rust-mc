@@ -60,6 +60,7 @@ mod scenario_incontrol_rules;
 mod scenario_client_extensions;
 #[cfg(test)]
 mod scenario_appleskin;
+mod modkeys;
 mod sound;
 mod inventory;
 mod curio;
@@ -1247,6 +1248,10 @@ impl App {
         {
             let x = self.camera.ticks as f64 * 7.0 % 40.0 - 20.0;
             self.camera.lv.launch(glam::DVec3::new(x, 64.0, 34.0), None, &s, false);
+        }
+        // 有界面开着时模组按键都算松开（照 Minecraft.setScreen 里的 KeyMapping.releaseAll，mod-client-ui D3）
+        if self.menu.is_some() || self.map.screen.is_some() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.chat.open.is_some()) {
+            modkeys::release_all(modapi::client::ClientContent::of(&self.camera.lv.hooks));
         }
         if self.args.ui_test.as_deref() == Some("appleskin:hud") && self.load_done.is_some() {
             modclient::ui_test_appleskin_tick(&mut self.camera.inv, self.camera.ticks);
@@ -5131,6 +5136,7 @@ impl App {
 
     /// 世界里按下 / 松开一个绑定了的键。
     fn bind_event(&mut self, b: Bind, down: bool, repeat: bool) {
+        modkeys::on_input(&self.options, modapi::client::ClientContent::of(&self.camera.lv.hooks), b, down, repeat, false);
         if repeat {
             return;
         }
@@ -7137,6 +7143,7 @@ fn main() {
     // 基准、自测、屏幕外运行默认不碰存档和设置，直接进世界（--ui-test 菜单页面除外）。
     let automated = args.bench.is_some() || args.test_walk || args.test_edit || args.ui_test.is_some() || (args.offscreen && !args.normal);
     let mut options = if automated { Options::default() } else { Options::load() };
+    modkeys::apply(&mut options, modapi::client::ClientContent::of(&hooks::shared()));
     options.map.minimap &= args.minimap;
     if let Some(f) = args.fov {
         options.fov = f as i32;

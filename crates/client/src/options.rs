@@ -399,6 +399,8 @@ pub struct Options {
     pub language: String,
     /// 只存改过的键位。
     pub keys: BTreeMap<Act, Bind>,
+    /// 模组按键的绑定，键是按键名字；启动时只留已注册的（mod-client-ui D3，见 `modkeys.rs`）。
+    pub mod_keys: BTreeMap<String, Bind>,
     /// 标题画面上的大字。
     pub game_title: String,
 }
@@ -445,6 +447,7 @@ impl Default for Options {
             model_parts: BTreeMap::new(),
             language: "zh_cn".into(),
             keys: BTreeMap::new(),
+            mod_keys: BTreeMap::new(),
             game_title: "Minecraft".into(),
         }
     }
