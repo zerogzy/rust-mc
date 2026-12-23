@@ -199,3 +199,20 @@ main 上还没有；`change/mod-client-ui` 分支上有（c43c0ee：`Registrar::
 - waddles「按名字换贴图」：5 个场景（叫 joshie 的、叫 joshiejack 和 darkosto 的、叫 girafi 的幼体、别的名字、起了名的企鹅画出来换了贴图）。删之前 waddles 共 45 个。
 
 备注：名字以 `jar_` 开头的测试，以及 mods/waddles/tests/jar_waddles.rs、crates/audio/tests/jar_waddles_sounds.rs 里的测试，要读本机的模组 jar。按踩坑记录，这类测试在 CI 上可能找不到文件就直接返回、空跑也算通过。本表只核对了测试存在，没有核对它们找不到 jar 时会不会失败。
+
+## 14.2 收尾自查（主代理一次，不派审查子代理）
+
+通读 `git diff origin/main...HEAD` 的 crates、mods 部分（56 个文件），对着 14.1 的对照表看了每个场景的测试都在、没有被削弱的测试（没有 `#[ignore]`、没有改旧断言，旧测试只跟着接口改了 `Herd::load(None)`、`Kind::count()`、`k.index()` 的写法）。
+
+查的点和结论：
+
+- `Kind` 改成编号后的 `match`：原有种类的分支都写关联常量（`Kind::Cow`）或 `use kind::names::*`；`look()`、`animate()`、掉落的穷举 `match` 补了通配分支，注释写明模组类型到不了。裸名字被当成绑定的情况要看编译警告，14.4 合 main 后编译时一起看（`unreachable pattern`、`non_snake_case`）。结论：没问题。
+- 没有模组注册时各条路径：`spec()` 下标在 23 以内直接取原表；受惊速度 `panic_speed` 对原有种类仍是 `spec.panic.max(1.2)`；求偶速度取 `spec.mate`，原有种类都是 1.0；`locals` 没装生成表时走 `builtin_locals`，五个带的名单逐项和原来一样；`Herd::load` 没有模组类型、没有登记时 `modded` 是 None，`frame` 不进模组分支；刷怪蛋 `of_spawn_egg` 对原有种类等于原来的去后缀查名。结论：一样。
+- 读档遇到没注册的名字：`save.rs` 先按名字数一遍写警告，`MobData::back` 查不到名字返回 None 被滤掉，不崩，存档文件本身不改（下次保存时这些生物不在了，这是规格写明的行为）。结论：不崩。
+- 模组类型编号越界：`spec()` 越界给 `UNKNOWN` 空表；`types::get` 用 `checked_sub` 加 `get`；计数表按 `Kind::count()` 建，`count_alive` 的生物都来自已装的类型；`Ctx::count` 用 `get`。结论：不崩。
+- 图集加长后原有皮的位置：模组贴图接在原图集下面（只加高、宽不变），原有皮的像素位置不动；显卡里 UV 是像素，按图集实际大小归一（gfx `mobs.rs` 的 `atlas = 1/extent`），加高不影响原有的。结论：不变。
+- 渲染器回答没声明的贴图：换成声明的第一张、同一个名字只警告一次；连一张都没声明时用缺失贴图；模型对不上任何层时警告一次、不画。结论：不崩。
+- 模组生物加载出错（渲染器工厂返回错误、层的零件多于 `MAX_JOINTS`）：`Herd::load` 里 `panic!`，客户端启动时崩，日志写明是哪个类型。Waddles 不会走到；属于模组本身写错，和注册出错一样停在启动，只是用 panic 而不是返回错误。结论：记 debt。
+- Waddles 数值和 jar 字节码抽查（javap 读 0.15.0 的 jar）：`PenguinRegistry` 的 0.4×0.95、追踪 64、眼高 0.9；`AdeliePenguinEntity` 的 Goal 和参数（Float、Panic 1.5、Breed 0.8、AvoidEntity 北极熊 6/1.0/1.2、Tempt 1.0、FollowParent 1.1、Stroll 1.0、LookAtPlayer 6、RandomLookAround）和属性 8.0、0.16；`PenguinModel` 的 8 个零件（贴图偏移、方块、位置、旋转、两处 `mirror`）和 `setupAnim` 的常数（幼体头和喙 y+1.5、z−1.5，1.3324、1.4、6.0、1.2、π、0.6662）；`PenguinRenderer` 的贴图名（adelie、adelie_child 和几个按名字的）和影子 0.5。结论：都对得上。
+
+只改三类（会崩、坏存档、展示看得出）：本次自查没有要改的；顺手修的三处（modjar 表头、模组物品语言键、方块面暂存区）在发现时已经各自提交。
