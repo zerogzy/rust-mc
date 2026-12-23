@@ -1,5 +1,72 @@
 # 审查记录
 
+## 7.1 场景对照表
+
+两份规格一共 47 个场景（`client-render-extensions` 21 个、`carryon` 26 个）。测试文件简写：
+
+- A = `crates/client/src/scenario_client_render_extensions.rs`
+- B = `crates/modapi/tests/scenario_client_render_extensions.rs`
+- C = `mods/carryon/tests/scenario_carryon.rs`
+- D = `crates/client/src/scenario_carryon.rs`
+- E = `crates/modlist/tests/scenario_mod_loading.rs`
+
+### client-render-extensions
+
+| 需求 | 场景 | 测试 |
+|---|---|---|
+| 画手之前的事件 | 先主手后副手 | A `hand_event_main_then_off` |
+| | 不取消时和原来一样 | A `hand_event_noop_same_as_before` |
+| | 取消以后不画手 | A `hand_event_cancel_hides_arm` |
+| | 取消以后自己画的留着 | A `hand_event_cancel_keeps_own_drawing` |
+| | 第三人称不触发 | A `hand_event_not_in_third_person` |
+| | 旁观模式不触发 | A `hand_event_not_in_spectator` |
+| 世界画图接口 | 画一个方块 | A `world_graphics_block` |
+| | 画物品模型 | A `world_graphics_item` |
+| | 层里画的不带手的标记 | A `world_graphics_layer_not_hand` |
+| | 画实体 | A `world_graphics_entity` |
+| 玩家模型的层 | 第三人称调用一次 | A `layer_called_once_third_person` |
+| | 层的先后 | B `layer_order` |
+| | 第一人称不调用 | A `layer_not_called_first_person` |
+| | 旁观模式不调用 | A `layer_not_called_spectator` |
+| | 层的 id 重复 | B `layer_duplicate_id` |
+| 玩家模型姿势的后处理 | 改右臂 | A `setup_anim_sets_right_arm` |
+| | 处理器的先后 | A `setup_anim_in_order` |
+| | 没有处理器时不变 | A `setup_anim_none_unchanged` |
+| | 画出来的手臂跟着改 | A `setup_anim_drawn_arm_follows` |
+| 渲染时能读的玩家状态 | 潜行 | A `render_state_crouching` |
+| | 读到数据附件 | A `render_state_reads_attachment` |
+
+### carryon
+
+| 需求 | 场景 | 测试 |
+|---|---|---|
+| Carry On 在模组列表里 | 列表里有 Carry On | E `list_has_carryon` |
+| | 不放 jar 也能启动 | D `starts_without_carryon_jar` |
+| Carry On 的按键 | 出现在按键设置里 | 第 6 组 |
+| 搬起的条件看按键 | 默认设置下潜行右键搬起 | 第 6 组 |
+| | 不按键搬不起来 | 第 6 组 |
+| | 改绑以后只潜行搬不起来 | 第 6 组 |
+| | 改绑以后按新键搬起 | 第 6 组 |
+| | 解绑以后看潜行 | 第 6 组 |
+| 不装时搬不起来 | 不装时右键照常 | D `without_carryon_sneak_click_does_not_lift` |
+| | 已经搬着的还能放下 | D `without_carryon_carried_chest_can_be_placed` |
+| 第一人称的画法 | 搬着熔炉 | C `first_person_furnace` |
+| | 搬着箱子 | C `first_person_chest` |
+| | 两只手各画一遍 | C `first_person_both_hands` |
+| | 搬着动物 | C `first_person_beast` |
+| | 没搬东西 | C `first_person_nothing` |
+| 第三人称的层 | 站着搬熔炉 | C `layer_standing_furnace` |
+| | 潜行搬熔炉 | C `layer_crouching_furnace` |
+| | 游泳姿势搬熔炉 | C `layer_swimming_furnace` |
+| | 站着搬箱子 | C `layer_standing_chest` |
+| | 搬着动物 | C `layer_beast` |
+| | 没搬东西 | C `layer_nothing` |
+| 手臂姿势 | 站着搬熔炉 | C `arms_standing_furnace` |
+| | 潜行搬熔炉 | C `arms_crouching_furnace` |
+| | 搬着羊 | C `arms_sheep` |
+| | 游泳姿势不改 | C `arms_swimming_unchanged` |
+| | 没搬东西不改 | C `arms_nothing_unchanged` |
+
 ## 1.3 规格和 jar 字节码的核对
 
 用 JDK 17 `javap -c -p -constants` 读 `carryon-neoforge-26.3-2.12.4.jar`（379,779 字节，sha1 `c30988f6…7165`），反汇编结果只放在会话临时目录。读了这些类：`events.ClientEvents`、`client.render.CarriedObjectRender`、`client.render.CarryRenderHelper`、`client.render.CarryingItemRenderLayer`、`client.render.ICarryOnRenderState`、`mixin.HumanoidModelMixin`、`mixin.EntityRendererMixin`、`mixin.AvatarRendererMixin`、`mixin.PlayerRenderStateMixin`、`client.keybinds.CarryOnKeybinds`、`CarryOnCommonClient`、`events.ModClientEvents`、`utils.SizeHelper`。
