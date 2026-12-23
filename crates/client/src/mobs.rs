@@ -328,7 +328,10 @@ impl Herd {
         let skin = (y..y + h).flat_map(|y| (x..x + w).map(move |x| (x, y))).flat_map(|(x, y)| img.get(x, y)).collect();
         let mut models = MobModels { vertices, skins: gfx::Skin { width: img.width, height: img.height, pixels: img.pixels } };
         // 模组登记的层和渲染器接在内置的后面（mod-entities design.md D10）
-        let modded = content.map(|c| crate::modmobs::ModMobs::load(c, &mut models.vertices, &mut models.skins).unwrap_or_else(|e| panic!("加载模组生物模型失败：{e}")));
+        // 注册了类型却一个渲染器都没登记的，也要走一遍（给没有渲染器的类型写警告）
+        let empty = modapi::client::entity::EntityRenderContent::default();
+        let modded = (content.is_some() || Kind::all().any(|k| !k.is_builtin()))
+            .then(|| crate::modmobs::ModMobs::load(content.unwrap_or(&empty), &mut models.vertices, &mut models.skins).unwrap_or_else(|e| panic!("加载模组生物模型失败：{e}")));
         (Self { rigs, names, skins, buckets, clock: 0.0, hen: (hen.0, (w, h, skin)), modded }, models)
     }
 
@@ -365,6 +368,14 @@ impl Herd {
                 }
             }
             let (s, b) = light(pos.x.floor() as i32, (pos.y + m.height() * 0.5).floor() as i32, pos.z.floor() as i32);
+            if !m.kind.is_builtin() {
+                // 模组生物走自己的模型和渲染器（mod-entities design.md D10）
+                if let Some(mm) = &mut self.modded {
+                    let light = if m.glow > 0 { [1.0, 1.0] } else { [s as f32 / 15.0, b as f32 / 15.0] };
+                    total += mm.push(m, rel, place, pt, self.clock, near, light, &mut out.bones);
+                }
+                continue;
+            }
             let look = look(m, night);
             let Some(&model) = self.names.get(look.model) else { continue };
             let rig = &self.rigs[model];
@@ -409,7 +420,16 @@ impl Herd {
                 out.casters.push(MobDraw { count: near.len() as u32, ..draw });
             }
         }
+        if let Some(mm) = &mut self.modded {
+            mm.flush(&mut out);
+        }
         out
+    }
+
+    /// 加载好的模组生物（mod-entities design.md D10）；既没有模组类型、也没有模组登记层和渲染器时是 None。
+    #[allow(dead_code)] // 场景测试用
+    pub(crate) fn modded(&self) -> Option<&crate::modmobs::ModMobs> {
+        self.modded.as_ref()
     }
 
     /// 鸡笼界面里跟着鼠标转的鸡（renderEntityInInventoryFollowsMouse，大小 29）：w×h 像素的图。look = 鼠标在左 / 上多少（atan 过的）。
