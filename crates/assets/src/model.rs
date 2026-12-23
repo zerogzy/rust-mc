@@ -58,8 +58,6 @@ pub struct RawModel {
     pub ao: Option<bool>,
     pub side_light: Option<bool>,
     display: HashMap<String, Display>,
-    /// NeoForge 的 `render_type`（去掉命名空间：`cutout`、`translucent`……）。
-    render_type: Option<String>,
 }
 
 /// 模型 `name` 是模组 jar 里的（命名空间不是 `minecraft`）。
@@ -105,7 +103,6 @@ pub fn parse(v: &Value) -> RawModel {
     let mut m = RawModel { parent: v["parent"].as_str().map(|s| strip(s).to_string()), ..Default::default() };
     m.ao = v["ambientocclusion"].as_bool();
     m.side_light = v["gui_light"].as_str().map(|s| s == "side");
-    m.render_type = v["render_type"].as_str().map(|s| s.rsplit(':').next().unwrap_or(s).to_string());
     for (k, t) in v["textures"].as_object().into_iter().flatten() {
         let (name, force) = match t {
             Value::String(s) => (s.as_str(), false),
@@ -250,10 +247,6 @@ impl Models {
         out
     }
 
-    /// NeoForge `render_type`：自己没写的用父模型的。
-    pub fn render_type(&self, name: &str) -> Option<&str> {
-        self.chain(name).find_map(|m| m.render_type.as_deref())
-    }
 
     pub fn display(&self, name: &str, k: &str) -> Option<Display> {
         self.chain(name).find_map(|m| m.display.get(k).copied())
@@ -273,12 +266,19 @@ pub struct Tex {
 }
 
 impl Tex {
-    /// uv 矩形里有没有（全透明, 半透明）像素。
+    /// 模型面的 uv（0～16，可以左右、上下颠倒）盖住的区域里有没有（全透明, 半透明）像素：
+    /// 取四个值里的最小和最大（原版 `FaceBakery.computeMaterialTransparency`）。
+    fn face_transparency(&self, uv: [f32; 4]) -> (bool, bool) {
+        self.transparency(uv[0].min(uv[2]) / 16.0, uv[1].min(uv[3]) / 16.0, uv[0].max(uv[2]) / 16.0, uv[1].max(uv[3]) / 16.0)
+    }
+
+    /// uv 矩形里有没有（全透明, 半透明）像素。取整照原版 `SpriteContents.computeTransparency`：
+    /// 下界 floor、上界 ceil，不加容差；区间是空的一个像素也不看（算不透明，`NativeImage.computeTransparency`）；
+    /// 超出贴图的部分截掉（26.3 这时烘焙失败，见 vanilla-parity design.md D9）。
     fn transparency(&self, u0: f32, v0: f32, u1: f32, v1: f32) -> (bool, bool) {
-        let lo = |a: f32, n: u32| ((a * n as f32 + 1e-4).floor().max(0.0) as u32).min(n - 1);
-        let hi = |a: f32, n: u32| ((a * n as f32 - 1e-4).ceil().max(1.0) as u32).min(n);
-        let (x0, y0) = (lo(u0, self.w), lo(v0, self.h));
-        let (x1, y1) = (hi(u1, self.w).max(x0 + 1), hi(v1, self.h).max(y0 + 1));
+        let at = |a: f32, n: u32| (a.max(0.0) as u32).min(n);
+        let (x0, y0) = (at((u0 * self.w as f32).floor(), self.w), at((v0 * self.h as f32).floor(), self.h));
+        let (x1, y1) = (at((u1 * self.w as f32).ceil(), self.w), at((v1 * self.h as f32).ceil(), self.h));
         let (mut none, mut half) = (false, false);
         for f in 0..self.frames {
             for y in y0..y1 {
@@ -371,13 +371,9 @@ pub fn bake(models: &Models, tex: &HashMap<String, Tex>, name: &str, x: i32, y: 
     let mut out = Vec::new();
     let m = Mat3::from_rotation_y(-(y as f32).to_radians()) * Mat3::from_rotation_x(-(x as f32).to_radians());
     let turned = x != 0 || y != 0;
-    // 面画在哪一层：模型写了 render_type 的照它，没写的按贴图里有没有透明像素
-    let layer_of = |none: bool, half: bool, force: bool| match models.render_type(name) {
-        Some("translucent") => (false, true),
-        Some("cutout" | "cutout_mipped") => (true, false),
-        Some("solid") => (false, false),
-        _ => (none && !half && !force, half || force),
-    };
+    // 面画在哪一层：按这个面 uv 盖住的像素有没有透明的（原版 `FaceBakery.computeMaterialTransparency`），
+    // 不读 render_type（26.3 和 NeoForge 都不读）
+    let layer_of = |none: bool, half: bool, force: bool| (none && !half && !force, half || force);
     if let Some(quads) = models.chain(name).find_map(|m| m.quads.as_ref()) {
         free_quads(models, tex, name, quads, m, turned, &mut out);
     }
@@ -400,7 +396,7 @@ pub fn bake(models: &Models, tex: &HashMap<String, Tex>, name: &str, x: i32, y: 
                 continue;
             }
             let uv = f.uv.unwrap_or_else(|| default_uv(e.from, e.to, d));
-            let (none, half) = t.transparency(uv[0].min(uv[2]) / 16.0, uv[1].min(uv[3]) / 16.0, uv[0].max(uv[2]) / 16.0, uv[1].max(uv[3]) / 16.0);
+            let (none, half) = t.face_transparency(uv);
             let uvm = (uvlock && turned).then(|| {
                 let action = m * uv_frame(d);
                 let side = nearest_dir(action * Vec3::Z).unwrap_or(d);
@@ -491,5 +487,62 @@ fn free_quads(models: &Models, tex: &HashMap<String, Tex>, name: &str, quads: &[
             translucent: half || force,
             inside_out: false,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Tex;
+
+    /// 16×16、`frames` 帧的贴图，全不透明，`holes` 里的 (帧, x, y) 设成给的透明度。
+    fn tex(frames: u32, holes: &[(u32, u32, u32, u8)]) -> Tex {
+        let mut alpha = vec![255u8; (16 * 16 * frames) as usize];
+        for &(f, x, y, a) in holes {
+            alpha[((f * 16 + y) * 16 + x) as usize] = a;
+        }
+        Tex { layer: 0, scale: [1.0, 1.0], w: 16, h: 16, frames, alpha }
+    }
+
+    /// uv 不在像素边界上：下界 floor、上界 ceil，只盖住一部分的像素也算。
+    #[test]
+    fn transparency_floor_ceil() {
+        let t = tex(1, &[(0, 2, 0, 0)]);
+        assert_eq!(t.face_transparency([2.5, 0.0, 3.5, 1.0]), (true, false), "下界 2.5 取 floor 盖住第 2 列");
+        let t = tex(1, &[(0, 4, 0, 0)]);
+        assert_eq!(t.face_transparency([2.5, 0.0, 4.5, 1.0]), (true, false), "上界 4.5 取 ceil 盖住第 4 列");
+        assert_eq!(t.face_transparency([0.0, 0.0, 4.00001, 1.0]), (true, false), "上界刚过 4 也盖住第 4 列，不加容差");
+        assert_eq!(t.face_transparency([0.0, 0.0, 4.0, 1.0]), (false, false), "上界正好 4 不盖住第 4 列");
+        let t = tex(1, &[(0, 0, 3, 128)]);
+        assert_eq!(t.face_transparency([0.0, 2.5, 1.0, 3.5]), (false, true), "v 方向同样 floor、ceil");
+    }
+
+    /// uv 宽或高为 0、落在像素边界上：一个像素也不看，算不透明（`NativeImage.computeTransparency` 的循环不进）。
+    #[test]
+    fn transparency_empty_range() {
+        let t = tex(1, &[(0, 0, 0, 0), (0, 4, 0, 0), (0, 15, 15, 128)]);
+        assert_eq!(t.face_transparency([0.0, 0.0, 0.0, 0.0]), (false, false));
+        assert_eq!(t.face_transparency([4.0, 0.0, 4.0, 16.0]), (false, false));
+        assert_eq!(t.face_transparency([0.0, 16.0, 16.0, 16.0]), (false, false));
+        assert_eq!(t.face_transparency([16.0, 0.0, 16.0, 16.0]), (false, false));
+        assert_eq!(t.face_transparency([4.5, 0.0, 4.5, 1.0]), (true, false), "不在边界上的 0 宽：floor、ceil 盖住第 4 列");
+    }
+
+    /// uv 左右、上下颠倒时取最小和最大。
+    #[test]
+    fn transparency_reversed_uv() {
+        let t = tex(1, &[(0, 5, 6, 0)]);
+        assert_eq!(t.face_transparency([8.0, 8.0, 4.0, 4.0]), (true, false));
+        assert_eq!(t.face_transparency([8.0, 4.0, 4.0, 8.0]), (true, false));
+        assert_eq!(t.face_transparency([4.0, 8.0, 8.0, 4.0]), (true, false));
+        assert_eq!(t.face_transparency([16.0, 16.0, 8.0, 8.0]), (false, false), "没盖住 (5,6)");
+    }
+
+    /// 动画贴图只有第二帧有半透明像素也算半透明。
+    #[test]
+    fn transparency_second_frame() {
+        let t = tex(2, &[(1, 7, 7, 128)]);
+        assert_eq!(t.face_transparency([0.0, 0.0, 16.0, 16.0]), (false, true));
+        assert_eq!(t.face_transparency([6.0, 6.0, 8.0, 8.0]), (false, true));
+        assert_eq!(t.face_transparency([0.0, 0.0, 4.0, 4.0]), (false, false));
     }
 }
