@@ -13,8 +13,9 @@
 ## 1. 文档和基线（不写场景测试：只有文档和数字）
 
 - [x] 1.1 文档（单独提交）：`docs/总纲/计划.md`「架构」第 10 节讲事件总线的那一条，加上"处理器 panic 时不接住，游戏崩溃，照 NeoForge 事件总线（接住、记日志、原样再抛）；往外传之前写一条含模组 ID 和事件名的日志"，以及"破坏、放置事件里命令的执行时机见 OpenSpec 变更 `vanilla-parity` 的 design.md D7、D8"。验证：`git show --stat HEAD` 只有 `docs/总纲/计划.md`；文字和 design.md D1 一致。
-- [ ] 1.2 准备对照用的 main：`git -C ..\rust-mc-wt\main checkout --detach main`（没有这个 worktree 就 `git worktree add --detach ..\rust-mc-wt\main main`），把 `run/presets/上次.json`、`run/mods/`、`shaders/vanilla/` 复制过去（只复制）。在那里编产品配置的 `bench_hooks` 和 `client`（`cargo build --release -p bench_hooks -p client`），再用 `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1`、`CARGO_PROFILE_RELEASE_LTO=fat`、`CARGO_TARGET_DIR=<系统临时目录>\rmc-test-vp-main-fat` 编一个 `bench_hooks`，这个 exe 留到收尾。验证：三个 exe 都在，`bench.md` 记下 main 的提交号和三条命令。
+- [x] 1.2 准备对照用的 main：`git -C ..\rust-mc-wt\main checkout --detach main`（没有这个 worktree 就 `git worktree add --detach ..\rust-mc-wt\main main`），把 `run/presets/上次.json`、`run/mods/`、`shaders/vanilla/` 复制过去（只复制）。在那里编产品配置的 `bench_hooks` 和 `client`（`cargo build --release -p bench_hooks -p client`），再用 `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1`、`CARGO_PROFILE_RELEASE_LTO=fat`、`CARGO_TARGET_DIR=<系统临时目录>\rmc-test-vp-main-fat` 编一个 `bench_hooks`，这个 exe 留到收尾。验证：三个 exe 都在，`bench.md` 记下 main 的提交号和三条命令。
 - [ ] 1.3 量波动，定判法（design.md D11）。挖方块已有记录（3.6%），判法是 cgu1 + fat LTO。爆炸、自然生成、随机刻、客户端的平均帧时间、1% 低帧、启动、进世界没记过：先看归档的 `openspec/changes/archive/2026-12-23-mod-registry/bench.md` 第 5.3、5.4 节里同一份代码两个 exe 的数字够不够算出这几项的波动；不够的，在 main 的 worktree 里多编一个只加了一个不调用的函数的产品配置 exe（改动不提交），两个 exe 交替跑 7 轮，取各 exe 中位数之间的差。把波动记进 `docs/bench-noise.md`（单独提交），逐项按"线不小于波动的两倍用产品配置，否则用 cgu1 + fat LTO"定判法，写在本任务下面。验证：`docs/bench-noise.md` 里这几项都有一行；本任务下面逐项写着判法；`bench.md` 里有 main 各项的基线数字。
+  冲刺（`docs/冲刺.md`，2026-12-24 用户让本变更照它做）：不做完，欠的记在 `debt.md`「性能验收」。
 
 ## 2. 处理器出错和调用顺序（能力 `mod-events` 的「处理器出错」「处理器的调用顺序」）
 
@@ -23,6 +24,7 @@
 - [x] 2.3 实现（design.md D1）：`world::log::error`；`Hooks` 记下模组 ID 列表；`Hooks::fire` 里的守卫。单元测试：遗留处理器 panic 时日志写"内置"；命令引起的第二层事件里 panic 时只写一条（design.md D1，命令在 `fire` 返回以后才执行）；`no_handlers_no_alloc` 照样通过。验证：`cargo test -p sim --lib --test scenario_mod_events` 通过；提交前 `cargo test -p sim`、`cargo test -p world` 通过。
 - [x] 2.4 提交前自查：对照规格这两条需求，每个场景都有测试、注释按「能力 / 需求 / 场景名」；`git diff` 里测试文件的删除行没有改弱断言；稳定性能必查项逐条过。验证：查出的问题已改掉。
 - [ ] 2.5 这一组提交后量一次（design.md D11）：`bench_hooks` 四项，和 main 比，各按 1.3 定的判法（用 cgu1 + fat LTO 的，本分支编到 `rmc-test-vp-branch-fat`，这个 exe 留着给第 6 组当对照）。验证：`bench.md` 里有这一组四项的数字，都在线内；没过线的已经在这一组处理，或者连续 3 次改动都看不出差别后报告了用户。
+  冲刺：爆炸超线、三次改动看不出差别（`bench.md` 第 3 节），不再处理，记在 `debt.md`「性能验收」，收尾报告里报告用户。
 
 ## 3. 玩家每刻事件和死着的玩家（能力 `mod-events` 的「玩家每刻事件（含死着、睡着）」「死着的玩家照常收到命令」；原来的「玩家每刻事件」删掉）
 
@@ -106,6 +108,7 @@
 - [x] 9.4 改之后再导出一次（`rmc-test-vp-layers-after.tsv`），和 9.1 的比，把换了层的面按模型列进 `review.md`（哪个模型、哪个面、从哪层到哪层），测完删掉两个临时文件。验证：`review.md` 里有这张表（没有换层的也写明"没有"）。
 - [x] 9.5 提交前自查（同 2.4 的三项）。验证：查出的问题已改掉。
 - [ ] 9.6 这一组提交后量一次（design.md D11）：先 `cargo build --release -p client`，看 `client.exe` 的修改时间是刚才；客户端启动、进世界、平均帧时间、1% 低帧，和 main 比，按 1.3 定的判法。验证：`bench.md` 里有这一组的数字，在线内；没过线的已经在这一组处理，或者连续 3 次改动都看不出差别后报告了用户。
+  冲刺：只跑了一批产品配置（数字记在 `bench.md` 第 5 节），fat 对照不做，记在 `debt.md`「性能验收」。
 - [x] 9.7 源码对照：对照 design.md D9 列的源文件。验证：`review.md` 里有这一组的对照意见和处理。
 
 ## 10. 收尾
