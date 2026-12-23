@@ -41,7 +41,9 @@
 # worktree 编的 main 客户端」），用 worktree 编的要先把这几样复制过去。
 # 两种基准都在跑完后再算一次两个 exe 的 SHA256，跑的过程中被重新编译过就不出结论。
 #
-# 输出：进度写到屏幕（Write-Host），最后的 Markdown 写到标准输出；给了 -Out 就同时写进那个文件（文件不能已经存在）。
+# 输出：进度写到标准错误，最后的 Markdown 写到标准输出；给了 -Out 就同时写进那个文件（文件不能已经存在）。
+# Markdown 里的路径写成相对主工作区上一级目录的（rust-mc\target\...、rust-mc-wt\main\target\...），系统临时目录写成 %TEMP%\，
+# 贴进 bench.md 推到公开仓库时不带本机的用户目录。
 # 拿不准的输入（参数缺了、路径不存在、两个 exe 一样、参数里有 cmd 的特殊字符、读不出数字……）一律非 0 退出。
 
 #Requires -Version 7
@@ -75,7 +77,8 @@ function Stop-Usage([string]$Why) {
     [Console]::Error.WriteLine('用法见 tools/bench/bench.ps1 开头的注释。')
     exit 1
 }
-function Write-Status([string]$Text) { Write-Host $Text }
+# 进度写到标准错误：标准输出只放最后的 Markdown，重定向（> x.md）或被别的程序抓输出时不混在一起
+function Write-Status([string]$Text) { [Console]::Error.WriteLine($Text) }
 
 # ---------- 检查输入 ----------
 foreach ($pair in @(@('BaseExe', $BaseExe), @('BaseLabel', $BaseLabel), @('NewExe', $NewExe), @('NewLabel', $NewLabel))) {
@@ -213,6 +216,14 @@ function Test-UserFiles {
 $worktrees = @(& git -C $repo worktree list --porcelain | Where-Object { $_ -like 'worktree *' } | ForEach-Object { $wt = $_.Substring(9).Replace('/', '\'); [IO.Path]::GetFullPath($wt) })
 if ($LASTEXITCODE -ne 0 -or -not $worktrees.Count) { Stop-Usage "列不出 $repo 的 worktree（git worktree list 失败）" }
 $watchDirs = @($worktrees + [IO.Path]::GetFullPath((Join-Path $worktrees[0] '..\rust-mc-wt')) | Sort-Object -Unique | ForEach-Object { $_.TrimEnd('\') + '\' })
+# 输出里的路径：主工作区上一级目录下的写相对路径，系统临时目录下的写 %TEMP%\，别的照原样
+$shownBase = [IO.Path]::GetFullPath((Join-Path $worktrees[0] '..')).TrimEnd('\') + '\'
+$shownTemp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
+function Format-ShownPath([string]$Path) {
+    if ($Path.StartsWith($shownTemp, [StringComparison]::OrdinalIgnoreCase)) { return '%TEMP%\' + $Path.Substring($shownTemp.Length) }
+    if ($Path.StartsWith($shownBase, [StringComparison]::OrdinalIgnoreCase)) { return $Path.Substring($shownBase.Length) }
+    $Path
+}
 
 function Get-Blockers {
     $found = [Collections.Generic.List[string]]::new()
@@ -536,8 +547,8 @@ foreach ($s in $sides) {
     $mtime = (Get-Item -LiteralPath $s.Exe).LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss')
     $argText = & $fmtArgs $s
     if (-not $argText) { $argText = '（无）' }
-    $rootText = if ($s.Root) { '，根目录 `' + $s.Root + '`' } else { '' }
-    $md.Add(('- {0} `{1}`：`{2}`（修改时间 {3}，SHA256 `{4}`），参数 `{5}`{6}。' -f $role, $s.Label, $s.Exe, $mtime, $h.Substring(0, 12), $argText, $rootText))
+    $rootText = if ($s.Root) { '，根目录 `' + (Format-ShownPath $s.Root) + '`' } else { '' }
+    $md.Add(('- {0} `{1}`：`{2}`（修改时间 {3}，SHA256 `{4}`），参数 `{5}`{6}。' -f $role, $s.Label, (Format-ShownPath $s.Exe), $mtime, $h.Substring(0, 12), $argText, $rootText))
 }
 if ($kind -eq 'client') { $md.Add("- 两边 ``run\presets\上次.json`` 内容一样（SHA256 ``$presetHash``），``shaders\vanilla\``、``run\mods\`` 的文件一样；每次运行后 ``上次.json``、``run\options.json`` 的修改时间都没变。") }
 if ($disturbed.Count) { $md.Add("- 作废的轮（跑完时有别的负载）：$(@($disturbed | ForEach-Object { "第 $($_.Round) 轮（$($_.Disturbed.TrimEnd('；'))）" }) -join '、')，已补跑，不进下表。") }
