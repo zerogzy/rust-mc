@@ -75,6 +75,12 @@ impl Edits<'_> {
         if !movable(id, creative) {
             return None;
         }
+        Some((id, self.take_block(p, id)))
+    }
+
+    /// 整格拿走（`lift` 和 `Cmd::RemoveBlock` 共用，不看能不能搬）：照 `removeBlockEntity` 加 `removeBlock(pos, false)`，
+    /// 先拿掉方块实体（开着的人数归零、解开连线、通知比较器），再换成流体留下的方块。什么都不掉。
+    fn take_block(&mut self, p: IVec3, id: BlockId) -> Option<BlockEntity> {
         let mut inside = self.lv.entities.remove(&p);
         if let Some(b) = &mut inside {
             b.viewers = 0;
@@ -87,7 +93,32 @@ impl Edits<'_> {
         self.analog_changed(p);
         let left = self.leftover(id);
         self.set(p, left);
-        Some((id, inside))
+        inside
+    }
+
+    /// `Cmd::RemoveBlock`（mod-interaction-events D9）：整格拿走，不看能不能搬，不掉东西、不触发破坏和掉落事件。
+    pub(crate) fn remove_block(&mut self, p: IVec3) {
+        let id = self.get(p);
+        self.take_block(p, id);
+    }
+
+    /// `Cmd::SetBlockEntity`（D9）：照 `setBlockAndUpdate` 加 `BlockEntity.loadStatic` 摆一格。给了内容就装回（开着的人数
+    /// 归零）；没给内容而这个状态带方块实体，建一个新的空的（照 setBlock 时 `newBlockEntity`）；状态不带方块实体而给了内容，
+    /// 方块照摆、内容丢掉、写一条含位置的警告。
+    pub(crate) fn set_block_entity(&mut self, p: IVec3, state: BlockId, inside: Option<&BlockEntity>) {
+        let has = crate::level::has_entity_at(state);
+        let inside = match inside {
+            Some(_) if !has => {
+                world::log::warn(format!("SetBlockEntity：({},{},{}) 的方块 {} 不带方块实体，给的内容丢掉", p.x, p.y, p.z, reg().block(state).name));
+                None
+            }
+            Some(b) => Some(BlockEntity { viewers: 0, ..b.clone() }),
+            None => None,
+        };
+        self.set_load(p, state, &inside);
+        if has && inside.is_none() {
+            self.entity(p);
+        }
     }
 
     /// 把抱着的方块放下。

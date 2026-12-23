@@ -445,6 +445,9 @@ impl<'a> Edits<'a> {
                 Cmd::PlaySound { name, pos, volume, pitch } => self.lv.sound_at(pos, name.as_str(), volume, pitch),
                 // 生物的拿走、放回（D11）：这里手里没有 Mobs，进待办表，Mobs::run_level_cmds 在下一次生物更新之前做
                 c @ (Cmd::RemoveMob(_) | Cmd::AddMob { .. }) => self.lv.mob_cmds.push(c),
+                // 整格拿走、摆放（D9）
+                Cmd::RemoveBlock(p) => self.remove_block(p),
+                Cmd::SetBlockEntity { pos, state, entity } => self.set_block_entity(pos, state, entity.as_deref()),
                 c => self.lv.events.push(crate::level::Event::Cmd(c)),
             }
         }

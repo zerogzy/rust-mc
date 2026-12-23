@@ -743,6 +743,13 @@ impl<'w> Ctx<'w> {
     pub fn finish(self) -> (u64, Vec<Cmd>) {
         (self.rng, self.cmds)
     }
+
+    /// 读一格的方块实体（照 `Level.getBlockEntity`，mod-interaction-events design.md D8）：箱子里的物品、熔炉的进度、
+    /// 告示牌的字、附件……只读；那一格没有方块实体（或这个触发点不带方块实体表）时是 None。读到的是这一刻命令执行之前的样子。
+    /// 要带走的 `clone` 一份包进 `Arc`，交给 `Cmd::SetBlockEntity`。
+    pub fn block_entity(&self, p: IVec3) -> Option<&'w crate::level::BlockEntity> {
+        self.data.entities?.get(&p)
+    }
 }
 
 /// 处理器交出的命令（design.md D6）。前三种由 sim 在触发处执行，其余是玩家命令，交给持有玩家数据的一方。
@@ -786,6 +793,12 @@ pub enum Cmd {
     /// 把一只生物放进世界（照 `ServerLevel.addFreshEntity`）：数据照给的，编号是新的，不触发生物生成事件。世界命令，最迟在
     /// 下一刻的生物更新之前生效。
     AddMob { mob: MobSnap, pos: DVec3 },
+    /// 整格拿走（照 `removeBlockEntity` 加 `removeBlock(pos, false)`，design.md D9）：方块实体去掉（连线解开、比较器知道），
+    /// 方块换成流体留下的那种（含水的留水，否则空气）。不掉东西、不触发破坏和掉落事件；邻居照常更新。世界命令。
+    RemoveBlock(IVec3),
+    /// 摆一格并装回方块实体（照 `setBlockAndUpdate` 加 `BlockEntity.loadStatic`，D9）：换成 `state`，给了内容就装回
+    /// （开着的人数归零）；`state` 不带方块实体而给了内容时方块照摆、内容丢掉、写一条含位置的警告。不触发放置事件。世界命令。
+    SetBlockEntity { pos: IVec3, state: BlockId, entity: Option<std::sync::Arc<crate::level::BlockEntity>> },
 }
 
 /// 一只生物的拷贝（`Cmd::AddMob` 用）：`Mob` 不能比较，照 [`Shared`] 的做法包一层、按指针比。
@@ -801,7 +814,7 @@ impl PartialEq for MobSnap {
 impl Cmd {
     /// 是玩家命令（要交给持有玩家数据的一方）。
     pub fn for_player(&self) -> bool {
-        !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..) | Cmd::SetData { holder: Holder::Level | Holder::BlockEntity(_), .. } | Cmd::PlaySound { .. } | Cmd::RemoveMob(_) | Cmd::AddMob { .. })
+        !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..) | Cmd::SetData { holder: Holder::Level | Holder::BlockEntity(_), .. } | Cmd::PlaySound { .. } | Cmd::RemoveMob(_) | Cmd::AddMob { .. } | Cmd::RemoveBlock(_) | Cmd::SetBlockEntity { .. })
     }
 
     /// `SetData` 命令。

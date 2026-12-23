@@ -319,3 +319,382 @@ fn remove_missing_mob_noop() {
     g.tick(1);
     assert_eq!(mob_state(&g), before, "再推进 1 刻世界里的生物也不该有变化");
 }
+
+// ================ 读方块实体、整格拿走、摆放并装回方块实体（design.md D8、D9） ================
+//
+// 约定：
+// - 场景前提里的箱子、熔炉直接写进测试世界（`g.world.set`）并把方块实体放进 `lv.entities`，不走放置；
+// - 处理器都挂在右键方块事件上，玩家用 `Game::right_click` 空手右键顶面，处理器交出的命令由 `Game::apply` →
+//   `Edits::run` → `Edits::exec` 执行（世界命令）；
+// - 处理器读到的方块实体、事件计数、要交出的摆放命令都放在本线程的 `thread_local!` 里，`game_be` 开头清空；
+// - "世界里没有新的掉落物"用上面的 [`dropped`]（`lv.events`、`mobs.out.events` 里的 `Pop`、`Throw`）。
+
+use modtest::{TEST_A, counter, stack};
+use sim::hooks::{BlockBroken, BlockDrops, BreakBlock, PlaceBlock};
+use sim::item::Slot;
+use sim::level::{BlockEntity, View};
+use world::blocks::reg;
+use world::{AIR, BlockId, STONE};
+
+thread_local! {
+    /// 处理器读到的方块实体：外层 None = 处理器还没读过；内层 None = 读到"没有"。
+    static SEEN: RefCell<Option<Option<BlockEntity>>> = const { RefCell::new(None) };
+    /// 破坏方块事件触发了几次。
+    static BREAKS: Cell<u32> = const { Cell::new(0) };
+    /// 掉落事件触发了几次。
+    static BLOCK_DROPS: Cell<u32> = const { Cell::new(0) };
+    /// 方块被破坏事件触发了几次。
+    static BROKEN: Cell<u32> = const { Cell::new(0) };
+    /// 放置事件触发了几次。
+    static PLACES: Cell<u32> = const { Cell::new(0) };
+    /// 搬运处理器（[`MOVE`]）把被点的那格摆到哪：(相对被点那格的偏移, 摆成的状态；None = 和原来一样)。
+    static MOVE_TO: Cell<Option<(IVec3, Option<BlockId>)>> = const { Cell::new(None) };
+    /// 摆放处理器（[`PLACE`]）要交出的那条摆放命令：(位置, 状态, 内容)。
+    static PLACE_CMD: RefCell<Option<(IVec3, BlockId, Option<Arc<BlockEntity>>)>> = const { RefCell::new(None) };
+}
+
+fn clear_be() {
+    SEEN.with(|s| *s.borrow_mut() = None);
+    for c in [&BREAKS, &BLOCK_DROPS, &BROKEN, &PLACES] {
+        c.with(|c| c.set(0));
+    }
+    MOVE_TO.with(|c| c.set(None));
+    PLACE_CMD.with(|c| *c.borrow_mut() = None);
+}
+
+fn bump(c: &'static std::thread::LocalKey<Cell<u32>>) {
+    c.with(|c| c.set(c.get() + 1));
+}
+
+fn count(c: &'static std::thread::LocalKey<Cell<u32>>) -> u32 {
+    c.with(Cell::get)
+}
+
+/// 处理器读到的方块实体；处理器没读过时直接失败。
+fn seen() -> Option<BlockEntity> {
+    SEEN.with(|s| s.borrow().clone()).expect("处理器应该在右键方块事件里读过方块实体")
+}
+
+/// 订阅破坏方块、掉落、方块被破坏、放置四个事件并计数。
+fn count_block_events(r: &mut Registrar) {
+    r.on::<BreakBlock>(Prio::Normal, |_, _| bump(&BREAKS));
+    r.on::<BlockDrops>(Prio::Normal, |_, _| bump(&BLOCK_DROPS));
+    r.on::<BlockBroken>(Prio::Normal, |_, _| bump(&BROKEN));
+    r.on::<PlaceBlock>(Prio::Normal, |_, _| bump(&PLACES));
+}
+
+/// 右键方块事件里读被点那一格的方块实体，记下来；不取消。
+fn init_read_be(r: &mut Registrar) {
+    r.on::<UseItemOn>(Prio::Normal, |ev, ctx| {
+        let be = ctx.block_entity(ev.pos).cloned();
+        SEEN.with(|s| *s.borrow_mut() = Some(be));
+    });
+}
+
+static READ_BE: ModDef = ModDef { id: "rmc_test_read_be", deps: &[], init: init_read_be };
+
+/// 右键方块事件里先交出"整格拿走被点那格"，再读那一格的方块实体，记下来；取消事件。
+fn init_remove_then_read(r: &mut Registrar) {
+    r.on::<UseItemOn>(Prio::Normal, |ev, ctx| {
+        ctx.cmd(Cmd::RemoveBlock(ev.pos));
+        let be = ctx.block_entity(ev.pos).cloned();
+        SEEN.with(|s| *s.borrow_mut() = Some(be));
+        ev.cancel = true;
+    });
+}
+
+static REMOVE_THEN_READ: ModDef = ModDef { id: "rmc_test_remove_then_read", deps: &[], init: init_remove_then_read };
+
+/// 计数破坏方块、掉落、方块被破坏、放置事件；右键方块事件里交出"整格拿走被点那格"并取消事件。
+fn init_take_block(r: &mut Registrar) {
+    count_block_events(r);
+    r.on::<UseItemOn>(Prio::Normal, |ev, ctx| {
+        ctx.cmd(Cmd::RemoveBlock(ev.pos));
+        ev.cancel = true;
+    });
+}
+
+static TAKE_BLOCK: ModDef = ModDef { id: "rmc_test_take_block", deps: &[], init: init_take_block };
+
+/// 计数那四个事件；右键方块事件里读被点那格的方块实体（记下来），交出拿走它的命令，再交出按 [`MOVE_TO`] 在别处摆放、
+/// 带上读到的内容的命令；取消事件。
+fn init_move(r: &mut Registrar) {
+    count_block_events(r);
+    r.on::<UseItemOn>(Prio::Normal, |ev, ctx| {
+        let be = ctx.block_entity(ev.pos).cloned();
+        SEEN.with(|s| *s.borrow_mut() = Some(be.clone()));
+        let (off, state) = MOVE_TO.with(Cell::get).expect("测试要先设 MOVE_TO");
+        ctx.cmd(Cmd::RemoveBlock(ev.pos));
+        ctx.cmd(Cmd::SetBlockEntity { pos: ev.pos + off, state: state.unwrap_or(ev.state), entity: be.map(Arc::new) });
+        ev.cancel = true;
+    });
+}
+
+static MOVE: ModDef = ModDef { id: "rmc_test_move", deps: &[], init: init_move };
+
+/// 计数那四个事件；右键方块事件里交出 [`PLACE_CMD`] 里的那条摆放命令（只交一次）并取消事件。
+fn init_place(r: &mut Registrar) {
+    count_block_events(r);
+    r.on::<UseItemOn>(Prio::Normal, |ev, ctx| {
+        if let Some((pos, state, entity)) = PLACE_CMD.with(|c| c.borrow_mut().take()) {
+            ctx.cmd(Cmd::SetBlockEntity { pos, state, entity });
+        }
+        ev.cancel = true;
+    });
+}
+
+static PLACE: ModDef = ModDef { id: "rmc_test_place", deps: &[], init: init_place };
+
+/// 建一局并清空本区块的记录。
+fn game_be(mods: &[&ModDef], rules: &RulesDir) -> Game {
+    let g = game(mods, rules);
+    clear_be();
+    g
+}
+
+/// 按带属性的名字取方块状态；每个写出的属性都要真的取到这个值（`reg().parse` 遇到写错的属性会悄悄忽略）。
+fn state(name: &str) -> BlockId {
+    modtest::install_test_mods();
+    let id = reg().parse(name).unwrap_or_else(|| panic!("注册表里查不到方块状态 {name}"));
+    if let Some((_, rest)) = name.split_once('[') {
+        for kv in rest.trim_end_matches(']').split(',') {
+            let (k, v) = kv.split_once('=').unwrap_or_else(|| panic!("{name} 的属性 {kv} 写错了"));
+            assert_eq!(reg().get(id, k), Some(v), "方块状态 {name} 的属性 {k} 应该是 {v}");
+        }
+    }
+    id
+}
+
+const CHEST_N: &str = "chest[facing=north,type=single,waterlogged=false]";
+
+/// 27 格的箱子格子：第 0 格 3 个圆石、第 5 格 1 把铁剑，其余空。
+fn chest_items() -> Vec<Slot> {
+    let mut v = vec![None; 27];
+    v[0] = Some(stack("cobblestone", 3));
+    v[5] = Some(stack("iron_sword", 1));
+    v
+}
+
+/// 场景前提：把 `p` 写成 `s`，并在 `lv.entities` 里放上方块实体 `be`。
+fn put_with(g: &mut Game, p: IVec3, s: BlockId, be: BlockEntity) {
+    g.world.set(p, s);
+    g.lv.entities.insert(p, be);
+    assert_eq!(g.world.block(p), s, "前提：{p} 是 {}", reg().full_name(s));
+}
+
+/// 场景前提：`p` 放一个朝北的单个箱子，第 0 格 3 个圆石、第 5 格 1 把铁剑。
+fn chest_at(g: &mut Game, p: IVec3) {
+    put_with(g, p, state(CHEST_N), BlockEntity { items: chest_items(), ..Default::default() });
+}
+
+/// 空手右键 `p` 的顶面（`Game::right_click`）。
+fn click(g: &mut Game, p: IVec3) -> modtest::Fired {
+    g.right_click(p, sim::place::UP, p.as_dvec3() + DVec3::new(0.5, 1.0, 0.5))
+}
+
+// ---------------- 处理器读方块实体 ----------------
+
+// world-access / 处理器读方块实体 / 箱子里的物品
+#[test]
+fn read_be_chest_items() {
+    let rules = RulesDir::new();
+    let mut g = game_be(&[&READ_BE], &rules);
+    let p = IVec3::new(3, 64, 0);
+    chest_at(&mut g, p);
+    click(&mut g, p);
+    let be = seen().expect("处理器应该读到箱子的方块实体，读到的是\"没有\"");
+    assert_eq!(be.items.len(), 27, "处理器应该读到 27 格");
+    assert_eq!(be.items[0], Some(stack("cobblestone", 3)), "第 0 格应该是 3 个圆石");
+    assert_eq!(be.items[5], Some(stack("iron_sword", 1)), "第 5 格应该是 1 把铁剑");
+    for (i, s) in be.items.iter().enumerate() {
+        if i != 0 && i != 5 {
+            assert_eq!(*s, None, "第 {i} 格应该是空的");
+        }
+    }
+}
+
+// world-access / 处理器读方块实体 / 没有方块实体的格子
+#[test]
+fn read_be_none_on_stone() {
+    let rules = RulesDir::new();
+    let mut g = game_be(&[&READ_BE], &rules);
+    let p = IVec3::new(3, 63, 0);
+    assert_eq!(g.world.block(p), STONE, "前提：{p} 是石头");
+    assert!(!g.lv.entities.contains_key(&p), "前提：{p} 没有方块实体");
+    click(&mut g, p);
+    assert_eq!(seen(), None, "处理器读石头所在的格子应该读到\"没有\"");
+}
+
+// world-access / 处理器读方块实体 / 读到的是命令执行之前的样子
+#[test]
+fn read_be_before_cmds_run() {
+    let rules = RulesDir::new();
+    let mut g = game_be(&[&REMOVE_THEN_READ], &rules);
+    let p = IVec3::new(3, 64, 0);
+    chest_at(&mut g, p);
+    let fired = click(&mut g, p);
+    assert_eq!(fired.cmds, vec![Cmd::RemoveBlock(p)], "前提：处理器先交出了拿走 {p} 的命令");
+    let be = seen().expect("交出拿走命令之后读，应该仍然读到箱子的方块实体");
+    assert_eq!(be.items.first().copied().flatten(), Some(stack("cobblestone", 3)), "交出拿走命令之后读，第 0 格应该仍然是 3 个圆石");
+}
+
+// ---------------- 整格拿走 ----------------
+
+// world-access / 整格拿走 / 箱子拿走不掉东西
+#[test]
+fn remove_block_chest_no_drops() {
+    let rules = RulesDir::new();
+    let mut g = game_be(&[&TAKE_BLOCK], &rules);
+    let p = IVec3::new(3, 64, 0);
+    let mut items = vec![None; 27];
+    items[0] = Some(stack("cobblestone", 3));
+    put_with(&mut g, p, state(CHEST_N), BlockEntity { items, ..Default::default() });
+    assert_eq!(dropped(&g), 0, "前提：还没有掉落物");
+    let fired = click(&mut g, p);
+    assert!(fired.cancelled, "处理器应该取消右键方块事件");
+    assert_eq!(g.world.block(p), AIR, "拿走以后 {p} 应该是空气");
+    assert!(!g.lv.entities.contains_key(&p), "拿走以后 {p} 不该还有方块实体");
+    assert_eq!(dropped(&g), 0, "拿走箱子不该有新的掉落物：{:?}", g.drops());
+    assert_eq!(count(&BREAKS), 0, "整格拿走不该触发破坏方块事件");
+    assert_eq!(count(&BLOCK_DROPS), 0, "整格拿走不该触发掉落事件");
+    assert_eq!(count(&BROKEN), 0, "整格拿走不该触发方块被破坏事件");
+}
+
+// world-access / 整格拿走 / 含水的方块留下水
+#[test]
+fn remove_block_waterlogged_leaves_water() {
+    let rules = RulesDir::new();
+    let mut g = game_be(&[&TAKE_BLOCK], &rules);
+    let p = IVec3::new(3, 64, 0);
+    put_with(&mut g, p, state("chest[facing=north,type=single,waterlogged=true]"), BlockEntity { items: vec![None; 27], ..Default::default() });
+    click(&mut g, p);
+    let water = modtest::block("water");
+    assert_eq!(g.world.block(p), water, "拿走含水的箱子以后 {p} 应该是水（水源），现在是 {}", reg().full_name(g.world.block(p)));
+}
+
+// world-access / 整格拿走 / 邻居照常更新
+#[test]
+fn remove_block_updates_neighbors() {
+    let rules = RulesDir::new();
+    let mut g = game_be(&[&TAKE_BLOCK], &rules);
+    // 朝北的大箱子：左半边的另一半在顺时针方向（东），所以左半边在 x = 3、右半边在 x = 4
+    let left = IVec3::new(3, 64, 0);
+    let right = IVec3::new(4, 64, 0);
+    let mut litems = vec![None; 27];
+    litems[1] = Some(stack("dirt", 7));
+    put_with(&mut g, left, state("chest[facing=north,type=left,waterlogged=false]"), BlockEntity { items: litems, ..Default::default() });
+    put_with(&mut g, right, state("chest[facing=north,type=right,waterlogged=false]"), BlockEntity { items: chest_items(), ..Default::default() });
+    click(&mut g, left);
+    assert_eq!(g.world.block(left), AIR, "拿走以后左半边 {left} 应该是空气");
+    assert_eq!(g.world.block(right), state(CHEST_N), "右半边 {right} 应该变成朝北的单个箱子，现在是 {}", reg().full_name(g.world.block(right)));
+    let be = g.lv.entities.get(&right).expect("右半边应该还有方块实体");
+    assert_eq!(be.items, chest_items(), "右半边里面的物品不该变");
+}
+
+// world-access / 整格拿走 / 没有方块实体的方块也能拿走
+#[test]
+fn remove_block_plain_stone() {
+    let rules = RulesDir::new();
+    let mut g = game_be(&[&TAKE_BLOCK], &rules);
+    let p = IVec3::new(3, 64, 0);
+    g.world.set(p, STONE);
+    assert!(!g.lv.entities.contains_key(&p), "前提：{p} 的石头没有方块实体");
+    click(&mut g, p);
+    assert_eq!(g.world.block(p), AIR, "拿走石头以后 {p} 应该是空气");
+    assert_eq!(dropped(&g), 0, "拿走石头不该有新的掉落物：{:?}", g.drops());
+}
+
+// ---------------- 摆放并装回方块实体 ----------------
+
+// world-access / 摆放并装回方块实体 / 换个地方放回
+#[test]
+fn set_be_move_elsewhere() {
+    let rules = RulesDir::new();
+    let mut g = game_be(&[&MOVE], &rules);
+    let from = IVec3::new(3, 64, 0);
+    let to = IVec3::new(3, 64, 2);
+    let east = state("chest[facing=east,type=single,waterlogged=false]");
+    MOVE_TO.with(|c| c.set(Some((to - from, Some(east)))));
+    chest_at(&mut g, from);
+    assert_eq!(g.world.block(to), AIR, "前提：{to} 空着");
+    let fired = click(&mut g, from);
+    assert_eq!(fired.cmds.len(), 2, "处理器应该交出拿走和摆放两条命令：{:?}", fired.cmds);
+    assert_eq!(g.world.block(from), AIR, "原来那格 {from} 应该是空气");
+    assert!(!g.lv.entities.contains_key(&from), "原来那格 {from} 不该还有方块实体");
+    assert_eq!(g.world.block(to), east, "新的一格 {to} 应该是朝东的箱子，现在是 {}", reg().full_name(g.world.block(to)));
+    let be = g.lv.entities.get(&to).expect("新的一格应该有方块实体");
+    assert_eq!(be.items.first().copied().flatten(), Some(stack("cobblestone", 3)), "新的一格第 0 格应该是 3 个圆石");
+    assert_eq!(be.items.get(5).copied().flatten(), Some(stack("iron_sword", 1)), "新的一格第 5 格应该是 1 把铁剑");
+    assert_eq!(count(&PLACES), 0, "摆放命令不该触发放置事件");
+}
+
+// world-access / 摆放并装回方块实体 / 熔炉的进度保留
+#[test]
+fn set_be_furnace_progress_kept() {
+    let rules = RulesDir::new();
+    let mut g = game_be(&[&MOVE], &rules);
+    let from = IVec3::new(3, 64, 0);
+    let to = IVec3::new(3, 64, 2);
+    MOVE_TO.with(|c| c.set(Some((to - from, None))));
+    let furnace = state("furnace[facing=north,lit=true]");
+    let items = vec![Some(stack("raw_iron", 5)), Some(stack("coal", 3)), Some(stack("iron_ingot", 2))];
+    // 熔炉的 data：剩余燃烧、这份燃料总共、烧了多久、要多久
+    put_with(&mut g, from, furnace, BlockEntity { items: items.clone(), data: [100, 1600, 50, 200], ..Default::default() });
+    click(&mut g, from);
+    assert_eq!(g.world.block(to), furnace, "新的一格 {to} 应该是同样的熔炉，现在是 {}", reg().full_name(g.world.block(to)));
+    let be = g.lv.entities.get(&to).expect("新的一格应该有熔炉的方块实体");
+    assert_eq!(be.data[0], 100, "新的一格的熔炉剩余燃烧应该是 100");
+    assert_eq!(be.data[2], 50, "新的一格的熔炉应该已经烧了 50");
+    assert_eq!(be.items, items, "新的一格的熔炉里的物品应该和原来一样");
+}
+
+// world-access / 摆放并装回方块实体 / 模组附件一起带走
+#[test]
+fn set_be_attachments_carried() {
+    let rules = RulesDir::new();
+    let mut g = game_be(&[&TEST_A, &MOVE], &rules);
+    let k = counter(&g.hooks);
+    let from = IVec3::new(3, 64, 0);
+    let to = IVec3::new(3, 64, 2);
+    MOVE_TO.with(|c| c.set(Some((to - from, None))));
+    chest_at(&mut g, from);
+    g.lv.entities.get_mut(&from).expect("前提：箱子有方块实体").attachments.set_data(k, 7);
+    click(&mut g, from);
+    let got = g.lv.entities.get(&to).and_then(|be| be.attachments.get(k).copied());
+    assert_eq!(got, Some(7), "新的一格的方块实体上 rmc_test_a:counter 应该是 7");
+}
+
+// world-access / 摆放并装回方块实体 / 没给内容
+#[test]
+fn set_be_without_content() {
+    let rules = RulesDir::new();
+    let mut g = game_be(&[&PLACE], &rules);
+    let on = IVec3::new(5, 63, -3);
+    let p = on + IVec3::Y;
+    let chest = state(CHEST_N);
+    PLACE_CMD.with(|c| *c.borrow_mut() = Some((p, chest, None)));
+    assert_eq!(g.world.block(p), AIR, "前提：{p} 空着");
+    click(&mut g, on);
+    assert_eq!(g.world.block(p), chest, "{p} 应该是朝北的箱子，现在是 {}", reg().full_name(g.world.block(p)));
+    let be = g.lv.entities.get(&p).expect("没给内容时应该是这个方块新建的空方块实体");
+    assert_eq!(be.items.len(), 27, "新建的箱子方块实体应该有 27 格");
+    assert!(be.items.iter().all(Option::is_none), "27 格都应该是空的：{:?}", be.items);
+}
+
+// world-access / 摆放并装回方块实体 / 状态不带方块实体
+#[test]
+fn set_be_state_without_entity() {
+    let rules = RulesDir::new();
+    let mut g = game_be(&[&PLACE], &rules);
+    let on = IVec3::new(6, 63, -7);
+    let p = on + IVec3::Y;
+    let content = Arc::new(BlockEntity { items: chest_items(), ..Default::default() });
+    PLACE_CMD.with(|c| *c.borrow_mut() = Some((p, STONE, Some(content))));
+    assert_eq!(g.world.block(p), AIR, "前提：{p} 空着");
+    let log = world::log::Capture::start();
+    click(&mut g, on);
+    assert_eq!(g.world.block(p), STONE, "{p} 应该是石头，现在是 {}", reg().full_name(g.world.block(p)));
+    assert!(!g.lv.entities.contains_key(&p), "{p} 的石头不该有方块实体");
+    let at = format!("({},{},{})", p.x, p.y, p.z);
+    assert!(log.has(&at), "日志里应该有一条含 {at} 的警告：{:?}", log.lines());
+}

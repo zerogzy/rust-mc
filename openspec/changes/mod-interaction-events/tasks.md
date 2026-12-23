@@ -48,10 +48,10 @@
 
 ## 5. 读方块实体、整格拿走、摆放（能力 `world-access`）
 
-- [ ] 5.1 接口定义，函数体 `todo!()`：`Ctx::block_entity`（D8）；`Cmd` 末尾加 `RemoveBlock`、`SetBlockEntity`（D9）。先 grep `crates mods` 里所有匹配 `Cmd` 的地方（含 `for_player`、client 的 `apply`、`modtest::Game::apply`、各模组），补上分支。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 5.2 派子代理写场景测试 `crates/sim/tests/scenario_world_access.rs`：规格「处理器读方块实体」「整格拿走」「摆放并装回方块实体」的 12 个场景。验证：12 个场景各有一个测试；能编译；现在失败。
-- [ ] 5.3 实现和单元测试：`haul.rs` 的 `Edits::lift` 里去掉方块实体、换成流体留下的方块那一段抽成不带 `movable` 判断的内部函数，`lift` 和 `RemoveBlock` 都调它；`SetBlockEntity` 复用 `set_load`；两条都在 `Edits::exec` 里执行；`modtest::Game::apply` 跟上。实现前对照原版 `Level.removeBlock`、`removeBlockEntity`、`BlockEntity.loadStatic`。验证：`cargo test -p sim --lib --test scenario_world_access`、`cargo test -p modtest` 全过；`cargo test -p sim`、`cargo test -p client`（含现有搬运的测试）没有新的失败。
-- [ ] 5.4 提交前自查并提交：同 2.4，关联写第 5 组。验证：`git status` 干净。
+- [x] 5.1 接口定义，函数体 `todo!()`：`Ctx::block_entity`（D8）；`Cmd` 末尾加 `RemoveBlock`、`SetBlockEntity`（D9）。先 grep `crates mods` 里所有匹配 `Cmd` 的地方（含 `for_player`、client 的 `apply`、`modtest::Game::apply`、各模组），补上分支。验证：`cargo build --workspace` 有 `Finished`。
+- [x] 5.2 派子代理写场景测试 `crates/sim/tests/scenario_world_access.rs`：规格「处理器读方块实体」「整格拿走」「摆放并装回方块实体」的 12 个场景。验证：12 个场景各有一个测试；能编译；现在失败。
+- [x] 5.3 实现和单元测试：`haul.rs` 的 `Edits::lift` 里去掉方块实体、换成流体留下的方块那一段抽成不带 `movable` 判断的内部函数，`lift` 和 `RemoveBlock` 都调它；`SetBlockEntity` 复用 `set_load`；两条都在 `Edits::exec` 里执行；`modtest::Game::apply` 跟上。实现前对照原版 `Level.removeBlock`、`removeBlockEntity`、`BlockEntity.loadStatic`。验证：`cargo test -p sim --lib --test scenario_world_access`、`cargo test -p modtest` 全过；`cargo test -p sim`、`cargo test -p client`（含现有搬运的测试）没有新的失败。
+- [x] 5.4 提交前自查并提交：同 2.4，关联写第 5 组。验证：`git status` 干净。
 
 ## 6. 去掉效果、放声音、挥手（能力 `world-access`）
 
