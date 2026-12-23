@@ -166,7 +166,7 @@ impl Hands {
     /// 主手原来的画法（手臂、手持物品、两只手捧着的地图）。
     #[allow(clippy::too_many_arguments)]
     fn main_hand(&self, verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, mut m: Mat4, to_world: Mat4, light: [f32; 2], map: Option<HeldMap>) {
-        let a =if self.swing.active || self.swing.animation > 0.0 || self.swing.old > 0.0 { self.swing.get(pt) } else { 0.0 };
+        let a = if self.swing.active || self.swing.animation > 0.0 || self.swing.old > 0.0 { self.swing.get(pt) } else { 0.0 };
         let inv_h = 1.0 - (self.height_o + (self.height - self.height_o) * pt);
         let i = 1.0f32; // 右手
         let pi = std::f32::consts::PI;
