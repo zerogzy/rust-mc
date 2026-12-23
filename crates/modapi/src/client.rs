@@ -151,7 +151,17 @@ pub trait LocalPlayer {
     fn peaceful(&self) -> bool;
     /// 游戏规则 `naturalRegeneration`。
     fn natural_regeneration(&self) -> bool;
+    /// 玩家身上的数据附件（mod-client-render D6），模组用自己的附件键读。默认是空的（假玩家用）。
+    fn attachments(&self) -> &crate::Attachments {
+        render::no_attachments()
+    }
+    /// 遗留：现在搬着什么（Carry On 的逻辑还在引擎里，mod-client-render D7）。逻辑迁成模组以后删，改读模组自己的数据附件。默认没搬东西。
+    fn legacy_carry(&self) -> Option<&render::Load> {
+        None
+    }
 }
+
+pub mod render;
 
 // ---------------- HUD 层（design.md D4） ----------------
 

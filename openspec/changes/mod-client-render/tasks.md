@@ -37,17 +37,17 @@
 
 ## 1. 准备（分支、运行文件、改动前的对照数据；不写场景测试：没有新行为）
 
-- [ ] 1.1 确认本 worktree：在 `C:\Users\12953\Desktop\rust-mc-wt\client-render` 里，分支是 `change/mod-client-render`，`git status` 干净；`git fetch origin`、`git merge origin/main`。确认运行文件在：`run/presets/上次.json`、`shaders/vanilla/`、`run/mods/` 下窗户的 jar（缺的从主工作区复制，只复制不改原件）。照 `docs/冲刺.md` 先数 `rustc` 进程，再 `cargo build --workspace`。验证：`openspec list` 里有 `mod-client-render`；编译输出里有 `Finished`。
-- [ ] 1.2 Carry On 的 jar：从 `C:\Users\12953\Desktop\rust-mc-wt\jars\carryon-neoforge-26.3-2.12.4.jar` 复制到本 worktree 的 `run/mods/`（那个目录里没有就从 Modrinth 的 carry-on 项目下 26.3 NeoForge 的 2.12.4 版，下载时不带任何个人信息）。验证：文件 379,779 字节，sha1 和 `rust-mc-wt\jars\SHA1.txt` 里记的一样；`git status --short` 里没有它。
-- [ ] 1.3 确认能读字节码：`javap -c -p -classpath <jar>` 读 `CarriedObjectRender` 和 `CarryingItemRenderLayer`（先用 `python -I` 列 jar 目录找到完整类名），输出写到会话的临时目录。把规格里 `carryon` 的「第一人称的画法」「第三人称的层」「手臂姿势」的数值和字节码逐条核对，对不上的先改规格（单独提交）。验证：核对结果（对上，或改了哪几处）记进 `review.md`。
-- [ ] 1.4 改动前的对照截图：用现有的 release 客户端（`client.exe` 的修改时间晚于 1.1 的合并；不是就先 `cargo build --release -p client`）带 `--offscreen --preset 上次` 跑 `--ui-test carry:block`、`carry:block3`、`carry:block5`、`carry:beast`、`carry:beast3`，截图存到会话的临时目录（不进仓库）。照让路规矩拿 `e2e.lock`。验证：5 张截图都在，自己看过：方块和羊在胸前。
-- [ ] 1.5 改动前的对照数据（单独提交，只有数字）：写一个只在这一步用的测试，把这几样存成 `crates/client/tests/data/render-baseline/` 下的文件：第一人称空手、主手拿石头时 `Hands::build` 生成的顶点；玩家站着、走路第 5 刻、潜行、游泳四种情况 `pose()` 的 6 个部位；第三人称不搬东西时 `player_model::build` 生成的顶点。验证：文件在；同一个测试再跑一遍，生成的和存下的逐字节一样（确认是确定的）。
+- [x] 1.1 确认本 worktree：在 `C:\Users\12953\Desktop\rust-mc-wt\client-render` 里，分支是 `change/mod-client-render`，`git status` 干净；`git fetch origin`、`git merge origin/main`。确认运行文件在：`run/presets/上次.json`、`shaders/vanilla/`、`run/mods/` 下窗户的 jar（缺的从主工作区复制，只复制不改原件）。照 `docs/冲刺.md` 先数 `rustc` 进程，再 `cargo build --workspace`。验证：`openspec list` 里有 `mod-client-render`；编译输出里有 `Finished`。
+- [x] 1.2 Carry On 的 jar：从 `C:\Users\12953\Desktop\rust-mc-wt\jars\carryon-neoforge-26.3-2.12.4.jar` 复制到本 worktree 的 `run/mods/`（那个目录里没有就从 Modrinth 的 carry-on 项目下 26.3 NeoForge 的 2.12.4 版，下载时不带任何个人信息）。验证：文件 379,779 字节，sha1 和 `rust-mc-wt\jars\SHA1.txt` 里记的一样；`git status --short` 里没有它。
+- [x] 1.3 确认能读字节码：`javap -c -p -classpath <jar>` 读 `CarriedObjectRender` 和 `CarryingItemRenderLayer`（先用 `python -I` 列 jar 目录找到完整类名），输出写到会话的临时目录。把规格里 `carryon` 的「第一人称的画法」「第三人称的层」「手臂姿势」的数值和字节码逐条核对，对不上的先改规格（单独提交）。验证：核对结果（对上，或改了哪几处）记进 `review.md`。
+- [x] 1.4 改动前的对照截图：用现有的 release 客户端（`client.exe` 的修改时间晚于 1.1 的合并；不是就先 `cargo build --release -p client`）带 `--offscreen --preset 上次` 跑 `--ui-test carry:block`、`carry:block3`、`carry:block5`、`carry:beast`、`carry:beast3`，截图存到会话的临时目录（不进仓库）。照让路规矩拿 `e2e.lock`。验证：5 张截图都在，自己看过：方块和羊在胸前。
+- [x] 1.5 改动前的对照数据（单独提交，只有数字）：写一个只在这一步用的测试，把这几样存成 `crates/client/tests/data/render-baseline/` 下的文件：第一人称空手、主手拿石头时 `Hands::build` 生成的顶点；玩家站着、走路第 5 刻、潜行、游泳四种情况 `pose()` 的 6 个部位；第三人称不搬东西时 `player_model::build` 生成的顶点。验证：文件在；同一个测试再跑一遍，生成的和存下的逐字节一样（确认是确定的）。
 
 ## 2. 接口和注册（`client-render-extensions` 的「玩家模型的层」里"层的先后""层的 id 重复"）
 
-- [ ] 2.1 主代理写接口定义（design.md D1、D3、D6 的全部类型，一次写全）：`crates/modapi/src/client/render.rs`（`RenderContent`、`RenderRegistrar`、`RenderHand`、`WorldGraphics`、`LayerCtx`、`HumanoidPose`、`PartPose`、`HumanoidRenderState`、`InteractionHand`、`ItemDisplayContext`），方法体 `todo!()`；`client.rs` 加 `pub mod render;`，`LocalPlayer` 加 `attachments()` 和 `legacy_carry()`；`crates/modtest/src/client.rs` 加 `RecordedWorld`（方法体 `todo!()`），假的 `LocalPlayer` 补上这两个方法。验证：`cargo check --workspace --all-targets` 有 `Finished`。
-- [ ] 2.2 派子代理写场景测试 `crates/modapi/tests/scenario_client_render_extensions.rs`：注册的层查得到、"层的先后"（直接按顺序调层的处理器）、"层的 id 重复"。验证：测试能编译，运行时因为 `todo!()` 而失败。
-- [ ] 2.3 实现 `RenderRegistrar`、`RenderContent`、`RecordedWorld`。验证：2.2 的场景测试通过；`cargo test -p modapi`、`cargo test -p modtest` 通过。提交。
+- [x] 2.1 主代理写接口定义（design.md D1、D3、D6 的全部类型，一次写全）：`crates/modapi/src/client/render.rs`（`RenderContent`、`RenderRegistrar`、`RenderHand`、`WorldGraphics`、`LayerCtx`、`HumanoidPose`、`PartPose`、`HumanoidRenderState`、`InteractionHand`、`ItemDisplayContext`），方法体 `todo!()`；`client.rs` 加 `pub mod render;`，`LocalPlayer` 加 `attachments()` 和 `legacy_carry()`；`crates/modtest/src/client.rs` 加 `RecordedWorld`（方法体 `todo!()`），假的 `LocalPlayer` 补上这两个方法。验证：`cargo check --workspace --all-targets` 有 `Finished`。
+- [x] 2.2 派子代理写场景测试 `crates/modapi/tests/scenario_client_render_extensions.rs`：注册的层查得到、"层的先后"（直接按顺序调层的处理器）、"层的 id 重复"。验证：测试能编译，运行时因为 `todo!()` 而失败。
+- [x] 2.3 实现 `RenderRegistrar`、`RenderContent`、`RecordedWorld`。验证：2.2 的场景测试通过；`cargo test -p modapi`、`cargo test -p modtest` 通过。提交。
 
 ## 3. 世界画图接口和画手之前的事件（`client-render-extensions` 的「世界画图接口」「画手之前的事件」）
 
