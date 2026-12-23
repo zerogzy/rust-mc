@@ -10,6 +10,8 @@
 
 全程守住：不为了让测试通过而削弱测试；不往主工作区 `C:\Users\12953\Desktop\rust-mc` 和 `C:\Users\12953\Desktop\rust-mc-wt\client-ui` 写任何东西（`reference/` 从主工作区只读）；模组 jar 只用 `javap` 和解压读，不执行；测试只结束自己启动的进程（按 PID），测试世界和临时目录用 `rmc-test-` 前缀；新代码尽量放新文件，`Registrar`、`modapi` 的导出、`modlist::ALL` 只在末尾加（design.md D10）。
 
+让路：跑端到端或跑分之前，先在 `C:\Users\12953\Desktop\rust-mc-wt\e2e.lock` 写一行（哪条线、几点开始），跑完删掉；每次编译、跑测试之前先看这个文件，在就等它消失。文件已经在、而且是别的线写的，就等，不抢。
+
 ## 1. 准备
 
 - [ ] 1.1 读 `CLAUDE.md`、`docs/冲刺.md`、`docs/review-and-testing.md` 和本变更的 proposal.md、design.md、四份 `specs/`。验证：说得出本变更的四个能力、砍组的规矩和收尾的顺序。
@@ -62,9 +64,9 @@
 - [ ] 6.3 `docs/总纲/计划.md`「进度」的「模组接口」小节末尾加一行，写本变更做了什么。不动第 10 节的路线（客户端线在改）。单独提交。验证：`git diff` 里这个文件只多了一行。
 - [ ] 6.4 把最新的 main 合进分支：`git merge main`（不用 rebase）。和客户端线的冲突（`Registrar`、`modapi` 导出、`modlist::ALL`、`gui/screen.rs`、`main.rs`）两边的新增都留着。验证：`cargo build --workspace` 有 `Finished`；四个能力的场景测试全过。
 - [ ] 6.5 全量测试，两半都要过。CI 那一半：先 `git log --stat origin/main..HEAD` 看一遍要推的提交（没有 jar、存档、`run/options.json`、`run/presets/上次.json`），推分支，按刚推的提交的完整哈希找运行（`gh run list --branch change/mod-item-blockentity --commit <完整哈希> --limit 1`）等结果。本机那一半：`pwsh tools/ci/test.ps1 -Local`。失败的照 `docs/review-and-testing.md` 拿 main 对照：只在分支上失败的返工，main 上也失败的告诉用户、不在这里修。验证：CI 结论是 success；本机那一半全过。
-- [ ] 6.6 端到端：`cargo build --release --workspace`（有 `Compiling client` 的看 `client.exe` 的修改时间是不是刚才），再用 release 客户端带 `--offscreen --preset 上次` 跑截图自测，以及试玩视图 `--ui-test item-be-play:eat`、`item-be-play:open`、`item-be-play:dig`，自己看截图。跑之前确认别的 worktree 没在编译、跑分。验证：截图里吃完后饥饿条涨了、有抗火的效果图标；柜台朝向对，打开是 3 排的界面、标题是“Furniture Inventory”对应的文字，放进去的东西在；挖掉后地上有柜台和里面的东西；截图里没有缺失贴图，没有用户的个人信息。
-- [ ] 6.7 和 main 对照跑一次性能，只跑一次、不测波动：`bench_hooks` 四项（钉 P 核：`cmd /c start "" /affinity FFF /high /wait /b <exe>`）和客户端 `--bench`（两边带同一个 `--preset 上次`，main 那边用 `..\main` 那份 worktree）。跑的时候本机不编译、不跑测试。数字记进本变更目录的 `bench.md`，写明命令和两边的提交号。有一项慢到 1.5 倍以上才处理，其余只记数字。验证：`bench.md` 里每一项都有两边的数字和倍数。
+- [ ] 6.6 端到端：`cargo build --release --workspace`（有 `Compiling client` 的看 `client.exe` 的修改时间是不是刚才），再用 release 客户端带 `--offscreen --preset 上次` 跑截图自测，以及试玩视图 `--ui-test item-be-play:eat`、`item-be-play:open`、`item-be-play:dig`，自己看截图。跑之前照开头的让路规矩拿到 `e2e.lock`，并确认别的 worktree 没在编译。验证：截图里吃完后饥饿条涨了、有抗火的效果图标；柜台朝向对，打开是 3 排的界面、标题是“Furniture Inventory”对应的文字，放进去的东西在；挖掉后地上有柜台和里面的东西；截图里没有缺失贴图，没有用户的个人信息。
+- [ ] 6.7 和 main 对照跑一次性能，只跑一次、不测波动：`bench_hooks` 四项（钉 P 核：`cmd /c start "" /affinity FFF /high /wait /b <exe>`）和客户端 `--offscreen --bench 10 --preset 上次`，只跑本分支，main 那边用 `openspec/changes/archive/2026-12-23-mod-registry/bench.md` 里 main 最近一次同样命令的数字（`..\main` 那份 worktree 是别的会话的基线，不在那里编译、不从那里跑）。照开头的让路规矩拿到 `e2e.lock` 再跑，跑的时候本机不编译、不跑测试，跑完删掉。数字记进本变更目录的 `bench.md`，写明命令和两边的提交号，写明这是和记录比、不是同一次开机里交替跑的。有一项慢到 1.5 倍以上，才另开 worktree 编 main 认真对照、找原因；其余只记数字。验证：`bench.md` 里每一项都有两边的数字和倍数。
 - [ ] 6.8 写 `debt.md`：design.md 的 Non-Goals 逐条抄过来，加上 3.1、5.5 记的底稿、没采纳的审查意见、欠着的性能验收、砍掉的组。每条写清楚现在是什么样、以后要做什么。验证：Non-Goals 的 16 条在 `debt.md` 里都找得到。
 - [ ] 6.9 踩坑记录：这次变更里用户纠正过的、走进死胡同的、全量测试里本次引入的失败，记进 `docs/lessons.md`，同一个提交里在 `docs/lessons-summary.md` 加一行。单独提交。没有就跳过。验证：有记录的话两个文件都改了。
-- [ ] 6.10 归档和合回，不等用户确认（`docs/冲刺.md`）：main 在 6.5 之后又有新提交的，先重做 6.4 和 6.5。然后 `/openspec-archive-change mod-item-blockentity`；在本 worktree 里 `git switch main`、`git pull --ff-only`、`git merge --no-ff change/mod-item-blockentity`（合并说明写变更名、包含的功能、全量测试结果）；推 main；删本地分支和远端分支。不在主工作区里做这些。验证：`git log --first-parent -1 main` 是这个合并提交；`openspec list` 里没有这个变更；远端没有 `change/mod-item-blockentity`。
+- [ ] 6.10 归档和合回，不等用户确认（`docs/冲刺.md`）：main 在 6.5 之后又有新提交的，先重做 6.4 和 6.5。然后 `/openspec-archive-change mod-item-blockentity`；在本 worktree 里合并，不签出 main 分支（两条线各有 worktree，main 同时只能被一处签出）：`git fetch origin`，`git switch --detach main`，`git merge --no-ff change/mod-item-blockentity`（合并说明写变更名、包含的功能、全量测试和端到端的结果、审查记录的位置），`git push origin HEAD:main`，推成功以后 `git branch -f main HEAD`；删本地分支和远端分支。推被拒绝（main 又变了）就回到本条开头。不在主工作区里做这些。验证：`git log --first-parent -1 origin/main` 是这个合并提交；`openspec list` 里没有这个变更；远端没有 `change/mod-item-blockentity`。
 - [ ] 6.11 发收尾说明：做了哪些、砍了哪些；展示清单第 4、5 项怎么演示（拿哪个物品、放哪个方块）；`debt.md` 的要点；提醒两个 jar 还要放进主工作区的 `run/mods/`（本会话不往主工作区写）；本 worktree 和它的 `target/` 可以删了。验证：说明里这五项都有。
