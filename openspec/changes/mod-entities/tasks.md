@@ -59,9 +59,9 @@
 
 ## 7. 企鹅的模型和动作（能力 `waddles`，帮手会话）
 
-- [ ] 7.1 派子代理写场景测试 `mods/waddles/tests/scenario_waddles_model.rs`：规格 `waddles`「模型」的前 2 个场景（成体的 8 个零件、幼体的层）、「动作」的 4 个场景、「贴图」的"成体和幼体的贴图"，共 7 个。纯逻辑，不读 jar。验证：7 个场景各有一个测试；能编译；现在失败。
-- [ ] 7.2 实现（design.md D13）：`mods/waddles/src/client.rs` 照 jar 字节码移植 `ClientHelper`（两个层的名字）、`PenguinModel`（`create_body_layer`、`BABY_TRANSFORMER`、`setup_anim`）、`PenguinRenderer`（`AgeableMobRenderer`、4 张贴图、`get_texture_location` 连同按名字选贴图的分支；`rotation_flipper` 是常量 0，写注释）、`ClientHandler`（登记两个层和渲染器）。移植时逐个数值对照 `javap` 的输出。验证：`cargo test -p waddles --test scenario_waddles_model` 全过。
-- [ ] 7.3 提交前自查并提交：同 2.4，关联写第 7 组；在本文件里打勾。验证：`git status` 干净。
+- [x] 7.1 派子代理写场景测试 `mods/waddles/tests/scenario_waddles_model.rs`：规格 `waddles`「模型」的前 2 个场景（成体的 8 个零件、幼体的层）、「动作」的 4 个场景、「贴图」的"成体和幼体的贴图"，共 7 个。纯逻辑，不读 jar。验证：7 个场景各有一个测试；能编译；现在失败。
+- [x] 7.2 实现（design.md D13）：`mods/waddles/src/client.rs` 照 jar 字节码移植 `ClientHelper`（两个层的名字）、`PenguinModel`（`create_body_layer`、`BABY_TRANSFORMER`、`setup_anim`）、`PenguinRenderer`（`AgeableMobRenderer`、4 张贴图、`get_texture_location` 连同按名字选贴图的分支；`rotation_flipper` 是常量 0，写注释）、`ClientHandler`（登记两个层和渲染器）。移植时逐个数值对照 `javap` 的输出。验证：`cargo test -p waddles --test scenario_waddles_model` 全过。
+- [x] 7.3 提交前自查并提交：同 2.4，关联写第 7 组；在本文件里打勾。验证：`git status` 干净。
 
 ## 8. 渲染器、贴图、接进生物绘制（能力 `entity-rendering`，帮手会话）
 
