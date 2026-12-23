@@ -188,6 +188,8 @@ pub struct Edits<'a> {
     pub(crate) spent: u32,
     /// 模组方块 `set_block` 的标志位（`crate::behavior::UPDATE_*`），`changed` 里看；平常是 `UPDATE_ALL`。
     pub(crate) set_flags: u32,
+    /// 右键处理里模组方块行为要打开的容器（`BlockCtx::open_container`），`mod_use` 取走。
+    pub(crate) open_menu: Option<IVec3>,
 }
 
 /// 处理器看到的世界：先看这批改过的。
@@ -354,7 +356,7 @@ fn growing(b: &Block) -> Option<(&'static str, &'static str, usize)> {
 
 impl<'a> Edits<'a> {
     pub fn new(world: &'a dyn View, lv: &'a mut Level) -> Self {
-        Self { world, lv, map: Default::default(), order: Vec::new(), budget: 200_000, quiet: None, placer_shift: false, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL }
+        Self { world, lv, map: Default::default(), order: Vec::new(), budget: 200_000, quiet: None, placer_shift: false, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None }
     }
 
     /// 执行事件处理器交出的命令（client 触发的事件用；那些事件在第 1 层）：方块命令当场做，玩家命令放进 `lv.events`。
@@ -433,7 +435,7 @@ impl<'a> Edits<'a> {
                 }
                 Cmd::SetData { holder: crate::hooks::Holder::BlockEntity(p), key, value } => {
                     // getBlockEntity：会有方块实体的方块（箱子……）这一格还没建时建一个；别的方块丢掉这条命令
-                    if self.lv.entities.contains_key(&p) || crate::level::has_entity(crate::level::kind(self.get(p))) {
+                    if self.lv.entities.contains_key(&p) || crate::level::has_entity_at(self.get(p)) {
                         self.entity(p).attachments.set_any(key, &*value.0);
                     } else {
                         world::log::warn(format!("SetData：({},{},{}) 没有方块实体，丢掉这条命令（附件类型 {}）", p.x, p.y, p.z, key.id()));
