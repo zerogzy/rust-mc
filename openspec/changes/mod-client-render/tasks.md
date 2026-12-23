@@ -76,7 +76,7 @@
 
 - [ ] 7.1 场景对照表：把两份规格的每个场景和对应的测试文件、测试名列成表，写在 `review.md` 开头；没有测试的补上，补不了的写明由端到端的哪一步覆盖。砍掉的在这里写明。验证：表里的场景数和规格一样（用 `openspec show mod-client-render --json --deltas-only` 数）。
 - [ ] 7.2 自查，只做一次，不派审查子代理（`docs/冲刺.md` 例外 2）：主代理自己通读 `git diff main...HEAD`，对着 7.1 的对照表看每个场景都有测试、测试没被削弱。重点看：处理器里拿锁以后会不会再进同一把锁；画手和画玩家模型每帧有没有新的分配；`build` 和 `pose` 的调用处有没有漏传上下文（漏了就是那条路径上模组的层和姿势不生效）；删掉 `Player.hold` 以后有没有别处还依赖它；不装 `carryon` 时已经搬着东西的存档能不能读、能不能放下；Carry On 的变换抽查和字节码对不对得上。查了什么、查出什么记进 `review.md`。只改三类：会崩或卡死、会坏存档或丢数据、展示时看得出来。改完、单项测试通过后单独提交，不查第二遍；其余的逐条记进 `debt.md`。验证：查出的每条在 `review.md` 里都有"改了"或"记 debt"的结论；改了的都有对应的提交。
-- [ ] 7.3 `docs/总纲/计划.md`「进度」的「模组接口」小节加一行，写本变更做了什么、试点是什么、逻辑没迁。单独提交。验证：`git diff HEAD~1 --stat` 只有这个文件。
+- [x] 7.3 `docs/总纲/计划.md`「进度」的「模组接口」小节加一行，写本变更做了什么、试点是什么、逻辑没迁。单独提交。验证：`git diff HEAD~1 --stat` 只有这个文件。
 - [ ] 7.4 把最新的 main 合进分支：`git merge main`（不用 rebase）。和 sim 线的冲突两边的新增都留着（design.md D10）。验证：`cargo build --workspace` 有 `Finished`；`cargo test -p modapi`、`-p carryon`、`-p modlist` 和 client 的两个场景测试模块通过。
 - [ ] 7.5 全量测试，两半都要过。CI 那一半：先 `git log --stat origin/main..HEAD` 看一遍要推的提交（没有 jar、存档、`run/options.json`、`run/presets/上次.json`、反汇编结果、截图），`git push -u origin change/mod-client-render`，按刚推的提交的完整哈希找运行（`gh run list --branch change/mod-client-render --commit <完整哈希> --limit 1`，推完约一分钟才出现）等结果。本机那一半：`pwsh tools/ci/test.ps1 -Local`（新写的测试要读 `run/mods/` 的，同一个提交里加进清单，找不到文件时失败、不静默跳过）。失败的照 `docs/review-and-testing.md` 拿 main 对照：只在分支上失败的返工，main 上也失败的记下来报告。验证：CI 那次运行是成功；本机清单全部通过。
 - [ ] 7.6 端到端：`cargo build --release --workspace`（看 `client.exe` 的修改时间是不是刚才），照让路规矩拿到 `e2e.lock`，用 release 客户端带 `--offscreen --preset 上次` 跑现有的截图自测和 1.4 那 5 个测试视图，再截一张按键设置页（有 Carry On 的分类；第 6 组砍了就不截）。自己逐张和 1.4 的对照截图对着看。验证：截图里没有缺失贴图的品红色、没有用户名这类个人信息；和对照不一样的地方逐条写进 `review.md`，都有解释。
