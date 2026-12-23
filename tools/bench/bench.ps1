@@ -355,14 +355,14 @@ function Invoke-Once([string]$Exe, [string[]]$ExeArgs, [string]$Root, [int]$Inde
             $c = @(Get-MyChildren $p $exeBase | Where-Object { -not $_.Path -or $_.Path -eq $Exe })
             if ($c.Count) {
                 $child = $c[0]
-                $null = $child.Handle   # 拿住句柄：exe 退出以后还要读它用掉的 CPU
-                # 优先级是建进程时一起设的，亲和性要等进程建出来以后才设：刚起来的一小段时间里读到的可能还是默认值（全部核）。
-                # 对不上就每 50 毫秒重读，1 秒内对上了算对；一直对不上才报错。
+                # 读到过"优先级已是 High、亲和性还是全部核"，可能是 start 建进程时设了优先级、建出来以后才设亲和性，读早了。
+                # 对不上就每 50 毫秒重读，1 秒内对上了才算查过；一直对不上才报错；读到一半它退出了，算没查到。
                 $rereadUntil = (Get-Date).AddSeconds(1)
                 while ($true) {
                     $aff = $null
                     $pri = $null
                     try {
+                        $null = $child.Handle   # 拿住句柄：exe 退出以后还要读它用掉的 CPU
                         $child.Refresh()
                         $aff = [uint64]$child.ProcessorAffinity.ToInt64()
                         $pri = "$($child.PriorityClass)"
@@ -371,8 +371,7 @@ function Invoke-Once([string]$Exe, [string[]]$ExeArgs, [string]$Root, [int]$Inde
                         if (-not $child.HasExited) { throw }
                     }
                     if ($null -eq $aff) { break }
-                    $checked = $true
-                    if ($aff -eq $mask -and $pri -eq 'High') { break }
+                    if ($aff -eq $mask -and $pri -eq 'High') { $checked = $true; break }
                     if ((Get-Date) -gt $rereadUntil) {
                         [Console]::Error.WriteLine("bench.ps1：子进程的亲和性是 $($aff.ToString('X'))、优先级是 $pri，1 秒内一直不是 $maskHex、High，钉核没生效，不跑了。")
                         exit 1   # finally 里结束它
