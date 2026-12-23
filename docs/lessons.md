@@ -208,3 +208,21 @@
 - 现象：写 `mod-client-ui` 的提案时，把模组按键的默认键写成"GLFW 键码，K 是 75"，鼠标键写成"0 左、1 右、2 中"，按键分类写成一个语言键。提案提交以后，读 Carry On 26.3 的 jar 看到它的默认键是 225，对不上 GLFW，回头查原版 26.3 源码才发现三处都错了，补了一个提交改规格、设计和任务。当时实施还没开始，没有返工代码。
 - 原因：这三样在旧版本里多年没变过，就当成了常识，没去查目标版本。26.3 的 `Options.java` 里 `key.forward` 是 26、`key.inventory` 是 8、`key.sneak` 是 225，是 USB HID 的用法码（和 SDL 的扫描码一样），不是 GLFW 的；`MouseHandler.java` 和 `AbstractContainerScreen.java` 里鼠标键是 1 左、2 中、3 右；`KeyMapping.Category` 是一个带 id 的记录，标题的语言键是 `key.category.<命名空间>.<路径>`。
 - 做法：规格、设计里写到"照 26.3 / NeoForge 的 X"而且带具体数值、编号、名字的地方，先在 `reference/原版源码-26.3` 或 `reference/NeoForge-26.3` 里查到再写，越是"一直都是这样"的越要查。查的时候找用到这个值的地方（比如 `Options.java` 里各按键的默认值、界面代码里 `event.button() == 1`），不只看常量名。
+
+## 2026-12-24 e2e.lock 写着"跑分"时开了编译
+
+- 现象：做 mod-interaction-events 时，大约 08:03 在本 worktree 开了一次 `cargo test`，没先看 `rust-mc-wt\e2e.lock`。当时另一个会话正在跑分，锁文件第一行是"跑分"，它那一轮的数字被这次编译拖慢了。
+- 原因：docs/冲刺.md 的让路规矩只在开始时读过一次，之后每次开 cargo 都是顺手直接跑，没有把等锁写进命令里。
+- 做法：从那以后，每条 cargo 命令前面都固定加上等锁的循环：`$L='C:\Users\12953\Desktop\rust-mc-wt\e2e.lock'; while ((Test-Path $L) -and ((Get-Content $L -TotalCount 1) -eq '跑分')) { Start-Sleep 15 };`。派给子代理的 cargo 命令也带上这一段。不靠"记得先看一眼"。
+
+## 2026-12-24 给 modtest::Game 加字段，mods/* 的测试编不过，单项测试没发现
+
+- 现象：mod-interaction-events 第 2 组给 `modtest::Game` 加了 `life` 字段。`mods/mcwwindows`、`mods/mcwfurnitures` 的测试和 client 的 `scenario_mcwfurnitures.rs` 都用结构体字面量建 `Game`，从那时起就编不过，直到合进别的分支、跑 `cargo test --workspace --no-run` 才发现，补了 e9229be。
+- 原因：每组只跑了改动的 crate（sim、modtest、client），没想到 `mods/` 下的工作区成员也直接用字面量建 `Game`。
+- 做法：改公共测试辅助的结构（`modtest`、`testkit`）时，加字段前先在 `crates mods` 里搜这个类型的字面量（如 `Game {`）。一组提交之前跑一次 `cargo test --workspace --no-run`，只编译不运行，几分钟就能把别的成员编不过的问题找出来。
+
+## 2026-12-24 实现时偏离了 design.md 写好的掉绳子规则，没有回头对照
+
+- 现象：mod-interaction-events 第 7 组的 `Cmd::RemoveMob` 只掉了拴在别的生物身上的绳子。design.md D11 写的是"照 lift 的做法，它自己身上的绳子也掉"。场景测试没断言绳子，自己复查 D11 时才发现，补了 697c5b8。
+- 原因：实现时照着 `lift` 抽函数，抽出来的 `take_out` 不管它自己的绳子。调用方写完以后，没有回去对照 design.md 里这条命令的每一句。
+- 做法：一条命令或一个事件写完以后，把 design.md 里对应决策的每一句逐条对一遍，尤其是"连带掉什么、不触发什么"这种场景里不一定断言的副作用。对不上的，补测试或者改实现，不让它留到自查。
