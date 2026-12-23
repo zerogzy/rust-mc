@@ -14,7 +14,7 @@
 ## D7 的遗留衔接（逻辑迁成模组以后删）
 
 - **`LocalPlayer::legacy_carry`**：客户端的 `ClientPlayer` 返回 `Inventory.carry`，模组靠它知道搬着什么。以后：改成读模组自己的数据附件 `carryon:carry_on_data`，删掉这个方法。
-- **搬起的条件**：`interact.rs` 右键里，搬起之前问"模组列表里有没有 `carryon`"（`Hooks::has_mod`），第 6 组再加"按键按着没有"。以后：搬起的逻辑在模组里，这处判断删掉。
+- **搬起的条件**：`interact.rs` 右键里，搬起之前问"模组列表里有没有 `carryon`"（`Hooks::has_mod`），加"Carry On 的按键按着没有，解绑了看潜行"（`modkeys::carry_key_down`，`main.rs` 每帧写进 `Interact.carry_key`）。以后：搬起的逻辑在模组里，这处判断删掉。
 - **按键的状态**：jar 里是客户端每刻发包、服务端存 `keyPressed`；这里单进程，搬起时直接读按键的当前状态。以后：有了客户端到服务端的消息，照 jar 发包。
 
 ## 和 jar 对不上又没改的地方
@@ -29,3 +29,4 @@
 - `realcam.rs` 334 行算真实相机位置时调 `pose()` 传的是空上下文：只取头的矩阵，Carry On 只改手臂所以没影响；模组改头的姿势时真实相机不跟。以后：给它传真的上下文（要从 `realcam` 拿到物品栏和事件总线）。
 - `hooks::load` 只从 `run/mods/` 读 jar，测试"不放 jar 也能启动"只能照它的步骤手工走一遍（`crates/client/src/scenario_carryon.rs`），`hooks::load` 以后改了步骤，这个测试不会跟着变。以后：给 `hooks::load` 加能指定目录的入口。
 - 第一人称搬动物时 jar 两只手各画一遍，动物一帧画两次（照搬），多占一只动物的名额。
+- 真实相机（`realcam` 的 `Body::Bound`，看得见自己身体的第一人称）搬着动物时：老写法 `carry::beast` 在这种模式下按第三人称的位置画羊，现在这条路径不调层（Non-Goals），羊不画了；搬方块时老写法本来就不画。以后：给 `Body::Bound` 调层时一起补上。

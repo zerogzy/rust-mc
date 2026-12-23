@@ -42,12 +42,12 @@
 |---|---|---|
 | Carry On 在模组列表里 | 列表里有 Carry On | E `list_has_carryon` |
 | | 不放 jar 也能启动 | D `starts_without_carryon_jar` |
-| Carry On 的按键 | 出现在按键设置里 | 第 6 组 |
-| 搬起的条件看按键 | 默认设置下潜行右键搬起 | 第 6 组 |
-| | 不按键搬不起来 | 第 6 组 |
-| | 改绑以后只潜行搬不起来 | 第 6 组 |
-| | 改绑以后按新键搬起 | 第 6 组 |
-| | 解绑以后看潜行 | 第 6 组 |
+| Carry On 的按键 | 出现在按键设置里 | D `carry_key_in_keybinds_page` |
+| 搬起的条件看按键 | 默认设置下潜行右键搬起 | D `default_sneak_click_lifts` |
+| | 不按键搬不起来 | D `no_key_click_does_not_lift` |
+| | 改绑以后只潜行搬不起来 | D `rebound_sneak_only_does_not_lift` |
+| | 改绑以后按新键搬起 | D `rebound_new_key_lifts` |
+| | 解绑以后看潜行 | D `unbound_sneak_click_lifts` |
 | 不装时搬不起来 | 不装时右键照常 | D `without_carryon_sneak_click_does_not_lift` |
 | | 已经搬着的还能放下 | D `without_carryon_carried_chest_can_be_placed` |
 | 第一人称的画法 | 搬着熔炉 | C `first_person_furnace` |

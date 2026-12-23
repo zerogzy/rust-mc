@@ -69,8 +69,8 @@
 
 ## 6. Carry On 的按键和搬起的条件（`carryon` 的「Carry On 的按键」「搬起的条件看按键」；可砍，见开头）
 
-- [ ] 6.1 派子代理在 `crates/client/src/scenario_carryon.rs` 加这两个需求的 6 个场景（按键的状态通过句柄直接设；设置文件读写到 `rmc-test-` 临时目录）。验证：测试能编译，运行时失败。
-- [ ] 6.2 模组在 `client.rs` 里注册按键（名字、分类、默认键 225，先用字节码核对）；`crates/client/src/modkeys.rs` 加"Carry On 的按键算不算按着"的函数，`interact.rs` 搬起之前的判断换成它（design.md D7，标"遗留"）。验证：本组场景通过；`cargo test -p client --bins scenario_carryon`、现有搬运相关的测试不改、通过。提交。
+- [x] 6.1 派子代理在 `crates/client/src/scenario_carryon.rs` 加这两个需求的 6 个场景（按键的状态通过句柄直接设；设置文件读写到 `rmc-test-` 临时目录）。验证：测试能编译，运行时失败。
+- [x] 6.2 模组在 `client.rs` 里注册按键（名字、分类、默认键 225，先用字节码核对）；`crates/client/src/modkeys.rs` 加"Carry On 的按键算不算按着"的函数，`interact.rs` 搬起之前的判断换成它（design.md D7，标"遗留"）。验证：本组场景通过；`cargo test -p client --bins scenario_carryon`、现有搬运相关的测试不改、通过。提交。
 
 ## 7. 收尾
 
