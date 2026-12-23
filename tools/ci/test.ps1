@@ -13,6 +13,7 @@
 # 代价是本机那一半为了跑几条单元测试，也要编出所有包的单元测试程序。
 # 每步都带 --no-fail-fast，前面的测试程序失败也接着跑完，最后汇总；带 --locked，Cargo.lock 没提交时直接失败。
 
+#Requires -Version 7
 param([switch]$Ci, [switch]$Local)
 $ErrorActionPreference = 'Stop'
 # 测试程序输出 UTF-8；收进变量（列测试名）时按 UTF-8 解码，中文测试名才不乱码。
@@ -35,7 +36,7 @@ $localUnit = @(
 )
 
 $cargo = (Get-Command cargo -ErrorAction SilentlyContinue).Source
-if (-not $cargo) { $cargo = Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe' }
+if (-not $cargo) { $cargo = Join-Path ($env:CARGO_HOME ?? (Join-Path $env:USERPROFILE '.cargo')) 'bin\cargo.exe' }
 if (-not (Test-Path $cargo)) { throw "找不到 cargo（PATH 里没有，$cargo 也不存在）" }
 
 $failed = [System.Collections.Generic.List[string]]::new()
