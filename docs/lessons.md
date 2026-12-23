@@ -152,6 +152,7 @@
 - 现象：测试工具脚本遇到没认出来的输入、找不到的文件时照常以 0 退出，看起来像测试通过。
 - 原因：脚本只处理了预期的情况，其余情况落到默认的成功路径。
 - 做法：`tools/` 里的测试和导出脚本对拿不准的输入一律非 0 退出；写完用几种错误输入（文件不存在、格式不对、空输入）实际跑一遍，确认退出码不是 0。
+- 补充（2026-12-23，fix/github-ci）：`tools/ci/test.ps1` 第一版又犯了一次。清单里的集成测试名在代码里找不到时只打印提示；单元测试的过滤串一个测试都对不上时，cargo 照样 0 退出，本机那一半什么都没跑也算通过（审查 G1-3）。"选哪些测试跑"的清单、过滤串也是拿不准的输入：先列出实际选中的测试（`cargo test ... -- --list`），每一项至少对上一个，否则报错退出。
 
 ## 2026-12-23 另一个变更在跑全量测试时，我在别的 worktree 开了编译
 
@@ -165,3 +166,15 @@
 - 现象：fix/build-speed 比较 link.exe 和 rust-lld 链接的 release `bench_hooks`，自然生成慢 2.7%、生物数量快照快 2.8%。审查指出两个 exe 不只差链接器：A 是 `cargo build --release -p bench_hooks` 单独编的，C 是 `cargo build --release --workspace` 编出来的；客户端 A 还是在测量脚本往 `lib.rs` 里加的标记函数没撤掉时编的。两边 sim、world、serde_json 等单元的哈希都不同，差别没法归到链接器上。
 - 原因：`-p` 选的包不同，cargo 合并出来的依赖特性就不同（memchr、log、smallvec、windows-sys 等），依赖的哈希、符号和代码布局跟着变；这类基准对布局敏感，2%～4% 的波动就来自这里。
 - 做法：只换一个变量做对照时，两边用同一份干净源码（`git status` 为空）、同一条 cargo 命令编，只多加那一个变量（例如 `--config` 指定链接器）。编完看两边要跑的 exe 实际来自哪个单元：`fsutil hardlink list target\release\<exe>` 会列出它在 `target\release\build\<包>\<哈希>\out\` 下的那份，比两边的哈希，相同才跑分（bin 的哈希里含依赖的哈希，bin 相同就说明依赖和特性一致）；需要时再看 PE 头的链接器版本（link.exe 14.44，lld 14.0）。不要按「修改时间最新的单元目录」判断：cargo 原地重编不更新目录的修改时间，单元没变时又会把旧单元的 exe 链回来，两个方向都会判错。跑分轮流 5～7 轮看中位数，3 轮分辨不了 2% 的差别；还要看逐轮配对的方向，每轮都同向的差别不是噪声。
+
+## 2026-12-23 列只能在本机跑的测试，只搜了 crates/，漏了 mods/ 和间接读文件的测试
+
+- 现象：fix/github-ci 第一版 `tools/ci/test.ps1` 的本机清单，是在 `crates/` 里搜原版 jar、`run/mods/` 的读取点列出来的。审查查出漏了四个：`mods/mcwwindows` 的 `jar_coverage`、`scenario_mcwwindows`；client 里经 `hooks::load` 扫 `run/mods/` 的 `scenario_mcwwindows::创造模式物品页`；geo 读本机资源库、找不到就 `return` 的 `reads_every_gun`。最后这个在 CI 上 0.00 秒"通过"，CI 的 418 个加上本机 1 个正好等于本机全量的 419，对总数看不出来（审查 G1-1、G1-2）。
+- 原因：工作区成员是 `crates/*` 和 `mods/*`，只搜了一半；只搜了直接读文件的函数，没搜间接读的入口；找不到文件就静默返回的测试在 CI 上也算通过。
+- 做法：找"会读本机文件的测试"，按根 `Cargo.toml` 的 `members` 搜全部成员（`crates mods`），直接和间接的入口一起搜：`windows_jar(`、`find_jar(`、`hooks::load(`、`paths::mods()`、本机绝对路径、`USERPROFILE`、`APPDATA`。对两半的总数之外，再看读文件的测试的耗时和输出，0.00 秒就通过的多半是空跑。
+
+## 2026-12-23 等 CI 结果时拿到的不是刚推的那个提交的运行
+
+- 现象：fix/github-ci 第一版规则写的是 `gh run list --branch <分支> --limit 1` 找运行，再 `gh run watch --exit-status` 等。审查指出：刚推完新运行还没建出来，查到的是这个分支上一次的运行，它已经成功，watch 立刻 0 退出，新提交就被当成通过（审查 G1-4）。改成 `--commit` 以后实际跑时又踩到：给短哈希什么都查不到。
+- 原因：不按提交过滤时，`gh run list` 返回分支上最新的那次；`--commit` 只认完整的 40 位哈希；推送后 GitHub 要一分钟左右才建出运行。
+- 做法：按刚推的提交找运行：`gh run list --branch <分支> --commit (git rev-parse HEAD) --limit 1`，查不到就隔半分钟再查，不拿更早的运行代替；拿 main 对照时，也按合进分支的那个 main 提交的完整哈希查。
