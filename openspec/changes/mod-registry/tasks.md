@@ -80,7 +80,8 @@
 ## 11. 模组 jar 的资源和数据（能力 `mod-resources`）
 
 - [x] 11.1 主代理写接口定义（design.md D9）：新建 `crates/modjar`（扫目录、`neoforge.mods.toml`、按命名空间找 jar、读条目、全局装一次），`Registrar::resources_from_jar`，`paths.rs` 的 `mods()`；`assets`、`audio`、`world`（标签）、`sim`（配方、战利品表）里读模组资源的入口；`modtest::windows_jar()`。函数体写 `todo!()`。验证：`cargo check --workspace --all-targets` 通过。
-- [ ] 11.2 派子代理写场景测试：`crates/modjar/tests/scenario_mod_resources.rs`（「找模组 jar」「不能用的 jar」「jar 缺了或者版本不对」，坏 jar 在 `rmc-test-*` 临时目录里用 `zip` 现场拼）、`crates/assets/tests/scenario_mod_resources.rs`（「按命名空间读资源」「方块状态和模型的写法」「物品模型」「语言」）、`crates/audio/tests/scenario_mod_resources.rs`（「声音」）、`crates/world/tests/scenario_mod_resources.rs`（「标签合并」）、`crates/sim/tests/scenario_mod_resources.rs`（「合成配方」第 1 个、「方块战利品表」）、`crates/client/src/scenario_mod_resources.rs`（"配方查看界面里有它"）、`crates/modtest/tests/scenario_mod_resources.rs`（「不随程序分发」）。验证：测试能编译，运行时失败。
+- [x] 11.2 派子代理写场景测试：`crates/modjar/tests/scenario_mod_resources.rs`（「找模组 jar」「不能用的 jar」「jar 缺了或者版本不对」，坏 jar 在 `rmc-test-*` 临时目录里用 `zip` 现场拼）、`crates/assets/tests/scenario_mod_resources.rs`（「按命名空间读资源」「方块状态和模型的写法」「物品模型」「语言」）、`crates/audio/tests/scenario_mod_resources.rs`（「声音」）、`crates/world/tests/scenario_mod_resources.rs`（「标签合并」）、`crates/sim/tests/scenario_mod_resources.rs`（「合成配方」第 1 个、「方块战利品表」）、`crates/client/src/scenario_mod_resources.rs`（"配方查看界面里有它"）、`crates/modtest/tests/scenario_mod_resources.rs`（「不随程序分发」）。验证：测试能编译，运行时失败。
+  - 补勾（2026-12-23，归档前核对时发现漏勾）：7 个文件都在 `74a6937` 里加的（子代理写），之后的 11.3～11.7 照它们实现到全部通过。
 - [x] 11.3 实现 `modjar`：只读 zip 目录、按需解压；找不到、版本不同、重复、坏 jar、没有实现的 jar 按规格处理。验证：`cargo test -p modjar` 通过。
 - [x] 11.4 新增 `tools/方块导出/vanilla_tags.py`，从本机原版 jar 导出原版标签的原样写法到 `crates/world/data/vanilla_tags.json`（单独提交）。验证：脚本退出码为 0；文件里 `mineable/pickaxe` 含 `#minecraft:walls`。
 - [x] 11.5 实现标签合并（原版原样写法 + 老模块成员表 + 模组 jar，照 `TagLoader` 展开）和配方、战利品表的读取（design.md D9）。单元测试：不装模组时展开结果和 `blocks.bin` 里的成员表逐个标签一样。验证：world、sim 两处本组场景测试通过；`cargo test -p world`、`cargo test -p sim` 通过。
