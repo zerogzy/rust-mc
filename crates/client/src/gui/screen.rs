@@ -2351,7 +2351,7 @@ impl Screen {
                     }
                 }
             }
-            tooltip(gui, cv, &lines, mx, my, true);
+            item_tooltip(gui, cv, &s, &lines, mx, my);
         } else if let Some(i) = hovered
             && let SlotRef::Curio(k) = self.slots[i].0
         {
@@ -2754,13 +2754,34 @@ fn farm_lines(gui: &Gui, s: &Stack, out: &mut Vec<(String, u32)>) {
 
 /// 提示框（TooltipRenderUtil）：鼠标右上 12 像素，越界往左 / 往上挪；背景九宫格平铺、边框九宫格拉伸。
 pub fn tooltip(gui: &mut Gui, cv: &mut Canvas, lines: &[(String, u32)], mx: f32, my: f32, item: bool) {
+    tooltip_with(gui, cv, lines, &[], mx, my, item);
+}
+
+/// 物品提示框：先发收集事件（模组追加组件，mod-client-ui D6），再画。返回内容区 [x, y, 宽, 高]。
+pub fn item_tooltip(gui: &mut Gui, cv: &mut Canvas, stack: &Stack, lines: &[(String, u32)], mx: f32, my: f32) -> Option<[f32; 4]> {
+    let comps = gui.gather_tooltip(stack);
+    tooltip_with(gui, cv, lines, &comps, mx, my, true)
+}
+
+/// 带模组组件的提示框（mod-client-ui D6）：组件按先后排在文字行下面；返回内容区 [x, y, 宽, 高]，没有行时 None。
+pub fn tooltip_with(gui: &mut Gui, cv: &mut Canvas, lines: &[(String, u32)], comps: &[Box<dyn modapi::client::ClientTooltipComponent>], mx: f32, my: f32, item: bool) -> Option<[f32; 4]> {
     if lines.is_empty() {
-        return;
+        return None;
     }
-    let w = lines.iter().map(|(s, _)| colored(s.strip_prefix("§o").unwrap_or(s), 0).iter().map(|(t, _)| gui.text_width(t)).sum::<f32>()).fold(0.0, f32::max);
+    let mut w = lines.iter().map(|(s, _)| colored(s.strip_prefix("§o").unwrap_or(s), 0).iter().map(|(t, _)| gui.text_width(t)).sum::<f32>()).fold(0.0, f32::max);
     let mut h = lines.len() as f32 * 10.0 - 2.0;
     if item && lines.len() > 1 {
         h += 2.0;
+    }
+    // 模组组件（D6）：宽取最宽的，高加上各组件的高；只有一行文字时那行后面的 2 也算进来（总项数不再是 1）
+    if !comps.is_empty() {
+        for c in comps {
+            w = w.max(c.width(&mut super::modgfx::ModGfx::new(gui, cv)) as f32);
+            h += c.height() as f32;
+        }
+        if lines.len() == 1 {
+            h += 2.0;
+        }
     }
     let (gw, gh) = gui.size;
     let mut x = mx + 12.0;
@@ -2798,6 +2819,11 @@ pub fn tooltip(gui: &mut Gui, cv: &mut Canvas, lines: &[(String, u32)], mx: f32,
             yy += 2.0;
         }
     }
+    for c in comps {
+        c.render(&mut super::modgfx::ModGfx::new(gui, cv), x as i32, yy as i32);
+        yy += c.height() as f32;
+    }
+    Some([x, y, w, h])
 }
 
 /// 一行里换颜色（原版 ChatFormatting 的 §0..§f）：切成 (文字, 颜色) 段。

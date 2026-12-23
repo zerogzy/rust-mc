@@ -7,7 +7,7 @@
 use super::Gui;
 use super::atlas::Rect;
 use super::canvas::Canvas;
-use modapi::client::GuiGraphics;
+use modapi::client::{ClientTooltipComponent, GuiGraphics};
 
 /// 包着这一帧的界面状态和画布。
 pub struct ModGfx<'a> {
@@ -54,6 +54,18 @@ impl Gui {
     pub fn mod_sprite(&mut self, id: &str) -> Option<Rect> {
         let (ns, path) = id.split_once(':').unwrap_or(("minecraft", id));
         self.mod_texture(&format!("{ns}:textures/gui/sprites/{path}.png"))
+    }
+
+    /// 物品提示框的收集事件（NeoForge `RenderTooltipEvent.GatherComponents`，D6）：带物品和 Shift，返回模组追加的组件。
+    pub fn gather_tooltip(&self, stack: &modapi::Stack) -> Vec<Box<dyn ClientTooltipComponent>> {
+        let hooks = self.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
+        let content = modapi::client::ClientContent::of(&hooks);
+        if !content.has_tooltip_handlers() {
+            return Vec::new();
+        }
+        let mut ev = modapi::client::GatherTooltip::new(*stack, self.shift);
+        content.fire_gather_tooltip(&mut ev);
+        ev.into_components()
     }
 }
 
@@ -105,5 +117,25 @@ mod tests {
         }
         assert_eq!(log.lines().iter().filter(|l| l.contains(id)).count(), 1);
         assert!(g.mod_sprite("minecraft:hud/rmc_none").is_none(), "没有原版 jar 时原版精灵也找不到，不崩");
+    }
+
+    /// 没有模组组件时，物品提示框（一行、多行）和只画文字行的提示框逐顶点一样，内容区高照旧（D6）。
+    #[test]
+    fn item_tooltip_without_components_unchanged() {
+        use super::super::screen::{item_tooltip, tooltip};
+        let mut g = Gui::new(None, None, "en_us");
+        g.size = (320.0, 240.0);
+        g.mod_hooks = Some(sim::hooks::Hooks::shared_empty());
+        let stack = sim::item::Stack::named("bread", 1).unwrap();
+        for (n, want_h) in [(1, 8.0), (3, 30.0)] {
+            let lines: Vec<(String, u32)> = (0..n).map(|k| (format!("line {k}"), 0xFFFF_FFFF)).collect();
+            let mut old = Canvas::new(1.0, g.atlas.white);
+            tooltip(&mut g, &mut old, &lines, 100.0, 100.0, true);
+            let mut new = Canvas::new(1.0, g.atlas.white);
+            let r = item_tooltip(&mut g, &mut new, &stack, &lines, 100.0, 100.0).unwrap();
+            assert_eq!(r[3], want_h, "{n} 行的内容区高");
+            let key = |v: &gfx::GuiVertex| (v.pos, v.uv, v.color, v.layer);
+            assert_eq!(old.verts.iter().map(key).collect::<Vec<_>>(), new.verts.iter().map(key).collect::<Vec<_>>(), "{n} 行");
+        }
     }
 }

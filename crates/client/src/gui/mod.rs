@@ -86,6 +86,8 @@ pub struct Gui {
     pub mod_jars: Option<&'static modjar::Jars>,
     /// 模组画图时找不到、已经警告过的名字（同一个名字只警告一次）。
     pub mod_missing: std::collections::HashSet<String>,
+    /// 发提示框收集事件用的事件总线（`None` 是全局的 `hooks::shared()`；测试用自己建的时设，mod-client-ui D6）。
+    pub mod_hooks: Option<std::sync::Arc<sim::hooks::Hooks>>,
 }
 
 impl Gui {
@@ -128,6 +130,7 @@ impl Gui {
             time: 0,
             mod_jars: None,
             mod_missing: Default::default(),
+            mod_hooks: None,
         };
         g.load_lang(lang);
         g

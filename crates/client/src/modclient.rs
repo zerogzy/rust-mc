@@ -81,6 +81,29 @@ pub fn client_tick(p: &Player, inv: &Inventory, lv: &Level) {
     content.fire_client_tick(&ClientTick { player: &player });
 }
 
+/// 测试视图（design.md D12）：`appleskin:hud` 生存、饥饿 14、饱和度 5、消耗度 2、血量 10，主手先空着（面包由
+/// [`ui_test_appleskin_tick`] 放）；`appleskin:tooltip` 生存、快捷栏第 2 格放面包（物品栏由调用方打开）。
+pub fn ui_test_appleskin(p: &mut Player, inv: &mut Inventory, mode: &str) {
+    p.set_mode(sim::player::GameMode::Survival);
+    match mode {
+        "appleskin:hud" => {
+            let v = &mut p.vitals;
+            (v.food, v.saturation, v.exhaustion, v.health) = (14, 5.0, 2.0, 10.0);
+            inv.items[inv.selected] = None;
+        }
+        "appleskin:tooltip" => inv.items[1] = Stack::named("bread", 1),
+        _ => {}
+    }
+}
+
+/// `appleskin:hud` 第 50 刻起主手放面包：手上没食物时 AppleSkin 每帧把闪烁清零，放上以后走 10 刻，
+/// 第 60 刻截图时闪烁正好在最亮（0.65）。
+pub fn ui_test_appleskin_tick(inv: &mut Inventory, ticks: u64) {
+    if ticks >= 50 && inv.items[inv.selected].is_none() {
+        inv.items[inv.selected] = Stack::named("bread", 1);
+    }
+}
+
 /// 世界每走一刻、这一刻的世界更新做完以后：先玩家每刻事件（`hooks::player_tick`），再客户端每刻事件。`camera.rs` 每刻调它。
 pub fn after_tick(n: u64, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
     crate::hooks::player_tick(n, p, inv, w, lv, note);
