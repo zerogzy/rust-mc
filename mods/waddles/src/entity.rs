@@ -3,10 +3,10 @@
 //! 照抄 Waddles 0.15.0 com/girafi/waddles/init/PenguinRegistry.class、entity/AdeliePenguinEntity.class、
 //! entity/AdeliePenguinEntity$EntityAIExtinguishFire.class、Waddles.class（register、lambda$register$0）、
 //! Waddles$Events.class（addEntityAttributes、addToCreativeTab）、utils/ConfigurationHandler.class
-//! 改动：实体类写成 `EntityClass` 数据（mod-entities design.md D3、D4）；配置不读文件，取 jar 里的默认值写成常量；
-//! 叫声（WaddlesSounds）在第 12 组登记。
+//! 和 init/WaddlesSounds.class
+//! 改动：实体类写成 `EntityClass` 数据（mod-entities design.md D3、D4）；配置不读文件，取 jar 里的默认值写成常量。
 
-use modapi::{Attribute, AttributeSupplier, EntityClass, EntityKey, EntityTypeBuilder, Goal, ItemProps, MobCategory, MobView, Registrar};
+use modapi::{Attribute, AttributeSupplier, EntityClass, EntityKey, EntityTypeBuilder, Goal, ItemProps, MobCategory, MobView, Registrar, Sounds};
 
 /// `ConfigurationHandler$General.dropFish` 的默认值：`shouldDropLoot` 返回它。
 pub const DROP_FISH: bool = false;
@@ -48,7 +48,12 @@ pub fn class() -> EntityClass {
         .baby_dimensions(0.5, 0.5)
         // shouldDropLoot 返回 dropFish。jar 的战利品表放在 loot_tables/（复数），26.3 读 loot_table/，原模组里本来也读不到
         .should_drop_loot(DROP_FISH)
+        // getAmbientSound：isBaby ? ADELIE_BABY_AMBIENT : ADELIE_AMBIENT；getHurtSound、getDeathSound
+        .sounds(SOUNDS)
 }
+
+/// `WaddlesSounds`：`createSound(name)` 注册的是 `waddles:<name>`；声音文件在 jar 的 `assets/waddles/sounds.json`。
+pub const SOUNDS: Sounds = Sounds { ambient: "waddles:adelie.ambient", baby_ambient: "waddles:adelie.baby.ambient", hurt: "waddles:adelie.hurt", death: "waddles:adelie.death" };
 
 /// 注册企鹅的类型、属性、刷怪蛋，把蛋加进刷怪蛋物品页。返回企鹅的类型。
 pub fn register(r: &mut Registrar) -> EntityKey {

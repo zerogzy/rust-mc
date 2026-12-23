@@ -71,6 +71,8 @@ impl Mobs {
                 Kind::Cat if tame => "entity.cat.ambient",
                 Kind::Sparrow if env.night() => "",
                 Kind::BrownBear | Kind::BlackBear if m.baby() => "entity.polar_bear.ambient_baby",
+                // 模组类型登记了幼体叫声的（原有种类的 baby_idle 都是空串，走下一行）
+                _ if m.baby() && !spec.voice.baby_idle.is_empty() => spec.voice.baby_idle,
                 _ => spec.voice.idle,
             };
             let pitch = self.pitch(m.baby());

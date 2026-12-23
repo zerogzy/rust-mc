@@ -295,7 +295,11 @@ fn convert(r: &mut Registrar, t: &PendingType, a: &AttributeSupplier) -> Option<
         hp: a.get(Attribute::MaxHealth).unwrap_or(20.0) as f32,
         speed: a.get(Attribute::MovementSpeed).unwrap_or(0.7) as f32,
         herd: [1, 1],
-        voice: Voice { idle: "", hurt: "", death: "", step: "", volume: 1.0, baby_idle: "" },
+        // 叫声（design.md D12）：音量 1.0（`getSoundVolume` 的默认），没有脚步声
+        voice: {
+            let s = t.builder.class.sounds;
+            Voice { idle: s.ambient, hurt: s.hurt, death: s.death, step: "", volume: 1.0, baby_idle: s.baby_ambient }
+        },
         ..BASE
     };
     let mut food = Vec::new();
