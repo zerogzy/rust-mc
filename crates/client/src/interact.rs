@@ -237,6 +237,8 @@ pub struct Interact {
     pub linking: Option<IVec3>,
     /// 快捷栏上方的提示（模组命令 Message）。
     pub note: Option<String>,
+    /// 遗留：Carry On 的按键按着没有（`modkeys::carry_key_down`，每帧由 main.rs 给）；None 是解绑了，搬起时看潜行（mod-client-render D7）。
+    pub carry_key: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -313,6 +315,7 @@ impl Default for Interact {
             wire: None,
             linking: None,
             note: None,
+            carry_key: None,
         }
     }
 }
@@ -1433,8 +1436,9 @@ impl Interact {
             self.put(p, shift, inv, w, lv, b);
             return;
         }
-        // 遗留：Carry On 的逻辑迁成模组以后删（mod-client-render D7）。模组列表里没有 carryon 时搬不起来
-        if shift && lv.hooks.has_mod("carryon") && inv.selected_stack().is_none() && inv.offhand.is_none() && !p.riding && self.lift(p, inv, w, lv, b) {
+        // 遗留：Carry On 的逻辑迁成模组以后删（mod-client-render D7）。模组列表里没有 carryon 时搬不起来；
+        // Carry On 的按键绑着时看它按着没有，解绑了看潜行（PickupHandler#canCarryGeneral 的 keyPressed）
+        if self.carry_key.unwrap_or(shift) && lv.hooks.has_mod("carryon") && inv.selected_stack().is_none() && inv.offhand.is_none() && !p.riding && self.lift(p, inv, w, lv, b) {
             self.right_click_delay = 6;
             return;
         }

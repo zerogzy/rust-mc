@@ -227,3 +227,194 @@ fn starts_without_carryon_jar() {
         );
     });
 }
+
+// ---------------- Carry On 的按键、搬起的条件看按键 ----------------
+//
+// 按键的句柄每次建事件总线时由 carryon 的 init 新建（`KeyMapping::new`），每个 Rig 各有一个；测试结束前照样 `release()`。
+// 设置是测试自己造的 `Options::default()`（再 `modkeys::apply`），不读写设置文件。
+// 每次右键照客户端每帧的顺序：设好按键状态 → `modkeys::carry_key_down` 赋给 `Interact::carry_key` → 右键走一刻。
+
+use crate::gui::Gui;
+use crate::gui::menu::Menu;
+use crate::modkeys;
+use crate::options::{Act, Bind, Options};
+use modapi::client::{ClientContent, KeyMapping};
+use winit::keyboard::KeyCode;
+
+const CARRY_KEY: &str = "key.carry.desc";
+
+/// 事件总线里 Carry On 的按键句柄。
+fn carry_key_of(h: &Hooks) -> KeyMapping {
+    ClientContent::of(h).keys().iter().find(|k| k.name() == CARRY_KEY).cloned().unwrap_or_else(|| panic!("模组列表里有 carryon 时应注册了按键 {CARRY_KEY}"))
+}
+
+/// 模组按键套用过的默认设置。
+fn options_for(h: &Hooks) -> Options {
+    let mut o = Options::default();
+    modkeys::apply(&mut o, ClientContent::of(h));
+    o
+}
+
+impl Rig {
+    /// 两手空着右键 [`CHEST`] 上的箱子（俯仰 48°，和 [`Rig::sneak_click_chest`] 一样）：`key_down` 是 Carry On 按键的句柄按着没有，
+    /// `shift` 是玩家在不在潜行。返回这一刻交给 `Interact` 的 `carry_key`。右键完松开句柄。
+    fn click_chest_keys(&mut self, o: &Options, key_down: bool, shift: bool) -> Option<bool> {
+        assert!(self.inv.items.iter().all(|s| s.is_none()) && self.inv.offhand.is_none(), "前提：两手空着");
+        let k = carry_key_of(&self.lv.hooks);
+        if key_down {
+            k.press();
+        } else {
+            k.release();
+        }
+        let ck = modkeys::carry_key_down(o, ClientContent::of(&self.lv.hooks));
+        self.it.carry_key = ck;
+        self.p.x_rot = 48.0;
+        self.right_click(shift);
+        k.release();
+        ck
+    }
+
+    /// 玩家搬着的是不是一个箱子。
+    fn carries_chest(&self) -> bool {
+        matches!(self.inv.carry.as_deref(), Some(sim::haul::Load::Block { id: b, .. }) if *b == id("chest"))
+    }
+
+    /// 搬起来了：箱子那一格空了，玩家搬着一个箱子。
+    fn assert_lifted(&self, what: &str) {
+        assert_eq!(self.w.block(CHEST.x, CHEST.y, CHEST.z), AIR, "{what}：箱子那一格 {CHEST} 应空了，实际是 {}", reg().block(self.w.block(CHEST.x, CHEST.y, CHEST.z)).name);
+        assert!(self.carries_chest(), "{what}：玩家应搬着一个箱子，实际搬着：{}", self.carry_desc());
+    }
+
+    /// 没搬起来：箱子还在原处（方块实体和里面的东西都在），玩家没有搬着东西。
+    fn assert_not_lifted(&self, what: &str) {
+        assert!(self.inv.carry.is_none(), "{what}：玩家不应搬着东西，实际搬着：{}", self.carry_desc());
+        assert!(self.is_chest(CHEST), "{what}：箱子应还在原处 {CHEST}，实际那里是 {}", reg().block(self.w.block(CHEST.x, CHEST.y, CHEST.z)).name);
+        let be = self.lv.entities.get(&CHEST).expect("箱子的方块实体应还在");
+        assert_eq!(contents(be), vec![("cobblestone", 3)], "{what}：箱子里应还是 3 个圆石");
+    }
+
+    fn carry_desc(&self) -> String {
+        match self.inv.carry.as_deref() {
+            None => "没有".into(),
+            Some(sim::haul::Load::Block { id: b, .. }) => format!("方块 {}", reg().block(*b).name),
+            Some(sim::haul::Load::Beast(_)) => "一只动物".into(),
+        }
+    }
+}
+
+/// 模组列表 `[carryon]` 的测试环境，[`CHEST`] 放好装着 3 个圆石的箱子。
+fn carryon_rig() -> Rig {
+    let mut r = Rig::new(&["carryon"]);
+    assert!(r.lv.hooks.has_mod("carryon"), "前提：模组列表里有 carryon");
+    r.chest_at(three_cobble());
+    r
+}
+
+/// 对照：默认设置下按住左 Shift（句柄按着、潜行着）右键，同样的环境能搬起来。
+fn control_default_sneak_lifts(what: &str) {
+    let mut c = carryon_rig();
+    let o = options_for(&c.lv.hooks);
+    assert_eq!(c.click_chest_keys(&o, true, true), Some(true), "对照：默认设置下按住左 Shift 时 carry_key 应是 Some(true)");
+    c.assert_lifted(&format!("对照（{what}）：默认设置下潜行右键"));
+}
+
+// carryon / Carry On 的按键 / 出现在按键设置里
+#[test]
+fn carry_key_in_keybinds_page() {
+    let rules = RulesDir::new();
+    let hooks: Arc<Hooks> = Arc::new(build(&mods(&["carryon"]), &Env { rules_dir: rules.path().to_path_buf() }).unwrap_or_else(|e| panic!("模组列表 [carryon] 应通过启动检查：{e}")));
+    let key = carry_key_of(&hooks);
+    assert_eq!(key.default_key(), 225, "默认键码应是 225（左 Shift）");
+    assert_eq!(key.category_title_key(), "key.category.carryon.key.carry.category", "分类标题的语言键");
+    let o = options_for(&hooks);
+    assert_eq!(modkeys::bind_of(&o, &key), Bind::Key(KeyCode::ShiftLeft), "默认设置下 {CARRY_KEY} 应绑在左 Shift");
+    let i = ClientContent::of(&hooks).keys().iter().position(|k| k.same(&key)).expect("按键表里应有它");
+
+    // 打开按键设置页（界面 1280×720，照 scenario_client_extensions 的 keys_page）
+    let mut g = Gui::new(None, None, "en_us");
+    g.resize(1280, 720);
+    g.mod_hooks = Some(hooks.clone());
+    let mut m = Menu::title(&mut g, &o, false);
+    m.test_open(&mut g, &o, "keys");
+    let w = m.test_widgets(&mut g, &o);
+
+    let id_mod = format!("BindMod({i})");
+    let at = w.iter().position(|x| x.0 == id_mod).unwrap_or_else(|| panic!("按键设置页里应有 Carry On 按键的条目 {id_mod}：{w:?}"));
+    let head = w[..at].iter().rposition(|x| x.1).expect("Carry On 的按键前面应有分类标题");
+    assert_eq!(w[head].2, "key.category.carryon.key.carry.category", "Carry On 的按键所在分类的标题");
+    assert!(w[head..at].iter().any(|x| !x.1 && x.2 == CARRY_KEY), "分类标题和按钮之间应有按键名 {CARRY_KEY}：{:?}", &w[head..=at]);
+    // 绑定显示的是左 Shift：和原版潜行键（默认左 Shift）的按钮文字一样
+    assert_eq!(o.bind(Act::Sneak), Bind::Key(KeyCode::ShiftLeft), "前提：原版潜行键默认是左 Shift");
+    let sneak = w.iter().find(|x| x.0 == "Bind(Sneak)").expect("按键设置页里应有原版潜行键的条目 Bind(Sneak)");
+    assert_eq!(w[at].2, sneak.2, "{CARRY_KEY} 的绑定应显示成左 Shift（和潜行键的按钮文字一样）");
+    key.release();
+}
+
+// carryon / 搬起的条件看按键 / 默认设置下潜行右键搬起
+#[test]
+fn default_sneak_click_lifts() {
+    let mut r = carryon_rig();
+    let o = options_for(&r.lv.hooks);
+    let key = carry_key_of(&r.lv.hooks);
+    assert_eq!(modkeys::bind_of(&o, &key), Bind::Key(KeyCode::ShiftLeft), "前提：默认设置下 {CARRY_KEY} 绑在左 Shift");
+    // 按住左 Shift：Carry On 的按键按着，玩家在潜行
+    assert_eq!(r.click_chest_keys(&o, true, true), Some(true), "按住左 Shift 时 carry_key 应是 Some(true)");
+    r.assert_lifted("默认设置下按住左 Shift 右键箱子");
+    key.release();
+}
+
+// carryon / 搬起的条件看按键 / 不按键搬不起来
+#[test]
+fn no_key_click_does_not_lift() {
+    control_default_sneak_lifts("不按键搬不起来");
+    let mut r = carryon_rig();
+    let o = options_for(&r.lv.hooks);
+    let key = carry_key_of(&r.lv.hooks);
+    // 不按任何键：句柄没按着，不潜行
+    assert_eq!(r.click_chest_keys(&o, false, false), Some(false), "不按键时 carry_key 应是 Some(false)");
+    r.assert_not_lifted("不按任何键右键箱子");
+    key.release();
+}
+
+// carryon / 搬起的条件看按键 / 改绑以后只潜行搬不起来
+#[test]
+fn rebound_sneak_only_does_not_lift() {
+    control_default_sneak_lifts("改绑以后只潜行搬不起来");
+    let mut r = carryon_rig();
+    let mut o = options_for(&r.lv.hooks);
+    let key = carry_key_of(&r.lv.hooks);
+    modkeys::set_bind(&mut o, &key, Bind::Key(KeyCode::KeyR));
+    assert_eq!(modkeys::bind_of(&o, &key), Bind::Key(KeyCode::KeyR), "前提：{CARRY_KEY} 改绑到了 R");
+    // 潜行着（按着左 Shift），但 Carry On 的键绑在 R，句柄没按着
+    assert_eq!(r.click_chest_keys(&o, false, true), Some(false), "改绑到 R 后只潜行时 carry_key 应是 Some(false)");
+    r.assert_not_lifted("改绑到 R 以后潜行着右键箱子");
+    key.release();
+}
+
+// carryon / 搬起的条件看按键 / 改绑以后按新键搬起
+#[test]
+fn rebound_new_key_lifts() {
+    let mut r = carryon_rig();
+    let mut o = options_for(&r.lv.hooks);
+    let key = carry_key_of(&r.lv.hooks);
+    modkeys::set_bind(&mut o, &key, Bind::Key(KeyCode::KeyR));
+    assert_eq!(modkeys::bind_of(&o, &key), Bind::Key(KeyCode::KeyR), "前提：{CARRY_KEY} 改绑到了 R");
+    // 按住 R：句柄按着，不潜行
+    assert_eq!(r.click_chest_keys(&o, true, false), Some(true), "改绑到 R 后按住 R 时 carry_key 应是 Some(true)");
+    r.assert_lifted("改绑到 R 以后不潜行、按住 R 右键箱子");
+    key.release();
+}
+
+// carryon / 搬起的条件看按键 / 解绑以后看潜行
+#[test]
+fn unbound_sneak_click_lifts() {
+    let mut r = carryon_rig();
+    let mut o = options_for(&r.lv.hooks);
+    let key = carry_key_of(&r.lv.hooks);
+    modkeys::set_bind(&mut o, &key, Bind::None);
+    assert_eq!(modkeys::bind_of(&o, &key), Bind::None, "前提：{CARRY_KEY} 解绑了");
+    // 潜行着；解绑的键不会被按下，句柄没按着
+    assert_eq!(r.click_chest_keys(&o, false, true), None, "解绑以后 carry_key 应是 None（改看潜行）");
+    r.assert_lifted("解绑以后潜行着右键箱子");
+    key.release();
+}

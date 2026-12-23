@@ -1371,6 +1371,8 @@ impl App {
         }
         let slept = self.camera.sleep.is_some();
         self.camera.reach = (self.view * 16) as f64;
+        // 遗留：Carry On 的逻辑迁成模组以后删（mod-client-render D7）
+        self.camera.interact.carry_key = modkeys::carry_key_down(&self.options, modapi::client::ClientContent::of(&self.camera.lv.hooks));
             self.camera.frame(dt as f64, self.time.ticks, &mut WorldEdit(&mut self.streamer, &self.lod), &mut self.fx);
         for (p, hide) in self.fx.lids.changes.drain(..) {
             self.streamer.hide([p.x, p.y, p.z], hide);

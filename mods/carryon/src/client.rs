@@ -8,6 +8,7 @@
 //!   `getRenderWidth`、`getRenderHeight`、`isChest`）→ 同名的函数
 //! - `tschipp/carryon/client/render/CarryingItemRenderLayer#submit` → 层 `carryon:carrying_item`
 //! - `tschipp/carryon/mixin/HumanoidModelMixin#onSetupAnimations` → [`setup_anim`]
+//! - `tschipp/carryon/client/keybinds/CarryOnKeybinds#registerKeybinds` → [`init`] 里注册的按键 [`CARRY_KEY`]
 //!
 //! 改动：
 //! - `PoseStack` 换成本项目的 `Mat4`（右乘，和 `PoseStack` 的 `mulPose`、`translate`、`scale` 同序）；画东西走 `WorldGraphics`。
@@ -19,6 +20,7 @@
 //! - `draw` 里"装了 firstperson 模组就不画"的判断去掉（本项目没有那个模组）。
 
 use modapi::Registrar;
+use modapi::client::{ClientRegistrar, KeyMapping};
 use modapi::client::render::{HumanoidPose, HumanoidRenderState, ItemDisplayContext, Light, Load, Mat4, Mob, Quat, RenderRegistrar, Vec3, WorldGraphics};
 use modapi::{BlockId, Stack, reg};
 
@@ -27,8 +29,13 @@ const FACE_PLAYER: bool = false;
 /// `CarryConfig$Client.rotateEntitiesSideways` 的默认值。
 const ROTATE_ENTITIES_SIDEWAYS: bool = false;
 
-/// 注册画手事件、层和姿势处理器（`ClientEvents`、`ModClientEvents#addLayers`、`HumanoidModelMixin`）。
+/// 按键的名字（`CarryOnKeybinds#registerKeybinds`）。引擎按这个名字找它判断能不能搬起（遗留，design.md D7）。
+pub const CARRY_KEY: &str = "key.carry.desc";
+
+/// 注册按键、画手事件、层和姿势处理器（`CarryOnKeybinds`、`ClientEvents`、`ModClientEvents#addLayers`、`HumanoidModelMixin`）。
 pub fn init(r: &mut Registrar) {
+    // KeyMapping.Category.register(Identifier.fromNamespaceAndPath("carryon", "key.carry.category"))；默认键 225 = 左 Shift
+    r.register_key_mapping(KeyMapping::new(CARRY_KEY, 225, "carryon:key.carry.category"));
     r.on_render_hand(|ev, g| {
         if render_hand(ev.state, ev.pose, ev.light, ev.partial_tick, g) {
             ev.cancel();
