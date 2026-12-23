@@ -51,3 +51,15 @@
 - 搬着的动物：`WorldGraphics::entity` 收到的是进 `EntityRenderer.submit` 时的变换，客户端在 mobs.rs 里照原版 `LivingEntityRenderer.setupRotations` 再乘身体朝向 `rotY(180 - 身体朝向)`（模组把朝向清零了，就是 `rotY(180)`），和老写法 `carry::beast` 最后乘的 `rotY(180)` 一样。
 - 搬起的条件：`interact.rs` 右键里加了"`lv.hooks` 的模组列表里有 `carryon`"（遗留，design.md D7）。为此给 `Hooks` 加了 `has_mod`（照 NeoForge `ModList.isLoaded`，3 行）。现有的 `interact.rs` `carry_on` 测试和 `scenario_mod_events.rs` 两个搬运测试照 tasks.md 开头的说明补上了"模组列表里有 carryon"的前提，断言没改。
 - `Player.hold` 只有 `pose()` 里老的手臂分支读，删分支时一起删了；赋值只有 `camera.rs` 一处。
+
+## 5.5 debug 客户端截图对照
+
+debug 客户端带 `--offscreen --preset 上次` 截了 `carry:block`、`carry:block3`、`carry:block5`、`carry:beast`、`carry:beast3`，和 1.4 的对照逐张看：
+
+- `carry:block`（第一人称搬箱子）：箱子在胸前，没有手，和对照一样。现在画的是箱子的物品模型（显示场合 NONE），样子和老写法的方块模型一样。
+- `carry:block3`（背后看）：手臂往前端着，箱子被身体挡住，和对照一样。两只手边上的小方块是测试视图在玩家前方 2.5 格生成的草方块掉落物，对照图里也有。中间怀疑过手臂没端起来，临时加打印确认运行时姿势处理器调到了、右臂 `x_rot` 是 -1（打印已删）。
+- `carry:block5`（正面看）：箱子在胸前、两手端着；箱子比对照高一点。原因是 26.3 的层从模型根算起（design.md D8 第二条），老写法从脚底按 `translate(0, 1.6, 0.65)` 算。
+- `carry:beast`（第一人称搬羊）：没有手，羊在胸前，比对照稍远、稍低：jar 是 `translate(0, -h - 0.2, w × 1.3 + 0.1)`，老写法是 `(0, -h - 0.1, w + 0.1)`（1.3 节已记）。
+- `carry:beast3`（背后看搬羊）：和对照一样。
+
+截图时日志里有"carryon 的 neoforge.mods.toml 里没有 [[mods]] 的 modId"：jar 的表头写的是 `[[mods]] #mandatory`，`modjar` 不认表头后的注释，语言文件读不到。顺手修了（`modjar` 单独提交）。
