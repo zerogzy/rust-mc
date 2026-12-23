@@ -33,6 +33,8 @@ pub fn windows_jar_in(dir: &std::path::Path) -> std::path::PathBuf {
 }
 
 pub mod testmod;
+pub mod testfood;
+pub use testfood::{clear_tonic_calls, tonic_calls};
 pub use testmod::{COUNTER, Call, SAVES, SCRATCH, calls, clear_calls, counter, saves, scratch, toggle_also_sets};
 
 use glam::{DVec3, IVec3};
@@ -103,6 +105,7 @@ fn init_a(r: &mut Registrar) {
     let w = r.block("widget", BlockProps::of(), Plain);
     r.block_item(w, ItemProps::of());
     testmod::register(r);
+    testfood::register(r);
 }
 
 fn init_b(r: &mut Registrar) {

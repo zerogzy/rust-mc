@@ -65,6 +65,8 @@ pub struct Registrar<'e> {
     behaviors: Vec<(u16, Box<dyn BlockBehaviour>)>,
     /// 注册时出的错，`build` 最后一起报（报错带模组 id）。
     errors: Vec<String>,
+    /// 模组物品的行为：(物品下标, 行为)（mod-item-blockentity design.md D2）。
+    item_behaviors: Vec<(u16, Box<dyn crate::item_behavior::ItemBehaviour>)>,
 }
 
 /// 注册过的方块：完整 id 和编号（原版、老模块先注册，模组注册时编号已经定了，不用延迟解析，design.md D4）。
@@ -189,6 +191,18 @@ impl Registrar<'_> {
         AttachKey::new(meta)
     }
 
+    /// 注册带行为的物品 `<模组 id>:<path>`（物品子类覆盖 `finishUsingItem` 的写法，mod-item-blockentity design.md D2）。
+    /// 出错时同 [`Self::block`]。
+    pub fn item_with(&mut self, path: &str, props: ItemProps, behaviour: impl crate::item_behavior::ItemBehaviour) -> ItemKey {
+        let key = self.item(path, props);
+        if key != ItemKey::NONE
+            && let Some(i) = self.content.as_ref().and_then(|b| b.registry().item_index_of(key.item))
+        {
+            self.item_behaviors.push((i, Box::new(behaviour)));
+        }
+        key
+    }
+
     /// `<模组 id>:<path>`；路径不合法时记下错误（带模组 id 和路径）。
     fn own_id(&mut self, what: &str, path: &str) -> Option<Identifier> {
         match Identifier::of(self.mod_id, path) {
@@ -248,7 +262,7 @@ pub fn build(mods: &[&ModDef], env: &Env) -> Result<Hooks, String> {
 /// 检查、初始化，返回初始化完的 [`Registrar`]（事件总线已经排好序）。模组初始化期间 `reg()` 给临时表（design.md D3）。
 fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
     check(mods)?;
-    let mut r = Registrar { hooks: Hooks::empty(), env, module: -1, seq: 0, mod_id: "minecraft", content: None, behaviors: Vec::new(), errors: Vec::new() };
+    let mut r = Registrar { hooks: Hooks::empty(), env, module: -1, seq: 0, mod_id: "minecraft", content: None, behaviors: Vec::new(), errors: Vec::new(), item_behaviors: Vec::new() };
     world::blocks::during_init(|| {
         // 框架内的遗留处理器排在所有模组前面（模组位置 -1）
         legacy::register(&mut r);
@@ -270,6 +284,8 @@ pub struct Built {
     pub registry: Registry,
     /// 按方块下标的行为，原版和老模块的是 None。
     pub behaviors: Vec<Option<Box<dyn BlockBehaviour>>>,
+    /// 按物品下标的行为，没带行为的是 None（mod-item-blockentity design.md D2）。
+    pub item_behaviors: Vec<Option<Box<dyn crate::item_behavior::ItemBehaviour>>>,
 }
 
 /// 和 [`build`] 一样检查、初始化，另外按"原版 → 老模块 → 模组列表的顺序"建好注册表（不装）。
@@ -300,7 +316,12 @@ pub fn build_all(mods: &[&ModDef], env: &Env) -> Result<Built, String> {
     for (b, f) in r.behaviors {
         behaviors[b as usize] = Some(f);
     }
-    Ok(Built { hooks: r.hooks, registry, behaviors })
+    let mut item_behaviors: Vec<Option<Box<dyn crate::item_behavior::ItemBehaviour>>> = Vec::new();
+    item_behaviors.resize_with(registry.items.len(), || None);
+    for (i, f) in r.item_behaviors {
+        item_behaviors[i as usize] = Some(f);
+    }
+    Ok(Built { hooks: r.hooks, registry, behaviors, item_behaviors })
 }
 
 impl Built {
@@ -308,6 +329,7 @@ impl Built {
     pub fn install(self) -> Result<Hooks, String> {
         world::blocks::install(self.registry)?;
         crate::behavior::install(self.behaviors)?;
+        crate::item_behavior::install(self.item_behaviors)?;
         Ok(self.hooks)
     }
 }

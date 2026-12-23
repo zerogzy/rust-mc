@@ -16,6 +16,7 @@ pub mod grow;
 pub mod hooks;
 pub mod haul;
 pub mod item;
+pub mod item_behavior;
 pub mod level;
 pub mod map;
 pub mod mob;

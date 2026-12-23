@@ -30,3 +30,6 @@ pub use sim::mob::Kind;
 pub use sim::vitals::Effect;
 pub use world::blocks::reg;
 pub use world::{AIR, BlockId, id_of};
+// 物品行为（mod-item-blockentity）
+pub use sim::item_behavior::{ItemBehaviour, ItemCtx};
+pub use world::blocks::FoodProps;
