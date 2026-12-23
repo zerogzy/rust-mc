@@ -2,7 +2,8 @@
 //!
 //! 用 `modtest` 建一局（design.md D13）：每个测试一个临时规则目录 `rmc-test-<进程号>-<序号>-rules`，测完自动删掉。
 //! 规格里玩家那边的结果在这一层这样断言：
-//! - "物品栏多了钻石"：交出了 `Cmd::Give(钻石)`，数量加起来对得上；
+//! - "物品栏多了钻石"：交出了 `Cmd::Give(钻石)` 或 `Cmd::InventoryAdd { item: 钻石, count, .. }`，数量加起来对得上
+//!   （openspec 变更 vanilla-parity 起 give 交 `InventoryAdd`，design.md D6）；
 //! - "快捷栏上方提示"：交出了 `Cmd::Message(..)`；
 //! - "箱子的界面没打开"：右键方块事件被取消；
 //! - "挖掘进度是 0"：左键方块事件被取消，而且方块还在；
@@ -45,9 +46,27 @@ fn game_seed(files: &[(&str, &str)], seed: u64) -> (RulesDir, Game) {
     (d, g)
 }
 
-/// 命令里给了几个 `name`。
+/// 命令里给了几个 `name`：`Give` 按 `Stack.count` 算，`InventoryAdd` 按 `count` 算（`item.count` 不看，design.md D4）。
+/// `InventoryAdd` 放不全时才执行的 `or_else` 不算。
 fn gives(cmds: &[Cmd], name: &str) -> u32 {
-    cmds.iter().map(|c| if let Cmd::Give(s) = c { if s.name() == name { s.count as u32 } else { 0 } } else { 0 }).sum()
+    cmds.iter()
+        .map(|c| match c {
+            Cmd::Give(s) if s.name() == name => s.count as u32,
+            Cmd::InventoryAdd { item, count, .. } if item.name() == name => (*count).max(0) as u32,
+            _ => 0,
+        })
+        .sum()
+}
+
+/// 命令里（连同 `InventoryAdd` 的 `or_else`）在玩家身上生成的 `name` 掉落物一共几个。
+fn spawned(cmds: &[Cmd], name: &str) -> u32 {
+    cmds.iter()
+        .map(|c| match c {
+            Cmd::SpawnAtPlayer { item, count, .. } if item.name() == name => (*count).max(0) as u32,
+            Cmd::InventoryAdd { or_else, .. } => spawned(or_else, name),
+            _ => 0,
+        })
+        .sum()
 }
 
 /// 命令里的提示。
@@ -215,7 +234,7 @@ fn only_first_rule() {
 // incontrol-rules / 玩家操作类规则只取第一条对上的 / 拒绝时动作照样执行
 #[test]
 fn deny_still_runs_actions() {
-    let json = r#"[{"block": "minecraft:dirt", "result": "deny", "give": "3 minecraft:diamond"}]"#;
+    let json = r#"[{"block": "minecraft:dirt", "result": "deny", "give": {"item": "minecraft:diamond", "count": 3}}]"#;
     let (_d, mut g) = game(&[("breakevents.json", json)]);
     assert!(!dig_one(&mut g, DIRT_AT, "dirt"), "泥土应还在");
     let cmds = g.take_cmds();
@@ -256,33 +275,126 @@ fn right_click_rule() {
     assert!(f.cancelled, "右键箱子应被取消（界面不打开）");
 }
 
-// ---------------- 玩家效果规则按间隔看 ----------------
+// ---------------- 玩家效果规则按每个玩家的刻数看 ----------------
 
 const EFFECT_RULE: &str = r#"[{"timeout": 20, "give": "minecraft:diamond"}]"#;
 
-// incontrol-rules / 玩家效果规则按间隔看 / 每 20 刻给一次
+/// 玩家进世界时世界的游戏刻。故意不是 20 的倍数：新规格按玩家自己的刻数看，不看游戏刻（design.md D5），
+/// 从这里起连续 19 刻里有一刻（1020）是 20 的倍数，按游戏刻算就会提前给。
+const JOIN_TICK: u64 = 1005;
+
+/// 玩家每刻事件走一刻（游戏刻 `tick`），交出的命令像 client 那样当场执行（世界附件 `incontrol:tick_counter`
+/// 由交出的 `SetData { holder: Level }` 写回，design.md D5），返回这一刻交出的命令。
+fn effect_tick(g: &mut Game, tick: u64) -> Vec<Cmd> {
+    let cmds = g.player_tick(tick).cmds;
+    g.apply(cmds.clone());
+    cmds
+}
+
+// incontrol-rules / 玩家效果规则按每个玩家的刻数看 / 每 20 刻给一次
 #[test]
 fn effects_every_20_ticks() {
     let (_d, mut g) = game(&[("effects.json", EFFECT_RULE)]);
     let mut cmds = Vec::new();
-    for t in 1..=40 {
-        cmds.extend(g.player_tick(t).cmds);
+    for t in JOIN_TICK..JOIN_TICK + 40 {
+        cmds.extend(effect_tick(&mut g, t));
     }
-    assert_eq!(gives(&cmds, "diamond"), 2, "40 刻应给 2 个钻石：{cmds:?}");
+    assert_eq!(gives(&cmds, "diamond"), 2, "进世界以后 40 刻应给 2 个钻石：{cmds:?}");
 }
 
-// incontrol-rules / 玩家效果规则按间隔看 / 死了不给
+// incontrol-rules / 玩家效果规则按每个玩家的刻数看 / 进世界第一刻不给
 #[test]
-fn effects_not_when_dead() {
+fn effects_not_on_first_ticks() {
     let (_d, mut g) = game(&[("effects.json", EFFECT_RULE)]);
-    // 真正的死亡（Player::alive 看的是 vitals.dead，只把血量设成 0 不算死）
-    g.player.hurt(modtest::sim::vitals::Cause::Magic, f32::MAX);
-    assert!(!g.player.alive(), "场景本身：玩家应已死亡");
     let mut cmds = Vec::new();
-    for t in 1..=40 {
-        cmds.extend(g.player_tick(t).cmds);
+    for t in JOIN_TICK..JOIN_TICK + 19 {
+        cmds.extend(effect_tick(&mut g, t));
     }
-    assert_eq!(gives(&cmds, "diamond"), 0, "玩家死了不应给钻石：{cmds:?}");
+    assert_eq!(gives(&cmds, "diamond"), 0, "进世界以后的前 19 刻不应给钻石：{cmds:?}");
+    cmds.extend(effect_tick(&mut g, JOIN_TICK + 19));
+    assert_eq!(gives(&cmds, "diamond"), 1, "第 20 刻以后应给了 1 个钻石：{cmds:?}");
+}
+
+// ---------------- give 和 drop 的物品写法 ----------------
+
+// incontrol-rules / give 和 drop 的物品写法 / 前面带数量的旧写法不认
+#[test]
+fn count_prefix_string_rejected() {
+    let json = r#"[{"block": "minecraft:dirt", "result": "deny", "give": "3 minecraft:diamond"}]"#;
+    let (d, mut g) = game(&[("breakevents.json", json)]);
+    let (_, msgs) = incontrol::rules::load(d.path());
+    assert!(
+        msgs.iter().any(|m| m.contains("breakevents.json") && m.contains("第 1 条")),
+        "打印的内容里应含有 breakevents.json 和第 1 条：{msgs:?}"
+    );
+    assert!(dig_one(&mut g, DIRT_AT, "dirt"), "泥土应被挖掉（这条规则不生效）");
+    let cmds = g.take_cmds();
+    assert_eq!(gives(&cmds, "diamond"), 0, "物品栏里不应有钻石：{cmds:?}");
+    assert_eq!(spawned(&cmds, "diamond"), 0, "也不应在玩家身上掉钻石：{cmds:?}");
+}
+
+// incontrol-rules / give 和 drop 的物品写法 / drop 的数量没有上限
+#[test]
+fn drop_count_unbounded() {
+    let json = r#"[{"block": "minecraft:dirt", "result": "deny", "drop": {"item": "minecraft:diamond", "count": 100}}]"#;
+    let (_d, mut g) = game(&[("breakevents.json", json)]);
+    assert!(!dig_one(&mut g, DIRT_AT, "dirt"), "泥土应还在");
+    assert_eq!(name_at(&g, DIRT_AT), "dirt");
+    assert_eq!(tally(&g.drops()), BTreeMap::from([("diamond", 100)]), "应一共掉出 100 个钻石");
+    for e in &g.lv.events {
+        match e {
+            modtest::sim::level::Event::Pop { pos, stack } => assert_eq!(*pos, DIRT_AT, "{} 应掉在泥土那一格", stack.name()),
+            modtest::sim::level::Event::Throw { pos, stack, .. } => {
+                assert_eq!(pos.floor().as_ivec3(), DIRT_AT, "{} 应从泥土那一格掉出：{pos}", stack.name())
+            }
+            _ => {}
+        }
+    }
+}
+
+// ---------------- give 和 drop 有几项时只挑一项 ----------------
+
+/// 挖 20 块泥土（每块都应挖掉），返回交出的命令。
+fn dig_20_dirt_cmds(g: &mut Game) -> Vec<Cmd> {
+    let dug = dig_20_dirt(g);
+    assert_eq!(dug, 20, "20 块泥土都应挖掉");
+    g.take_cmds()
+}
+
+// incontrol-rules / give 和 drop 有几项时只挑一项 / 几项时只给一项
+#[test]
+fn several_items_give_one() {
+    let json = r#"[{"block": "minecraft:dirt", "give": ["minecraft:diamond", "minecraft:emerald"]}]"#;
+    let (_d, mut g) = game(&[("breakevents.json", json)]);
+    let cmds = dig_20_dirt_cmds(&mut g);
+    let (dia, eme) = (gives(&cmds, "diamond"), gives(&cmds, "emerald"));
+    assert_eq!(dia + eme, 20, "钻石和绿宝石一共应是 20 个（钻石 {dia}，绿宝石 {eme}）：{cmds:?}");
+}
+
+// incontrol-rules / give 和 drop 有几项时只挑一项 / 权重
+#[test]
+fn weighted_pick() {
+    let json = r#"[{"block": "minecraft:dirt", "give": ["1=minecraft:diamond", "0=minecraft:emerald"]}]"#;
+    let (_d, mut g) = game(&[("breakevents.json", json)]);
+    let cmds = dig_20_dirt_cmds(&mut g);
+    assert_eq!(gives(&cmds, "diamond"), 20, "应有 20 个钻石：{cmds:?}");
+    assert_eq!(gives(&cmds, "emerald"), 0, "不应有绿宝石：{cmds:?}");
+}
+
+// ---------------- give 给物品的做法 ----------------
+
+// incontrol-rules / give 给物品的做法 / 数量是 0 时什么也不发生
+#[test]
+fn give_zero_nothing() {
+    let json = r#"[{"block": "minecraft:dirt", "give": {"item": "minecraft:diamond", "count": 0}}]"#;
+    let (d, mut g) = game(&[("breakevents.json", json)]);
+    let (_, msgs) = incontrol::rules::load(d.path());
+    assert!(!msgs.iter().any(|m| m.contains("breakevents.json")), "不应打印关于 breakevents.json 的出错信息：{msgs:?}");
+    assert!(dig_one(&mut g, DIRT_AT, "dirt"), "泥土应被挖掉");
+    let cmds = g.take_cmds();
+    assert_eq!(gives(&cmds, "diamond"), 0, "物品栏里不应有钻石：{cmds:?}");
+    assert_eq!(spawned(&cmds, "diamond"), 0, "玩家身上不应掉钻石：{cmds:?}");
+    assert!(!tally(&g.drops()).contains_key("diamond"), "地上不应有钻石：{:?}", tally(&g.drops()));
 }
 
 // ---------------- 生成规则可以接着往下看 ----------------
