@@ -298,6 +298,18 @@ $tmpDir = Join-Path ([IO.Path]::GetTempPath()) "rmc-test-$PID-bench"
 if ($tmpDir -match '["%!^&|<>\s]') { Stop-Usage "系统临时目录的路径里有空格或 cmd 的特殊字符，报告路径没法交给 cmd start：$tmpDir" }
 New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
 
+# cmd（$Parent）起的子进程。只看父进程号不够：父进程号会被复用，别的会话里父进程早已退出的进程，父进程号可能正好等于
+# 我的 cmd，所以还要求它不早于 cmd 启动。读不到启动时间的（别的用户、受保护的进程）不算。
+function Get-MyChildren([Diagnostics.Process]$Parent, [string]$Name) {
+    $since = $Parent.StartTime
+    $all = if ($Name) { Get-Process -Name $Name -ErrorAction SilentlyContinue } else { Get-Process }
+    @($all | Where-Object {
+            $ok = $false
+            try { $ok = $_.Parent -and $_.Parent.Id -eq $Parent.Id -and $_.StartTime -ge $since } catch { }
+            $ok
+        })
+}
+
 function Invoke-Once([string]$Exe, [string[]]$ExeArgs, [string]$Root, [int]$Index) {
     $a = @($ExeArgs)
     $report = $null
@@ -319,12 +331,13 @@ function Invoke-Once([string]$Exe, [string[]]$ExeArgs, [string]$Root, [int]$Inde
     try {
         $so = $p.StandardOutput.ReadToEndAsync()
         $se = $p.StandardError.ReadToEndAsync()
-        # 查子进程的亲和性和优先级（跑得太快、查不到时记下来，不算错）。cmd 只起这一个子进程，按父进程和名字找。
+        # 查子进程的亲和性和优先级（跑得太快、查不到时记下来，不算错）。cmd 只起这一个子进程：按父进程、启动时间、名字找，
+        # 路径读得到时还要和 $Exe 一样。
         $checked = $false
         $until = (Get-Date).AddSeconds(5)
         $exeBase = [IO.Path]::GetFileNameWithoutExtension($Exe)
         while (-not $p.HasExited -and (Get-Date) -lt $until) {
-            $c = @(Get-Process -Name $exeBase -ErrorAction SilentlyContinue | Where-Object { $_.Parent -and $_.Parent.Id -eq $p.Id })
+            $c = @(Get-MyChildren $p $exeBase | Where-Object { -not $_.Path -or $_.Path -eq $Exe })
             if ($c.Count) {
                 $child = $c[0]
                 $aff = $null
@@ -360,7 +373,7 @@ function Invoke-Once([string]$Exe, [string[]]$ExeArgs, [string]$Root, [int]$Inde
     } finally {
         # 不管怎么离开（报错、超时、钉核没生效、Ctrl+C），自己启动的进程都按 PID 结束：先找 cmd 的子进程，再结束 cmd
         if (-not $p.HasExited) {
-            $kids = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Parent -and $_.Parent.Id -eq $p.Id })
+            $kids = @(Get-MyChildren $p $null)
             if ($child) { $kids += $child }
             foreach ($k in $kids) { if (-not $k.HasExited) { Stop-Process -Id $k.Id -Force -ErrorAction SilentlyContinue } }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
