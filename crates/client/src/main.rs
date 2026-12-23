@@ -58,6 +58,8 @@ mod scenario_mcwwindows;
 mod scenario_incontrol_rules;
 #[cfg(test)]
 mod scenario_client_extensions;
+#[cfg(test)]
+mod scenario_appleskin;
 mod sound;
 mod inventory;
 mod curio;

@@ -31,6 +31,7 @@ $localTests = @(
 $localUnit = @(
     'scenario_mod_resources::'      # client：原版 jar 和 run/mods/ 里的窗户 jar
     'scenario_mcwwindows::'         # client：hooks::load 扫 run/mods/，要窗户 jar 里的语言文件
+    'scenario_appleskin::'          # client：读 run/mods/ 里的 AppleSkin jar
     'bake::tests::bake_everything'  # assets：原版 jar；找不到时直接返回
     'tests::reads_every_gun'        # geo：本机 CraftSim 资源库里的 pointblank 资源；找不到时直接返回
 )
