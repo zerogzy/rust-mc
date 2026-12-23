@@ -1041,7 +1041,8 @@ mod tests {
         r.on::<PlaceBlock>(Prio::Normal, move |ev, ctx| ctx.cmd(Cmd::SetBlock(ev.pos, gold())));
     }
 
-    /// 没取消的破坏、放置事件：交出的命令在挖掉、放下以后执行（D6）。挖掉的是原来的泥土，换上的金块留下来。
+    /// 没取消的破坏、放置事件。破坏（按 vanilla-parity design.md D7 的新规格改）：命令先执行，换上的金块也被挖掉，
+    /// 按原来的泥土掉落。放置：交出的命令在放下以后执行（mod-event-bus D6），换上的金块留下来。
     #[test]
     fn break_and_place_cmds_run_after() {
         const M: ModDef = ModDef { id: "m", deps: &[], init: init_swap };
@@ -1054,13 +1055,92 @@ mod tests {
         let who = Actor::new(&pl, None);
         let mut e = Edits::new(&ground, &mut lv);
         assert!(e.dig(IVec3::new(0, 63, 0), &who));
-        assert_eq!(e.get(IVec3::new(0, 63, 0)), gold);
+        assert_eq!(e.get(IVec3::new(0, 63, 0)), AIR);
         let u = crate::place::Use { pos: IVec3::new(2, 63, 0), face: crate::place::UP, point: DVec3::new(2.5, 64.0, 0.5), inside: false, yaw: 0.0, pitch: 90.0, shift: false };
         assert!(e.place_as(dirt, u, &who).is_some());
         assert_eq!(e.get(IVec3::new(2, 64, 0)), gold);
         drop(e);
         let pops: Vec<&str> = lv.events.iter().filter_map(|ev| if let crate::level::Event::Pop { stack, .. } = ev { Some(stack.name()) } else { None }).collect();
         assert_eq!(pops, ["dirt"]);
+    }
+
+    fn init_turn_chest(r: &mut Registrar) {
+        r.on::<BreakBlock>(Prio::Normal, |ev, ctx| {
+            let r = world::blocks::reg();
+            ctx.cmd(Cmd::SetBlock(ev.pos, r.with(r.default_of("chest").unwrap(), "facing", "east")));
+        });
+    }
+
+    /// 换上的方块带方块实体（箱子里有东西）：箱子里的东西掉出来，按记下的方块（朝北的箱子）掉落（vanilla-parity design.md D7）。
+    #[test]
+    fn dig_replaced_with_block_entity() {
+        const M: ModDef = ModDef { id: "m", deps: &[], init: init_turn_chest };
+        let r = world::blocks::reg();
+        let chest = r.default_of("chest").unwrap();
+        let mut lv = Level::new(1);
+        lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+        let p = IVec3::new(0, 64, 0);
+        let ground = move |q: IVec3| if q == p { chest } else if q.y < 64 { STONE } else { AIR };
+        let pl = Player::new(DVec3::new(3.5, 64.0, 3.5), GameMode::Survival);
+        let who = Actor::new(&pl, None);
+        let mut e = Edits::new(&ground, &mut lv);
+        e.entity(p).items[0] = Some(Stack::named("diamond", 5).unwrap());
+        assert!(e.dig(p, &who));
+        assert_eq!(e.get(p), AIR);
+        drop(e);
+        let mut pops: Vec<(&str, u8)> = lv.events.iter().filter_map(|ev| if let crate::level::Event::Pop { stack, .. } = ev { Some((stack.name(), stack.count)) } else { None }).collect();
+        pops.sort();
+        assert_eq!(pops, [("chest", 1), ("diamond", 5)]);
+        assert!(lv.events.iter().any(|ev| matches!(ev, crate::level::Event::Broke { id, .. } if *id == chest)), "按记下的状态出粒子和声音");
+    }
+
+    /// 创造模式：换上的方块被挖空，什么也不掉。
+    #[test]
+    fn dig_replaced_creative_drops_nothing() {
+        const M: ModDef = ModDef { id: "m", deps: &[], init: init_swap };
+        let dirt = world::blocks::reg().default_of("dirt").unwrap();
+        let mut lv = Level::new(1);
+        lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+        let ground = move |p: IVec3| if p.y < 64 { dirt } else { AIR };
+        let pl = Player::new(DVec3::new(5.5, 64.0, 5.5), GameMode::Creative);
+        let who = Actor::new(&pl, None);
+        let mut e = Edits::new(&ground, &mut lv);
+        assert!(e.dig(IVec3::new(0, 63, 0), &who));
+        assert_eq!(e.get(IVec3::new(0, 63, 0)), AIR);
+        drop(e);
+        assert!(!lv.events.iter().any(|ev| matches!(ev, crate::level::Event::Pop { .. } | crate::level::Event::Throw { .. })));
+    }
+
+    fn init_clear_and_log(r: &mut Registrar) {
+        r.on::<BreakBlock>(Prio::Normal, |ev, ctx| {
+            let water = world::blocks::reg().default_of("water").unwrap();
+            ctx.cmd(Cmd::SetBlock(ev.pos, if ev.pos.x == 0 { AIR } else { water }));
+        });
+        r.on::<BlockDrops>(Prio::Normal, |_, _| log("drops"));
+        r.on::<BlockBroken>(Prio::Normal, |_, _| log("broken"));
+    }
+
+    /// 事件后这一格已经是空的（命令换成空气，或者换成水：`getFluidState` 写回的还是水）：`removeBlock` 返回 false，
+    /// 不掉东西，不发掉落事件和方块被破坏事件。
+    #[test]
+    fn dig_replaced_already_empty() {
+        const M: ModDef = ModDef { id: "m", deps: &[], init: init_clear_and_log };
+        let r = world::blocks::reg();
+        let (dirt, water) = (r.default_of("dirt").unwrap(), r.default_of("water").unwrap());
+        let mut lv = Level::new(1);
+        lv.set_hooks(std::sync::Arc::new(build(&[&M], &Env::default()).unwrap()));
+        let ground = move |p: IVec3| if p.y < 64 { dirt } else { AIR };
+        let pl = Player::new(DVec3::new(5.5, 64.0, 5.5), GameMode::Survival);
+        let who = Actor::new(&pl, None);
+        take_log();
+        let mut e = Edits::new(&ground, &mut lv);
+        assert!(e.dig(IVec3::new(0, 63, 0), &who));
+        assert!(e.dig(IVec3::new(2, 63, 0), &who));
+        assert_eq!(e.get(IVec3::new(0, 63, 0)), AIR);
+        assert_eq!(e.get(IVec3::new(2, 63, 0)), water, "命令放的水留着");
+        drop(e);
+        assert!(take_log().is_empty(), "不发掉落事件和方块被破坏事件");
+        assert!(!lv.events.iter().any(|ev| matches!(ev, crate::level::Event::Pop { .. })));
     }
 
     fn init_drops_log(r: &mut Registrar) {

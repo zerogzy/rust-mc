@@ -59,14 +59,19 @@
 - [x] 5.3 实现解析（design.md D6）：`rules.rs` 的 `stack` 照 `Tools.parseStackWithFactor` 重写，`Acts.give`、`Acts.drop` 换成新的项。单元测试：`"0.5=minecraft:diamond"` 的权重是 0.5；`"x=minecraft:diamond"` 整串当 id（认不出，报错）；`count` 是 `3.7` 读成 3、是 `"5"` 读成 5、是 `"x"` 报错、超出 32 位报错；`{"empty": true}`；带 `{` 的字符串报错。按 5.1 的清单改 `bad_values_rejected`。验证：`cargo test -p incontrol --lib` 通过。
 - [x] 5.4 实现执行（design.md D5、D6）：`commands` 里 give、drop 的挑选和命令；注册 `incontrol:tick_counter`；`effects` 改成按附件计数，去掉死着、睡着的判断。单元测试：权重挑选照 `getRandomItem`（给定随机数 0、0.5、1 时各挑中哪一项；全没挑中时不交命令）；只有一项时不抽随机数。验证：`cargo test -p incontrol --lib --test scenario_incontrol_rules` 通过，`cargo test -p client --bins scenario_incontrol_rules` 通过；提交前 `cargo test -p incontrol`、`cargo test -p client`、`cargo test -p modtest` 通过。
 - [x] 5.5 提交前自查（同 2.4 的三项；坏数据：规则 json 里 give、drop 写成数字、`null`、嵌套数组时报错不崩）。验证：查出的问题已改掉。
-- [ ] 5.6 源码对照：对照 design.md D5、D6 列的源文件（InControl 的源码在项目外，只读）。验证：`review.md` 里有这一组的对照意见和处理。
+- [x] 5.6 源码对照：对照 design.md D5、D6 列的源文件（InControl 的源码在项目外，只读）。验证：`review.md` 里有这一组的对照意见和处理。
 
 ## 6. 破坏方块事件（能力 `mod-events` 的「破坏方块事件」）
 
-- [ ] 6.1 先读稳定性能审查必查项：`Edits::dig` 是基准里的热函数，没有处理器时的路径不能多做事。再 grep 出断言旧顺序的测试，列进本任务下面：`crates/sim/src/hooks/mod.rs` 的 `break_and_place_cmds_run_after`（挖的那一半）、`cancel_stops_but_keeps_cmds`；`crates/client/src/scenario_mod_events.rs` 的 `cancelled_commands_still_run`、`cancel_dig`；`mods/incontrol/tests/scenario_incontrol_rules.rs` 的 `deny_with_message`、`only_first_rule`。验证：清单写在本任务下面，每条写明要不要改、谁改。
-- [ ] 6.2 派子代理写场景测试：`crates/sim/tests/scenario_mod_events.rs` 加「破坏方块事件」新增的 3 个场景（同一格换上的方块也被挖掉、取消时换上的方块留下、命令把这一格拆了就不再掉第二次）；`mods/incontrol/tests/scenario_incontrol_rules.rs` 加「玩家操作类规则只取第一条对上的」的"同一格换上的方块被挖掉"。验证：测试能编译；"同一格换上的方块也被挖掉"和 InControl 的那个因为还没实现而失败。
-- [ ] 6.3 实现（design.md D7）：`Edits::dig` 的新顺序和 `dig_replaced`。单元测试：换上的方块带方块实体（箱子里有东西）时，箱子里的东西掉出来、按记下的方块掉落；创造模式换上以后被挖空、什么也不掉；这一格事件后已经是空的时不发掉落事件和方块被破坏事件。按 6.1 的清单改单元测试（`break_and_place_cmds_run_after` 挖的那一半按新顺序改，标题写明是按新规格改）。验证：`cargo test -p sim --lib --test scenario_mod_events` 通过，`cargo test -p incontrol --test scenario_incontrol_rules` 通过；提交前 `cargo test -p sim`、`cargo test -p incontrol`、`cargo test -p client` 通过。
-- [ ] 6.4 提交前自查（同 2.4 的三项；稳定性能必查项：没有处理器时 `dig` 只多不出任何调用；`dig_replaced` 不内联）。验证：查出的问题已改掉。
+- [x] 6.1 先读稳定性能审查必查项：`Edits::dig` 是基准里的热函数，没有处理器时的路径不能多做事。再 grep 出断言旧顺序的测试，列进本任务下面：`crates/sim/src/hooks/mod.rs` 的 `break_and_place_cmds_run_after`（挖的那一半）、`cancel_stops_but_keeps_cmds`；`crates/client/src/scenario_mod_events.rs` 的 `cancelled_commands_still_run`、`cancel_dig`；`mods/incontrol/tests/scenario_incontrol_rules.rs` 的 `deny_with_message`、`only_first_rule`。验证：清单写在本任务下面，每条写明要不要改、谁改。
+  清单（2026-12-24 读过这几个测试）：
+  - `crates/sim/src/hooks/mod.rs` 的 `break_and_place_cmds_run_after`：挖的那一半断言"挖完换上的金块留下"，新顺序下金块被挖掉、按泥土掉落，要改（主代理，6.3；放的那一半留给 7.3）。
+  - `cancel_stops_but_keeps_cmds`：取消时命令执行、不掉东西，新顺序下照样成立，不改。
+  - `crates/client/src/scenario_mod_events.rs` 的 `cancelled_commands_still_run`、`cancel_dig`：只看取消时方块还在、命令执行、没有掉落，不改。
+  - `mods/incontrol/tests/scenario_incontrol_rules.rs` 的 `deny_with_message`、`only_first_rule`：命令里没有改这一格的，不改。
+- [x] 6.2 派子代理写场景测试：`crates/sim/tests/scenario_mod_events.rs` 加「破坏方块事件」新增的 3 个场景（同一格换上的方块也被挖掉、取消时换上的方块留下、命令把这一格拆了就不再掉第二次）；`mods/incontrol/tests/scenario_incontrol_rules.rs` 加「玩家操作类规则只取第一条对上的」的"同一格换上的方块被挖掉"。验证：测试能编译；"同一格换上的方块也被挖掉"和 InControl 的那个因为还没实现而失败。
+- [x] 6.3 实现（design.md D7）：`Edits::dig` 的新顺序和 `dig_replaced`。单元测试：换上的方块带方块实体（箱子里有东西）时，箱子里的东西掉出来、按记下的方块掉落；创造模式换上以后被挖空、什么也不掉；这一格事件后已经是空的时不发掉落事件和方块被破坏事件。按 6.1 的清单改单元测试（`break_and_place_cmds_run_after` 挖的那一半按新顺序改，标题写明是按新规格改）。验证：`cargo test -p sim --lib --test scenario_mod_events` 通过，`cargo test -p incontrol --test scenario_incontrol_rules` 通过；提交前 `cargo test -p sim`、`cargo test -p incontrol`、`cargo test -p client` 通过。
+- [x] 6.4 提交前自查（同 2.4 的三项；稳定性能必查项：没有处理器时 `dig` 只多不出任何调用；`dig_replaced` 不内联）。验证：查出的问题已改掉。
 - [ ] 6.5 这一组提交后量一次（design.md D11）：`bench_hooks` 挖方块（none、empty、ten 三种），cgu1 + fat LTO，和第 2 组留下的 exe 比。验证：`bench.md` 里有这一组的数字，在线内；没过线的已经在这一组处理，或者连续 3 次改动都看不出差别后报告了用户。
 - [ ] 6.6 源码对照：对照 design.md D7 列的源文件。验证：`review.md` 里有这一组的对照意见和处理。
 

@@ -730,6 +730,78 @@ fn explosion_no_break_event() {
     assert_eq!(BREAKS.with(|b| *b.borrow()), 0, "破坏方块事件不应触发");
 }
 
+/// 地上掉出来的东西（`Pop` 和 `Throw` 加起来）：名字 → 总个数。
+fn ground_items(events: &[Event]) -> BTreeMap<&'static str, u32> {
+    let mut m = pops(events);
+    for (k, v) in throws(events) {
+        *m.entry(k).or_insert(0) += v;
+    }
+    m
+}
+
+fn gold_here(r: &mut Registrar) {
+    r.on::<BreakBlock>(Prio::Normal, |ev, ctx| ctx.cmd(Cmd::SetBlock(ev.pos, reg().default_of("gold_block").unwrap())));
+}
+const GOLD_HERE: ModDef = ModDef { id: "goldhere", deps: &[], init: gold_here };
+
+// mod-events / 破坏方块事件 / 同一格换上的方块也被挖掉
+#[test]
+fn break_event_replaced_block_dug() {
+    let h = hooks(&[&GOLD_HERE]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let p = IVec3::new(0, 64, 0);
+    map.put(p, id("dirt"));
+    let pl = survival();
+    let who = Actor::new(&pl, None);
+    assert!(dig(&map, &mut lv, p, &who), "事件没被取消，dig 应返回挖了");
+    assert_eq!(map.name(p), "air", "(0,64,0) 应是空气");
+    assert_eq!(ground_items(&lv.events), BTreeMap::from([("dirt", 1)]), "掉出来的应是 1 个泥土，没有金块");
+}
+
+fn cancel_gold_here(r: &mut Registrar) {
+    r.on::<BreakBlock>(Prio::Normal, |ev, ctx| {
+        ev.cancel = true;
+        ctx.cmd(Cmd::SetBlock(ev.pos, reg().default_of("gold_block").unwrap()));
+    });
+}
+const CANCEL_GOLD_HERE: ModDef = ModDef { id: "cancelgoldhere", deps: &[], init: cancel_gold_here };
+
+// mod-events / 破坏方块事件 / 取消时换上的方块留下
+#[test]
+fn break_event_cancel_keeps_replaced() {
+    let h = hooks(&[&CANCEL_GOLD_HERE]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let p = IVec3::new(0, 64, 0);
+    map.put(p, id("dirt"));
+    let pl = survival();
+    let who = Actor::new(&pl, None);
+    assert!(!dig(&map, &mut lv, p, &who), "事件被取消，dig 应返回没挖");
+    assert_eq!(map.name(p), "gold_block", "(0,64,0) 应是金块");
+    assert!(ground_items(&lv.events).is_empty(), "什么也不应掉：{:?}", ground_items(&lv.events));
+}
+
+fn break_here(r: &mut Registrar) {
+    r.on::<BreakBlock>(Prio::Normal, |ev, ctx| ctx.cmd(Cmd::Break(ev.pos)));
+}
+const BREAK_HERE: ModDef = ModDef { id: "breakhere", deps: &[], init: break_here };
+
+// mod-events / 破坏方块事件 / 命令把这一格拆了就不再掉第二次
+#[test]
+fn break_event_cmd_break_no_double_drop() {
+    let h = hooks(&[&BREAK_HERE]);
+    let mut lv = level(1, &h);
+    let map = Map::stone();
+    let p = IVec3::new(0, 64, 0);
+    map.put(p, id("dirt"));
+    let pl = survival();
+    let who = Actor::new(&pl, None);
+    assert!(dig(&map, &mut lv, p, &who), "事件没被取消，dig 应返回挖了");
+    assert_eq!(map.name(p), "air", "(0,64,0) 应是空气");
+    assert_eq!(ground_items(&lv.events), BTreeMap::from([("dirt", 1)]), "地上应只有 1 个泥土");
+}
+
 // ---------------- 掉落事件 ----------------
 
 fn drops_init(r: &mut Registrar) {

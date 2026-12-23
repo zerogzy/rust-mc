@@ -241,6 +241,19 @@ fn deny_still_runs_actions() {
     assert_eq!(gives(&cmds, "diamond"), 3, "玩家物品栏应多了 3 个钻石：{cmds:?}");
 }
 
+// incontrol-rules / 玩家操作类规则只取第一条对上的 / 同一格换上的方块被挖掉
+#[test]
+fn replaced_block_dug() {
+    let json = r#"[{"block": "minecraft:dirt", "result": "allow", "setblock": "minecraft:gold_block"}]"#;
+    let (_d, mut g) = game(&[("breakevents.json", json)]);
+    assert_eq!(g.held, None, "玩家应空手");
+    assert!(g.player.mode == modtest::sim::player::GameMode::Survival, "玩家应是生存模式");
+    g.world.set(DIRT_AT, block("dirt"));
+    assert!(g.dig(DIRT_AT), "泥土应被挖掉");
+    assert_eq!(name_at(&g, DIRT_AT), "air", "那一格应是空气");
+    assert_eq!(tally(&g.drops()), BTreeMap::from([("dirt", 1)]), "掉出来的应是 1 个泥土，没有金块");
+}
+
 // incontrol-rules / 玩家操作类规则只取第一条对上的 / 放置规则
 #[test]
 fn place_rule() {
