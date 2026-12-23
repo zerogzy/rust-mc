@@ -178,3 +178,9 @@
 - 现象：fix/github-ci 第一版规则写的是 `gh run list --branch <分支> --limit 1` 找运行，再 `gh run watch --exit-status` 等。审查指出：刚推完新运行还没建出来，查到的是这个分支上一次的运行，它已经成功，watch 立刻 0 退出，新提交就被当成通过（审查 G1-4）。改成 `--commit` 以后实际跑时又踩到：给短哈希什么都查不到。
 - 原因：不按提交过滤时，`gh run list` 返回分支上最新的那次；`--commit` 只认完整的 40 位哈希；推送后 GitHub 要一分钟左右才建出运行。
 - 做法：按刚推的提交找运行：`gh run list --branch <分支> --commit (git rev-parse HEAD) --limit 1`，查不到就隔半分钟再查，不拿更早的运行代替，5 分钟还没有就按 `docs/review-and-testing.md`「全量基准测试」查原因；拿 main 对照时，也按合进分支的那个 main 提交的完整哈希查。
+
+## 2026-12-24 写规格增量时，行为反过来的需求用 MODIFIED 改写，校验不过
+
+- 现象：vanilla-parity 的提案里，「玩家每刻事件」从"死了和睡觉时不触发"改成"照常触发"，「玩家效果规则按间隔看」的"死了不给"、「方块状态和模型的写法」的"半透明的模型画在半透明层"也跟着换了。三条都写成 MODIFIED、把旧场景换成新场景，四份文件全写完以后 `openspec validate --strict` 才报 `omits scenario(s) the current spec still has`。接着试同一个需求名又 REMOVED 又 ADDED，报 `Requirement present in both ADDED and REMOVED`。另外两条说明超过 500 字，`--strict` 下也算不过。
+- 原因：OpenSpec 归档时 MODIFIED 是整条替换，校验不让它丢掉现行规格里还有的场景（按场景名比）；同一个需求名不能在一份增量里又删又加。写之前没先跑校验，也没看 `openspec instructions specs` 里关于长度和 REMOVED 的说明。
+- 做法：每写完一份规格增量就跑一次 `openspec validate <变更> --strict`，不等四份文件都写完。旧场景的名字在新行为下还说得通的，留着名字改内容（MODIFIED）；说不通的（行为反过来了），把旧需求放进 REMOVED（写 **Reason** 和 **Migration**），用一个新名字 ADDED，再把 proposal 的 Capabilities、tasks 里引用的需求名一起改。新增需求的说明控制在 500 字以内，一条只讲一个行为，放不下就拆成几条；MODIFIED 的需求不要往说明里塞新行为，新行为另开 ADDED。
