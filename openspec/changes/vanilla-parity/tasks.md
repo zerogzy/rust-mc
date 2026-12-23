@@ -72,12 +72,18 @@
 - [x] 6.2 派子代理写场景测试：`crates/sim/tests/scenario_mod_events.rs` 加「破坏方块事件」新增的 3 个场景（同一格换上的方块也被挖掉、取消时换上的方块留下、命令把这一格拆了就不再掉第二次）；`mods/incontrol/tests/scenario_incontrol_rules.rs` 加「玩家操作类规则只取第一条对上的」的"同一格换上的方块被挖掉"。验证：测试能编译；"同一格换上的方块也被挖掉"和 InControl 的那个因为还没实现而失败。
 - [x] 6.3 实现（design.md D7）：`Edits::dig` 的新顺序和 `dig_replaced`。单元测试：换上的方块带方块实体（箱子里有东西）时，箱子里的东西掉出来、按记下的方块掉落；创造模式换上以后被挖空、什么也不掉；这一格事件后已经是空的时不发掉落事件和方块被破坏事件。按 6.1 的清单改单元测试（`break_and_place_cmds_run_after` 挖的那一半按新顺序改，标题写明是按新规格改）。验证：`cargo test -p sim --lib --test scenario_mod_events` 通过，`cargo test -p incontrol --test scenario_incontrol_rules` 通过；提交前 `cargo test -p sim`、`cargo test -p incontrol`、`cargo test -p client` 通过。
 - [x] 6.4 提交前自查（同 2.4 的三项；稳定性能必查项：没有处理器时 `dig` 只多不出任何调用；`dig_replaced` 不内联）。验证：查出的问题已改掉。
-- [ ] 6.5 这一组提交后量一次（design.md D11）：`bench_hooks` 挖方块（none、empty、ten 三种），cgu1 + fat LTO，和第 2 组留下的 exe 比。验证：`bench.md` 里有这一组的数字，在线内；没过线的已经在这一组处理，或者连续 3 次改动都看不出差别后报告了用户。
-- [ ] 6.6 源码对照：对照 design.md D7 列的源文件。验证：`review.md` 里有这一组的对照意见和处理。
+- [x] 6.5 这一组提交后量一次（design.md D11）：`bench_hooks` 挖方块（none、empty、ten 三种），cgu1 + fat LTO，和第 2 组留下的 exe 比。验证：`bench.md` 里有这一组的数字，在线内；没过线的已经在这一组处理，或者连续 3 次改动都看不出差别后报告了用户。
+- [x] 6.6 源码对照：对照 design.md D7 列的源文件。验证：`review.md` 里有这一组的对照意见和处理。
 
 ## 7. 放置事件（能力 `mod-events` 的「放置事件」）
 
-- [ ] 7.1 先 grep 出断言旧顺序的测试，列进本任务下面：`crates/sim/src/hooks/mod.rs` 的 `break_and_place_cmds_run_after`（放的那一半）；`crates/client/src/scenario_mod_events.rs` 的 `cancel_place`、`place_cancel_keeps_block_reaction`；`mods/incontrol/tests/scenario_incontrol_rules.rs` 的 `place_rule`；`crates/sim/tests/scenario_block_behavior.rs` 的「放置事件看到的状态」（只看 `ev.state`，预计不用改，核对一下）。验证：清单写在本任务下面，每条写明要不要改、谁改。
+- [x] 7.1 先 grep 出断言旧顺序的测试，列进本任务下面：`crates/sim/src/hooks/mod.rs` 的 `break_and_place_cmds_run_after`（放的那一半）；`crates/client/src/scenario_mod_events.rs` 的 `cancel_place`、`place_cancel_keeps_block_reaction`；`mods/incontrol/tests/scenario_incontrol_rules.rs` 的 `place_rule`；`crates/sim/tests/scenario_block_behavior.rs` 的「放置事件看到的状态」（只看 `ev.state`，预计不用改，核对一下）。验证：清单写在本任务下面，每条写明要不要改、谁改。
+  清单（2026-12-24 读过这几个测试）：
+  - `crates/sim/src/hooks/mod.rs` 的 `break_and_place_cmds_run_after` 放的那一半：没取消、命令把主格换成金块，新做法下主格不动（金块留下），断言照样成立，不改；注释里"放下以后执行"按新做法改写（主代理，7.3）。
+  - `crates/client/src/scenario_mod_events.rs` 的 `cancel_place`：取消后那一格还原成空气、手里数量不变，新做法下照样成立，不改。
+  - `place_cancel_keeps_block_reaction`：右键箱子打开界面，不经过放置，不改。
+  - `mods/incontrol/tests/scenario_incontrol_rules.rs` 的 `place_rule`：拒绝时返回 None、那一格是空气，不改。
+  - `crates/sim/tests/scenario_block_behavior.rs` 的 `放置事件看到的状态`：只看 `ev.state`，不改。
 - [ ] 7.2 派子代理写场景测试：`crates/sim/tests/scenario_mod_events.rs` 加「放置事件」新增的 6 个场景（处理器看到放下的方块、取消时命令换上的被盖掉、没取消时留着命令换上的、取消时方块自己的放下反应没有发生、放行以后才做放下反应、两格方块只触发一次取消时两格都还原）；测试模组的方块 `rmc_test_a:marker` 在测试文件里定义（`on_place` 把上面一格换成金块），照 `crates/sim/tests/scenario_block_behavior.rs` 的写法注册。`mods/incontrol/tests/scenario_incontrol_rules.rs` 加"放置被拒绝时换上的方块被盖掉"。手里物品数量的断言要走 client 的放置流程的，放 `crates/client/src/scenario_mod_events.rs`，在任务回报里写明哪几个场景拆在了两层。验证：测试能编译；新场景因为还没实现而失败。
 - [ ] 7.3 实现（design.md D8）：`put_placed` 里床、门、双格植物另一半的位置和状态提成一个函数；`Edits::place_as` 的四步。单元测试：没有处理器时 `place_as` 和 `place` 的结果逐格一样；取消时对着这一格的侦测器收到一次形状更新；主格被命令换掉、门的上半还在时，上半按形状更新自己消失。按 7.1 的清单改单元测试。验证：`cargo test -p sim --lib --test scenario_mod_events` 通过，`cargo test -p incontrol --test scenario_incontrol_rules` 通过；提交前 `cargo test -p sim`、`cargo test -p incontrol`、`cargo test -p client`、`cargo test -p mcwwindows` 通过。
 - [ ] 7.4 提交前自查（同 2.4 的三项）。验证：查出的问题已改掉。
