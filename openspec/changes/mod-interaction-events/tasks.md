@@ -34,10 +34,10 @@
 
 ## 3. 挖掘速度（能力 `interaction-events`）
 
-- [ ] 3.1 接口定义，函数体 `todo!()`：`interaction.rs` 加 `BreakSpeed`；`Hooks` 末尾加表；`modapi` 末尾加导出。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 3.2 派子代理写场景测试：加进 client 的 `scenario_interaction_events`，规格「挖掘速度事件」的 4 个场景。验证：4 个场景各有一个测试；能编译；现在失败。
-- [ ] 3.3 实现和单元测试：`destroy_progress` 照 D5 改（从 `continue_destroy` 把 `lv`、`w` 传进来；硬度小于 0 不触发，硬度 0 也触发，取消返回 0）。实现前对照原版 `BlockBehaviour.getDestroyProgress`、NeoForge `EventHooks.getBreakSpeed`。验证：`cargo test -p client --bins scenario_interaction_events` 全过；`cargo test -p client` 没有新的失败。
-- [ ] 3.4 提交前自查并提交：同 2.4，关联写第 3 组。验证：`git status` 干净。
+- [x] 3.1 接口定义，函数体 `todo!()`：`interaction.rs` 加 `BreakSpeed`；`Hooks` 末尾加表；`modapi` 末尾加导出。验证：`cargo build --workspace` 有 `Finished`。
+- [x] 3.2 派子代理写场景测试：加进 client 的 `scenario_interaction_events`，规格「挖掘速度事件」的 4 个场景。验证：4 个场景各有一个测试；能编译；现在失败。
+- [x] 3.3 实现和单元测试：`destroy_progress` 照 D5 改（从 `continue_destroy` 把 `lv`、`w` 传进来；硬度小于 0 不触发，硬度 0 也触发，取消返回 0）。实现前对照原版 `BlockBehaviour.getDestroyProgress`、NeoForge `EventHooks.getBreakSpeed`。验证：`cargo test -p client --bins scenario_interaction_events` 全过；`cargo test -p client` 没有新的失败。
+- [x] 3.4 提交前自查并提交：同 2.4，关联写第 3 组。验证：`git status` 干净。
 
 ## 4. 受伤、死亡、重生（能力 `interaction-events`）
 

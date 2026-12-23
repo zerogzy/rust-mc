@@ -330,6 +330,18 @@ pub fn entity_interact(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inv
     fire::<sim::hooks::EntityInteract>(lv, w, &mut sim::hooks::EntityInteract { actor: &who, target, cancel: false })
 }
 
+/// 挖掘速度事件（design.md D5）：`speed` 是算上工具、效果、水下、离地以后的速度。返回处理器给的新速度；取消了是 None
+/// （挖不动）。调用方先判过有人订阅。
+#[allow(clippy::too_many_arguments)]
+pub fn break_speed(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, state: world::BlockId, pos: glam::IVec3, speed: f32) -> Option<f32> {
+    let who = actor(p, inv);
+    let mut ev = sim::hooks::BreakSpeed { actor: &who, state, pos, original_speed: speed, new_speed: speed, cancel: false };
+    if fire::<sim::hooks::BreakSpeed>(lv, w, &mut ev) {
+        return None;
+    }
+    Some(ev.new_speed)
+}
+
 /// 攻击实体事件（design.md D2、D4）：同 [`entity_interact`]。
 pub fn attack_entity(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, target: &sim::mob::Mob) -> bool {
     if !lv.hooks.has::<sim::hooks::AttackEntity>() {

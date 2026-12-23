@@ -58,6 +58,8 @@ mod scenario_mcwwindows;
 mod scenario_incontrol_rules;
 #[cfg(test)]
 mod scenario_interaction_events;
+#[cfg(test)]
+mod scenario_interaction_events_speed;
 mod sound;
 mod inventory;
 mod curio;
