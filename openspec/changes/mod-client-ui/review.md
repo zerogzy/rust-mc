@@ -2,6 +2,102 @@
 
 冲刺期间不派审查子代理（docs/冲刺.md），每组做完自查一次记在这里。只修三类问题（会崩或卡死、会坏存档或丢数据、展示时看得出来），其余记 debt.md。
 
+## 10.1 场景对照表
+
+三份规格共 84 个场景（`openspec show mod-client-ui --json --deltas-only` 数的），每个都有测试；两个场景由两个测试各管一半
+（"没有模组注册时只有原版的"：层顺序在 modapi、按键设置页条目数在 client；"重名"：注册时报错在 modapi、按键设置页在 client），表里共 86 行。
+没有砍掉的组（第 8、9 组都在砍线前做完）。"图标图从 jar 读到"读 `run/mods/` 的 jar，在 `tools/ci/test.ps1` 的本机清单里；
+HUD 和提示框另有端到端截图（10.6）。
+
+| 能力 | 需求 | 场景 | 测试文件 | 测试 |
+|---|---|---|---|---|
+| appleskin | AppleSkin 在模组列表里 | 列表里有 AppleSkin | `crates/modlist/tests/scenario_mod_loading.rs` | `list_has_appleskin` |
+| appleskin | AppleSkin 在模组列表里 | 图标图从 jar 读到 | `crates/client/src/scenario_appleskin.rs` | `icons_from_jar` |
+| appleskin | AppleSkin 的 HUD 层 | 层的顺序 | `mods/appleskin/tests/scenario_appleskin.rs` | `hud_layer_order` |
+| appleskin | HUD 叠加的显示条件 | 创造模式不画 | `mods/appleskin/tests/scenario_appleskin.rs` | `overlay_creative_not_drawn` |
+| appleskin | HUD 叠加的显示条件 | 生存模式画 | `mods/appleskin/tests/scenario_appleskin.rs` | `overlay_survival_drawn` |
+| appleskin | 饱和度外框 | 饱和度 5.0 | `mods/appleskin/tests/scenario_appleskin.rs` | `saturation_5` |
+| appleskin | 饱和度外框 | 饱和度 0 | `mods/appleskin/tests/scenario_appleskin.rs` | `saturation_0` |
+| appleskin | 饱和度外框 | 饱和度 1.0 | `mods/appleskin/tests/scenario_appleskin.rs` | `saturation_1` |
+| appleskin | 消耗度进度条 | 消耗度 2.0 | `mods/appleskin/tests/scenario_appleskin.rs` | `exhaustion_2` |
+| appleskin | 消耗度进度条 | 消耗度超过上限 | `mods/appleskin/tests/scenario_appleskin.rs` | `exhaustion_over_max` |
+| appleskin | 闪烁 | 一个周期里的几个点 | `mods/appleskin/tests/scenario_appleskin.rs` | `flash_cycle` |
+| appleskin | 闪烁 | 没拿食物时清零 | `mods/appleskin/tests/scenario_appleskin.rs` | `flash_reset_without_food` |
+| appleskin | 手上食物的饥饿和饱和度预览 | 饥饿值 14 拿着面包 | `mods/appleskin/tests/scenario_appleskin.rs` | `preview_hunger_14_bread` |
+| appleskin | 手上食物的饥饿和饱和度预览 | 吃饱了不预览 | `mods/appleskin/tests/scenario_appleskin.rs` | `preview_full_not_drawn` |
+| appleskin | 手上食物的饥饿和饱和度预览 | 随时能吃的食物 | `mods/appleskin/tests/scenario_appleskin.rs` | `preview_always_edible` |
+| appleskin | 手上食物的饥饿和饱和度预览 | 主手不是食物时看副手 | `mods/appleskin/tests/scenario_appleskin.rs` | `preview_off_hand` |
+| appleskin | 手上食物的饥饿和饱和度预览 | 带有害效果的食物 | `mods/appleskin/tests/scenario_appleskin.rs` | `preview_harmful_food` |
+| appleskin | 血量预览 | 饥饿值 13 拿着面包 | `mods/appleskin/tests/scenario_appleskin.rs` | `health_preview_hunger_13_bread` |
+| appleskin | 血量预览 | 吃完到不了 18 不预览 | `mods/appleskin/tests/scenario_appleskin.rs` | `health_preview_below_18_not_drawn` |
+| appleskin | 血量预览 | 饥饿值已经 18 不预览 | `mods/appleskin/tests/scenario_appleskin.rs` | `health_preview_already_18_not_drawn` |
+| appleskin | 血量预览 | 没受伤不预览 | `mods/appleskin/tests/scenario_appleskin.rs` | `health_preview_not_hurt_not_drawn` |
+| appleskin | 食物提示框 | 面包 | `mods/appleskin/tests/scenario_appleskin.rs` | `tooltip_bread` |
+| appleskin | 食物提示框 | 苹果 | `mods/appleskin/tests/scenario_appleskin.rs` | `tooltip_apple` |
+| appleskin | 食物提示框 | 不是食物 | `mods/appleskin/tests/scenario_appleskin.rs` | `tooltip_not_food` |
+| appleskin | 食物提示框 | 不用按 Shift | `mods/appleskin/tests/scenario_appleskin.rs` | `tooltip_without_shift` |
+| client-extensions | 模组在初始化时注册客户端内容 | 注册的内容查得到 | `crates/modapi/tests/scenario_client_extensions.rs` | `registered_content_is_found` |
+| client-extensions | 模组在初始化时注册客户端内容 | 处理器的先后 | `crates/modapi/tests/scenario_client_extensions.rs` | `handler_order` |
+| client-extensions | 模组在初始化时注册客户端内容 | 没有模组注册时只有原版的（层顺序） | `crates/modapi/tests/scenario_client_extensions.rs` | `only_vanilla_without_mods` |
+| client-extensions | 模组在初始化时注册客户端内容 | 没有模组注册时只有原版的（按键设置页的条目数） | `crates/client/src/scenario_client_extensions.rs` | `vanilla_only_keybinds_count` |
+| client-extensions | 模组注册按键 | 出现在按键设置里 | `crates/client/src/scenario_client_extensions.rs` | `mod_key_in_keybinds_page` |
+| client-extensions | 模组注册按键 | 改绑以后保存读回 | `crates/client/src/scenario_client_extensions.rs` | `mod_key_rebind_save_reload` |
+| client-extensions | 模组注册按键 | 旧设置文件能读 | `crates/client/src/scenario_client_extensions.rs` | `mod_key_old_options_file` |
+| client-extensions | 模组注册按键 | 没注册的名字不写回 | `crates/client/src/scenario_client_extensions.rs` | `mod_key_unregistered_not_written` |
+| client-extensions | 模组注册按键 | 默认键不认识 | `crates/client/src/scenario_client_extensions.rs` | `mod_key_unknown_default` |
+| client-extensions | 模组注册按键 | 重名（注册时报错） | `crates/modapi/tests/scenario_client_extensions.rs` | `key_duplicate_name` |
+| client-extensions | 模组注册按键 | 重名（客户端） | `crates/client/src/scenario_client_extensions.rs` | `mod_key_duplicate_name` |
+| client-extensions | 查询按键有没有按下 | 按一次消费一次 | `crates/client/src/scenario_client_extensions.rs` | `consume_click_once` |
+| client-extensions | 查询按键有没有按下 | 一刻之内按了两次 | `crates/client/src/scenario_client_extensions.rs` | `consume_click_twice_in_one_tick` |
+| client-extensions | 查询按键有没有按下 | 界面开着不记 | `crates/client/src/scenario_client_extensions.rs` | `no_click_while_screen_open` |
+| client-extensions | 查询按键有没有按下 | 按着 | `crates/client/src/scenario_client_extensions.rs` | `is_down_while_held` |
+| client-extensions | 模组注册 HUD 层 | 插入位置 | `crates/modapi/tests/scenario_client_extensions.rs` | `layer_insert_position` |
+| client-extensions | 模组注册 HUD 层 | 参照模组自己的层 | `crates/modapi/tests/scenario_client_extensions.rs` | `layer_relative_to_own_layer` |
+| client-extensions | 模组注册 HUD 层 | 不能当参照的原版层 | `crates/modapi/tests/scenario_client_extensions.rs` | `layer_bad_vanilla_reference` |
+| client-extensions | 模组注册 HUD 层 | 层的 id 重复 | `crates/modapi/tests/scenario_client_extensions.rs` | `layer_duplicate_id` |
+| client-extensions | HUD 层的调用 | 画在饥饿条上面 | `crates/client/src/scenario_client_extensions.rs` | `layer_above_food_level` |
+| client-extensions | HUD 层的调用 | 画在血条下面 | `crates/client/src/scenario_client_extensions.rs` | `layer_below_player_health` |
+| client-extensions | HUD 层的调用 | 隐藏界面时不调用 | `crates/client/src/scenario_client_extensions.rs` | `layer_not_called_when_hidden` |
+| client-extensions | HUD 层的调用 | 创造模式照样调用 | `crates/client/src/scenario_client_extensions.rs` | `layer_called_in_creative` |
+| client-extensions | HUD 层的调用 | 层拿到的高度 | `crates/client/src/scenario_client_extensions.rs` | `layer_heights` |
+| client-extensions | HUD 层的调用 | 创造模式高度不加 | `crates/client/src/scenario_client_extensions.rs` | `creative_heights_unchanged` |
+| client-extensions | 画图接口 | 模组贴图的一块 | `crates/client/src/scenario_client_extensions.rs` | `draw_mod_texture_region` |
+| client-extensions | 画图接口 | 原版精灵 | `crates/client/src/scenario_client_extensions.rs` | `draw_vanilla_sprite` |
+| client-extensions | 画图接口 | 找不到的贴图 | `crates/client/src/scenario_client_extensions.rs` | `missing_texture_warns_once` |
+| client-extensions | 画图接口 | 文字宽度 | `crates/client/src/scenario_client_extensions.rs` | `text_width_matches_drawn` |
+| client-extensions | 容器界面的鼠标事件 | 按下先到模组 | `crates/client/src/scenario_client_extensions.rs` | `mouse_press_reaches_mod_first` |
+| client-extensions | 容器界面的鼠标事件 | 取消以后界面不处理 | `crates/client/src/scenario_client_extensions.rs` | `mouse_press_cancelled` |
+| client-extensions | 容器界面的鼠标事件 | 拖动 | `crates/client/src/scenario_client_extensions.rs` | `mouse_drag_event` |
+| client-extensions | 容器界面的鼠标事件 | 界面用掉的滚轮不触发 | `crates/client/src/scenario_client_extensions.rs` | `wheel_used_by_screen_not_fired` |
+| client-extensions | 容器界面的鼠标事件 | 界面没用掉的滚轮触发 | `crates/client/src/scenario_client_extensions.rs` | `wheel_not_used_by_screen_fired` |
+| client-extensions | 容器界面的鼠标事件 | 别的界面不触发 | `crates/client/src/scenario_client_extensions.rs` | `pause_menu_not_fired` |
+| client-extensions | 容器界面接口 | 点一格等于鼠标点 | `crates/client/src/scenario_client_extensions.rs` | `container_click_slot_like_mouse` |
+| client-extensions | 容器界面接口 | 按着 Shift 点一格 | `crates/client/src/scenario_client_extensions.rs` | `container_shift_click_slot` |
+| client-extensions | 容器界面接口 | 查格子的种类 | `crates/client/src/scenario_client_extensions.rs` | `container_slot_kinds` |
+| client-extensions | 容器界面接口 | 位置下面是哪一格 | `crates/client/src/scenario_client_extensions.rs` | `container_slot_under_mouse` |
+| client-extensions | 容器界面接口 | 创造模式的物品网格不该碰 | `crates/client/src/scenario_client_extensions.rs` | `container_creative_grid_ignored` |
+| client-extensions | 提示框组件 | 追加一个组件 | `crates/client/src/scenario_client_extensions.rs` | `tooltip_one_component` |
+| client-extensions | 提示框组件 | 组件的先后 | `crates/client/src/scenario_client_extensions.rs` | `tooltip_component_order` |
+| client-extensions | 提示框组件 | 没有追加时不变 | `crates/client/src/scenario_client_extensions.rs` | `tooltip_unchanged_without_components` |
+| client-extensions | 提示框组件 | 处理器看得到物品和 Shift | `crates/client/src/scenario_client_extensions.rs` | `tooltip_sees_stack_and_shift` |
+| client-extensions | 客户端每刻事件 | 每刻一次 | `crates/client/src/scenario_client_extensions.rs` | `client_tick_every_tick` |
+| client-extensions | 客户端每刻事件 | 读到玩家数据 | `crates/client/src/scenario_client_extensions.rs` | `client_tick_reads_player` |
+| client-extensions | 客户端每刻事件 | 在玩家每刻事件之后 | `crates/client/src/scenario_client_extensions.rs` | `client_tick_after_player_tick` |
+| mousetweaks | Mouse Tweaks 在模组列表里 | 列表里有 Mouse Tweaks | `crates/modlist/tests/scenario_mod_loading.rs` | `list_has_mousetweaks` |
+| mousetweaks | Mouse Tweaks 在模组列表里 | 没有 jar 也能启动 | `crates/client/src/scenario_mousetweaks.rs` | `starts_without_jar` |
+| mousetweaks | 右键拖着放 | 划过三格再回头 | `crates/client/src/scenario_mousetweaks.rs` | `rmb_drag_three_and_back` |
+| mousetweaks | 右键拖着放 | 没离开按下的那一格 | `crates/client/src/scenario_mousetweaks.rs` | `rmb_click_without_leaving` |
+| mousetweaks | 右键拖着放 | 跳过放了别的物品的格子 | `crates/client/src/scenario_mousetweaks.rs` | `rmb_drag_skips_other_item` |
+| mousetweaks | 左键拖着收和挪 | 把同一种的收到手上 | `crates/client/src/scenario_mousetweaks.rs` | `lmb_drag_collects_same` |
+| mousetweaks | 左键拖着收和挪 | 不是同一种的不收 | `crates/client/src/scenario_mousetweaks.rs` | `lmb_drag_skips_other_item` |
+| mousetweaks | 左键拖着收和挪 | 按着 Shift 划过的都挪走 | `crates/client/src/scenario_mousetweaks.rs` | `lmb_shift_drag_moves_all` |
+| mousetweaks | 滚轮挪物品 | 往下推出去 | `crates/client/src/scenario_mousetweaks.rs` | `wheel_down_pushes_out` |
+| mousetweaks | 滚轮挪物品 | 往上拉回来 | `crates/client/src/scenario_mousetweaks.rs` | `wheel_up_pulls_back` |
+| mousetweaks | 滚轮挪物品 | 在结果格上滚 | `crates/client/src/scenario_mousetweaks.rs` | `wheel_down_on_result` |
+| mousetweaks | 滚轮挪物品 | 另一边放不下就不推 | `crates/client/src/scenario_mousetweaks.rs` | `wheel_down_no_room` |
+| mousetweaks | 不装时手势不生效 | 右键拖是原版的平分 | `crates/client/src/scenario_mousetweaks.rs` | `vanilla_rmb_drag_splits` |
+| mousetweaks | 不装时手势不生效 | 滚轮不挪物品 | `crates/client/src/scenario_mousetweaks.rs` | `vanilla_wheel_moves_nothing` |
+
 ## 5.1 AppleSkin 字节码和规格核对
 
 读了 AppleSkin 3.0.10+mc26.3 jar 里 `HUDOverlayHandler`（含 `Overlay` 和五个子类、`OffsetsCache`、`HeldFoodCache`）、`FoodHelper`、`ModConfig`、`TextureHelper` 的 javap 反汇编，和 `specs/appleskin` 的数字逐条核对：

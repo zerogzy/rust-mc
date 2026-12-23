@@ -78,9 +78,9 @@
 
 ## 10. 收尾
 
-- [ ] 10.1 场景对照表：把三份规格的每个场景和对应的测试文件、测试名列成表，写在 `review.md` 开头；没有测试的补上，补不了的写明由端到端的哪一步覆盖。砍掉的组在这里写明。验证：表里的场景数和规格一样（用 `openspec show mod-client-ui --json --deltas-only` 数）。
+- [x] 10.1 场景对照表：把三份规格的每个场景和对应的测试文件、测试名列成表，写在 `review.md` 开头；没有测试的补上，补不了的写明由端到端的哪一步覆盖。砍掉的组在这里写明。验证：表里的场景数和规格一样（用 `openspec show mod-client-ui --json --deltas-only` 数）。
 - [ ] 10.2 自查，只做一次，不派审查子代理（`docs/冲刺.md` 例外 2）：主代理自己通读 `git diff main...HEAD`，对着 10.1 的对照表看每个场景都有测试、测试没被削弱。重点看：处理器里拿锁以后会不会再进同一把锁；模组贴图读不到、jar 是坏的时候崩不崩；HUD 每帧有没有分配；鼠标分发有没有哪条路径丢了松开事件（会卡在拖动状态）；`options.json` 旧文件、坏字段读不读得进；AppleSkin、Mouse Tweaks 的数值抽查和字节码对不对得上。查了什么、查出什么记进 `review.md`。只改三类：会崩或卡死、会坏存档或丢数据（含丢设置）、展示时看得出来。改完、单项测试通过后单独提交，不查第二遍；其余的逐条记进 `debt.md`。验证：查出的每条在 `review.md` 里都有"改了"或"记 debt"的结论；改了的都有对应的提交。
-- [ ] 10.3 `docs/总纲/计划.md`「进度」的「模组接口」小节加一行，写本变更做了什么、试点是哪两个。单独提交。验证：`git diff HEAD~1 --stat` 只有这个文件。
+- [x] 10.3 `docs/总纲/计划.md`「进度」的「模组接口」小节加一行，写本变更做了什么、试点是哪两个。单独提交。验证：`git diff HEAD~1 --stat` 只有这个文件。
 - [ ] 10.4 把最新的 main 合进分支：`git merge main`（不用 rebase）。和 sim 线的冲突两边的新增都留着（design.md D14）；`gui/screen.rs` 冲突时，sim 线改的箱子排数和标题留着，本变更删掉的手势代码照样删。验证：`cargo build --workspace` 有 `Finished`；`cargo test -p modapi`、`-p appleskin`、`-p mousetweaks`、`-p modlist` 和 client 的三个场景测试模块通过。
 - [ ] 10.5 全量测试，两半都要过。CI 那一半：先 `git log --stat origin/main..HEAD` 看一遍要推的提交（没有 jar、存档、`run/options.json`、`run/presets/上次.json`、反汇编结果），`git push -u origin change/mod-client-ui`，按刚推的提交的完整哈希找运行（`gh run list --branch change/mod-client-ui --commit <完整哈希> --limit 1`，推完约一分钟才出现）等结果。本机那一半：`pwsh tools/ci/test.ps1 -Local`。失败的照 `docs/review-and-testing.md` 拿 main 对照：只在分支上失败的返工，main 上也失败的记下来报告。验证：CI 那次运行是成功；本机清单全部通过，新加的 `scenario_appleskin` 在清单里、不是 0.00 秒空跑。
 - [ ] 10.6 端到端：`cargo build --release --workspace`（看 `client.exe` 的修改时间是不是刚才），照开头的让路规矩拿到 `e2e.lock`，用 release 客户端带 `--offscreen --preset 上次` 跑现有的截图自测、`--ui-test appleskin:hud`、`--ui-test appleskin:tooltip`，跑 design.md D12 的截图检查脚本，自己再看一遍截图。验证：检查脚本退出码 0；截图里没有缺失贴图的品红色；截图里没有用户名这类个人信息。
