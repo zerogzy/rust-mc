@@ -65,10 +65,10 @@
 
 ## 8. 渲染器、贴图、接进生物绘制（能力 `entity-rendering`，帮手会话）
 
-- [ ] 8.1 把主会话的分支合进来：`git merge change/mod-entities`，要里面有第 4 组的提交（`git log change/mod-entities --oneline` 里看得到）。还没有就等，每 10 分钟看一次，等的时候读 `client/src/mobs.rs` 的 `Herd::load`、`frame` 和 `crates/gfx/src/mobs.rs`。验证：合完 `cargo build --workspace` 有 `Finished`。
-- [ ] 8.2 同时派两个子代理写场景测试：client 的 `#[cfg(test)]` 模块 `scenario_entity_rendering`（「没有模组登记时原有生物的画法不变」「登记模型层和渲染器」「贴图从模组 jar 读」的 12 个场景）和 `scenario_entity_pose`（「渲染状态和摆姿势」的 8 个场景）。测试 jar 在 `rmc-test-` 开头的临时目录里用 `zip` 现场拼。验证：20 个场景各有一个测试；能编译；除「没有模组登记时原有生物的画法不变」的 2 个场景外现在失败。
-- [ ] 8.3 实现和单元测试（design.md D9、D10）：`entity.rs` 的 `AgeableMobRenderer`、`EntityRendererContext`、登记；`modmobs.rs`（烘焙结果接进顶点数组、贴图贴到图集下面、渲染状态、零件矩阵）；`mobs.rs` 里 `Herd::load` 末尾的调用和 `frame` 循环里的分支。实现前对照原版 `LivingEntityRenderer`（`extractRenderState`、`submit`、`setupRotations`）、`AgeableMobRenderer`、`ModelPart.translateAndRotate`、`EntityRenderers` 和 NeoForge `EntityRenderersEvent`、`ClientHooks.registerLayerDefinition`。验证：`cargo test -p client --bins scenario_entity_rendering`、`cargo test -p client --bins scenario_entity_pose` 全过；`cargo test -p client`（含 `every_look_exists`）、`cargo test -p modapi` 没有新的失败。
-- [ ] 8.4 提交前自查并提交：同 2.4；另外确认 `crates/gfx` 没有改动，`look()`、`animate()` 对原有种类的分支一行没动。关联写第 8 组；在本文件里打勾。帮手到这里做完，停下。验证：`git status` 干净，`git diff change/mod-entities...HEAD --stat` 里没有 `crates/gfx`。
+- [x] 8.1 把主会话的分支合进来：`git merge change/mod-entities`，要里面有第 4 组的提交（`git log change/mod-entities --oneline` 里看得到）。还没有就等，每 10 分钟看一次，等的时候读 `client/src/mobs.rs` 的 `Herd::load`、`frame` 和 `crates/gfx/src/mobs.rs`。验证：合完 `cargo build --workspace` 有 `Finished`。
+- [x] 8.2 同时派两个子代理写场景测试：client 的 `#[cfg(test)]` 模块 `scenario_entity_rendering`（「没有模组登记时原有生物的画法不变」「登记模型层和渲染器」「贴图从模组 jar 读」的 12 个场景）和 `scenario_entity_pose`（「渲染状态和摆姿势」的 8 个场景）。测试 jar 在 `rmc-test-` 开头的临时目录里用 `zip` 现场拼。验证：20 个场景各有一个测试；能编译；除「没有模组登记时原有生物的画法不变」的 2 个场景外现在失败。
+- [x] 8.3 实现和单元测试（design.md D9、D10）：`entity.rs` 的 `AgeableMobRenderer`、`EntityRendererContext`、登记；`modmobs.rs`（烘焙结果接进顶点数组、贴图贴到图集下面、渲染状态、零件矩阵）；`mobs.rs` 里 `Herd::load` 末尾的调用和 `frame` 循环里的分支。实现前对照原版 `LivingEntityRenderer`（`extractRenderState`、`submit`、`setupRotations`）、`AgeableMobRenderer`、`ModelPart.translateAndRotate`、`EntityRenderers` 和 NeoForge `EntityRenderersEvent`、`ClientHooks.registerLayerDefinition`。验证：`cargo test -p client --bins scenario_entity_rendering`、`cargo test -p client --bins scenario_entity_pose` 全过；`cargo test -p client`（含 `every_look_exists`）、`cargo test -p modapi` 没有新的失败。
+- [x] 8.4 提交前自查并提交：同 2.4；另外确认 `crates/gfx` 没有改动，`look()`、`animate()` 对原有种类的分支一行没动。关联写第 8 组；在本文件里打勾。帮手到这里做完，停下。验证：`git status` 干净，`git diff change/mod-entities...HEAD --stat` 里没有 `crates/gfx`。
 
 ## 9. 试点 Waddles 的 sim 侧（能力 `waddles`，主会话）
 

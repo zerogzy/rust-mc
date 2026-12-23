@@ -115,8 +115,11 @@ impl<'a> EntityRendererContext<'a> {
     }
     /// `bakeLayer(location)`：层没登记时报错，报错里有层名和类型全名。
     pub fn bake_layer(&mut self, at: &ModelLayerLocation) -> Result<ModelPart, String> {
-        let _ = (at, &self.layers);
-        todo!("mod-entities 第 8 组")
+        // 原版 EntityModelSet.bakeLayer：找不到时 IllegalArgumentException("No model for layer " + id)
+        match (self.layers)(at) {
+            Some(def) => Ok(def.bake_root()),
+            None => Err(format!("类型 {} 的渲染器要的模型层 {at} 没有登记", self.entity)),
+        }
     }
 }
 
