@@ -470,8 +470,9 @@ impl<'a> Edits<'a> {
         let stays = self.changed(p, was, id);
         // 26.3 `Level.setBlock`：通知邻居之前这一格已经不是刚写进去的状态（被模组方块的 onPlace 等改掉）就不做形状更新；
         // 是的话照样做，邻居收到的是原来要写的状态，之后邻居在通知里改了这一格也一样（`updateNeighbourShapes(pos, newState)`）。
-        // 只在有模组方块参与时这样做，原版和老模块的连带改动照旧（看这一格现在是什么）
-        let modded = crate::level::kind(was) == crate::level::Kind::Mod || crate::level::kind(id) == crate::level::Kind::Mod;
+        // 只在有模组方块参与时这样做，原版和老模块的连带改动照旧（看这一格现在是什么）。
+        // 没装模组方块时（`behavior::any()` 为假）不会有 `Kind::Mod`，先看它，省得每次写都查两次类
+        let modded = crate::behavior::any() && (crate::level::kind(was) == crate::level::Kind::Mod || crate::level::kind(id) == crate::level::Kind::Mod);
         if modded && !stays {
             return;
         }
@@ -932,7 +933,7 @@ impl<'a> Edits<'a> {
 
     /// `d` = 变了的那个邻居在哪个方向，`n` = 它现在是什么。
     pub(crate) fn update_shape(&mut self, id: BlockId, p: IVec3, d: usize, n: BlockId) -> BlockId {
-        if crate::level::kind(id) == crate::level::Kind::Mod {
+        if crate::behavior::any() && crate::level::kind(id) == crate::level::Kind::Mod {
             return self.mod_update_shape(id, p, d, n);
         }
         if let Some(s) = self.home_shape(id, p, d, n) {

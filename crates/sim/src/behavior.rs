@@ -345,6 +345,8 @@ pub fn any() -> bool {
 
 impl Edits<'_> {
     /// `Edits::update_shape` 的模组分支。
+    // 不内联进 update_shape、changed：不装模组时它们在挖、放、爆炸的热路径上，要保持小
+    #[inline(never)]
     pub(crate) fn mod_update_shape(&mut self, id: BlockId, p: IVec3, d: usize, n: BlockId) -> BlockId {
         match of_state(id) {
             Some(b) => b.update_shape(&BlockView { v: &*self }, id, p, d, n),
@@ -383,6 +385,7 @@ impl Edits<'_> {
     /// 这一格仍是新状态时再让六个邻居里的模组方块按 26.3 `NeighborUpdater.UPDATE_ORDER` 收到 `neighbor_changed`（有 `UPDATE_NEIGHBORS` 时）。形状更新在 `Edits::set` 里接着做。
     /// 返回 26.3 `Level.setBlock` 里 `newState == blockState` 那一刻（`on_place` 之后、通知邻居之前）这一格还是不是 `id`：
     /// 是才接着通知邻居和做形状更新；之后邻居在通知里怎么改这一格都不影响。
+    #[inline(never)]
     pub(crate) fn mod_changed(&mut self, p: IVec3, was: BlockId, id: BlockId) -> bool {
         use crate::level::{Kind, kind};
         let r = world::blocks::reg();
