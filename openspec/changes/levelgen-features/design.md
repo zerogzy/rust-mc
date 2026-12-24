@@ -17,7 +17,7 @@
 
 | 类型 | 配置 | 做不做 |
 |---|---|---|
-| tree | 35 | 做；树干 9 种、树叶 12 种、树根 1 种、装饰 10 种 |
+| tree | 35 | 做；树干 10 种、树叶 12 种、树根 1 种、装饰 11 种 |
 | simple_block | 51 | 做 |
 | random_selector | 21 | 做 |
 | overlay | 7 | 做 |
@@ -29,7 +29,8 @@
 | template | 3 | 做（沙漠井） |
 | simple_random_selector、bamboo、iceberg | 各 2 | 做 |
 | random_boolean_selector、vegetation_patch、vines、huge_brown_mushroom、huge_red_mushroom、block_blob、blue_ice、spike、freeze_top_layer、no_op | 各 1 | 做 |
-| ore、geode、large_dripstone、speleothem、speleothem_cluster、monster_room、fossil、sculk_patch、spring_feature、lake、underwater_magma、multiface_growth、root_system、waterlogged_vegetation_patch、sequence | — | 不做：只放在地下（岩浆湖、硫磺泉的地表那几个也归这一类），归原版扩展模组 |
+| ore、geode、large_dripstone、speleothem、speleothem_cluster、monster_room、fossil、sculk_patch、spring_feature、lake、underwater_magma、multiface_growth、root_system、waterlogged_vegetation_patch | — | 不做：只放在地下（岩浆湖、硫磺泉的地表那几个也归这一类），归原版扩展模组 |
+| sequence | — | 做了：地表用不到，和 overlay 一起顺手搬的 |
 | block_pile | — | 不做：只有村庄用 |
 | 其余（下界、末地的，`fill_layer`、`bonus_chest` 等） | — | 不做：主世界的群系用不到 |
 
