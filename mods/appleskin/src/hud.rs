@@ -5,7 +5,7 @@
 //       isMountHealthShown 恒为假（还没有骑乘的血条）；isHardcore 恒为假（还没有极限模式）；
 //       RandomSource 照 LegacyRandomSource（java.util.Random 的线性同余）。
 
-use crate::config::*;
+use crate::config::Config;
 use crate::food::{self, Queried};
 use modapi::client::{ClientRegistrar, FOOD_LEVEL, GuiGraphics, LayerCtx, LocalPlayer, PLAYER_HEALTH, white};
 use modapi::{Effect, Registrar};
@@ -23,6 +23,7 @@ pub const EXHAUSTION_LEVEL: &str = "appleskin:exhaustion_level";
 
 /// `HUDOverlayHandler` 的静态字段。
 pub struct State {
+    cfg: Config,
     unclamped_flash_alpha: f32,
     /// 预览用的不透明度。
     pub flash_alpha: f32,
@@ -34,10 +35,31 @@ pub struct State {
     random: LegacyRandom,
 }
 
-impl Default for State {
+impl State {
     /// `<clinit>`：闪烁值 0、方向向上。
-    fn default() -> Self {
-        Self { unclamped_flash_alpha: 0.0, flash_alpha: 0.0, alpha_dir: 1, food_icons_offset: 0, health_icons_offset: 0, offsets: OffsetsCache::default(), held: HeldFoodCache::default(), random: LegacyRandom::new(0) }
+    pub fn new(cfg: Config) -> Self {
+        Self { cfg, unclamped_flash_alpha: 0.0, flash_alpha: 0.0, alpha_dir: 1, food_icons_offset: 0, health_icons_offset: 0, offsets: OffsetsCache::default(), held: HeldFoodCache::default(), random: LegacyRandom::new(0) }
+    }
+
+    pub fn shared(cfg: Config) -> Shared {
+        Arc::new(Mutex::new(Self::new(cfg)))
+    }
+
+    /// `OffsetsCache.INSTANCE.getHealthBarOffsets`
+    fn health_bar_offsets(&mut self, ticks: i32, p: &dyn LocalPlayer) -> Vec<IntPoint> {
+        self.offsets.update(ticks, p, &mut self.random, *self.cfg.show_vanilla_animation_overlay.get());
+        self.offsets.health.clone()
+    }
+
+    /// `OffsetsCache.INSTANCE.getFoodBarOffsets`
+    fn food_bar_offsets(&mut self, ticks: i32, p: &dyn LocalPlayer) -> Vec<IntPoint> {
+        self.offsets.update(ticks, p, &mut self.random, *self.cfg.show_vanilla_animation_overlay.get());
+        self.offsets.food.clone()
+    }
+
+    /// `HeldFoodCache.INSTANCE.result`
+    fn held_food(&mut self, ticks: i32, p: &dyn LocalPlayer) -> Option<Queried> {
+        self.held.result(ticks, p, *self.cfg.show_food_values_overlay_when_offhand.get())
     }
 }
 
@@ -56,11 +78,11 @@ pub fn register(r: &mut Registrar, state: &Shared) {
     let s = state.clone();
     r.register_layer_above(PLAYER_HEALTH, HEALTH_RESTORED, move |g, ctx| overlay(&s, g, ctx, health_should_render, health_render));
     let s = state.clone();
-    r.register_layer_above(FOOD_LEVEL, HUNGER_RESTORED, move |g, ctx| overlay(&s, g, ctx, |_, p, _| base_should_render(p) && SHOW_FOOD_VALUES_OVERLAY, hunger_render));
+    r.register_layer_above(FOOD_LEVEL, HUNGER_RESTORED, move |g, ctx| overlay(&s, g, ctx, |st, p, _| base_should_render(p) && *st.cfg.show_food_values_overlay.get(), hunger_render));
     let s = state.clone();
-    r.register_layer_above(FOOD_LEVEL, SATURATION_LEVEL, move |g, ctx| overlay(&s, g, ctx, |_, p, _| base_should_render(p) && SHOW_SATURATION_OVERLAY, saturation_render));
+    r.register_layer_above(FOOD_LEVEL, SATURATION_LEVEL, move |g, ctx| overlay(&s, g, ctx, |st, p, _| base_should_render(p) && *st.cfg.show_saturation_overlay.get(), saturation_render));
     let s = state.clone();
-    r.register_layer_below(FOOD_LEVEL, EXHAUSTION_LEVEL, move |g, ctx| overlay(&s, g, ctx, |_, p, _| base_should_render(p) && SHOW_FOOD_EXHAUSTION_UNDERLAY, exhaustion_render));
+    r.register_layer_below(FOOD_LEVEL, EXHAUSTION_LEVEL, move |g, ctx| overlay(&s, g, ctx, |st, p, _| base_should_render(p) && *st.cfg.show_food_exhaustion_underlay.get(), exhaustion_render));
 }
 
 /// 一个叠加层要的东西（`Overlay.render(Minecraft, Player, GuiGraphicsExtractor, left, right, top, guiTicks)` 的参数）。
@@ -99,15 +121,15 @@ fn health_should_render(st: &mut State, p: &dyn LocalPlayer, ticks: i32) -> bool
     if !base_should_render(p) {
         return false;
     }
-    if st.offsets.health_bar_offsets(ticks, p, &mut st.random).is_empty() {
+    if st.health_bar_offsets(ticks, p).is_empty() {
         return false;
     }
-    should_show_estimated_health(p)
+    should_show_estimated_health(&st.cfg, p)
 }
 
 /// `HUDOverlayHandler.shouldShowEstimatedHealth`（凋零效果还没有，当作没有）。
-fn should_show_estimated_health(p: &dyn LocalPlayer) -> bool {
-    if !SHOW_FOOD_HEALTH_HUD_OVERLAY || p.peaceful() || p.food_level() >= 18 {
+fn should_show_estimated_health(cfg: &Config, p: &dyn LocalPlayer) -> bool {
+    if !cfg.show_food_health_hud_overlay.get() || p.peaceful() || p.food_level() >= 18 {
         return false;
     }
     !(p.has_effect(Effect::Poison) || p.has_effect(Effect::Regeneration))
@@ -115,7 +137,7 @@ fn should_show_estimated_health(p: &dyn LocalPlayer) -> bool {
 
 /// `HealthOverlay.render`。
 fn health_render(st: &mut State, p: &dyn LocalPlayer, g: &mut dyn GuiGraphics, f: &Frame) {
-    let Some(result) = st.held.result(f.gui_ticks, p) else {
+    let Some(result) = st.held_food(f.gui_ticks, p) else {
         st.reset_flash();
         return;
     };
@@ -130,7 +152,7 @@ fn health_render(st: &mut State, p: &dyn LocalPlayer, g: &mut dyn GuiGraphics, f
 
 /// `HungerOverlay.render`。
 fn hunger_render(st: &mut State, p: &dyn LocalPlayer, g: &mut dyn GuiGraphics, f: &Frame) {
-    let Some(result) = st.held.result(f.gui_ticks, p) else {
+    let Some(result) = st.held_food(f.gui_ticks, p) else {
         st.reset_flash();
         return;
     };
@@ -142,10 +164,10 @@ fn hunger_render(st: &mut State, p: &dyn LocalPlayer, g: &mut dyn GuiGraphics, f
 fn saturation_render(st: &mut State, p: &dyn LocalPlayer, g: &mut dyn GuiGraphics, f: &Frame) {
     let y = f.top - st.food_icons_offset;
     draw_saturation_overlay(st, 0.0, p.saturation(), p, g, f.right, y, 1.0, f.gui_ticks);
-    if !SHOW_FOOD_VALUES_OVERLAY {
+    if !st.cfg.show_food_values_overlay.get() {
         return;
     }
-    let Some(result) = st.held.result(f.gui_ticks, p) else { return };
+    let Some(result) = st.held_food(f.gui_ticks, p) else { return };
     let food_level = p.food_level() + result.nutrition;
     let sat = p.saturation() + result.saturation;
     let gained = if sat > food_level as f32 { food_level as f32 - p.saturation() } else { result.saturation };
@@ -172,7 +194,7 @@ fn draw_saturation_overlay(st: &mut State, gained: f32, level: f32, p: &dyn Loca
         start = (level / 2.0).max(0.0) as i32;
     }
     let size = 9;
-    let offsets = st.offsets.food_bar_offsets(ticks, p, &mut st.random);
+    let offsets = st.food_bar_offsets(ticks, p);
     for i in start..end {
         let o = offsets.get(i as usize).copied().unwrap_or_default();
         let (x, y) = (right + o.x, top + o.y);
@@ -201,7 +223,7 @@ fn draw_hunger_overlay(st: &mut State, restored: i32, food_level: i32, p: &dyn L
     let start = (food_level / 2).max(0);
     let end = (modified as f32 / 2.0).ceil() as i32;
     let size = 9;
-    let offsets = st.offsets.food_bar_offsets(ticks, p, &mut st.random);
+    let offsets = st.food_bar_offsets(ticks, p);
     for i in start..end {
         let o = offsets.get(i as usize).copied().unwrap_or_default();
         let (x, y) = (right + o.x, top + o.y);
@@ -223,7 +245,7 @@ fn draw_health_overlay(st: &mut State, health: f32, modified: f32, p: &dyn Local
     let start = (health.ceil() as f64 / 2.0).max(0.0) as i32;
     let end = ((modified / 2.0).ceil() as f64).max(0.0) as i32;
     let size = 9;
-    let offsets = st.offsets.health_bar_offsets(ticks, p, &mut st.random);
+    let offsets = st.health_bar_offsets(ticks, p);
     for i in start..end {
         let o = offsets.get(i as usize).copied().unwrap_or_default();
         let (x, y) = (left + o.x, top + o.y);
@@ -251,7 +273,7 @@ impl State {
         } else if self.unclamped_flash_alpha <= -0.5 {
             self.alpha_dir = 1;
         }
-        self.flash_alpha = self.unclamped_flash_alpha.min(1.0).max(0.0) * MAX_HUD_OVERLAY_FLASH_ALPHA.min(1.0).max(0.0);
+        self.flash_alpha = self.unclamped_flash_alpha.min(1.0).max(0.0) * (*self.cfg.max_hud_overlay_flash_alpha.get() as f32).min(1.0).max(0.0);
     }
 
     /// `HUDOverlayHandler.resetFlash`。
@@ -321,7 +343,7 @@ struct OffsetsCache {
 
 impl OffsetsCache {
     /// `OffsetsCache.generate`。
-    fn generate(&mut self, ticks: i32, p: &dyn LocalPlayer, random: &mut LegacyRandom) {
+    fn generate(&mut self, ticks: i32, p: &dyn LocalPlayer, random: &mut LegacyRandom, animate: bool) {
         let max_health = p.max_health();
         let absorption = p.absorption().ceil();
         let mut health_bars = ((max_health + absorption) / 2.0).ceil() as i32;
@@ -331,7 +353,7 @@ impl OffsetsCache {
         let rows = (health_bars as f32 / 10.0).ceil() as i32;
         let row_height = (10 - (rows - 2)).max(3);
         let (mut shake_food, mut shake_health) = (false, false);
-        if SHOW_VANILLA_ANIMATION_OVERLAY {
+        if animate {
             shake_food = p.saturation() <= 0.0 && ticks % (p.food_level() * 3 + 1) == 0;
             shake_health = p.health().ceil() as f64 <= 4.0;
         }
@@ -357,20 +379,12 @@ impl OffsetsCache {
         }
     }
 
-    fn health_bar_offsets(&mut self, ticks: i32, p: &dyn LocalPlayer, random: &mut LegacyRandom) -> Vec<IntPoint> {
+    /// 这个界面刻还没算过就算一次（`animate` 是 `showVanillaAnimationsOverlay`）。
+    fn update(&mut self, ticks: i32, p: &dyn LocalPlayer, random: &mut LegacyRandom, animate: bool) {
         if ticks != self.last_gui_tick {
-            self.generate(ticks, p, random);
+            self.generate(ticks, p, random, animate);
             self.last_gui_tick = ticks;
         }
-        self.health.clone()
-    }
-
-    fn food_bar_offsets(&mut self, ticks: i32, p: &dyn LocalPlayer, random: &mut LegacyRandom) -> Vec<IntPoint> {
-        if ticks != self.last_gui_tick {
-            self.generate(ticks, p, random);
-            self.last_gui_tick = ticks;
-        }
-        self.food.clone()
     }
 }
 
@@ -384,11 +398,11 @@ struct HeldFoodCache {
 impl HeldFoodCache {
     /// `HeldFoodCache.query`。字节码里 `if (!shouldShow) result = null;` 后面紧跟着 `result = queryResult;`，
     /// 所以结果总是最后一次查询的（主手不行、副手也查过时是副手的）；照搬。
-    fn query(&mut self, p: &dyn LocalPlayer) {
+    fn query(&mut self, p: &dyn LocalPlayer, offhand: bool) {
         let mut stack = p.main_hand();
         let mut r = food::query(stack);
         let mut should = r.as_ref().is_some_and(|f| food::can_consume(p, f));
-        if SHOW_FOOD_VALUES_OVERLAY_WHEN_OFFHAND && !should {
+        if offhand && !should {
             stack = p.off_hand();
             r = food::query(stack);
             should = r.as_ref().is_some_and(|f| food::can_consume(p, f));
@@ -397,10 +411,10 @@ impl HeldFoodCache {
         self.result = r;
     }
 
-    /// `HeldFoodCache.result`。
-    fn result(&mut self, ticks: i32, p: &dyn LocalPlayer) -> Option<Queried> {
+    /// `HeldFoodCache.result`（`offhand` 是 `showFoodValuesHudOverlayWhenOffhand`）。
+    fn result(&mut self, ticks: i32, p: &dyn LocalPlayer, offhand: bool) -> Option<Queried> {
         if ticks != self.last_gui_tick {
-            self.query(p);
+            self.query(p, offhand);
             self.last_gui_tick = ticks;
         }
         self.result
@@ -457,7 +471,7 @@ mod tests {
 
     #[test]
     fn flash_cycle() {
-        let mut s = State::default();
+        let mut s = State::new(Config::default());
         let mut seen = Vec::new();
         for t in 1..=24 {
             s.on_client_tick();
