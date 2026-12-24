@@ -51,5 +51,9 @@ pub use sim::mob::Mob;
 pub use sim::vitals::Cause;
 // mod-interaction-events：世界访问的命令、客户端到服务端的消息（design.md D11、D12）
 pub use sim::hooks::{MobSnap, Payload};
+// mod-recipes-loot：配方类型、战利品修改器、规则表
+pub use sim::loot::{LootCx, LootModifier};
+pub use sim::recipes::{Recipe, RecipeCx, RecipeHolder, RecipeType};
+pub use sim::rules::{Ids, rules};
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;

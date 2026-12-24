@@ -1221,7 +1221,7 @@ impl Screen {
         }
         match self.menu {
             Some(Menu::Furnace(_)) => {
-                if rules().smelt_in(self.block, id).is_some() {
+                if rules().cook_in(self.block, id).is_some() {
                     vec![(0, 1, false)]
                 } else if rules().fuel(id) > 0 {
                     vec![(1, 2, false)]

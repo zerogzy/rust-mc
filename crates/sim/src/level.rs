@@ -1163,8 +1163,9 @@ impl Edits<'_> {
             return crate::timber::drops(id, b, luck).into_iter().collect();
         }
         let near: Vec<BlockId> = (-1..=1).map(|d| self.get(p + IVec3::new(0, d, 0))).collect();
+        let radius = self.blast;
         let lv = &mut *self.lv;
-        let mut out = rules().drops(Loot { block: id, tool, above: &|d| near.get((d + 1) as usize).copied().unwrap_or(AIR), random: &mut || lv.float() as f64 });
+        let mut out = rules().drops_exploded(Loot { block: id, tool, above: &|d| near.get((d + 1) as usize).copied().unwrap_or(AIR), random: &mut || lv.float() as f64 }, radius);
         crate::food::fd::extra_drops(id, tool, &mut || lv.float() as f64, &mut out);
         if title != 0 {
             out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title);
@@ -1452,8 +1453,19 @@ impl Edits<'_> {
         self.explode_loud(c, power, 4.0);
     }
 
+    /// 带衰减的爆炸（26.3 `DESTROY_WITH_DECAY`：方块、生物的爆炸默认这样，TNT 不是）：战利品表里的 `survives_explosion`、
+    /// `explosion_decay` 起作用（mod-recipes-loot design.md D5）。
+    pub fn explode_decay(&mut self, c: DVec3, power: f32) {
+        self.blast_at(c, power, 4.0, Some(power));
+    }
+
     /// loud：多响（平常 4；别的是榴弹、火箭，画面特效由枪那边放）。
     pub fn explode_loud(&mut self, c: DVec3, power: f32, loud: f32) {
+        self.blast_at(c, power, loud, None);
+    }
+
+    /// radius：战利品表里看到的爆炸半径（`EXPLOSION_RADIUS`），不带衰减的是 `None`。
+    fn blast_at(&mut self, c: DVec3, power: f32, loud: f32, radius: Option<f32>) {
         let r = reg();
         let mut hit: Set<IVec3> = Default::default();
         for x in 0..16 {
@@ -1501,7 +1513,9 @@ impl Edits<'_> {
                 self.prime(p, id, f);
                 continue;
             }
+            self.blast = radius;
             let mut list = self.drops(p, id, Stack::named("iron_pickaxe", 1));
+            self.blast = None;
             if self.lv.hooks.has::<crate::hooks::BlockDrops>() {
                 let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, actor: None };
                 self.fire::<crate::hooks::BlockDrops>(&mut ev);
@@ -1583,8 +1597,8 @@ impl Edits<'_> {
         if was_lit {
             be.data[0] -= 1;
         }
-        let out = be.items[0].and_then(|s| rules().smelt_in(reg().block(id).name, s.id));
-        let fits = out.filter(|o| be.items[2].is_none_or(|s| s.id == o.0 && s.count < s.max()));
+        let out = be.items[0].and_then(|s| rules().cook_in(reg().block(id).name, s.id));
+        let fits = out.filter(|o| be.items[2].is_none_or(|s| s.id == o.0.id && s.count as u16 + o.0.count as u16 <= s.max() as u16));
         if be.data[0] > 0 || be.items[1].is_some() && be.items[0].is_some() {
             if be.data[0] == 0 && fits.is_some() {
                 let fuel = be.items[1].unwrap();
@@ -1608,7 +1622,7 @@ impl Edits<'_> {
                         }
                         be.items[0] = s.with(s.count - 1);
                         let n = be.items[2].map_or(0, |x| x.count);
-                        be.items[2] = Some(Stack::new(o, n + 1));
+                        be.items[2] = Some(Stack { count: n + o.count, ..o });
                         dirty = true;
                     }
                 }
@@ -1639,7 +1653,7 @@ impl Edits<'_> {
                 if lit {
                     be.data[i] += 1;
                     if be.data[i] >= be.total[i] {
-                        done.push(rules().campfire(s.id).map_or(s, |o| Stack::new(o.0, 1)));
+                        done.push(rules().campfire_cook(s.id).map_or(s, |o| o.0));
                         be.items[i] = None;
                     }
                 } else {

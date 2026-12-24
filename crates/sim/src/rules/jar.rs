@@ -1,11 +1,14 @@
 //! 模组 jar 里的数据转成规则表的内部写法（design.md D9）：`data/<ns>/recipe/` 的 `crafting_shaped`、`crafting_shapeless`，
-//! `data/<ns>/loot_table/blocks/` 的方块战利品表，`data/<ns>/tags/item/` 的物品标签。格式照 26.3：
+//! `data/<ns>/tags/item/` 的物品标签。格式照 26.3：
 //! - 配方：`ShapedRecipe`、`ShapelessRecipe` 的 codec；材料（`Ingredient`）是 id、`#标签` 或 id 的列表；产出 `{id, count}`；
 //!   `category` 缺省 `misc`，`group` 缺省空。材料或产出的物品不存在时整条配方不加载（26.3 解析失败，记错误跳过）。
-//! - 战利品表：只认 `minecraft:item` 条目和 `minecraft:match_tool` 条件；`match_tool` 的谓词照 `ItemPredicate` 的 codec
-//!   只认 `items`、`count`、`components`、`predicates`，其余键忽略。用了不支持的写法的表不掉东西，写一条警告。
+//! - 切石、烧炼、模组登记的类型（mod-recipes-loot）不走内部写法，收进 [`Extra`]。战利品表在 `crate::loot`。
 //! - 物品标签：照 `TagLoader`，`replace`、`#引用`、`required`。
 
+use super::{Ids, Recipe};
+use crate::hooks::DataTypes;
+use crate::item::Stack;
+use crate::recipes::{Custom, RecipeCx};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use world::BlockId;
@@ -17,7 +20,7 @@ fn short(id: &str) -> &str {
     id.strip_prefix("minecraft:").unwrap_or(id)
 }
 
-fn parse(bytes: &[u8], what: &str, jar: &str) -> Option<Value> {
+pub(crate) fn parse(bytes: &[u8], what: &str, jar: &str) -> Option<Value> {
     match serde_json::from_slice(modjar::strip_bom(bytes)) {
         Ok(v) => Some(v),
         Err(e) => {
@@ -27,13 +30,47 @@ fn parse(bytes: &[u8], what: &str, jar: &str) -> Option<Value> {
     }
 }
 
-/// 把 jar 里的数据并进规则表的 json `j`（`tags`、`shaped`、`loose`、`loot`）。
-pub(super) fn merge(j: &mut Value, jars: &modjar::Jars) {
+/// jar 里不走内部写法的规则（mod-recipes-loot design.md D1、D2、D6）。
+#[derive(Default)]
+pub(super) struct Extra {
+    /// 切石：材料、产出。
+    cut: Vec<(Ids, Stack)>,
+    /// 熔炉一族：炉子、材料、产出、刻数、配方书的页和组。
+    cook: Vec<(&'static str, Ids, Stack, u16, String, String)>,
+    custom: Custom,
+    loot: crate::loot::JarLoot,
+}
+
+/// 把 jar 里的数据并进规则表的 json `j`（`tags`、`shaped`、`loose`），其余的返回，由 [`Extra::add`] 加进建好的规则表。
+pub(super) fn merge(j: &mut Value, jars: &modjar::Jars, types: &DataTypes) -> Extra {
     item_tags(j, jars);
-    recipes(j, jars);
-    loot(j, jars);
+    let mut extra = Extra::default();
+    recipes(j, jars, types, &mut extra);
+    extra.loot = crate::loot::load(j, jars, types);
     if let Some(m) = j.as_object_mut() {
         m.remove(SPARE);
+    }
+    extra
+}
+
+impl Extra {
+    pub(super) fn add(self, r: &mut super::Rules) {
+        for (from, out) in self.cut {
+            for &i in &from {
+                r.cut.entry(i).or_default().push(out);
+            }
+        }
+        for (station, from, out, time, page, group) in self.cook {
+            // 两条都对得上时用第一条
+            for &i in &from {
+                r.jar_cook.entry((station, i)).or_insert((out, time));
+            }
+            if station != "campfire" {
+                r.book.push(Recipe { w: 0, h: 0, key: vec![from], out, cook: time, page, group, station: Some(station) });
+            }
+        }
+        r.custom = self.custom;
+        r.jar_loot = self.loot;
     }
 }
 
@@ -121,7 +158,7 @@ fn item_tags(j: &mut Value, jars: &modjar::Jars) {
 }
 
 /// 一条配方为什么不加载。
-enum Fail {
+pub(crate) enum Fail {
     /// 用到本项目砍掉的原版物品（`minecraft:` 命名空间、注册表里没有）：不写警告（design.md D9）。
     Cut,
     /// 写法不支持、别的命名空间的物品找不到：写警告。
@@ -179,18 +216,48 @@ fn result(v: &Value) -> Result<(String, u64), Fail> {
     Ok((id.to_string(), count))
 }
 
-fn recipes(j: &mut Value, jars: &modjar::Jars) {
+fn recipes(j: &mut Value, jars: &modjar::Jars, types: &DataTypes, extra: &mut Extra) {
     for f in jars.data_files("recipe") {
         let name = format!("{}:{}", f.namespace, f.path);
         let Some(v) = parse(&f.bytes, &format!("配方 {name}"), &f.jar) else { continue };
         let ty = v["type"].as_str().unwrap_or("");
+        if let Err(e) = no_conditions(&v) {
+            warn(format!("配方 {name}（{ty}）用了不支持的 {e}，跳过"));
+            continue;
+        }
         let page = v["category"].as_str().unwrap_or("misc").to_string();
         let group = v["group"].as_str().unwrap_or("").to_string();
         let made = match ty {
             "minecraft:crafting_shaped" => shaped(j, &v).map(|(w, key, out, n)| ("shaped", json!([w, key, out, n, page, group]))),
             "minecraft:crafting_shapeless" => shapeless(j, &v).map(|(key, out, n)| ("loose", json!([key, out, n, page, group]))),
             _ => {
-                warn(format!("配方 {name} 的类型 {ty} 还不支持，跳过"));
+                // 没有这种炉子的方块（高炉、烟熏炉没有收进来）：照旧跳过、写警告
+                let station = match ty {
+                    "minecraft:smelting" => Some("furnace"),
+                    "minecraft:blasting" => Some("blast_furnace"),
+                    "minecraft:smoking" => Some("smoker"),
+                    "minecraft:campfire_cooking" => Some("campfire"),
+                    _ => None,
+                }
+                .filter(|s| reg().find(s).is_some());
+                let cook = |station: &'static str| cooking(j, &v).map(|(from, out, time)| (station, from, out, time, page.clone(), group.clone()));
+                let done = match ty {
+                    _ if let Some(s) = station => cook(s).map(|c| extra.cook.push(c)),
+                    "minecraft:stonecutting" => ingredient_ids(j, &v["ingredient"]).and_then(|i| Ok((i, result_stack(&v["result"])?))).map(|c| extra.cut.push(c)),
+                    _ => match types.serializers.iter().find(|s| s.0.as_str() == ty) {
+                        Some((_, parse)) => {
+                            let cx = RecipeCx::new(j);
+                            parse(&name, &v, &cx, &mut extra.custom).map_err(|e| if cx.take_cut() { Fail::Cut } else { Fail::Bad(e) })
+                        }
+                        None => {
+                            warn(format!("配方 {name} 的类型 {ty} 还不支持，跳过"));
+                            continue;
+                        }
+                    },
+                };
+                if let Err(Fail::Bad(e)) = done {
+                    warn(format!("配方 {name}（{ty}）不加载：{e}"));
+                }
                 continue;
             }
         };
@@ -240,136 +307,57 @@ fn shapeless(j: &Value, v: &Value) -> Result<(Vec<String>, String, u64), Fail> {
     Ok((key, out, n))
 }
 
-/// 方块战利品表 `<ns>:blocks/<路径>` 记在方块 `<ns>:<路径>` 的名字下（规则表按 [`world::blocks::Block::name`] 查）。
-fn loot(j: &mut Value, jars: &modjar::Jars) {
+/// 带 `neoforge:conditions`（按条件加载）的文件不支持；空列表等于没写。
+pub(crate) fn no_conditions(v: &Value) -> Result<(), String> {
+    match v.get("neoforge:conditions") {
+        Some(c) if c.as_array().is_none_or(|l| !l.is_empty()) => Err("neoforge:conditions".into()),
+        _ => Ok(()),
+    }
+}
+
+/// 内部写法的材料（[`ingredient`] 的结果）展开成物品。
+fn ids(j: &Value, s: &str) -> Ids {
     let r = reg();
-    for f in jars.data_files("loot_table") {
-        let Some(path) = f.path.strip_prefix("blocks/") else { continue };
-        let table = format!("{}:{}", f.namespace, f.path);
-        let Some(v) = parse(&f.bytes, &format!("战利品表 {table}"), &f.jar) else { continue };
-        let id = format!("{}:{path}", f.namespace);
-        let key = r.find(&id).map_or(id, |b| b.name.to_string());
-        let pools = match table_pools(j, &v) {
-            Ok(p) => p,
-            Err(e) => {
-                warn(format!("战利品表 {table} 用了不支持的写法 {e}，这张表不掉东西"));
-                Vec::new()
-            }
-        };
-        j["loot"].as_object_mut().expect("规则表没有掉落表").insert(key, Value::Array(pools));
-    }
-}
-
-/// 26.3 `LootTable`：`pools` 每个转成内部的 `{"e": [...], "if": ..., "n": ...}`。不支持的写法返回 Err（那个写法）。
-fn table_pools(j: &Value, v: &Value) -> Result<Vec<Value>, String> {
-    let m = v.as_object().ok_or("（表不是对象）")?;
-    for (k, x) in m {
-        match k.as_str() {
-            "type" | "pools" | "random_sequence" => {}
-            "functions" if x.as_array().is_some_and(|l| l.is_empty()) => {}
-            k => return Err(format!("（表的 {k}）")),
-        }
-    }
-    let mut out = Vec::new();
-    for p in m.get("pools").and_then(Value::as_array).into_iter().flatten() {
-        let p = p.as_object().ok_or("（池不是对象）")?;
-        let mut pool = Map::new();
-        for (k, x) in p {
-            match k.as_str() {
-                "rolls" => pool.insert("n".into(), json!(count(x)?)),
-                // 挖方块时幸运是 0，bonus_rolls 不起作用
-                "bonus_rolls" => None,
-                "entries" => {
-                    let l = x.as_array().ok_or("（entries 不是列表）")?;
-                    // 一个池里多条要按权重抽一条，内部写法没有，先只认一条
-                    let [e] = l.as_slice() else { return Err(format!("（一个池里 {} 条条目）", l.len())) };
-                    pool.insert("e".into(), json!([entry(j, e)?]))
-                }
-                "conditions" => pool.insert("if".into(), conditions(j, x)?),
-                "functions" if x.as_array().is_some_and(|l| l.is_empty()) => None,
-                k => return Err(format!("（池的 {k}）")),
-            };
-        }
-        out.push(Value::Object(pool));
-    }
-    Ok(out)
-}
-
-/// `rolls`：常数（26.3 `ConstantValue` 可以写成数字）；其他数值提供器不支持。
-fn count(v: &Value) -> Result<i64, String> {
-    match v.as_f64() {
-        Some(n) => Ok(n.floor() as i64),
-        None => Err(format!("rolls {v}")),
-    }
-}
-
-fn entry(j: &Value, e: &Value) -> Result<Value, String> {
-    let ty = e["type"].as_str().unwrap_or("");
-    if ty != "minecraft:item" {
-        return Err(ty.to_string());
-    }
-    let mut out = Map::new();
-    for (k, x) in e.as_object().into_iter().flatten() {
-        match k.as_str() {
-            "type" => {}
-            "name" => {
-                let n = x.as_str().ok_or("（条目的 name 不是字符串）")?;
-                reg().item(n).ok_or_else(|| format!("（物品 {n} 不存在）"))?;
-                out.insert("item".into(), Value::String(n.to_string()));
-            }
-            "conditions" => {
-                out.insert("if".into(), conditions(j, x)?);
-            }
-            // 只有一条时权重、品质不起作用
-            "weight" | "quality" => {}
-            "functions" if x.as_array().is_some_and(|l| l.is_empty()) => {}
-            k => return Err(format!("（条目的 {k}）")),
-        }
-    }
-    Ok(Value::Object(out))
-}
-
-/// 条件列表（都要满足）。
-fn conditions(j: &Value, v: &Value) -> Result<Value, String> {
-    let l = v.as_array().ok_or("（conditions 不是列表）")?;
-    Ok(json!({ "all": l.iter().map(|c| condition(j, c)).collect::<Result<Vec<_>, _>>()? }))
-}
-
-fn condition(j: &Value, c: &Value) -> Result<Value, String> {
-    let ty = c["condition"].as_str().unwrap_or("");
-    if ty != "minecraft:match_tool" {
-        return Err(ty.to_string());
-    }
-    let Some(p) = c.get("predicate") else { return Ok(Value::Bool(true)) };
-    let p = p.as_object().ok_or("（match_tool 的谓词不是对象）")?;
-    let mut all = Vec::new();
-    for (k, x) in p {
-        match k.as_str() {
-            "items" => all.push(items(j, x)?),
-            "count" | "components" | "predicates" => return Err(format!("（match_tool 谓词的 {k}）")),
-            // ItemPredicate 的 codec 不认识的键忽略（窗户马赛克玻璃的 enchantments 就是这样）
-            _ => {}
-        }
-    }
-    Ok(json!({ "all": all }))
-}
-
-/// `items`：id、`#标签` 或 id 的列表；工具是其中之一。内部条件写成工具短名的 `any`。
-fn items(j: &Value, v: &Value) -> Result<Value, String> {
-    let r = reg();
-    let one = |s: &str| -> Result<Vec<Value>, String> {
-        let ids: Vec<world::BlockId> = match s.strip_prefix('#') {
-            Some(t) => find_tag(j, short(t)).and_then(Value::as_array).ok_or_else(|| format!("（match_tool 的物品标签 {s} 不存在）"))?.iter().filter_map(|x| r.item(x.as_str()?)).collect(),
+    s.split('|')
+        .flat_map(|s| match s.strip_prefix('#') {
+            Some(t) => find_tag(j, t).and_then(Value::as_array).into_iter().flatten().filter_map(|x| r.item(x.as_str()?)).collect::<Vec<_>>(),
             None => r.item(s).into_iter().collect(),
-        };
-        Ok(ids.into_iter().filter_map(|i| r.item_of(i)).map(|i| Value::String(i.name.to_string())).collect())
+        })
+        .collect()
+}
+
+/// 材料（26.3 `Ingredient`）→ 认得的物品。
+pub(crate) fn ingredient_ids(j: &Value, v: &Value) -> Result<Ids, Fail> {
+    ingredient(j, v).map(|s| ids(j, &s))
+}
+
+/// 产出（`ItemStackTemplate`）。
+pub(crate) fn result_stack(v: &Value) -> Result<Stack, Fail> {
+    let (id, n) = result(v)?;
+    let id = reg().item(&id).ok_or_else(|| missing_item(&id, "产出的物品"))?;
+    Ok(Stack::new(id, n as u8))
+}
+
+/// `HolderSet` 写法的物品：id、`#标签` 或 id 的列表。认不得的 id 略过，标签不存在是错误。
+pub(crate) fn item_ids(j: &Value, v: &Value) -> Result<Vec<BlockId>, String> {
+    let r = reg();
+    let one = |s: &str| -> Result<Vec<BlockId>, String> {
+        Ok(match s.strip_prefix('#') {
+            Some(t) => find_tag(j, short(t)).and_then(Value::as_array).ok_or_else(|| format!("（物品标签 {s} 不存在）"))?.iter().filter_map(|x| r.item(x.as_str()?)).collect(),
+            None => r.item(s).into_iter().collect(),
+        })
     };
-    let names = match v {
-        Value::String(s) => one(s)?,
-        Value::Array(l) => l.iter().map(|x| x.as_str().ok_or("（items 写法）").map_err(String::from).and_then(one)).collect::<Result<Vec<_>, _>>()?.concat(),
-        _ => return Err("（items 写法）".into()),
-    };
-    Ok(json!({ "any": names }))
+    match v {
+        Value::String(s) => one(s),
+        Value::Array(l) => Ok(l.iter().map(|x| x.as_str().ok_or("（items 写法）").map_err(String::from).and_then(one)).collect::<Result<Vec<_>, _>>()?.concat()),
+        _ => Err("（items 写法）".into()),
+    }
+}
+
+/// 烧炼配方（`AbstractCookingRecipe.cookingMapCodec`）；`cookingtime` 必须有。`experience` 不用（引擎没有经验）。
+fn cooking(j: &Value, v: &Value) -> Result<(Ids, Stack, u16), Fail> {
+    let time = v["cookingtime"].as_f64().ok_or("没有 cookingtime")?;
+    Ok((ingredient_ids(j, &v["ingredient"])?, result_stack(&v["result"])?, time.clamp(1.0, u16::MAX as f64) as u16))
 }
 
 #[cfg(test)]

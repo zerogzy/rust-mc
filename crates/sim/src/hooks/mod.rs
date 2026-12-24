@@ -25,6 +25,9 @@ pub use payload::{Payload, deliver_payloads};
 pub use interaction::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, Living, LivingDamagePost, LivingDeath, PlayerClone, TriState, life_events};
 mod ext;
 mod entity;
+mod data;
+pub use data::DataTypes;
+pub(crate) use data::installed as installed_data;
 
 // ---------------- 模组 ----------------
 
@@ -244,7 +247,7 @@ impl Registrar<'_> {
     }
 
     /// `<模组 id>:<path>`；路径不合法时记下错误（带模组 id 和路径）。
-    fn own_id(&mut self, what: &str, path: &str) -> Option<Identifier> {
+    pub(crate) fn own_id(&mut self, what: &str, path: &str) -> Option<Identifier> {
         match Identifier::of(self.mod_id, path) {
             Ok(id) => Some(id),
             Err(e) => {
@@ -410,6 +413,7 @@ impl Built {
         crate::behavior::install(self.behaviors)?;
         crate::item_behavior::install(self.item_behaviors)?;
         crate::block_entity::install(self.block_entities)?;
+        data::install(self.hooks.data_types())?;
         if !self.entities.is_empty() {
             crate::mob::types::install(self.entities)?;
         }

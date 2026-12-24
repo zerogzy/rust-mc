@@ -160,6 +160,7 @@ impl Book {
         for (i, r) in rules().book.iter().enumerate() {
             let fits = match (kind, r.cook) {
                 (0, 0) => if r.w > 0 { r.w <= grid && r.h <= grid } else { r.key.len() <= grid * grid },
+                (1.., 1..) if r.station.is_some() => r.station == Some(name),
                 (1.., 1..) => r.key[0].first().is_some_and(|&id| rules().smelt_in(name, id).is_some()),
                 _ => false,
             };
