@@ -98,6 +98,8 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
             Cmd::SpawnAtPlayer { item, count, dy } => spawn_at(p, item, count, dy, lv),
             Cmd::RemoveEffect(e) => p.remove_effect(e),
             Cmd::Swing { offhand } => lv.events.push(Ev::Swing { offhand }),
+            Cmd::LegacyCarryClear => inv.carry = None,
+            Cmd::LegacyCarryPlace => inv.carry_place = inv.carry.is_some(),
             _ => {}
         }
     }

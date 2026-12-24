@@ -56,6 +56,11 @@ pub use sim::menu::{MenuKey, MenuSlot, MenuType, MenuTypes, MoveTo, QuickMoveFn,
 // mod-menus：方块实体自己的数据、每刻（D4、D5），物品能力和比较器（D7、D8）
 pub use sim::block_entity::{BlockEntityData, Tag, TickerFn};
 pub use sim::capability::{ComparatorCtx, HandlerCtx, HandlerView, ItemHandler, ItemProvider, ItemStacksHandler};
+// mod-config-commands：配置和指令
+pub use sim::hooks::command::{self, ArgumentType, CommandBuilder, CommandContext, CommandDispatcher, CommandError, CommandSource, PermissionLevel, PlayerRef, Text, argument, literal};
+pub use sim::hooks::config::{ConfigBuilder, ConfigEnum, ConfigNumber, ConfigSetting, ConfigSpec, ConfigType, ConfigValue};
+/// 往日志里写一条警告（`Logger.warn`）。
+pub use world::log::warn;
 // mod-item-actions：物品的使用、吃完、提示文字，方块的旋转镜像（design.md D1、D5、D6、D8）
 pub use sim::item_use::{FinishUse, GRAY, HoverText, ItemUse};
 pub use sim::turn::{Mirror, Rotation};

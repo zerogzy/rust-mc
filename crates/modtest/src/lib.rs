@@ -40,6 +40,8 @@ pub use testmod::{COUNTER, Call, SAVES, SCRATCH, calls, clear_calls, counter, sa
 pub mod testbe;
 pub mod testmenu;
 pub mod testcap;
+pub mod testconfig;
+pub use testconfig::ConfigDir;
 pub mod testaction;
 
 use glam::{DVec3, IVec3};
