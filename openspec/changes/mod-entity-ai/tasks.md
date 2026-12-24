@@ -15,12 +15,12 @@
 - [x] 1.1 建 worktree 和分支，复制不进 git 的运行文件。验证：`git status --short` 是空的，`run/mods/` 有 7 个 jar。
 - [x] 1.2 读规则、查现状、查原版和 NeoForge 源码、查两个试点 jar 的字节码，写提案。验证：`openspec validate mod-entity-ai --strict` 通过，作为分支上的第一个提交。
 - [ ] 1.3 第一次整仓编译（先数 `rustc` 进程，超过 10 个等）。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 1.4 在没改代码时记下「原有生物不受影响」要对照的数：种子固定，牛、狼、鸡各一只走 400 刻的位置、朝向、血量，写成测试里的常量（`crates/sim/tests/scenario_mod_entity_ai.rs` 的第一个测试，主代理写，因为只有改之前的代码能产出它）。验证：这个测试在没改的代码上通过。
+- [x] 1.4 在没改代码时记下「原有生物不受影响」要对照的数：种子固定，牛、狼、鸡各一只走 400 刻的位置、朝向、血量，写成测试里的常量（`crates/sim/tests/scenario_mod_entity_ai.rs` 的第一个测试，主代理写，因为只有改之前的代码能产出它）。验证：这个测试在没改的代码上通过。
 
 ## 2. Goal 系统、属性、字段（sim）
 
 - [ ] 2.1 先读稳定性能审查必查项（`docs/review-and-testing.md`）：这组动每刻的生物更新，Goal 里的随机数只用 `Mobs` 的那一路，遍历顺序固定。验证：自查记录写进 `review.md` 的对应一节。
-- [ ] 2.2 接口定义，没写的函数体用 `todo!()`：`mob/ai/`（`GoalBehaviour`、`GoalCtx`、`EntityRef`、标志）、`mob/attributes.rs`、`mob/ext.rs`（字段、附件、修饰符的存取）、`types.rs` 的新 `Goal`、`EntityClass` 方法、`Holder::Entity`、两条修饰符命令；`modapi` 导出；`mods/testai` 和 `modlist::HIDDEN`；`modtest` 重导出 `testai`，`Game` 能设玩家打不打得着。验证：`cargo check --workspace --all-targets` 通过。
+- [ ] 2.2 接口定义，没写的函数体用 `todo!()`：`mob/ai/`（`GoalBehaviour`、`GoalCtx`、`EntityRef`、标志）、`mob/attributes.rs`、`mob/ext.rs`（字段、附件、修饰符的存取）、`types.rs` 的新 `Goal`、`EntityClass` 方法、`Holder::Entity`、两条修饰符命令；`modapi` 导出；测试模组 `modtest::testai`（`rmc_test_ai`）；`modtest::Game` 能设玩家打不打得着。验证：`cargo check --workspace --all-targets` 通过。
 - [ ] 2.3 派子代理往 `crates/sim/tests/scenario_mod_entity_ai.rs` 加 sim 能断言的全部场景（存档、渲染状态、Waddles 的除外）。验证：能编译，每个场景一个测试，实现前失败。
 - [ ] 2.4 实现：选择器、上下文、内置 Goal、属性、字段、附件、`tick_one` 的分路；`hooks/entity.rs` 的换算和警告。选择器和属性算法写单元测试。验证：`cargo test -p sim --lib --test scenario_mod_entity_ai --test scenario_entity_goals` 全过，`scenario_entity_goals.rs` 一行没改。
 - [ ] 2.5 提交前自查：`git diff --stat` 没有整文件换行变化；没有改已有测试的断言；共享文件只加必须的几行。验证：`cargo test -p sim`、`cargo test -p modtest`、`cargo test -p waddles` 全过；提交。
@@ -44,7 +44,7 @@
 - [ ] 5.1 派两个子代理：`mods/waddles/tests/scenario_waddles_ai.rs`（「Waddles 企鹅接上 Goal 和字段」4 个场景）；client 的 `#[cfg(test)]` 模块 `scenario_carryon_hit`（「Carry On 受伤时放下」3 个场景）。验证：能编译，实现前失败。
 - [ ] 5.2 Waddles 实现，数值逐个和字节码对。验证：`cargo test -p waddles` 全过，已有的测试没改断言；提交。
 - [ ] 5.3 Carry On 实现。验证：`cargo test -p carryon`、`cargo test -p client --bins carryon` 全过；提交。
-- [ ] 5.4 试玩视图 `--ui-test ai-play:<chase|guard>`（`crates/client/src/play_ai.rs`，走真实输入 `Controller::act`，失败非 0 退出）。验证：release 客户端各跑一次，退出码 0；提交。
+- [ ] 5.4 试玩视图 `--ui-test ai-play:<chase|guard>`（`crates/client/src/play_ai.rs`，走真实输入 `Controller::act`，失败非 0 退出）和 client 的 `testmods` 特性。验证：带和不带特性都能编译；带特性的 release 客户端各跑一次，退出码 0；提交。
 
 ## 6. 收尾
 
