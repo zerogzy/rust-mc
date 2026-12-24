@@ -335,6 +335,8 @@ pub enum Event {
     Placed { pos: IVec3, id: BlockId },
     /// 粒子：(种类, 中心, 散开多大, 几个)。
     Puff { kind: &'static str, pos: DVec3, spread: DVec3, count: u32 },
+    /// 处理器的命令、生物身上的效果放的粒子（mod-effects-particles design.md D9）。
+    Particles(crate::particle::ParticleCmd),
     /// 地震勘测仪开了一枪（烟一圈；离得近的玩家晃一下）。dist = 玩家离多远。
     Survey { pos: IVec3, dist: f32 },
     /// 活塞推到了第几个 Body。
@@ -526,6 +528,47 @@ pub struct Level {
     /// 处理器交出、还没执行的生物命令（`Cmd::RemoveMob`、`Cmd::AddMob`）：执行命令的地方手里没有 `Mobs`，先放这里，
     /// 由 `Mobs::run_level_cmds` 在下一次生物更新之前取走执行（mod-interaction-events design.md D11）。只在内存里，不存档。
     pub mob_cmds: Vec<crate::hooks::Cmd>,
+    /// 延后执行的命令：(还剩几刻, 命令)，按交出的先后（mod-effects-particles design.md D6）。只在内存里，不存档。
+    later: Vec<(i32, crate::hooks::Cmd)>,
+}
+
+/// 延后的命令最多排这么多条，满了丢掉新的。
+const MAX_LATER: usize = 100_000;
+
+/// 延后执行（mod-effects-particles design.md D6）。
+impl Level {
+    /// 过 `ticks` 刻再执行（`Cmd::After`）。
+    pub fn run_later(&mut self, ticks: i32, cmds: Vec<crate::hooks::Cmd>) {
+        for c in cmds {
+            if self.later.len() >= MAX_LATER {
+                return world::log::warn_once(format!("延后执行的命令超过 {MAX_LATER} 条，后面的丢掉了"));
+            }
+            self.later.push((ticks.max(0), c));
+        }
+    }
+
+    /// 这一刻到时间的命令，按交出的先后；其余的少一刻。持有 `Level` 的一方每刻在世界走完以后调一次，拿到的马上执行。
+    pub fn release_later(&mut self) -> Vec<crate::hooks::Cmd> {
+        if self.later.is_empty() {
+            return Vec::new();
+        }
+        let (due, mut rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.later).into_iter().partition(|x| x.0 <= 0);
+        rest.iter_mut().for_each(|x| x.0 -= 1);
+        self.later = rest;
+        due.into_iter().map(|x| x.1).collect()
+    }
+
+    /// 玩家重生：排着队的玩家命令丢掉（原模组的闭包拿着旧的实体），世界命令留着。
+    pub fn forget_player_cmds(&mut self) {
+        fn world_only(c: crate::hooks::Cmd) -> Option<crate::hooks::Cmd> {
+            use crate::hooks::Cmd;
+            match c {
+                Cmd::After { ticks, cmds } => Some(Cmd::After { ticks, cmds: cmds.into_iter().filter_map(world_only).collect() }),
+                c => (!c.for_player()).then_some(c),
+            }
+        }
+        self.later = std::mem::take(&mut self.later).into_iter().filter_map(|(n, c)| Some((n, world_only(c)?))).collect();
+    }
 }
 
 impl Level {
@@ -598,6 +641,7 @@ impl Level {
             census: Vec::new(),
             hook_rng: crate::hooks::rng_seed(seed, 0x6A09_E667_F3BC_C909),
             mob_cmds: Vec::new(),
+            later: Vec::new(),
         }
     }
 
@@ -1478,9 +1522,17 @@ impl Edits<'_> {
 
     /// loud：多响（平常 4；别的是榴弹、火箭，画面特效由枪那边放）。
     pub fn explode_loud(&mut self, c: DVec3, power: f32, loud: f32) {
+        self.explode_with(c, power, loud, crate::hooks::ExplosionInteraction::Tnt);
+    }
+
+    /// 带对方块的影响（`Level.ExplosionInteraction`，mod-effects-particles design.md D8）。
+    pub fn explode_with(&mut self, c: DVec3, power: f32, loud: f32, interaction: crate::hooks::ExplosionInteraction) {
+        use crate::hooks::ExplosionInteraction as I;
         let r = reg();
         let mut hit: Set<IVec3> = Default::default();
-        for x in 0..16 {
+        // 不动方块的不用算打到哪些格
+        let shell = if matches!(interaction, I::None | I::Trigger) { 0 } else { 16 };
+        for x in 0..shell {
             for y in 0..16 {
                 for z in 0..16 {
                     if !([x, y, z].iter().any(|v| *v == 0 || *v == 15)) {
@@ -1531,7 +1583,14 @@ impl Edits<'_> {
                 self.fire::<crate::hooks::BlockDrops>(&mut ev);
                 list = ev.drops;
             }
-            for s in list {
+            for mut s in list {
+                // ApplyExplosionDecay：每个按 1/威力 的概率留下
+                if matches!(interaction, I::Block | I::Mob) {
+                    s.count = (0..s.count).filter(|_| self.float() <= 1.0 / power).count() as _;
+                    if s.count == 0 {
+                        continue;
+                    }
+                }
                 match loot.iter_mut().find(|(l, _)| l.same(&s) && l.count + s.count <= 16.min(l.max())) {
                     Some((l, _)) => l.count += s.count,
                     None => loot.push((s, p)),

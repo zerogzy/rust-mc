@@ -593,6 +593,9 @@ struct VitalsData {
     fall: f64,
     /// (效果, 剩几刻, 等级)
     effects: Vec<(String, i32, u8)>,
+    /// 关了粒子或图标的效果：(效果, 有没有粒子, 有没有图标)（mod-effects-particles D12）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    effect_flags: Vec<(String, bool, bool)>,
     dead: Option<String>,
 }
 
@@ -731,6 +734,9 @@ struct MobData {
     hive: Option<[i32; 3]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     care: Option<CareData>,
+    /// 身上的效果：(效果, 剩几刻, 等级, 有没有粒子, 有没有图标)（mod-effects-particles D12）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    effects: Vec<(String, i32, u8, bool, bool)>,
 }
 
 impl PlayerData {
@@ -773,6 +779,7 @@ impl PlayerData {
                     frozen: v.frozen,
                     fall: p.fall_distance,
                     effects: v.effects.iter().map(|&(e, t, a)| (e.name().into(), t, a)).collect(),
+                    effect_flags: v.flags.iter().filter(|x| v.has(x.0)).map(|(e, f)| (e.name().into(), f.visible, f.show_icon)).collect(),
                     dead: v.dead.clone(),
                 }
             }),
@@ -804,6 +811,7 @@ impl PlayerData {
             fire: d.fire,
             frozen: d.frozen,
             effects: d.effects.iter().filter_map(|(n, t, a)| Some((effect(n)?, *t, *a))).collect(),
+            flags: d.effect_flags.iter().filter_map(|(n, visible, show_icon)| Some((effect(n)?, sim::effect::EffectFlags { visible: *visible, show_icon: *show_icon }))).collect(),
             dead: d.dead.clone(),
             ..Default::default()
         };
@@ -929,7 +937,8 @@ impl MobData {
     fn of(m: &Mob) -> Self {
         let c = &m.care;
         let care = m.kind.farm().then(|| CareData { food: c.food, body: c.body, hunger: c.hunger, starve: c.starve, milk: c.milk, taken: c.taken, egg: c.egg, truffle: c.truffle });
-        MobData { care, leash: None, on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }
+        let effects = m.effects.iter().map(|e| (e.effect.name().into(), e.duration, e.amplifier, e.visible, e.show_icon)).collect();
+        MobData { care, effects, leash: None, on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }
     }
 
     fn back(d: &MobData) -> Option<Mob> {
@@ -945,6 +954,12 @@ impl MobData {
                 TieData::Mob(i) => Tie::Mob(i),
             });
             m.bee.hive = d.hive.map(Into::into);
+            // 这次启动没有的效果跳过
+            m.effects = d
+                .effects
+                .iter()
+                .filter_map(|(n, t, a, visible, icon)| Some(sim::effect::MobEffectInstance::new(sim::vitals::Effect::parse(n)?, *t, *a).visible(*visible).show_icon(*icon)))
+                .collect();
             match &d.care {
                 Some(c) => {
                     let to = &mut m.care;

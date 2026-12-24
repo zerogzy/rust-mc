@@ -7,7 +7,8 @@
 
 pub mod table;
 
-use modapi::{Cmd, CreativeTab, FoodProps, ItemBehaviour, ItemCtx, ItemKey, ItemProps, ModDef, Registrar};
+use modapi::{Cmd, CreativeTab, ExplosionInteraction, FoodProps, Identifier, ItemBehaviour, ItemCtx, ItemKey, ItemProps, ModDef, Registrar};
+use table::Step;
 
 /// Spooky Foods 模组。
 pub static MOD: ModDef = ModDef { id: "ls_spooky_foods", deps: &[], init };
@@ -15,17 +16,43 @@ pub static MOD: ModDef = ModDef { id: "ls_spooky_foods", deps: &[], init };
 /// 移植时对照的 jar 版本。
 pub const VERSION: &str = "1.0.3";
 
-/// 一个物品吃完时的过程类（`*Procedure.execute`）：按表里的先后加药水效果，概率小于 1 的取一次确定的随机数。
+/// 一个物品吃完时的过程类（`*Procedure.execute`）：按表里的先后一步一步做。
 pub struct Eaten(pub &'static table::Food);
 
 impl ItemBehaviour for Eaten {
     fn finish_using_item(&self, c: &mut ItemCtx) {
-        for &(e, ticks, amp, chance) in self.0.gains {
-            // `if (Math.random() < p)`：必得的不取随机数（字节码里没有这次调用）
-            if chance >= 1.0 || c.random_float() < chance {
-                c.cmd(Cmd::Potion(e, ticks, amp));
+        let mut cmds = Vec::new();
+        for s in self.0.steps {
+            step(s, c, &mut cmds);
+        }
+        for x in cmds {
+            c.cmd(x);
+        }
+    }
+}
+
+/// 过程类里的一步换成命令，追加到 `out`。
+fn step(s: &Step, c: &mut ItemCtx, out: &mut Vec<Cmd>) {
+    // 表里写死的名字都合法；写错了这一步不做，测试会发现
+    let id = Identifier::try_parse;
+    match *s {
+        Step::Give(e, ticks, amp) => out.push(Cmd::Potion(e, ticks, amp)),
+        Step::Chance(p, then) => {
+            if c.random_float() < p {
+                step(then, c, out);
             }
         }
+        Step::Spawn(entity) => out.extend(id(entity).map(|entity| Cmd::SpawnMob { entity, pos: c.pos().floor().as_ivec3() })),
+        // 原版点燃会清掉冻结（`Entity.igniteForTicks` 里的 `clearFreeze`）
+        Step::Ignite(secs) => out.extend([Cmd::Fire(secs), Cmd::Freeze(0)]),
+        Step::Freeze(ticks) => out.push(Cmd::Freeze(ticks)),
+        Step::Later(ticks, then) => {
+            let mut cmds = Vec::new();
+            step(then, c, &mut cmds);
+            out.push(Cmd::After { ticks, cmds });
+        }
+        Step::ExplodeTnt(power) => out.push(Cmd::Explode { pos: c.pos(), power, interaction: ExplosionInteraction::Tnt }),
+        Step::AddParticle(p, vel) => out.extend(id(p).map(|p| Cmd::add_particle(p, c.pos(), vel.into()))),
     }
 }
 

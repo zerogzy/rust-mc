@@ -50,6 +50,14 @@ pub struct Sounds {
 
 impl Sounds {
     pub fn new(index: Option<assets::AssetIndex>, o: &Options) -> Self {
+        let mut s = Self::without_device(index);
+        s.open_device(o);
+        s
+    }
+
+    /// 只读声音事件，不开输出设备（放什么都没声音）。测试用这个：cpal 的设备枚举器是全局的，
+    /// 跟着第一个用它的线程的 COM 走，那个线程退出后别的线程再用会访问违规；测试正好一个测试一个线程。
+    pub fn without_device(index: Option<assets::AssetIndex>) -> Self {
         let mut events = HashMap::new();
         let own = index.as_ref().and_then(|i| i.read("minecraft/sounds.json"));
         for b in [own.as_deref(), assets::extra("farm_sounds.json"), assets::extra("gun_sounds.json"), assets::extra("furniture_sounds.json"), assets::extra("warborn_sounds.json"), assets::extra("food_sounds.json"), assets::extra("tech_sounds.json"), Some(include_bytes!("../data/parcool/sounds.json"))].into_iter().flatten() {
@@ -85,9 +93,7 @@ impl Sounds {
             events.insert(k.to_string(), list);
         }
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
-        let mut s = Self { audio: None, index, events, clips: HashMap::new(), rng: 0x2545_F491_4F6C_DD1D ^ t, music: None, next_song: 20, loops: Vec::new(), looping: false };
-        s.open_device(o);
-        s
+        Self { audio: None, index, events, clips: HashMap::new(), rng: 0x2545_F491_4F6C_DD1D ^ t, music: None, next_song: 20, loops: Vec::new(), looping: false }
     }
 
     /// 打开（换）输出设备。
