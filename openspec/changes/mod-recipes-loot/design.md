@@ -32,7 +32,7 @@
 **Non-Goals**（逐条进 `debt.md`）：
 
 1. 产出带数据组件的配方（引擎没有数据组件）。
-2. 锻造台、酿造台、`crafting_transmute`、各种 `crafting_special_*`：没有机器或没有对应的数据，照旧写警告。
+2. 高炉、烟熏炉（`docs/总纲/内容取舍.md`：熔炉只留一种）、锻造台、酿造台、`crafting_transmute`、各种 `crafting_special_*`：没有机器或没有对应的数据，照旧写警告。
 3. 烧炼配方的 `experience`：引擎没有经验，读了不用。
 4. 自定义配方类型不进配方书和配方查看界面，不同步到客户端。
 5. 战利品函数里和附魔、组件、地图、药水、旗帜、书有关的；条件里 `entity_properties`、`location_check`、`weather_check`、`time_check`、`damage_source_properties` 等：用到的表写警告、不掉东西。
@@ -68,8 +68,8 @@ rules().recipe_by_id(t, id)   // byKey
 
 - `stonecutting`（`StonecutterRecipe`、`SingleItemRecipe.simpleMapCodec`）：`ingredient`、`result`。追加在 `cut` 表里已有配方的后面，切石机界面、背包的切石卡、配方查看界面都从 `Rules::cut` 拿，不用改。
 - `smelting`、`blasting`、`smoking`、`campfire_cooking`（`AbstractCookingRecipe.cookingMapCodec`）：`cookingtime` 必须有（26.3 是 `fieldOf`，没有默认值），`category`、`group` 可缺。
-- jar 的烧炼配方另放一张表，键是（炉子，物品），不混进 `smelt`：`smelt_in` 对原版物品按名字猜的规则不适用于它。查的先后：先原有的，再 jar 的。`smelting` 的只有熔炉能烧，`blasting` 只有高炉，`smoking` 只有烟熏炉，照原版各查各的类型。
-- 产出多于 1 个：熔炉一族照 `AbstractFurnaceBlockEntity`，剩余空间放得下整份才烧，烧完加整份；营火一次掉整份。别的用 `Rules::smelt`、`campfire` 的机器（背包熔炼卡、煎锅等）只拿到 1 个，记进 `debt.md`。
+- jar 的烧炼配方另放一张表，键是（炉子，物品），不混进 `smelt`。查的先后：先原有的，再 jar 的。`smelting` 的只有熔炉能烧，`campfire_cooking` 的只有营火能烤。`blasting`、`smoking` 的机器方块没有注册，按"没有对应机器的照旧写警告"跳过；只有高炉配方的材料因此烧不了，要不要并进熔炉提给用户定。代码按炉子的方块有没有注册来判断，以后有了高炉不用再改。
+- 产出多于 1 个：熔炉照 `AbstractFurnaceBlockEntity`，剩余空间放得下整份才烧，烧完加整份；营火一次掉整份。别的用 `Rules::smelt`、`campfire` 的机器（背包熔炼卡、煎锅等）不认 jar 的烧炼配方，记进 `debt.md`。
 - `Recipe`（配方书的一条）加字段 `station: Option<&'static str>`，写明只归哪种炉子；配方书和配方查看界面按它分。
 
 ### D3 战利品表的键：照 26.3，旧键基本不起作用

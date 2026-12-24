@@ -9,7 +9,7 @@
 ## What Changes
 
 - 配方类型和序列化器的注册（照 `RecipeType`、`RecipeSerializer`）：jar 里 `data/<命名空间>/recipe/` 的 json 按 `type` 交给登记的序列化器解析，模组代码按类型查配方。
-- jar 里的原版配方类型接上引擎里有的机器：切石机、熔炉、高炉、烟熏炉、营火。引擎里没有的机器（锻造台、酿造台）照旧写警告。
+- jar 里的原版配方类型接上引擎里有的机器：切石机、熔炉、营火。引擎里没有的机器（高炉、烟熏炉、锻造台、酿造台）照旧写警告。
 - 战利品表换成照 26.3 写的一套：多条目按权重抽、组合条目、嵌套的表、数值提供器、函数、条件，读 26.3 的键（`condition`、`modifier`，种类写在 `type` 里）。
 - 模组实体死亡时按 jar 的 `loot_table/entities/` 掉东西。
 - 全局战利品修改器（照 `IGlobalLootModifier`、`LootModifierManager`）：读 `data/<命名空间>/loot_modifiers/`，模组登记修改器的种类；自带 `neoforge:add_table`。
@@ -25,7 +25,7 @@
 
 ### New Capabilities
 
-- `mod-recipes`：模组配方类型的注册、解析、查询；jar 里切石机、熔炉一族、营火的配方。
+- `mod-recipes`：模组配方类型的注册、解析、查询；jar 里切石机、熔炉、营火的配方。
 - `mod-loot`：jar 里战利品表的写法（条目、数值、函数、条件）、模组实体的战利品、全局战利品修改器。
 
 ### Modified Capabilities

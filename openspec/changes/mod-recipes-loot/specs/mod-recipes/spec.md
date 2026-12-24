@@ -68,7 +68,7 @@ jar 里 `minecraft:stonecutting` 的配方 SHALL 加进切石机，照 `Stonecut
 
 ### Requirement: 炉子和营火的配方
 
-jar 里 `minecraft:smelting`、`minecraft:blasting`、`minecraft:smoking`、`minecraft:campfire_cooking` 的配方 SHALL 分别只在熔炉、高炉、烟熏炉、营火里能用，时间是配方的 `cookingtime`（刻）。缺 `cookingtime` 的不加载，写警告。原有的配方优先。引擎里没有机器的原版类型 SHALL 跳过，写一条含有配方 id 和类型的警告。
+jar 里 `minecraft:smelting`、`minecraft:campfire_cooking` 的配方 SHALL 分别只在熔炉、营火里能用，时间是配方的 `cookingtime`（刻）。缺 `cookingtime` 的不加载，写警告。原有的配方优先。引擎里没有机器的原版类型（高炉的 `minecraft:blasting`、烟熏炉的 `minecraft:smoking`、锻造台的等等）SHALL 跳过，写一条含有配方 id 和类型的警告。
 
 #### Scenario: 熔炉烧模组的配方
 
@@ -80,20 +80,20 @@ jar 里 `minecraft:smelting`、`minecraft:blasting`、`minecraft:smoking`、`min
 - **WHEN** 同一条配方，产出格里已经有 63 个金锭
 - **THEN** 过 100 刻，产出格还是 63 个，widget 还在
 
-#### Scenario: 各种炉子各用各的
+#### Scenario: 没有高炉和烟熏炉
 
-- **WHEN** jar 里有同一种材料的 `minecraft:blasting` 配方，没有 `minecraft:smelting` 配方
-- **THEN** 高炉能烧它，熔炉和烟熏炉不能
+- **WHEN** jar 里一种材料只有 `minecraft:blasting` 配方，另一种只有 `minecraft:smoking` 配方
+- **THEN** 熔炉和营火都不能烧这两种材料；日志里各有一条同时含有配方 id 和类型的警告
 
 #### Scenario: 营火
 
 - **WHEN** jar 里一条 `minecraft:campfire_cooking` 材料是 `rmc_test_a:widget`，产出 2 个金锭，`cookingtime` 是 30；点着的营火上放 1 个 widget
 - **THEN** 30 刻后掉出 2 个金锭，营火上空了
 
-#### Scenario: 配方书里归对炉子
+#### Scenario: 配方书和配方查看界面
 
-- **WHEN** 装着只有一条 `minecraft:blasting` 配方的 jar，分别打开熔炉、高炉的配方书和配方查看界面
-- **THEN** 这条只出现在高炉的配方书里，配方查看界面里只在高炉类
+- **WHEN** 装着一条 `minecraft:smelting`、一条 `minecraft:campfire_cooking` 配方的 jar，打开熔炉的配方书和配方查看界面
+- **THEN** 烧炼的那条在熔炉的配方书里出现一次，在配方查看界面的烧炼类里出现一次；营火的那条不在熔炉的配方书里，在配方查看界面的营火类里出现一次；产出的数量和配方一致
 
 #### Scenario: 缺时间
 

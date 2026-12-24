@@ -16,10 +16,10 @@
 
 ## 2. 配方
 
-- [ ] 2.1 派子代理写 `crates/sim/tests/scenario_mod_recipes.rs`：`mod-recipes` 的全部场景，除了「切石机界面」「配方书里归对炉子」（放 client 的单元测试，见 2.4）和「Macaw 的 960 条」（见 6.1）。验证：能编译，因为没有实现而失败。
+- [ ] 2.1 派子代理写 `crates/sim/tests/scenario_mod_recipes.rs`：`mod-recipes` 的全部场景，除了「切石机界面」「配方书和配方查看界面」（放 client 的单元测试，见 2.4）和「Macaw 的 960 条」（见 6.1）。验证：能编译，因为没有实现而失败。
 - [ ] 2.2 实现注册、解析、查询（design.md D1）。验证：`cargo test -p sim --lib --test scenario_mod_recipes` 里这几个场景通过。
-- [ ] 2.3 实现切石、熔炉一族、营火（D2）。验证：`scenario_mod_recipes` 全部通过。
-- [ ] 2.4 client：配方书和配方查看界面按 `station` 分。派子代理写 `crates/client/src/scenario_mod_recipes.rs` 的「切石机界面」「配方书里归对炉子」。验证：`cargo test -p client --bins scenario_mod_recipes` 通过。
+- [ ] 2.3 实现切石、熔炉、营火（D2）。验证：`scenario_mod_recipes` 全部通过。
+- [ ] 2.4 client：配方书和配方查看界面按 `station` 分。派子代理写 `crates/client/src/scenario_mod_recipes.rs` 的「切石机界面」「配方书和配方查看界面」。验证：`cargo test -p client --bins scenario_mod_recipes` 通过。
 - [ ] 2.5 提交前自查和提交：场景都有测试，没有改弱断言。验证：`cargo test -p sim`、`cargo test -p client` 通过。
 
 ## 3. 战利品表
