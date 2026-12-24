@@ -4,6 +4,7 @@
 //! 整格方块的面（两个 u32，低位在前）：
 //!   word0: x(0..4) y(4..8) z(8..12) w-1(12..16) h-1(16..20) dir(20..23) 0(23) 泡在多深的水里(24..28)
 //!   word1: 材质编号（visual.rs 的 materials）
+//!   给光影包用的网格里 w、h 都是 1，bit 28 = 画叠加层，见 set_split
 //! 其他形状的四边形：
 //!   word0: x(0..4) y(4..8) z(8..12) 随机偏移 x(12..16) z(16..20) 桶(20..23) 1(23) 偏移 y(24..28)
 //!          有偏移(28) 水平最多 0.125(29) 竖直最多 0.1(30)
@@ -105,6 +106,16 @@ fn apply_skins(padded: &mut [BlockId], origin: [i32; 3]) {
             padded[pidx(l[0] as usize, l[1] as usize, l[2] as usize)] = id;
         }
     }
+}
+
+/// 给光影包用的网格：近处的面一格一个，叠加层另出一个面（[`OVERLAY_BIT`]），树叶当镂空的画、不出树叶片。
+static SPLIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// 整格方块的面画的是材质的叠加层，只在光影包的网格里有。
+pub const OVERLAY_BIT: u32 = 1 << 28;
+
+/// 换了以后，近处已经出过的网格要调用方自己重做。
+pub fn set_split(on: bool) {
+    SPLIT.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
 pub const P: usize = 18;
@@ -348,11 +359,15 @@ fn fill_crowns(padded: &[BlockId]) -> Option<Vec<BlockId>> {
 /// 网格化一个带 1 格边框的 18³ 区段。`far`：远景（只画整格方块，随机变体固定用第一个；水当不透明的整块）。
 /// `fine`：带近处细节（树叶片）。
 pub fn mesh_section(padded: &[BlockId], pos: [i32; 3], far: bool, fine: bool) -> Option<SectionMesh> {
+    mesh_with(padded, pos, far, fine, SPLIT.load(std::sync::atomic::Ordering::Relaxed) && !far)
+}
+
+fn mesh_with(padded: &[BlockId], pos: [i32; 3], far: bool, fine: bool, split: bool) -> Option<SectionMesh> {
     let r = reg();
     let vis = visuals();
     let mut m = SectionMesh { pos, ..Default::default() };
     let mut buckets: [Vec<u64>; BUCKETS] = Default::default();
-    let filled = (!far && !fine).then(|| fill_crowns(padded)).flatten();
+    let filled = (!far && !fine && !split).then(|| fill_crowns(padded)).flatten();
     let padded = filled.as_deref().unwrap_or(padded);
     // 每一格的六面材质（只有整格方块有）。
     let far_grass = match vis.look(GRASS) {
@@ -361,7 +376,7 @@ pub fn mesh_section(padded: &[BlockId], pos: [i32; 3], far: bool, fine: bool) ->
     };
     let mut cubes: Vec<Option<&[u16; 6]>> = vec![None; 4096];
     // 树叶也当实心的：贴着它的面、埋在它里面的枝干都不画
-    let solid: Vec<bool> = padded.iter().map(|&b| r.states[b as usize].flag(flag::SOLID_RENDER) || vis.skip[b as usize] == 4 || far && r.states[b as usize].fluid != 0).collect();
+    let solid: Vec<bool> = padded.iter().map(|&b| r.states[b as usize].flag(flag::SOLID_RENDER) || vis.skip[b as usize] == 4 && !split || far && r.states[b as usize].fluid != 0).collect();
     // 远景里每种流体的六面材质，下标是编号
     let far_fluids: Vec<[u16; 6]> = if far { (0..r.fluids.len()).map(|k| [vis.far_fluid(k as u8); 6]).collect() } else { Vec::new() };
     let mut calm = Vec::new();
@@ -415,7 +430,7 @@ pub fn mesh_section(padded: &[BlockId], pos: [i32; 3], far: bool, fine: bool) ->
                             cubes[y << 8 | z << 4 | x] = Some(mats);
                             any_cube = true;
                             let cards = vis.cards[r.states[id as usize].block as usize];
-                            if cards != u32::MAX && fine {
+                            if cards != u32::MAX && fine && !split {
                                 let open = |d: &usize| !solid[at(*d)] && vis.skip[padded[at(*d)] as usize] != 4;
                                 let k = pos_seed(wp[0], wp[1], wp[2]) as u32 >> 3;
                                 let w0 = x as u32 | (y as u32) << 4 | (z as u32) << 8 | MODEL_BIT | (DETAIL as u32) << 20;
@@ -478,7 +493,7 @@ pub fn mesh_section(padded: &[BlockId], pos: [i32; 3], far: bool, fine: bool) ->
         }
     }
 
-    calm_faces(&mut calm, plain_water, &mut m.translucent);
+    calm_faces(&mut calm, plain_water && !split, &mut m.translucent);
     if !fine {
         buckets[DETAIL as usize].clear();
     }
@@ -525,11 +540,11 @@ pub fn mesh_section(padded: &[BlockId], pos: [i32; 3], far: bool, fine: bool) ->
                         continue;
                     }
                     let mut w = 1;
-                    while u + w < 16 && mask[v * 16 + u + w] == key {
+                    while !split && u + w < 16 && mask[v * 16 + u + w] == key {
                         w += 1;
                     }
                     let mut h = 1;
-                    while v + h < 16 && mask[(v + h) * 16 + u..][..w].iter().all(|&x| x == key) {
+                    while !split && v + h < 16 && mask[(v + h) * 16 + u..][..w].iter().all(|&x| x == key) {
                         h += 1;
                     }
                     for dv in 0..h {
@@ -540,7 +555,12 @@ pub fn mesh_section(padded: &[BlockId], pos: [i32; 3], far: bool, fine: bool) ->
                     let w0 = p[0] | p[1] << 4 | p[2] << 8 | ((w - 1) as u32) << 12 | ((h - 1) as u32) << 16 | (d as u32) << 20 | sunk << 24;
                     let f = w0 as u64 | ((mat - 1) as u64) << 32;
                     // 镂空的单独放：只有这一桶要查贴图挖洞。
-                    if vis.materials[mat as usize - 1].flags & mflag::CUTOUT != 0 { buckets[6].push(f) } else { m.faces.push(f) }
+                    let look = &vis.materials[mat as usize - 1];
+                    let cut = if split { mflag::CUTOUT | mflag::LEAF } else { mflag::CUTOUT };
+                    if look.flags & cut != 0 { buckets[6].push(f) } else { m.faces.push(f) }
+                    if split && look.overlay != u32::MAX {
+                        buckets[6].push(f | OVERLAY_BIT as u64);
+                    }
                     u += w;
                 }
             }
