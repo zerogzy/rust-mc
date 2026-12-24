@@ -102,6 +102,8 @@ mod scenario_carryon_config;
 mod scenario_mousetweaks_config;
 #[cfg(test)]
 mod scenario_mod_commands;
+#[cfg(test)]
+mod scenario_carryon_command;
 mod modkeys;
 mod sound;
 mod inventory;

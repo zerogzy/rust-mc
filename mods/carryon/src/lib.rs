@@ -7,6 +7,7 @@
 //! 语言文件从 `run/mods/` 里的 jar 读。
 
 pub mod client;
+pub mod command;
 pub mod config;
 
 use modapi::{ModDef, Registrar};
@@ -22,4 +23,5 @@ pub fn init(r: &mut Registrar) {
     config::register_common(r);
     let cfg = config::Client::register(r);
     client::init(r, cfg);
+    command::register(r);
 }
