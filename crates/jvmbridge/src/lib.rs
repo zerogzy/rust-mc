@@ -80,6 +80,7 @@ pub fn load(jars: &mut Jars, ported: &[&str], o: &Options) -> Vec<&'static ModDe
         return Vec::new();
     }
     let names = run.iter().map(|r| r.1.as_str()).collect::<Vec<_>>().join("、");
+    let start = std::time::Instant::now();
     let vm = match boot(o) {
         Ok(v) => v,
         Err(e) => {
@@ -88,6 +89,7 @@ pub fn load(jars: &mut Jars, ported: &[&str], o: &Options) -> Vec<&'static ModDe
             return Vec::new();
         }
     };
+    let booted = start.elapsed();
     let mut out = Vec::new();
     for (id, file, path, entries) in run {
         match prepare(vm, &id, &path, &entries) {
@@ -103,6 +105,8 @@ pub fn load(jars: &mut Jars, ported: &[&str], o: &Options) -> Vec<&'static ModDe
             }
         }
     }
+    let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
+    println!("兼容桥：装上 {} 个 Java 模组，启动 JVM {:.0} ms，跑模组代码和算形状 {:.0} ms", out.len(), ms(booted), ms(start.elapsed() - booted));
     out
 }
 
