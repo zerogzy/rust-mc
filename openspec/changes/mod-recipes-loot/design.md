@@ -23,7 +23,7 @@
 | trapdoors 1.1.5 | 0 | 224 | 224 | 0 |
 | windows 2.4.3 | 0 | 346 | 0 | 0（34 张用旧键的 `match_tool`） |
 
-切石合计 960 条。所有表都是一池一条目，没有 `neoforge:conditions`，没有实体表（Waddles 的在 `loot_tables/`，读不到）。
+切石合计 960 条。门的 294 张表用的是 26.3 的新键（`condition` 里 `survives_explosion`，条目上 `match_block` 要 `half=lower`），别的还是旧键。所有表都是一池一条目，没有 `neoforge:conditions`，没有实体表（Waddles 的在 `loot_tables/`，读不到）。
 
 ## Goals / Non-Goals
 
