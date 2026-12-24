@@ -24,7 +24,6 @@ mod bplines;
 mod ieanim;
 mod ieoverlay;
 mod camera;
-mod carry;
 mod conveyor;
 mod pipe;
 mod coresample;
@@ -36,6 +35,7 @@ mod survey;
 mod projector;
 mod hooks;
 mod modclient;
+mod modworld;
 mod panel;
 mod timeline;
 mod stars;
@@ -68,6 +68,10 @@ mod scenario_entity_types;
 mod scenario_waddles;
 #[cfg(test)]
 mod scenario_client_extensions;
+#[cfg(test)]
+mod scenario_client_render_extensions;
+#[cfg(test)]
+mod scenario_carryon;
 #[cfg(test)]
 mod scenario_appleskin;
 #[cfg(test)]
@@ -360,6 +364,8 @@ struct App {
     walk_start: Option<(Instant, glam::DVec3)>,
     flight: Option<Flight>,
     walk_ticks: u64,
+    /// `--ui-test` 的自动截图已经要过了（一帧追几刻时第 60 刻会被跳过，所以按"到了没有"判断，只要一次）。
+    shot_asked: bool,
     walk_max_dt: f32,
     frozen_cull: Option<gfx::Camera>,
     occlusion: bool,
@@ -1275,12 +1281,15 @@ impl App {
         self.eat_play();
         self.be_play();
         self.interaction_play();
-        // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外
+        // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
+        // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
             || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.be_play.is_none() && self.inter_play.is_none())
             && self.load_done.is_some()
-            && self.camera.ticks == if self.args.out.is_some() { 60 } else { 40 }
+            && !self.shot_asked
+            && self.camera.ticks >= if self.args.out.is_some() { 60 } else { 40 }
         {
+            self.shot_asked = true;
             self.renderer.as_mut().unwrap().want_shot();
         }
         if self.args.ui_test.as_deref() == Some("trees") && self.load_done.is_some() && matches!(self.camera.ticks, 100 | 180) && self.camera.ticks != self.walk_ticks {
@@ -1424,6 +1433,8 @@ impl App {
         }
         let slept = self.camera.sleep.is_some();
         self.camera.reach = (self.view * 16) as f64;
+        // 遗留：Carry On 的逻辑迁成模组以后删（mod-client-render D7）
+        self.camera.interact.carry_key = modkeys::carry_key_down(&self.options, modapi::client::ClientContent::of(&self.camera.lv.hooks));
             self.camera.frame(dt as f64, self.time.ticks, &mut WorldEdit(&mut self.streamer, &self.lod), &mut self.fx);
         for (p, hide) in self.fx.lids.changes.drain(..) {
             self.streamer.hide([p.x, p.y, p.z], hide);
@@ -1743,8 +1754,8 @@ impl App {
         let night = (13000.0..23000.0).contains(&day);
         let hens = mobs::caged(&self.camera.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos);
         let clock = (self.camera.ticks % 72_000) as f32 + pt;
-        let held = self.camera.carried_beast(cam_pos);
-        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.mobs.list.iter().chain(&hens), held.as_ref().map(|(m, t)| (m, *t)), cam_pos, &camera, aspect, pt, night, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
+        let held = std::mem::take(&mut entities.beasts);
+        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.mobs.list.iter().chain(&hens), &held, cam_pos, &camera, aspect, pt, night, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
         drop(view);
         // 沉浸工程画在世界里的提示（旋转台箭头、传送带象限、栈道叉）
         let ie_world = hit.map(|h| {
@@ -4607,6 +4618,7 @@ impl App {
             {
                 if let Err(e) = write_shot(out, &shot) {
                     eprintln!("截图没存上：{e}");
+                    std::process::exit(1);
                 }
                 // 窗户试玩出过错：截图照样留着给人看，直接以退出码 1 退出（不走退出时的存档）
                 if self.win_play.as_ref().is_some_and(|p| p.errors > 0)
@@ -7284,6 +7296,7 @@ fn main() {
         walk_start: None,
         flight: None,
         walk_ticks: 0,
+        shot_asked: false,
         walk_max_dt: 0.0,
         frozen_cull: None,
         occlusion,

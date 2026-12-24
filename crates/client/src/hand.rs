@@ -138,15 +138,34 @@ impl Hands {
 
     /// 生成手的顶点（相机空间位置，法线转成世界朝向）。
     #[allow(clippy::too_many_arguments)]
-    pub fn build(&self, verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, bob: Mat4, light: [f32; 2], map: Option<HeldMap>, carry: Option<&sim::haul::Load>) {
-        let (mut m, to_world) = self.base(p, pt, bob);
-        if let Some(l) = carry {
-            // Carry On：抱着东西不画手；方块画在胸前，动物由 mobs.rs 画
-            if let sim::haul::Load::Block { id, .. } = l {
-                crate::live::block_hand(verts, *id, crate::carry::block_first(m, *id), &to_world, light);
-            }
+    ///
+    /// 模组订阅了画手之前的事件时（mod-client-render D2），画主手之前、画副手那部分之前各触发一次
+    /// （照 `ItemInHandRenderer.renderHandsWithItems` 对两只手各调 `ClientHooks.renderSpecificFirstPersonHand`）；
+    /// 取消了就不画这只手原来的东西。副手现在没有自己的画法，事件照样触发。
+    pub fn build(&self, verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, bob: Mat4, light: [f32; 2], map: Option<HeldMap>, mods: &crate::modworld::ModRender) {
+        use modapi::client::render::{InteractionHand, RenderHand};
+        let (m, to_world) = self.base(p, pt, bob);
+        let content = mods.content;
+        if !content.has_render_hand() {
+            self.main_hand(verts, p, pt, m, to_world, light, map);
             return;
         }
+        let state = crate::modworld::render_state(p, pt, mods.player);
+        let cam_pos = p.pos_at(pt as f64) + glam::DVec3::Y * p.eye_height_at(pt) as f64;
+        let fire = |verts: &mut crate::blockitem::Verts, hand: InteractionHand| {
+            let stack = if hand == InteractionHand::MainHand { mods.player.main_hand() } else { mods.player.off_hand() };
+            let mut ev = RenderHand::new(hand, m, pt, stack, light, &state);
+            content.fire_render_hand(&mut ev, &mut crate::modworld::ModWorld { verts, mode: crate::modworld::Mode::Hand { to_world }, cam_pos })
+        };
+        if !fire(verts, InteractionHand::MainHand) {
+            self.main_hand(verts, p, pt, m, to_world, light, map);
+        }
+        fire(verts, InteractionHand::OffHand);
+    }
+
+    /// 主手原来的画法（手臂、手持物品、两只手捧着的地图）。
+    #[allow(clippy::too_many_arguments)]
+    fn main_hand(&self, verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, mut m: Mat4, to_world: Mat4, light: [f32; 2], map: Option<HeldMap>) {
         let a = if self.swing.active || self.swing.animation > 0.0 || self.swing.old > 0.0 { self.swing.get(pt) } else { 0.0 };
         let inv_h = 1.0 - (self.height_o + (self.height - self.height_o) * pt);
         let i = 1.0f32; // 右手

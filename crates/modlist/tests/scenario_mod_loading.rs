@@ -75,6 +75,13 @@ fn list_has_mcwwindows() {
     assert_eq!(n, 1, "游戏的模组列表里应有且只有一个 id 为 mcwwindows 的模组，列表是 {:?}", modlist::ALL.iter().map(|m| m.id).collect::<Vec<_>>());
 }
 
+// carryon / Carry On 在模组列表里 / 列表里有 Carry On（openspec 变更 mod-client-render）
+#[test]
+fn list_has_carryon() {
+    let n = modlist::ALL.iter().filter(|m| m.id == "carryon").count();
+    assert_eq!(n, 1, "游戏的模组列表里应有且只有一个 id 为 carryon 的模组，列表是 {:?}", modlist::ALL.iter().map(|m| m.id).collect::<Vec<_>>());
+}
+
 // mod-loading / 游戏装载的模组列表 / 游戏的列表能通过检查
 #[test]
 fn game_list_passes_check() {

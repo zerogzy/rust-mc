@@ -542,7 +542,6 @@ impl Controller {
                 (self.player.wings, self.player.god) = (self.ess.fly, self.ess.god);
                 self.player.quick = (1.0 + self.ess.speed as f32 / 100.0).max(0.0);
                 self.player.burden = self.inv.carry.as_ref().map_or(1.0, |l| l.burden());
-                self.player.hold = self.inv.carry.as_ref().map(|l| (l.width(), matches!(**l, sim::haul::Load::Beast(_))));
                 self.hands.swing.tick();
                 self.steer();
                 self.sit_tick(&*w);
@@ -1549,9 +1548,11 @@ impl Controller {
         let held = self.held();
         let (p, pt) = (&self.player, self.pt);
         let body = self.real_view().map_or(Body::Hands, |v| v.body);
+        let me = crate::modclient::ClientPlayer::new(&self.player, &self.inv);
+        let mods = |layers| crate::modworld::ModRender { content: modapi::client::render::RenderContent::of(&self.lv.hooks), player: &me, layers };
         if let Body::Bound { place, back, depth } = body {
             let mut own = crate::blockitem::Verts::default();
-            build(&mut own, p, pt, p.pos_at(pt as f64), Show::Body, attack, held, None, self.gear(), light, p.y_rot, false);
+            build(&mut own, p, pt, p.pos_at(pt as f64), Show::Body, attack, held, None, self.gear(), light, p.y_rot, false, &mods(false));
             crate::realcam::attach(own, out, &place, back, depth);
             return None;
         }
@@ -1560,7 +1561,7 @@ impl Controller {
             if self.player.mode != GameMode::Spectator && self.sleep.is_none() && !gun {
                 let map = self.inv.selected_stack().filter(|s| matches!(s.name(), "filled_map" | "system_pocket_computer")).zip(gui);
                 let map = map.map(|(s, gui)| crate::hand::HeldMap { id: s.id, tag: s.tag, both: self.inv.offhand.is_none(), pocket: s.name() == "system_pocket_computer", lv: &self.lv, gui, maps });
-                self.hands.build(out, &self.player, self.pt, self.shake(self.pt), light, map, self.inv.carry.as_deref());
+                self.hands.build(out, &self.player, self.pt, self.shake(self.pt), light, map, &mods(false));
             }
             return None;
         }
@@ -1569,10 +1570,7 @@ impl Controller {
             return None;
         }
         let show = if p.mode == GameMode::Spectator { Show::Head } else { Show::All };
-        if let Some((id, m)) = self.inv.carry.as_deref().and_then(|l| crate::carry::block_third(p, pt, (p.pos_at(pt as f64) - cam_pos).as_vec3(), l)) {
-            crate::live::block(out, id, IVec3::ZERO, m, light, 0.0);
-        }
-        Some(build(out, p, pt, cam_pos, show, attack, held, self.guns.grip(), self.gear(), light, p.y_rot + if self.camera_type == CameraType::ThirdFront { 180.0 } else { 0.0 }, self.camera_type != CameraType::FirstPerson)).filter(|_| show == Show::All)
+        Some(build(out, p, pt, cam_pos, show, attack, held, self.guns.grip(), self.gear(), light, p.y_rot + if self.camera_type == CameraType::ThirdFront { 180.0 } else { 0.0 }, self.camera_type != CameraType::FirstPerson, &mods(show == Show::All))).filter(|_| show == Show::All)
     }
 
     /// 轻松建造：排着的点击（建造会写回世界）。挖了很多格时只留一部分碎屑和声音（原版服务器每格都发，太吵也太卡）。
@@ -1617,14 +1615,6 @@ impl Controller {
         self.lv.events.truncate(before);
     }
 
-    /// 抱着的动物：画成什么样、摆在哪（相对相机）。
-    pub fn carried_beast(&self, cam_pos: DVec3) -> Option<(sim::mob::Mob, Mat4)> {
-        let l = self.inv.carry.as_deref()?;
-        let first = self.camera_type == CameraType::FirstPerson && matches!(self.real_view().map_or(crate::realcam::Body::Hands, |v| v.body), crate::realcam::Body::Hands);
-        let first = first.then(|| self.hands.base(&self.player, self.pt, self.shake(self.pt)));
-        crate::carry::beast(&self.player, self.pt, cam_pos, l, first)
-    }
-
     /// 第一人称时自己的身体只投影子（第三人称时身体本来就画出来了，不用另给）。
     pub fn own_shadow(&self, cam_pos: DVec3, out: &mut crate::blockitem::Verts) -> Option<[Mat4; 2]> {
         if self.camera_type != CameraType::FirstPerson || self.player.mode == GameMode::Spectator {
@@ -1633,18 +1623,21 @@ impl Controller {
         use crate::player_model::{Show, build};
         use crate::realcam::Body;
         let attack = self.attack();
+        // 影子：姿势处理器照样走（影子里的手臂跟着变），层不调
+        let me = crate::modclient::ClientPlayer::new(&self.player, &self.inv);
+        let mods = crate::modworld::ModRender { content: modapi::client::render::RenderContent::of(&self.lv.hooks), player: &me, layers: false };
         match self.real_view().map_or(Body::Hands, |v| v.body) {
             Body::Whole => return None,
             // 身体已经画了，只差没画出来的头
             Body::Bound { place, back, .. } => {
                 let mut head = crate::blockitem::Verts::default();
-                build(&mut head, &self.player, self.pt, self.player.pos_at(self.pt as f64), Show::Head, attack, None, None, Default::default(), [1.0, 0.0], 0.0, false);
+                build(&mut head, &self.player, self.pt, self.player.pos_at(self.pt as f64), Show::Head, attack, None, None, Default::default(), [1.0, 0.0], 0.0, false, &mods);
                 crate::realcam::attach(head, out, &place, back, f32::NEG_INFINITY);
                 return None;
             }
             Body::Hands => {}
         }
-        Some(build(out, &self.player, self.pt, cam_pos, Show::All, attack, self.held(), self.guns.grip(), self.gear(), [1.0, 0.0], 0.0, false))
+        Some(build(out, &self.player, self.pt, cam_pos, Show::All, attack, self.held(), self.guns.grip(), self.gear(), [1.0, 0.0], 0.0, false, &mods))
     }
 
     pub fn pt(&self) -> f32 {

@@ -1,0 +1,146 @@
+//! 模组在世界里画东西，client 这边的事（openspec 变更 mod-client-render，design.md D2～D6）。
+//!
+//! - [`ModRender`]：画手、画玩家模型、算姿势时要的模组上下文（注册的内容和只读的玩家数据），由调用处传进来。
+//! - [`ModWorld`]：世界画图接口 [`WorldGraphics`] 的实现，往这一帧的 [`Verts`] 里追加顶点；分画手事件里和层里两种场合。
+//! - [`render_state`]：从玩家现算渲染状态 [`HumanoidRenderState`]。
+
+use crate::blockitem::Verts;
+use glam::{DVec3, Mat4};
+use modapi::Stack;
+use modapi::client::LocalPlayer;
+use modapi::client::render::{HumanoidRenderState, ItemDisplayContext, Light, Mob, RenderContent, WorldGraphics};
+use sim::player::Player;
+use world::BlockId;
+
+/// 画手、画玩家模型、算姿势时要的模组上下文。
+pub struct ModRender<'a> {
+    /// 模组注册的世界渲染内容（`RenderContent::of(&hooks)`）。
+    pub content: &'a RenderContent,
+    /// 只读的玩家数据（客户端是 `modclient::ClientPlayer`）。
+    pub player: &'a dyn LocalPlayer,
+    /// 这次画玩家模型时调不调模组的层：只有世界里的第三人称（`camera.rs` 画自己）是真；
+    /// 物品栏里的小人、真实第一人称的身体、影子、旁观模式都不调（design.md D4 和 Non-Goals）。
+    pub layers: bool,
+}
+
+impl ModRender<'static> {
+    /// 没有模组内容（测试、工具）：不触发事件、不调层和姿势处理器。
+    pub fn none() -> ModRender<'static> {
+        static EMPTY: std::sync::LazyLock<RenderContent> = std::sync::LazyLock::new(RenderContent::default);
+        ModRender { content: &EMPTY, player: &NoPlayer, layers: false }
+    }
+}
+
+/// 没有玩家数据时（[`ModRender::none`]）给的：满血满饥饿、手上是空的、没搬东西。
+struct NoPlayer;
+
+impl LocalPlayer for NoPlayer {
+    fn food_level(&self) -> i32 {
+        20
+    }
+    fn saturation(&self) -> f32 {
+        5.0
+    }
+    fn exhaustion(&self) -> f32 {
+        0.0
+    }
+    fn health(&self) -> f32 {
+        20.0
+    }
+    fn max_health(&self) -> f32 {
+        20.0
+    }
+    fn absorption(&self) -> f32 {
+        0.0
+    }
+    fn main_hand(&self) -> Option<Stack> {
+        None
+    }
+    fn off_hand(&self) -> Option<Stack> {
+        None
+    }
+    fn can_hurt(&self) -> bool {
+        true
+    }
+    fn has_effect(&self, _: modapi::Effect) -> bool {
+        false
+    }
+    fn can_eat(&self, always: bool) -> bool {
+        always
+    }
+    fn peaceful(&self) -> bool {
+        false
+    }
+    fn natural_regeneration(&self) -> bool {
+        true
+    }
+}
+
+/// 世界画图接口在哪种场合下用。
+pub enum Mode {
+    /// 画手之前的事件里：方块和物品带"手"的标记（用手的投影、深度压到最前），法线转回世界朝向；
+    /// `to_world` 是相机空间 → 世界朝向（`Hands::base` 的第二个返回值）。
+    Hand { to_world: Mat4 },
+    /// 玩家模型的层里：矩阵已经是相对相机、世界朝向的。
+    Layer,
+}
+
+/// 世界画图接口的客户端实现（design.md D3）：往这一帧的顶点里追加，画的动物记进 `Verts::beasts`。
+pub struct ModWorld<'a> {
+    pub verts: &'a mut Verts,
+    pub mode: Mode,
+    /// 相机在世界里的位置（画动物时用来把矩阵的平移换回世界坐标，取光照、算远近）。
+    pub cam_pos: DVec3,
+}
+
+impl WorldGraphics for ModWorld<'_> {
+    fn block(&mut self, state: BlockId, pose: Mat4, light: Light) {
+        match &self.mode {
+            Mode::Hand { to_world } => crate::live::block_hand(self.verts, state, pose, to_world, light),
+            Mode::Layer => crate::live::block(self.verts, state, glam::IVec3::ZERO, pose, light, 0.0),
+        }
+    }
+
+    /// 照 `ItemStackRenderState.submit` → `ItemRenderer`：先套显示场合的摆法（`None` 不套），再平移 -0.5 让模型以原点为中心。
+    /// 物品自己的摆法里已经含了 -0.5（`blockitem::display`）。
+    fn item(&mut self, stack: &Stack, display: ItemDisplayContext, pose: Mat4, light: Light) {
+        use crate::blockitem::{At, display as transform, emit_paint, paint_at};
+        let Some(look) = paint_at(stack.id, stack.tag, false, if display == ItemDisplayContext::Ground { At::Ground } else { At::Hand }) else { return };
+        let d = match display {
+            ItemDisplayContext::ThirdPersonRightHand => Some((&look.third[0], false)),
+            ItemDisplayContext::ThirdPersonLeftHand => Some((&look.third[1], true)),
+            ItemDisplayContext::FirstPersonRightHand => Some((&look.first[0], false)),
+            ItemDisplayContext::FirstPersonLeftHand => Some((&look.first[1], true)),
+            ItemDisplayContext::Gui => Some((&look.gui, false)),
+            ItemDisplayContext::Ground => Some((&look.ground, false)),
+            ItemDisplayContext::Fixed => Some((&look.fixed, false)),
+            // 头上、架子上的摆法烘焙时没有留，画出来和 None 一样（debt.md）
+            ItemDisplayContext::None | ItemDisplayContext::Head | ItemDisplayContext::OnShelf => None,
+        };
+        let m = pose * d.map_or(Mat4::from_translation(glam::Vec3::splat(-0.5)), |(d, left)| transform(d, left));
+        match &self.mode {
+            Mode::Hand { to_world } => emit_paint(self.verts, &look, &m, to_world, light, true),
+            Mode::Layer => emit_paint(self.verts, &look, &m, &Mat4::IDENTITY, light, false),
+        }
+    }
+
+    /// 记进 `Verts::beasts`，mobs.rs 和世界里的动物一起画（身体朝向按动物自己的转）。
+    /// 动物的位置挪到矩阵的平移那里（换回世界坐标），光照和远近按那里算。
+    fn entity(&mut self, mob: &Mob, pose: Mat4) {
+        let place = match &self.mode {
+            Mode::Hand { to_world } => *to_world * pose,
+            Mode::Layer => pose,
+        };
+        let mut m = mob.clone();
+        let at = self.cam_pos + place.w_axis.truncate().as_dvec3();
+        (m.pos, m.old) = (at, at);
+        self.verts.beasts.push((m, place));
+    }
+}
+
+/// 从玩家现算渲染状态（design.md D6，照 26.3 `HumanoidMobRenderer.extractHumanoidRenderState`）：
+/// `is_crouching` 是姿势为潜行（`Entity.isCrouching`），`is_visually_swimming` 是姿势为趴着（原版 `Pose.SWIMMING`，
+/// `Entity.isVisuallySwimming`），`is_fall_flying` 是在滑翔，`swim_amount` 是这一帧的游泳过渡。
+pub fn render_state<'a>(p: &Player, pt: f32, player: &'a dyn LocalPlayer) -> HumanoidRenderState<'a> {
+    HumanoidRenderState { is_crouching: p.is_crouching_pose(), is_fall_flying: p.gliding > 0, is_visually_swimming: p.is_crawling_pose(), swim_amount: p.swim_amount_at(pt), player }
+}

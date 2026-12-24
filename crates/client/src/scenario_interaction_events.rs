@@ -104,6 +104,11 @@ fn hooks_of(mods: &[&ModDef]) -> Arc<Hooks> {
     Arc::new(build(mods, &Env::default()).expect("测试模组应通过启动检查"))
 }
 
+/// 游戏模组列表里的 Carry On：写死的搬运要模组列表里有它才搬得起来（mod-client-render D7）。
+fn carryon() -> &'static ModDef {
+    modlist::ALL.iter().copied().find(|m| m.id == "carryon").expect("游戏的模组列表里应有 carryon")
+}
+
 /// 模组列表只有 incontrol 的事件总线（规则目录是空的临时目录，用完删掉）。
 fn incontrol_only() -> Arc<Hooks> {
     let mods = modlist::selected(Some(&["incontrol"])).unwrap_or_else(|e| panic!("模组列表里应有 incontrol：{e}"));
@@ -172,7 +177,7 @@ fn 不订阅时喂食照常() {
 #[test]
 fn 搬起生物的那一下不触发() {
     clear_all();
-    let mut r = Rig::new(hooks_of(&[&RECORD]), GameMode::Survival);
+    let mut r = Rig::new(hooks_of(&[&RECORD, carryon()]), GameMode::Survival);
     hold(&mut r, None);
     r.mob_ahead(Kind::Chicken, false);
     r.shift = true;
@@ -186,7 +191,7 @@ fn 搬起生物的那一下不触发() {
 #[test]
 fn 搬着东西时右键不触发() {
     clear_all();
-    let mut r = Rig::new(hooks_of(&[&RECORD]), GameMode::Survival);
+    let mut r = Rig::new(hooks_of(&[&RECORD, carryon()]), GameMode::Survival);
     r.carry_chest();
     r.mob_ahead(Kind::Sheep, false);
     r.right_click();

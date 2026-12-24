@@ -279,7 +279,7 @@ fn mob(kind: Kind, n: u32, x: f64, baby: bool) -> Mob {
 /// 画一帧：相机在原点朝 -Z，白天，近的投影子，光照全亮。
 fn draw(herd: &mut Herd, mobs: &[Mob]) -> gfx::MobFrame {
     let cam = gfx::Camera { block: Default::default(), frac: Vec3::ZERO, view: Mat4::IDENTITY, fov_y: 1.2 };
-    herd.frame(mobs.iter(), None, DVec3::ZERO, &cam, 1.0, 0.0, false, true, |_, _, _| (15, 0))
+    herd.frame(mobs.iter(), &[], DVec3::ZERO, &cam, 1.0, 0.0, false, true, |_, _, _| (15, 0))
 }
 
 /// 图集里从 `uv`（左上角，像素）起 `w`×`h` 的像素。

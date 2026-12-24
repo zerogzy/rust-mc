@@ -63,7 +63,7 @@ impl Preview {
         p.x_rot = -ya * 20.0;
         p.gliding = 0;
         let mut verts = crate::blockitem::Verts::default();
-        crate::player_model::build(&mut verts, &p, 1.0, DVec3::ZERO, crate::player_model::Show::All, 0.0, held.map(|id| (id, 0)), None, gear, [1.0, 1.0], 0.0, false);
+        crate::player_model::build(&mut verts, &p, 1.0, DVec3::ZERO, crate::player_model::Show::All, 0.0, held.map(|id| (id, 0)), None, gear, [1.0, 1.0], 0.0, false, &crate::modworld::ModRender::none());
         let k = scale * size;
         let rot = Mat4::from_rotation_z(std::f32::consts::PI) * Mat4::from_rotation_x((ya * 20.0).to_radians());
         let m = Mat4::from_translation(Vec3::new(w as f32 / 2.0, h as f32 / 2.0, 0.0)) * Mat4::from_scale(Vec3::new(k, k, -k)) * Mat4::from_translation(Vec3::new(0.0, 1.8 / 2.0 + 0.0625, 0.0)) * rot;

@@ -164,6 +164,25 @@ impl Pose {
     pub fn head(&self) -> Mat4 {
         self.root * self.head.matrix()
     }
+
+    /// 6 个部位的姿势，和模组看到的一样（mod-client-render D5；只有测试用）。
+    #[cfg(test)]
+    pub fn humanoid(&self) -> modapi::client::render::HumanoidPose {
+        Self::parts_to_humanoid([self.head, self.body, self.right_arm, self.left_arm, self.right_leg, self.left_leg])
+    }
+
+    /// 头、身体、右臂、左臂、右腿、左腿 → 给模组的姿势。
+    fn parts_to_humanoid(q: [PartPose; 6]) -> modapi::client::render::HumanoidPose {
+        use modapi::client::render::{HumanoidPose, PartPose as P};
+        let c = |q: PartPose| P { x: q.x, y: q.y, z: q.z, x_rot: q.x_rot, y_rot: q.y_rot, z_rot: q.z_rot };
+        HumanoidPose { head: c(q[0]), body: c(q[1]), right_arm: c(q[2]), left_arm: c(q[3]), right_leg: c(q[4]), left_leg: c(q[5]) }
+    }
+
+    /// [`Pose::parts_to_humanoid`] 反过来。
+    fn humanoid_to_parts(m: &modapi::client::render::HumanoidPose) -> [PartPose; 6] {
+        let c = |q: &modapi::client::render::PartPose| PartPose { x: q.x, y: q.y, z: q.z, x_rot: q.x_rot, y_rot: q.y_rot, z_rot: q.z_rot };
+        [c(&m.head), c(&m.body), c(&m.right_arm), c(&m.left_arm), c(&m.right_leg), c(&m.left_leg)]
+    }
 }
 
 /// 画哪些部位。
@@ -178,7 +197,7 @@ pub enum Show {
 
 /// `attack` = 挥手进度（0 = 没在挥），`holding` = 右手拿着东西。
 /// `pk` = 画跑酷动作（第三人称）。
-pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, pk: bool) -> Pose {
+pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, pk: bool, mods: &crate::modworld::ModRender) -> Pose {
     let crouch = p.is_crouching_pose();
     let body_rot = rot_lerp(pt, p.y_body_rot_o, p.y_body_rot);
     let head_rot = rot_lerp(pt, p.y_head_rot_o, p.y_head_rot);
@@ -334,15 +353,11 @@ pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, pk: bool) -> Pose {
             right_leg.x_rot = lerp(swim, right_leg.x_rot, 0.3 * (walk_pos * 0.333_333_34).cos());
         }
 
-        // Carry On 的 HumanoidModelMixin：抱着东西两只胳膊往前端着（游泳、滑翔时不管）
-        if let Some((width, beast)) = p.hold
-            && swim == 0.0
-            && !fly
-        {
-            let x = 1.0 + if crouch { 0.2 } else { 0.0 } + if beast { 0.3 } else { 0.0 };
-            let off = ((width - 1.0) / 1.5).min(0.2);
-            (right_arm.x_rot, right_arm.y_rot, right_arm.z_rot) = (-x, off, -0.05);
-            (left_arm.x_rot, left_arm.y_rot, left_arm.z_rot) = (-x, -off, 0.05);
+        // 模组的姿势后处理（Mixin 注入 HumanoidModel#setupAnim 末尾；ParCool 取消了 setupAnim 时一起跳过）
+        if mods.content.has_setup_anim() {
+            let mut m = Pose::parts_to_humanoid([head, body, right_arm, left_arm, right_leg, left_leg]);
+            mods.content.fire_setup_anim(&mut m, &crate::modworld::render_state(p, pt, mods.player));
+            [head, body, right_arm, left_arm, right_leg, left_leg] = Pose::humanoid_to_parts(&m);
         }
     }
     if pk {
@@ -398,10 +413,10 @@ pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, pk: bool) -> Pose {
 
 /// 生成玩家模型的顶点（相对相机坐标）。`held` = 右手拿的东西，`light` = (天空, 方块) / 15。
 #[allow(clippy::too_many_arguments)]
-pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: glam::DVec3, show: Show, attack: f32, held: Option<(world::BlockId, u32)>, gun: Option<(&crate::guns::body::Body, f64)>, gear: crate::curio::Gear, light: [f32; 2], cam_yaw: f32, pk: bool) -> [Mat4; 2] {
+pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: glam::DVec3, show: Show, attack: f32, held: Option<(world::BlockId, u32)>, gun: Option<(&crate::guns::body::Body, f64)>, gear: crate::curio::Gear, light: [f32; 2], cam_yaw: f32, pk: bool, mods: &crate::modworld::ModRender) -> [Mat4; 2] {
     let out = &mut verts.solid;
     let start = out.len();
-    let mut pose = pose(p, pt, attack, held.is_some(), pk);
+    let mut pose = pose(p, pt, attack, held.is_some(), pk, mods);
     if let Some((b, now)) = gun {
         pose.shoulder(b, now, p, pt);
     }
@@ -474,6 +489,14 @@ pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: 
             let m = hands[0] * crate::blockitem::display(&look.third[0], false);
             crate::blockitem::emit_paint(verts, &look, &m, &Mat4::IDENTITY, light, false);
         }
+    }
+    // 模组的层（RenderLayer.submit）：在写死的附加物之后；旁观（Show::Head）、真实第一人称的身体（Show::Body）不调
+    if mods.layers && show == Show::All && mods.content.has_layers() {
+        let model = Pose::parts_to_humanoid([head, body, right_arm, left_arm, right_leg, left_leg]);
+        let state = crate::modworld::render_state(p, pt, mods.player);
+        let ctx = modapi::client::render::LayerCtx { pose: root, light, partial_tick: pt, state: &state, model: &model };
+        let mut g = crate::modworld::ModWorld { verts, mode: crate::modworld::Mode::Layer, cam_pos };
+        mods.content.fire_layers(&mut g, &ctx);
     }
     hands
 }

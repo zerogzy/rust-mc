@@ -2,10 +2,12 @@
 //!
 //! - [`Recorded`]：画图接口的测试实现，把每次调用按顺序记成 [`Draw`]；`text_width` 按每个字符 6 像素算。
 //! - [`FakePlayer`]：只读玩家数据的测试实现，字段直接填。默认是生存模式、满血满饥饿、饱和度 5、手上是空的。
+//! - [`RecordedWorld`]：世界画图接口的测试实现（mod-client-render D3），按顺序记成 [`WorldDraw`]。`FakePlayer` 的 `carry`、`attachments` 是那个变更加的。
 //! - [`draw_hud`]：照客户端的规矩把层的顺序表画一遍（原版层只记一个 [`DrawKind::Vanilla`] 标记，并照 NeoForge `Hud` 加左右高度）。
 
+use modapi::client::render::{ItemDisplayContext, Light, Load, Mat4, Mob, WorldGraphics};
 use modapi::client::{ClientContent, GuiGraphics, LayerCtx, LocalPlayer};
-use modapi::{Effect, Stack};
+use modapi::{Attachments, BlockId, Effect, Kind, Stack};
 
 /// 一次画图调用的种类。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,6 +126,20 @@ pub struct FakePlayer {
     pub effects: Vec<Effect>,
     pub peaceful: bool,
     pub natural_regeneration: bool,
+    /// 遗留：搬着的东西（mod-client-render D7，[`LocalPlayer::legacy_carry`]）。
+    pub carry: Option<Load>,
+    /// 身上的数据附件（[`LocalPlayer::attachments`]）。
+    pub attachments: FakeAttachments,
+}
+
+/// 假玩家身上的数据附件：包一层 `Arc`，让 [`FakePlayer`] 能克隆、能打印。
+#[derive(Clone, Default)]
+pub struct FakeAttachments(pub std::sync::Arc<Attachments>);
+
+impl std::fmt::Debug for FakeAttachments {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FakeAttachments")
+    }
 }
 
 impl Default for FakePlayer {
@@ -142,6 +158,8 @@ impl Default for FakePlayer {
             effects: Vec::new(),
             peaceful: false,
             natural_regeneration: true,
+            carry: None,
+            attachments: FakeAttachments::default(),
         }
     }
 }
@@ -186,6 +204,86 @@ impl LocalPlayer for FakePlayer {
     }
     fn natural_regeneration(&self) -> bool {
         self.natural_regeneration
+    }
+    fn attachments(&self) -> &Attachments {
+        &self.attachments.0
+    }
+    fn legacy_carry(&self) -> Option<&Load> {
+        self.carry.as_ref()
+    }
+}
+
+// ---------------- 世界画图接口（mod-client-render D3） ----------------
+
+/// 世界画图的一次调用的种类。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorldDrawKind {
+    Block,
+    Item,
+    Entity,
+}
+
+/// 记下来的一次世界画图调用。
+#[derive(Clone, Debug)]
+pub struct WorldDraw {
+    pub kind: WorldDrawKind,
+    /// `Block` 的方块状态。
+    pub block: Option<BlockId>,
+    /// `Item` 的物品。
+    pub item: Option<Stack>,
+    /// `Item` 的显示场合。
+    pub display: Option<ItemDisplayContext>,
+    /// `Entity` 的生物种类。
+    pub mob: Option<Kind>,
+    pub pose: Mat4,
+    /// `Block`、`Item` 的光照；`Entity` 是 `None`。
+    pub light: Option<Light>,
+}
+
+/// 世界画图接口的测试实现：按顺序记下每次调用。
+#[derive(Default)]
+pub struct RecordedWorld {
+    pub draws: Vec<WorldDraw>,
+}
+
+impl RecordedWorld {
+    /// 某一种调用的记录。
+    pub fn of(&self, kind: WorldDrawKind) -> Vec<&WorldDraw> {
+        self.draws.iter().filter(|d| d.kind == kind).collect()
+    }
+}
+
+impl WorldGraphics for RecordedWorld {
+    fn block(&mut self, state: BlockId, pose: Mat4, light: Light) {
+        self.draws.push(WorldDraw { kind: WorldDrawKind::Block, block: Some(state), item: None, display: None, mob: None, pose, light: Some(light) });
+    }
+    fn item(&mut self, stack: &Stack, display: ItemDisplayContext, pose: Mat4, light: Light) {
+        self.draws.push(WorldDraw { kind: WorldDrawKind::Item, block: None, item: Some(*stack), display: Some(display), mob: None, pose, light: Some(light) });
+    }
+    fn entity(&mut self, mob: &Mob, pose: Mat4) {
+        self.draws.push(WorldDraw { kind: WorldDrawKind::Entity, block: None, item: None, display: None, mob: Some(mob.kind), pose, light: None });
+    }
+}
+
+#[cfg(test)]
+mod world_tests {
+    use super::*;
+
+    #[test]
+    fn records_in_order() {
+        // 下面按名字取物品会用到注册表：先装上测试模组，免得这个测试二进制里的别的测试装不上
+        crate::install_test_mods();
+        let mut w = RecordedWorld::default();
+        let stone = Stack::named("stone", 1).unwrap();
+        w.block(modapi::AIR, Mat4::IDENTITY, [1.0, 0.0]);
+        w.item(&stone, ItemDisplayContext::None, Mat4::from_scale(glam::Vec3::splat(2.0)), [0.5, 0.5]);
+        let mut sheep = Mob::default();
+        sheep.kind = Kind::Sheep;
+        w.entity(&sheep, Mat4::IDENTITY);
+        assert_eq!(w.draws.iter().map(|d| d.kind).collect::<Vec<_>>(), [WorldDrawKind::Block, WorldDrawKind::Item, WorldDrawKind::Entity]);
+        let it = w.of(WorldDrawKind::Item);
+        assert_eq!((it.len(), it[0].item.map(|s| s.id), it[0].display, it[0].light), (1, Some(stone.id), Some(ItemDisplayContext::None), Some([0.5, 0.5])));
+        assert_eq!(w.of(WorldDrawKind::Entity)[0].mob, Some(Kind::Sheep));
     }
 }
 

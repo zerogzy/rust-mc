@@ -331,7 +331,7 @@ impl State {
             return;
         }
         let t = self.cfg.target();
-        let last = Frame::on_head(&crate::player_model::pose(p, s.pt, s.attack, s.held[0].is_some(), false).head()).offset(t);
+        let last = Frame::on_head(&crate::player_model::pose(p, s.pt, s.attack, s.held[0].is_some(), false, &crate::modworld::ModRender::none()).head()).offset(t);
         let now = self.smooth.map_or(last, |f| f.toward(last, 1.0 - self.cfg.move_smooth, 1.0 - self.cfg.turn_smooth));
         self.smooth = Some(now);
         let pick = |on: bool, a: f32, b: f32| if on { a } else { b };

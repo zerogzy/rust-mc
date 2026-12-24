@@ -118,7 +118,7 @@ fn assert_close(got: f32, want: f32, eps: f32, what: &str) {
 /// 画一帧：相机在原点、视线朝 −Z，带影子（近处不做视锥剔除），亮度满。
 fn draw(herd: &mut Herd, m: &Mob) -> gfx::MobFrame {
     let cam = gfx::Camera { block: Default::default(), frac: Vec3::ZERO, view: Mat4::IDENTITY, fov_y: 1.2 };
-    herd.frame(std::iter::once(m), None, DVec3::ZERO, &cam, 1.0, 1.0, false, true, |_, _, _| (15, 0))
+    herd.frame(std::iter::once(m), &[], DVec3::ZERO, &cam, 1.0, 1.0, false, true, |_, _, _| (15, 0))
 }
 
 // ---------------- 渲染状态和摆姿势 ----------------

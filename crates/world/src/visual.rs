@@ -299,7 +299,8 @@ pub fn skip_table() -> Vec<u8> {
     r.states.iter().map(|s| per[s.block as usize]).collect()
 }
 
-fn fallback() -> Visuals {
+/// 纯色的后备样子：方块是单色立方体，物品没有模型。测试拿它做底，再补上要用的物品模型。
+pub fn fallback() -> Visuals {
     let r = reg();
     let mut materials = Vec::new();
     let mut looks = vec![Look::None];

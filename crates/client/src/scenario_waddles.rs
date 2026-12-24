@@ -249,7 +249,7 @@ fn jar_贴图从jar读进图集() {
 
         let cam = gfx::Camera { block: Default::default(), frac: Vec3::ZERO, view: Mat4::IDENTITY, fov_y: 1.2 };
         let m = adult_penguin();
-        let f = herd.frame(std::iter::once(&m), None, DVec3::ZERO, &cam, 1.0, 0.0, false, true, |_, _, _| (15, 0));
+        let f = herd.frame(std::iter::once(&m), &[], DVec3::ZERO, &cam, 1.0, 0.0, false, true, |_, _, _| (15, 0));
         assert_eq!(f.mobs.len(), 1, "这一帧应有这只企鹅的 1 个实例");
         let uv = f.mobs[0].uv;
         let mm = herd.modded().expect("应加载了模组生物");
