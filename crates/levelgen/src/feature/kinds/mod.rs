@@ -3,6 +3,7 @@
 mod mushroom;
 mod plants;
 mod select;
+mod tree;
 
 use std::sync::Arc;
 
@@ -84,6 +85,8 @@ pub(crate) fn parse<'a>(node: Node<'a>, l: &Loader<'a>) -> Result<Arc<dyn Featur
         "disk" => Arc::new(plants::Disk::parse(node, l)?),
         "huge_brown_mushroom" => Arc::new(mushroom::HugeMushroom::parse(node, l, false)?),
         "huge_red_mushroom" => Arc::new(mushroom::HugeMushroom::parse(node, l, true)?),
+        "tree" => Arc::new(tree::Tree::parse(node, l)?),
+        "fallen_tree" => Arc::new(tree::FallenTree::parse(node, l)?),
         "template" => Arc::new(TemplateFeature::parse(node, l)?),
         // 原版有、这一版不做的（design.md 的清单）：读得进来，放的时候什么也不做
         kind if UNDONE.contains(&kind) => {
