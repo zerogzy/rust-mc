@@ -56,4 +56,16 @@
 | 模组地物改不了没展开的地底 | 只读一段时没放开指定的区段 | sb `feature_added_to_one_biome` |
 | y < 0 的地下全黑，火把照不亮 | 着色器把 y < 0 写死成实心 | 试玩的截图；光照的单元测试只查到 CPU 这头 |
 
-最后一条之后，又在 `world`、`sim`、`client`、`jvmbridge`、`gfx`、`mods` 里搜了一遍 `WORLD_HEIGHT`、2048 和 y 与 0 的比较。剩下的有两种：只有真实地球走到的（`world/src/ore.rs`、`terrain_gen.rs`），和比的不是世界高度的（相对树根、相对列底、速度）。着色器这一处没有自动测试守着，靠 `terrain-play:vanilla` 的截图。
+## 变异检查
+
+每次用 Edit 只改坏一处，看过差异再跑，跑完还原。没改坏时全部通过。
+
+| 改坏的地方 | 结果 |
+|---|---|
+| 段以下不放基岩 | wt `bedrock_floor`、`same_as_levelgen` 失败 |
+| 放开地底区段时不清标记 | 原来没有测试失败。补了单元测试 `opened_sections_are_not_buried`，再改坏一次，它失败 |
+| 列里记的地表群系取错高度 | 没有测试失败：这个字段没有任何地方读，每列白算一次，删掉了。查群系直接问生成器，由 wt `biome_lookup` 守着 |
+
+## 高度的收尾搜索
+
+着色器那一条之后，又在 `world`、`sim`、`client`、`jvmbridge`、`gfx`、`mods` 里搜了一遍 `WORLD_HEIGHT`、2048 和 y 与 0 的比较。剩下的有两种：只有真实地球走到的（`world/src/ore.rs`、`terrain_gen.rs`），和比的不是世界高度的（相对树根、相对列底、速度）。着色器这一处没有自动测试守着，靠 `terrain-play:vanilla` 的截图。
