@@ -29,6 +29,7 @@
 - 全机 CPU 忙不忙用 `GetSystemTimes` 量，不按进程的 `TotalProcessorTime` 加总（中途退出的进程会把差值减成 0）；两种量法的数差一倍多，阈值不能混用。PowerShell 的 `[math]::Max(0, 3.7)` 得 4，写 `0.0`。
 - 每条 cargo 命令前面都固定加上 e2e.lock 的等锁循环（子代理的命令也带），不靠先看一眼。
 - 试玩视图模拟按键走 `App::bind_event`，不直接调 `Controller::act`；改了玩家操作前提的变更，收尾时把 main 上用到这个操作的别的视图一起重跑。
+- 试玩视图按游戏刻安排事情时，从加载完那一刻数起，用"离上次够几刻了"判断，不用 `刻数 % n == 0` 或 `== n`：机器忙时一帧走好几刻，会整个漏掉。
 - 改 `modtest`、`testkit` 的结构体前，先在 `crates mods` 里搜它的字面量；每组提交前跑 `cargo test --workspace --no-run`。
 - 一次点名几个 crate 跑 `cargo test` 加 `--no-fail-fast`，否则第一个失败的测试程序之后的都不跑，也不列出来。
 - `cargo test` 里 `--bins` 对所有 `-p` 生效，库包会被整个滤掉、不报错：`-p client --bins` 单独一条，库包另一条；数 `test result` 的行数。
