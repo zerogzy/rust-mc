@@ -38,4 +38,4 @@
 - `crates/modtest`：新文件 `src/commandhost.rs`，测试用的命令宿主。
 - `crates/client`：新文件 `src/vanilla_commands.rs`（宿主、存档、标题）；`commands.rs`、`camera.rs`、`session.rs`、`main.rs` 加必要的几行。
 - `tools/`：新目录 `命令导出/`，导出 id 清单的脚本。`tools/ci/test.ps1` 的本机清单加试点那个测试。
-- 存档：世界目录多一个 `commands.json`，没有它的旧存档照常读。
+- 存档：`world.json` 多一项 `commands`，没有它的旧存档照常读。
