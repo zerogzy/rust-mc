@@ -34,6 +34,12 @@ design.md 里写明不做的：带 Mixin 的 jar、Java 写的渲染器和界面
 
 切石机配方和战利品表的写法由变更 `mod-recipes-loot` 补（注意门的 jar 用的是 `condition`、`match_block`，不是 `conditions`、`block_state_property`）。
 
+六个 jar 里重写了、引擎还不会调的方法（启动时各写一条日志）：桥的 `animateTick`、`getSignal`、`isSignalSource`、`playerWillDestroy`；门、楼梯的 `playerWillDestroy`；栅栏的 `entityInside`；灯的 `animateTick`、`canSurvive`；屋顶的 `useShapeForLightOcclusion`。照字节码看，后果是：灯没有粒子；火把类的灯（`TikiTorch`、`TorchObject`）能放在悬空的地方；插了红石火把的铁轨桥（`Rail_Bridge`）不给红石信号，拆掉不还火把；带刺的栅栏不扎人；生存模式拆车库门的顶段、阳台栏杆时，类里另外掉的物品不掉。
+
+装着家具 jar 时 `minecraft:mineable/axe` 整个不加载，桥装的木制方块用斧头挖也会变慢；这是原有的问题，见 `docs/待办.md` 第 12 条。
+
+方块贴图最多 8192 张（四张数组），超过仍会在启动时退出。
+
 ## 收尾没做的
 
 - 照冲刺的临时例外，没派审查子代理，没做源码对照的逐条复查；自查记录在 `review.md`。
