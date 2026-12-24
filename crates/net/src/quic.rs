@@ -302,7 +302,8 @@ fn reason(e: Option<ConnectionError>, closing: Option<String>) -> CloseReason {
             let why = String::from_utf8_lossy(&c.reason).into_owned();
             if c.error_code == CODE_PROTOCOL { CloseReason::Protocol(format!("对方说：{why}")) } else { CloseReason::Remote(why) }
         }
-        Some(ConnectionError::TimedOut) => CloseReason::TimedOut,
+        // 本来就在关：原因是自己给的那个。
+        Some(ConnectionError::TimedOut) => closing.map_or(CloseReason::TimedOut, CloseReason::Local),
         Some(ConnectionError::LocallyClosed) => closing.map_or(CloseReason::Shutdown, CloseReason::Local),
         Some(e) => CloseReason::Lost(e.to_string()),
         None => CloseReason::Lost("连接没了".into()),
@@ -454,5 +455,17 @@ async fn datagrams_in(conn: &quinn::Connection, link: &Link) {
         }
         charge(&link.recv_bucket, b.len());
         let _ = link.inn.push(Channel::UNRELIABLE_INDEX, b.into());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `quinn` 的空闲时限和自己的 `Silence` 谁先到看机器，两条路给的原因要一样。
+    #[test]
+    fn timeout_while_closing_is_local() {
+        assert_eq!(reason(Some(ConnectionError::TimedOut), None), CloseReason::TimedOut);
+        assert_eq!(reason(Some(ConnectionError::TimedOut), Some("走了".into())), CloseReason::Local("走了".into()));
     }
 }
