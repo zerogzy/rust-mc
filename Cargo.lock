@@ -514,6 +514,7 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
+ "shaderpack",
  "sim",
  "windows-sys 0.61.2",
  "winit",
@@ -1272,6 +1273,7 @@ dependencies = [
  "raw-window-handle",
  "serde",
  "serde_json",
+ "shaderpack",
 ]
 
 [[package]]

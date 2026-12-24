@@ -11,6 +11,7 @@ pub mod lightvol;
 pub mod mem;
 pub mod mobs;
 pub mod models;
+pub mod pack;
 pub mod post;
 pub mod shadow;
 pub mod swapchain;
@@ -52,6 +53,8 @@ struct Frame {
     queries_written: bool,
     /// 这一帧录制时跑了几个光影模块。
     modules_ran: usize,
+    /// 这一帧是光影包画的。
+    by_pack: bool,
 }
 
 /// 一帧画完后的结果。
@@ -120,6 +123,9 @@ pub struct Renderer {
     blit: Blit,
     gui: gui::GuiRenderer,
     backdrop: backdrop::BackdropRenderer,
+    /// 选了光影包时用它画世界，和这一帧的情况
+    pack: Option<Box<pack::PackRenderer>>,
+    pack_scene: pack::Scene,
     ui: egui_ash_renderer::Renderer<egui_ash_renderer::allocator::DefaultAllocator>,
     ui_pool: vk::CommandPool,
     policy: PresentPolicy,
@@ -156,7 +162,7 @@ impl Renderer {
                 let fence = gpu.device.create_fence(&vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED), None)?;
                 let queries =
                     gpu.device.create_query_pool(&vk::QueryPoolCreateInfo::default().query_type(vk::QueryType::TIMESTAMP).query_count(QUERIES), None)?;
-                frames.push(Frame { pool, cmd, image_available, fence, queries, queries_written: false, modules_ran: 0 });
+                frames.push(Frame { pool, cmd, image_available, fence, queries, queries_written: false, modules_ran: 0, by_pack: false });
             }
 
             let mut terrain = Terrain::new(&gpu, assets)?;
@@ -210,6 +216,8 @@ impl Renderer {
                 blit,
                 gui,
                 backdrop,
+                pack: None,
+                pack_scene: Default::default(),
                 ui,
                 ui_pool,
                 policy,
@@ -334,6 +342,9 @@ impl Renderer {
                 );
             }
         }
+        if let Some(p) = &mut self.pack {
+            p.resize(&self.gpu, e, &self.terrain, hdr[0].view)?;
+        }
         self.targets = Some(Targets { albedo, normal, light, hdr, glass });
         Ok(())
     }
@@ -347,6 +358,27 @@ impl Renderer {
         self.rebuild_targets()?;
         self.needs_rebuild = false;
         Ok(())
+    }
+
+    /// 换光影包；`None` 是关掉，回到内置光影。出错时原来的不动。
+    pub fn set_pack(&mut self, source: Option<pack::PackSource>) -> Result<(), vk::Result> {
+        unsafe { self.gpu.device.device_wait_idle()? };
+        let new = source.map(|s| pack::PackRenderer::new(&self.gpu, &self.terrain, self.mobs.parts(), self.models.parts(), s)).transpose()?;
+        if let Some(mut old) = std::mem::replace(&mut self.pack, new.map(Box::new)) {
+            old.destroy(&self.gpu);
+        }
+        self.terrain.extra_depth_usage = if self.pack.is_some() { vk::ImageUsageFlags::TRANSFER_SRC } else { vk::ImageUsageFlags::empty() };
+        self.terrain.resize(&self.gpu, self.swapchain.extent)?;
+        self.rebuild_targets()
+    }
+
+    pub fn pack_name(&self) -> Option<&str> {
+        self.pack.as_ref().map(|p| p.name())
+    }
+
+    /// 光影包这一帧要知道的；没选包时不用给。
+    pub fn set_pack_scene(&mut self, scene: pack::Scene) {
+        self.pack_scene = scene;
     }
 
     /// 下一帧连界面一起截下来，过两帧用 take_shot 取。
@@ -423,7 +455,7 @@ impl Renderer {
                     let per: Vec<f32> = (0..f.modules_ran).map(|k| ms(ts[2 + 2 * k], ts[3 + 2 * k])).collect();
                     self.post.read_timings(&per);
                     let mut m = [0u64; STAGES.len()];
-                    if f.modules_ran > 0 && dev.get_query_pool_results(f.queries, MARK, &mut m, vk::QueryResultFlags::TYPE_64).is_ok() {
+                    if (f.modules_ran > 0 || f.by_pack) && dev.get_query_pool_results(f.queries, MARK, &mut m, vk::QueryResultFlags::TYPE_64).is_ok() {
                         let mut from = ts[0];
                         for (sum, t) in self.stage_sum.0.iter_mut().zip(m) {
                             *sum += ms(from, t) as f64;
@@ -484,7 +516,15 @@ impl Renderer {
             mark(0);
             let mut final_hdr = None;
             self.frames[fi].modules_ran = 0;
-            if let Some((input, env)) = world {
+            self.frames[fi].by_pack = self.pack.is_some() && world.is_some();
+            if let (Some(p), Some((input, _))) = (&mut self.pack, world) {
+                self.mobs.prepare(fi, &input.mobs);
+                self.models.prepare(&self.gpu, cmd, fi, &input.models)?;
+                let hdr = &self.targets.as_ref().expect("targets").hdr[0];
+                let others = pack::Others { mobs: &self.mobs, models: &self.models, entities: self.entities.as_ref(), gui: self.gui.atlas_view() };
+                p.record(&self.gpu, cmd, fi, &mut self.terrain, others, input, &self.pack_scene, hdr.view, &mark);
+                final_hdr = Some(0);
+            } else if let Some((input, env)) = world {
                 for img in [albedo, normal, light] {
                     image_barrier(
                         &dev,
@@ -519,7 +559,7 @@ impl Renderer {
                     (&self.models, &input.models.casters),
                 );
                 mark(1);
-                self.terrain.record_frame(&dev, cmd, fi, gviews, extent, input, |k| mark(2 + k));
+                self.terrain.record_frame(&dev, cmd, fi, gviews, extent, input, None, |k| mark(2 + k));
                 let aspect = extent.width as f32 / extent.height.max(1) as f32;
                 let plain_view_proj = input.camera.view_proj(aspect);
                 let jit = glam::Mat4::from_translation(glam::Vec3::new(input.jitter[0], input.jitter[1], 0.0));
@@ -578,7 +618,7 @@ impl Renderer {
                 if has_glass {
                     let glass = &self.targets.as_ref().expect("targets").glass;
                     glass.record(&dev, cmd, || {
-                        self.terrain.record_glass(&dev, cmd, fi, input);
+                        self.terrain.record_glass(&dev, cmd, fi, input, None);
                         if let Some(er) = &self.entities
                             && counts.1 > 0
                         {
@@ -737,6 +777,9 @@ impl Drop for Renderer {
         self.shadow.destroy(&self.gpu);
         self.gui.destroy(&self.gpu);
         self.backdrop.destroy(&self.gpu);
+        if let Some(p) = &mut self.pack {
+            p.destroy(&self.gpu);
+        }
         self.terrain.destroy(&self.gpu);
         if let Some(e) = &self.entities {
             e.destroy(&self.gpu);

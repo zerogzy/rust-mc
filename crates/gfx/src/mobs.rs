@@ -80,7 +80,7 @@ impl MobRenderer {
         use vk::BufferUsageFlags as U;
         use vk::DescriptorType as T;
         let dev = &gpu.device;
-        let vertices = Buffer::new(gpu, m.vertices.len() as u64, U::VERTEX_BUFFER | U::TRANSFER_DST, Location::Device)?;
+        let vertices = Buffer::new(gpu, m.vertices.len() as u64, U::VERTEX_BUFFER | U::STORAGE_BUFFER | U::TRANSFER_DST, Location::Device)?;
         let mobs = Buffer::new(gpu, (MAX_MOBS * std::mem::size_of::<MobInstance>() * 2) as u64, U::STORAGE_BUFFER, Location::Upload)?;
         let bones = Buffer::new(gpu, (MAX_BONES * 48 * 2) as u64, U::STORAGE_BUFFER, Location::Upload)?;
         let staging = Buffer::new(gpu, (m.vertices.len() + m.skins.pixels.len()) as u64, U::TRANSFER_SRC, Location::Upload)?;
@@ -98,7 +98,7 @@ impl MobRenderer {
                     .array_layers(1)
                     .samples(vk::SampleCountFlags::TYPE_1)
                     .tiling(vk::ImageTiling::OPTIMAL)
-                    .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST),
+                    .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::TRANSFER_SRC),
                 None,
             )?;
             let req = dev.get_image_memory_requirements(image);
@@ -172,6 +172,16 @@ impl MobRenderer {
             let atlas = [1.0 / extent.width as f32, 1.0 / extent.height as f32];
             Ok(Self { vertices, mobs, bones, image, memory, view, sampler, set_layout, pool, sets, layout, color, shadow, atlas })
         }
+    }
+
+    /// 光影包自己展开用：顶点、实例和骨头的缓冲（后两个带一帧占多少字节）。
+    pub fn parts(&self) -> (&Buffer, (&Buffer, u64), (&Buffer, u64)) {
+        (&self.vertices, (&self.mobs, (MAX_MOBS * std::mem::size_of::<MobInstance>()) as u64), (&self.bones, (MAX_BONES * 48) as u64))
+    }
+
+    /// 皮肤图集和它的边长倒数。
+    pub fn skins(&self) -> (vk::Image, [f32; 2]) {
+        (self.image, self.atlas)
     }
 
     /// 写这一帧的骨头和动物。

@@ -12,6 +12,7 @@ testmods = []
 [dependencies]
 image-webp = "0.2"
 gfx.workspace = true
+shaderpack.workspace = true
 audio = { path = "../audio" }
 geo = { path = "../geo" }
 world.workspace = true
