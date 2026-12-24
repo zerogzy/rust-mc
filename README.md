@@ -49,6 +49,7 @@ cargo test -p sim          # 测某个 crate
 | `bench_hooks` | 事件总线的基准程序（`cargo run --release -p bench_hooks`），不进 `cargo test` |
 | `world` | 方块、区块、地形生成、网格化、光照、区块流式加载 |
 | `earth` | 真实地球地形数据 |
+| `levelgen` | 原版 26.3 地形的噪声、群系、地表规则，读官方 jar；还没接进游戏。对照数据用 `tools/地形导出/导出.sh` 重新导出。基准：`cargo run --release -p levelgen --bin bench_levelgen -- <官方 jar>` |
 | `structure` | 原版 26.3 的结构模板、拼图拼接、选址、改地形的密度，读官方 jar 和数据包；还没接进游戏。基准：`cargo run -p structure --release --example bench_structure` |
 | `gfx` | Vulkan 渲染和光影模块 |
 | `assets` | 从官方 jar 读取并烘焙贴图、模型 |
