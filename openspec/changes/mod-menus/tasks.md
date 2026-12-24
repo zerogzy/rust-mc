@@ -51,7 +51,7 @@
 - [x] 6.1 试玩视图：`--ui-test mod-menus-play:hopper`（柜台上放漏斗、扔进东西、打开柜台看见）走真实输入；模组菜单的画面用装了测试模组的离屏截图。验证：命令能跑完、出截图。
 - [x] 6.2 自查一次，写 `review.md`：场景对照表（规格的每个场景对应哪个测试）；通读 `git diff origin/main...HEAD` 找会崩的、坏存档的、展示看得出来的；抽查 jar 数值。查出这三类就返工，别的记 `debt.md`。验证：表里的场景数和规格一样，没有空着的。
 - [x] 6.3 写 `debt.md`：design.md 的 Non-Goals 11 条和做的时候发现的。`docs/总纲/计划.md`「进度」的「模组接口」末尾加一行，单独提交；踩坑记录有就写。验证：11 条都在。
-- [ ] 6.4 拿 `merge.lock`，`git merge origin/main`，再跑全量测试两半：推分支等 CI（按完整哈希找运行），本机 `pwsh tools/ci/test.ps1 -Local`。推之前看 `git log --stat origin/main..HEAD`。验证：两半在同一个提交上都过。
-- [ ] 6.5 端到端：`cargo build --release --workspace`，看 `client.exe` 的修改时间；跑 6.1 的视图和展示清单的 16 个视图（`demo\run.ps1 -Root <本 worktree> -Who mod-menus`），逐张看截图；和 main 对照跑一次 `bench_hooks` 四项和客户端 `--bench`，记进 `bench.md`。跑之前拿 `e2e.lock`。验证：截图符合规格，没有一项比 main 慢 1.5 倍以上。
-- [ ] 6.6 归档（`/openspec-archive-change mod-menus`），照 `docs/冲刺.md` 的步骤合回 main、推送、删分支和 `merge.lock`。验证：`origin/main` 上有合并提交，两个新能力在 `openspec/specs/` 里。
+- [x] 6.4 拿 `merge.lock`，`git merge origin/main`，再跑全量测试两半：推分支等 CI（按完整哈希找运行），本机 `pwsh tools/ci/test.ps1 -Local`。推之前看 `git log --stat origin/main..HEAD`。验证：两半在同一个提交上都过。
+- [x] 6.5 端到端：`cargo build --release --workspace`，看 `client.exe` 的修改时间；跑 6.1 的视图和展示清单的 16 个视图（`demo\run.ps1 -Root <本 worktree> -Who mod-menus`），逐张看截图；和 main 对照跑一次 `bench_hooks` 四项和客户端 `--bench`，记进 `bench.md`。跑之前拿 `e2e.lock`。验证：截图符合规格，没有一项比 main 慢 1.5 倍以上。
+- [x] 6.6 归档（`/openspec-archive-change mod-menus`），照 `docs/冲刺.md` 的步骤合回 main、推送、删分支和 `merge.lock`。验证：`origin/main` 上有合并提交，两个新能力在 `openspec/specs/` 里。
 - [ ] 6.7 收尾说明：做了什么；和冲刺文档不一样的两处；要用户定的事；怎么演示；欠的账。
