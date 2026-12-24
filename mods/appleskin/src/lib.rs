@@ -3,7 +3,7 @@
 //! - HUD：六个层（[`hud`]），照 `squeek.appleskin.client.HUDOverlayHandler.register` 的先后注册；每刻的闪烁照 `onClientTick`。
 //! - 食物提示框（[`tooltip`]）：照 `TooltipOverlayHandler`。
 //! - 食物数据（[`food`]）：照 `squeek.appleskin.helpers.FoodHelper`。
-//! - 配置固定为 `ModConfig` 的默认值（[`config`]）。
+//! - 配置 `appleskin-client.toml`（[`config`]）：照 `squeek.appleskin.ModConfig`。
 //!
 //! 贴图（`appleskin:textures/icons.png`、精灵 `appleskin:tooltip_hunger_outline`）和语言文件从 `run/mods/` 里的 jar 读。
 
@@ -24,10 +24,11 @@ pub const JAR_VERSION: &str = "3.0.10+mc26.3";
 /// 声明从 jar 读资源，注册六个 HUD 层、客户端每刻处理器和提示框处理器。
 pub fn init(r: &mut Registrar) {
     r.resources_from_jar(JAR_VERSION);
-    let state = hud::Shared::default();
+    let cfg = config::Config::register(r);
+    let state = hud::State::shared(cfg.clone());
     hud::register(r, &state);
     // `HUDOverlayHandler.onClientTick`
     r.on_client_tick(move |_| hud::lock(&state).on_client_tick());
     // `TooltipOverlayHandler.gatherTooltips`
-    r.on_gather_tooltip(tooltip::gather);
+    r.on_gather_tooltip(move |ev| tooltip::gather(&cfg, ev));
 }

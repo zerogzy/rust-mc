@@ -241,6 +241,8 @@ pub trait ContainerScreen {
     fn slot_count(&self) -> usize;
     /// 位置 (x, y) 下面是哪一格；不在格子上是 `None`。
     fn slot_under_mouse(&self, x: f64, y: f64) -> Option<usize>;
+    /// 这一格的纵坐标（照 `Slot.y`，越往下越大）。只用来比上下。
+    fn slot_y(&self, slot: usize) -> i32;
     /// 一格里的物品。
     fn stack(&self, slot: usize) -> Option<Stack>;
     /// 手上拿着的物品（照 `menu.getCarried`）。

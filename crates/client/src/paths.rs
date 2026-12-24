@@ -35,6 +35,11 @@ pub fn mods() -> PathBuf {
     ROOT.join("run").join("mods")
 }
 
+/// 模组配置：`run\config\`（不进 git；mod-config-commands）。第一次加载配置时建；命令行 `--config` 能换，见 [`crate::modconfig::dir`]。
+pub fn config() -> PathBuf {
+    ROOT.join("run").join("config")
+}
+
 /// 存档：`run\saves\<世界名>\`。
 pub fn saves() -> PathBuf {
     RUN.join("saves")
