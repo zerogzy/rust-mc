@@ -1,3 +1,7 @@
+## Purpose
+
+事件处理器读写世界的手段：只读地读方块实体；用命令把一格整个拿走、把一格连同方块实体摆回去、去掉玩家的效果、放声音、让玩家挥手、把生物拿走和放回。命名和语义照原版 26.3 的 `Level`、`BlockEntity`、`LivingEntity`、`ServerLevel`。
+
 ## ADDED Requirements
 
 ### Requirement: 处理器读方块实体

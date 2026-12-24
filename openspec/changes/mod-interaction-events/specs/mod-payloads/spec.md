@@ -1,3 +1,7 @@
+## Purpose
+
+模组注册客户端发给服务端的消息，在客户端那边发出，下一个世界刻交给服务端的处理器。照 NeoForge `PayloadRegistrar.playToServer`、`ClientPacketDistributor.sendToServer`；单进程里不编码、不走网络。
+
 ## ADDED Requirements
 
 ### Requirement: 注册客户端到服务端的消息
