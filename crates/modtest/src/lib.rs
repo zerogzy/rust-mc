@@ -38,6 +38,8 @@ pub mod testfood;
 pub use testfood::{clear_tonic_calls, tonic_calls};
 pub use testmod::{COUNTER, Call, SAVES, SCRATCH, calls, clear_calls, counter, saves, scratch, toggle_also_sets};
 pub mod testbe;
+pub mod testfx;
+pub use testfx::{FxCall, clear_fx_calls, fx_calls};
 pub mod testmenu;
 pub mod testcap;
 pub mod testconfig;
@@ -114,6 +116,7 @@ fn init_a(r: &mut Registrar) {
     testmod::register(r);
     testfood::register(r);
     testbe::register(r);
+    testfx::register(r);
     testmenu::register(r);
     testcap::register(r);
     testaction::register(r);
@@ -345,6 +348,7 @@ impl Game {
             let env = self.env();
             // 像 client：处理器交出的生物拿走、放回在生物更新之前（mod-interaction-events D11）
             self.mobs.run_level_cmds(&mut self.lv);
+            self.mobs.run_effect_cmds(&self.world, &env, &mut self.lv);
             self.mobs.tick(&self.world, &env);
         }
     }
@@ -484,6 +488,8 @@ impl Game {
             self.lv.events.extend(f.cmds.into_iter().map(Ev::Cmd));
             // 生物命令最迟在下一刻的生物更新之前生效；tick 不走生物更新，在这里做掉（mod-interaction-events D11）
             self.mobs.run_level_cmds(&mut self.lv);
+            let env = self.env();
+            self.mobs.run_effect_cmds(&self.world, &env, &mut self.lv);
             let center = self.player.pos.floor().as_ivec3();
             let l = self.lv.tick(&self.world, center, 2);
             self.world.write(l);
@@ -563,6 +569,10 @@ impl Game {
                 // 像 client 的 hooks::apply（mod-interaction-events D10）
                 Cmd::RemoveEffect(e) => self.player.remove_effect(e),
                 Cmd::Swing { offhand } => self.lv.events.push(Ev::Swing { offhand }),
+                // mod-effects-particles D4、D8
+                Cmd::Potion(e, ticks, amp) => self.player.affect(e, ticks, amp),
+                Cmd::AddEffect(e) => self.player.add_effect(e),
+                Cmd::Freeze(n) => self.player.vitals.frozen = n,
                 _ => {}
             }
         }
@@ -575,6 +585,7 @@ impl Game {
     pub fn respawn(&mut self) {
         let mut keep = std::mem::take(&mut self.player.attachments);
         // 重生事件：筛之前留一份旧位置和旧附件，下一刻 tick 触发（mod-interaction-events D6）
+        self.lv.forget_player_cmds();
         self.life.respawned(self.player.pos, keep.clone());
         keep.on_death();
         self.player = Player::new(DVec3::new(0.5, 64.0, 0.5), self.player.mode);
