@@ -1,0 +1,447 @@
+//! 把一个包的光栅程序全部翻译成 SPIR-V。
+
+use crate::directives::Target;
+use crate::glsl::lower::{Family, Gather, Module, SamplerUse, Setup, lower};
+use crate::glsl::parse::parse;
+use crate::glsl::print::{self, Link, link, print, std140};
+use crate::glsl::types::Scalar;
+use crate::glsl::{PUSH, TRANSFORM, VERTEX_INPUTS};
+use crate::{CompareFunc, Pack, Program, ProgramSet, Stage, TextureStage};
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// 绑定布局的约定（design.md D4）。
+pub const FRAME_SET: u32 = 0;
+pub const FRAME_BINDING: u32 = 0;
+pub const TRANSFORM_BINDING: u32 = 1;
+pub const SAMPLER_SET: u32 = 1;
+
+/// uniform 块里的一个成员。`ty` 是包看到的类型（`bool` 存成 `int`）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Member {
+    pub name: String,
+    pub ty: String,
+    /// 数组长度，不是数组是 `None`
+    pub count: Option<u32>,
+    pub offset: u32,
+    pub size: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockLayout {
+    pub members: Vec<Member>,
+    pub size: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SamplerKind {
+    Float,
+    Int,
+    Uint,
+    /// `sampler2DShadow`
+    Shadow,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SamplerBinding {
+    pub name: String,
+    /// 1、2、3 维；`cube` 是 6
+    pub dim: u32,
+    pub array: bool,
+    pub kind: SamplerKind,
+    /// set 1 里图像的绑定号，采样器是它加 1
+    pub binding: u32,
+    pub stages: Vec<Stage>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VertexInput {
+    /// `iris_Position`、`iris_UV0`、`iris_UV2`、`iris_Color`、`iris_Normal`、`mc_Entity`、`at_tangent` 等
+    pub name: String,
+    /// 固定表里的位置，见 [`crate::glsl::VERTEX_INPUTS`]
+    pub location: u32,
+    pub ty: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FragmentOutput {
+    pub location: u32,
+    pub target: Target,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DepthMode {
+    /// 主画面：近处 1、远处 0
+    Reversed,
+    /// 阴影：近处 0、远处 1
+    Forward,
+}
+
+/// 建管线要知道的。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Manifest {
+    /// 用到的每帧 uniform 的名字；布局是整个包共用的 [`Translated::frame`]
+    pub frame_uniforms: Vec<String>,
+    /// 用到的变换块（[`transform_layout`]）成员
+    pub transform_uniforms: Vec<String>,
+    /// 用到的 push constant（[`push_layout`]）成员
+    pub push_uniforms: Vec<String>,
+    pub samplers: Vec<SamplerBinding>,
+    pub inputs: Vec<VertexInput>,
+    pub outputs: Vec<FragmentOutput>,
+    pub depth: DepthMode,
+    /// 有 alpha 测试时的比较方式；参考值在 push constant 的 `iris_currentAlphaTest` 里
+    pub alpha_test: Option<crate::CompareFunc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TranslatedProgram {
+    pub vertex: Vec<u32>,
+    pub fragment: Vec<u32>,
+    /// 中间产物：规整过的 Vulkan GLSL，查问题用
+    pub vertex_glsl: String,
+    pub fragment_glsl: String,
+    pub manifest: Manifest,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Outcome {
+    Ok(Box<TranslatedProgram>),
+    /// 用到的不支持的功能，例如 `几何着色器`、`计算着色器`、`SSBO`、`自定义图像`
+    Unsupported(Vec<String>),
+    Error(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Translated {
+    /// set 0 binding 0
+    pub frame: BlockLayout,
+    /// 键是 [`crate::Program::path`]；关掉的程序不在里面
+    pub programs: BTreeMap<String, Outcome>,
+}
+
+/// 一个阶段处理好的，还没有输出。
+struct Half {
+    module: Module,
+}
+
+struct Ready {
+    vertex: Half,
+    fragment: Half,
+    links: Vec<Link>,
+    samplers: Vec<SamplerUse>,
+}
+
+/// 用全部线程翻译。
+pub fn translate(pack: &Pack) -> Translated {
+    translate_with(pack, 0)
+}
+
+/// 工作线程的栈。语法树、naga 的前端都是递归的，层数有上限，栈给够（只占地址，用到才占内存）。
+pub(crate) const STACK: usize = 256 << 20;
+
+/// `threads` 是 0 时用全部线程。
+pub fn translate_with(pack: &Pack, threads: usize) -> Translated {
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).stack_size(STACK).build();
+    match pool {
+        Ok(p) => p.install(|| run(pack)),
+        Err(e) => {
+            let programs = raster(pack).map(|(_, p)| (p.path(), Outcome::Error(format!("开不了线程：{e}")))).collect();
+            Translated { frame: BlockLayout::default(), programs }
+        }
+    }
+}
+
+/// 要翻译的程序：没关掉、有片元或者计算着色器。
+fn raster(pack: &Pack) -> impl Iterator<Item = (&ProgramSet, &Program)> {
+    pack.sets.values().flat_map(|s| {
+        s.programs.values().filter(|p| p.enabled && (p.stages.contains_key(&Stage::Fragment) || !p.compute.is_empty())).map(move |p| (s, p))
+    })
+}
+
+fn run(pack: &Pack) -> Translated {
+    let mut custom = BTreeMap::new();
+    let known: BTreeSet<String> = pack.custom_uniforms().names().map(str::to_string).collect();
+    for c in pack.properties.custom.iter().filter(|c| c.is_uniform && known.contains(&c.name)) {
+        custom.insert(c.name.clone(), c.ty.clone());
+    }
+    let list: Vec<&Program> = raster(pack).map(|p| p.1).collect();
+    // 第一遍：处理全部程序，收集用到的每帧 uniform
+    let first: Vec<Result<Ready, Outcome>> = list.par_iter().map(|p| guard(|| prepare(pack, p, &custom))).collect();
+    let mut members: BTreeMap<&str, &str> = BTreeMap::new();
+    for r in first.iter().flatten() {
+        for m in [&r.vertex.module, &r.fragment.module] {
+            members.extend(m.frame.iter().map(|(a, b)| (a.as_str(), b.as_str())));
+        }
+    }
+    let frame = std140(members);
+    // 第二遍：按整个包共用的布局输出
+    let programs = list
+        .par_iter()
+        .zip(&first)
+        .map(|(p, r)| {
+            let out = match r {
+                Ok(r) => guard(|| finish(pack, p, r, &frame)).map_or_else(|o| o, |t| Outcome::Ok(Box::new(t))),
+                Err(o) => o.clone(),
+            };
+            (p.path(), out)
+        })
+        .collect();
+    Translated { frame, programs }
+}
+
+/// 程序里的 bug 或者 naga 的崩溃只坏一个程序。
+fn guard<T>(f: impl FnOnce() -> Result<T, Outcome>) -> Result<T, Outcome> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|e| {
+        let s = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()));
+        Err(Outcome::Error(format!("翻译器崩了：{}", s.unwrap_or_default())))
+    })
+}
+
+/// 阴影程序：正向深度（CommonTransformer.isShadowPass）。
+fn is_shadow(name: &str) -> bool {
+    name == "shadow" || name.starts_with("shadow_") || name == "dh_shadow"
+}
+
+fn family(name: &str) -> Family {
+    if name.starts_with("dh_") {
+        Family::Distant
+    } else if name.starts_with("gbuffers_") || is_shadow(name) {
+        Family::Geometry
+    } else {
+        Family::Fullscreen
+    }
+}
+
+fn texture_stage(name: &str) -> TextureStage {
+    match crate::programs::numbered(name).map(|n| n.0) {
+        Some("setup") => TextureStage::Setup,
+        Some("begin") => TextureStage::Begin,
+        Some("shadowcomp") => TextureStage::ShadowComp,
+        Some("prepare") => TextureStage::Prepare,
+        Some("deferred") => TextureStage::Deferred,
+        Some(_) => TextureStage::Composite,
+        None if name == "final" => TextureStage::Composite,
+        None => TextureStage::Gbuffers,
+    }
+}
+
+fn prepare(pack: &Pack, p: &Program, custom: &BTreeMap<String, String>) -> Result<Ready, Outcome> {
+    let mut missing = Vec::new();
+    if p.stages.contains_key(&Stage::Geometry) {
+        missing.push("几何着色器".to_string());
+    }
+    if p.stages.contains_key(&Stage::TessControl) || p.stages.contains_key(&Stage::TessEval) {
+        missing.push("曲面细分着色器".into());
+    }
+    if !p.stages.contains_key(&Stage::Fragment) {
+        missing.push("计算着色器".into());
+    }
+    if !missing.is_empty() {
+        return Err(Outcome::Unsupported(missing));
+    }
+    let stage = texture_stage(&p.name);
+    let mut overridden: BTreeSet<String> = pack.properties.custom_textures.keys().cloned().collect();
+    overridden.extend(pack.properties.textures.iter().filter(|t| t.stage == stage).map(|t| t.sampler.clone()));
+    let half = |stage: Stage| -> Result<Half, Outcome> {
+        let text = match p.stages.get(&stage) {
+            Some(Ok(t)) => t,
+            Some(Err(e)) => return Err(Outcome::Error(e.0.clone())),
+            None => return Err(Outcome::Error("没有顶点着色器".into())),
+        };
+        let text = crate::pp::preprocess(text, &pack.defines).map_err(|e| Outcome::Error(e.0))?.text;
+        let setup = Setup { stage, family: family(&p.name), shadow: is_shadow(&p.name), overridden: &overridden, custom };
+        let module = parse(&text).and_then(|u| lower(&u, &setup)).map_err(|f| {
+            let at = f.pos.and_then(|p| text.lines.get(p as usize)).map(|l| format!("{}:{}: ", l.file, l.line)).unwrap_or_default();
+            if f.unsupported { Outcome::Unsupported(vec![format!("{}（{at}用到）", f.message)]) } else { Outcome::Error(format!("{at}{}", f.message)) }
+        })?;
+        Ok(Half { module })
+    };
+    let (vertex, fragment) = (half(Stage::Vertex)?, half(Stage::Fragment)?);
+    let links = link(&vertex.module, &fragment.module).map_err(|f| Outcome::Error(f.message))?;
+    let mut samplers: Vec<SamplerUse> = vertex.module.samplers.iter().chain(&fragment.module.samplers).cloned().collect();
+    samplers.sort();
+    samplers.dedup();
+    Ok(Ready { vertex, fragment, links, samplers })
+}
+
+fn finish(pack: &Pack, p: &Program, r: &Ready, frame: &BlockLayout) -> Result<TranslatedProgram, Outcome> {
+    let shadow = is_shadow(&p.name);
+    let (v, f) = (&r.vertex.module, &r.fragment.module);
+    let target = |i: u32| {
+        if p.name == "final" {
+            return (i == 0).then_some(Target::Screen);
+        }
+        let n = *p.directives.draw_buffers.get(i as usize)?;
+        Some(if shadow || p.name.starts_with("shadowcomp") { Target::ShadowColor(n) } else { Target::Color(n) })
+    };
+    let outputs: Vec<FragmentOutput> = f.outputs.keys().filter_map(|i| Some(FragmentOutput { location: *i, target: target(*i)? })).collect();
+    let alpha_test = match pack.properties.alpha_test.get(&p.name) {
+        _ if family(&p.name) != Family::Geometry || f.alpha.is_none() => None,
+        Some(t) => Some(t.func).filter(|f| *f != CompareFunc::Always),
+        None => Some(CompareFunc::Greater),
+    };
+    let kept: BTreeSet<u32> = outputs.iter().map(|o| o.location).collect();
+    let text = |m: &Module, vertex: bool| {
+        print(m, &print::Target { vertex, links: &r.links, frame, samplers: &r.samplers, shadow, outputs: &kept, alpha_test })
+    };
+    let (vertex_glsl, fragment_glsl) = (text(v, true), text(f, false));
+    let spirv = |glsl: &str, stage: Stage, m: &Module| {
+        compile(glsl, stage, m).map_err(|e| Outcome::Error(format!("{} 翻译出来的 GLSL 编不过：{e}", if stage == Stage::Vertex { "顶点着色器" } else { "片元着色器" })))
+    };
+    let (vertex, fragment) = (spirv(&vertex_glsl, Stage::Vertex, v)?, spirv(&fragment_glsl, Stage::Fragment, f)?);
+    let union = |a: BTreeSet<String>, b: BTreeSet<String>| a.union(&b).cloned().collect::<Vec<_>>();
+    let mut push: BTreeSet<String> = f.push.clone();
+    if alpha_test.is_some() {
+        push.insert("iris_currentAlphaTest".into());
+    }
+    let manifest = Manifest {
+        frame_uniforms: union(v.frame.keys().cloned().collect(), f.frame.keys().cloned().collect()),
+        transform_uniforms: union(v.transform.clone(), f.transform.clone()),
+        push_uniforms: union(v.push.clone(), push),
+        samplers: r
+            .samplers
+            .iter()
+            .enumerate()
+            .map(|(i, s)| SamplerBinding {
+                name: s.name.clone(),
+                dim: s.ty.dim,
+                array: s.ty.array,
+                kind: match (s.ty.shadow, s.ty.kind) {
+                    (true, _) => SamplerKind::Shadow,
+                    (_, Scalar::Int) => SamplerKind::Int,
+                    (_, Scalar::Uint) => SamplerKind::Uint,
+                    _ => SamplerKind::Float,
+                },
+                binding: i as u32 * 2,
+                stages: [(Stage::Vertex, v), (Stage::Fragment, f)].iter().filter(|m| m.1.samplers.contains(s)).map(|m| m.0).collect(),
+            })
+            .collect(),
+        inputs: v.inputs.iter().map(|i| VertexInput { name: VERTEX_INPUTS[*i].0.into(), location: *i as u32, ty: VERTEX_INPUTS[*i].1.into() }).collect(),
+        outputs,
+        depth: if shadow { DepthMode::Forward } else { DepthMode::Reversed },
+        alpha_test,
+    };
+    Ok(TranslatedProgram { vertex, fragment, vertex_glsl, fragment_glsl, manifest })
+}
+
+/// 规整过的 GLSL → SPIR-V 1.3。
+fn compile(glsl: &str, stage: Stage, m: &Module) -> Result<Vec<u32>, String> {
+    use naga::front::glsl::{Frontend, Options};
+    let stage = if stage == Stage::Vertex { naga::ShaderStage::Vertex } else { naga::ShaderStage::Fragment };
+    let mut ir = Frontend::default().parse(&Options::from(stage), glsl).map_err(|e| {
+        let lines: Vec<String> = e.errors.iter().take(4).map(|e| format!("第 {} 行：{}", e.location(glsl).map_or(0, |l| l.line_number), e.kind)).collect();
+        lines.join("；")
+    })?;
+    for (i, g) in m.gathers.iter().enumerate() {
+        gather(&mut ir, i, g).ok_or("gather 换不进去")?;
+    }
+    // noperspective 在 Vulkan 里总是能用的
+    let caps = naga::valid::Capabilities::IMMEDIATES | naga::valid::Capabilities::LINEAR_INTERPOLATION;
+    let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps).validate(&ir).map_err(|e| {
+        let mut s = e.to_string();
+        let mut c: Option<&dyn std::error::Error> = std::error::Error::source(e.as_inner());
+        while let Some(x) = c {
+            s = format!("{s}：{x}");
+            c = x.source();
+        }
+        s
+    })?;
+    // 不翻 y、不改深度（translate 自己换算过），不加循环上限
+    let options =
+        naga::back::spv::Options { lang_version: (1, 3), flags: naga::back::spv::WriterFlags::empty(), force_loop_bounding: false, ..Default::default() };
+    naga::back::spv::write_vec(&ir, &info, &options, None).map_err(|e| e.to_string())
+}
+
+/// naga 的 GLSL 前端没有 textureGather，中间表示里有：把占位的函数换成真的。
+fn gather(ir: &mut naga::Module, i: usize, g: &Gather) -> Option<()> {
+    use naga::{Block, Expression, Literal, Span, Statement, SwizzleComponent};
+    let name = format!("iris_gather{i}");
+    let f = ir.functions.iter_mut().map(|f| f.1).find(|f| f.name.as_ref() == Some(&name))?;
+    let (image, sampler) = f.expressions.iter().find_map(|(_, e)| match e {
+        Expression::ImageSample { image, sampler, .. } => Some((f.expressions[*image].clone(), f.expressions[*sampler].clone())),
+        _ => None,
+    })?;
+    let offset = match g.offset {
+        Some(o) => {
+            let i32_ = ir.types.insert(
+                naga::Type { name: None, inner: naga::TypeInner::Vector { size: naga::VectorSize::Bi, scalar: naga::Scalar::I32 } },
+                Span::UNDEFINED,
+            );
+            Some((i32_, o))
+        }
+        None => None,
+    };
+    let mut e = naga::Arena::new();
+    let mut body = Block::new();
+    let image = e.append(image, Span::UNDEFINED);
+    let sampler = e.append(sampler, Span::UNDEFINED);
+    let coordinate = e.append(Expression::FunctionArgument(0), Span::UNDEFINED);
+    let depth_ref = (f.arguments.len() > 1).then(|| e.append(Expression::FunctionArgument(1), Span::UNDEFINED));
+    let offset = offset.map(|(ty, o)| {
+        let components = o.map(|v| e.append(Expression::Literal(Literal::I32(v)), Span::UNDEFINED)).to_vec();
+        e.append(Expression::Compose { ty, components }, Span::UNDEFINED)
+    });
+    let part = [SwizzleComponent::X, SwizzleComponent::Y, SwizzleComponent::Z, SwizzleComponent::W][g.component as usize];
+    let start = e.len();
+    let sample = Expression::ImageSample {
+        image,
+        sampler,
+        gather: Some(part),
+        coordinate,
+        array_index: None,
+        offset,
+        level: naga::SampleLevel::Zero,
+        depth_ref,
+        clamp_to_edge: false,
+    };
+    let value = e.append(sample, Span::UNDEFINED);
+    body.push(Statement::Emit(e.range_from(start)), Span::UNDEFINED);
+    body.push(Statement::Return { value: Some(value) }, Span::UNDEFINED);
+    f.expressions = e;
+    f.body = body;
+    f.local_variables.clear();
+    f.named_expressions.clear();
+    Some(())
+}
+
+/// 变换块的固定布局：set 0 binding 1。
+pub fn transform_layout() -> BlockLayout {
+    std140(TRANSFORM.iter().copied())
+}
+
+/// push constant 的固定布局。
+pub fn push_layout() -> BlockLayout {
+    std140(PUSH.iter().copied())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn noperspective_varyings_compile() {
+        let fsh = "#version 130\nnoperspective in vec2 uv;\nvoid main() { gl_FragData[0] = vec4(uv, 0.0, 1.0); }";
+        let vsh = "#version 130\nnoperspective out vec2 uv;\nvoid main() { gl_Position = ftransform(); uv = gl_Vertex.xy; }";
+        let files = [("composite.vsh", vsh), ("composite.fsh", fsh)].map(|(n, s)| (n, s.as_bytes().to_vec()));
+        let source = crate::Source::from_files("t", files);
+        let pack = Pack::load(&source, &BTreeMap::new(), &crate::Env::default()).unwrap();
+        match &translate_with(&pack, 1).programs["composite"] {
+            Outcome::Ok(p) => assert!(p.fragment_glsl.contains("noperspective in vec2")),
+            o => panic!("{o:?}"),
+        }
+    }
+
+    /// 接近层数上限的合法源码走完全程（解析、naga 的前端、校验、输出都是递归的），不爆栈。
+    #[test]
+    fn deepest_allowed_expression_compiles() {
+        let sum = " + uv.x".repeat(1900);
+        let fsh = format!("#version 130\nin vec2 uv;\nvoid main() {{ gl_FragData[0] = vec4(uv.y{sum}); }}");
+        let vsh = "#version 130\nout vec2 uv;\nvoid main() { gl_Position = ftransform(); uv = gl_Vertex.xy; }";
+        let source = crate::Source::from_files("t", [("composite.vsh", vsh.to_string()), ("composite.fsh", fsh)]);
+        let pack = Pack::load(&source, &BTreeMap::new(), &crate::Env::default()).unwrap();
+        let o = &translate_with(&pack, 1).programs["composite"];
+        assert!(matches!(o, Outcome::Ok(_)), "{o:?}");
+    }
+}

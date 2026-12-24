@@ -43,6 +43,7 @@ $localTests = @(
     'jar_levelgen_features'      # levelgen：同上，加结构模板
     'jar_structure_templates' # structure：原版 jar 和数据包 Katters Structures v2.9.jar（找法见 crates/structure/tests/common/mod.rs）
     'jar_structure_jigsaw'    # structure：同上
+    'jar_shaderpack_pilots'   # shaderpack：reference/参考光影 下的 Derivative、iterationT（也可以用环境变量 RMC_SHADERPACKS 指定）
 )
 # 写在 src 里的单元测试：测试名里含这些串的。
 $localUnit = @(
