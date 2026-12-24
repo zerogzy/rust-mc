@@ -17,40 +17,40 @@
 
 ## 2. 事件
 
-- [ ] 2.1 测试模组 `testmod/rmc_test_events`，`tests/common/mod.rs`。
-- [ ] 2.2 派子代理写 `scenario_compat_bridge_events.rs`。验证：能编译，因为没实现而失败。
-- [ ] 2.3 总线、探针、`@EventBusSubscriber`、造空的事件类（D1、D3）。
-- [ ] 2.4 事件表和 Rust 的订阅（D2）、玩家换对象（D6）、启动阶段（D4）。验证：除配置外的场景通过。
-- [ ] 2.5 自查，提交。
+- [x] 2.1 测试模组 `testmod/rmc_test_events`，`tests/common/mod.rs`。
+- [x] 2.2 派子代理写 `scenario_compat_bridge_events.rs`。验证：能编译，因为没实现而失败。
+- [x] 2.3 总线、探针、`@EventBusSubscriber`、造空的事件类（D1、D3）。
+- [x] 2.4 事件表和 Rust 的订阅（D2）、玩家换对象（D6）、启动阶段（D4）。验证：除配置外的场景通过。
+- [x] 2.5 自查，提交。
 
 ## 3. 物品
 
-- [ ] 3.1 测试模组 `testmod/rmc_test_items`；派子代理写 `scenario_compat_bridge_items.rs`。验证：能编译，因为没实现而失败。
-- [ ] 3.2 属性、`JavaItem`、`super`、出错处理（D7）。验证：场景通过，`cargo test -p sim`、`cargo test -p world` 通过。
-- [ ] 3.3 自查，提交。
+- [x] 3.1 测试模组 `testmod/rmc_test_items`；派子代理写 `scenario_compat_bridge_items.rs`。验证：能编译，因为没实现而失败。
+- [x] 3.2 属性、`JavaItem`、`super`、出错处理（D7）。验证：场景通过，`cargo test -p sim`、`cargo test -p world` 通过。
+- [x] 3.3 自查，提交。
 
 ## 4. 配置
 
-- [ ] 4.1 `define_checked`、`define_names` 和单元测试；`ModConfigSpec` 和交接（D4）。验证：「配置」四个场景通过，`cargo test -p sim` 通过。
-- [ ] 4.2 自查，提交。
+- [x] 4.1 `define_checked`、`define_names` 和单元测试；`ModConfigSpec` 和交接（D4）。验证：「配置」四个场景通过，`cargo test -p sim` 通过。
+- [x] 4.2 自查，提交。
 
 ## 5. Spooky Foods
 
-- [ ] 5.1 `hooks::load_with` 按本次选中的模组算"有移植版"。验证：`cargo test -p client --bin client scenario_` 里走 `hooks::load` 的通过。
-- [ ] 5.2 派子代理写 `jar_compat_bridge_foods.rs`，进 `tools/ci/test.ps1` 的本机清单。
-- [ ] 5.3 逐项对上；对不上的查 jar 的字节码定谁错。验证：前四个场景通过。提交。
+- [x] 5.1 `hooks::load_with` 按本次选中的模组算"有移植版"。验证：`cargo test -p client --bin client scenario_` 里走 `hooks::load` 的通过。
+- [x] 5.2 派子代理写 `jar_compat_bridge_foods.rs`，进 `tools/ci/test.ps1` 的本机清单。
+- [x] 5.3 逐项对上；对不上的查 jar 的字节码定谁错。验证：前四个场景通过。提交。
 
 ## 6. 试玩
 
-- [ ] 6.1 `bridge-play:eat`（写在 `bridge_play.rs`）。验证：release 客户端 `--offscreen` 退出码 0，截图符合「试玩」。提交。
+- [x] 6.1 `bridge-play:eat`（写在 `bridge_play.rs`）。验证：release 客户端 `--offscreen` 退出码 0，截图符合「试玩」。提交。
 
 ## 7. 来得及再做：方块实体和菜单
 
-- [ ] 7.1 家具原 jar 的柜台：先跑链接检查看缺口，再定做不做；不做就把缺口记进 `debt.md`。
+- [x] 7.1 家具原 jar 的柜台：先跑链接检查看缺口，再定做不做；不做就把缺口记进 `debt.md`。（定了不做，缺口在 `debt.md`）
 
 ## 8. 收尾
 
-- [ ] 8.1 主代理自查一次（场景和测试对照、通读改动找崩溃和坏存档、抽查 jar 字节码的数值），写 `review.md`；`debt.md`。
+- [x] 8.1 主代理自查一次（场景和测试对照、通读改动找崩溃和坏存档、抽查 jar 字节码的数值），写 `review.md`；`debt.md`。
 照 `docs/冲刺.md`「2026-12-25 当天的做法」：不跑跑分和收尾的端到端，记进 `debt.md`。
 
 - [ ] 8.2 `git merge origin/main`；全量测试（不拿锁）：推分支跑 CI，本机 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过。
