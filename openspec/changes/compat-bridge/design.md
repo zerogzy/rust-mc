@@ -50,7 +50,7 @@ JVM 一个进程只能建一次、不销毁。调用线程第一次回调时附�
 - `crates/jvmbridge/testmod/`：自己写的测试模组，**主会话写**（场景测试要用什么由主会话定）。
 - `crates/jvmbridge/java-tools/`（或 `tools/` 下）的链接检查工具：**帮手会话写**。
 
-`build.rs` 用找到的 JDK 25（顺序同 D3，去掉 `run/jre`）的 `javac --release 25 -encoding UTF-8 -proc:none -parameters` 编 `java/`，把全部 `.class` 压成一个 zip 嵌进程序；测试模组编成 jar 放在 `OUT_DIR`，路径用 `env!("RMC_TEST_MOD_JAR")` 给测试。没有 JDK 25 时嵌一个空的，给 `cargo:warning`，照样编过；运行时遇到要跑 Java 的 jar 报"这份程序编的时候没有 JDK 25"。javac 报错时编译失败。
+`build.rs` 用找到的 JDK 25（顺序同 D3，去掉 `run/jre`）的 `javac --release 25 -encoding UTF-8 -proc:none -parameters` 编 `java/`，把全部 `.class` 压成一个 zip 嵌进程序；测试模组（`testmod/<名字>/` 各一个）编成 `<名字>.jar` 放在 `OUT_DIR` 下的一个目录，目录用 `env!("RMC_TEST_MOD_DIR")` 给测试。没有 JDK 25 时嵌一个空的，给 `cargo:warning`，照样编过；运行时遇到要跑 Java 的 jar 报"这份程序编的时候没有 JDK 25"。javac 报错时编译失败。
 
 类不落盘：用 JNI `DefineClass` 定义 `rmc.bridge.Loader`（只依赖 JDK 的 `ClassLoader`），它的 `findClass` 调自己的本地方法 `static native byte[] bytes(String name)`（它由系统装载器定义，看不到经它装入的 `Native`，所以这一个方法只能放在它自己身上），Rust 先查嵌进去的 zip，再查走桥的 jar。桥和全部模组在同一个装载器里（NeoForge 每个模组一个模块，这里不分）。模组 jar 里 `net/minecraft/`、`net/neoforged/`、`rmc/`、`java/` 开头的类不认。
 
@@ -97,7 +97,7 @@ public final class Native {
     public static native int itemOfBlock(int block);
 
     // ---- 注册（只有 rmc.bridge.Commit 调） ----
-    static native int registerBlock(String path, String chain, int overrides, String[] propNames, String[][] propValues, int[] defaults,
+    static native int[] registerBlock(String path, String chain, int overrides, String[] propNames, String[][] propValues, int[] defaults,
             float[] nums, int[] ints, String[] strings, int[] states, float[][] shapes);
     static native int registerItem(String path, int block, int maxStack, int durability, boolean blockDescription);
     static native void registerTab(String path, String title, int icon, int[] items);
@@ -112,6 +112,10 @@ public final class Native {
     public static native void playSound(double x, double y, double z, String sound, float volume, float pitch);
     public static native void popResource(int x, int y, int z, int item, int count);
     public static native boolean hasNeighborSignal(int x, int y, int z);
+    /** Level.isRainingAt。 */
+    public static native boolean isRainingAt(int x, int y, int z);
+    /** Level.levelEvent：只做 2001（方块碎裂的声音和碎屑，data 是状态编号），别的类型什么都不做。 */
+    public static native void levelEvent(int type, int x, int y, int z, int data);
     public static native long gameTime();
     public static native int nextInt(int bound);
     public static native float nextFloat();
@@ -119,6 +123,8 @@ public final class Native {
     // ---- 做这件事的玩家（右键的两个回调里） ----
     /** [物品编号或 -1, 数量, 已经磨损多少]。hand：0 主手，1 副手；拿不到的那只手是 [-1, 0, 0]。 */
     public static native int[] held(int hand);
+    /** Player.setItemInHand。item 是 -1 或 count 是 0 时清空。 */
+    public static native void setHeld(int hand, int item, int count, int damage);
     /** 用掉手里的 count 个（ItemStack.shrink）；创造模式也照减，要不要减由 Java 判断。 */
     public static native void shrinkHeld(int hand, int count);
     /** ItemStack.hurtAndBreak；创造模式不磨损。 */
@@ -141,7 +147,9 @@ public final class Native {
 }
 ```
 
-`registerBlock` 的参数由 `Commit` 拼，帮手不用管：`nums` = [硬度, 抗爆, 摩擦, 速度, 跳跃, 音量, 音调]；`ints` = [地图颜色, 要对的工具, canOcclude, hasCollision, 随机刻, 岩浆点燃, 手能不能打开]；`strings` = [音色, 活塞反应, 破坏声, 踩声, 放声, 敲声, 打开声, 关上声]；`states` 按 Java 的状态顺序每个 6 个数 [轮廓, 碰撞, 遮挡 在 shapes 里的下标, 挡光或 -1, 发光, 流体 0/1/2]。返回第一个状态的编号，失败是 -1。
+`registerBlock` 的参数由 `Commit` 拼，帮手不用管：`nums` = [硬度, 抗爆, 摩擦, 速度, 跳跃, 音量, 音调]；`ints` = [地图颜色, 要对的工具, canOcclude, hasCollision, 随机刻, 岩浆点燃, 手能不能打开]；`strings` = [音色, 活塞反应, 破坏声, 踩声, 放声, 敲声, 打开声, 关上声]；`states` 按引擎的状态顺序（每个属性的默认值挪到第一个）每个 6 个数 [轮廓, 碰撞, 遮挡 在 shapes 里的下标, 挡光或 -1, 发光, 流体 0/1/2]。返回 [方块下标, 第一个状态的编号]，失败是 null。
+
+右键以外的回调里 `held` 是 [-1, 0, 0]、`creative` 和 `sneaking` 按能不能拿到玩家给，不抛异常。
 
 ### D6 `net.*` 和 `rmc.bridge` 之间的约定（帮手照这一节写）
 
@@ -162,6 +170,14 @@ public final class Native {
 9. **回调走公开的包装**：`rmc.bridge.Callbacks` 调的是 `BlockState` 上和原版同名的公开方法（`state.useItemOn(stack, level, player, hand, hit)`、`state.useWithoutItem(level, player, hit)`、`state.updateShape(...)`、`state.onPlace(...)`、`state.tick(...)`、`state.randomTick(...)`、`state.handleNeighborChanged(...)`、`state.affectNeighborsAfterRemoval(...)`、`state.getShape/getCollisionShape/getOcclusionShape/getLightDampening/getLightEmission/getFluidState`）和 `Block.getStateForPlacement(BlockPlaceContext)`、`Block.setPlacedBy(...)`。签名照 26.3。
 10. **回调里的对象**：`ServerLevel` 是 `Level` 的子类，有 `public static final ServerLevel INSTANCE`（没有状态，全部方法转给 `Native`；`isClientSide()` 是 `false`）。`Player` 有 `public static final Player INSTANCE`，`getItemInHand(hand)` 返回绑在手上的 `ItemStack`（`public ItemStack(Item, int count, int damage, int hand)`，`hand` 是 -1 表示不绑；绑着的 `shrink`、`hurtAndBreak` 同时调 `Native`）。`BlockPlaceContext` 有 `public BlockPlaceContext(BlockHitResult hit, BlockPos pos, boolean replaceClicked, float yaw, float pitch, boolean sneaking, ItemStack stack)`。
 11. **原版壳类的默认实现**：引擎有行为的类（D8 的名单）里，26.3 重写了的 `useItemOn`、`useWithoutItem`、`getStateForPlacement`、`updateShape`、`neighborChanged`、`onPlace`、`tick`、`randomTick` 写成调 `Native.superXxx`；`Block`、`BlockBehaviour` 自己的默认实现照原版直接返回，不调 `Native`。
+12. **实现时定下的**：
+    - 壳方块的 `BlockState.index` 就是引擎里的偏移（默认状态是 0）；模组方块照 26.3。`Block.rmcIndex()` 查方块下标，没注册是 -1。
+    - 抽象的原版类用嵌套类 `Shell`（`HorizontalDirectionalBlock$Shell`）当壳，构造函数同样是 `(VanillaDef)`。
+    - 原版物品由 `Ids` 建成 `Item`、`BlockItem`，`minecraft:*_dye` 是 `DyeItem`；`Ids.item(-1)` 是 `Items.AIR`。
+    - `Item.Properties` 的字段 `maxStackSize`、`maxDamage`、`blockDescription`；`TrapDoorBlock`、`DoorBlock` 有 `public BlockSetType type`，`FenceGateBlock` 有 `public WoodType type`，注册时取开关的声音；`BlockBehaviour.Properties` 有 `public String instrument`。
+    - 右键、放置、放好以后的回调之前，主会话先把 `Player.INSTANCE` 的朝向设好。
+    - 含水方块的流体刻由引擎自己排，Java 的 `scheduleTick(pos, Fluid, …)` 不做事。
+    - 不属于 D8 名单的原版类调到 `Native.superXxx` 时得到引擎的默认结果。
 
 ### D7 收集和注册
 
@@ -171,11 +187,11 @@ public final class Native {
 
 ### D8 原版类的行为和 super
 
-`world::blocks::BlockProps` 加 `engine_class(chain)`：类名就是 `chain`，不加 `ModBlock>` 前缀，于是 `level::kind`、`placement`、`update_shape`、`uses`、`redstone` 里按类名派发的代码对它原样生效。哪些类走这条路是 `jvmbridge` 里的一张名单 `ENGINE_CLASSES`：`TrapDoorBlock`、`DoorBlock`、`FenceBlock`、`FenceGateBlock`、`StairBlock`、`SlabBlock`、`WallBlock`、`IronBarsBlock`、`FaceAttachedHorizontalDirectionalBlock` 下引擎认得的几个，以及试点用到、引擎有行为的；类链里没有它们的照旧用 `extends`（`ModBlock>…`，走 `Kind::Mod`）。
+`world::blocks::BlockProps` 加 `engine_class(chain)`：类名就是 `chain`，不加 `ModBlock>` 前缀，于是 `level::kind`、`placement`、`update_shape`、`uses`、`redstone` 里按类名派发的代码对它原样生效。哪些类走这条路是 `jvmbridge` 里的一张名单 `ENGINE_CLASSES`：`TrapDoorBlock`、`DoorBlock`、`FenceBlock`、`FenceGateBlock`、`StairBlock`、`SlabBlock`、`WallBlock`、`IronBarsBlock`；类链里没有它们的照旧用 `extends`（`ModBlock>…`，走 `Kind::Mod`）。
 
-`BlockBehaviour` trait 加 `fn overrides(&self) -> u32`（默认全部）。`Kind::Mod` 的派发不变。类链是原版类的模组方块，在各派发点先问一句：`behavior::any()` 为假直接走原路（没装模组时只多这一次判断，和现在一样）；为真而且这个方块重写了这个方法，才进 `mod_*`。
+`BlockBehaviour` trait 加 `fn overrides(&self) -> u32`（默认 0，只有类链是引擎类的方块用得到）。`Kind::Mod` 的派发不变。类链是原版类的模组方块，在各派发点先问一句：`behavior::any()` 为假直接走原路（没装模组时只多这一次判断，和现在一样）；为真而且这个方块重写了这个方法，才进 `mod_*`。
 
-`super`：`Native.superXxx` 在当前的 `BlockCtx` 上设一个"跳过一次重写"的标记，再调引擎原来的入口（`use_inner`、`placement`、`update_shape`……），入口看到标记就清掉它、走原版分支。类链里没有引擎类的方块调到它，返回 trait 的默认值。
+`super`：引擎原来的入口各拆成两层，外层判断要不要进模组的重写，内层是原版类的行为（`use_vanilla`、`vanilla_placement`、`vanilla_shape`、`vanilla_neighbor`）。`Native.superXxx` 经 `BlockCtx`、`BlockView`、`PlaceCtx` 上的 `vanilla_*` 直接调内层。类链里没有引擎类的方块调到它，内层按不认识的方块处理，得到默认结果。`superOnPlace`、`superTick`、`superRandomTick` 不做事：名单里的类没有计划刻和随机刻，写进一格时原版类的那一份引擎已经做了。
 
 开关的声音和手能不能打开：引擎按方块名字猜（`sound_set`、`iron_` 前缀），模组的名字猜不对，所以 `Block` 旁边加一张按方块下标的表 `behavior::door_set(block) -> Option<&DoorSet>`（打开声、关上声、手能不能打开），有就用它。
 
