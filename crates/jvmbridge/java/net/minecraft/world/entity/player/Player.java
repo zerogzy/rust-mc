@@ -35,10 +35,23 @@ public abstract class Player extends LivingEntity {
         return current;
     }
 
-    /** 换一个新的玩家对象。 */
+    private static Player previous = current;
+
+    /** 换一个新的玩家对象，旧的停在给的位置。 */
     @Extra
-    public static void rmcReplace() {
+    public static void rmcReplace(double x, double y, double z) {
+        previous = current;
+        previous.nums = previous.nums.clone();
+        previous.nums[0] = x;
+        previous.nums[1] = y;
+        previous.nums[2] = z;
         current = new ServerPlayer();
+    }
+
+    /** 上一个玩家对象（PlayerEvent.Clone 的 getOriginal）。 */
+    @Extra
+    public static Player rmcPrevious() {
+        return previous;
     }
 
     @Extra

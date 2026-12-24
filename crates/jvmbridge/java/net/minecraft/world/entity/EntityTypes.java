@@ -1,6 +1,7 @@
 package net.minecraft.world.entity;
 
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 
 /** 原版的生物和玩家；引擎没有的种类也列着，生成时由引擎写警告。 */
@@ -95,6 +96,7 @@ public class EntityTypes {
     public static final EntityType<Mob> ZOMBIE_NAUTILUS = type("zombie_nautilus");
     public static final EntityType<Mob> ZOMBIE_VILLAGER = type("zombie_villager");
     public static final EntityType<Mob> ZOMBIFIED_PIGLIN = type("zombified_piglin");
+    public static final EntityType<ItemEntity> ITEM = type("item");
     public static final EntityType<Player> PLAYER = type("player");
 
     private static <T extends Entity> EntityType<T> type(String name) {

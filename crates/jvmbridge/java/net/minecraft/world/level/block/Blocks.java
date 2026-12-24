@@ -44,6 +44,10 @@ public class Blocks {
     public static final Block HAY_BLOCK = block("hay_block");
     public static final Block GLASS = block("glass");
     public static final Block IRON_BLOCK = block("iron_block");
+    public static final Block GOLD_BLOCK = block("gold_block");
+    public static final Block DIAMOND_BLOCK = block("diamond_block");
+    public static final Block EMERALD_BLOCK = block("emerald_block");
+    public static final Block REDSTONE_BLOCK = block("redstone_block");
     public static final Block IRON_BARS = block("iron_bars");
     public static final Block IRON_DOOR = block("iron_door");
     public static final Block IRON_TRAPDOOR = block("iron_trapdoor");

@@ -12,6 +12,7 @@ public class Items {
             new Item(new Item.Properties().setId(ResourceKey.create(Registries.ITEM, Identifier.withDefaultNamespace("air"))));
     public static final Item BOWL = Ids.item("minecraft:bowl");
     public static final Item BUCKET = Ids.item("minecraft:bucket");
+    public static final Item COBBLESTONE = Ids.item("minecraft:cobblestone");
     public static final Item DIAMOND = Ids.item("minecraft:diamond");
     public static final Item GOLD_INGOT = Ids.item("minecraft:gold_ingot");
     public static final Item STICK = Ids.item("minecraft:stick");

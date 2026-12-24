@@ -107,6 +107,7 @@ pub const PUSH: [(Push, &str); 5] =
 
 pub fn methods() -> Vec<NativeMethod> {
     let mut all = crate::act::methods();
+    all.extend(crate::config::methods());
     all.extend([
         method("log", "(ILjava/lang/String;)V", log as *mut c_void),
         method("blockByName", "(Ljava/lang/String;)I", block_by_name as *mut c_void),
@@ -127,7 +128,7 @@ pub fn methods() -> Vec<NativeMethod> {
             "(Ljava/lang/String;Ljava/lang/String;I[Ljava/lang/String;[[Ljava/lang/String;[I[F[I[Ljava/lang/String;[I[[F)[I",
             register_block as *mut c_void,
         ),
-        method("registerItem", "(Ljava/lang/String;IIIZ)I", register_item as *mut c_void),
+        method("registerItem", "(Ljava/lang/String;[I[FLjava/lang/String;)I", register_item as *mut c_void),
         method("registerTab", "(Ljava/lang/String;Ljava/lang/String;I[I)V", register_tab as *mut c_void),
         method("getBlock", "(III)I", get_block as *mut c_void),
         method("setBlock", "(IIIII)Z", set_block as *mut c_void),
@@ -351,8 +352,11 @@ extern "system" fn register_block<'a>(
     })
 }
 
-extern "system" fn register_item<'a>(mut env: Env<'a>, _: Class<'a>, path: JString<'a>, base: jint, max_stack: jint, durability: jint, block_name: jboolean) -> jint {
-    guard_or(&mut env, -1, |env| register::item(&text(env, &path)?, BlockId::try_from(base).ok(), max_stack, durability, block_name != 0))
+extern "system" fn register_item<'a>(mut env: Env<'a>, _: Class<'a>, path: JString<'a>, all: JIntArray<'a>, nums: JFloatArray<'a>, converts_to: JString<'a>) -> jint {
+    guard_or(&mut env, -1, |env| {
+        let d = register::ItemDef { path: text(env, &path)?, ints: ints(env, &all)?, nums: floats(env, &nums)?, converts_to: text(env, &converts_to)? };
+        register::item(d)
+    })
 }
 
 extern "system" fn register_tab<'a>(mut env: Env<'a>, _: Class<'a>, path: JString<'a>, title: JString<'a>, icon: jint, items: JIntArray<'a>) {

@@ -2,21 +2,33 @@ package rmc.bridge;
 
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.Event;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.event.config.ModConfigEvent;
+import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent;
+import net.neoforged.neoforge.common.ModConfigSpec;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
-import net.rmc.QuietBus;
+import net.rmc.Bus;
 
-/** 构造模组、按 NeoForge 的注册顺序把登记的内容取出来（design.md D7）。 */
+/** 构造模组、按 NeoForge 的注册顺序把登记的内容取出来（design.md D7），触发启动阶段的事件（compat-bridge-2 design.md D4）。 */
 public final class ModLoading {
     private ModLoading() {}
 
@@ -27,7 +39,24 @@ public final class ModLoading {
     /** 正在构造的模组登记的 DeferredRegister；不在构造时是 null。 */
     private static List<DeferredRegister<?>> pending;
 
+    /** 正在跑哪个模组的代码：登记到游戏总线的监听算它的。 */
+    private static String current;
+
     private static final Map<String, Commit> READY = new HashMap<>();
+    /** 装上的模组，按装的先后。 */
+    private static final Map<String, ModContainer> MODS = new LinkedHashMap<>();
+
+    /** 正在跑的模组的 id；不在模组代码里是 "?"。 */
+    public static String current() {
+        return current == null ? "?" : current;
+    }
+
+    /** 开始跑这个模组的代码，返回之前是哪个。 */
+    static String enter(String mod) {
+        String before = current;
+        current = mod;
+        return before;
+    }
 
     /** DeferredRegister.register(IEventBus) 调到这里。 */
     public static void add(DeferredRegister<?> r) {
@@ -42,49 +71,79 @@ public final class ModLoading {
     /**
      * 装一个模组，内容收集好、形状算好，还不碰引擎的注册表。
      *
-     * @param classes 可能带 @Mod 的类
+     * @param classes 可能带 @Mod、@EventBusSubscriber 的类
      * @return 成功是 null，不然是错误的文字
      */
     static String load(String modId, String[] classes) {
         pending = new ArrayList<>();
+        String before = enter(modId);
+        String error = null;
         try {
             ClassLoader loader = ModLoading.class.getClassLoader();
+            Bus bus = new Bus(modId);
+            ModContainer container = new ModContainer(modId, bus);
             boolean any = false;
             for (String name : classes) {
-                Class<?> c = Class.forName(name, false, loader);
-                Mod m = c.getAnnotation(Mod.class);
+                Mod m = find(name, loader, Mod.class);
                 if (m != null && m.value().equals(modId)) {
-                    construct(c, modId);
+                    construct(Class.forName(name, false, loader), container);
                     any = true;
                 }
             }
             if (!any) {
-                return "没有 @Mod(\"" + modId + "\") 的类";
+                error = "没有 @Mod(\"" + modId + "\") 的类";
+            } else {
+                for (String name : classes) {
+                    subscriber(name, loader, modId, bus);
+                }
+                READY.put(modId, Commit.prepare(modId, collect(modId)));
+                MODS.put(modId, container);
             }
-            READY.put(modId, Commit.prepare(modId, collect(modId)));
-            return null;
         } catch (java.lang.reflect.InvocationTargetException e) {
-            return Errors.text(e.getCause());
+            error = Errors.text(e.getCause());
         } catch (Throwable t) {
-            return Errors.text(t);
+            error = Errors.text(t);
         } finally {
             pending = null;
+            enter(before);
+        }
+        if (error != null) {
+            ((Bus) NeoForge.EVENT_BUS).forget(modId);
+            Events.forget(modId);
+        }
+        return error;
+    }
+
+    private static <A extends java.lang.annotation.Annotation> A find(String name, ClassLoader loader, Class<A> annotation) throws ClassNotFoundException {
+        return Class.forName(name, false, loader).getAnnotation(annotation);
+    }
+
+    /** 带 @EventBusSubscriber 的登记上；装不上的写一条错误，模组照常。 */
+    private static void subscriber(String name, ClassLoader loader, String modId, Bus bus) {
+        try {
+            EventBusSubscriber s = find(name, loader, EventBusSubscriber.class);
+            // 单机按客户端算
+            if (s == null || !(s.modid().isEmpty() || s.modid().equals(modId)) || !List.of(s.value()).contains(Dist.CLIENT)) {
+                return;
+            }
+            Bus.subscribe(Class.forName(name, true, loader), bus, (Bus) NeoForge.EVENT_BUS);
+        } catch (Throwable t) {
+            Native.log(2, "模组 " + modId + " 的监听类 " + name + " 装不上，跳过这个类：" + Errors.text(t));
         }
     }
 
-    private static void construct(Class<?> c, String modId) throws ReflectiveOperationException {
+    private static void construct(Class<?> c, ModContainer container) throws ReflectiveOperationException {
         Constructor<?>[] all = c.getConstructors();
         if (all.length != 1) {
             throw new IllegalStateException(c.getName() + " 要有且只有一个 public 构造函数");
         }
-        IEventBus bus = new QuietBus();
         Class<?>[] types = all[0].getParameterTypes();
         Object[] args = new Object[types.length];
         for (int i = 0; i < types.length; i++) {
             if (types[i] == IEventBus.class) {
-                args[i] = bus;
+                args[i] = container.getEventBus();
             } else if (types[i] == ModContainer.class) {
-                args[i] = new ModContainer(modId, bus);
+                args[i] = container;
             } else if (types[i] == Dist.class) {
                 args[i] = Dist.CLIENT;
             } else {
@@ -125,8 +184,51 @@ public final class ModLoading {
         return out;
     }
 
-    /** 把收集好的内容注册到引擎里。 */
+    /** 把收集好的内容和配置注册到引擎里。 */
     static void commit(String modId) {
-        READY.remove(modId).commit();
+        String before = enter(modId);
+        try {
+            READY.remove(modId).commit();
+            for (ModConfig c : MODS.get(modId).rmcConfigs()) {
+                if (c.getSpec() instanceof ModConfigSpec spec) {
+                    spec.rmcReplay();
+                    Native.configDone(c.getType().ordinal(), c.getFileName());
+                } else {
+                    Native.log(1, "模组 " + modId + " 的配置 " + c.getFileName() + " 不是 ModConfigSpec，引擎读不了");
+                }
+            }
+        } finally {
+            enter(before);
+        }
+    }
+
+    /** 引擎读完配置文件了：取值，再触发启动阶段的事件，一个阶段全部模组做完再做下一个。 */
+    static void lifecycle() {
+        List<ModConfig> configs = MODS.values().stream()
+                .flatMap(m -> m.rmcConfigs().stream())
+                .filter(c -> c.getSpec() instanceof ModConfigSpec)
+                .sorted(Comparator.comparing(ModConfig::getType))
+                .toList();
+        configs.forEach(c -> ((ModConfigSpec) c.getSpec()).rmcLoad());
+        stage(m -> new RegisterPayloadHandlersEvent());
+        for (ModConfig c : configs) {
+            fire(MODS.get(c.getModId()), new ModConfigEvent.Loading(c));
+        }
+        stage(FMLCommonSetupEvent::new);
+        stage(FMLClientSetupEvent::new);
+        stage(FMLLoadCompleteEvent::new);
+    }
+
+    private static void stage(Function<ModContainer, Event> event) {
+        MODS.values().forEach(m -> fire(m, event.apply(m)));
+    }
+
+    private static void fire(ModContainer m, Event event) {
+        String before = enter(m.getModId());
+        try {
+            ((Bus) m.getEventBus()).fire(event, m.getModId(), null);
+        } finally {
+            enter(before);
+        }
     }
 }
