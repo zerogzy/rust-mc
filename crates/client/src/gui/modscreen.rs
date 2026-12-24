@@ -1,0 +1,129 @@
+//! 容器界面的鼠标事件和容器界面接口（openspec 变更 mod-client-ui，design.md D5）。
+//!
+//! - [`ModScreen`]：[`modapi::client::ContainerScreen`] 的客户端实现，包着 `Screen` 和物品栏。
+//! - [`dispatch`]：鼠标的按下、松开、移动、滚轮先给模组（照 NeoForge `ScreenEvent.MouseButtonPressed.Pre`、`Released.Pre`、
+//!   `MouseDragged.Pre`、`MouseScrolled.Post`），再给界面。不依赖窗口，`main.rs` 和测试都调它。
+
+use super::Gui;
+use super::screen::{Screen, SlotRef};
+use crate::inventory::Inventory;
+use modapi::Stack;
+use modapi::client::{ClientContent, ContainerScreen, MouseButtonEvent, MouseScrollEvent};
+
+/// 包着这一下要用的界面和物品栏。
+pub struct ModScreen<'a> {
+    pub sc: &'a mut Screen,
+    pub inv: &'a mut Inventory,
+}
+
+impl ContainerScreen for ModScreen<'_> {
+    fn slot_count(&self) -> usize {
+        self.sc.slot_count()
+    }
+
+    fn slot_under_mouse(&self, x: f64, y: f64) -> Option<usize> {
+        self.sc.slot_under(x as f32, y as f32)
+    }
+
+    fn stack(&self, slot: usize) -> Option<Stack> {
+        self.sc.slot_stack(self.inv, slot)
+    }
+
+    fn carried(&self) -> Option<Stack> {
+        self.inv.carried
+    }
+
+    fn max_stack_size(&self, slot: usize, stack: &Stack) -> i32 {
+        self.sc.slot_max(slot, stack.id) as i32
+    }
+
+    fn may_place(&self, slot: usize, stack: &Stack) -> bool {
+        self.sc.slot_may_place(slot, stack.id)
+    }
+
+    /// `slot.container instanceof Inventory`：物品栏、盔甲、副手。
+    fn is_player_inventory(&self, slot: usize) -> bool {
+        matches!(self.sc.slot_ref(slot), Some(SlotRef::Inv(_) | SlotRef::Armor(_) | SlotRef::Offhand))
+    }
+
+    /// 只出不进的结果格（`ResultSlot` 这类）。
+    fn is_crafting_output(&self, slot: usize) -> bool {
+        matches!(self.sc.slot_ref(slot), Some(SlotRef::Result))
+    }
+
+    /// 创造模式的物品网格、摧毁格（和只看不能拿的格子，见 `Screen::slot_ignored`）。
+    fn is_ignored(&self, slot: usize) -> bool {
+        self.sc.slot_ignored(slot)
+    }
+
+    fn click_slot(&mut self, slot: usize, button: i32, shift: bool) {
+        if let Ok(b) = u8::try_from(button) {
+            self.sc.click_slot(self.inv, slot, b, shift);
+        }
+    }
+
+    fn disable_rmb_dragging(&mut self) {
+        self.sc.disable_rmb_drag();
+    }
+}
+
+/// 一次鼠标输入；键是界面里的编号（0 左、1 右、2 中）。
+#[derive(Clone, Copy, Debug)]
+pub enum MouseIn {
+    Down(u8),
+    Up(u8),
+    Move,
+    /// 滚动量，往上滚是正的。
+    Wheel(f32),
+}
+
+/// 界面里的键编号换成 26.3 `MouseButtonInfo` 的（1 左、2 中、3 右）。
+fn event_button(b: u8) -> i32 {
+    match b {
+        0 => modapi::client::MOUSE_LEFT,
+        1 => modapi::client::MOUSE_RIGHT,
+        2 => modapi::client::MOUSE_MIDDLE,
+        n => n as i32 + 1,
+    }
+}
+
+/// 容器界面开着时的一次鼠标输入：按下、松开、按着键移动先发给模组，没取消才交给界面；滚轮先给界面，界面没用掉才发给模组。
+/// 拖动事件的键是最早按下、还没松开的那个（照 `MouseHandler` 的 `activeButton`，记在 `g.mod_mouse_held`）。
+#[allow(clippy::too_many_arguments)]
+pub fn dispatch(content: &ClientContent, sc: &mut Screen, g: &mut Gui, inv: &mut Inventory, mx: f32, my: f32, shift: bool, creative: bool, input: MouseIn) {
+    let mods = content.has_mouse_handlers();
+    let (x, y) = (mx as f64, my as f64);
+    match input {
+        MouseIn::Down(b) => {
+            if g.mod_mouse_held.is_none() {
+                g.mod_mouse_held = Some(b);
+            }
+            if mods && content.fire_mouse_pressed(&mut MouseButtonEvent::new(x, y, event_button(b), shift), &mut ModScreen { sc, inv }) {
+                return;
+            }
+            sc.mouse_down(g, inv, mx, my, b, shift, creative);
+        }
+        MouseIn::Up(b) => {
+            if g.mod_mouse_held == Some(b) {
+                g.mod_mouse_held = None;
+            }
+            if mods && content.fire_mouse_released(&mut MouseButtonEvent::new(x, y, event_button(b), shift), &mut ModScreen { sc, inv }) {
+                return;
+            }
+            sc.mouse_up(g, inv, mx, my, b, shift);
+        }
+        MouseIn::Move => {
+            if let Some(b) = g.mod_mouse_held.filter(|_| mods)
+                && content.fire_mouse_dragged(&mut MouseButtonEvent::new(x, y, event_button(b), shift), &mut ModScreen { sc, inv })
+            {
+                return;
+            }
+            sc.mouse_move(inv, mx, my, shift);
+        }
+        MouseIn::Wheel(dy) => {
+            if !sc.wheel(inv, mx, my, dy) && mods {
+                content.fire_mouse_scrolled(&mut MouseScrollEvent { x, y, scroll_y: dy as f64, shift }, &mut ModScreen { sc, inv });
+            }
+        }
+    }
+}

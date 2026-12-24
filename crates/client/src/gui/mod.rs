@@ -11,6 +11,7 @@ pub mod icons;
 pub mod jei;
 pub mod menu;
 pub mod modgfx;
+pub mod modscreen;
 pub mod preview;
 pub mod raster;
 pub mod recipe_book;
@@ -88,6 +89,8 @@ pub struct Gui {
     pub mod_missing: std::collections::HashSet<String>,
     /// 发提示框收集事件用的事件总线（`None` 是全局的 `hooks::shared()`；测试用自己建的时设，mod-client-ui D6）。
     pub mod_hooks: Option<std::sync::Arc<sim::hooks::Hooks>>,
+    /// 容器界面里最早按下、还没松开的鼠标键（拖动事件用，mod-client-ui D5）。
+    pub mod_mouse_held: Option<u8>,
 }
 
 impl Gui {
@@ -131,6 +134,7 @@ impl Gui {
             mod_jars: None,
             mod_missing: Default::default(),
             mod_hooks: None,
+            mod_mouse_held: None,
         };
         g.load_lang(lang);
         g
@@ -251,7 +255,9 @@ impl Gui {
 
     pub fn item_name(&self, id: BlockId) -> String {
         let Some(it) = world::blocks::reg().item_of(id) else { return String::new() };
-        let k = ["item", "block"].iter().find_map(|k| self.lang.get(&format!("{k}.minecraft.{}", it.name)));
+        // 模组物品的短名是完整 id，翻译键是 item.<命名空间>.<路径>（26.3 Util.makeDescriptionId）
+        let (ns, path) = if it.name.contains(':') { (it.ident.namespace(), it.ident.path()) } else { ("minecraft", it.name) };
+        let k = ["item", "block"].iter().find_map(|k| self.lang.get(&format!("{k}.{ns}.{path}")));
         k.cloned().unwrap_or_else(|| it.name.to_string())
     }
 

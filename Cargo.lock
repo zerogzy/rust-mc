@@ -1496,6 +1496,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "ls_spooky_foods"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "modapi",
+ "modtest",
+ "serde_json",
+ "world",
+]
+
+[[package]]
 name = "lua-src"
 version = "547.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1530,6 +1541,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "62bb907fe88d54d8d9ce32a3cceab4218ed2f6b7d35617cafe9adf84e43919cb"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "mcwfurnitures"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "modapi",
+ "modtest",
+ "serde_json",
+ "world",
 ]
 
 [[package]]
@@ -1631,9 +1653,12 @@ dependencies = [
  "appleskin",
  "carryon",
  "incontrol",
+ "ls_spooky_foods",
+ "mcwfurnitures",
  "mcwwindows",
  "modapi",
  "modtest",
+ "mousetweaks",
 ]
 
 [[package]]
@@ -1647,6 +1672,13 @@ dependencies = [
  "sim",
  "world",
  "zip",
+]
+
+[[package]]
+name = "mousetweaks"
+version = "0.1.0"
+dependencies = [
+ "modapi",
 ]
 
 [[package]]

@@ -707,19 +707,21 @@ impl Interact {
             return;
         }
         self.tavern.extend(eat_effects(p, inv, w, lv, &held, &e.food));
-        if p.mode == GameMode::Creative {
-            return;
-        }
-        // UseRemainder：碗、瓶子、桶
-        inv.take(e.off, 1);
-        if let Some(s) = e.food.left.and_then(|n| Stack::named(n, 1)) {
-            let hand = inv.hand(e.off);
-            if hand.is_none() {
-                *hand = Some(s);
-            } else if inv.add(s, false) > 0 {
-                lv.events.push(sim::level::Event::Pop { pos: p.pos.floor().as_ivec3(), stack: s });
+        if p.mode != GameMode::Creative {
+            // UseRemainder：碗、瓶子、桶
+            inv.take(e.off, 1);
+            if let Some(s) = e.food.left.and_then(|n| Stack::named(n, 1)) {
+                let hand = inv.hand(e.off);
+                if hand.is_none() {
+                    *hand = Some(s);
+                } else if inv.add(s, false) > 0 {
+                    lv.events.push(sim::level::Event::Pop { pos: p.pos.floor().as_ivec3(), stack: s });
+                }
             }
         }
+        // 模组物品的 finishUsingItem（mod-item-blockentity design.md D3）：命令在这一刻结尾的 hooks::drain 里执行
+        let cmds = sim::item_behavior::finish_using_item(p, held.id, lv);
+        lv.events.extend(cmds.into_iter().map(sim::level::Event::Cmd));
     }
 
     fn hit_block(&self, w: &impl EditWorld) -> Option<BlockHit> {

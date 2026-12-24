@@ -1,0 +1,9 @@
+[package]
+name = "mousetweaks"
+version.workspace = true
+edition.workspace = true
+
+# Mouse Tweaks 2.31（mc26.3 neoforge）的移植：容器界面里的右键拖着放、左键拖着收和挪、滚轮挪物品。只依赖 modapi。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }

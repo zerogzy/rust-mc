@@ -100,6 +100,16 @@ fn list_has_appleskin() {
     assert!(r.is_ok(), "带 AppleSkin 的整份模组列表应能建事件总线、通过启动检查：{:?}", r.err());
 }
 
+// mousetweaks / Mouse Tweaks 在模组列表里 / 列表里有 Mouse Tweaks
+#[test]
+fn list_has_mousetweaks() {
+    let n = modlist::ALL.iter().filter(|m| m.id == "mousetweaks").count();
+    assert_eq!(n, 1, "游戏的模组列表里应有且只有一个 id 为 mousetweaks 的模组，列表是 {:?}", modlist::ALL.iter().map(|m| m.id).collect::<Vec<_>>());
+    let d = RulesDir::new();
+    let r = modapi::build(modlist::ALL, &modapi::Env { rules_dir: d.path().to_path_buf() });
+    assert!(r.is_ok(), "带 Mouse Tweaks 的整份模组列表应能建事件总线、通过启动检查：{:?}", r.err());
+}
+
 // ---------------- 测试时只装一部分模组 ----------------
 
 // mod-loading / 测试时只装一部分模组 / 只装 InControl

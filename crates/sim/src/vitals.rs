@@ -434,7 +434,8 @@ pub fn food(name: &str) -> Option<Food> {
         "rotten_flesh" => Food { effects: &[(Effect::Hunger, 600, 0, 0.8)], ..f(4, 0.1) },
         "spider_eye" => Food { effects: &[(Effect::Poison, 100, 0, 1.0)], ..f(2, 0.8) },
         "pufferfish" => Food { effects: &[(Effect::Poison, 1200, 1, 1.0), (Effect::Hunger, 300, 2, 1.0)], ..f(1, 0.1) },
-        _ => return mod_food(name),
+        // 固定表查不到再看物品自己带的食物数值（mod-item-blockentity design.md D1）
+        _ => return mod_food(name).or_else(|| crate::item_behavior::registered_food(name)),
     })
 }
 

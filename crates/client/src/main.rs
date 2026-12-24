@@ -55,6 +55,11 @@ mod scenario_mod_resources;
 #[cfg(test)]
 mod scenario_mcwwindows;
 #[cfg(test)]
+mod scenario_item_behavior;
+#[cfg(test)]
+mod scenario_ls_spooky_foods;
+mod play_eat;
+#[cfg(test)]
 mod scenario_incontrol_rules;
 #[cfg(test)]
 mod scenario_client_extensions;
@@ -64,6 +69,12 @@ mod scenario_client_render_extensions;
 mod scenario_carryon;
 #[cfg(test)]
 mod scenario_appleskin;
+#[cfg(test)]
+mod scenario_mousetweaks;
+#[cfg(test)]
+mod scenario_block_entity;
+#[cfg(test)]
+mod scenario_mcwfurnitures;
 mod modkeys;
 mod sound;
 mod inventory;
@@ -92,6 +103,7 @@ mod weather;
 mod tint;
 mod things;
 mod blockitem;
+mod be_play;
 mod player_model;
 mod parkour;
 mod realcam;
@@ -399,6 +411,10 @@ struct App {
     eff_test: Option<u64>,
     /// 窗户试玩（`--ui-test windows-play:*`）走到哪一步。
     win_play: Option<WinPlay>,
+    /// 吃东西试玩（`--ui-test item-be-play:eat`）走到哪一步。
+    eat_play: Option<play_eat::EatPlay>,
+    /// 柜台试玩（`--ui-test item-be-play:<open|dig>`，见 `be_play.rs`）走到哪一步。
+    be_play: Option<be_play::BePlay>,
     /// 家具的测试场景：过一会儿打开哪个界面。
     home_open: Option<sim::uses::Menu>,
     /// F3：左上角显示帧率。
@@ -1095,6 +1111,10 @@ impl App {
                 "windows" => self.windows_scene(),
                 // 窗户试玩（mod-registry 13.5）：windows-play:<place|use|dig>
                 m if m.starts_with("windows-play:") => self.windows_play_start(&m["windows-play:".len()..]),
+                // 吃东西试玩（mod-item-blockentity 3.4）
+                "item-be-play:eat" => self.eat_play_start(),
+                // 柜台试玩（mod-item-blockentity 5.4）：item-be-play:<open|dig>
+                m if m.starts_with("item-be-play:") => self.be_play_start(&m["item-be-play:".len()..]),
                 // 全部方块各放一个（每种一格，隔一格），检查形状用。
                 "blocks" => {
                     let r = world::blocks::reg();
@@ -1229,8 +1249,10 @@ impl App {
         }
         // 窗户试玩每刻走一步，做完自己截图
         self.windows_play();
-        // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩除外
-        if (self.args.ui_test.as_deref() == Some("shot") || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none()) && self.load_done.is_some() && !self.shot_asked && self.camera.ticks >= if self.args.out.is_some() { 60 } else { 40 } {
+        self.eat_play();
+        self.be_play();
+        // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、吃东西试玩、柜台试玩除外
+        if (self.args.ui_test.as_deref() == Some("shot") || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.eat_play.is_none() && self.be_play.is_none()) && self.load_done.is_some() && !self.shot_asked && self.camera.ticks >= if self.args.out.is_some() { 60 } else { 40 } {
             self.shot_asked = true;
             self.renderer.as_mut().unwrap().want_shot();
         }
@@ -1259,6 +1281,10 @@ impl App {
         // 有界面开着时模组按键都算松开（照 Minecraft.setScreen 里的 KeyMapping.releaseAll，mod-client-ui D3）
         if self.menu.is_some() || self.map.screen.is_some() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.chat.open.is_some()) {
             modkeys::release_all(modapi::client::ClientContent::of(&self.camera.lv.hooks));
+        }
+        // 容器界面关着时没有拖动（界面开着时松开的键可能没送到，mod-client-ui D5）
+        if let Some(g) = self.gui.as_mut().filter(|g| g.screen.is_none()) {
+            g.mod_mouse_held = None;
         }
         if self.args.ui_test.as_deref() == Some("appleskin:hud") && self.load_done.is_some() {
             modclient::ui_test_appleskin_tick(&mut self.camera.inv, self.camera.ticks);
@@ -4559,7 +4585,7 @@ impl App {
                     std::process::exit(1);
                 }
                 // 窗户试玩出过错：截图照样留着给人看，直接以退出码 1 退出（不走退出时的存档）
-                if self.win_play.as_ref().is_some_and(|p| p.errors > 0) {
+                if self.win_play.as_ref().is_some_and(|p| p.errors > 0) || self.eat_play.as_ref().is_some_and(|p| p.errors > 0) || self.be_play.as_ref().is_some_and(|p| p.errors > 0) {
                     std::process::exit(1);
                 }
                 el.exit();
@@ -6235,10 +6261,20 @@ impl App {
             }
         }
         g.jei = jei;
+        // 鼠标先给模组（容器界面的鼠标事件，mod-client-ui D5），见 gui/modscreen.rs
+        use gui::modscreen::{MouseIn, dispatch};
+        let content = modapi::client::ClientContent::of(&self.camera.lv.hooks);
+        let creative = mode == GameMode::Creative;
         let used = match event {
-            _ if mine => true,
+            _ if mine => {
+                // 松开被 JEI 拿走时也要清掉模组的拖动键，不然之后每次移动都当成拖动
+                if let WindowEvent::MouseInput { state: ElementState::Released, .. } = event {
+                    g.mod_mouse_held = None;
+                }
+                true
+            }
             WindowEvent::CursorMoved { .. } => {
-                sc.mouse_move(inv, mx, my, self.shift);
+                dispatch(content, &mut sc, g, inv, mx, my, self.shift, creative, MouseIn::Move);
                 true
             }
             WindowEvent::MouseInput { state, button, .. } => {
@@ -6249,17 +6285,14 @@ impl App {
                     _ => None,
                 };
                 if let Some(b) = b {
-                    if *state == ElementState::Pressed {
-                        sc.mouse_down(g, inv, mx, my, b, self.shift, mode == GameMode::Creative);
-                    } else {
-                        sc.mouse_up(g, inv, mx, my, b, self.shift);
-                    }
+                    let m = if *state == ElementState::Pressed { MouseIn::Down(b) } else { MouseIn::Up(b) };
+                    dispatch(content, &mut sc, g, inv, mx, my, self.shift, creative, m);
                 }
                 true
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let y = wheel(&self.options, delta) as f32;
-                sc.wheel(inv, mx, my, y);
+                dispatch(content, &mut sc, g, inv, mx, my, self.shift, creative, MouseIn::Wheel(y));
                 true
             }
             WindowEvent::KeyboardInput { event: k, .. } => {
@@ -7252,6 +7285,8 @@ fn main() {
         edit_test: (0, 0.0, 0.0, None),
         eff_test: None,
         win_play: None,
+        eat_play: None,
+        be_play: None,
         home_open: None,
         jitter_index: 0,
         fx,

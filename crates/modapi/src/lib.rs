@@ -31,6 +31,11 @@ pub use sim::vitals::Effect;
 pub use world::blocks::reg;
 pub use world::{AIR, BlockId, id_of};
 pub use sim::vitals::{Food, food};
+// 物品行为（mod-item-blockentity）
+pub use sim::item_behavior::{ItemBehaviour, ItemCtx};
+pub use world::blocks::FoodProps;
+// 方块实体和通用容器（mod-item-blockentity，design.md D4、D7）
+pub use sim::block_entity::{BlockEntityType, OpenerFn};
 
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;

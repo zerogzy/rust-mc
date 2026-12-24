@@ -347,7 +347,12 @@ impl Inside {
     /// 附件按 `hooks` 里登记的类型认（认不得的警告后跳过）。
     fn back(&self, id: world::BlockId, hooks: &sim::hooks::Hooks) -> BlockEntity {
         let mut items: Vec<Slot> = self.items.iter().map(unpack).collect();
-        items.resize(sim::level::slots(sim::level::kind(id)), None);
+        // 模组方块按方块实体类型的格子数（mod-item-blockentity design.md D6；存档格式不变）
+        let n = match sim::level::kind(id) {
+            sim::level::Kind::Mod => sim::block_entity::slots_of(id),
+            k => sim::level::slots(k),
+        };
+        items.resize(n, None);
         let sign = self.sign.clone().map(|s| Box::new(Sign { text: s.text, color: s.color, glow: s.glow, waxed: s.waxed }));
         let home = self.home.clone().map(|mut h| {
             h.queue = self.queue.iter().filter_map(unpack).collect();

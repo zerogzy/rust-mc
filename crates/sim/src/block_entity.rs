@@ -1,0 +1,173 @@
+//! 模组方块实体类型（openspec 变更 mod-item-blockentity，design.md D4、D5、D7、D8）。
+//!
+//! 照 26.3 `BlockEntityType`（`validBlocks`）、`EntityBlock.newBlockEntity`、`BaseContainerBlockEntity`（`getContainerSize`、
+//! `getDefaultName`）、`ContainerOpenersCounter`（`onOpen`、`onClose`）。
+//!
+//! 有意不照搬的地方（design.md D4）：原版每个方块实体是一个类的实例，由 `newBlockEntity` 造出来；这里模组给的是"类型的
+//! 数据"（带哪些方块、几格、标题、开关回调），世界里的记录仍是 [`crate::level::BlockEntity`]，存档、掉落、界面都认它，
+//! 存档格式不变。要挂自己的数据用附件。
+//!
+//! 全部模组注册完以后检查（格子数、方块重复、方块没注册），建一张按方块下标的表，随注册表一起装（冻结）。
+
+use crate::behavior::BlockCtx;
+use crate::hooks::BlockKey;
+use glam::IVec3;
+use std::sync::OnceLock;
+use world::BlockId;
+use world::blocks::Registry;
+use world::id::Identifier;
+
+/// 开关回调（`ContainerOpenersCounter.onOpen`、`onClose`）：参数是方块实体所在的格子，方块状态用 `c.get(pos)` 取。
+pub type OpenerFn = fn(&mut BlockCtx, IVec3);
+
+/// 一种方块实体（照 26.3 `BlockEntityType` 加 `BaseContainerBlockEntity` 的两个方法）。
+#[derive(Clone, Debug)]
+pub struct BlockEntityType {
+    /// 带它的方块（`BlockEntityType.validBlocks`）。
+    pub blocks: Vec<BlockKey>,
+    /// 格子数（`getContainerSize`）：9 的倍数，9..=54。
+    pub slots: u8,
+    /// 容器标题的翻译键（`getDefaultName`）。
+    pub title: &'static str,
+    /// 没人开着时有人打开（`ContainerOpenersCounter.onOpen`）。
+    pub on_open: Option<OpenerFn>,
+    /// 最后一个开着的人关上（`ContainerOpenersCounter.onClose`）。
+    pub on_close: Option<OpenerFn>,
+}
+
+impl BlockEntityType {
+    /// 没有开关回调的类型。
+    pub fn new(blocks: Vec<BlockKey>, slots: u8, title: &'static str) -> Self {
+        Self { blocks, slots, title, on_open: None, on_close: None }
+    }
+
+    /// 加上"打开"回调。
+    pub fn opened(mut self, f: OpenerFn) -> Self {
+        self.on_open = Some(f);
+        self
+    }
+
+    /// 加上"关上"回调。
+    pub fn closed(mut self, f: OpenerFn) -> Self {
+        self.on_close = Some(f);
+        self
+    }
+}
+
+/// 注册好的一种方块实体：完整 id 和类型。
+#[derive(Debug)]
+pub struct Registered {
+    pub id: Identifier,
+    pub ty: BlockEntityType,
+}
+
+/// 检查过的类型表：类型按注册顺序，另有按方块下标查类型的表。
+#[derive(Debug, Default)]
+pub struct Table {
+    types: Vec<Registered>,
+    /// 方块下标 → `types` 的下标；`NONE` 是不带方块实体。
+    by_block: Vec<u16>,
+}
+
+const NONE: u16 = u16::MAX;
+
+impl Table {
+    /// 检查模组注册的类型（按注册顺序）并建表：格子数是 9 的倍数而且在 9..=54，列表里的方块都在 `reg` 里注册过（键和
+    /// 注册表对得上），一个方块最多属于一种类型。不过时返回的报错信息里含有出问题的类型的 id。
+    pub fn build(list: &[(Identifier, BlockEntityType)], reg: &Registry) -> Result<Table, String> {
+        let mut t = Table { types: Vec::with_capacity(list.len()), by_block: if list.is_empty() { Vec::new() } else { vec![NONE; reg.blocks.len()] } };
+        for (id, ty) in list {
+            if ty.slots == 0 || ty.slots % 9 != 0 || ty.slots > 54 {
+                return Err(format!("方块实体类型 {id}：格子数 {} 不对，要是 9 的倍数、9 到 54（ChestMenu 一排 9 格，最多 6 排）", ty.slots));
+            }
+            for k in &ty.blocks {
+                // 注册失败的方块拿到的键是空气；手写的键要和注册表里这个下标的方块对得上
+                let known = k.id != Identifier::AIR && reg.blocks.get(k.block as usize).is_some_and(|b| b.ident == k.id);
+                if !known {
+                    return Err(format!("方块实体类型 {id}：方块列表里的 {} 没有注册", k.id));
+                }
+                let slot = &mut t.by_block[k.block as usize];
+                if *slot != NONE {
+                    return Err(format!("方块实体类型 {id}：方块 {} 已经属于方块实体类型 {}，一个方块最多属于一种", k.id, t.types[*slot as usize].id));
+                }
+                *slot = t.types.len() as u16;
+            }
+            t.types.push(Registered { id: *id, ty: ty.clone() });
+        }
+        Ok(t)
+    }
+
+    /// 方块下标 `block` 属于哪种类型。
+    pub fn of(&self, block: u16) -> Option<&Registered> {
+        match *self.by_block.get(block as usize)? {
+            NONE => None,
+            i => self.types.get(i as usize),
+        }
+    }
+
+    /// 一种类型也没有。
+    pub fn is_empty(&self) -> bool {
+        self.types.is_empty()
+    }
+}
+
+static TABLE: OnceLock<Table> = OnceLock::new();
+
+/// 装类型表，只能一次；`hooks::Built::install` 装好注册表以后调。
+pub(crate) fn install(t: Table) -> Result<(), String> {
+    TABLE.set(t).map_err(|_| "方块实体类型表已经冻结：已经装过一次，不能再装".to_string())
+}
+
+/// 方块下标 `block` 属于哪种方块实体类型；不带方块实体、或者还没装表时是 None。
+pub fn of(block: u16) -> Option<&'static Registered> {
+    TABLE.get()?.of(block)
+}
+
+/// 方块状态 `state` 属于哪种方块实体类型（[`of`] 按状态查）。
+pub fn of_state(state: BlockId) -> Option<&'static Registered> {
+    let t = TABLE.get()?;
+    if t.is_empty() {
+        return None;
+    }
+    t.of(world::blocks::reg().state(state).block)
+}
+
+/// 方块状态 `state` 的方块实体有几格；不带模组方块实体时是 0。
+pub fn slots_of(state: BlockId) -> usize {
+    of_state(state).map_or(0, |t| t.ty.slots as usize)
+}
+
+impl BlockCtx<'_, '_> {
+    /// 让做这件事的玩家打开 `pos` 这一格的容器（26.3 `Player.openMenu`），在右键处理（`use_item_on`、`use_without_item`）
+    /// 里调。打开的是现有的箱子界面：9 列，排数 = 格子数 ÷ 9，标题是类型注册时给的翻译键（design.md D7）。
+    /// `pos` 不是带模组方块实体的方块时什么也不做（写一条警告）。
+    pub fn open_container(&mut self, pos: IVec3) {
+        if of_state(self.e.get(pos)).is_some() {
+            self.e.open_menu = Some(pos);
+        } else {
+            world::log::warn(format!("open_container：({},{},{}) 不是带模组方块实体的方块，不打开", pos.x, pos.y, pos.z));
+        }
+    }
+}
+
+impl crate::place::Edits<'_> {
+    /// 打开 / 关上模组方块实体的容器（`Edits::view` 的模组分支，design.md D8）：维护 `viewers`，从 0 变 1 时调类型的
+    /// "打开"回调、从 1 变 0 时调"关上"回调（26.3 `ContainerOpenersCounter.incrementOpeners`、`decrementOpeners`）。
+    pub(crate) fn mod_view(&mut self, p: IVec3, t: &'static Registered, open: bool) {
+        let be = self.entity(p);
+        let was = be.viewers;
+        be.viewers = if open { was.saturating_add(1) } else { was.saturating_sub(1) };
+        let now = be.viewers;
+        let f = if was == 0 && now > 0 {
+            t.ty.on_open
+        } else if was > 0 && now == 0 {
+            t.ty.on_close
+        } else {
+            None
+        };
+        if let Some(f) = f {
+            f(&mut BlockCtx { e: self }, p);
+        }
+        self.flush();
+    }
+}
