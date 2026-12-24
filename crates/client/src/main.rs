@@ -10,6 +10,7 @@
 //!   client --start x y z 偏航 俯仰   起始位置和朝向（度，原版 yRot/xRot：偏航 0 = 朝南 +Z，俯仰正 = 往下看）
 //!   client --vsync              垂直同步
 //!   client --bench 10           基准：等视距内全部加载完，原地快速转视角 10 秒（含瞬间 180° 转身），写报告后退出
+//!   client --no-java            不跑没有移植版的 Java 模组 jar（兼容桥）
 //!   client --no-minimap         不画小地图（对比用）
 //!   client --no-occlusion       关掉遮挡剔除（对比用）
 //!   client --ui-test <页面>     直接打开某个菜单页面（title、options、video、keys…；in:pause 这样写是在世界里打开），截图检查用
@@ -34,6 +35,7 @@ mod manual;
 mod survey;
 mod projector;
 mod hooks;
+mod java_mods;
 mod modclient;
 mod modconfig;
 mod commands;
@@ -44,6 +46,7 @@ mod timeline;
 mod stars;
 mod interact;
 mod interaction_play;
+mod bridge_play;
 #[cfg(test)]
 mod testkit;
 #[cfg(test)]
@@ -277,6 +280,8 @@ fn parse_args() -> Args {
             "--world" => a.world = it.next(),
             // 启动时 mods_arg、modconfig 已经读过
             "--mods" | "--config" => drop(it.next()),
+            // 启动时 java_mods::options 已经读过
+            "--no-java" => {}
             "--phys-ships" => a.phys_ships = it.next().and_then(|s| s.parse().ok()),
             "--phys-sea" => a.phys_sea = true,
             "--offscreen" => a.offscreen = true,
@@ -476,6 +481,8 @@ struct App {
     action_play: Option<action_play::ActionPlay>,
     /// 交互试玩（`--ui-test interaction-play:*`，mod-interaction-events）走到哪一步。
     inter_play: Option<interaction_play::Play>,
+    /// 兼容桥的测试视图（`--ui-test bridge:show`、`bridge-play:*`，见 `bridge_play.rs`）走到哪一步。
+    bridge_play: Option<bridge_play::BridgePlay>,
     /// 家具的测试场景：过一会儿打开哪个界面。
     home_open: Option<sim::uses::Menu>,
     /// F3：左上角显示帧率。
@@ -1188,6 +1195,9 @@ impl App {
                 m if m.starts_with("item-actions-play:") => self.action_play_start(&m["item-actions-play:".len()..]),
                 // 交互试玩（mod-interaction-events 10.6）：interaction-play:<carry|hit|toss>
                 m if m.starts_with("interaction-play:") => self.interaction_play_start(&m["interaction-play:".len()..]),
+                // 兼容桥（compat-bridge）：bridge:show、bridge-play:<trapdoor|path>
+                "bridge:show" => self.bridge_show(),
+                m if m.starts_with("bridge-play:") => self.bridge_play_start(&m["bridge-play:".len()..]),
                 // 指令试玩（mod-config-commands 8.2）：config-commands:<hint|place|clear>
                 m if m.starts_with("config-commands:") => self.interaction_play_start(&m["config-commands:".len()..]),
                 // 全部方块各放一个（每种一格，隔一格），检查形状用。
@@ -1330,10 +1340,11 @@ impl App {
         self.be_play();
         self.action_play();
         self.interaction_play();
+        self.bridge_play();
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.action_play.is_none() && self.inter_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.action_play.is_none() && self.inter_play.is_none() && self.bridge_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
             && self.camera.ticks >= if self.args.out.is_some() { 60 } else { 40 }
@@ -4678,6 +4689,7 @@ impl App {
                     || self.be_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.action_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.inter_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.bridge_play.as_ref().is_some_and(|p| p.errors > 0)
                 {
                     std::process::exit(1);
                 }
@@ -7392,6 +7404,7 @@ fn main() {
         win_play: None,
         ent_play: None,
         eat_play: None,
+        bridge_play: None,
         effects_play: None,
         be_play: None,
         action_play: None,

@@ -16,7 +16,10 @@ struct EntityFrame {
 @group(0) @binding(3) var blocks: texture_2d_array<f32>;
 @group(0) @binding(4) var big: texture_2d_array<f32>;
 @group(0) @binding(5) var solid_depth: texture_depth_2d;
-@group(0) @binding(7) var blocks2: texture_2d_array<f32>; // 方块贴图第二张（层号 ≥ 2048）
+// 方块贴图第二、三、四张（层号每过 2048 换下一张）
+@group(0) @binding(7) var blocks2: texture_2d_array<f32>;
+@group(0) @binding(8) var blocks3: texture_2d_array<f32>;
+@group(0) @binding(9) var blocks4: texture_2d_array<f32>;
 @group(0) @binding(6) var gui_atlas: texture_2d<f32>; // 存的是 sRGB 数值（告示牌的字）
 
 struct VOut {
@@ -79,6 +82,12 @@ fn texel(v: VOut) -> vec4<f32> {
         case 0u: { return textureSampleLevel(skin, samp, flat_uv, 0.0); }
         case 1u: {
             if v.info.y >= 2048u {
+                if v.info.y >= 6144u {
+                    return textureSampleLevel(blocks4, samp, flat_uv, v.info.y - 6144u, 0.0);
+                }
+                if v.info.y >= 4096u {
+                    return textureSampleLevel(blocks3, samp, flat_uv, v.info.y - 4096u, 0.0);
+                }
                 return textureSampleLevel(blocks2, samp, flat_uv, v.info.y - 2048u, 0.0);
             }
             return textureSampleLevel(blocks, samp, flat_uv, v.info.y, 0.0);

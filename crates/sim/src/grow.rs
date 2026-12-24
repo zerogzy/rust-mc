@@ -69,6 +69,9 @@ impl Edits<'_> {
         if self.fd_random_tick(p, id) {
             return;
         }
+        if crate::behavior::overridden(id, crate::behavior::over::RANDOM_TICK) {
+            return self.mod_random_tick(p, id);
+        }
         match kind(id) {
             Kind::Mod => self.mod_random_tick(p, id),
             Kind::Crop => {

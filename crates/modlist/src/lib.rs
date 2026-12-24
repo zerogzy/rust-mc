@@ -9,7 +9,14 @@ pub static ALL: &[&ModDef] = &[&incontrol::MOD, &mcwwindows::MOD, &ls_spooky_foo
 /// 启动：按 `--mods` 过滤模组列表（`only` 为 None 时装全部）→ 初始化、建事件总线和注册表 → 装上注册表（冻结）。
 /// 必须是进程里第一件碰注册表的事（design.md D3）；之前有代码碰过时报错，报错里有那次取用的调用栈。
 pub fn start(only: Option<&[&str]>, env: &Env) -> Result<Hooks, String> {
-    modapi::build_all(&selected(only)?, env)?.install()
+    start_with(only, &[], env)
+}
+
+/// 同 [`start`]，另外在选中的模组后面接上 `extra`（兼容桥装的 Java 模组，compat-bridge design.md D2）。
+pub fn start_with(only: Option<&[&str]>, extra: &[&'static ModDef], env: &Env) -> Result<Hooks, String> {
+    let mut mods = selected(only)?;
+    mods.extend(extra);
+    modapi::build_all(&mods, env)?.install()
 }
 
 /// `--mods` 选中的模组：`only` 为 None 时是全部；给了列表里没有的 id 时报错，报错里含有那个 id。顺序仍按 [`ALL`]。

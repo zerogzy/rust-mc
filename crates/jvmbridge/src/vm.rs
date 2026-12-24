@@ -1,0 +1,195 @@
+//! 内嵌的 JVM（design.md D3、D4）：装入 `jvm.dll`、建 JVM、定义类装载器。一个进程只建一次，不销毁。
+
+use crate::classes;
+use jni::objects::{GlobalRef, JByteArray, JClass, JObject, JObjectArray, JString, JThrowable, JValue};
+use jni::sys::{JNI_OK, JavaVMInitArgs, JavaVMOption, jint};
+use jni::{JNIEnv, JavaVM, NativeMethod};
+use std::ffi::{CString, c_void};
+use std::path::Path;
+use std::sync::OnceLock;
+
+/// JVM 要的 `jvm.dll`，相对 Java 目录。
+pub const JVM_DLL: &str = if cfg!(windows) { "bin/server/jvm.dll" } else { "lib/server/libjvm.so" };
+
+const JNI_VERSION_10: jint = 0x000a_0000;
+
+pub struct Vm {
+    vm: JavaVM,
+    loader: GlobalRef,
+    /// 异常转文字用的类，先装好：出异常时不用再装类。
+    errors: GlobalRef,
+}
+
+static VM: OnceLock<Vm> = OnceLock::new();
+
+/// 启动好的 JVM；没启动是 None。
+pub fn get() -> Option<&'static Vm> {
+    VM.get()
+}
+
+/// 参数（design.md D3）：堆最多 64 MB、串行回收、只用 C1、代码缓存 16 MB、不接管控制台信号、崩溃时不写内存转储。
+fn args() -> Vec<String> {
+    let err = std::env::temp_dir().join("rust-mc-jvm-崩溃-%p.log");
+    let mut v: Vec<String> = [
+        "-Xms8m",
+        "-Xmx64m",
+        "-Xss512k",
+        "-XX:+UseSerialGC",
+        "-XX:TieredStopAtLevel=1",
+        "-XX:ReservedCodeCacheSize=16m",
+        "-XX:-UsePerfData",
+        "-XX:+DisableAttachMechanism",
+        "-XX:-CreateCoredumpOnCrash",
+        "-Xrs",
+        "-Xshare:auto",
+        "-Dfile.encoding=UTF-8",
+        "--enable-native-access=ALL-UNNAMED",
+    ]
+    .map(String::from)
+    .to_vec();
+    // 参数按系统代码页解析，临时目录里有非 ASCII 字符时就不指定（写到当前目录）
+    if let Some(s) = err.parent().and_then(|p| p.to_str()).filter(|s| s.is_ascii()) {
+        v.push(format!("-XX:ErrorFile={}", Path::new(s).join("rust-mc-jvm-%p.log").display()));
+    }
+    v
+}
+
+/// 用 `home` 里的 Java 启动。只在启动时、主线程上调一次。
+pub fn start(home: &Path) -> Result<&'static Vm, String> {
+    if VM.get().is_some() {
+        return Err("JVM 已经启动过".into());
+    }
+    let dll = home.join(JVM_DLL);
+    let opts: Vec<CString> = args().into_iter().map(|a| CString::new(a).expect("参数里没有 0")).collect();
+    let mut raw: Vec<JavaVMOption> = opts.iter().map(|o| JavaVMOption { optionString: o.as_ptr().cast_mut(), extraInfo: std::ptr::null_mut() }).collect();
+    let mut init = JavaVMInitArgs { version: JNI_VERSION_10, nOptions: raw.len() as jint, options: raw.as_mut_ptr(), ignoreUnrecognized: 0 };
+    type Create = unsafe extern "system" fn(*mut *mut jni::sys::JavaVM, *mut *mut c_void, *mut c_void) -> jint;
+    let mut vm: *mut jni::sys::JavaVM = std::ptr::null_mut();
+    let mut env: *mut c_void = std::ptr::null_mut();
+    // SAFETY：装的是 Java 目录里的 jvm.dll，签名照 jni.h 的 JNI_CreateJavaVM；参数在调用期间都活着
+    let code = unsafe {
+        let lib = libloading::Library::new(&dll).map_err(|e| format!("装不进 {}：{e}", dll.display()))?;
+        let create = *lib.get::<Create>(b"JNI_CreateJavaVM\0").map_err(|e| format!("{} 里没有 JNI_CreateJavaVM：{e}", dll.display()))?;
+        // JVM 不能卸载
+        std::mem::forget(lib);
+        create(&mut vm, &mut env, (&raw mut init).cast())
+    };
+    if code != JNI_OK {
+        return Err(format!("JNI_CreateJavaVM 返回 {code}（{}）", dll.display()));
+    }
+    // SAFETY：刚建好的 JVM
+    let vm = unsafe { JavaVM::from_raw(vm) }.map_err(|e| e.to_string())?;
+    let built = (|| -> jni::errors::Result<(GlobalRef, GlobalRef)> {
+        let mut env = vm.get_env()?;
+        let b = classes::bytes("rmc.bridge.Loader").expect("嵌进来的桥里没有 Loader");
+        let class = env.define_class("rmc/bridge/Loader", &JObject::null(), &b)?;
+        env.register_native_methods(&class, &[method("bytes", "(Ljava/lang/String;)[B", loader_bytes as *mut c_void)])?;
+        let loader = env.new_object(&class, "()V", &[])?;
+        let errors = load_class(&mut env, &loader, "rmc.bridge.Errors")?;
+        Ok((env.new_global_ref(&loader)?, env.new_global_ref(&errors)?))
+    })();
+    let (loader, errors) = built.map_err(|e| format!("建类装载器失败：{e}"))?;
+    let _ = VM.set(Vm { vm, loader, errors });
+    let v = VM.get().expect("刚放进去");
+    v.run(|env| {
+        let c = v.class(env, "rmc.bridge.Native")?;
+        env.register_native_methods(&c, &crate::native::methods())
+    })?;
+    Ok(v)
+}
+
+/// `register_native_methods` 的一项。
+pub fn method(name: &str, sig: &str, f: *mut c_void) -> NativeMethod {
+    NativeMethod { name: name.into(), sig: sig.into(), fn_ptr: f }
+}
+
+fn load_class<'a>(env: &mut JNIEnv<'a>, loader: &JObject, name: &str) -> jni::errors::Result<JClass<'a>> {
+    let n = env.new_string(name)?;
+    Ok(env.call_method(loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[JValue::Object(&n)])?.l()?.into())
+}
+
+extern "system" fn loader_bytes<'a>(mut env: JNIEnv<'a>, _: JClass<'a>, name: JString<'a>) -> JByteArray<'a> {
+    let null = || JByteArray::from(JObject::null());
+    // panic 不许穿过 JVM
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let n: String = env.get_string(&name).ok()?.into();
+        env.byte_array_from_slice(&classes::bytes(&n)?).ok()
+    }));
+    r.ok().flatten().unwrap_or_else(null)
+}
+
+impl Vm {
+    /// 在当前线程上跑一段（没附着的先附着成守护线程，之后一直附着），局部引用用完就放。
+    /// Java 抛的异常清掉，换成含类名、信息和调用栈的文字。
+    pub fn run<R>(&self, f: impl FnOnce(&mut JNIEnv) -> jni::errors::Result<R>) -> Result<R, String> {
+        let mut env = match self.vm.get_env() {
+            Ok(e) => e,
+            Err(_) => self.vm.attach_current_thread_as_daemon().map_err(|e| format!("线程附着不到 JVM：{e}"))?,
+        };
+        env.with_local_frame(16, |env| {
+            let r = f(env);
+            Ok::<_, jni::errors::Error>(match r {
+                Ok(v) if !env.exception_check()? => Ok(v),
+                Ok(_) => Err(self.take_exception(env, None)),
+                Err(e) => Err(self.take_exception(env, Some(e))),
+            })
+        })
+        .unwrap_or_else(|e| Err(format!("JNI 出错：{e}")))
+    }
+
+    fn take_exception(&self, env: &mut JNIEnv, e: Option<jni::errors::Error>) -> String {
+        let fallback = || e.as_ref().map_or_else(|| "Java 抛了异常".to_string(), |e| e.to_string());
+        let t: JThrowable = match env.exception_occurred() {
+            Ok(t) if !t.is_null() => t,
+            _ => return fallback(),
+        };
+        let _ = env.exception_clear();
+        // SAFETY：这个全局引用就是一个类
+        let class = unsafe { JClass::from_raw(self.errors.as_obj().as_raw()) };
+        let s = env.call_static_method(&class, "text", "(Ljava/lang/Throwable;)Ljava/lang/String;", &[JValue::Object(&t)]).and_then(|v| v.l());
+        let text = s.and_then(|s| env.get_string(&JString::from(s)).map(String::from));
+        if text.is_err() {
+            let _ = env.exception_clear();
+        }
+        text.unwrap_or_else(|_| fallback())
+    }
+
+    /// 经桥的装载器装一个类（点分隔）。
+    pub fn class<'a>(&self, env: &mut JNIEnv<'a>, name: &str) -> jni::errors::Result<JClass<'a>> {
+        load_class(env, self.loader.as_obj(), name)
+    }
+
+    /// JVM 实际用的参数。
+    pub fn info(&self) -> Result<Info, String> {
+        self.run(|env| {
+            let c = self.class(env, "rmc.bridge.Info")?;
+            let a: JObjectArray = env.call_static_method(&c, "vm", "()[Ljava/lang/String;", &[])?.l()?.into();
+            let v = strings(env, &a)?;
+            Ok(Info { max_memory: v[0].parse().unwrap_or(0), collectors: v[1].split(',').map(String::from).collect(), args: v[2..].to_vec() })
+        })
+    }
+}
+
+/// `String[]` → `Vec<String>`。
+pub fn strings(env: &mut JNIEnv, a: &JObjectArray) -> jni::errors::Result<Vec<String>> {
+    let n = env.get_array_length(a)?;
+    (0..n)
+        .map(|i| {
+            let s: JString = env.get_object_array_element(a, i)?.into();
+            let v = env.get_string(&s)?.into();
+            env.delete_local_ref(s)?;
+            Ok(v)
+        })
+        .collect()
+}
+
+/// [`Vm::info`] 的结果。
+#[derive(Debug, Clone)]
+pub struct Info {
+    /// `Runtime.maxMemory()`，字节。
+    pub max_memory: u64,
+    /// 垃圾回收器的名字。
+    pub collectors: Vec<String>,
+    /// 启动参数。
+    pub args: Vec<String>,
+}

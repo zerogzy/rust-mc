@@ -7,8 +7,10 @@ use crate::mem::{Buffer, Location, immediate};
 use ash::vk;
 
 /// 一张 Vulkan 贴图数组最多几层（maxImageArrayLayers，N 卡、A 卡都是 2048）。层数超了就分成几张，
-/// 着色器里层号 ≥ 2048 的去第二张取（terrain / shadow / entity 的 sample 函数）。
+/// 着色器里每 2048 层去下一张取（terrain / shadow / entity 的 sample 函数）。
 pub const PART_LAYERS: u32 = 2048;
+/// 着色器认得几张。现有内容再加上 Macaw 全套 jar 就超过 4096 层，两张不够。
+pub const MAX_PARTS: usize = 4;
 
 struct Part {
     image: vk::Image,
@@ -19,9 +21,8 @@ struct Part {
 
 pub struct TextureArray {
     parts: Vec<Part>,
-    /// 第一张、第二张（只有一张时两个一样）。
-    pub view: vk::ImageView,
-    pub view2: vk::ImageView,
+    /// 每一张的视图；没有那么多张时，多出来的和最后一张一样。
+    pub views: [vk::ImageView; MAX_PARTS],
     pub sampler: vk::Sampler,
     size: u32,
     mips: u32,
@@ -57,9 +58,9 @@ impl TextureArray {
                     .max_lod((mips - 1) as f32),
                 None,
             )?;
-            assert!(parts.len() <= 2, "贴图超过 {} 层，着色器只认两张", PART_LAYERS * 2);
-            let (view, view2) = (parts[0].view, parts.last().unwrap().view);
-            Ok(Self { parts, view, view2, sampler, size, mips, layers: layers.len() as u32 })
+            assert!(parts.len() <= MAX_PARTS, "贴图有 {} 层，着色器只认 {MAX_PARTS} 张、共 {} 层", layers.len(), PART_LAYERS as usize * MAX_PARTS);
+            let views = std::array::from_fn(|i| parts[i.min(parts.len() - 1)].view);
+            Ok(Self { parts, views, sampler, size, mips, layers: layers.len() as u32 })
         }
     }
 

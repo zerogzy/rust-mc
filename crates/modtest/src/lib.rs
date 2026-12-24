@@ -142,10 +142,12 @@ pub fn install_test_mods() {
     install_test_mods_with(&[]);
 }
 
+/// 装过了没有、结果怎样。
+static DONE: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+
 /// 装上 [`TEST_A`]、[`TEST_B`] 再加 `extra`（按这个顺序），一个进程只装一次：第一个调用的说了算，之后再调（含
 /// [`install_test_mods`]）什么也不做（mod-entities design.md D14）。装不上时 panic，信息里写原因。
 pub fn install_test_mods_with(extra: &[&ModDef]) {
-    static DONE: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
     let r = DONE.get_or_init(|| {
         let mut mods: Vec<&ModDef> = vec![&TEST_A, &TEST_B];
         mods.extend_from_slice(extra);
@@ -265,14 +267,24 @@ impl Game {
 
     pub fn with_seed(mods: &[&ModDef], rules: &Path, seed: u64) -> Result<Self, String> {
         install_test_mods();
-        let hooks = Arc::new(build(mods, &Env { rules_dir: rules.to_path_buf() })?);
+        Ok(Self::start(Arc::new(build(mods, &Env { rules_dir: rules.to_path_buf() })?), seed))
+    }
+
+    /// 用调用方自己装好的一套建一局：`hooks` 是装全局注册表那次（`Builder::install`）得到的，不再装测试模组。
+    /// 在本 crate 别的取方块的函数之前调（compat-bridge design.md D10）。
+    pub fn with_hooks(hooks: Arc<Hooks>, seed: u64) -> Self {
+        let _ = DONE.set(Ok(()));
+        Self::start(hooks, seed)
+    }
+
+    fn start(hooks: Arc<Hooks>, seed: u64) -> Self {
         let mut lv = Level::new(seed);
         lv.set_hooks(hooks.clone());
         lv.clock = 6000;
         let mut mobs = Mobs::new(seed);
         mobs.set_hooks(hooks.clone());
         let player = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        Ok(Self { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false, life: Default::default() })
+        Self { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false, life: Default::default() }
     }
 
     /// 事件里的玩家。

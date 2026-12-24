@@ -420,6 +420,7 @@ dependencies = [
  "glam",
  "image-webp",
  "jobs",
+ "jvmbridge",
  "modapi",
  "modjar",
  "modlist",
@@ -1402,6 +1403,22 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "jvmbridge"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "jni 0.21.1",
+ "libloading",
+ "modjar",
+ "modlist",
+ "modtest",
+ "serde_json",
+ "sim",
+ "world",
+ "zip",
 ]
 
 [[package]]
