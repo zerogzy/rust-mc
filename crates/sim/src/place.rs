@@ -157,6 +157,11 @@ impl Ctx {
         d
     }
 
+    /// replacingClickedOnBlock。
+    pub(crate) fn replaces_clicked(&self) -> bool {
+        self.replace_clicked
+    }
+
     /// 点在格子上半截。
     fn upper(&self) -> bool {
         self.u.point.y - self.pos.y as f64 > 0.5
@@ -192,6 +197,8 @@ pub struct Edits<'a> {
     pub(crate) set_flags: u32,
     /// 右键处理里模组方块行为要打开的界面（`BlockCtx::open_container`、`open_menu`），`mod_use` 取走。
     pub(crate) open_menu: Option<crate::uses::Menu>,
+    /// 正在右键模组方块的那只手（compat-bridge）。
+    pub(crate) using: Option<crate::behavior::Using>,
 }
 
 /// 处理器看到的世界：先看这批改过的。
@@ -358,7 +365,7 @@ fn growing(b: &Block) -> Option<(&'static str, &'static str, usize)> {
 
 impl<'a> Edits<'a> {
     pub fn new(world: &'a dyn View, lv: &'a mut Level) -> Self {
-        Self { world, lv, map: Default::default(), order: Vec::new(), budget: 200_000, blast: None, quiet: None, placer_shift: false, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None }
+        Self { world, lv, map: Default::default(), order: Vec::new(), budget: 200_000, blast: None, quiet: None, placer_shift: false, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None, using: None }
     }
 
     /// 执行事件处理器交出的命令（client 触发的事件用；那些事件在第 1 层）：方块命令当场做，玩家命令放进 `lv.events`。
@@ -500,7 +507,7 @@ impl<'a> Edits<'a> {
         // 是的话照样做，邻居收到的是原来要写的状态，之后邻居在通知里改了这一格也一样（`updateNeighbourShapes(pos, newState)`）。
         // 只在有模组方块参与时这样做，原版和老模块的连带改动照旧（看这一格现在是什么）。
         // 没装模组方块时（`behavior::any()` 为假）不会有 `Kind::Mod`，先看它，省得每次写都查两次类
-        let modded = crate::behavior::any() && (crate::level::kind(was) == crate::level::Kind::Mod || crate::level::kind(id) == crate::level::Kind::Mod);
+        let modded = crate::behavior::any() && [was, id].iter().any(|&s| crate::level::kind(s) == crate::level::Kind::Mod || crate::behavior::overridden(s, u32::MAX));
         if modded && !stays {
             return;
         }
@@ -961,9 +968,14 @@ impl<'a> Edits<'a> {
 
     /// `d` = 变了的那个邻居在哪个方向，`n` = 它现在是什么。
     pub(crate) fn update_shape(&mut self, id: BlockId, p: IVec3, d: usize, n: BlockId) -> BlockId {
-        if crate::behavior::any() && crate::level::kind(id) == crate::level::Kind::Mod {
+        if crate::behavior::any() && (crate::level::kind(id) == crate::level::Kind::Mod || crate::behavior::overridden(id, crate::behavior::over::UPDATE_SHAPE)) {
             return self.mod_update_shape(id, p, d, n);
         }
+        self.vanilla_shape(id, p, d, n)
+    }
+
+    /// 原版和老模块的 [`Self::update_shape`]；模组子类的 `super.updateShape` 也走这里。
+    pub(crate) fn vanilla_shape(&self, id: BlockId, p: IVec3, d: usize, n: BlockId) -> BlockId {
         if let Some(s) = self.home_shape(id, p, d, n) {
             return s;
         }
@@ -1179,6 +1191,14 @@ impl<'a> Edits<'a> {
     // ---------------- 放下去是什么状态（getStateForPlacement） ----------------
 
     fn placement(&mut self, id: BlockId, c: &Ctx) -> Option<BlockId> {
+        if crate::level::kind(id) == crate::level::Kind::Mod || crate::behavior::overridden(id, crate::behavior::over::PLACEMENT) {
+            return self.mod_placement(id, c);
+        }
+        self.vanilla_placement(id, c)
+    }
+
+    /// 原版和老模块的 [`Self::placement`]；模组子类的 `super.getStateForPlacement` 也走这里。
+    pub(crate) fn vanilla_placement(&self, id: BlockId, c: &Ctx) -> Option<BlockId> {
         let r = reg();
         let b = r.block(id);
         let p = c.pos;
@@ -1187,9 +1207,6 @@ impl<'a> Edits<'a> {
         let back = opposite(front);
         let here = self.get(p);
         // 放在水源里：能含水的就含水
-        if crate::level::kind(id) == crate::level::Kind::Mod {
-            return self.mod_placement(id, c);
-        }
         let wet = r.state(here).water() && r.state(here).fluid_amount() == 8;
         let id = withb(id, "waterlogged", wet);
         if let Some(s) = self.home_placement(id, c) {
@@ -1629,6 +1646,10 @@ impl<'a> Edits<'a> {
             self.mod_placed_by(p);
         } else {
             self.home_rest(p, state);
+        }
+        // 原版类的子类重写了 setPlacedBy：原版那一份（门的上半……）上面已经做了，再调它的
+        if crate::behavior::overridden(state, crate::behavior::over::PLACED_BY) {
+            self.mod_placed_by(p);
         }
         (p, self.get(p))
     }

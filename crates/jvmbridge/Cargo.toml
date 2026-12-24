@@ -1,0 +1,24 @@
+[package]
+name = "jvmbridge"
+version.workspace = true
+edition.workspace = true
+
+# 兼容桥第 2 层（openspec 变更 compat-bridge）：内嵌 JVM 跑模组 jar 里的 Java 代码。
+# java/ 是桥的 Java 那一半，build.rs 用 JDK 25 编好嵌进程序；没有 JDK 25 时嵌空的，照样编得过。
+
+[dependencies]
+world.workspace = true
+sim.workspace = true
+modjar.workspace = true
+glam.workspace = true
+serde_json.workspace = true
+zip.workspace = true
+jni = { version = "0.21", default-features = false }
+libloading = "0.8"
+
+[build-dependencies]
+zip.workspace = true
+
+[dev-dependencies]
+modtest = { path = "../modtest" }
+modlist = { path = "../modlist" }

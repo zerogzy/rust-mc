@@ -115,6 +115,15 @@ impl Registrar<'_> {
         self.seq += 1;
     }
 
+    /// 给方块注册不同名的方块物品 `<模组 id>:<path>`（`DeferredRegister.Items#registerBlockItem(name, block)`）。
+    pub fn block_item_named(&mut self, path: &str, block: BlockKey, props: ItemProps) -> ItemKey {
+        if block == BlockKey::NONE {
+            return ItemKey::NONE;
+        }
+        let Some(id) = self.own_id("物品", path) else { return ItemKey::NONE };
+        self.add_item(id, &props, Some(block.default))
+    }
+
     /// 游戏的规则目录。
     pub fn rules_dir(&self) -> &Path {
         &self.env.rules_dir
@@ -125,7 +134,14 @@ impl Registrar<'_> {
     pub fn block(&mut self, path: &str, props: BlockProps, behavior: impl BlockBehaviour) -> BlockKey {
         let Some(id) = self.own_id("方块", path) else { return BlockKey::NONE };
         let b = self.content.get_or_insert_with(Builder::vanilla);
-        match b.block_lit(id, &props, &mut |s| (crate::behavior::shapes_of(&behavior, s), behavior.get_light_dampening(s), behavior.get_fluid_state(s).bits())) {
+        let light = props.light;
+        let state = &mut |s: &world::blocks::StateView| world::blocks::StateInfo {
+            shapes: crate::behavior::shapes_of(&behavior, s),
+            dampen: behavior.get_light_dampening(s),
+            light: behavior.get_light_emission(s).unwrap_or(light),
+            fluid: behavior.get_fluid_state(s).bits(),
+        };
+        match b.block_with(id, &props, state) {
             Ok(default) => {
                 b.flag_states(default, world::blocks::flag::ANALOG, &mut |s| behavior.has_analog_output_signal(s));
                 let block = b.registry().state(default).block;
@@ -280,11 +296,11 @@ impl Registrar<'_> {
 
 impl BlockKey {
     /// 注册失败时返回的键（下标 0 是空气，不会是模组方块）。
-    const NONE: BlockKey = BlockKey { id: Identifier::AIR, block: 0, default: world::AIR };
+    pub const NONE: BlockKey = BlockKey { id: Identifier::AIR, block: 0, default: world::AIR };
 }
 
 impl ItemKey {
-    const NONE: ItemKey = ItemKey { id: Identifier::AIR, item: world::AIR };
+    pub const NONE: ItemKey = ItemKey { id: Identifier::AIR, item: world::AIR };
 }
 /// `Identifier.isValidNamespace`（`world::id`），另外不许空（原版的空命名空间会被当成 `minecraft`，模组不能这样）。
 fn valid_id(id: &str) -> bool {

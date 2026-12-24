@@ -74,6 +74,14 @@ pub(crate) fn sound_set(id: BlockId) -> String {
     }
 }
 
+/// 门、活板门、栅栏门打开 / 关上的声音：模组方块自己带的，没有就按方块名字算。
+pub(crate) fn swing_sound(id: BlockId, open: bool) -> String {
+    match crate::behavior::door_set(id) {
+        Some(d) => if open { d.open } else { d.close }.into(),
+        None => format!("{}.{}", sound_set(id), if open { "open" } else { "close" }),
+    }
+}
+
 impl Edits<'_> {
     // ---------------- 谁在供电 ----------------
 
@@ -378,7 +386,16 @@ impl Edits<'_> {
             }
             self.schedule_fluid(p, st.fluid);
         }
-        match k {
+        if crate::behavior::overridden(id, crate::behavior::over::NEIGHBOR_CHANGED) {
+            return self.mod_neighbor_changed(p, id);
+        }
+        self.vanilla_neighbor(p);
+    }
+
+    /// 原版和老模块的 [`Self::neighbor_changed`]（流体的刻除外）；模组子类的 `super.neighborChanged` 也走这里。
+    pub(crate) fn vanilla_neighbor(&mut self, p: IVec3) {
+        let id = self.get(p);
+        match kind(id) {
             Kind::Plain | Kind::Liquid => {}
             Kind::Tech => self.ie_neighbor(p, id),
             Kind::IeSlope => self.slope_neighbor(p),
@@ -550,7 +567,7 @@ impl Edits<'_> {
     fn open_by_signal(&mut self, p: IVec3, id: BlockId, v: bool) {
         if v != on(id, "open") {
             let pitch = self.float() * 0.1 + 0.9;
-            self.lv.sound(p, format!("{}.{}", sound_set(id), if v { "open" } else { "close" }), 1.0, pitch);
+            self.lv.sound(p, swing_sound(id, v), 1.0, pitch);
         }
         self.set(p, withb(withb(id, "powered", v), "open", v));
     }
@@ -568,6 +585,9 @@ impl Edits<'_> {
         let id = self.get(p);
         if owner < crate::level::TICK_UNKNOWN && world::blocks::reg().state(id).block != owner {
             return;
+        }
+        if crate::behavior::overridden(id, crate::behavior::over::TICK) {
+            return self.mod_tick(p, id, owner);
         }
         match kind(id) {
             Kind::Mod => self.mod_tick(p, id, owner),

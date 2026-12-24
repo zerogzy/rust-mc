@@ -1,0 +1,134 @@
+package rmc.bridge;
+
+/**
+ * Java 调 Rust 的唯一入口（openspec 变更 compat-bridge，design.md D5）。两边只传编号、数字、字符串和它们的数组：
+ * 方块状态是引擎的状态编号，方块是方块下标，物品是背包编号；方向是 Direction.get3DDataValue()。
+ * 读写世界的方法只能在世界的回调里调，别处调抛 IllegalStateException。
+ */
+public final class Native {
+    private Native() {}
+
+    // ---- 日志 ----
+    /** level：0 信息，1 警告，2 错误。 */
+    public static native void log(int level, String message);
+
+    // ---- 查注册表（收集阶段和游戏里都能调） ----
+    /** 方块 id（minecraft:stone）的方块下标，没有是 -1。 */
+    public static native int blockByName(String id);
+
+    /** 状态编号属于哪个方块。 */
+    public static native int blockOf(int state);
+
+    /**
+     * [完整 id, 类链, 音色, 活塞反应(PushReaction 的名字), 破坏声, 踩声, 放声, 敲声, 属性名1, "值1,值2,…", 属性名2, …]，
+     * 值按引擎的顺序（第一个是默认值）。
+     */
+    public static native String[] blockDef(int block);
+
+    /**
+     * [第一个状态, 状态数, 要对的工具 0/1, 挡视线 0/1, 有碰撞 0/1, 随机刻 0/1, 岩浆点燃 0/1, 默认状态的发光]。
+     * 状态编号 = 第一个状态 + Σ 值的位置 × 步长，最后一个属性步长是 1。
+     */
+    public static native int[] blockInts(int block);
+
+    /** [硬度, 抗爆, 摩擦, 速度, 跳跃, 声音音量, 声音音调]。 */
+    public static native float[] blockNums(int block);
+
+    /** 状态的形状，每 6 个数一个盒子（0..1）。kind：0 轮廓，1 碰撞。 */
+    public static native float[] stateShape(int state, int kind);
+
+    /** isFaceSturdy。support：0 FULL，1 CENTER，2 RIGID。 */
+    public static native boolean faceSturdy(int state, int dir, int support);
+
+    /** 方块有没有标签（minecraft:walls）。收集阶段还没有模组 jar 的标签。 */
+    public static native boolean blockTag(int block, String tag);
+
+    /** 物品 id 的编号，没有是 -1。 */
+    public static native int itemByName(String id);
+
+    /** 物品的完整 id。 */
+    public static native String itemName(int item);
+
+    /** [最多叠几个, 耐久, 放下去的方块下标或 -1]。 */
+    public static native int[] itemInts(int item);
+
+    public static native boolean itemTag(int item, String tag);
+
+    /** 方块对应的物品编号，没有是 -1（Block.asItem）。 */
+    public static native int itemOfBlock(int block);
+
+    // ---- 注册（只有 rmc.bridge.Commit 调） ----
+    /** 返回 [方块下标, 第一个状态]，注册不上是 null。各数组的内容见 design.md D5。 */
+    static native int[] registerBlock(String path, String chain, int overrides, String[] propNames, String[][] propValues, int[] defaults,
+            float[] nums, int[] ints, String[] strings, int[] states, float[][] shapes);
+
+    static native int registerItem(String path, int block, int maxStack, int durability, boolean blockDescription);
+
+    static native void registerTab(String path, String title, int icon, int[] items);
+
+    // ---- 世界（只在回调里） ----
+    public static native int getBlock(int x, int y, int z);
+
+    /** Level.setBlock。只读的回调（updateShape、getStateForPlacement）里返回 false，写一条警告。 */
+    public static native boolean setBlock(int x, int y, int z, int state, int flags);
+
+    /** Level.destroyBlock。 */
+    public static native boolean destroyBlock(int x, int y, int z, boolean drop);
+
+    public static native void scheduleTick(int x, int y, int z, int delay);
+
+    public static native void playSound(double x, double y, double z, String sound, float volume, float pitch);
+
+    public static native void popResource(int x, int y, int z, int item, int count);
+
+    public static native boolean hasNeighborSignal(int x, int y, int z);
+
+    /** Level.isRainingAt。 */
+    public static native boolean isRainingAt(int x, int y, int z);
+
+    /** Level.levelEvent：只做 2001（方块碎裂的声音和碎屑，data 是状态编号），别的类型什么都不做。 */
+    public static native void levelEvent(int type, int x, int y, int z, int data);
+
+    public static native long gameTime();
+
+    public static native int nextInt(int bound);
+
+    public static native float nextFloat();
+
+    // ---- 做这件事的玩家（右键的两个回调里） ----
+    /** [物品编号或 -1, 数量, 已经磨损多少]。hand：0 主手，1 副手；拿不到的那只手是 [-1, 0, 0]。 */
+    public static native int[] held(int hand);
+
+    /** Player.setItemInHand。item 是 -1 或 count 是 0 时清空。 */
+    public static native void setHeld(int hand, int item, int count, int damage);
+
+    /** 用掉手里的 count 个（ItemStack.shrink）；创造模式也照减，要不要减由 Java 判断。 */
+    public static native void shrinkHeld(int hand, int count);
+
+    /** ItemStack.hurtAndBreak；创造模式不磨损。 */
+    public static native void hurtHeld(int hand, int amount);
+
+    /** Inventory.placeItemBackInInventory。 */
+    public static native void give(int item, int count);
+
+    public static native boolean creative();
+
+    public static native boolean sneaking();
+
+    // ---- super：引擎里原版类的行为（design.md D8） ----
+    /** 返回值同 Callbacks.use。withItem 为真是 useItemOn，假是 useWithoutItem。用的是当前这次右键的参数。 */
+    public static native int superUse(int state, int x, int y, int z, boolean withItem);
+
+    /** getStateForPlacement：用当前这次放置的参数，放不了是 -1。 */
+    public static native int superPlacement(int block);
+
+    public static native int superUpdateShape(int state, int x, int y, int z, int dir, int neighbor);
+
+    public static native void superNeighborChanged(int state, int x, int y, int z);
+
+    public static native void superOnPlace(int state, int x, int y, int z, int old);
+
+    public static native void superTick(int state, int x, int y, int z);
+
+    public static native void superRandomTick(int state, int x, int y, int z);
+}

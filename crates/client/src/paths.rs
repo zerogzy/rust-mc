@@ -15,6 +15,11 @@ static RUN: LazyLock<PathBuf> = LazyLock::new(|| {
     d
 });
 
+/// 仓库根目录。
+pub fn root() -> PathBuf {
+    ROOT.clone()
+}
+
 /// 着色器（光影模块热重载从这里读，原版天空贴图也提取到这里的 `vanilla\`）。
 pub fn shaders() -> PathBuf {
     ROOT.join("shaders")
