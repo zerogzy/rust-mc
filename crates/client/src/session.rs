@@ -24,6 +24,8 @@ pub struct Config<'a> {
     pub seed: u32,
     /// 没有存档、不是新建时用真实地球（`--earth`）。
     pub earth: Option<(f64, f64)>,
+    /// 没有存档、不是新建时用这个世界预设（`--world-preset`）；None 时看 `earth`。
+    pub preset: Option<&'a str>,
     /// 跑分（`--bench`）：旁观模式，镜头放在原点地面上方 `eye` 格。
     pub bench: bool,
     pub eye: f64,
@@ -52,8 +54,8 @@ pub struct Opened {
 }
 
 /// 打开一个世界：建地形、`Level`（先装事件总线再读档）、生物、玩家；掉落物和放不下的东西放进 `ents`。
-/// `loaded` = None：不读写存档（基准、自测）。
-pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, dir: &str, ents: &mut crate::entities::World) -> Opened {
+/// `loaded` = None：不读写存档（基准、自测）。地形建不出来（没有官方 jar、设置不对）时说明原因，什么也不写。
+pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, dir: &str, ents: &mut crate::entities::World) -> Result<Opened, String> {
     let loaded_or_new = loaded.is_some() || new.is_some();
     let (sv, saved, edits, old_regions, mut generated) = match loaded {
         Some(l) => (Some(l.save), l.world, l.edits, l.old_regions, l.generated),
@@ -70,11 +72,20 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         (_, Some(n)) => n.earth,
         _ => cfg.earth.map(|(a, o)| save::EarthData::new(a, o)),
     };
+    // 真实地球、超平坦之外的地形
+    let generator = match (&saved, new) {
+        (Some(w), _) => w.generator.clone(),
+        (_, Some(n)) => preset(n.preset.as_deref())?,
+        _ => preset(cfg.preset)?,
+    };
     earth::net::cancel();
     let bare = saved.as_ref().map(|w| w.bare.clone()).unwrap_or_default();
-    let terrain = save::terrain_with(earth, &bare, &generated);
+    let terrain = match &generator {
+        Some(g) => g.terrain(seed, &generated)?,
+        None => save::terrain_with(earth, &bare, &generated),
+    };
     // 从现在起新生成的列算现在这组地物；超平坦没有地物，不记（mod-worldgen design.md D6）
-    if earth.is_some() {
+    if earth.is_some() || generator.is_some() {
         generated.set_current(terrain.feature_set());
     }
     // 跑分：等数据下到，镜头放在地面上方
@@ -148,7 +159,24 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     if o.camera.lv.hooks.has::<sim::hooks::LevelLoad>() {
         fire_load(&mut o);
     }
-    o
+    Ok(o)
+}
+
+/// 预设的生成器数据；真实地球、超平坦和没指定时是 None（按选地建）。没有这个预设时报错。
+fn preset(id: Option<&str>) -> Result<Option<save::GeneratorData>, String> {
+    let Some(id) = id else { return Ok(None) };
+    if world::generator::installed().preset(id).is_none() {
+        return Err(format!("没有世界预设 {id}"));
+    }
+    Ok(save::GeneratorData::of_preset(id))
+}
+
+/// 新世界的地形建不建得出来。在建存档目录之前问，免得留下空的世界。
+pub fn check_new(n: &NewWorld) -> Result<(), String> {
+    match preset(n.preset.as_deref())? {
+        Some(g) => g.terrain(n.seed, &Default::default()).map(|_| ()),
+        None => Ok(()),
+    }
 }
 
 /// 世界加载事件（design.md D8）：恢复完以后、第一刻之前触发，交出的命令照常执行。
@@ -192,6 +220,7 @@ pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, cam
     let player = save::PlayerData::capture(&camera.player, &camera.inv);
     let level = save::LevelData::capture(&camera.lv, camera.spawn);
     let mut data = save::WorldData::capture(info.name, info.seed, info.earth, info.time, player, ents, level, &camera.mobs, &camera.told);
+    data.set_terrain(streamer.terrain());
     data.bare = info.bare.to_vec();
     data.ess = camera.ess.clone();
     data.commands = Some(crate::vanilla_commands::save(camera));

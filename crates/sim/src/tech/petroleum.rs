@@ -236,7 +236,7 @@ impl Edits<'_> {
     /// WellPipeTileEntity.hasValidConnection：往上一路是井管，碰到钻井架 / 抽油机的主方块就算接上。返回（接上没有，停在哪）。
     pub(crate) fn pipe_connection(&self, p: IVec3) -> (bool, IVec3) {
         let mut at = p;
-        for y in p.y + 1..world::WORLD_HEIGHT {
+        for y in p.y + 1..self.height.end() {
             at = IVec3::new(p.x, y, p.z);
             let id = self.get(at);
             match super::machine::mb_of(id) {
@@ -253,7 +253,7 @@ impl Edits<'_> {
 
     /// WellPipeTileEntity.getWell：往下一路是井管，碰到油井。
     pub(crate) fn pipe_well(&self, p: IVec3) -> Option<IVec3> {
-        for y in (0..p.y).rev() {
+        for y in (self.height.min_y()..p.y).rev() {
             let q = IVec3::new(p.x, y, p.z);
             let id = self.get(q);
             if is(id, "well") {
@@ -271,7 +271,7 @@ impl Edits<'_> {
         if on(was, "broken") {
             return;
         }
-        let Some(w) = (0..p.y).rev().map(|y| IVec3::new(p.x, y, p.z)).find(|&q| is(self.get(q), "well")) else { return };
+        let Some(w) = (self.height.min_y()..p.y).rev().map(|y| IVec3::new(p.x, y, p.z)).find(|&q| is(self.get(q), "well")) else { return };
         let mut d = self.well_load(w);
         if !d.past {
             if let Some(i) = d.phys.iter().position(|&y| y == p.y) {
@@ -291,7 +291,7 @@ impl Edits<'_> {
         let cached = self.tech_ref(m).map_or(0, |t| t.v[4]);
         let mut well = (cached > 0).then(|| IVec3::new(m.x, cached - 1, m.z)).filter(|&q| is(self.get(q), "well"));
         if well.is_none() {
-            for y in (0..m.y).rev() {
+            for y in (self.height.min_y()..m.y).rev() {
                 let q = IVec3::new(m.x, y, m.z);
                 let id = self.get(q);
                 if is(id, "well") {
@@ -358,7 +358,7 @@ impl Edits<'_> {
         self.tech(m).ext = ext.clone();
         self.lv.mark(m);
         let cached = self.tech_ref(m).map_or(0, |t| t.v[4]);
-        let well = (cached > 0).then(|| IVec3::new(m.x, cached - 1, m.z)).filter(|&q| is(self.get(q), "well")).or_else(|| (0..m.y).rev().map(|y| IVec3::new(m.x, y, m.z)).find(|&q| is(self.get(q), "well")));
+        let well = (cached > 0).then(|| IVec3::new(m.x, cached - 1, m.z)).filter(|&q| is(self.get(q), "well")).or_else(|| (self.height.min_y()..m.y).rev().map(|y| IVec3::new(m.x, y, m.z)).find(|&q| is(self.get(q), "well")));
         if let Some(q) = well {
             let mut w = self.well_load(q);
             Self::grid_to_well(m, &ext, &mut w);
@@ -583,7 +583,7 @@ impl Edits<'_> {
 
     /// DerrickLogic.onRemoved：钻到一半拆了，油井开始 5 分钟倒计时；还没钻就直接变回基岩。
     pub(crate) fn derrick_removed(&mut self, m: IVec3) {
-        let Some(wp) = (0..m.y).rev().map(|y| IVec3::new(m.x, y, m.z)).find(|&q| is(self.get(q), "well")) else { return };
+        let Some(wp) = (self.height.min_y()..m.y).rev().map(|y| IVec3::new(m.x, y, m.z)).find(|&q| is(self.get(q), "well")) else { return };
         let mut w = self.well_load(wp);
         if w.done {
             return;

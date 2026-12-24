@@ -5,7 +5,7 @@
 
 use super::{Depth, Grounds, LOW, Modifier, RandomSource, SPAN, Spot, walk};
 use crate::blocks::Registry;
-use crate::{AIR, BlockId, Column, WORLD_HEIGHT, idx, reg};
+use crate::{AIR, BlockId, Column, idx, reg};
 use glam::{DVec3, IVec3};
 use std::sync::Arc;
 
@@ -57,27 +57,25 @@ pub(super) struct Target<'a, 'b> {
 const TALL: i32 = 8;
 
 /// 走一遍修饰器，把碰得到这些区段的矿脉放进去。`seed` = 种子、起源列、步骤、地物。
-pub(super) fn scatter(ore: &Ore, placement: &[Modifier], seed: &[u64; 5], top: i32, o: (i32, i32), t: &mut Target) {
-    let depth = Depth::new(top);
+pub(super) fn scatter(ore: &Ore, placement: &[Modifier], seed: &[u64; 5], depth: Depth, o: (i32, i32), t: &mut Target) {
     let start = Spot { x: o.0 * 16, z: o.1 * 16, v: None };
     // 太薄的地层（深海底）不把整份矿都塞进去
-    let keep = (2.0 / depth.squeeze).min(1.0);
+    let keep = if depth.real.is_some() { 1.0 } else { (2.0 / depth.squeeze).min(1.0) };
     let mut r = RandomSource::of(seed);
     walk(placement, start, &mut r, &mut |s, vein| {
-        let y = match s.v {
-            None => 0,
-            Some(v) if v < LOW || depth.y(v) < 1 => return,
-            Some(v) => depth.y(v),
-        };
+        let Some(y) = depth.place(s.v) else { return };
         if keep >= 1.0 || RandomSource::of(&[vein, 1]).next_float() < keep {
             place(ore, IVec3::new(s.x, y, s.z), vein, depth, t);
         }
     });
     // 更深的地方每 16 格一层，和最深的 16 格（原版 y −64 到 −49）一样
-    let base = top - SPAN;
+    if depth.real.is_some() {
+        return;
+    }
+    let base = depth.top - SPAN;
     for k in 0..((base - 1).max(0) + 15) / 16 {
         let low = base - 16 * (k + 1);
-        if !touches(t.which, low, low + 15) {
+        if !t.touches(low, low + 15) {
             continue;
         }
         let [a, b, c, d, e] = *seed;
@@ -93,10 +91,11 @@ pub(super) fn scatter(ore: &Ore, placement: &[Modifier], seed: &[u64; 5], top: i
     }
 }
 
-/// 中心在 lo..=hi 高度的矿脉碰不碰得到这些区段。
-fn touches(which: u128, lo: i32, hi: i32) -> bool {
-    let sec = |y: i32| y.clamp(0, WORLD_HEIGHT - 1) >> 4;
-    (sec(lo - TALL)..=sec(hi + TALL)).any(|s| which >> s & 1 != 0)
+impl Target<'_, '_> {
+    /// 中心在 lo..=hi 高度的矿脉碰不碰得到这些区段。
+    fn touches(&self, lo: i32, hi: i32) -> bool {
+        self.which & self.col.height.mask(lo - TALL, hi + TALL) != 0
+    }
 }
 
 /// `OreFeature.place` 和 `doPlace`。
@@ -105,7 +104,7 @@ fn place(ore: &Ore, at: IVec3, seed: u64, depth: Depth, t: &mut Target) {
     let wide = spread.ceil() as i32 + 5;
     let (x0, z0) = (t.c.0 * 16, t.c.1 * 16);
     let off = |p: i32, lo: i32| p + wide < lo || p - wide > lo + 15;
-    if off(at.x, x0) || off(at.z, z0) || !touches(t.which, at.y, at.y) {
+    if off(at.x, x0) || off(at.z, z0) || !t.touches(at.y, at.y) {
         return;
     }
     let mut r = RandomSource::new(seed);
@@ -134,19 +133,20 @@ fn place(ore: &Ore, at: IVec3, seed: u64, depth: Depth, t: &mut Target) {
             }
         }
     }
-    let reg = reg();
+    let (reg, height) = (reg(), t.col.height);
     // 每格只试一次：换成矿以后不能再拿矿去试
     let mut tested = std::collections::HashSet::new();
     for (c, rad) in balls.into_iter().filter(|b| b.1 > 0.0) {
         let (lo, hi) = ((c - rad).floor().as_ivec3(), (c + rad).floor().as_ivec3());
         for x in lo.x.max(x0)..=hi.x.min(x0 + 15) {
             for z in lo.z.max(z0)..=hi.z.min(z0 + 15) {
-                for y in lo.y.max(0)..=hi.y.min(WORLD_HEIGHT - 1) {
+                for y in lo.y..=hi.y {
                     let p = IVec3::new(x, y, z);
-                    if (p.as_dvec3() + 0.5 - c).length_squared() >= rad * rad || t.which >> (y >> 4) & 1 == 0 || !tested.insert(p) {
+                    let Some(k) = height.index(y >> 4) else { continue };
+                    if (p.as_dvec3() + 0.5 - c).length_squared() >= rad * rad || t.which >> k & 1 == 0 || !tested.insert(p) {
                         continue;
                     }
-                    let Some(s) = &mut t.col.sections[(y >> 4) as usize] else { continue };
+                    let Some(s) = &mut t.col.sections[k] else { continue };
                     let i = idx((x & 15) as usize, (y & 15) as usize, (z & 15) as usize);
                     let mut random = RandomSource::of(&[seed, x as u64, y as u64, z as u64]);
                     let hit = ore.targets.iter().find(|(rule, _)| {
@@ -169,6 +169,6 @@ fn skip_air_check(r: &mut RandomSource, discard: f32) -> bool {
 fn near_air(g: Option<&Grounds>, p: IVec3) -> bool {
     g.is_some_and(|g| [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_Z].into_iter().any(|d| {
         let q = p + d;
-        g.at(q.x, q.z).is_some_and(|c| c.block_at(q.y) == AIR)
+        g.at(q.x, q.z).is_some_and(|c| c.block_from(g.height.min_y(), q.y) == AIR)
     }))
 }

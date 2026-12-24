@@ -371,7 +371,8 @@ impl Interpolated {
 impl DensitySampler for Interpolated {
     fn sample_volume(&self, context: &mut SamplerContext, output: &mut [f32], volume: &DensityVolume) {
         let cell = self.cell();
-        if (0..3).all(|i| (volume.step[i] == cell[i] || volume.size[i] == 1) && volume.min[i].rem_euclid(cell[i]) == 0) {
+        // 每个点都在格点上：就是格点的值。远景的点隔得很开，不能走下面逐方块展开的路（一片就要十几 GB）
+        if (0..3).all(|i| (volume.step[i] % cell[i] == 0 || volume.size[i] == 1) && volume.min[i].rem_euclid(cell[i]) == 0) {
             self.input.sample_volume(context, output, volume);
         } else if volume.step == [1; 3] {
             self.sample_blocks(context, output, volume);

@@ -356,11 +356,11 @@ fn open_and_close(root: &Path, name: &str) {
     let pools = Arc::new(jobs::build_pools(&topo));
     let options = crate::options::Options::default();
     // 视距取小值，其余照游戏里没有命令行参数时的样子（不是跑分、不指定位置和时间）
-    let cfg = Config { root, view: 2, lod_levels: 1, pools, options: &options, seed: 7, earth: None, bench: false, eye: 0.0, start: None, time: None, hooks };
+    let cfg = Config { root, view: 2, lod_levels: 1, pools, options: &options, seed: 7, earth: None, preset: None, bench: false, eye: 0.0, start: None, time: None, hooks };
     let l = save::open(root, name).unwrap_or_else(|e| panic!("读存档 {name} 失败：{e}"));
     assert!(l.world.is_some(), "前提：存档里应有 world.json");
     let mut ents = crate::entities::World::new();
-    let mut o = session::open(&cfg, Some(l), None, name, &mut ents);
+    let mut o = session::open(&cfg, Some(l), None, name, &mut ents).expect("打开世界");
     assert!(o.save.is_some(), "前提：这个世界应读写存档");
     session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &ents, Info { name: &o.name, seed: o.seed, earth: o.earth, time: o.time, bare: &o.bare });
     assert!(o.save.is_none(), "session::close 应交还存档句柄（等写盘线程写完、放开世界目录的锁）");

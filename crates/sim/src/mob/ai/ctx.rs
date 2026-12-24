@@ -25,6 +25,9 @@ impl View for Dyn<'_> {
     fn loaded(&self, cx: i32, cz: i32) -> bool {
         self.0.loaded(cx, cz)
     }
+    fn height(&self) -> world::LevelHeight {
+        self.0.height()
+    }
     fn growing(&self, cx: i32, cz: i32) -> u128 {
         self.0.growing(cx, cz)
     }
@@ -33,6 +36,9 @@ impl View for Dyn<'_> {
     }
     fn climate(&self, x: i32, z: i32) -> world::climate::Climate {
         self.0.climate(x, z)
+    }
+    fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
+        self.0.is_biome(p, name)
     }
     fn biomes(&self, x: i32, z: i32) -> Option<u16> {
         self.0.biomes(x, z)

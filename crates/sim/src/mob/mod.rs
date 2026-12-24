@@ -347,6 +347,9 @@ impl<V: View> Blocks for Land<'_, V> {
     fn column_loaded(&self, x: i32, z: i32) -> bool {
         self.0.loaded(x >> 4, z >> 4)
     }
+    fn height(&self) -> world::LevelHeight {
+        self.0.height()
+    }
 }
 
 /// 8 格见方的格子表，每刻重排一次（两遍数组写入）。
@@ -1092,7 +1095,8 @@ impl Mobs {
                 self.send_home(&m);
             }
         }
-        self.list.retain(|m| m.death < 20 && m.pos.y > -64.0 && !gone(m));
+        let void = w.height().void();
+        self.list.retain(|m| m.death < 20 && m.pos.y > void && !gone(m));
     }
 
     fn tick_one(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, d2: f64) {
@@ -1475,7 +1479,7 @@ impl Mobs {
             let to = s.pos + s.vel;
             let wall = collide::raycast(w, s.pos, to);
             let end = wall.unwrap_or(to);
-            let mut gone = wall.is_some() || s.age > 400 || s.pos.y < -64.0;
+            let mut gone = wall.is_some() || s.age > 400 || s.pos.y < w.height().void();
             let mut struck = None;
             self.grid.near(s.pos, 4.0, |j| {
                 if struck.is_none() && s.age > 2 && self.list.get(j).is_some_and(|m| m.alive() && m.kind != Kind::Badger && m.bbox().inflate(DVec3::splat(0.3)).intersects_segment(s.pos, end)) {

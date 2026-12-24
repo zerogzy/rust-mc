@@ -3,7 +3,7 @@
 use crate::place::*;
 use std::sync::LazyLock;
 use world::blocks::{DIR_NAMES, Support, opposite, reg};
-use world::{AIR, BlockId, WORLD_HEIGHT};
+use world::{AIR, BlockId};
 use glam::IVec3;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -149,7 +149,7 @@ impl Edits<'_> {
             Form::Facing | Form::Chair | Form::Unit | Form::Fridge => Some(turned),
             Form::Cabinet => Some(with(turned, "hinge", if click_side(&c.u, p, f) > 0.5 { "right" } else { "left" })),
             Form::Bath => self.replaceable(self.get(p + vec(f)), c).then_some(turned),
-            Form::Freezer => (p.y + 1 < WORLD_HEIGHT && self.replaceable(self.get(p + vec(UP)), c)).then_some(turned),
+            Form::Freezer => (p.y < self.height.max_y() &&self.replaceable(self.get(p + vec(UP)), c)).then_some(turned),
             Form::Fan => Some(face(id, opposite(c.u.face))),
             Form::Doorbell => horizontal(c.u.face).then(|| face(id, opposite(c.u.face))),
             Form::Pan => Some(face(id, if click_side(&c.u, p, f) < 0.5 { opposite(f) } else { f })),

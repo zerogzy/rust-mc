@@ -5,7 +5,7 @@ use crate::place::{DOWN, E, Edits, HORIZONTAL, N, S, UP, W, base, ccw, cw, dir_n
 use crate::rules::rules;
 use glam::IVec3;
 use world::blocks::{DIR_NAMES, Support, flag, opposite, reg};
-use world::{AIR, BlockId, DIRT, WORLD_HEIGHT};
+use world::{AIR, BlockId, DIRT};
 
 fn set_num(id: BlockId, p: &str, v: u32) -> BlockId {
     with(id, p, &v.to_string())
@@ -28,7 +28,7 @@ pub(crate) fn max_age(id: BlockId) -> u32 {
 
 impl Edits<'_> {
     fn air(&self, p: IVec3) -> bool {
-        self.get(p) == AIR && (0..WORLD_HEIGHT).contains(&p.y)
+        self.get(p) == AIR && self.height.contains(p.y)
     }
 
     /// 每个区段随机挑 3 格。`Level::tick` 每刻调；`pub` 只为基准程序（bench_hooks）单独量它。
@@ -41,10 +41,11 @@ impl Edits<'_> {
                 if mask == 0 || !self.world.loaded(x, z) {
                     continue;
                 }
-                for sy in 0..WORLD_HEIGHT >> 4 {
-                    if mask >> sy & 1 == 0 {
+                for i in 0..self.height.sections() {
+                    if mask >> i & 1 == 0 {
                         continue;
                     }
+                    let sy = self.height.section_y(i);
                     for _ in 0..3 {
                         let r = self.lv.random();
                         let p = IVec3::new(x * 16 + (r & 15) as i32, sy * 16 + (r >> 4 & 15) as i32, z * 16 + (r >> 8 & 15) as i32);
@@ -461,7 +462,7 @@ impl Edits<'_> {
         let q = p + vec(d);
         let n = self.get(q);
         let kelp = kind(id) == Kind::Kelp;
-        if !(0..WORLD_HEIGHT).contains(&q.y) || !(if kelp { kind(n) == Kind::Liquid && self.water_at(q) } else { n == AIR }) {
+        if !self.height.contains(q.y) ||!(if kelp { kind(n) == Kind::Liquid && self.water_at(q) } else { n == AIR }) {
             return false;
         }
         let mut s = set_num(id, "age", (num(id, "age") + 1).min(25));
@@ -523,7 +524,7 @@ impl Edits<'_> {
             }
             return;
         }
-        if d == UP && p.y < WORLD_HEIGHT - 1 {
+        if d == UP && p.y < self.height.max_y() {
             if ok(self, p, UP) {
                 self.set(p, withb(id, "up", true));
                 return;
@@ -547,7 +548,7 @@ impl Edits<'_> {
         }
         let q = p + vec(DOWN);
         let n = self.get(q);
-        if q.y >= 0 && (n == AIR || named(n, "vine")) {
+        if q.y >= self.height.min_y() && (n == AIR || named(n, "vine")) {
             let was = if n == AIR { vine } else { n };
             let mut s = was;
             for h in HORIZONTAL {

@@ -14,6 +14,11 @@ static FROZEN_TEMPERATURE_NOISE: LazyLock<Noise> = LazyLock::new(|| {
 });
 static BIOME_INFO_NOISE: LazyLock<Noise> = LazyLock::new(|| Noise::simplex(&mut RandomSource::legacy(2345), true));
 
+/// `Biome.BIOME_INFO_NOISE`，沼泽的草色用。
+pub fn biome_info_noise(x: f64, z: f64) -> f64 {
+    BIOME_INFO_NOISE.get2(x, z) as f64
+}
+
 /// 群系里和地形有关的数据。
 #[derive(Clone, Copy, Debug)]
 pub struct Biome {
@@ -23,7 +28,8 @@ pub struct Biome {
 }
 
 impl Biome {
-    fn temperature(&self, x: i32, y: i32, z: i32, sea_level: i32) -> f32 {
+    /// 这个位置的气温（`Biome.getHeightAdjustedTemperature` 加 `temperature_modifier`）。
+    pub fn temperature(&self, x: i32, y: i32, z: i32, sea_level: i32) -> f32 {
         let mut t = self.temperature;
         if self.frozen {
             let at = |scale: f64| (x as f64 * scale, z as f64 * scale);

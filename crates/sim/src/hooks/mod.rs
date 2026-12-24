@@ -29,6 +29,7 @@ mod ext;
 mod entity;
 mod fluid;
 mod menus;
+mod generator;
 mod worldgen;
 /// 模组配置（mod-config-commands）。
 pub mod config;
@@ -92,6 +93,8 @@ pub struct Registrar<'e> {
     block_entities: Vec<(Identifier, crate::block_entity::BlockEntityType)>,
     /// 模组登记的地物类型（mod-worldgen design.md D1，见 `worldgen.rs`）。
     feature_types: Vec<(Identifier, world::worldgen::FeatureCodec)>,
+    /// 生成器类型和世界预设，自带的在前（vanilla-terrain design.md D4，见 `generator.rs`）。
+    generators: world::generator::Registry,
 }
 
 /// 注册过的方块：完整 id 和编号（原版、老模块先注册，模组注册时编号已经定了，不用延迟解析，design.md D4）。
@@ -358,6 +361,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
         item_behaviors: Vec::new(),
         block_entities: Vec::new(),
         feature_types: Vec::new(),
+        generators: world::generator::Registry::builtin(),
     };
     world::blocks::during_init(|| {
         // 框架内的遗留处理器排在所有模组前面（模组位置 -1）
@@ -380,6 +384,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
         }
     }
     menus::check(&mut r);
+    r.errors.extend(r.generators.check());
     if !r.errors.is_empty() {
         return Err(r.errors.join("\n"));
     }
@@ -404,6 +409,8 @@ pub struct Built {
     pub block_entities: crate::block_entity::Table,
     /// 模组的地物表；没有地物、也没有删掉自带矿时是 None（mod-worldgen design.md D2）。
     pub worldgen: Option<std::sync::Arc<world::worldgen::Table>>,
+    /// 生成器类型和世界预设（vanilla-terrain design.md D4）。
+    pub generators: world::generator::Registry,
 }
 
 /// 和 [`build`] 一样检查、初始化，另外按"原版 → 老模块 → 模组列表的顺序"建好注册表（不装）。数据文件从全局的模组 jar 表读。
@@ -448,7 +455,9 @@ pub fn build_all_in(mods: &[&ModDef], env: &Env, jars: &modjar::Jars) -> Result<
     }
     let block_entities = crate::block_entity::Table::build(&r.block_entities, &registry)?;
     let worldgen = worldgen::table(&r.feature_types, &registry, jars);
-    Ok(Built { hooks: r.hooks, registry, behaviors, entities, spawns, item_behaviors, block_entities, worldgen })
+    let mut generators = r.generators;
+    generators.biome_tags = entity::read_tags(jars, "worldgen/biome").into_iter().collect();
+    Ok(Built { hooks: r.hooks, registry, behaviors, entities, spawns, item_behaviors, block_entities, worldgen, generators })
 }
 
 impl Built {
@@ -469,6 +478,7 @@ impl Built {
         if let Some(t) = self.worldgen {
             world::worldgen::install(t)?;
         }
+        world::generator::install(self.generators)?;
         Ok(self.hooks)
     }
 }
@@ -811,6 +821,11 @@ impl<'w> Ctx<'w> {
     /// 一格的方块。
     pub fn block(&self, p: IVec3) -> BlockId {
         self.view.block(p)
+    }
+
+    /// 世界从哪一层到哪一层（原版 `LevelHeightAccessor`）。
+    pub fn height(&self) -> ::world::LevelHeight {
+        self.view.height()
     }
 
     /// 一格的 (天空光, 方块光)。

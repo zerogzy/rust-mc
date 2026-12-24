@@ -37,7 +37,9 @@ $localTests = @(
     'scenario_levelgen_noise'    # levelgen：原版 jar 里的噪声设置、密度函数
     'scenario_levelgen_biomes'   # levelgen：原版 jar 里的群系和路由
     'scenario_levelgen_surface'  # levelgen：原版 jar 里的地表规则
-    'jar_levelgen_placement'     # levelgen：原版 jar 里的地物、放置配置、群系清单
+    'scenario_vanilla_terrain'  # world：原版 jar 里的世界生成数据、颜色图
+    'scenario_vanilla_biomes'   # sim：同上
+    'jar_levelgen_placement'    # levelgen：原版 jar 里的地物、放置配置、群系清单
     'jar_levelgen_features'      # levelgen：同上，加结构模板
     'jar_structure_templates' # structure：原版 jar 和数据包 Katters Structures v2.9.jar（找法见 crates/structure/tests/common/mod.rs）
     'jar_structure_jigsaw'    # structure：同上
@@ -54,7 +56,10 @@ $localUnit = @(
     'scenario_mod_particles::jar'   # client：原版 jar 里的粒子定义和贴图（读 jar 的测试都以 jar 开头）
     'scenario_mod_fluids::jar_'     # client：原版 jar 里的水贴图
     'scenario_waddles::jar_'       # client：Waddles jar 里的企鹅贴图（读 jar 的测试都以 jar_ 开头）
+    'scenario_world_generator::jar_' # client：原版 jar 里的世界生成数据（读 jar 的测试都以 jar_ 开头）
     'chunk::tests::jar_band'        # levelgen：原版 jar 里的世界生成数据
+    'surface::tests::jar_'          # levelgen：同上（chunk::tests::jar_band 也对上 jar_band_covers_sulfur_caves）
+    'vanilla::tests::jar_'          # world：同上
     'bake::tests::bake_everything'  # assets：原版 jar；找不到时直接返回
     'tests::reads_every_gun'        # geo：本机 CraftSim 资源库里的 pointblank 资源；找不到时直接返回
 )

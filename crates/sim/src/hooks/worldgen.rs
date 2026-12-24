@@ -100,9 +100,15 @@ fn bands(json: &Value, at: &str, tags: &Tags, entities: &[EntityType]) -> Result
     }
     let l: Vec<Band> = Band::ALL.into_iter().filter(|&b| types::in_holder_set(&Overworld(BandLookup { band: b, tags, types: entities }), v)).collect();
     if l.is_empty() {
-        world::log::warn(format!("群系修改器 {at} 的 biomes {v} 一个气候带都没对上（引擎没有群系，只认几个群系标签），不起作用"));
+        world::log::warn(format!("群系修改器 {at} 的 biomes {v} 一个气候带都没对上（真实地球没有群系，只认几个群系标签），在真实地球里不起作用"));
     }
     Ok(l)
+}
+
+/// `biomes` 里写的群系名和 `#标签`，原样给有群系的世界用（[`Builder::biome_rule`]）。
+fn names_of(v: &Value) -> Vec<String> {
+    let list = v.as_array().map_or(std::slice::from_ref(v), |a| a);
+    list.iter().filter_map(|s| s.as_str().map(str::to_string)).collect()
 }
 
 /// `GenerationStep.Decoration` 的名字 → 序号。
@@ -141,6 +147,7 @@ pub(super) fn table(codecs: &[(Identifier, FeatureCodec)], registry: &world::blo
                         world::log::warn(format!("群系修改器 {} 里的放置地物 {p} 找不到，跳过这一个", f.at));
                         continue;
                     }
+                    b.biome_rule(&names_of(&f.json["biomes"]), &steps, p, adding);
                     for &band in &bands {
                         if adding { b.add(band, steps[0], p) } else { b.remove(band, &steps, p) }
                     }
