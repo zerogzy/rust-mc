@@ -1,0 +1,244 @@
+package rmc.bridge;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeSet;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockSetType;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.shapes.VoxelShape;
+
+/** 一个模组收集好的内容，换成了引擎要的数组（design.md D7）。 */
+final class Commit {
+    /** 引擎会回调的方法，位置就是 overrides 里的位。 */
+    private static final List<String> CALLED = List.of(
+            "useItemOn", "useWithoutItem", "getStateForPlacement", "setPlacedBy", "updateShape",
+            "neighborChanged", "onPlace", "affectNeighborsAfterRemoval", "randomTick", "tick");
+
+    /** 引擎不会调的方法，模组重写了就在日志里说一声。 */
+    private static final List<String> IGNORED = List.of(
+            "playerWillDestroy", "canSurvive", "canBeReplaced", "entityInside", "stepOn", "fallOn", "attack", "animateTick",
+            "getSignal", "getDirectSignal", "isSignalSource", "getAnalogOutputSignal", "useShapeForLightOcclusion", "skipRendering");
+
+    private record Def(String path, Block block, String chain, int overrides, String[] names, String[][] values, int[] sizes, int[] defaults,
+            float[] nums, int[] ints, String[] strings, int[] states, float[][] shapes) {}
+
+    private record Tab(String path, String title, Item icon, List<Item> items) {}
+
+    private final List<Def> blocks = new ArrayList<>();
+    private final Map<String, Item> items;
+    private final List<Tab> tabs = new ArrayList<>();
+
+    private Commit(Map<String, Item> items) {
+        this.items = items;
+    }
+
+    static Commit prepare(String modId, ModLoading.Content c) {
+        Commit out = new Commit(c.items());
+        TreeSet<String> ignored = new TreeSet<>();
+        c.blocks().forEach((path, block) -> {
+            out.blocks.add(block(path, block));
+            for (String m : IGNORED) {
+                if (overridden(block.getClass(), m)) {
+                    ignored.add(m);
+                }
+            }
+        });
+        if (!ignored.isEmpty()) {
+            Native.log(0, "模组 " + modId + " 的方块重写了引擎还不会调的方法：" + String.join("、", ignored));
+        }
+        c.tabs().forEach((path, tab) -> {
+            List<Item> list = new ArrayList<>();
+            tab.displayItemsGenerator.accept(new CreativeModeTab.ItemDisplayParameters(true), new CreativeModeTab.Output() {
+                @Override
+                public void accept(ItemStack stack, CreativeModeTab.TabVisibility visibility) {
+                    if (stack.getCount() != 1) {
+                        throw new IllegalArgumentException("Stack size must be exactly 1");
+                    }
+                    list.add(stack.getItem());
+                }
+            });
+            out.tabs.add(new Tab(path, title(tab.displayName), tab.iconGenerator.get().getItem(), list));
+        });
+        return out;
+    }
+
+    /** 翻译键；写死的文字就是它自己。 */
+    private static String title(Component c) {
+        return c.getContents() instanceof TranslatableContents t ? t.getKey() : c.getString();
+    }
+
+    private static Def block(String path, Block block) {
+        BlockBehaviour.Properties p = block.properties;
+        BlockState def = block.defaultBlockState();
+        List<Property<?>> props = new ArrayList<>(block.stateDefinition.getProperties());
+        int n = props.size();
+        String[] names = new String[n];
+        String[][] values = new String[n][];
+        int[] sizes = new int[n];
+        int[] defaults = new int[n];
+        for (int i = 0; i < n; i++) {
+            names[i] = props.get(i).getName();
+            values[i] = values(props.get(i));
+            sizes[i] = values[i].length;
+            defaults[i] = position(def, props.get(i));
+        }
+
+        // 每个状态算一次，按引擎的顺序放
+        List<BlockState> all = block.stateDefinition.getPossibleStates();
+        int[] strides = Ids.strides(sizes);
+        int[] states = new int[all.size() * 6];
+        ShapeTable shapes = new ShapeTable();
+        for (int i = 0; i < all.size(); i++) {
+            BlockState s = all.get(i);
+            int at = Ids.toEngine(i, strides, sizes, defaults) * 6;
+            states[at] = shapes.add(s.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO));
+            states[at + 1] = shapes.add(s.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO));
+            states[at + 2] = shapes.add(s.getOcclusionShape());
+            states[at + 3] = s.getLightDampening();
+            states[at + 4] = s.getLightEmission();
+            FluidState f = s.getFluidState();
+            states[at + 5] = f.isEmpty() ? 0 : f.is(FluidTags.LAVA) ? 2 : 1;
+        }
+
+        SoundType sound = p.soundType;
+        String open = "";
+        String close = "";
+        boolean byHand = true;
+        BlockSetType type = block instanceof TrapDoorBlock t ? t.type : block instanceof DoorBlock d ? d.type : null;
+        if (type != null) {
+            byHand = type.canOpenByHand();
+            open = name(block instanceof DoorBlock ? type.doorOpen() : type.trapdoorOpen());
+            close = name(block instanceof DoorBlock ? type.doorClose() : type.trapdoorClose());
+        } else if (block instanceof FenceGateBlock g) {
+            open = name(g.type.fenceGateOpen());
+            close = name(g.type.fenceGateClose());
+        }
+        int overrides = 0;
+        for (int i = 0; i < CALLED.size(); i++) {
+            if (overridden(block.getClass(), CALLED.get(i))) {
+                overrides |= 1 << i;
+            }
+        }
+        return new Def(path, block, chain(block.getClass()), overrides, names, values, sizes, defaults,
+                new float[] {p.destroyTime, p.explosionResistance, p.friction, p.speedFactor, p.jumpFactor, sound.volume, sound.pitch},
+                new int[] {p.mapColor.apply(def).id, flag(p.requiresCorrectToolForDrops), flag(p.canOcclude), flag(p.hasCollision),
+                        flag(p.isRandomlyTicking), flag(p.ignitedByLava), flag(byHand)},
+                new String[] {p.instrument, def.getPistonPushReaction().name(), name(sound.getBreakSound()), name(sound.getStepSound()),
+                        name(sound.getPlaceSound()), name(sound.getHitSound()), open, close},
+                states, shapes.list.toArray(new float[0][]));
+    }
+
+    private static int flag(boolean b) {
+        return b ? 1 : 0;
+    }
+
+    /** 声音名，minecraft 的只写路径（和引擎的表一样）。 */
+    private static String name(SoundEvent s) {
+        String n = s.location().toString();
+        return n.startsWith("minecraft:") ? n.substring("minecraft:".length()) : n;
+    }
+
+    private static <T extends Comparable<T>> String[] values(Property<T> p) {
+        return p.getPossibleValues().stream().map(p::getName).toArray(String[]::new);
+    }
+
+    private static <T extends Comparable<T>> int position(BlockState s, Property<T> p) {
+        return p.getPossibleValues().indexOf(s.getValue(p));
+    }
+
+    /** 从模组的类往上，第一个声明了这个方法的类不是原版的，就是重写了。 */
+    static boolean overridden(Class<?> c, String method) {
+        for (; c != null && !c.getName().startsWith("net.minecraft."); c = c.getSuperclass()) {
+            if (Arrays.stream(c.getDeclaredMethods()).anyMatch(m -> m.getName().equals(method) && !m.isBridge() && !m.isSynthetic())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 从第一个原版类开始的类链，用 > 隔开。 */
+    private static String chain(Class<?> c) {
+        List<String> out = new ArrayList<>();
+        for (; c != null && c != Object.class; c = c.getSuperclass()) {
+            if (c.getName().startsWith("net.minecraft.")) {
+                out.add(c.getSimpleName());
+            }
+        }
+        return String.join(">", out);
+    }
+
+    /** 去重的形状表。 */
+    private static final class ShapeTable {
+        final List<float[]> list = new ArrayList<>();
+        private final Map<VoxelShape, Integer> seen = new IdentityHashMap<>();
+        private final Map<List<Float>, Integer> index = new HashMap<>();
+
+        int add(VoxelShape s) {
+            return this.seen.computeIfAbsent(s, k -> {
+                float[] b = k.rmcBoxes();
+                List<Float> key = new ArrayList<>(b.length);
+                for (float f : b) {
+                    key.add(f);
+                }
+                return this.index.computeIfAbsent(key, x -> {
+                    this.list.add(b);
+                    return this.list.size() - 1;
+                });
+            });
+        }
+    }
+
+    /** 注册到引擎里；这一步只有本地方法调用。 */
+    void commit() {
+        Map<Block, Integer> bases = new IdentityHashMap<>();
+        for (Def d : this.blocks) {
+            int[] at = Native.registerBlock(
+                    d.path, d.chain, d.overrides, d.names, d.values, d.defaults, d.nums, d.ints, d.strings, d.states, d.shapes);
+            if (at != null) {
+                Ids.bind(d.block, at[0], at[1], d.sizes, d.defaults);
+                bases.put(d.block, at[1]);
+            }
+        }
+        this.items.forEach((path, item) -> {
+            int base = -1;
+            if (item instanceof BlockItem b) {
+                Integer own = bases.get(b.getBlock());
+                if (own == null) {
+                    Native.log(1, "物品 " + path + " 放下的不是这个模组的方块，兼容桥还不支持，当成普通物品");
+                } else {
+                    base = own;
+                }
+            }
+            Item.Properties p = item.properties;
+            int id = Native.registerItem(path, base, p.maxStackSize, p.maxDamage, p.blockDescription);
+            if (id >= 0) {
+                Ids.bindItem(item, id);
+            }
+        });
+        for (Tab t : this.tabs) {
+            Native.registerTab(t.path, t.title, Ids.id(t.icon), t.items.stream().mapToInt(Ids::id).toArray());
+        }
+    }
+}

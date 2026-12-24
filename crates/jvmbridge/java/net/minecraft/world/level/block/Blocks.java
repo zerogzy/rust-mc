@@ -1,6 +1,8 @@
 package net.minecraft.world.level.block;
 
+import net.rmc.AbsentBlocks;
 import rmc.bridge.Ids;
+import rmc.bridge.Native;
 
 /** 引擎里原版方块的壳。只列了模组和桥自己用到的，少了哪个链接检查会报。 */
 public class Blocks {
@@ -110,6 +112,7 @@ public class Blocks {
     public static final Block FLOWERING_AZALEA_LEAVES = block("flowering_azalea_leaves");
 
     private static Block block(String name) {
-        return Ids.block("minecraft:" + name);
+        String id = "minecraft:" + name;
+        return Native.blockByName(id) < 0 ? AbsentBlocks.make(name) : Ids.block(id);
     }
 }
