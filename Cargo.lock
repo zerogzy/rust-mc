@@ -1614,7 +1614,9 @@ name = "levelgen"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "libm",
  "serde_json",
+ "structure",
  "zip",
 ]
 
