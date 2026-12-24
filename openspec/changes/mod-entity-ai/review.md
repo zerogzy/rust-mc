@@ -120,4 +120,6 @@ Carry On 的在 `crates/client/src/scenario_carryon_hit.rs`（3 个）：
 - **崩溃、卡死**：没有发现。一条 Goal 占两个标志、被换下时会停两次，第二次因为已经不在跑，什么都不做。挑落脚点固定试 10 次，不会一直循环。
 - **每刻的结果固定**：随机数只用 `Mobs` 那一路；找最近的实体时，一样远的取编号小的，和格子表的顺序无关。
 
-第 2 组其余文件（`goals.rs`、`attributes.rs`、`ext.rs` 的后半）、合并以后的改动，还有全量和端到端的结果，看完、跑完再补。
+第 2 组其余文件（`ai/goals.rs`、`attributes.rs`、`ext.rs`）看完改了一处：
+
+- **坏存档**：模组给的永久修饰符数值是 NaN 或无穷时，存成 JSON 是 `null`，读档时整份存档解析失败。改成不存这样的，加了单元测试 `non_finite_modifiers_are_not_saved`。

@@ -153,13 +153,13 @@ Non-Goals（收尾时逐条抄进 `debt.md`）：
 
 ### D12 测试模组和试玩
 
-测试模组写在 `crates/modtest/src/testai.rs`，id `rmc_test_ai`，外观借 Waddles 的模型和贴图。client 加 cargo 特性 `testmods`（和 `mod-worldgen` 的同名、同写法），开了才把它编进去，发布的游戏里没有。注册：
+测试模组写在 `crates/modtest/src/testai.rs`，id `rmc_test_ai`，外观借 Waddles 的模型和贴图。client 只有命令行是 `--ui-test ai-play:*` 时才另外装它（`play_ai::test_mods`，写法同 `mod-fluids` 的测试流体），平常启动没有。注册：
 
 - `stalker`：怪物，血 20、速度 0.25、攻击 3、跟随范围 16；`MeleeAttackGoal(1.0, false)`、`RandomStrollGoal`、`LookAtPlayerGoal(8)`、`RandomLookAroundGoal`；目标 `HurtByTargetGoal`、`NearestAttackableTargetGoal(player)`。
 - `coward`：躲 `stalker`；`brute`：护甲 20、击退抗性 1；`tinker`：自己写的 Goal、字段、附件。
 - 开关类的处理器（取消、改伤害）放在测试文件里。
 
-试玩视图 `--ui-test ai-play:<chase|guard>`（`play_ai.rs`），要用 `testmods` 特性编的 client：`chase` 生存模式站着，`stalker` 从 10 格外走过来打中玩家，玩家挥剑还手打死它；`guard` 玩家打 `brute`，看护甲减伤和不被击退。失败非 0 退出。
+试玩视图 `--ui-test ai-play:<chase|guard>`（`play_ai.rs`）：`chase` 生存模式站着，`stalker` 从 10 格外走过来打中玩家，玩家挥剑还手打死它；`guard` 玩家打 `brute`，看护甲减伤和不被击退。失败非 0 退出。
 
 ## Risks / Trade-offs
 
