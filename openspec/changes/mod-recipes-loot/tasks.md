@@ -51,9 +51,9 @@
 - [x] 7.2 自查一次（`docs/冲刺.md` 例外 2）：通读 `git diff origin/main...HEAD`，按 `docs/review-and-testing.md` 的稳定性能必查项看，和 26.3 源码抽查。结果写进 `review.md`。验证：三类问题都改掉了，其余在 `debt.md`。
 - [x] 7.3 写 `debt.md`：Non-Goals 逐条、旧键和 `random_chance` 要用户定的两件、现有规格要改的两句。验证：都找得到。
 - [x] 7.4 `docs/总纲/计划.md`「进度」的「模组接口」末尾加一行，单独提交。验证：这个文件只多一行。
-- [ ] 7.5 拿 `merge.lock`，合 `origin/main`，全量测试：推分支等 CI，同时本机跑 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上。验证：都通过。
-- [ ] 7.6 端到端：本机 `cargo build --release --workspace`，跑展示清单 `rust-mc-wt\demo\run.ps1`，逐张看截图。兼容桥已合回的，加拍一张放着安山岩的切石机。验证：退出码 0，截图符合规格。
-- [ ] 7.7 和 main 对照跑一次性能（`bench_hooks` 四项、客户端 `--bench`），写进 `bench.md`。验证：没有一项慢到 1.5 倍；有就当场处理。
-- [ ] 7.8 踩坑记录，有就单独提交。验证：`lessons.md`、`lessons-summary.md` 都改了，或者没有要记的。
+- [x] 7.5 拿 `merge.lock`，合 `origin/main`，全量测试：推分支等 CI，同时本机跑 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上。验证：都通过。
+- [x] 7.6 端到端：本机 `cargo build --release --workspace`，跑展示清单 `rust-mc-wt\demo\run.ps1`，逐张看截图。兼容桥已合回的，加拍一张放着安山岩的切石机。验证：退出码 0，截图符合规格。
+- [x] 7.7 和 main 对照跑一次性能（`bench_hooks` 四项、客户端 `--bench`），写进 `bench.md`。验证：没有一项慢到 1.5 倍；有就当场处理。
+- [x] 7.8 踩坑记录，有就单独提交。验证：`lessons.md`、`lessons-summary.md` 都改了，或者没有要记的。
 - [ ] 7.9 归档，`git merge --no-ff` 合回 main，推送，删分支，删 `merge.lock`。验证：`origin/main` 含合并提交。
 - [ ] 7.10 收尾说明：做了什么、砍了什么、要用户定的事。验证：三样都有。

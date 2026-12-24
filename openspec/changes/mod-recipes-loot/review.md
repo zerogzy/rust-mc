@@ -80,3 +80,11 @@
 没有查出要返工的。实施中发现并改掉的一处规格错误：提案写了高炉、烟熏炉，游戏里没有这两种机器（`docs/总纲/内容取舍.md`），规格改成跳过并写警告。
 
 **和 26.3 源码抽查**：键名（`condition`、`modifier`、`type`）、`cookingtime` 必填、`limit` 的 `min`/`max`、`explosion_decay` 用 `<=`、`random_chance` 用 `<`、修改器 `priority` 缺省 1000。门的 jar（1.1.5）的 294 张表写的就是新键，和源码一致；另外 7 个 jar 还是旧键。
+
+## 合并、全量和端到端（7.5～7.7）
+
+- 合进 main `59bd6d9`。按 jar 的表掷的方块不重复衰减：`Block` 方式的爆炸里 `survives_explosion` 的方块掉约四分之一（l:decaying_explosion_drops_fewer_than_destroyed），叠加两次会只剩约十六分之一。
+- 全量两半都在 `7e4b64f` 上：CI 运行 51607155663，`test`、`release` 都成功（116 个测试程序，1408 过 0 失败）；本机 `tools/ci/test.ps1 -Local` 全部通过。
+- 端到端：展示清单 16 个视图退出码都是 0，截图逐张看过，和之前一致。柜台挖掉时按 jar 的表掉出柜台，里面的 5 个圆石也掉出来。
+- 兼容桥还没合回，试点模组的方块没有注册，切石机里拍不到它们的配方，这张截图没拍；切石机界面由 c:stonecutter_screen_makes_mod_item 守着。
+- 性能见 `bench.md`，没有一项到 1.5 倍。
