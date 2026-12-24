@@ -300,3 +300,9 @@
 - 原因：整条命令的退出码是最后一句 `gh run view` 的，不是 `gh run watch` 的。
 - 做法：CI 过没过只看 `conclusion` 是不是 `success`；命令后面还要接别的，就先存下退出码，最后 `exit` 它。
 - 同一天还有一次：命令开头 `cat e2e.lock` 只是打印，没有等，后面的测试在别人跑分时照样跑了，作废了别人三轮。等锁要写成循环，不能只打印。
+
+## 2026-12-24 合并 main 后没编译就提交、推送，合并提交单独编译不过
+
+- 现象：mod-menus 合并 mod-item-actions，5 个文件的冲突解完就提交并推送（`3081e91`），接着才跑 `cargo check`，报 `item_use.rs` 类型对不上。提交已经推了，只能再补一个提交（`b6e19e3`），`3081e91` 单独编译不过，CI 在它上面也失败。
+- 原因：两个变更各改了一头：mod-menus 把 `Edits::open_menu` 从 `Option<IVec3>` 改成 `Option<Menu>`，mod-item-actions 新写的 `item_use.rs` 还按旧类型用。两处不在同一个文件，git 不报冲突，只有编译才看得出来。
+- 做法：`git merge` 解完冲突先不提交，跑 `cargo check --workspace --all-targets`，过了再提交合并、再推送；要改的一起放进合并提交。冲突按"两边都留"解时，另看属性有没有丢：一串 `#[cfg(test)] mod x;` 两边并起来，接缝处会少一个 `#[cfg(test)]`（同一天合并 mod-config-commands 时遇到）。

@@ -22,6 +22,8 @@ pub mod item_behavior;
 pub mod item_use;
 pub mod level;
 pub mod map;
+pub mod menu;
+pub mod capability;
 pub mod mob;
 pub mod particle;
 pub mod piston;

@@ -218,7 +218,9 @@ impl Edits<'_> {
             self.set(p, id);
         }
         if let Some(b) = inside {
-            self.lv.restore(p, kind(id), b.clone());
+            let mut b = b.clone();
+            crate::block_entity::fit(id, &mut b);
+            self.lv.restore(p, kind(id), b);
             self.analog_changed(p);
         }
         if crate::furniture::ticks(kind(id)) || matches!(kind(id), Kind::Cage) {

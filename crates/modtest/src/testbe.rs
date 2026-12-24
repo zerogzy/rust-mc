@@ -39,6 +39,15 @@ pub fn clear_openers() {
     OPENERS.with(|l| l.borrow_mut().clear());
 }
 
+/// 只记一笔、不放声音的开关回调（`testmenu` 的 `bin` 用）。
+pub(crate) fn note_open(_: &mut BlockCtx, pos: IVec3) {
+    OPENERS.with(|l| l.borrow_mut().push(("open", pos)));
+}
+
+pub(crate) fn note_close(_: &mut BlockCtx, pos: IVec3) {
+    OPENERS.with(|l| l.borrow_mut().push(("close", pos)));
+}
+
 fn crate_open(c: &mut BlockCtx, pos: IVec3) {
     OPENERS.with(|l| l.borrow_mut().push(("open", pos)));
     c.sound(pos, Identifier::parse("rmc_test_a:block.crate_open").unwrap(), 0.5, 1.0);

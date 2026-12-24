@@ -40,6 +40,8 @@ pub use testmod::{COUNTER, Call, SAVES, SCRATCH, calls, clear_calls, counter, sa
 pub mod testbe;
 pub mod testfx;
 pub use testfx::{FxCall, clear_fx_calls, fx_calls};
+pub mod testmenu;
+pub mod testcap;
 pub mod testconfig;
 pub use testconfig::ConfigDir;
 pub mod testaction;
@@ -115,6 +117,8 @@ fn init_a(r: &mut Registrar) {
     testfood::register(r);
     testbe::register(r);
     testfx::register(r);
+    testmenu::register(r);
+    testcap::register(r);
     testaction::register(r);
 }
 
