@@ -135,9 +135,11 @@ impl Menu {
                 b.button(Do::None, "menu.multiplayer", cx - 100.0, y + 24.0, 200.0).active = false;
                 b.button(Do::None, "options.online.title", cx - 100.0, y + 48.0, 200.0).active = false;
                 let iy = y + 72.0;
-                b.icon("friends/friends", Do::None, "options.online.friends.header", cx - 34.0, iy).active = false;
-                b.icon("icon/language", Do::Open(Page::Language), "options.language.tooltip", cx - 10.0, iy);
-                b.icon("icon/accessibility", Do::Open(Page::Access), "options.accessibility.tooltip", cx + 14.0, iy);
+                // NeoForge TitleScreen 的补丁：最前面加“模组”，四个一行（图标是 NeoForge 自己的，这里写字）
+                b.add(Do::Open(Page::Mods), Kind::Button, "模".into(), cx - 46.0, iy, 20.0, 20.0).tip = Some("模组".into());
+                b.icon("friends/friends", Do::None, "options.online.friends.header", cx - 22.0, iy).active = false;
+                b.icon("icon/language", Do::Open(Page::Language), "options.language.tooltip", cx + 2.0, iy);
+                b.icon("icon/accessibility", Do::Open(Page::Access), "options.accessibility.tooltip", cx + 26.0, iy);
                 b.button(Do::Open(Page::Options), "menu.options", cx - 100.0, iy + 24.0, 98.0);
                 b.button(Do::Quit, "menu.quit", cx + 2.0, iy + 24.0, 98.0);
                 b.text(format!("引擎 {}", env!("CARGO_PKG_VERSION")), 2.0, h - 10.0, WHITE, Align::Left);
@@ -159,8 +161,10 @@ impl Menu {
                 .into_iter()
                 .enumerate()
                 {
-                    b.icon(s, Do::None, t, cx - 46.0 + i as f32 * 24.0, y + 48.0).active = false;
+                    b.icon(s, Do::None, t, cx - 34.0 + i as f32 * 24.0, y + 48.0).active = false;
                 }
+                // NeoForge PauseScreen 的补丁：这一行最前面加“模组”
+                b.add(Do::Open(Page::Mods), Kind::Button, "模".into(), cx - 58.0, y + 48.0, 20.0, 20.0).tip = Some("模组".into());
                 b.button(Do::Open(Page::Options), "menu.options", cx - 102.0, y + 72.0, 98.0);
                 b.button(Do::Open(Page::World), "options.worldOptions.button", cx + 4.0, y + 72.0, 98.0);
                 b.button(Do::QuitToTitle, "menu.returnToMenu", cx - 102.0, y + 96.0, 204.0);
@@ -207,6 +211,19 @@ impl Menu {
                 {
                     b.tip = Some("进入世界后才能调光影。".into());
                 }
+            }
+            Page::Mods => {
+                b.frame("模组");
+                let hooks = g_ref.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
+                let configs = modapi::client::event::ClientBus::of(&hooks).configs();
+                b.begin_list(33.0, 33.0, 310.0, 12.5);
+                let mut y = 37.0;
+                for id in hooks.mod_ids() {
+                    let at = configs.iter().position(|c| c.mod_id == *id);
+                    b.add(at.map_or(Do::None, |i| Do::ModConfig(i as u16)), Kind::Button, (*id).to_owned(), cx - 155.0, y, 310.0, 20.0).active = at.is_some();
+                    y += 25.0;
+                }
+                b.end_list(y);
             }
             Page::World => {
                 b.frame("options.worldOptions.title");
@@ -462,18 +479,19 @@ fn mod_key_rows(b: &mut B, g: &Gui, capture: Option<u16>, cx: f32, mut y: f32) -
             let k = &keys[i];
             b.text(name, cx - 168.0, y + 6.0, WHITE, Align::Left);
             let bind = crate::modkeys::bind_of(o, k);
-            let mut others: Vec<String> = o.acts(bind).into_iter().map(|a| tr(a.def().name)).collect();
-            if bind != Bind::None {
-                others.extend(keys.iter().filter(|x| !x.same(k) && crate::modkeys::bind_of(o, x) == bind).map(|x| tr(x.name())));
-            }
+            // 内置动作算“只在游戏里”、不带修饰键
+            let of = |x: &modapi::client::KeyMapping| (crate::modkeys::bind_of(o, x), crate::modkeys::modifier_of(o, x), x.conflict_context());
+            let acts = crate::options::KEYS.iter().filter(|a| crate::modkeys::clash(of(k), (o.bind(a.act), KeyModifier::None, KeyConflictContext::InGame)));
+            let mut others: Vec<String> = acts.map(|a| tr(a.name)).collect();
+            others.extend(keys.iter().filter(|x| !x.same(k) && crate::modkeys::clash(of(k), of(x))).map(|x| tr(x.name())));
             let kind = match (capture == Some(i as u16), others.is_empty()) {
                 (true, _) => Kind::Key(KeyLook::Capturing),
                 (_, false) => Kind::Key(KeyLook::Clash),
                 _ => Kind::Key(KeyLook::Plain),
             };
             let tip = (!others.is_empty()).then(|| format(&tr("controls.keybinds.duplicateKeybinds"), &[&others.join(", ")]));
-            b.add(Do::BindMod(i as u16), kind, bind_name(bind, &tr), cx + 38.0, y, 75.0, 20.0).tip = tip;
-            b.button(Do::ResetBindMod(i as u16), "controls.reset", cx + 118.0, y, 50.0).active = bind != crate::modkeys::default_bind(k);
+            b.add(Do::BindMod(i as u16), kind, crate::modkeys::bind_label(o, k, &tr), cx + 38.0, y, 75.0, 20.0).tip = tip;
+            b.button(Do::ResetBindMod(i as u16), "controls.reset", cx + 118.0, y, 50.0).active = (bind, crate::modkeys::modifier_of(o, k)) != (crate::modkeys::default_bind(k), k.default_modifier());
             y += 20.0;
         }
     }

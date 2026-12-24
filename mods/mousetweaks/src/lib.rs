@@ -10,7 +10,9 @@
 //! 只通过容器界面的鼠标事件和 [`ContainerScreen`] 工作，不需要 jar。四个处理器都不取消事件（原件 `Main` 的四个方法在这些路径上都返回 false）。
 
 pub mod config;
+pub mod screen;
 
+use modapi::client::event::ClientEvents;
 use modapi::client::{ClientRegistrar, ContainerScreen, MOUSE_LEFT, MOUSE_RIGHT, MouseButtonEvent, MouseScrollEvent};
 use modapi::{ModDef, Registrar, Stack};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -53,6 +55,24 @@ pub struct State {
     rmb: bool,
     /// `rmbTweakLeftOriginalSlot`
     rmb_left_original: bool,
+    /// 配置目录；还没给时设置界面不读写文件。
+    dir: Option<std::path::PathBuf>,
+}
+
+impl State {
+    /// `Main.config.read()`
+    fn reload(&mut self) {
+        if let Some(d) = &self.dir {
+            self.cfg = config::Config::load(d);
+        }
+    }
+
+    /// `Main.config.save()`
+    fn save(&self) {
+        if let Some(d) = &self.dir {
+            self.cfg.save(d);
+        }
+    }
 }
 
 type Shared = Arc<Mutex<State>>;
@@ -65,7 +85,13 @@ fn lock(s: &Shared) -> MutexGuard<'_, State> {
 pub fn init(r: &mut Registrar) {
     let st: Shared = Arc::default();
     let s = st.clone();
-    r.on_config_dir(move |dir| lock(&s).cfg = config::Config::load(dir));
+    r.on_config_dir(move |dir| {
+        let mut s = lock(&s);
+        s.dir = Some(dir.to_path_buf());
+        s.reload();
+    });
+    let s = st.clone();
+    r.register_config_screen(move || Box::new(screen::ConfigScreen(s.clone())));
     let s = st.clone();
     r.on_mouse_pressed(move |ev, sc| on_mouse_clicked(&mut lock(&s), ev, sc));
     let s = st.clone();

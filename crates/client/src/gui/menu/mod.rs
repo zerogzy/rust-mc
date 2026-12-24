@@ -17,6 +17,7 @@ use super::canvas::Canvas;
 use crate::options::{Act, Bind, Opt, Options};
 use crate::save;
 use edit::{Edit, Reply};
+use modapi::client::key::{KeyConflictContext, KeyModifier};
 
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -39,19 +40,47 @@ pub enum Page {
     Edit,
     Delete,
     Message,
+    /// 装着的模组和它们的设置界面（mod-client-events）。
+    Mods,
 }
 
 impl Page {
+    /// 界面事件里的名字（mod-client-events）。
+    pub fn id(self) -> &'static str {
+        use Page::*;
+        match self {
+            Title => "minecraft:menu/title",
+            Pause => "minecraft:menu/pause",
+            Options => "minecraft:menu/options",
+            Video => "minecraft:menu/video",
+            Sound => "minecraft:menu/sound",
+            Controls => "minecraft:menu/controls",
+            Mouse => "minecraft:menu/mouse",
+            Keys => "minecraft:menu/keys",
+            Access => "minecraft:menu/access",
+            Language => "minecraft:menu/language",
+            Skin => "minecraft:menu/skin",
+            RealCamera => "minecraft:menu/realcamera",
+            World => "minecraft:menu/world",
+            Worlds => "minecraft:menu/worlds",
+            Create => "minecraft:menu/create",
+            Edit => "minecraft:menu/edit",
+            Delete => "minecraft:menu/delete",
+            Message => "minecraft:menu/message",
+            Mods => "minecraft:menu/mods",
+        }
+    }
+
     /// --ui-test 用的名字。
     pub fn parse(s: &str) -> Option<Self> {
         use Page::*;
-        let all = [Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, RealCamera, World, Worlds, Create, Edit, Delete];
+        let all = [Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, RealCamera, World, Worlds, Create, Edit, Delete, Mods];
         all.into_iter().find(|p| format!("{p:?}").eq_ignore_ascii_case(s))
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Field {
+pub enum Field {
     Search,
     Name,
     Seed,
@@ -62,7 +91,7 @@ enum Field {
 
 /// 控件做什么；也当控件的身份用（焦点、悬停）。
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Do {
+pub enum Do {
     None,
     Open(Page),
     Back,
@@ -96,6 +125,8 @@ enum Do {
     OpenFolder,
     Backup,
     BackupFolder,
+    /// 打开第几个登记的设置界面（mod-client-events）。
+    ModConfig(u16),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -213,6 +244,8 @@ pub struct Menu {
     capture: Option<Act>,
     /// 等着绑的模组按键。
     capture_mod: Option<u16>,
+    /// 等模组按键的绑定时先按下的修饰键。
+    capture_held: Option<KeyCode>,
     last_click: Option<(Do, Instant)>,
     opened: Instant,
     pub cmds: Vec<Cmd>,
@@ -269,6 +302,7 @@ impl Menu {
             drag: None,
             capture: None,
             capture_mod: None,
+            capture_held: None,
             last_click: None,
             opened: Instant::now(),
             cmds: Vec::new(),
@@ -295,6 +329,17 @@ impl Menu {
 
     pub fn page(&self) -> Page {
         self.pages.last().map_or(Page::Title, |p| p.0)
+    }
+
+    /// 页栈有几层。
+    pub fn depth(&self) -> usize {
+        self.pages.len()
+    }
+
+    /// 鼠标是不是在一个能用的控件或滚动条上（按上次摆的位置）。
+    pub fn pointing(&self, g: &Gui) -> bool {
+        let (mx, my) = g.mouse;
+        self.on_scrollbar(mx, my) || self.hit(mx, my).is_some_and(|i| self.widgets[i].active)
     }
 
     /// 打开一个子页面。
@@ -455,6 +500,29 @@ impl Menu {
         self.widgets.iter().map(|w| (format!("{:?}", w.id), matches!(w.kind, Kind::Header), w.label.clone())).collect()
     }
 
+    /// 测试用：这一页的控件 (id 的 Debug 写法, 能不能用, 字)。
+    #[cfg(test)]
+    pub fn test_active(&mut self, g: &mut Gui, o: &Options) -> Vec<(String, bool, String)> {
+        self.layout(g, o);
+        self.widgets.iter().map(|w| (format!("{:?}", w.id), w.active, w.label.clone())).collect()
+    }
+
+    /// 测试用：id 的 Debug 写法是 `id` 的控件的中心。
+    #[cfg(test)]
+    pub fn test_center(&mut self, g: &mut Gui, o: &Options, id: &str) -> (f32, f32) {
+        self.layout(g, o);
+        let id = self.widgets.iter().find(|w| format!("{:?}", w.id) == id).expect("没有这个控件").id;
+        self.center_of(g, o, id).expect("刚找到的")
+    }
+
+    /// 控件中心在屏幕上的位置（界面像素），算上列表滚了多少。试玩视图点它用。
+    pub fn center_of(&mut self, g: &mut Gui, o: &Options, id: Do) -> Option<(f32, f32)> {
+        self.layout(g, o);
+        let w = self.widgets.iter().find(|w| w.id == id)?;
+        let [x, y, ww, h] = self.rect(w);
+        Some((x + ww / 2.0, y + h / 2.0))
+    }
+
     /// 测试用：打开某一页（见 [`Page::parse`] 的名字，例如 `keys`）。
     #[cfg(test)]
     pub fn test_open(&mut self, g: &mut Gui, o: &Options, page: &str) {
@@ -503,7 +571,10 @@ impl Menu {
             return;
         }
         if let Some(i) = self.capture_mod.take() {
-            self.bind_mod(g, o, i, Some(Bind::Mouse(button)));
+            // 按着修饰键点鼠标也绑成组合；没按过修饰键的照旧只绑鼠标键
+            let b = self.captured(Bind::Mouse(button), false, false);
+            self.capture_held = None;
+            self.bind_mod(g, o, i, b);
             return;
         }
         if button != 0 {
@@ -585,6 +656,11 @@ impl Menu {
         }
     }
 
+    /// 这一页的列表能不能滚（滚轮算不算用掉，照 `AbstractScrollArea.mouseScrolled`）。
+    pub fn scrolls(&self) -> bool {
+        self.list.as_ref().is_some_and(|l| l.max_scroll() > 0.0)
+    }
+
     pub fn wheel(&mut self, dy: f32) {
         if let Some(l) = &self.list {
             let s = self.scroll() - dy * l.rate;
@@ -636,11 +712,47 @@ impl Menu {
     }
 
     /// 改绑第 i 个模组按键；`None` 是恢复默认键。
-    fn bind_mod(&mut self, g: &Gui, o: &mut Options, i: u16, b: Option<Bind>) {
+    fn bind_mod(&mut self, g: &Gui, o: &mut Options, i: u16, b: Option<(Bind, KeyModifier)>) {
         let hooks = g.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
         if let Some(k) = modapi::client::ClientContent::of(&hooks).keys().get(i as usize) {
-            crate::modkeys::set_bind(o, k, b.unwrap_or_else(|| crate::modkeys::default_bind(k)));
+            match b {
+                Some((b, m)) => crate::modkeys::set_binding(o, k, b, m),
+                None => crate::modkeys::reset_bind(o, k),
+            }
             self.cmds.push(Cmd::Save);
+        }
+    }
+
+    /// 正在等模组按键的绑定时按下一个键：修饰键先记着，等别的键（组合）或者松开（就绑它自己）；
+    /// 返回定下来的绑定（照 NeoForge `KeyBindsScreen`，差别见 mod-client-events D7）。
+    fn captured(&mut self, b: Bind, shift: bool, ctrl: bool) -> Option<(Bind, KeyModifier)> {
+        if b == Bind::Key(KeyCode::Escape) {
+            return Some((Bind::None, KeyModifier::None));
+        }
+        let held = self.capture_held.map_or(KeyModifier::None, |c| crate::modkeys::modifier_of_key(Bind::Key(c)));
+        if let Bind::Key(c) = b
+            && held == KeyModifier::None
+            && crate::modkeys::modifier_of_key(b) != KeyModifier::None
+        {
+            self.capture_held = Some(c);
+            return None;
+        }
+        let m = match held {
+            KeyModifier::None if shift => KeyModifier::Shift,
+            KeyModifier::None if ctrl => KeyModifier::Control,
+            m => m,
+        };
+        Some((b, m))
+    }
+
+    /// 松开一个键：等绑定时只按了修饰键，松开就绑成它。
+    pub fn key_up(&mut self, g: &Gui, o: &mut Options, code: KeyCode) {
+        if self.capture_mod.is_some()
+            && self.capture_held == Some(code)
+            && let Some(i) = self.capture_mod.take()
+        {
+            self.capture_held = None;
+            self.bind_mod(g, o, i, Some((Bind::Key(code), KeyModifier::None)));
         }
     }
 
@@ -655,9 +767,9 @@ impl Menu {
             return;
         }
         if let Some(i) = self.capture_mod {
-            if !repeat {
-                self.capture_mod = None;
-                self.bind_mod(g, o, i, Some(if code == KeyCode::Escape { Bind::None } else { Bind::Key(code) }));
+            if !repeat && let Some(b) = self.captured(Bind::Key(code), shift, ctrl) {
+                (self.capture_mod, self.capture_held) = (None, None);
+                self.bind_mod(g, o, i, Some(b));
             }
             return;
         }
@@ -796,6 +908,14 @@ impl Menu {
         let chosen = self.selected.and_then(|i| self.worlds.get(i)).filter(|w| w.broken.is_none()).map(|w| w.dir.clone());
         match id {
             Do::None | Do::Field(_) => {}
+            Do::ModConfig(i) => {
+                // 排进界面命令的队列，`screens.rs` 在这次输入之后打开
+                let hooks = g.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
+                let bus = modapi::client::event::ClientBus::of(&hooks);
+                if let Some(c) = bus.configs().get(i as usize) {
+                    bus.screens().open((c.factory)());
+                }
+            }
             Do::Open(p) => self.open(p, g, o),
             Do::Back => self.back(),
             Do::Resume => self.cmds.push(Cmd::Resume),
@@ -810,7 +930,7 @@ impl Menu {
             }
             Do::Bind(a) => self.capture = Some(a),
             Do::ResetBind(a) => self.bind(o, a, a.def().default),
-            Do::BindMod(i) => self.capture_mod = Some(i),
+            Do::BindMod(i) => (self.capture_mod, self.capture_held) = (Some(i), None),
             Do::ResetBindMod(i) => self.bind_mod(g, o, i, None),
             Do::ResetAllKeys => {
                 o.keys.clear();
@@ -1044,20 +1164,7 @@ impl Menu {
 
     /// 居中的文字；放不下就来回滚（ActiveTextCollector.defaultScrollingHelper）。
     fn label(&self, g: &mut Gui, cv: &mut Canvas, s: &str, x0: f32, x1: f32, y: f32, color: u32) {
-        let w = g.text_width(s);
-        let room = x1 - x0;
-        if w <= room {
-            let x = (x0 + x1) / 2.0 - w / 2.0;
-            g.text(cv, s, x.floor(), y, color, true);
-            return;
-        }
-        let over = w - room;
-        let period = (over * 0.5).max(3.0) as f64;
-        let t = self.opened.elapsed().as_secs_f64();
-        let k = (std::f64::consts::FRAC_PI_2 * (std::f64::consts::TAU * t / period).cos()).sin() / 2.0 + 0.5;
-        let old = cv.clip(x0, y - 4.0, x1, y + 14.0);
-        g.text(cv, s, x0 - (k * over as f64) as f32, y, color, true);
-        cv.unclip(old);
+        scrolling_text(g, cv, s, x0, x1, y, color, self.opened.elapsed().as_secs_f64());
     }
 
     fn draw_widget(&mut self, g: &mut Gui, cv: &mut Canvas, wd: &Widget, r: [f32; 4], hover: bool) {
@@ -1188,6 +1295,24 @@ impl Menu {
             }
         }
     }
+}
+
+/// 居中的文字；放不下就来回滚，`t` 是过了几秒。模组界面的按钮也用（`gui/modui.rs`）。
+#[allow(clippy::too_many_arguments)]
+pub fn scrolling_text(g: &mut Gui, cv: &mut Canvas, s: &str, x0: f32, x1: f32, y: f32, color: u32, t: f64) {
+    let w = g.text_width(s);
+    let room = x1 - x0;
+    if w <= room {
+        let x = (x0 + x1) / 2.0 - w / 2.0;
+        g.text(cv, s, x.floor(), y, color, true);
+        return;
+    }
+    let over = w - room;
+    let period = (over * 0.5).max(3.0) as f64;
+    let k = (std::f64::consts::FRAC_PI_2 * (std::f64::consts::TAU * t / period).cos()).sin() / 2.0 + 0.5;
+    let old = cv.clip(x0, y - 4.0, x1, y + 14.0);
+    g.text(cv, s, x0 - (k * over as f64) as f32, y, color, true);
+    cv.unclip(old);
 }
 
 /// 选中的行：外框 + 黑底（AbstractSelectionList.extractSelection）。

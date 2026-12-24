@@ -2,8 +2,8 @@
 //!
 //! 照抄 Mouse Tweaks 2.31 `yalter/mousetweaks/Config`（`read`、`save`、`parseIntOrDefault`）、`Constants`、`WheelSearchOrder`、
 //! `WheelScrollDirection`、`ScrollItemScaling` 的字节码：Java `Properties` 格式，没有文件时按固定的先后写 8 行默认值，
-//! 已有的文件不改写，读不懂的数字用默认值。
-//! 改动：`Debug` 只写出来不用（原件用它开调试日志）；原件每次打开界面重读一次文件，这里只在启动时读。
+//! 读的时候已有的文件不改写，读不懂的数字用默认值；关掉设置界面时存（[`crate::screen`]）。
+//! 改动：`Debug` 只存不用（原件用它开调试日志）；原件每次打开容器界面重读一次文件，这里在启动时和打开设置界面时读。
 
 use std::path::Path;
 
@@ -17,6 +17,8 @@ pub struct Config {
     pub wheel_search_order: WheelSearchOrder,
     pub wheel_scroll_direction: WheelScrollDirection,
     pub scroll_item_scaling: ScrollItemScaling,
+    /// 只存不用（原件用它开调试日志）。
+    pub debug: bool,
 }
 
 /// `Config.save` 写出的先后和默认值。
@@ -45,16 +47,33 @@ impl Config {
             // Properties.load(Reader) 按平台编码读；键和值都是 ASCII，别的字节认不出不碍事
             Ok(b) => Self::parse(&String::from_utf8_lossy(&b)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let text: String = DEFAULTS.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
-                if let Err(e) = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&path, text)) {
-                    modapi::warn(format!("Failed to write the config file: {}：{e}", path.display()));
-                }
-                Self::default()
+                let c = Self::default();
+                c.save(dir);
+                c
             }
             Err(e) => {
                 modapi::warn(format!("Failed to read the config file: {}：{e}", path.display()));
                 Self::default()
             }
+        }
+    }
+
+    /// `Config.save`：按固定的先后写 8 行；写不了写警告。
+    pub fn save(&self, dir: &Path) {
+        let path = dir.join("MouseTweaks.cfg");
+        let values = [
+            self.rmb_tweak as i32,
+            self.lmb_tweak_with_item as i32,
+            self.lmb_tweak_without_item as i32,
+            self.wheel_tweak as i32,
+            self.wheel_search_order as i32,
+            self.wheel_scroll_direction as i32,
+            self.scroll_item_scaling as i32,
+            self.debug as i32,
+        ];
+        let text: String = DEFAULTS.iter().zip(values).map(|((k, _), v)| format!("{k}={v}\n")).collect();
+        if let Err(e) = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&path, text)) {
+            modapi::warn(format!("Failed to write the config file: {}：{e}", path.display()));
         }
     }
 
@@ -73,6 +92,7 @@ impl Config {
             wheel_search_order: WheelSearchOrder::from_id(int("WheelSearchOrder")),
             wheel_scroll_direction: WheelScrollDirection::from_id(int("WheelScrollDirection")),
             scroll_item_scaling: ScrollItemScaling::from_id(int("ScrollItemScaling")),
+            debug: int("Debug") != 0,
         }
     }
 }
@@ -136,7 +156,7 @@ pub enum WheelSearchOrder {
 }
 
 impl WheelSearchOrder {
-    fn from_id(id: i32) -> Self {
+    pub(crate) fn from_id(id: i32) -> Self {
         if id == 0 { Self::FirstToLast } else { Self::LastToFirst }
     }
 }
@@ -151,7 +171,7 @@ pub enum WheelScrollDirection {
 }
 
 impl WheelScrollDirection {
-    fn from_id(id: i32) -> Self {
+    pub(crate) fn from_id(id: i32) -> Self {
         match id {
             0 => Self::Normal,
             1 => Self::Inverted,
@@ -179,7 +199,7 @@ pub enum ScrollItemScaling {
 }
 
 impl ScrollItemScaling {
-    fn from_id(id: i32) -> Self {
+    pub(crate) fn from_id(id: i32) -> Self {
         if id == 0 { Self::Proportional } else { Self::AlwaysOne }
     }
 

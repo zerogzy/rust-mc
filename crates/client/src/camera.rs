@@ -478,6 +478,7 @@ impl Controller {
         while self.acc >= TICK {
             self.acc -= TICK;
             if n < 10 {
+                crate::modclient::world_tick::<modapi::client::event::ClientTickPre>(&self.player, &self.inv, &self.lv);
                 // Minecraft.tick：先处理按键（交互），再跑世界（玩家、掉落物、粒子）。
                 let alive = self.player.alive();
                 self.player.vitals.asleep = self.sleep.is_some();
@@ -691,6 +692,7 @@ impl Controller {
                 self.tick_nausea();
                 // 这一刻里不管怎么死的，物品栏都在这一刻掉出去（26.3 `ServerPlayer.die` 当场掉，vanilla-parity design.md D3）
                 crate::hooks::settle_death(&self.player, &mut self.inv, &mut self.lv);
+                crate::modclient::world_tick::<modapi::client::event::ClientTickPost>(&self.player, &self.inv, &self.lv);
                 self.ticks += 1;
             }
             n += 1;
