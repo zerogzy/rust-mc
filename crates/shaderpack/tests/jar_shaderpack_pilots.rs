@@ -1,0 +1,188 @@
+//! 读本机的两个试点光影包（Derivative、iterationT）。名字以 `jar_` 开头：要本机文件，CI 上不跑（tools/ci/test.ps1）。
+//! 找不到包就失败，不跳过。找法：设了环境变量 `RMC_SHADERPACKS` 就只看它，没设先看工作区的 `reference/参考光影`，再看主工作区的。
+
+use shaderpack::{Env, Outcome, Pack, Source, Stage, translate};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+fn root() -> PathBuf {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut tried = Vec::new();
+    let mut dirs = vec![here.join("reference/参考光影")];
+    // worktree 的 .git 是一个文件，写着主工作区的位置
+    if let Ok(t) = std::fs::read_to_string(here.join(".git")) {
+        let main = t.trim().trim_start_matches("gitdir:").trim().split("/.git/").next().unwrap_or("").to_string();
+        dirs.push(Path::new(&main).join("reference/参考光影"));
+    }
+    // 指定了就只看那里，写错了要失败，不悄悄用别处的
+    if let Some(d) = std::env::var_os("RMC_SHADERPACKS") {
+        dirs = vec![d.into()];
+    }
+    for d in dirs {
+        if d.join("Derivative").is_dir() && d.join("iterationT").is_dir() {
+            return d;
+        }
+        tried.push(d);
+    }
+    panic!("找不到试点光影包，找过 {tried:?}；可以用环境变量 RMC_SHADERPACKS 指定");
+}
+
+/// 包的根：`shaders` 目录在哪一层都行。
+fn open(name: &str) -> (Source, PathBuf) {
+    fn find(d: &Path, depth: u32) -> Option<PathBuf> {
+        if d.join("shaders").is_dir() {
+            return Some(d.into());
+        }
+        let mut subs: Vec<_> = std::fs::read_dir(d).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        subs.sort();
+        (depth > 0).then(|| subs.iter().find_map(|s| find(s, depth - 1)))?
+    }
+    let dir = find(&root().join(name), 2).unwrap_or_else(|| panic!("{name} 里没有 shaders 目录"));
+    let source = Source::open(&dir).unwrap_or_else(|e| panic!("{name}: {e}"));
+    (source, dir.join("shaders"))
+}
+
+fn load(name: &str) -> (Pack, PathBuf) {
+    let (source, dir) = open(name);
+    let pack = Pack::load(&source, &BTreeMap::new(), &Env::default()).unwrap_or_else(|e| panic!("{name}: {e}"));
+    (pack, dir)
+}
+
+/// 磁盘上一个目录里的程序名（自己数，不用被测的代码）。
+fn on_disk(dir: &Path) -> BTreeSet<String> {
+    let Ok(list) = std::fs::read_dir(dir) else { return BTreeSet::new() };
+    let mut out = BTreeSet::new();
+    for f in list.flatten() {
+        let name = f.file_name().to_string_lossy().into_owned();
+        let Some((stem, "vsh" | "fsh" | "gsh" | "csh")) = name.rsplit_once('.') else { continue };
+        let b = stem.as_bytes();
+        let letter = name.ends_with(".csh") && b.len() > 2 && b[b.len() - 2] == b'_';
+        out.insert(if letter { stem[..stem.len() - 2].into() } else { stem.into() });
+    }
+    out
+}
+
+fn check(name: &str, warnings: &[String]) {
+    let (pack, dir) = load(name);
+    for (d, set) in &pack.sets {
+        let got: BTreeSet<String> = set.programs.keys().cloned().collect();
+        assert_eq!(got, on_disk(&dir.join(d)), "{name} 的目录「{d}」");
+        for p in set.programs.values() {
+            for (stage, text) in &p.stages {
+                assert!(text.is_ok(), "{name} {} {stage:?}：{}", p.path(), text.as_ref().unwrap_err());
+            }
+            assert!(p.stages.contains_key(&Stage::Fragment) || !p.compute.is_empty(), "{}", p.path());
+        }
+    }
+    assert_eq!(pack.warnings, warnings, "{name} 的警告");
+}
+
+#[test]
+fn derivative_loads() {
+    check("Derivative", &[]);
+}
+
+#[test]
+fn iteration_t_loads() {
+    // 都是包自己写错的：键里多了 `program.`；界面里列了没有被 #ifdef 引用、不算选项的开关（Iris 里是一格空位）
+    let mut want = Vec::new();
+    for dim in ["world-1", "world1"] {
+        want.extend((9..=13).map(|i| format!("shaders.properties 的 program.{dim}/program.composite{i}.enabled = 1：没有这样的程序名")));
+    }
+    want.extend(["DEBUG_COUNTER", "SODIUM_TEMPFIX"].map(|o| format!("screen.DEBUG 里的 {o} 不是选项")));
+    check("iterationT", &want);
+}
+
+/// 用默认选项和每个预设各翻译一遍。`unsupported` 是列明翻不了的程序和原因，此外全部要成功。
+/// `broken` 是包自己的源码在某个预设下就有错的：预设、程序、错误。
+fn translates(name: &str, unsupported: &[(&str, &str)], broken: &[(&str, &str, &str)]) {
+    let unsupported: BTreeMap<&str, &str> = unsupported.iter().copied().collect();
+    let (source, _) = open(name);
+    let default = Pack::load(&source, &BTreeMap::new(), &Env::default()).unwrap();
+    let mut runs = vec![("默认".to_string(), default)];
+    for p in runs[0].1.profiles.clone() {
+        let changed = p.values.iter().map(|(k, v)| (k.clone(), v.text())).collect();
+        runs.push((p.name, Pack::load(&source, &changed, &Env::default()).unwrap()));
+    }
+    assert!(runs.len() > 1, "{name} 没有预设");
+    let mut bad = Vec::new();
+    for (label, pack) in &runs {
+        let start = std::time::Instant::now();
+        let t = translate(pack);
+        let mut ok = 0;
+        for (path, o) in &t.programs {
+            match o {
+                Outcome::Ok(p) => {
+                    ok += 1;
+                    assert!(!p.vertex.is_empty() && !p.fragment.is_empty(), "{path}");
+                    if unsupported.contains_key(path.as_str()) {
+                        bad.push(format!("{label} {path}：翻得过，名单该去掉它"));
+                    }
+                }
+                Outcome::Unsupported(why) if unsupported.get(path.as_str()) == Some(&why.join("、").as_str()) => {}
+                Outcome::Error(e) if broken.contains(&(label, path, e)) => {}
+                o => bad.push(format!("{label} {path}：{o:?}")),
+            }
+        }
+        for (path, why) in &unsupported {
+            assert!(t.programs.contains_key(*path), "{label} 里没有 {path}（{why}）");
+        }
+        println!("{name} {label}：{} 个程序，{ok} 个翻译得过，{:.2} 秒", t.programs.len(), start.elapsed().as_secs_f32());
+    }
+    assert!(bad.is_empty(), "{name} 有 {} 个：\n{}", bad.len(), bad.join("\n"));
+}
+
+#[test]
+fn derivative_translates() {
+    let compute = "计算着色器";
+    translates("Derivative", &[("world-1/deferred4", compute), ("world0/deferred4", compute), ("world1/deferred4", compute)], &[]);
+}
+
+#[test]
+fn iteration_t_translates() {
+    let geometry = "几何着色器";
+    let unsupported = [
+        ("gbuffers_skytextured", geometry),
+        ("gbuffers_terrain", geometry),
+        ("world-1/gbuffers_terrain", geometry),
+        ("world1/gbuffers_terrain", geometry),
+    ];
+    // Low 关掉 GI_RSM，函数的定义在 #ifdef GI_RSM 里，这个程序照样开着、照样调用
+    translates("iterationT", &unsupported, &[("Low", "world1/deferred2", "world1/deferred2.fsh:43: 没有函数 GI_TemporalFilter")]);
+}
+
+/// 源码里声明的 uniform（类型、名字），自己按文字找，不用被测的解析器。
+fn declared(line: &str) -> Vec<(String, String)> {
+    let code = line.split("//").next().unwrap_or("");
+    let Some(rest) = code.trim_start().strip_prefix("uniform ") else { return vec![] };
+    let rest = rest.split(';').next().unwrap_or("").trim();
+    let Some((ty, names)) = rest.split_once(char::is_whitespace) else { return vec![] };
+    let names = names.split(',').map(|n| n.split(['=', '[']).next().unwrap_or("").trim().to_string());
+    names.filter(|n| !n.is_empty()).map(|n| (ty.to_string(), n)).collect()
+}
+
+/// 规格「标准 uniform 的名字表」里试点包那一半。
+#[test]
+fn pilot_uniforms_are_all_in_the_table() {
+    let mut bad = BTreeSet::new();
+    let mut seen = 0;
+    for name in ["Derivative", "iterationT"] {
+        let (pack, _) = load(name);
+        let custom: BTreeSet<&str> = pack.properties.custom.iter().map(|c| c.name.as_str()).collect();
+        let texts = pack.sets.values().flat_map(|s| s.programs.values()).flat_map(|p| p.stages.values().flatten());
+        for (ty, n) in texts.flat_map(|t| &t.lines).flat_map(|l| declared(&l.text)) {
+            if ["sampler", "isampler", "usampler", "image", "iimage", "uimage"].iter().any(|p| ty.starts_with(p)) || custom.contains(n.as_str()) {
+                continue;
+            }
+            seen += 1;
+            match shaderpack::uniforms::find(&n) {
+                // bool 在块里存成 int，glUniform1i 设 bool 和 int 也是一样的（iterationT 把 hideGUI 声明成 int）
+                Some(u) if u.ty == ty || (u.ty == "bool" && ty == "int") => {}
+                Some(u) => _ = bad.insert(format!("{name}：{n} 声明成 {ty}，表里是 {}", u.ty)),
+                None => _ = bad.insert(format!("{name}：{ty} {n} 不在表里")),
+            }
+        }
+    }
+    assert!(seen > 1000, "只找到 {seen} 处声明，找法不对");
+    assert!(bad.is_empty(), "{bad:#?}");
+}

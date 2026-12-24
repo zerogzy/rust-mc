@@ -33,7 +33,7 @@ impl<'x, 'w> EventWorld<'x, 'w> {
 
     /// 换一格（`Cmd::SetBlock`）；和现在一样时返回 false。
     pub fn set(&mut self, p: IVec3, state: BlockId) -> bool {
-        if self.get(p) == state || !(0..world::WORLD_HEIGHT).contains(&p.y) {
+        if self.get(p) == state || !self.ctx.height().contains(p.y) {
             return false;
         }
         self.changed.push((p, state));

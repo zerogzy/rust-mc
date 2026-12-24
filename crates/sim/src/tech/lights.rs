@@ -425,7 +425,7 @@ impl Edits<'_> {
                 break;
             }
             let here = self.get(t);
-            if t != p && (0..world::WORLD_HEIGHT).contains(&t.y) && (here == AIR || is_fake(here)) {
+            if t != p && self.height.contains(t.y) && (here == AIR || is_fake(here)) {
                 if let Some(k) = check.iter().position(|&q| q == t) {
                     check.swap_remove(k);
                 } else {

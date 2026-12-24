@@ -10,7 +10,7 @@ use crate::commands::tree::{Args, Node, To, arg, lit};
 use crate::commands::{Host, err};
 use ::world::blocks::{flag, reg};
 use ::world::climate::Band;
-use ::world::{AIR, WORLD_HEIGHT};
+use ::world::AIR;
 use glam::{DVec3, IVec3};
 
 const TO: To = To::Command("execute");
@@ -118,7 +118,8 @@ fn over(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
             _ => (solid || st.fluid != 0) && !reg().tag(id, "leaves"),
         }
     };
-    let y = (0..WORLD_HEIGHT).rev().find(counts).map_or(0, |y| y + 1);
+    let height = view.height();
+    let y = height.ys().rev().find(counts).map_or(height.min_y(), |y| y + 1);
     Ok(vec![s.with(|s| s.pos.y = y as f64)])
 }
 
@@ -260,10 +261,13 @@ fn block(c: &mut Ctx, s: &Source, a: &Args) -> Res<bool> {
     Ok(a.block_test("block")?.has(c.host.view().block(p)))
 }
 
-/// 引擎没有原版的群系，只认气候带的标签。
+/// 原版地形的世界按真正的群系；别的世界没有群系，只认气候带的标签。
 fn biome(c: &mut Ctx, s: &Source, a: &Args) -> Res<bool> {
     let p = loaded_pos(c, s, a.coords("pos")?)?;
     let (tag, id) = a.function("biome")?;
+    if let Some(is) = c.host.view().is_biome(p, &format!("{}{id}", if tag { "#" } else { "" })) {
+        return Ok(is);
+    }
     let band = Band::of(&c.host.view().climate(p.x, p.z), p.y);
     Ok(tag && band.tags().contains(&id))
 }

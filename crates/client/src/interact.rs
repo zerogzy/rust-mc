@@ -132,10 +132,13 @@ pub trait EditWorld: Blocks {
     }
     /// 从天上往下第一个挡东西的方块上面一格的 y。
     fn roof(&self, _x: i32, _z: i32) -> i32 {
-        world::WORLD_HEIGHT
+        self.height().end()
     }
     fn climate(&self, _x: i32, _z: i32) -> Climate {
         Climate::PLAINS
+    }
+    fn is_biome(&self, _p: IVec3, _name: &str) -> Option<bool> {
+        None
     }
     fn biomes(&self, _x: i32, _z: i32) -> Option<u16> {
         Some(world::terrain_gen::biome::CLAY_PAN)
@@ -170,6 +173,9 @@ impl<W: EditWorld> View for Sight<'_, W> {
     fn loaded(&self, cx: i32, cz: i32) -> bool {
         self.0.column_loaded(cx * 16, cz * 16)
     }
+    fn height(&self) -> world::LevelHeight {
+        self.0.height()
+    }
     fn growing(&self, cx: i32, cz: i32) -> u128 {
         self.0.growing(cx, cz)
     }
@@ -178,6 +184,9 @@ impl<W: EditWorld> View for Sight<'_, W> {
     }
     fn climate(&self, x: i32, z: i32) -> Climate {
         self.0.climate(x, z)
+    }
+    fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
+        self.0.is_biome(p, name)
     }
     fn biomes(&self, x: i32, z: i32) -> Option<u16> {
         self.0.biomes(x, z)

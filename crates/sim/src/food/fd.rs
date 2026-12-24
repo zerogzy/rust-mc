@@ -98,7 +98,7 @@ impl Edits<'_> {
         let front = c.facing();
         Some(match kind(id) {
             Kind::FdRice => source.then_some(id),
-            Kind::FdWildRice => (source && p.y + 1 < world::WORLD_HEIGHT && self.get(p + vec(UP)) == AIR).then_some(withb(id, "waterlogged", true)),
+            Kind::FdWildRice => (source && p.y < self.height.max_y() && self.get(p + vec(UP)) == AIR).then_some(withb(id, "waterlogged", true)),
             Kind::FdRope => Some(self.rope_state(withb(id, "waterlogged", source), p, horizontal(c.u.face))),
             Kind::FdPot => {
                 let s = face(id, opposite(front));
@@ -531,7 +531,7 @@ impl Edits<'_> {
                 if u.shift {
                     // 收绳：从这根往下找到最底下那截拿走
                     let mut q = p + vec(DOWN);
-                    while q.y >= 0 && kind(self.get(q)) == Kind::FdRope {
+                    while q.y >= self.height.min_y() && kind(self.get(q)) == Kind::FdRope {
                         q += vec(DOWN);
                     }
                     q += vec(UP);

@@ -479,7 +479,7 @@ impl<W: EditWorld> Ctx<'_, W> {
             let p = cam + IVec3::new(self.n(21) as i32 - 10, 0, self.n(21) as i32 - 10);
             let top = self.w.roof(p.x, p.z);
             let c = self.w.climate(p.x, p.z);
-            if top <= 0 || top >= world::WORLD_HEIGHT || (top - cam.y).abs() > 10 || !c.rain || c.cold(top) {
+            if top <= self.w.height().min_y() || top >= self.w.height().end() || (top - cam.y).abs() > 10 || !c.rain || c.cold(top) {
                 continue;
             }
             let below = IVec3::new(p.x, top - 1, p.z);

@@ -35,6 +35,9 @@ impl<W: Blocks> Blocks for Solid<'_, W> {
     fn column_loaded(&self, x: i32, z: i32) -> bool {
         self.w.column_loaded(x, z)
     }
+    fn height(&self) -> world::LevelHeight {
+        self.w.height()
+    }
     fn ceiling(&self, x: i32, z: i32) -> Option<i32> {
         self.w.ceiling(x, z)
     }
@@ -429,7 +432,7 @@ impl Controller {
         }
         if !self.spawned {
             let (x, z) = (self.player.pos.x.floor() as i32, self.player.pos.z.floor() as i32);
-            let top = |x, z| (0..world::WORLD_HEIGHT).rev().find(|&y| w.solid(x, y, z)).unwrap_or(64);
+            let top = |x, z| w.height().ys().rev().find(|&y| w.solid(x, y, z)).unwrap_or(64);
             // 脚下是水就一圈圈往外找最近的陆地；300 格内都没有就落在水里
             let mut at = None;
             'find: for r in 0..38i32 {
@@ -460,7 +463,7 @@ impl Controller {
             let (x, y, z) = at.unwrap_or_else(|| {
                 // 落在水面上，不要沉到海底
                 let wet = |y: &i32| world::reg().state(w.block(x, *y, z)).fluid != 0;
-                (x, (0..world::WORLD_HEIGHT).rev().find(wet).unwrap_or(64) - 1, z)
+                (x, w.height().ys().rev().find(wet).unwrap_or(64) - 1, z)
             });
             self.player.pos = DVec3::new(x as f64 + 0.5, y as f64 + 1.0, z as f64 + 0.5);
             self.player.old_pos = self.player.pos;
@@ -475,7 +478,7 @@ impl Controller {
             self.settle = false;
             let p = self.player.pos.floor().as_ivec3();
             if w.solid(p.x, p.y, p.z) && w.solid(p.x, p.y + 1, p.z) {
-                let top = (0..world::WORLD_HEIGHT).rev().find(|&y| w.solid(p.x, y, p.z)).unwrap_or(p.y);
+                let top = w.height().ys().rev().find(|&y| w.solid(p.x, y, p.z)).unwrap_or(p.y);
                 self.player.pos.y = top as f64 + 1.0;
                 self.player.old_pos = self.player.pos;
             }

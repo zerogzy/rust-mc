@@ -193,8 +193,8 @@ fn sky_light_under(state: BlockId) -> u16 {
     use world::mesh::Neighborhood;
     use world::terrain_gen::Terrain;
     install();
-    let around = Terrain::Flat.column(1, 1, 0).expect("超平坦的列");
-    let mut c = (*Terrain::Flat.column(0, 0, 0).expect("超平坦的列")).clone();
+    let around = Terrain::flat().column(1, 1, 0).expect("超平坦的列");
+    let mut c = (*Terrain::flat().column(0, 0, 0).expect("超平坦的列")).clone();
     c.set(0, 70, 0, state);
     let mut n = [0, 1, 2].map(|_| [0, 1, 2].map(|_| around.clone()));
     n[1][1] = Arc::new(c);

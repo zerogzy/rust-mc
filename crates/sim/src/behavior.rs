@@ -224,7 +224,7 @@ impl BlockCtx<'_, '_> {
     /// 26.3 `Level.setBlock(pos, state, flags)`：标志位见本模块的 `UPDATE_*`。有 `UPDATE_NEIGHBORS` 时邻居收到
     /// 邻居变化；没有 `UPDATE_KNOWN_SHAPE` 时邻居收到形状更新。改了返回 true（原来就是这个状态返回 false）。
     pub fn set_block(&mut self, p: IVec3, state: BlockId, flags: u32) -> bool {
-        if self.e.get(p) == state || !(0..world::WORLD_HEIGHT).contains(&p.y) {
+        if self.e.get(p) == state || !self.e.height.contains(p.y) {
             return false;
         }
         let keep = std::mem::replace(&mut self.e.set_flags, flags);

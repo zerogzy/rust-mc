@@ -363,7 +363,7 @@ mod reopen {
     const NAME: &str = "rmc-test-world";
 
     fn config<'a>(root: &'a Path, options: &'a Options, pools: &Arc<jobs::Pools>, hooks: &Arc<Hooks>) -> Config<'a> {
-        Config { root, view: 2, lod_levels: 1, pools: pools.clone(), options, seed: 7, earth: None, bench: false, eye: 0.0, start: None, time: None, hooks: hooks.clone() }
+        Config { root, view: 2, lod_levels: 1, pools: pools.clone(), options, seed: 7, earth: None, preset: None, bench: false, eye: 0.0, start: None, time: None, hooks: hooks.clone() }
     }
 
     struct World {
@@ -389,10 +389,10 @@ mod reopen {
             assert!(self.o.is_none(), "已经有打开的世界");
             let l = save::open(&self.root, NAME).unwrap_or_else(|e| panic!("建存档失败：{e}"));
             assert!(l.world.is_none(), "前提：新世界还没有 world.json");
-            let new = NewWorld { name: NAME.into(), seed: 7, creative: false, earth: None };
+            let new = NewWorld { name: NAME.into(), seed: 7, creative: false, earth: None, preset: None };
             self.ents = crate::entities::World::new();
             let cfg = config(&self.root, &self.options, &self.pools, &self.hooks);
-            self.o = Some(session::open(&cfg, Some(l), Some(&new), NAME, &mut self.ents));
+            self.o = Some(session::open(&cfg, Some(l), Some(&new), NAME, &mut self.ents).expect("打开世界"));
         }
 
         /// 读档打开之前保存过的世界。
@@ -402,7 +402,7 @@ mod reopen {
             assert!(l.world.is_some(), "前提：存档里应有 world.json");
             self.ents = crate::entities::World::new();
             let cfg = config(&self.root, &self.options, &self.pools, &self.hooks);
-            self.o = Some(session::open(&cfg, Some(l), None, NAME, &mut self.ents));
+            self.o = Some(session::open(&cfg, Some(l), None, NAME, &mut self.ents).expect("打开世界"));
         }
 
         fn save(&mut self) {

@@ -2,13 +2,18 @@
 
 use glam::{DVec3, IVec3};
 use world::blocks::{Box6, flag, reg};
-use world::{AIR, BlockId};
+use world::{AIR, BlockId, LevelHeight};
 
 /// 世界方块查询。没加载的位置当作空气（原版也是这样）。
 pub trait Blocks {
     fn block(&self, x: i32, y: i32, z: i32) -> BlockId;
     /// 这一列（区块）是否已加载。
     fn column_loaded(&self, x: i32, z: i32) -> bool;
+
+    /// 世界从哪一层到哪一层。转发别的世界的实现必须一起转发它（vanilla-terrain design.md D3）。
+    fn height(&self) -> LevelHeight {
+        LevelHeight::TALL
+    }
 
     /// 没加载的列：高过这里一定是空的。None = 不知道。
     fn ceiling(&self, _x: i32, _z: i32) -> Option<i32> {

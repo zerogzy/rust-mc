@@ -99,7 +99,7 @@ impl Edits<'_> {
             Kind::KcBasin => Some(withb(id, "waterlogged", reg().state(self.get(p)).water())),
             Kind::KcRice => {
                 let water = reg().state(self.get(p)).water();
-                let room = p.y + 2 < world::WORLD_HEIGHT && self.get(p + vec(UP)) == AIR && self.get(p + vec(UP) * 2) == AIR;
+                let room = p.y + 2 < self.height.end() && self.get(p + vec(UP)) == AIR && self.get(p + vec(UP) * 2) == AIR;
                 (water && room).then(|| withb(id, "waterlogged", true))
             }
             _ => return self.kc_deco_placement(id, c),
@@ -1415,7 +1415,7 @@ impl Edits<'_> {
             Kind::KcTray => Some(withb(id, "stand", kind(self.get(p + vec(DOWN))) == Kind::KcTray)),
             // ShawarmaSpitBlock：朝着人看的方向，上面一格也得放得下
             Kind::KcSpit => {
-                let ok = p.y < world::WORLD_HEIGHT - 1 && self.replaceable(self.get(p + vec(UP)), c);
+                let ok = p.y < self.height.max_y() && self.replaceable(self.get(p + vec(UP)), c);
                 let pw = self.powered(p) || self.powered(p + vec(UP));
                 ok.then(|| withb(withb(face(id, c.facing()), "powered", pw), "waterlogged", water))
             }
@@ -1460,7 +1460,7 @@ impl Edits<'_> {
                 let f = c.facing();
                 let ok = EIGHT.iter().all(|e| {
                     let q = p + eight_off(f, e.0, e.1);
-                    (0..world::WORLD_HEIGHT).contains(&q.y) && self.replaceable(self.get(q), c)
+                    self.height.contains(q.y) && self.replaceable(self.get(q), c)
                 });
                 ok.then(|| with(face(id, f), "part", "right_bottom"))
             }
@@ -2020,7 +2020,7 @@ impl Edits<'_> {
         if self.world.roof(up.x, up.z) <= up.y {
             return true;
         }
-        (up.y..world::WORLD_HEIGHT).all(|y| {
+        (up.y..self.height.end()).all(|y| {
             let s = self.get(IVec3::new(p.x, y, p.z));
             s == AIR || named(s, "glass") || named(s, "glass_pane") || kind(s) == Kind::KcTray
         })

@@ -85,9 +85,10 @@ impl Points {
         }
     }
 
-    pub fn died(&mut self, p: glam::DVec3) {
+    /// `floor`：世界最低一层，掉进虚空死的记在这一层。
+    pub fn died(&mut self, p: glam::DVec3, floor: i32) {
         let p = p.floor().as_ivec3();
-        self.list.push(Point { name: "死亡点".into(), pos: [p.x, p.y.max(0), p.z], icon: pins::DEATH.into(), color: 0x2B2D31, hidden: false });
+        self.list.push(Point { name: "死亡点".into(), pos: [p.x, p.y.max(floor), p.z], icon: pins::DEATH.into(), color: 0x2B2D31, hidden: false });
         while self.list.iter().filter(|p| p.death()).count() > DEATHS {
             let i = self.list.iter().position(|p| p.death()).unwrap();
             self.list.remove(i);

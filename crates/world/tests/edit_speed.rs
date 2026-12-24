@@ -5,7 +5,7 @@ use world::terrain_gen::Terrain;
 
 #[test]
 fn edit_cost() {
-    let g = |x, z| Terrain::Flat.column(x, z, 0).unwrap();
+    let g = |x, z| Terrain::flat().column(x, z, 0).unwrap();
     let n = Neighborhood([-1, 0, 1].map(|z| [-1, 0, 1].map(|x| g(x, z))));
     let t = Instant::now();
     let mut faces = 0;
@@ -30,14 +30,14 @@ fn edit_cost() {
 fn light_rules() {
     use std::sync::Arc;
     use world::{reg, terrain_gen::SURFACE};
-    let mut c = (*Terrain::Flat.column(0, 0, 0).unwrap()).clone();
+    let mut c = (*Terrain::flat().column(0, 0, 0).unwrap()).clone();
     let id = |n: &str| world::id_of(n).unwrap_or_else(|| panic!("{n}"));
     let y = SURFACE + 1;
     c.set(8, y, 8, id("torch"));
     // (2,2) 上方盖一块上半砖，(4,2) 上方盖玻璃。
     c.set(2, y + 1, 2, id("stone_slab[type=top]"));
     c.set(4, y + 1, 2, id("glass"));
-    let g = Terrain::Flat.column(1, 1, 0).unwrap();
+    let g = Terrain::flat().column(1, 1, 0).unwrap();
     let mut n = [-1, 0, 1].map(|_: i32| [-1, 0, 1].map(|_: i32| g.clone()));
     n[1][1] = Arc::new(c);
     let l = world::light::light_column(&Neighborhood(n));

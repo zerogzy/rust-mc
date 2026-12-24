@@ -16,7 +16,6 @@ use super::exec::Ctx;
 use super::tree::{Node, arg, lit};
 use super::{coords::Coords, err, source::Source};
 use crate::hooks::command::{CommandError, PermissionLevel};
-use ::world::WORLD_HEIGHT;
 use glam::IVec3;
 
 type Res<T> = Result<T, CommandError>;
@@ -135,7 +134,7 @@ fn loaded_pos(c: &Ctx, s: &Source, p: &Coords) -> Res<IVec3> {
     if !c.host.view().loaded(p.x >> 4, p.z >> 4) {
         return Err(err("argument.pos.unloaded", &[]));
     }
-    if !(0..WORLD_HEIGHT).contains(&p.y) {
+    if !c.host.view().height().contains(p.y) {
         return Err(err("argument.pos.outofworld", &[]));
     }
     Ok(p)

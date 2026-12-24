@@ -792,7 +792,7 @@ impl Edits<'_> {
                 continue;
             }
             let q = at + vec(d);
-            if q.y < 0 || q.y >= world::WORLD_HEIGHT || !s.checked.insert(q) || (q - p).length_squared() >= 4096 {
+            if !self.height.contains(q.y) || !s.checked.insert(q) || (q - p).length_squared() >= 4096 {
                 continue;
             }
             let fl = self.tank0(p).fluid;

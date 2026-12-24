@@ -100,6 +100,8 @@ pub struct TerrainMesh {
 pub struct ClimateMap {
     /// 左上角的方块坐标 (x, z)。
     pub origin: [i32; 2],
+    /// 一个点多少格。
+    pub texel: i32,
     /// 512×512 个点，sRGB 0xBBGGRR。
     pub colors: Vec<[u32; 3]>,
 }
@@ -157,6 +159,8 @@ impl Camera {
 
 pub struct FrameInput {
     pub camera: Camera,
+    /// 世界最低的方块高度：再往下当实心，不透光。
+    pub min_y: i32,
     /// 冻结剔除用的相机（调试：看剔除效果）。冻结时不做遮挡剔除。
     pub cull_camera: Option<Camera>,
     pub occlusion: bool,
@@ -213,7 +217,7 @@ pub struct FrameInput {
 impl ClimateMap {
     /// (x, z) 处某一种（0 草 1 树叶 2 水）的颜色，sRGB 0..1。图外面没有。
     pub fn at(&self, kind: usize, x: f64, z: f64) -> Option<[f32; 3]> {
-        let i = |v: f64, o: i32| (v as i32 - o).div_euclid(128);
+        let i = |v: f64, o: i32| (v as i32 - o).div_euclid(self.texel);
         let (a, b) = (i(x, self.origin[0]), i(z, self.origin[1]));
         let c = (0..512).contains(&a).then(|| self.colors.get((b * 512 + a) as usize)).flatten()?[kind];
         Some([0, 8, 16].map(|s| (c >> s & 255) as f32 / 255.0))
@@ -1133,7 +1137,7 @@ impl Terrain {
             view_proj: vp.to_cols_array(),
             cull_view_proj: cull_vp.to_cols_array(),
             planes,
-            cam_block: cam.block.extend(0).to_array(),
+            cam_block: cam.block.extend(input.min_y).to_array(),
             cam_frac: cam.frac.extend(0.0).to_array(),
             cull_block: cull_cam.block.extend(0).to_array(),
             cull_frac: cull_cam.frac.extend(0.0).to_array(),
@@ -1150,7 +1154,7 @@ impl Terrain {
             },
             climate: {
                 let w = input.shadow.is_some() as i32;
-                self.climate_map.as_ref().map_or([0, 0, 0, w], |c| [c.origin[0], c.origin[1], 1, w])
+                self.climate_map.as_ref().map_or([0, 0, 0, w], |c| [c.origin[0], c.origin[1], c.texel, w])
             },
             wind: [input.wind[0], input.wind[1], f32::from_bits((frame * MAX_BODIES) as u32), f32::from_bits((frame * DYN_WORDS) as u32)],
         };
