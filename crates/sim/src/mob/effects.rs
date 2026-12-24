@@ -2,9 +2,9 @@
 
 use super::{Env, Kind, Mob, Mobs, flag, world_of};
 use crate::effect::{EffectCtx, EffectTarget, MobEffect, MobEffectInstance, Op, get, particle_of, puff};
-use crate::hooks::{Cmd, MobSpawn, Why};
+use crate::hooks::{Cmd, Holder, MobSpawn, Why};
 use crate::level::{Event, Level, View};
-use crate::vitals::Effect;
+use crate::vitals::{Cause, Effect};
 use glam::{DVec3, IVec3};
 use world::Identifier;
 
@@ -71,6 +71,21 @@ impl Mobs {
                         self.list[i].effects.retain(|x| x.effect != effect);
                     }
                 }
+                // mod-entity-ai design.md D7、D8
+                Cmd::AddAttributeModifier { mob, attribute, modifier, permanent } => {
+                    if let Some(i) = self.find(mob).filter(|&i| self.list[i].alive()) {
+                        self.list[i].add_modifier(attribute, modifier, permanent);
+                    }
+                }
+                Cmd::RemoveAttributeModifier { mob, attribute, id } => {
+                    if let Some(i) = self.find(mob) {
+                        self.list[i].remove_modifier(attribute, id);
+                    }
+                }
+                Cmd::SetData { holder: Holder::Entity(mob), key, value } => match self.find(mob) {
+                    Some(i) => self.list[i].set_any_data(key, &*value.0),
+                    None => world::log::warn(format!("SetData：编号 {mob} 的生物不在，丢掉这条命令（附件类型 {}）", key.id())),
+                },
                 _ => {}
             }
         }
@@ -145,7 +160,7 @@ impl Mobs {
         let (ops, cmds) = (std::mem::take(&mut c.ops), std::mem::take(&mut c.cmds));
         for op in ops {
             match op {
-                Op::Hurt(d) => self.wound(v, m, d),
+                Op::Hurt(d) => self.wound(v, m, Cause::Magic, d),
                 Op::Heal(d) => heal(m, d),
             }
         }
@@ -170,7 +185,7 @@ impl Mobs {
                         true
                     }
                     Effect::Poison if every(25) && m.health > 1.0 => {
-                        self.wound(v, m, 1.0);
+                        self.wound(v, m, Cause::Magic, 1.0);
                         true
                     }
                     Effect::Mod(n) => match get(n) {

@@ -68,5 +68,9 @@ pub use world::log::warn;
 // mod-item-actions：物品的使用、吃完、提示文字，方块的旋转镜像（design.md D1、D5、D6、D8）
 pub use sim::item_use::{FinishUse, GRAY, HoverText, ItemUse};
 pub use sim::turn::{Mirror, Rotation};
+// mod-entity-ai：Goal、实体字段、属性修饰符（design.md D1、D6、D8）
+pub use sim::mob::ai::{EntityRef, EntityView, Flags, GoalBehaviour, GoalCtx, RunningGoal, TargetType, WalkTarget, reduced_tick_delay};
+pub use sim::mob::attributes::{AttributeModifier, ModifierOperation};
+pub use sim::mob::ext::EntityFields;
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;

@@ -58,9 +58,18 @@ pub enum Cause {
     HotFloor,
     /// 通用机械：聚变反应堆里面（mekanismgenerators.fusion）。
     Fusion,
+    /// 玩家打的（player_attack）。
+    PlayerAttack,
+    /// 说不上来的（generic）。
+    Generic,
 }
 
 impl Cause {
+    /// 护甲减不了（damage_type 标签 bypasses_armor）。
+    pub fn bypasses_armor(self) -> bool {
+        matches!(self, Cause::Fall | Cause::Stalagmite | Cause::OnFire | Cause::Drown | Cause::InWall | Cause::Starve | Cause::Freeze | Cause::Void | Cause::Magic | Cause::Wall | Cause::Generic)
+    }
+
     fn id(self) -> &'static str {
         match self {
             Cause::Fall => "fall",
@@ -93,12 +102,14 @@ impl Cause {
             Cause::Flarestack => "ipFlarestack",
             Cause::HotFloor => "hotFloor",
             Cause::Fusion => "mekanismgenerators.fusion",
+            Cause::PlayerAttack => "player",
+            Cause::Generic => "generic",
         }
     }
 
     fn exhaustion(self) -> f32 {
         match self {
-            Cause::Lava | Cause::InFire | Cause::Cactus | Cause::BerryBush | Cause::Anvil | Cause::Explosion | Cause::Lightning | Cause::Firework | Cause::Fan | Cause::Mob(_) | Cause::StoveBurn | Cause::WireShock | Cause::Crushed | Cause::Sawmill | Cause::RazorWire | Cause::RazorShock | Cause::Flarestack | Cause::HotFloor | Cause::Fusion => 0.1,
+            Cause::Lava | Cause::InFire | Cause::Cactus | Cause::BerryBush | Cause::Anvil | Cause::Explosion | Cause::Lightning | Cause::Firework | Cause::Fan | Cause::Mob(_) | Cause::StoveBurn | Cause::WireShock | Cause::Crushed | Cause::Sawmill | Cause::RazorWire | Cause::RazorShock | Cause::Flarestack | Cause::HotFloor | Cause::Fusion | Cause::PlayerAttack => 0.1,
             _ => 0.0,
         }
     }
@@ -760,7 +771,7 @@ impl Player {
             return false;
         }
         // ParCool 躲闪的无敌帧：不穿甲的伤害躲得掉（PlayerDamageHandler.onAttack）
-        let bypass = matches!(cause, Cause::Fall | Cause::Stalagmite | Cause::OnFire | Cause::Drown | Cause::InWall | Cause::Starve | Cause::Freeze | Cause::Void | Cause::Magic | Cause::Wall);
+        let bypass = cause.bypasses_armor();
         if !bypass && self.pk_dodging() {
             return false;
         }

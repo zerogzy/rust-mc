@@ -45,6 +45,7 @@ pub mod testcap;
 pub mod testconfig;
 pub use testconfig::ConfigDir;
 pub mod testaction;
+pub mod testai;
 
 use glam::{DVec3, IVec3};
 use sim::behavior::Plain;
@@ -255,6 +256,10 @@ pub struct Game {
     /// 受伤、死亡、重生事件的每刻分发用（mod-interaction-events design.md D6）：[`Self::tick`] 每刻分发一次，
     /// [`Self::respawn`] 记下旧玩家。
     pub life: sim::hooks::Life,
+    /// 玩家打得着（像 client 里的生存模式，`mob::Env::prey`）。默认 false：生物不会来打。
+    pub prey: bool,
+    /// 生物打中玩家的记录：(谁, 伤害, 从哪打来的)，[`Self::mob_ticks`] 每刻取走 `mobs.out.hits` 记进来，也照样让玩家受伤。
+    pub struck: Vec<(Kind, f32, DVec3)>,
 }
 
 impl Game {
@@ -272,7 +277,7 @@ impl Game {
         let mut mobs = Mobs::new(seed);
         mobs.set_hooks(hooks.clone());
         let player = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        Ok(Self { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false, life: Default::default() })
+        Ok(Self { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false, life: Default::default(), prey: false, struck: Vec::new() })
     }
 
     /// 事件里的玩家。
@@ -289,7 +294,7 @@ impl Game {
             eye: pos + DVec3::new(0.0, 1.62, 0.0),
             bbox: sim::Aabb::at_feet(pos, 0.6, 1.8),
             seen: true,
-            prey: false,
+            prey: self.prey,
             sneaking: false,
             held: name(self.held),
             off: name(self.offhand),
@@ -350,6 +355,11 @@ impl Game {
             self.mobs.run_level_cmds(&mut self.lv);
             self.mobs.run_effect_cmds(&self.world, &env, &mut self.lv);
             self.mobs.tick(&self.world, &env);
+            // 像 client 的 Camera：打中玩家的在这里结算
+            for hit in std::mem::take(&mut self.mobs.out.hits) {
+                self.player.hurt(sim::vitals::Cause::Mob(hit.0), hit.1);
+                self.struck.push(hit);
+            }
         }
     }
 

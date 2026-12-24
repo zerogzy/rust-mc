@@ -749,6 +749,7 @@ impl<'w> Ctx<'w> {
             Holder::Level => self.data.level,
             Holder::Player => self.data.player,
             Holder::BlockEntity(p) => self.data.entities?.get(&p).map(|b| &b.attachments),
+            Holder::Entity(id) => self.data.entity.filter(|e| e.0 == id).map(|e| e.1),
         }
     }
 
@@ -903,6 +904,11 @@ pub enum Cmd {
     Explode { pos: DVec3, power: f32, interaction: ExplosionInteraction },
     /// 放粒子（D9），用 `Cmd::send_particles`、`Cmd::add_particle` 建。世界命令。
     Particles(crate::particle::ParticleCmd),
+    // ---- mod-entity-ai（design.md D8） ----
+    /// 给编号是这个的生物加属性修饰符，同一个 id 的换掉；`permanent` 的随存档。不在、死了时什么都不做。世界命令，生效的时机同 `AddMobEffect`。
+    AddAttributeModifier { mob: u32, attribute: crate::mob::types::Attribute, modifier: crate::mob::attributes::AttributeModifier, permanent: bool },
+    /// 去掉生物身上这个 id 的属性修饰符。世界命令，生效的时机同上。
+    RemoveAttributeModifier { mob: u32, attribute: crate::mob::types::Attribute, id: Identifier },
 }
 
 /// 爆炸怎么对待方块（照 26.3 `Level.ExplosionInteraction`）。
@@ -935,6 +941,7 @@ impl Cmd {
     pub fn for_player(&self) -> bool {
         !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..) | Cmd::SetData { holder: Holder::Level | Holder::BlockEntity(_), .. } | Cmd::PlaySound { .. } | Cmd::RemoveMob(_) | Cmd::AddMob { .. } | Cmd::RemoveBlock(_) | Cmd::SetBlockEntity { .. })
             && !matches!(self, Cmd::AddMobEffect { .. } | Cmd::RemoveMobEffect { .. } | Cmd::After { .. } | Cmd::SpawnMob { .. } | Cmd::Explode { .. } | Cmd::Particles(_))
+            && !matches!(self, Cmd::AddAttributeModifier { .. } | Cmd::RemoveAttributeModifier { .. } | Cmd::SetData { holder: Holder::Entity(_), .. })
     }
 
     /// `SetData` 命令。

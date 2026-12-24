@@ -1,0 +1,264 @@
+//! 生物的附加数据（openspec 变更 mod-entity-ai，design.md D5、D6、D7）：模组实体的字段、数据附件、属性修饰符、
+//! Goal 的运行状态和受伤的记忆。装在 `Mob::ext` 一个指针后面，原有种类平时是 None。
+
+use super::attributes::{Attached, AttributeModifier, ModifierOperation};
+use super::types::{self, Attribute};
+use super::{Mob, ai};
+use crate::attach::{AnyKey, AttachData, AttachKey, Attachments};
+use crate::vitals::Cause;
+use glam::DVec3;
+use serde_json::{Map, Value};
+use std::any::Any;
+use std::sync::Arc;
+use world::Identifier;
+
+/// 存在生物身上的字段（类型擦掉了）。
+#[doc(hidden)]
+pub trait Fields: Any + Send + Sync {
+    fn clone_box(&self) -> Box<dyn Fields>;
+    fn as_any(&self) -> &dyn Any;
+    fn as_any_mut(&mut self) -> &mut dyn Any;
+}
+
+impl<T: Clone + Send + Sync + 'static> Fields for T {
+    fn clone_box(&self) -> Box<dyn Fields> {
+        Box::new(self.clone())
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
+type SaveFn = Arc<dyn Fn(&dyn Any, &mut Map<String, Value>) + Send + Sync>;
+type ReadFn = Arc<dyn Fn(&mut dyn Any, &Map<String, Value>) + Send + Sync>;
+
+/// 实体类自己声明的字段：怎么建、怎么存、怎么读（[`EntityFields::of`] 建）。
+#[derive(Clone)]
+pub struct EntityFields {
+    new: Arc<dyn Fn() -> Box<dyn Fields> + Send + Sync>,
+    save: Option<SaveFn>,
+    read: Option<ReadFn>,
+}
+
+impl std::fmt::Debug for EntityFields {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "EntityFields {{ save: {}, read: {} }}", self.save.is_some(), self.read.is_some())
+    }
+}
+
+impl EntityFields {
+    /// `T` 是放字段的结构体，`new` 建默认值（对应 Java 里字段的初值）。不写存、读方法的不进存档。
+    pub fn of<T: Clone + Send + Sync + 'static>(new: fn() -> T) -> EntityFieldsBuilder<T> {
+        EntityFieldsBuilder { fields: Self { new: Arc::new(move || Box::new(new())), save: None, read: None }, _t: std::marker::PhantomData }
+    }
+}
+
+/// [`EntityFields::of`] 返回的；直接交给 `EntityClass::fields`。
+pub struct EntityFieldsBuilder<T> {
+    fields: EntityFields,
+    _t: std::marker::PhantomData<fn() -> T>,
+}
+
+impl<T: Clone + Send + Sync + 'static> EntityFieldsBuilder<T> {
+    /// `addAdditionalSaveData`：把要存的写进 `output`。
+    pub fn save(mut self, f: fn(&T, &mut Map<String, Value>)) -> Self {
+        self.fields.save = Some(Arc::new(move |t, out| {
+            if let Some(t) = t.downcast_ref::<T>() {
+                f(t, out);
+            }
+        }));
+        self
+    }
+
+    /// `readAdditionalSaveData`：从 `input` 读回来；缺的键由模组自己给默认值（存档里没有这只的数据时不调）。
+    pub fn read(mut self, f: fn(&mut T, &Map<String, Value>)) -> Self {
+        self.fields.read = Some(Arc::new(move |t, input| {
+            if let Some(t) = t.downcast_mut::<T>() {
+                f(t, input);
+            }
+        }));
+        self
+    }
+}
+
+impl<T> From<EntityFieldsBuilder<T>> for EntityFields {
+    fn from(b: EntityFieldsBuilder<T>) -> Self {
+        b.fields
+    }
+}
+
+/// 一只生物的附加数据。
+#[derive(Default)]
+pub struct Ext {
+    pub(super) fields: Option<Box<dyn Fields>>,
+    pub(super) attachments: Attachments,
+    pub(super) modifiers: Vec<Attached>,
+    // ---- 下面的不进存档，进世界时清空 ----
+    /// Goal 的运行状态；第一次想的时候照实体类登记的建（原版构造时 `registerGoals`）。
+    pub(super) brain: Option<Box<ai::Brain>>,
+    /// 进世界以后过了几刻（`Entity.tickCount`）。
+    pub(super) tick_count: u32,
+    /// 多久没有玩家靠近、没挨打（`noActionTime`）。
+    pub(super) no_action: u32,
+    /// 最近被谁打的、那是第几刻（`lastHurtByMob`、`lastHurtByMobTimestamp`）。
+    pub(super) last_hurt_by: Option<(ai::EntityRef, u32)>,
+    /// 最近一次受伤的原因和第几刻（`lastDamageSource`、`lastDamageStamp`）。
+    pub(super) last_damage: Option<(Cause, u32)>,
+    /// 要看的点和还看几刻（`LookControl`）。
+    pub(super) look: Option<(DVec3, u8)>,
+}
+
+/// Goal 的运行状态不复制：副本第一次想的时候重新建。
+impl Clone for Ext {
+    fn clone(&self) -> Self {
+        Self {
+            fields: self.fields.as_ref().map(|f| (**f).clone_box()),
+            attachments: self.attachments.clone(),
+            modifiers: self.modifiers.clone(),
+            brain: None,
+            tick_count: self.tick_count,
+            no_action: self.no_action,
+            last_hurt_by: self.last_hurt_by,
+            last_damage: self.last_damage,
+            look: self.look,
+        }
+    }
+}
+
+impl std::fmt::Debug for Ext {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Ext").field("attachments", &self.attachments).field("modifiers", &self.modifiers).field("tick_count", &self.tick_count).finish_non_exhaustive()
+    }
+}
+
+/// 存档里一个永久修饰符。
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SavedModifier {
+    pub attribute: String,
+    pub id: String,
+    pub amount: f64,
+    pub operation: String,
+}
+
+/// 一只生物的附加数据在存档里的样子；空的不写。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SavedExt {
+    pub attachments: Option<Map<String, Value>>,
+    pub mod_data: Option<Map<String, Value>>,
+    pub modifiers: Vec<SavedModifier>,
+}
+
+impl Mob {
+    pub(super) fn ext_mut(&mut self) -> &mut Ext {
+        self.ext.get_or_insert_default()
+    }
+
+    /// 进世界：模组类型的字段建好（渲染第一帧就读得到）、运行状态清空。
+    pub(super) fn enter_world(&mut self) {
+        if self.ext.is_none() && self.kind.is_builtin() {
+            return;
+        }
+        self.init_fields();
+        let e = self.ext_mut();
+        (e.brain, e.tick_count, e.no_action, e.last_hurt_by, e.last_damage, e.look) = (None, 0, 0, None, None, None);
+    }
+
+    fn init_fields(&mut self) {
+        let Some(class) = types::get(self.kind).map(|t| &t.builder.class) else { return };
+        let e = self.ext_mut();
+        if e.fields.is_none() {
+            e.fields = class.fields.as_ref().map(|f| (f.new)());
+        }
+    }
+
+    /// 记下这次受伤，给 Goal 看（`LivingEntity.hurtServer`）。`by` 是谁打的，0 是环境。原有种类不记。
+    pub(super) fn remember_hurt(&mut self, cause: Cause, by: u32) {
+        if self.kind.is_builtin() {
+            return;
+        }
+        let e = self.ext_mut();
+        e.no_action = 0;
+        e.last_damage = Some((cause, e.tick_count));
+        if let Some(by) = ai::EntityRef::from_id(by) {
+            e.last_hurt_by = Some((by, e.tick_count));
+        }
+    }
+
+    /// 实体类声明的字段；没有声明、类型对不上时是 None。
+    pub fn data<T: 'static>(&self) -> Option<&T> {
+        self.ext.as_ref()?.fields.as_ref().and_then(|f| (**f).as_any().downcast_ref())
+    }
+
+    pub fn data_mut<T: 'static>(&mut self) -> Option<&mut T> {
+        self.ext.as_mut()?.fields.as_mut().and_then(|f| (**f).as_any_mut().downcast_mut())
+    }
+
+    /// 挂着的附件；一个也没有时可能是 None。
+    pub fn attachments(&self) -> Option<&Attachments> {
+        self.ext.as_ref().map(|e| &e.attachments)
+    }
+
+    /// 读附件，没有时是默认值（只读，不存下默认值）。
+    pub fn get_data<T: AttachData>(&self, key: AttachKey<T>) -> T {
+        self.attachments().and_then(|a| a.get(key)).cloned().unwrap_or_else(|| key.default_value())
+    }
+
+    pub fn has_data<T>(&self, key: AttachKey<T>) -> bool {
+        self.attachments().is_some_and(|a| a.has_data(key))
+    }
+
+    /// 设附件（`setData`），返回原来的值。
+    pub fn set_data<T: AttachData>(&mut self, key: AttachKey<T>, value: T) -> Option<T> {
+        self.ext_mut().attachments.set_data(key, value)
+    }
+
+    pub(crate) fn set_any_data(&mut self, key: AnyKey, value: &(dyn Any + Send + Sync)) {
+        self.ext_mut().attachments.set_any(key, value);
+    }
+
+    /// 存档：附件、字段、永久修饰符。
+    pub fn save_ext(&self) -> SavedExt {
+        let Some(e) = &self.ext else { return SavedExt::default() };
+        let save = types::get(self.kind).and_then(|t| t.builder.class.fields.as_ref()).and_then(|f| f.save.as_ref());
+        let mut data = Map::new();
+        if let (Some(f), Some(fields)) = (save, &e.fields) {
+            f((**fields).as_any(), &mut data);
+        }
+        SavedExt {
+            attachments: e.attachments.save(),
+            mod_data: (!data.is_empty()).then_some(data),
+            modifiers: (e.modifiers.iter().filter(|m| m.permanent))
+                .map(|m| SavedModifier { attribute: m.attribute.id().into(), id: m.modifier.id.to_string(), amount: m.modifier.amount, operation: m.modifier.operation.name().into() })
+                .collect(),
+        }
+    }
+
+    /// 读档：认不得的附件、属性、算法写警告后跳过。
+    pub fn load_ext(&mut self, s: &SavedExt, hooks: &crate::hooks::Hooks) {
+        self.init_fields();
+        if let Some(a) = &s.attachments {
+            let a = Attachments::load(a, hooks);
+            if !a.is_empty() {
+                self.ext_mut().attachments = a;
+            }
+        }
+        if let Some(data) = &s.mod_data {
+            let read = types::get(self.kind).and_then(|t| t.builder.class.fields.as_ref()).and_then(|f| f.read.as_ref());
+            if let (Some(f), Some(fields)) = (read, self.ext.as_mut().and_then(|e| e.fields.as_mut())) {
+                f((**fields).as_any_mut(), data);
+            }
+        }
+        for m in &s.modifiers {
+            match (Attribute::from_id(&m.attribute), Identifier::parse(&m.id), ModifierOperation::named(&m.operation)) {
+                (Some(attribute), Ok(id), Some(operation)) => {
+                    // 不走 add_modifier：血量是存档里的，不在这里压
+                    self.ext_mut().modifiers.push(Attached { attribute, modifier: AttributeModifier { id, amount: m.amount, operation }, permanent: true });
+                }
+                _ => world::log::warn(format!("读档：生物的属性修饰符 {}（{}，{}）认不得，跳过", m.id, m.attribute, m.operation)),
+            }
+        }
+    }
+}

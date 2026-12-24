@@ -1,0 +1,175 @@
+//! 模组生物的 Goal 系统（openspec 变更 mod-entity-ai，design.md D1～D4）。原有 23 种生物不走这里，照旧走 `brain.rs`。
+//!
+//! 照原版 26.3 `world/entity/ai/goal/Goal.java`、`GoalSelector.java` 和 `Mob.serverAiStep`：
+//!
+//! - [`GoalBehaviour`]：一条 Goal（模组自己写的实现它，登记用 `Goal::Custom`）；
+//! - [`GoalCtx`]：Goal 看得见、动得了的东西；
+//! - [`GoalSelector`]：按优先级和标志挑 Goal；
+//! - `goals.rs`：内置的那些 Goal。
+
+mod ctx;
+mod goals;
+mod selector;
+
+pub use ctx::{EntityRef, EntityView, GoalCtx, TargetType, WalkTarget};
+pub use selector::{GoalSelector, RunningGoal};
+
+use super::types::{self, EntityClass};
+use super::{Act, Env, Land, Mob, Mobs, flag};
+use crate::level::View;
+use ctx::Dyn;
+
+/// Goal 占用的标志（`Goal.Flag` 的集合）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Flags(u8);
+
+impl Flags {
+    pub const NONE: Flags = Flags(0);
+    pub const MOVE: Flags = Flags(1);
+    pub const LOOK: Flags = Flags(2);
+    pub const JUMP: Flags = Flags(4);
+    pub const TARGET: Flags = Flags(8);
+    const EACH: [Flags; 4] = [Flags::MOVE, Flags::LOOK, Flags::JUMP, Flags::TARGET];
+
+    pub fn intersects(self, o: Flags) -> bool {
+        self.0 & o.0 != 0
+    }
+
+    fn with(self, o: Flags, on: bool) -> Flags {
+        Flags(if on { self.0 | o.0 } else { self.0 & !o.0 })
+    }
+}
+
+impl std::ops::BitOr for Flags {
+    type Output = Flags;
+    fn bitor(self, o: Flags) -> Flags {
+        Flags(self.0 | o.0)
+    }
+}
+
+/// `Goal.reducedTickDelay`：隔一刻才走一次的 Goal 里，`ticks` 刻是几次。
+pub fn reduced_tick_delay(ticks: i32) -> i32 {
+    ticks.div_euclid(2) + ticks.rem_euclid(2)
+}
+
+/// 一条 Goal（`net.minecraft.world.entity.ai.goal.Goal`）。每只生物一份，运行状态放在自己的字段里；不进存档，
+/// 读档、搬走再放下以后重新建一份。
+pub trait GoalBehaviour: Send + Sync {
+    /// `getFlags`：占用哪些标志。
+    fn flags(&self) -> Flags {
+        Flags::NONE
+    }
+    /// 能不能开始。没在跑的时候问，隔一刻一次。
+    fn can_use(&mut self, ctx: &mut GoalCtx) -> bool;
+    /// 正在跑的能不能接着跑；不写时等于 [`Self::can_use`]。
+    fn can_continue_to_use(&mut self, ctx: &mut GoalCtx) -> bool {
+        self.can_use(ctx)
+    }
+    /// 能不能被优先级更高的换下来。
+    fn is_interruptable(&self) -> bool {
+        true
+    }
+    fn start(&mut self, _ctx: &mut GoalCtx) {}
+    fn stop(&mut self, _ctx: &mut GoalCtx) {}
+    fn tick(&mut self, _ctx: &mut GoalCtx) {}
+    /// 每刻都 `tick`；不写时隔一刻一次。
+    fn requires_update_every_tick(&self) -> bool {
+        false
+    }
+    /// `adjustedTickDelay`：`ticks` 刻对这条 Goal 是几次 `tick`。
+    fn adjusted_tick_delay(&self, ticks: i32) -> i32 {
+        if self.requires_update_every_tick() { ticks } else { reduced_tick_delay(ticks) }
+    }
+    /// 跑着的时候算在做什么（`Mob::doing`，原版没有）；`Idle` 是说不上来。
+    fn act(&self) -> Act {
+        Act::Idle
+    }
+}
+
+/// 一只生物的两个选择器。
+pub(super) struct Brain {
+    pub(super) goals: GoalSelector,
+    pub(super) targets: GoalSelector,
+    disabled: Flags,
+}
+
+impl Brain {
+    fn new(class: &EntityClass) -> Self {
+        let build = |list: &[(i32, types::Goal)]| GoalSelector::new(list.iter().filter_map(|&(p, g)| Some((p, g.name(), goals::build(g)?))).collect());
+        Self { goals: build(&class.goals), targets: build(&class.target_goals), disabled: Flags::NONE }
+    }
+}
+
+impl Mob {
+    /// 行为选择器里的 Goal，按登记的先后（`goalSelector.getAvailableGoals`）；还没想过一次、原有种类是空的。
+    pub fn goal_selector(&self) -> Vec<RunningGoal> {
+        self.ext.as_ref().and_then(|e| e.brain.as_ref()).map_or(Vec::new(), |b| b.goals.available())
+    }
+
+    /// 目标选择器里的 Goal（`targetSelector.getAvailableGoals`）。
+    pub fn target_selector(&self) -> Vec<RunningGoal> {
+        self.ext.as_ref().and_then(|e| e.brain.as_ref()).map_or(Vec::new(), |b| b.targets.available())
+    }
+
+    /// 现在的目标（`getTarget`）；没有是 None。
+    pub fn target_ref(&self) -> Option<EntityRef> {
+        EntityRef::from_id(self.target)
+    }
+
+    /// 走路走完了没有（`getNavigation().isDone()`）。
+    pub fn navigation_done(&self) -> bool {
+        self.goal.is_none()
+    }
+}
+
+impl Mobs {
+    /// 模组类型的一刻（`Mob.serverAiStep`）：目标选择器、行为选择器、转头。`m` 是拿出来单独算的那只，活着才调。
+    pub(super) fn ai_step(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, d2: f64) {
+        self.mature(m, 1);
+        self.ambient(env, m, 1, d2);
+        let Some(class) = types::get(m.kind).map(|t| &t.builder.class) else { return };
+        let (id, near) = (m.id, env.seen && env.pos.distance_squared(m.pos) < 32.0 * 32.0);
+        let e = m.ext_mut();
+        e.tick_count += 1;
+        // Mob.checkDespawn、serverAiStep
+        e.no_action = if near { 0 } else { e.no_action.saturating_add(1) };
+        let now = e.tick_count;
+        if let Some((by, at)) = e.last_hurt_by
+            && (now - at > 100 || matches!(by, EntityRef::Mob(o) if !self.get(o).is_some_and(Mob::alive)))
+        {
+            e.last_hurt_by = None;
+        }
+        let mut brain = e.brain.take().unwrap_or_else(|| Box::new(Brain::new(class)));
+        let view = Dyn(w.0);
+        let mut c = GoalCtx { mobs: self, w: Land(&view), env, m, disabled: brain.disabled };
+        if now <= 1 || (now as u64 + id as u64) % 2 == 0 {
+            brain.targets.tick(&mut c);
+            brain.goals.tick(&mut c);
+        } else {
+            brain.targets.tick_running_goals(&mut c, false);
+            brain.goals.tick_running_goals(&mut c, false);
+        }
+        brain.disabled = c.disabled;
+        m.act = match brain.goals.act() {
+            // 自己写的 Goal 没说在做什么：在走就算闲逛
+            Act::Idle if m.goal.is_some() => Act::Stroll,
+            a => a,
+        };
+        m.set(flag::RUN, m.goal.is_some() && matches!(m.act, Act::Flee | Act::Fight));
+        let e = m.ext_mut();
+        e.brain = Some(brain);
+        // LookControl.tick：有要看的点就转过去，没有就转回身子的方向
+        let look = e.look.take();
+        e.look = look.filter(|l| l.1 > 1).map(|(p, n)| (p, n - 1));
+        let (yaw, pitch) = look.map_or((m.yaw, 0.0), |(p, _)| super::brain::facing(p - ctx::eye_of(m)));
+        self.face(m, yaw, pitch, 1);
+    }
+
+    /// 实体类重写的 `aiStep`，这一刻走完以后调（design.md D6）。
+    pub(super) fn class_ai_step(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob) {
+        if let Some(f) = types::get(m.kind).and_then(|t| t.builder.class.ai_step) {
+            let view = Dyn(w.0);
+            f(&mut GoalCtx { mobs: self, w: Land(&view), env, m, disabled: Flags::NONE });
+        }
+    }
+}
