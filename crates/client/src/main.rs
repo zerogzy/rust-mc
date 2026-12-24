@@ -125,6 +125,8 @@ mod scenario_mod_commands;
 mod scenario_carryon_command;
 #[cfg(test)]
 mod scenario_mod_fluids;
+#[cfg(test)]
+mod scenario_mod_recipes;
 mod modkeys;
 mod sound;
 mod inventory;

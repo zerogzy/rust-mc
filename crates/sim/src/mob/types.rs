@@ -175,7 +175,7 @@ pub struct EntityClass {
     /// 幼体的尺寸倍数和眼高（`getDefaultDimensions` 里 `scale(…).withEyeHeight(…)`）；不写是 0.5、None。
     pub baby_scale: f32,
     pub baby_eye_height: Option<f32>,
-    /// `shouldDropLoot`。本变更不读模组实体的战利品表，登记 true 只写警告（design.md D8）。
+    /// `shouldDropLoot`：真的按 jar 里 `loot_table/entities/` 的表掉，没有表的写警告（mod-recipes-loot design.md D7）。
     pub drop_loot: DropLoot,
     pub sounds: Sounds,
 }
@@ -185,6 +185,16 @@ pub struct EntityClass {
 pub enum DropLoot {
     Always(bool),
     By(std::sync::Arc<dyn Fn() -> bool + Send + Sync>),
+}
+
+impl DropLoot {
+    /// 现在掉不掉。
+    pub(crate) fn now(&self) -> bool {
+        match self {
+            Self::Always(b) => *b,
+            Self::By(f) => f(),
+        }
+    }
 }
 
 impl std::fmt::Debug for DropLoot {

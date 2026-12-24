@@ -30,6 +30,7 @@ $localTests = @(
     'jar_menu_texture'        # mcwfurnitures：家具 jar 里的界面贴图
     'jar_waddles'             # waddles：run/mods/ 里的 Waddles jar
     'jar_waddles_sounds'      # audio：Waddles jar 里的声音
+    'jar_recipes_loot'        # sim：run/mods/ 里 8 个 Macaw 的 jar（桥、门、栅栏、灯、小径、屋顶、楼梯、活板门）
 )
 # 写在 src 里的单元测试：测试名里含这些串的。
 $localUnit = @(
