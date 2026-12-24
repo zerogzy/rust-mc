@@ -61,12 +61,12 @@ fn player(food: i32, saturation: f32) -> Player {
     p
 }
 
-/// 吃完一个：settle，再把交出的药水效果命令加到玩家身上。交出药水效果以外的命令时 panic（规格：别的分支没移植）。
+/// 吃完一个：settle，再把当刻交出的药水效果命令加到玩家身上。别的命令（点燃、延后、爆炸、生成生物……）不看，
+/// 由 `scenario_spooky_rest.rs` 测。
 fn eat(p: &mut Player, it: BlockId, lv: &mut Level) {
     for c in settle(p, it, lv) {
-        match c {
-            Cmd::Potion(e, t, a) => p.affect(e, t, a),
-            other => panic!("吃完交出了药水效果以外的命令：{other:?}"),
+        if let Cmd::Potion(e, t, a) = c {
+            p.affect(e, t, a);
         }
     }
 }
@@ -218,14 +218,14 @@ fn guaranteed_effects_match_table() {
         ("creeper_cake", &[(Resistance, 60, 10)], "CreeperCakePlayerFinishesUsingItemProcedure"),
         ("rotten_apple", &[(Hunger, 220, 1), (Nausea, 140, 1), (Resistance, 500, 0)], "RottenApplePlayerFinishesUsingItemProcedure"),
         ("slimy_honeycomb", &[(Slowness, 240, 0), (JumpBoost, 440, 1)], "SlimyHoneycombPlayerFinishesUsingItemProcedure"),
-        // 过程类只有概率生成骷髅（没移植），没有药水效果
+        // 过程类只有概率生成骷髅，没有药水效果
         ("skeleton_bone_broth", &[], "SkeletonBoneBrothPlayerFinishesUsingItemProcedure"),
         // 另有 30% 中毒 140 刻 amplifier 1（概率效果，不算必得，允许多出它）
         ("ashen_apple", &[(FireResistance, 400, 1)], "AshenApplePlayerFinishesUsingItemProcedure"),
-        ("magma_cookie", &[(FireResistance, 540, 1)], "MagmaCookiePlayerFinishesUsingItemProcedure"),
+        // 抗火 540 刻 amplifier 1 由 queueServerWork 延后 80 刻才加，当刻没有（scenario_spooky_rest.rs 测）
+        ("magma_cookie", &[], "MagmaCookiePlayerFinishesUsingItemProcedure"),
         ("frozen_rotten_flesh", &[(Resistance, 340, 1)], "FrozenRottenFleshPlayerFinishesUsingItemProcedure"),
-        // 字节码里还有虚弱 700 刻 amplifier 0：引擎没有虚弱，没移植
-        ("mud_bread", &[(Haste, 340, 1)], "MudbreadeatingfinshedProcedure"),
+        ("mud_bread", &[(Haste, 340, 1), (Weakness, 700, 0)], "MudbreadeatingfinshedProcedure"),
         ("spoiled_chicken_bowl", &[(Poison, 100, 0), (Hunger, 140, 0), (Strength, 600, 0)], "SpoiledChickenBowlEatingfinishedProcedure"),
         ("ender_egg", &[(NightVision, 800, 1)], "EnderEggEatingFinishedProcedure"),
         ("phantom_ghast_drink", &[(SlowFalling, 800, 1), (Hunger, 200, 0), (Regeneration, 240, 0)], "PhantomGhastDrinkfinishedeatingProcedure"),
