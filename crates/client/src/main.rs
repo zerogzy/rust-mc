@@ -1155,6 +1155,8 @@ impl App {
                 m if m.starts_with("item-be-play:") => self.be_play_start(&m["item-be-play:".len()..]),
                 // 交互试玩（mod-interaction-events 10.6）：interaction-play:<carry|hit|toss>
                 m if m.starts_with("interaction-play:") => self.interaction_play_start(&m["interaction-play:".len()..]),
+                // 指令试玩（mod-config-commands 8.2）：config-commands:<hint|place|clear>
+                m if m.starts_with("config-commands:") => self.interaction_play_start(&m["config-commands:".len()..]),
                 // 全部方块各放一个（每种一格，隔一格），检查形状用。
                 "blocks" => {
                     let r = world::blocks::reg();
