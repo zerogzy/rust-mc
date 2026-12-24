@@ -19,6 +19,10 @@ use world::blocks::{BlockProps, Builder, CreativeTab, ItemProps, Registry};
 use world::{BlockId, Identifier};
 
 mod legacy;
+mod interaction;
+mod payload;
+pub use payload::{Payload, deliver_payloads};
+pub use interaction::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, Living, LivingDamagePost, LivingDeath, PlayerClone, TriState, life_events};
 mod ext;
 mod entity;
 
@@ -218,6 +222,25 @@ impl Registrar<'_> {
             return;
         }
         self.block_entities.push((id, ty));
+    }
+
+    /// 注册一种客户端发给服务端的消息 `<模组 id>:<path>`（NeoForge `PayloadRegistrar.playToServer`，mod-interaction-events
+    /// design.md D12）：`handler(内容, 发消息的玩家, 上下文)`。同一个名字注册两次由 `build` 报错，报错里含有这个名字。
+    /// 返回的句柄拿去发（[`Payload::send_to_server`]）。
+    pub fn play_to_server<T: Send + 'static>(&mut self, path: &str, handler: impl for<'a, 'b> Fn(T, &Actor<'a>, &mut Ctx<'b>) + Send + Sync + 'static) -> Payload<T> {
+        let id = self.own_id("消息", path).unwrap_or(Identifier::AIR);
+        if id != Identifier::AIR && self.hooks.payloads.iter().any(|p| p.name == id) {
+            self.errors.push(format!("模组 {} 注册消息 {id}：这个名字已经注册过了", self.mod_id));
+        }
+        // 重名时也占一个序号（build 会报错，不会真用到），句柄和处理器的序号总是对得上
+        let kind = self.hooks.payloads.len();
+        let handler: payload::PayloadHandler = Box::new(move |v, actor, ctx| {
+            if let Ok(v) = v.downcast::<T>() {
+                handler(*v, actor, ctx);
+            }
+        });
+        self.hooks.payloads.push(payload::PayloadType { name: id, handler });
+        Payload::new(id, kind, self.hooks.payload_queue.clone())
     }
 
     /// `<模组 id>:<path>`；路径不合法时记下错误（带模组 id 和路径）。
@@ -456,6 +479,20 @@ pub struct Hooks {
     exts: ext::Exts,
     /// 模组 id，按列表里的位置（处理器 panic 时写日志用，openspec 变更 vanilla-parity 的 design.md D1）。
     mods: Vec<&'static str>,
+    // mod-interaction-events（design.md D1）
+    entity_interact: Vec<Entry<EntityInteract<'static>>>,
+    attack_entity: Vec<Entry<AttackEntity<'static>>>,
+    break_speed: Vec<Entry<BreakSpeed<'static>>>,
+    living_damage_post: Vec<Entry<LivingDamagePost<'static>>>,
+    living_death: Vec<Entry<LivingDeath<'static>>>,
+    player_clone: Vec<Entry<PlayerClone<'static>>>,
+    item_pickup_pre: Vec<Entry<ItemEntityPickupPre<'static>>>,
+    item_pickup_post: Vec<Entry<ItemEntityPickupPost<'static>>>,
+    item_toss: Vec<Entry<ItemToss<'static>>>,
+    /// 注册过的客户端到服务端的消息，按注册顺序（design.md D12）。
+    payloads: Vec<payload::PayloadType>,
+    /// 发出、还没送达的消息。
+    payload_queue: payload::Queue,
 }
 
 /// 派发时放在栈上的守卫（vanilla-parity design.md D1）：记着现在调到哪个模组的处理器。处理器 panic、守卫随着展开被丢掉时
@@ -509,6 +546,11 @@ impl Hooks {
         self.attachment_type(id).filter(|k| k.0.ty == std::any::TypeId::of::<T>()).map(|k| AttachKey::new(k.0))
     }
 
+    /// 退出世界时调：丢掉还没送达的消息，不带进下一个世界（design.md D12）。
+    pub fn clear_payloads(&self) {
+        self.payload_queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    }
+
     /// 事件 `E` 有几个处理器。
     pub fn count<E: Event>(&self) -> usize {
         E::list(self).len()
@@ -554,6 +596,15 @@ impl Hooks {
         sort::<LevelLoad>(self);
         sort::<LevelSave>(self);
         sort::<LevelUnload>(self);
+        sort::<EntityInteract>(self);
+        sort::<AttackEntity>(self);
+        sort::<BreakSpeed>(self);
+        sort::<LivingDamagePost>(self);
+        sort::<LivingDeath>(self);
+        sort::<PlayerClone>(self);
+        sort::<ItemEntityPickupPre>(self);
+        sort::<ItemEntityPickupPost>(self);
+        sort::<ItemToss>(self);
     }
 }
 
@@ -605,6 +656,18 @@ event!(player_tick, PlayerTick<'_>, |e| Some(e.actor));
 event!(level_load, LevelLoad<'_>, |_e| None);
 event!(level_save, LevelSave<'_>, |_e| None);
 event!(level_unload, LevelUnload<'_>, |_e| None);
+event!(entity_interact, EntityInteract<'_>, |e| Some(e.actor));
+event!(attack_entity, AttackEntity<'_>, |e| Some(e.actor));
+event!(break_speed, BreakSpeed<'_>, |e| Some(e.actor));
+event!(living_damage_post, LivingDamagePost<'_>, |e| Some(e.actor));
+event!(living_death, LivingDeath<'_>, |e| match e.entity {
+    Living::Player(a) => Some(a),
+    Living::Mob(_) => None,
+});
+event!(player_clone, PlayerClone<'_>, |e| Some(e.actor));
+event!(item_pickup_pre, ItemEntityPickupPre<'_>, |e| Some(e.actor));
+event!(item_pickup_post, ItemEntityPickupPost<'_>, |e| Some(e.actor));
+event!(item_toss, ItemToss<'_>, |e| Some(e.actor));
 
 // ---------------- 事件上下文和命令 ----------------
 
@@ -738,6 +801,13 @@ impl<'w> Ctx<'w> {
     pub fn finish(self) -> (u64, Vec<Cmd>) {
         (self.rng, self.cmds)
     }
+
+    /// 读一格的方块实体（照 `Level.getBlockEntity`，mod-interaction-events design.md D8）：箱子里的物品、熔炉的进度、
+    /// 告示牌的字、附件……只读；那一格没有方块实体（或这个触发点不带方块实体表）时是 None。读到的是这一刻命令执行之前的样子。
+    /// 要带走的 `clone` 一份包进 `Arc`，交给 `Cmd::SetBlockEntity`。
+    pub fn block_entity(&self, p: IVec3) -> Option<&'w crate::level::BlockEntity> {
+        self.data.entities?.get(&p)
+    }
 }
 
 /// 处理器交出的命令（design.md D6）。前三种由 sim 在触发处执行，其余是玩家命令，交给持有玩家数据的一方。
@@ -768,12 +838,41 @@ pub enum Cmd {
     /// 在玩家身上生成 `count` 个 `item` 的掉落物，照 26.3 `Entity.spawnAtLocation(ItemStack, float)`：
     /// 位置是玩家坐标、y 加 `dy`（vanilla-parity design.md D4）。
     SpawnAtPlayer { item: Stack, count: i32, dy: f32 },
+    // ---- mod-interaction-events（design.md D10、D11） ----
+    /// 把玩家身上这种效果整个去掉（照 `LivingEntity.removeEffect`）；没有时什么都不发生。玩家命令。
+    RemoveEffect(Effect),
+    /// 在 `pos` 放一次声音（照 `Level.playSound`，不排除任何玩家）。世界命令。
+    PlaySound { name: Identifier, pos: DVec3, volume: f32, pitch: f32 },
+    /// 让玩家那只手的挥手动画从头开始（照 `LivingEntity.swing(hand, true)`）。玩家命令。
+    Swing { offhand: bool },
+    /// 把编号是这个的生物从世界里拿走（照 `Entity.remove`，不算死、不掉东西）；不在时什么都不做。世界命令，最迟在下一刻的
+    /// 生物更新之前生效。
+    RemoveMob(u32),
+    /// 把一只生物放进世界（照 `ServerLevel.addFreshEntity`）：数据照给的，编号是新的，不触发生物生成事件。世界命令，最迟在
+    /// 下一刻的生物更新之前生效。
+    AddMob { mob: MobSnap, pos: DVec3 },
+    /// 整格拿走（照 `removeBlockEntity` 加 `removeBlock(pos, false)`，design.md D9）：方块实体去掉（连线解开、比较器知道），
+    /// 方块换成流体留下的那种（含水的留水，否则空气）。不掉东西、不触发破坏和掉落事件；邻居照常更新。世界命令。
+    RemoveBlock(IVec3),
+    /// 摆一格并装回方块实体（照 `setBlockAndUpdate` 加 `BlockEntity.loadStatic`，D9）：换成 `state`，给了内容就装回
+    /// （开着的人数归零）；`state` 不带方块实体而给了内容时方块照摆、内容丢掉、写一条含位置的警告。不触发放置事件。世界命令。
+    SetBlockEntity { pos: IVec3, state: BlockId, entity: Option<std::sync::Arc<crate::level::BlockEntity>> },
+}
+
+/// 一只生物的拷贝（`Cmd::AddMob` 用）：`Mob` 不能比较，照 [`Shared`] 的做法包一层、按指针比。
+#[derive(Clone, Debug)]
+pub struct MobSnap(pub std::sync::Arc<crate::mob::Mob>);
+
+impl PartialEq for MobSnap {
+    fn eq(&self, o: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &o.0)
+    }
 }
 
 impl Cmd {
     /// 是玩家命令（要交给持有玩家数据的一方）。
     pub fn for_player(&self) -> bool {
-        !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..) | Cmd::SetData { holder: Holder::Level | Holder::BlockEntity(_), .. })
+        !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..) | Cmd::SetData { holder: Holder::Level | Holder::BlockEntity(_), .. } | Cmd::PlaySound { .. } | Cmd::RemoveMob(_) | Cmd::AddMob { .. } | Cmd::RemoveBlock(_) | Cmd::SetBlockEntity { .. })
     }
 
     /// `SetData` 命令。

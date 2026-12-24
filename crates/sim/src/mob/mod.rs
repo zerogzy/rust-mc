@@ -592,6 +592,15 @@ impl Mobs {
         self.next_id - 1
     }
 
+    /// 原样放进一只（ServerLevel.addFreshEntity，`Cmd::AddMob` 用，mod-interaction-events D11）：只换一个新编号，
+    /// 别的数据（计时、朝向）照给的，不动随机数。返回新编号。
+    pub(crate) fn add_fresh(&mut self, mut m: Mob) -> u32 {
+        m.id = self.next_id;
+        self.next_id += 1;
+        self.list.push(m);
+        self.next_id - 1
+    }
+
     /// 放一只。cold = 雪地里（皮毛不一样）。
     pub fn spawn(&mut self, kind: Kind, pos: DVec3, baby: bool, cold: bool) -> u32 {
         let yaw = self.f() * 360.0;
@@ -730,6 +739,11 @@ impl Mobs {
 
     /// 死了掉什么：战利品表，再照规则 loot.json 加减（所有对上的规则都算）。
     fn loot(&mut self, v: &dyn View, m: &Mob, by: u32) {
+        // 死亡事件（mod-interaction-events D2）：照 LivingEntity.die 里 CommonHooks.onLivingDeath 在掉落之前
+        if self.hs.hooks.has::<crate::hooks::LivingDeath>() {
+            let mut ev = crate::hooks::LivingDeath { entity: crate::hooks::Living::Mob(m), source: crate::hooks::DeathSource::Mob { by_player: by == PLAYER } };
+            self.fire::<crate::hooks::LivingDeath>(v, &mut ev, false);
+        }
         let from = self.out.events.len();
         let butchered = self.butcher.is_some();
         if let Some(t) = self.butcher.take() {

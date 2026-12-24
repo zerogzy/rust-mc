@@ -40,6 +40,7 @@ mod panel;
 mod timeline;
 mod stars;
 mod interact;
+mod interaction_play;
 #[cfg(test)]
 mod testkit;
 #[cfg(test)]
@@ -75,6 +76,18 @@ mod scenario_mousetweaks;
 mod scenario_block_entity;
 #[cfg(test)]
 mod scenario_mcwfurnitures;
+#[cfg(test)]
+mod scenario_interaction_events;
+#[cfg(test)]
+mod scenario_interaction_events_speed;
+#[cfg(test)]
+mod scenario_interaction_events_life;
+#[cfg(test)]
+mod scenario_world_access;
+#[cfg(test)]
+mod scenario_interaction_events_items;
+#[cfg(test)]
+mod scenario_mod_payloads;
 mod modkeys;
 mod sound;
 mod inventory;
@@ -417,6 +430,8 @@ struct App {
     eat_play: Option<play_eat::EatPlay>,
     /// 柜台试玩（`--ui-test item-be-play:<open|dig>`，见 `be_play.rs`）走到哪一步。
     be_play: Option<be_play::BePlay>,
+    /// 交互试玩（`--ui-test interaction-play:*`，mod-interaction-events）走到哪一步。
+    inter_play: Option<interaction_play::Play>,
     /// 家具的测试场景：过一会儿打开哪个界面。
     home_open: Option<sim::uses::Menu>,
     /// F3：左上角显示帧率。
@@ -1120,6 +1135,8 @@ impl App {
                 "item-be-play:eat" => self.eat_play_start(),
                 // 柜台试玩（mod-item-blockentity 5.4）：item-be-play:<open|dig>
                 m if m.starts_with("item-be-play:") => self.be_play_start(&m["item-be-play:".len()..]),
+                // 交互试玩（mod-interaction-events 10.6）：interaction-play:<carry|hit|toss>
+                m if m.starts_with("interaction-play:") => self.interaction_play_start(&m["interaction-play:".len()..]),
                 // 全部方块各放一个（每种一格，隔一格），检查形状用。
                 "blocks" => {
                     let r = world::blocks::reg();
@@ -1257,9 +1274,10 @@ impl App {
         self.entities_play();
         self.eat_play();
         self.be_play();
-        // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩除外
+        self.interaction_play();
+        // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.be_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.be_play.is_none() && self.inter_play.is_none())
             && self.load_done.is_some()
             && self.camera.ticks == if self.args.out.is_some() { 60 } else { 40 }
         {
@@ -4595,6 +4613,7 @@ impl App {
                     || self.ent_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.eat_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.be_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.inter_play.as_ref().is_some_and(|p| p.errors > 0)
                 {
                     std::process::exit(1);
                 }
@@ -5292,9 +5311,10 @@ impl App {
             Act::Drop if playing => {
                 // 丢出手上的：Ctrl 整组，否则 1 个；挥手
                 let n = if self.ctrl { u8::MAX } else { 1 };
-                if let Some(st) = self.camera.inv.take(false, n) {
-                    self.fx.world.throw(&self.camera.player, st);
-                    self.camera.hands.swing.start();
+                // 丢出事件（mod-interaction-events D7）在 hooks::toss 里
+                let c = &mut self.camera;
+                if hooks::drop_held(&mut self.fx.world, &mut c.lv, &WorldEdit(&mut self.streamer, &self.lod), &c.player, &mut c.inv, n) {
+                    c.hands.swing.start();
                 }
             }
             Act::SwapHands if playing => {
@@ -5611,7 +5631,10 @@ impl App {
         for o in out {
             match o {
                 Out::Sound(n) => self.fx.sounds.play(options::SND_PLAYER, n, None, 1.0, 1.0),
-                Out::Throw(s) => self.fx.world.throw(&self.camera.player, s),
+                Out::Throw(s) => {
+                    let c = &mut self.camera;
+                    hooks::toss(&mut self.fx.world, &mut c.lv, &WorldEdit(&mut self.streamer, &self.lod), &c.player, &c.inv, s);
+                }
                 Out::Spill(p, s) => self.fx.world.spawn_item(p.as_dvec3() + glam::DVec3::new(0.5, 1.25, 0.5), glam::DVec3::ZERO, s, 10),
                 Out::Craft(p, on) => {
                     let now = self.camera.guns.now;
@@ -6175,7 +6198,10 @@ impl App {
                         p.answer(r);
                     }
                 }
-                gui::screen::Action::Throw(st) => self.fx.world.throw(&self.camera.player, st),
+                gui::screen::Action::Throw(st) => {
+                    let c = &mut self.camera;
+                    hooks::toss(&mut self.fx.world, &mut c.lv, &WorldEdit(&mut self.streamer, &self.lod), &c.player, &c.inv, st);
+                }
                 gui::screen::Action::Click => self.fx.sounds.click(),
                 gui::screen::Action::Sound(n) => self.fx.sounds.play(options::SND_PLAYER, n, None, 0.5, 1.0),
                 gui::screen::Action::Forged(p) if p != essentials::HERE => {
@@ -7297,6 +7323,7 @@ fn main() {
         ent_play: None,
         eat_play: None,
         be_play: None,
+        inter_play: None,
         home_open: None,
         jitter_index: 0,
         fx,

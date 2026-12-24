@@ -88,7 +88,7 @@ fn game() -> (Game, RulesDir) {
     let mut mobs = Mobs::new(1);
     mobs.set_hooks(hooks.clone());
     let player = Player::new(DVec3::new(0.5, 64.0, -4.5), GameMode::Survival);
-    let g = Game { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false };
+    let g = Game { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false, life: Default::default() };
     (g, rules)
 }
 

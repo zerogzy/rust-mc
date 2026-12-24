@@ -75,6 +75,12 @@ impl Edits<'_> {
         if !movable(id, creative) {
             return None;
         }
+        Some((id, self.take_block(p, id)))
+    }
+
+    /// 整格拿走（`lift` 和 `Cmd::RemoveBlock` 共用，不看能不能搬）：照 `removeBlockEntity` 加 `removeBlock(pos, false)`，
+    /// 先拿掉方块实体（开着的人数归零、解开连线、通知比较器），再换成流体留下的方块。什么都不掉。
+    fn take_block(&mut self, p: IVec3, id: BlockId) -> Option<BlockEntity> {
         let mut inside = self.lv.entities.remove(&p);
         if let Some(b) = &mut inside {
             b.viewers = 0;
@@ -87,7 +93,32 @@ impl Edits<'_> {
         self.analog_changed(p);
         let left = self.leftover(id);
         self.set(p, left);
-        Some((id, inside))
+        inside
+    }
+
+    /// `Cmd::RemoveBlock`（mod-interaction-events D9）：整格拿走，不看能不能搬，不掉东西、不触发破坏和掉落事件。
+    pub(crate) fn remove_block(&mut self, p: IVec3) {
+        let id = self.get(p);
+        self.take_block(p, id);
+    }
+
+    /// `Cmd::SetBlockEntity`（D9）：照 `setBlockAndUpdate` 加 `BlockEntity.loadStatic` 摆一格。给了内容就装回（开着的人数
+    /// 归零）；没给内容而这个状态带方块实体，建一个新的空的（照 setBlock 时 `newBlockEntity`）；状态不带方块实体而给了内容，
+    /// 方块照摆、内容丢掉、写一条含位置的警告。
+    pub(crate) fn set_block_entity(&mut self, p: IVec3, state: BlockId, inside: Option<&BlockEntity>) {
+        let has = crate::level::has_entity_at(state);
+        let inside = match inside {
+            Some(_) if !has => {
+                world::log::warn(format!("SetBlockEntity：({},{},{}) 的方块 {} 不带方块实体，给的内容丢掉", p.x, p.y, p.z, reg().block(state).name));
+                None
+            }
+            Some(b) => Some(BlockEntity { viewers: 0, ..b.clone() }),
+            None => None,
+        };
+        self.set_load(p, state, &inside);
+        if has && inside.is_none() {
+            self.entity(p);
+        }
     }
 
     /// 把抱着的方块放下。
@@ -133,7 +164,18 @@ impl Mobs {
 
     /// 抱起来：绳子掉地上，头上摞着的下来。
     pub fn lift(&mut self, i: usize) -> Mob {
-        let mut m = self.list.remove(i);
+        let mut m = self.take_out(i);
+        if m.leash.take().is_some() {
+            self.out.drop(m.pos, "lead", 1);
+        }
+        m.set_down();
+        m
+    }
+
+    /// 从世界里拿走第 i 只（`lift` 和 `Cmd::RemoveMob` 共用）：头上摞着的下来，拴在它身上的绳子掉地上。
+    /// 它自己身上的绳子留给调用方掉。
+    fn take_out(&mut self, i: usize) -> Mob {
+        let m = self.list.remove(i);
         for o in self.list.iter_mut() {
             if o.on == m.id {
                 o.on = 0;
@@ -143,10 +185,6 @@ impl Mobs {
                 self.out.drop(m.pos, "lead", 1);
             }
         }
-        if m.leash.take().is_some() {
-            self.out.drop(m.pos, "lead", 1);
-        }
-        m.set_down();
         m
     }
 
@@ -164,6 +202,34 @@ impl Mobs {
             m.set(flag::KEEP, true);
         }
         id
+    }
+
+    /// 执行处理器交出的生物命令（`lv.mob_cmds` 里的 `Cmd::RemoveMob`、`Cmd::AddMob`，mod-interaction-events design.md D11）：
+    /// 持有 `Mobs` 的一方每刻在生物更新之前调（client 在 `take_census` 旁边，`modtest::Game::tick` 里）。没有命令时什么也不做。
+    pub fn run_level_cmds(&mut self, lv: &mut crate::level::Level) {
+        if lv.mob_cmds.is_empty() {
+            return;
+        }
+        for c in std::mem::take(&mut lv.mob_cmds) {
+            match c {
+                // Entity.remove（不是死亡）：不掉战利品、不触发死亡和掉落事件；绳子照 lift 的做法掉出来（design.md D11）
+                crate::hooks::Cmd::RemoveMob(id) => {
+                    if let Some(i) = self.find(id) {
+                        let m = self.take_out(i);
+                        if m.leash.is_some() {
+                            self.out.drop(m.pos, "lead", 1);
+                        }
+                    }
+                }
+                // ServerLevel.addFreshEntity：数据照给的，编号是新的，不触发生物生成事件
+                crate::hooks::Cmd::AddMob { mob, pos } => {
+                    let mut m = (*mob.0).clone();
+                    (m.pos, m.old) = (pos, pos);
+                    self.add_fresh(m);
+                }
+                _ => {}
+            }
+        }
     }
 
     /// 摞到第 i 只上面。放不上去原样还回来。
