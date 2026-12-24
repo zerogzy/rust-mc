@@ -57,14 +57,16 @@ fn find(t: &Terrain, kind: &str) -> Result<(DVec3, f32, f32), String> {
     let (_, i, j) = all.filter_map(|(i, j)| Some((score(i, j)?, i, j))).max().ok_or_else(|| format!("原点周围 {half} 格里没有 {kind}"))?;
     let g = ground(i, j).ok_or("地面还没算好")?;
     let (up, pitch) = if kind == "mountain" { (24.0, 18.0) } else { (UP, 12.0) };
-    // 海边朝海看，别的朝南
+    let (mut x, mut z) = ((i * STEP - half) as f64, (j * STEP - half) as f64);
+    // 海边往海里退 40 格、朝岸上看，海和岸都看得见；别的朝南
     let yaw = match kind {
         "coast" => {
-            let (dx, dz) = (-3..=3).flat_map(|b| (-3..=3).map(move |a| (a, b))).filter(|&(a, b)| is(i + a, j + b, "#is_ocean")).fold((0, 0), |s, d| (s.0 + d.0, s.1 + d.1));
-            (-dx as f32).atan2(dz as f32).to_degrees()
+            let sea = (-3..=3).flat_map(|b| (-3..=3).map(move |a| (a, b))).filter(|&(a, b)| is(i + a, j + b, "#is_ocean"));
+            let d = sea.fold(DVec3::ZERO, |s, (a, b)| s + DVec3::new(a as f64, 0.0, b as f64)).normalize_or_zero();
+            (x, z) = ((x + d.x * 40.0).floor(), (z + d.z * 40.0).floor());
+            (d.x as f32).atan2(-d.z as f32).to_degrees()
         }
         _ => 0.0,
     };
-    let (x, z) = (i * STEP - half, j * STEP - half);
-    Ok((DVec3::new(x as f64 + 0.5, g.top.max(g.water) as f64 + 1.0 + up, z as f64 + 0.5), yaw, pitch))
+    Ok((DVec3::new(x + 0.5, g.top.max(g.water) as f64 + 1.0 + up, z + 0.5), yaw, pitch))
 }

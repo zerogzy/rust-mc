@@ -1,7 +1,7 @@
 //! 原版地形试玩（`--ui-test terrain-play:vanilla`，openspec 变更 vanilla-terrain 任务 7.1）：在临时目录（`rmc-test-` 开头，做完就删）
 //! 新建一个 `minecraft:normal` 的世界，全程走真实的按键和存读档：
 //! 1. 站在平原上，按住前进和跳走 100 刻，要走出去 8 格以上；
-//! 2. 到地下 y = −40（小室是直接挖出来的，有火把），左键挖掉墙上两格石头，右键在其中一格放荧石；
+//! 2. 到地下 y = −40（小室是直接挖出来的，有火把），左键挖掉墙上两格石头，右键在其中一格放木板；
 //! 3. 存好退出世界，再从存档打开，三处都要还在；
 //! 4. 看着那面墙截图。
 //!
@@ -46,19 +46,21 @@ pub(crate) fn saves() -> PathBuf {
 
 pub(crate) const WORLD: &str = "rmc-test-terrain";
 
-fn lamp() -> BlockId {
-    world::blocks::reg().default_of("glowstone").expect("有荧石")
+/// 放上去的方块。
+fn planks() -> BlockId {
+    world::blocks::reg().default_of("oak_planks").expect("有橡木木板")
 }
 
 impl App {
     /// 进了世界以后调一次。
     pub(crate) fn terrain_play_start(&mut self) {
+        self.fx.world.items.clear();
         let c = &mut self.camera;
         c.player.set_mode(GameMode::Creative);
         c.player.flying = false;
         c.inv.items = [None; 36];
         c.inv.selected = 0;
-        c.inv.items[0] = sim::item::Stack::named("minecraft:glowstone", 4);
+        c.inv.items[0] = sim::item::Stack::named("oak_planks", 4);
         self.terrain_play = Some(TerrainPlay { step: Step::Start, since: 0, shot: false, errors: 0 });
     }
 
@@ -128,8 +130,8 @@ impl App {
                 self.terrain_key(Act::Use, false);
                 p.step = Step::Place { cell, pressed: true };
             }
-            Step::Place { cell, pressed: true } if block(self, cell) == Some(lamp()) => {
-                println!("原版地形试玩 在 {cell} 放了荧石");
+            Step::Place { cell, pressed: true } if block(self, cell) == Some(planks()) => {
+                println!("原版地形试玩 在 {cell} 放了木板");
                 self.terrain_look(cell, cell + IVec3::X);
                 p.step = Step::DigSecond { cell, pressed: false };
             }
@@ -152,7 +154,7 @@ impl App {
             Step::Reopened { cell } if waited >= 40 => {
                 let seen = [cell, cell + IVec3::X, cell + IVec3::NEG_X].map(|q| block(self, q));
                 println!("原版地形试玩 再打开以后，{cell} 和两边是 {seen:?}，人在 {:.1}，世界最低 {}", self.camera.player.pos, self.streamer.terrain().height().min_y());
-                if seen != [Some(lamp()), Some(AIR), Some(STONE)] {
+                if seen != [Some(planks()), Some(AIR), Some(STONE)] {
                     return Err("和存之前不一样".into());
                 }
                 self.terrain_look(cell, cell);

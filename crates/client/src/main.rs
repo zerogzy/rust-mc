@@ -1261,7 +1261,7 @@ impl App {
                 // 会打人的生物试玩（mod-entity-ai 5.4）：ai-play:<chase|guard>
                 m if m.starts_with("ai-play:") => self.ai_play_start(&m["ai-play:".len()..]),
                 // 原版地形（vanilla-terrain 4.4，见 terrain_view.rs）：进世界时已经站好
-                m if m.starts_with("terrain:") => {}
+                m if m.starts_with("terrain:") => self.fx.world.items.clear(), // 只看地形，不要上面撒的掉落物
                 "terrain-play:vanilla" => self.terrain_play_start(),
                 // 地物试玩（mod-worldgen 6.1）：worldgen:<ore|pillar>
                 m if m.starts_with("worldgen:") => self.worldgen_play_start(&m["worldgen:".len()..]),
