@@ -12,20 +12,20 @@
 
 ## 1. 骨架和接口
 
-- [ ] 1.1 `crates/net` 骨架，全部公开类型和函数签名（design.md D1）。验证：`cargo check -p net --all-targets -j 6` 通过。
-- [ ] 1.2 派三个子代理各写一个场景测试文件，只看规格、design.md 和接口。验证：能编译。
-- [ ] 1.3 `netsim`：UDP 和 TCP 中继，单元测试（同种子同结果、丢包率、延迟）。这是测试工具，不写场景测试。验证：`cargo test -p net --lib` 通过。
+- [x] 1.1 `crates/net` 骨架，全部公开类型和函数签名（design.md D1）。验证：`cargo check -p net --all-targets -j 6` 通过。
+- [x] 1.2 派三个子代理各写一个场景测试文件，只看规格、design.md 和接口。验证：能编译。
+- [x] 1.3 `netsim`：UDP 和 TCP 中继，单元测试（同种子同结果、丢包率、延迟）。这是测试工具，不写场景测试。验证：`cargo test -p net --lib` 通过。
 
 ## 2. 通道、握手和三个实现
 
 先读 `docs/review-and-testing.md`「审查循环」的稳定性能审查必查项（坏数据不崩、热路径、锁）。
 
-- [ ] 2.1 队列、背压、内存通道（D2、D4）。验证：单元测试通过，`scenario_net_channels` 里内存的部分通过。
-- [ ] 2.2 帧、压缩、握手、限速（D6、D9）。验证：单元测试通过，含坏数据。
-- [ ] 2.3 QUIC 和证书（D7）。验证：`scenario_net_channels` 里 QUIC 的部分通过。
-- [ ] 2.4 WebSocket 和真实地址（D5）。验证：`scenario_net_channels` 全过。
-- [ ] 2.5 地址、选路、监听（D8）。验证：`scenario_net_connect`、`scenario_net_limits` 全过。
-- [ ] 2.6 自查、提交。验证：`cargo test -p net -j 6` 全过；场景都有测试，没有削弱断言。
+- [x] 2.1 队列、背压、内存通道（D2、D4）。验证：单元测试通过，`scenario_net_channels` 里内存的部分通过。
+- [x] 2.2 帧、压缩、握手、限速（D6、D9）。验证：单元测试通过，含坏数据。
+- [x] 2.3 QUIC 和证书（D7）。验证：`scenario_net_channels` 里 QUIC 的部分通过。
+- [x] 2.4 WebSocket 和真实地址（D5）。验证：`scenario_net_channels` 全过。
+- [x] 2.5 地址、选路、监听（D8）。验证：`scenario_net_connect`、`scenario_net_limits` 全过。
+- [x] 2.6 自查、提交。验证：`cargo test -p net -j 6` 全过；场景都有测试，没有削弱断言。
 
 ## 3. 基准程序
 
