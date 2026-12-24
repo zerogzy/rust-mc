@@ -49,7 +49,10 @@ naga 对不支持的写法会 panic，调用处用 `catch_unwind` 包住，变�
 - set 0 binding 1：变换块，固定布局（`iris_DynamicTransforms` 加投影、法线矩阵和两个逆矩阵）。
 - push constant：固定布局，前 20 字节和 Iris 的 `VulkanPushConstants` 相同（`atlasSize`、`entityId`、`iris_currentAlphaTest`、`renderStage`），后面加 `blockEntityId`、`currentRenderedItemId`、`entityColor`，不超过 128 字节。
 - set 1：采样器，按名字排序，第 i 个的图像在 2i、采样器在 2i+1。Iris 用描述符堆（`VK_EXT_descriptor_heap`），这里不用：naga 的前端不认组合采样器，分开放也不依赖扩展。
-- 标准表和自定义 uniform 都没有的名字当常量（Iris `resolveDefaults`）。
+- 标准表和自定义 uniform 都没有的名字当常量（Iris `resolveDefaults`）。包里声明的类型和表里不一样时：分量数相同就转换（iterationT 把 `hideGUI` 声明成 int，表里是 bool），否则和 OpenGL 里设不进去一样，保持初值。
+- `centerDepthSmooth` 不进块，换成读 1×1 的贴图 `iris_centerDepthSmooth`（`CompositeDepthTransformer`）；`gtextureSize` 换成 `textureSize`。
+- `gcolor` 在几何程序里是正在用的贴图，在全屏程序里是 `colortex0`，全屏程序里不改名。
+- 不给 `MC_GL_EXT_*`、`MC_GL_ARB_*` 这类扩展宏：设备支持什么由下一步接进渲染时决定。
 - 顶点输入用固定的位置表；阶段间的变量拆成标量或向量各占一个位置。
 
 ### D5 Vulkan 和 OpenGL 的差别，逐条
@@ -68,7 +71,7 @@ naga 对不支持的写法会 panic，调用处用 `catch_unwind` 包住，变�
 
 ### D6 naga 前端的缺口和改写
 
-拆组合采样器（函数形参拆成两个）；`textureGather` 先写成有特定名字的包装函数，解析成 IR 后把里面的采样改成 gather；不写长度的数组补长度；初值里有 naga 算不了的函数的常量改成普通全局变量，在入口处按顺序赋值；标量取 `.xxx` 换成构造；数组元素当 `out`、`inout` 参数时经过临时变量；函数末尾补 `return`；`modf`、`^^`、`matrixCompMult` 展开；二维数组包一层结构体；块里的 `bool` 存成 `int`；隐式转换全部写出来；用户的函数和全局变量全部改名，避开重载和保留字。没用到的函数、全局变量去掉。
+拆组合采样器；函数的采样器形参去掉，按传进来的具体采样器各造一份函数，深度图要不要反过来读也在这时定；`textureGather` 先写成有特定名字的包装函数，解析成 IR 后把里面的采样改成 gather；不写长度的数组补长度；初值里有 naga 算不了的函数的常量改成普通全局变量，在入口处按顺序赋值；标量取 `.xxx` 换成构造；数组元素当 `out`、`inout` 参数时经过临时变量；函数末尾补 `return`；`modf`、`^^`、`matrixCompMult` 展开；数组的数组摊平成一维；带数组成员的结构体逐个元素赋值和构造（naga 给结构体里的数组定的步长和外面的不同，整个赋值通不过校验）；块里的 `bool` 存成 `int`；隐式转换全部写出来；用户的函数和全局变量全部改名，避开重载和保留字。没用到的函数、全局变量去掉。
 
 另照 `CompatibilityTransformer`：`fract(sin(dot(v, vec2(a, b))) * 大数)` 换成整数哈希（NVIDIA 的 Vulkan 驱动上原式精度不够）。
 
@@ -82,7 +85,7 @@ naga 对不支持的写法会 panic，调用处用 `catch_unwind` 包住，变�
 
 ### D9 健壮性
 
-预处理的输出上限 64 MB、宏展开次数有上限；解析器的嵌套深度上限 256，超过报错；翻译在大栈的线程里跑。
+预处理的输出上限 64 MB、一次预处理里宏展开产生的记号最多 400 万个；解析器的嵌套深度上限 256，超过报错；翻译在大栈的线程里跑。
 
 ### D10 测试
 
