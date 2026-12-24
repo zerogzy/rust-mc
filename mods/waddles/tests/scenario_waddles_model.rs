@@ -242,8 +242,8 @@ fn baby_head_position() {
 // waddles / 贴图 / 成体和幼体的贴图
 #[test]
 fn adult_and_baby_textures() {
-    let adult = get_texture_location(&state(0.0, 0.0, 0.0, 0.0, false));
+    let adult = get_texture_location(&state(0.0, 0.0, 0.0, 0.0, false), false);
     assert_eq!(adult.as_str(), "waddles:textures/entity/penguin/adelie.png");
-    let baby = get_texture_location(&state(0.0, 0.0, 0.0, 0.0, true));
+    let baby = get_texture_location(&state(0.0, 0.0, 0.0, 0.0, true), false);
     assert_eq!(baby.as_str(), "waddles:textures/entity/penguin/adelie_child.png");
 }

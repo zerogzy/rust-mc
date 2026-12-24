@@ -25,6 +25,10 @@ impl ContainerScreen for ModScreen<'_> {
         self.sc.slot_under(x as f32, y as f32)
     }
 
+    fn slot_y(&self, slot: usize) -> i32 {
+        self.sc.slot_y(slot) as i32
+    }
+
     fn stack(&self, slot: usize) -> Option<Stack> {
         self.sc.slot_stack(self.inv, slot)
     }

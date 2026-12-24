@@ -2,6 +2,7 @@
 //! 规矩照 PickupHandler / PlacementHandler。
 
 use crate::collide::Aabb;
+use crate::hooks::{Hooks, Registrar};
 use crate::level::{BlockEntity, Kind, kind};
 use crate::place::Edits;
 use crate::mob::{Mob, Mobs, Tie, bee::Hive, flag};
@@ -10,10 +11,70 @@ use glam::{DVec3, IVec3};
 use world::BlockId;
 use world::blocks::reg;
 
-/// 离多近才抱得动（格，量到脚底）。
-pub const REACH: f64 = 2.5;
-/// 最多摞几只。
-const STACK: usize = 10;
+/// 搬运的数值，默认值照 Carry On 2.12.4 的 `CarryConfig$Common$Settings`。遗留衔接（mod-config-commands design.md D5）：
+/// 模组从配置文件读出来，经 [`Registrar::legacy_haul_rules`] 交给这里；Carry On 的逻辑迁成模组以后删。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rules {
+    /// 离多近才抱得动（格，量到脚底）。
+    pub max_distance: f64,
+    /// 生存模式抱得动的动物最宽、最高多少。
+    pub max_entity_width: f64,
+    pub max_entity_height: f64,
+    pub block_slowness_multiplier: f64,
+    pub entity_slowness_multiplier: f64,
+    /// 最多摞几只。
+    pub max_entity_stack_limit: usize,
+    /// 里面的东西越多越慢；关掉时固定 1 级。
+    pub heavy_tiles: bool,
+    /// 没有方块实体的也能搬。
+    pub pickup_all_blocks: bool,
+    pub slowness_in_creative: bool,
+    /// 越大越慢；关掉时固定 1 级。
+    pub heavy_entities: bool,
+    /// 搬着东西能不能挖、打。
+    pub hit_while_carrying: bool,
+    pub stackable_entities: bool,
+    /// 大的不能摞在小的上面。
+    pub entity_size_matters_stacking: bool,
+    pub pickup_unbreakable_blocks: bool,
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Self {
+            max_distance: 2.5,
+            max_entity_width: 1.5,
+            max_entity_height: 2.5,
+            block_slowness_multiplier: 1.0,
+            entity_slowness_multiplier: 1.0,
+            max_entity_stack_limit: 10,
+            heavy_tiles: true,
+            pickup_all_blocks: false,
+            slowness_in_creative: true,
+            heavy_entities: true,
+            hit_while_carrying: false,
+            stackable_entities: true,
+            entity_size_matters_stacking: true,
+            pickup_unbreakable_blocks: false,
+        }
+    }
+}
+
+/// 扩展槽里的：从哪里读数值。
+#[derive(Default)]
+struct RulesFrom(Option<Box<dyn Fn() -> Rules + Send + Sync>>);
+
+impl Registrar<'_> {
+    /// 登记搬运的数值从哪里读（每次用时现读）。
+    pub fn legacy_haul_rules(&mut self, f: impl Fn() -> Rules + Send + Sync + 'static) {
+        self.ext::<RulesFrom>().0 = Some(Box::new(f));
+    }
+}
+
+/// 现在的搬运数值；没有模组登记时是默认值。
+pub fn rules(hooks: &Hooks) -> Rules {
+    hooks.ext::<RulesFrom>().and_then(|r| r.0.as_ref()).map_or_else(Rules::default, |f| f())
+}
 
 /// 手上抱着的。
 #[derive(Clone, Debug)]
@@ -23,14 +84,25 @@ pub enum Load {
 }
 
 impl Load {
-    /// 抱着走得多慢（CarryOnCommon.potionLevel → 缓慢效果，每级 15%）。
+    /// 抱着走得多慢（CarryOnCommon.potionLevel → 缓慢效果，每级 15%），按默认数值。
     pub fn burden(&self) -> f32 {
-        let level = match self {
+        self.burden_by(&Rules::default(), false)
+    }
+
+    /// 同上，按 `r` 的数值；创造模式可以关掉。
+    pub fn burden_by(&self, r: &Rules, creative: bool) -> f32 {
+        if creative && !r.slowness_in_creative {
+            return 1.0;
+        }
+        let (level, times) = match self {
             // 原版看 NBT 有多长，差不多十一格东西一级
-            Load::Block { inside, .. } => inside.as_ref().map_or(0, |b| b.items.iter().flatten().count() * 45 / 500),
-            Load::Beast(m) => (m.width() * m.height()) as usize,
+            Load::Block { inside, .. } if r.heavy_tiles => (inside.as_ref().map_or(0, |b| b.items.iter().flatten().count() * 45 / 500), r.block_slowness_multiplier),
+            Load::Block { .. } => (1, r.block_slowness_multiplier),
+            Load::Beast(m) if r.heavy_entities => ((m.width() * m.height()) as usize, r.entity_slowness_multiplier),
+            Load::Beast(_) => (1, r.entity_slowness_multiplier),
         };
-        1.0 - 0.15 * (level.min(4) + 1) as f32
+        let level = ((level as f64 * times) as usize).min(4);
+        1.0 - 0.15 * (level + 1) as f32
     }
 
     /// 画出来有多宽（胳膊张多开）。
@@ -57,10 +129,10 @@ fn span(id: BlockId, axis: usize) -> f32 {
 }
 
 /// 这种方块抱不抱得动：存着东西的才行；门、床、浴缸这种一件占几格的不行。
-pub fn movable(id: BlockId, creative: bool) -> bool {
+pub fn movable(id: BlockId, creative: bool, r: &Rules) -> bool {
     let b = reg().block(id);
     let many = b.is("AbstractBedBlock") || b.is("DoorBlock") || b.is("DoublePlantBlock") || b.is("MovingPistonBlock") || b.has("half") && !b.is("TrapDoorBlock") || crate::furniture::shape::many(id);
-    (b.is("BaseEntityBlock") || crate::level::has_entity(kind(id))) && !many && (creative || b.hardness >= 0.0)
+    (r.pickup_all_blocks || b.is("BaseEntityBlock") || crate::level::has_entity(kind(id))) && !many && (creative || b.hardness >= 0.0 || r.pickup_unbreakable_blocks)
 }
 
 /// 放下时照新位置来的属性，别的（亮着没、蜜有多满、塞了几本书）照旧。
@@ -72,7 +144,7 @@ impl Edits<'_> {
     /// 抱起这一格，什么都不掉。
     pub fn lift(&mut self, p: IVec3, creative: bool) -> Option<(BlockId, Option<BlockEntity>)> {
         let id = self.get(p);
-        if !movable(id, creative) {
+        if !movable(id, creative, &rules(&self.lv.hooks)) {
             return None;
         }
         Some((id, self.take_block(p, id)))
@@ -158,8 +230,12 @@ impl Edits<'_> {
 impl Mobs {
     /// 这只抱不抱得动。
     pub fn liftable(&self, i: usize, from: DVec3, creative: bool) -> bool {
-        let m = &self.list[i];
-        m.alive() && m.invul == 0 && m.kind != crate::mob::Kind::Scarecrow && m.pos.distance_squared(from) < REACH * REACH && (creative || m.width() <= 1.5 && m.height() <= 2.5)
+        let (m, r) = (&self.list[i], rules(self.hooks()));
+        m.alive()
+            && m.invul == 0
+            && m.kind != crate::mob::Kind::Scarecrow
+            && m.pos.distance_squared(from) < r.max_distance * r.max_distance
+            && (creative || m.width() <= r.max_entity_width && m.height() <= r.max_entity_height)
     }
 
     /// 抱起来：绳子掉地上，头上摞着的下来。
@@ -234,6 +310,10 @@ impl Mobs {
 
     /// 摞到第 i 只上面。放不上去原样还回来。
     pub fn heap(&mut self, m: Mob, i: usize) -> Result<(), Mob> {
+        let r = rules(self.hooks());
+        if !r.stackable_entities {
+            return Err(m);
+        }
         // 先爬到最上面那只
         let mut top = i;
         let mut below = self.list[i].on;
@@ -245,7 +325,8 @@ impl Mobs {
             (top, n) = (k, n + 1);
         }
         let t = &self.list[top];
-        if n >= STACK || m.width() * m.height() > t.width() * t.height() || !t.alive() {
+        let bigger = m.width() * m.height() > t.width() * t.height();
+        if n >= r.max_entity_stack_limit || r.entity_size_matters_stacking && bigger || !t.alive() {
             return Err(m);
         }
         let (on, at) = (t.id, t.pos + DVec3::Y * t.height());
@@ -264,7 +345,8 @@ impl Mobs {
                 continue;
             }
             let (mut high, mut base) = (0.0, None);
-            for _ in 0..STACK {
+            // 摞几只由配置定，最多爬遍全部生物（防着存档里互相摞成一圈）
+            for _ in 0..self.list.len() {
                 let Some(k) = self.find(at).filter(|&k| self.list[k].alive()) else { break };
                 high += self.list[k].height();
                 (base, at) = (Some((self.list[k].pos, self.list[k].yaw)), self.list[k].on);
@@ -297,15 +379,24 @@ mod tests {
     fn what_can_be_carried() {
         let d = |n: &str| reg().default_of(n).expect(n);
         for n in ["chest", "furnace", "barrel", "hopper", "beehive", "oak_sign", "shulker_box", "dispenser", "campfire"] {
-            assert!(movable(d(n), false), "{n}");
+            assert!(movable(d(n), false, &Rules::default()), "{n}");
         }
         for n in ["stone", "red_bed", "oak_door", "oak_log", "grass_block", "moving_piston"] {
-            assert!(!movable(d(n), false), "{n}");
+            assert!(!movable(d(n), false, &Rules::default()), "{n}");
         }
+        // pickupAllBlocks、pickupUnbreakableBlocks；占几格的照旧不行
+        let all = Rules { pickup_all_blocks: true, ..Default::default() };
+        assert!(movable(d("stone"), false, &all) && !movable(d("oak_door"), false, &all) && !movable(d("bedrock"), false, &all));
+        assert!(movable(d("bedrock"), true, &all) && movable(d("bedrock"), false, &Rules { pickup_unbreakable_blocks: true, ..all }));
         let full = BlockEntity { items: vec![Stack::named("stone", 64); 27], ..Default::default() };
         let light = Load::Block { id: d("chest"), inside: None, hive: None }.burden();
-        let heavy = Load::Block { id: d("chest"), inside: Some(full), hive: None }.burden();
+        let full = Load::Block { id: d("chest"), inside: Some(full), hive: None };
+        let heavy = full.burden();
         assert!((light - 0.85).abs() < 1e-5 && (heavy - 0.55).abs() < 1e-5);
+        // heavyTiles 关了固定 1 级（0.70），倍数照样乘，最多 4 级（0.25）
+        let flat = Rules { heavy_tiles: false, ..Default::default() };
+        assert!((full.burden_by(&flat, false) - 0.70).abs() < 1e-5);
+        assert!((full.burden_by(&Rules { block_slowness_multiplier: 100.0, ..flat }, false) - 0.25).abs() < 1e-5);
     }
 
     #[test]
