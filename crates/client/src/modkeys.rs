@@ -2,6 +2,7 @@
 //! 启动时套用设置文件里的绑定、记点击（照 `KeyboardHandler.keyPress`、`KeyMapping.click`）、打开界面时全部松开（`KeyMapping.releaseAll`）。
 
 use crate::options::{Bind, Options};
+use modapi::client::key::{KeyConflictContext, KeyModifier, Mods};
 use modapi::client::{ClientContent, KeyMapping};
 use winit::keyboard::KeyCode;
 
@@ -66,9 +67,95 @@ pub fn hid_key(code: i32) -> Option<KeyCode> {
     })
 }
 
+/// [`hid_key`] 反过来：键对应的 26.3 键码，表里没有的是 -1。
+pub fn hid_code(key: KeyCode) -> i32 {
+    static TABLE: std::sync::LazyLock<std::collections::HashMap<KeyCode, i32>> = std::sync::LazyLock::new(|| (4..=231).filter_map(|c| hid_key(c).map(|k| (k, c))).collect());
+    TABLE.get(&key).copied().unwrap_or(modapi::client::KEY_UNBOUND)
+}
+
 /// 按键的默认绑定：键码对照表里没有的（含 `-1`）是不绑。
 pub fn default_bind(k: &KeyMapping) -> Bind {
-    hid_key(k.default_key()).map_or(Bind::None, Bind::Key)
+    match k.default_mouse() {
+        Some(1) => Bind::Mouse(0),
+        Some(2) => Bind::Mouse(2),
+        Some(3) => Bind::Mouse(1),
+        Some(n) => Bind::Mouse(n as u16 - 1),
+        None => hid_key(k.default_key()).map_or(Bind::None, Bind::Key),
+    }
+}
+
+/// 键本身是哪个修饰键（照 `KeyModifier.getKeyModifier`）。
+pub fn modifier_of_key(b: Bind) -> KeyModifier {
+    if let Bind::Key(c) = b { KeyModifier::of_key(hid_code(c)) } else { KeyModifier::None }
+}
+
+/// 按键现在带的修饰键。绑的就是那个修饰键本身时不算带（照 `setKeyModifierAndCode`）。
+pub fn modifier_of(o: &Options, k: &KeyMapping) -> KeyModifier {
+    let m = if o.mod_keys.contains_key(k.name()) {
+        match o.mod_key_modifiers.get(k.name()).map(String::as_str) {
+            Some("SHIFT") => KeyModifier::Shift,
+            Some("CONTROL") => KeyModifier::Control,
+            Some("ALT") => KeyModifier::Alt,
+            _ => KeyModifier::None,
+        }
+    } else {
+        k.default_modifier()
+    };
+    if m == modifier_of_key(bind_of(o, k)) { KeyModifier::None } else { m }
+}
+
+/// 改绑成键加修饰键；和默认一样时去掉记录。
+pub fn set_binding(o: &mut Options, k: &KeyMapping, b: Bind, m: KeyModifier) {
+    let name = k.name().to_owned();
+    o.mod_keys.remove(&name);
+    o.mod_key_modifiers.remove(&name);
+    if (b, m) != (default_bind(k), modifier_of(o, k)) {
+        let m = match m {
+            KeyModifier::None => None,
+            KeyModifier::Shift => Some("SHIFT"),
+            KeyModifier::Control => Some("CONTROL"),
+            KeyModifier::Alt => Some("ALT"),
+        };
+        o.mod_key_modifiers.extend(m.map(|m| (name.clone(), m.to_owned())));
+        o.mod_keys.insert(name, b);
+    }
+    sync_one(o, k);
+}
+
+/// 恢复默认的键和修饰键（照 `setToDefault`）。
+pub fn reset_bind(o: &mut Options, k: &KeyMapping) {
+    o.mod_keys.remove(k.name());
+    o.mod_key_modifiers.remove(k.name());
+    sync_one(o, k);
+}
+
+fn sync_one(o: &Options, k: &KeyMapping) {
+    let code = if let Bind::Key(c) = bind_of(o, k) { hid_code(c) } else { modapi::client::KEY_UNBOUND };
+    k.set_bound(code, modifier_of(o, k));
+}
+
+/// 告诉每个按键现在绑着什么，`KeyMapping::matches` 用。界面收到按键之前调。
+pub fn sync(o: &Options, content: &ClientContent) {
+    for k in content.keys() {
+        sync_one(o, k);
+    }
+}
+
+/// 按钮上的字，例如 `SHIFT + G`。
+pub fn bind_label(o: &Options, k: &KeyMapping, tr: &dyn Fn(&str) -> String) -> String {
+    modifier_of(o, k).combined_name(&crate::options::bind_name(bind_of(o, k), tr))
+}
+
+/// 两个绑定算不算重复：(键, 修饰键, 上下文)。上下文有重叠时照 `KeyMapping.same` 和 `hasKeyModifierConflict`；不重叠时不算。
+pub fn clash(a: (Bind, KeyModifier, KeyConflictContext), b: (Bind, KeyModifier, KeyConflictContext)) -> bool {
+    use KeyModifier::None;
+    if a.0 == Bind::None || b.0 == Bind::None || !a.2.conflicts(b.2) {
+        return false;
+    }
+    if a.1 != None && a.1 == modifier_of_key(b.0) || b.1 != None && b.1 == modifier_of_key(a.0) {
+        return true;
+    }
+    a.0 == b.0 && (a.1 == b.1 || a.2.conflicts(KeyConflictContext::InGame) && (a.1 == None || b.1 == None))
 }
 
 /// 启动时模组注册完以后：设置里有记录的用记录，没有的用默认键；没注册的名字去掉（保存时只写已注册的，照原版 `Options`）。
@@ -76,6 +163,8 @@ pub fn default_bind(k: &KeyMapping) -> Bind {
 pub fn apply(o: &mut Options, content: &ClientContent) {
     let keys = content.keys();
     o.mod_keys.retain(|name, _| keys.iter().any(|k| k.name() == name));
+    o.mod_key_modifiers.retain(|name, _| keys.iter().any(|k| k.name() == name));
+    sync(o, content);
     for k in keys {
         if k.default_key() != modapi::client::KEY_UNBOUND && hid_key(k.default_key()).is_none() {
             world::log::warn(format!("模组按键 {} 的默认键码 {} 不认识，当成不绑", k.name(), k.default_key()));
@@ -88,33 +177,53 @@ pub fn bind_of(o: &Options, k: &KeyMapping) -> Bind {
     o.mod_keys.get(k.name()).copied().unwrap_or_else(|| default_bind(k))
 }
 
-/// 改绑（按键设置页用）：改回默认键时去掉记录。
+/// 改绑成不带修饰键的：改回默认键时去掉记录。
+#[cfg(test)]
 pub fn set_bind(o: &mut Options, k: &KeyMapping, b: Bind) {
-    if b == default_bind(k) {
-        o.mod_keys.remove(k.name());
-    } else {
-        o.mod_keys.insert(k.name().to_owned(), b);
-    }
+    set_binding(o, k, b, KeyModifier::None);
 }
 
 /// 全部恢复默认键（按键设置页的"全部重置"）。
 pub fn reset_all(o: &mut Options) {
     o.mod_keys.clear();
+    o.mod_key_modifiers.clear();
 }
 
 /// 一次按键或鼠标键的按下、松开（照 `KeyboardHandler.keyPress`）：没有界面开着、不是长按重复时，绑在这个键上的模组按键
-/// 记一次点击、标成按着；松开时标成没按着（界面开着也松开）。
+/// 记一次点击、标成按着；松开时标成没按着（界面开着也松开）。没有按着修饰键的 [`on_input_with`]。
+#[cfg(test)]
 pub fn on_input(o: &Options, content: &ClientContent, b: Bind, down: bool, repeat: bool, screen_open: bool) {
+    on_input_with(o, content, b, down, repeat, screen_open, Mods::default());
+}
+
+/// 一次按键或鼠标键的按下、松开，`mods` 是按着的修饰键（照 NeoForge `KeyMappingLookup.getAll`）：
+/// 有修饰键按着、对得上的绑定时只有它们算，没有才轮到不带修饰键的；松开修饰键时，带着它的都松开。
+/// 返回这次按下是不是被带修饰键的绑定拿走了（拿走了就不做内置动作）。
+#[allow(clippy::too_many_arguments)]
+pub fn on_input_with(o: &Options, content: &ClientContent, b: Bind, down: bool, repeat: bool, screen_open: bool, mods: Mods) -> bool {
     if b == Bind::None {
-        return;
+        return false;
     }
-    for k in content.keys().iter().filter(|k| bind_of(o, k) == b) {
-        if !down {
-            k.release();
-        } else if !repeat && !screen_open {
-            k.press();
+    let own = modifier_of_key(b);
+    if !down {
+        for k in content.keys() {
+            if bind_of(o, k) == b || own != KeyModifier::None && modifier_of(o, k) == own {
+                k.release();
+            }
         }
+        return false;
     }
+    let on = |want: bool| {
+        content.keys().iter().filter(move |k| {
+            let m = modifier_of(o, k);
+            bind_of(o, k) == b && (m != KeyModifier::None) == want && k.conflict_context().is_active(screen_open) && k.conflict_context().accepts(m, mods)
+        })
+    };
+    let taken = on(true).next().is_some();
+    if !repeat && !screen_open {
+        on(taken).for_each(KeyMapping::press);
+    }
+    taken
 }
 
 /// 打开界面时所有模组按键标成没按着（照 `Minecraft.setScreen` 里的 `KeyMapping.releaseAll`）。
