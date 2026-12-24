@@ -1,7 +1,7 @@
 //! 读本机的两个试点光影包（Derivative、iterationT）。名字以 `jar_` 开头：要本机文件，CI 上不跑（tools/ci/test.ps1）。
 //! 找不到包就失败，不跳过。找法：环境变量 `RMC_SHADERPACKS`，再是工作区的 `reference/参考光影`，再是主工作区的。
 
-use shaderpack::{Env, Pack, Source, Stage};
+use shaderpack::{Env, Outcome, Pack, Source, Stage, translate};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -88,4 +88,98 @@ fn iteration_t_loads() {
     }
     want.extend(["DEBUG_COUNTER", "SODIUM_TEMPFIX"].map(|o| format!("screen.DEBUG 里的 {o} 不是选项")));
     check("iterationT", &want);
+}
+
+/// 用默认选项和每个预设各翻译一遍。`unsupported` 是列明翻不了的程序和原因，此外全部要成功。
+/// `broken` 是包自己的源码在某个预设下就有错的：预设、程序、错误。
+fn translates(name: &str, unsupported: &[(&str, &str)], broken: &[(&str, &str, &str)]) {
+    let unsupported: BTreeMap<&str, &str> = unsupported.iter().copied().collect();
+    let (source, _) = open(name);
+    let default = Pack::load(&source, &BTreeMap::new(), &Env::default()).unwrap();
+    let mut runs = vec![("默认".to_string(), default)];
+    for p in runs[0].1.profiles.clone() {
+        let changed = p.values.iter().map(|(k, v)| (k.clone(), v.text())).collect();
+        runs.push((p.name, Pack::load(&source, &changed, &Env::default()).unwrap()));
+    }
+    assert!(runs.len() > 1, "{name} 没有预设");
+    let mut bad = Vec::new();
+    for (label, pack) in &runs {
+        let start = std::time::Instant::now();
+        let t = translate(pack);
+        let mut ok = 0;
+        for (path, o) in &t.programs {
+            match o {
+                Outcome::Ok(p) => {
+                    ok += 1;
+                    assert!(!p.vertex.is_empty() && !p.fragment.is_empty(), "{path}");
+                    if unsupported.contains_key(path.as_str()) {
+                        bad.push(format!("{label} {path}：翻得过，名单该去掉它"));
+                    }
+                }
+                Outcome::Unsupported(why) if unsupported.get(path.as_str()) == Some(&why.join("、").as_str()) => {}
+                Outcome::Error(e) if broken.contains(&(label, path, e)) => {}
+                o => bad.push(format!("{label} {path}：{o:?}")),
+            }
+        }
+        for (path, why) in &unsupported {
+            assert!(t.programs.contains_key(*path), "{label} 里没有 {path}（{why}）");
+        }
+        println!("{name} {label}：{} 个程序，{ok} 个翻译得过，{:.2} 秒", t.programs.len(), start.elapsed().as_secs_f32());
+    }
+    assert!(bad.is_empty(), "{name} 有 {} 个：\n{}", bad.len(), bad.join("\n"));
+}
+
+#[test]
+fn derivative_translates() {
+    let compute = "计算着色器";
+    translates("Derivative", &[("world-1/deferred4", compute), ("world0/deferred4", compute), ("world1/deferred4", compute)], &[]);
+}
+
+#[test]
+fn iteration_t_translates() {
+    let geometry = "几何着色器";
+    let unsupported = [
+        ("gbuffers_skytextured", geometry),
+        ("gbuffers_terrain", geometry),
+        ("world-1/gbuffers_terrain", geometry),
+        ("world1/gbuffers_terrain", geometry),
+    ];
+    // Low 关掉 GI_RSM，函数的定义在 #ifdef GI_RSM 里，这个程序照样开着、照样调用
+    translates("iterationT", &unsupported, &[("Low", "world1/deferred2", "world1/deferred2.fsh:43: 没有函数 GI_TemporalFilter")]);
+}
+
+/// 源码里声明的 uniform（类型、名字），自己按文字找，不用被测的解析器。
+fn declared(line: &str) -> Vec<(String, String)> {
+    let code = line.split("//").next().unwrap_or("");
+    let Some(rest) = code.trim_start().strip_prefix("uniform ") else { return vec![] };
+    let rest = rest.split(';').next().unwrap_or("").trim();
+    let Some((ty, names)) = rest.split_once(char::is_whitespace) else { return vec![] };
+    let names = names.split(',').map(|n| n.split(['=', '[']).next().unwrap_or("").trim().to_string());
+    names.filter(|n| !n.is_empty()).map(|n| (ty.to_string(), n)).collect()
+}
+
+/// 规格「标准 uniform 的名字表」里试点包那一半。
+#[test]
+fn pilot_uniforms_are_all_in_the_table() {
+    let mut bad = BTreeSet::new();
+    let mut seen = 0;
+    for name in ["Derivative", "iterationT"] {
+        let (pack, _) = load(name);
+        let custom: BTreeSet<&str> = pack.properties.custom.iter().map(|c| c.name.as_str()).collect();
+        let texts = pack.sets.values().flat_map(|s| s.programs.values()).flat_map(|p| p.stages.values().flatten());
+        for (ty, n) in texts.flat_map(|t| &t.lines).flat_map(|l| declared(&l.text)) {
+            if ["sampler", "isampler", "usampler", "image", "iimage", "uimage"].iter().any(|p| ty.starts_with(p)) || custom.contains(n.as_str()) {
+                continue;
+            }
+            seen += 1;
+            match shaderpack::uniforms::find(&n) {
+                // bool 在块里存成 int，glUniform1i 设 bool 和 int 也是一样的（iterationT 把 hideGUI 声明成 int）
+                Some(u) if u.ty == ty || (u.ty == "bool" && ty == "int") => {}
+                Some(u) => _ = bad.insert(format!("{name}：{n} 声明成 {ty}，表里是 {}", u.ty)),
+                None => _ = bad.insert(format!("{name}：{ty} {n} 不在表里")),
+            }
+        }
+    }
+    assert!(seen > 1000, "只找到 {seen} 处声明，找法不对");
+    assert!(bad.is_empty(), "{bad:#?}");
 }

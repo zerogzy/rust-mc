@@ -34,11 +34,12 @@ BiomeTemp float 群系温度的平滑值
 blindFactor float 失明程度的平方（1 减 blindness 再平方反过来）
 blindness float 失明效果 0～1 | 药水效果表里有失明，但没有强度随时间的变化
 *blockEntityId int 正在画的方块实体的编号（block.properties）
+bossBattle int OptiFine 的首领战类型，Iris 没有登记，包里读到 0 | Iris 也不给，照它给 0
 burningSmooth float 着火的平滑值
 cameraPosition vec3 相机的世界坐标，离原点远时会整段平移（CameraUniforms.java）
 cameraPositionFract vec3 相机坐标的小数部分
 cameraPositionInt ivec3 相机坐标的整数部分
-centerDepthSmooth float 画面中心的深度，按 centerDepthHalflife 平滑
+centerDepthSmooth float 画面中心的深度，按 centerDepthHalflife 平滑；着色器里换成读 1×1 的贴图 iris_centerDepthSmooth
 chunkFadeTimeInv float 区块淡入时间的倒数 | 引擎的区块不淡入，给 0
 cloudHeight float 云的高度
 cloudTime float 云的移动
@@ -183,7 +184,22 @@ viewWidth float 画面宽
 wetness float 雨强按 wetnessHalflife、drynessHalflife 平滑
 worldDay int 第几天
 worldTime int 一天里的刻，0～23999
+physics_foamAmount float Physics Mod 的海浪 | Physics Mod 装上时由它自己设，只在它定义的 PHYSICS_OCEAN 宏里才声明
+physics_foamOpacity float Physics Mod 的海浪 | Physics Mod 装上时由它自己设，只在它定义的 PHYSICS_OCEAN 宏里才声明
+physics_gameTime float Physics Mod 的海浪 | Physics Mod 装上时由它自己设，只在它定义的 PHYSICS_OCEAN 宏里才声明
+physics_globalTime float Physics Mod 的海浪 | Physics Mod 装上时由它自己设，只在它定义的 PHYSICS_OCEAN 宏里才声明
+physics_iterationsNormal int Physics Mod 的海浪 | Physics Mod 装上时由它自己设，只在它定义的 PHYSICS_OCEAN 宏里才声明
+physics_modelOffset vec3 Physics Mod 的海浪 | Physics Mod 装上时由它自己设，只在它定义的 PHYSICS_OCEAN 宏里才声明
+physics_oceanHeight float Physics Mod 的海浪 | Physics Mod 装上时由它自己设，只在它定义的 PHYSICS_OCEAN 宏里才声明
+physics_oceanWaveHorizontalScale float Physics Mod 的海浪 | Physics Mod 装上时由它自己设，只在它定义的 PHYSICS_OCEAN 宏里才声明
+physics_rippleRange float Physics Mod 的海浪 | Physics Mod 装上时由它自己设，只在它定义的 PHYSICS_OCEAN 宏里才声明
+physics_textureOffset ivec2 Physics Mod 的海浪 | Physics Mod 装上时由它自己设，只在它定义的 PHYSICS_OCEAN 宏里才声明
+physics_waveOffset vec2 Physics Mod 的海浪 | Physics Mod 装上时由它自己设，只在它定义的 PHYSICS_OCEAN 宏里才声明
 *atlasSize ivec2 正在用的贴图集的尺寸，不是贴图集时是 0
+*blendFunc ivec4 混合的四个因子 | 着色器里读到 0：引擎每次绘制的数据里没有它，试点包没有用到
+*gtextureId int 正在用的贴图的编号 | 着色器里读到 0：引擎的贴图没有 OpenGL 的编号
+gtextureSize ivec2 正在用的贴图的尺寸，着色器里直接问贴图
+u_ModelViewProjectionMatrix mat4 投影乘视图，着色器里自己乘
 *iris_currentAlphaTest float alpha 测试的参考值
 *alphaTestRef float alpha 测试的参考值
 ";

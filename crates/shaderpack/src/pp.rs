@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 /// 一次预处理里宏展开产生的记号数上限（design.md D9）。
-const MAX_TOKENS: usize = 20_000_000;
+const MAX_TOKENS: usize = 4_000_000;
 /// 输出的字节上限。
 const MAX_BYTES: usize = 64 << 20;
 
@@ -122,7 +122,7 @@ fn tokenize(line: &str, in_comment: &mut bool, out: &mut Vec<Tok>) {
             push(Kind::Comment, "/*");
         } else {
             let two = line.get(i..i + 2).unwrap_or("");
-            i += if matches!(two, "##" | "&&" | "||" | "==" | "!=" | "<=" | ">=" | "<<" | ">>") {
+            i += if matches!(two, "##" | "++" | "--" | "&&" | "||" | "==" | "!=" | "<=" | ">=" | "<<" | ">>") {
                 2
             } else {
                 line[i..].chars().next().map_or(1, |c| c.len_utf8())
@@ -207,10 +207,7 @@ impl Pp<'_> {
                 if self.budget == 0 {
                     return self.fail("宏展开得太多");
                 }
-                work.extend(body.into_iter().rev().map(|mut b| {
-                    b.hide = merge(&b.hide, &hide);
-                    b
-                }));
+                paint(body, &hide, &mut work);
                 continue;
             };
             // 带参数的：后面（可以隔着空白和换行）是左括号才展开
@@ -312,10 +309,7 @@ impl Pp<'_> {
                 return self.fail("宏展开得太多");
             }
             let hide = Some(Rc::new(Hide { name, next: t.hide.clone() }));
-            work.extend(done.into_iter().rev().map(|mut b| {
-                b.hide = merge(&b.hide, &hide);
-                b
-            }));
+            paint(done, &hide, &mut work);
         }
         Ok(out)
     }
@@ -352,6 +346,18 @@ impl Pp<'_> {
             Err(m) => self.fail(m),
         }
     }
+}
+
+/// 展开出来的记号加上不再展开的名字，倒着放进 `work`。名单是共用的，同一份只合并一次。
+fn paint(toks: Vec<Tok>, hide: &Option<Rc<Hide>>, work: &mut Vec<Tok>) {
+    let mut seen: HashMap<*const Hide, Option<Rc<Hide>>> = HashMap::new();
+    work.extend(toks.into_iter().rev().map(|mut t| {
+        t.hide = match &t.hide {
+            None => hide.clone(),
+            Some(h) => seen.entry(Rc::as_ptr(h)).or_insert_with(|| merge(&t.hide, hide)).clone(),
+        };
+        t
+    }));
 }
 
 fn merge(a: &Option<Rc<Hide>>, b: &Option<Rc<Hide>>) -> Option<Rc<Hide>> {
