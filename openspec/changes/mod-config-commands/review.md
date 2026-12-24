@@ -42,12 +42,27 @@
 - 搬着东西能不能打，原来在这一刻开头就算好，同一刻里刚搬起来还会接着挖。改成用的时候再看。
 - AppleSkin 提示框画的时候多查了一次"按没按 Shift"，而且固定当没按，"按着 Shift 才显示"时会画不出来。去掉了：提示框每帧重新收集，加的时候已经查过。
 - Mouse Tweaks 的 `WheelScrollDirection` 取 2、3 时没有按"另一边在上面"对调（界面接口没有格子的位置）。补充测试查出来的；接口加了 `ContainerScreen::slot_y`，照 `Main.otherInventoryIsAbove` 的字节码写。
+- `/carryon place` 把箱子放在了玩家自己站的那一格（截图里看出来的，死亡放下早就这样）。原件 `getDeathPlacementPos` 还要 `canSurvive`、`isUnobstructed`，照着补上；「放下」场景加了“不和玩家重叠”，测试加了一条断言。
 - 规格里 `/carryon debug` 写成 5 行，字节码只有取到模型替换、自定义条件时才各多一行，普通箱子是 3 行。规格改了。
 
 ## 和 jar 字节码抽查的
 
 - Carry On：`CommandCarryOn`（指令树、权限、文字、计数、什么时候去掉缓慢）、`PlacementHandler.placeCarried` 和 `dropAsItem`、`CarryConfig` 的 `@Property` 注解；`forbiddenTiles` 159 个、`forbiddenEntities` 51 个逐个比过。
 - AppleSkin `ModConfig`、Waddles `ConfigurationHandler$General`、Mouse Tweaks `Config`、`WheelScrollDirection`、`Main.otherInventoryIsAbove`：名字、默认值、注释、枚举编号。
+
+## 提交
+
+功能提交是全部写完后一起拆的：提交说明里的单项测试是在拆之前的整棵代码上跑的，拆开后每个提交单独跑过 `cargo check --workspace --tests`，都通过。
+
+## 端到端视图 `config-commands`（任务 8.2）
+
+release 客户端 `--offscreen --preset 上次 --config <临时目录>`，7 次都退出码 0，截图逐张看过：
+
+- `hint`：输入 `/carryon ` 后列出 clear、debug、place。
+- `place`、`clear`：聊天栏是 `Placed 1 Item!`、`Cleared 1 Item!`；日志里放下的箱子有 3 个圆石，清掉的没有了。
+- AppleSkin 关掉 `showSaturationHudOverlay`、`showFoodExhaustionHudUnderlay`：鸡腿上的金色外框没了。
+- Waddles 打开 `darkostoDefault`：五只企鹅都换成 darkosto 贴图。
+- 目录里生成了 5 个文件：`appleskin-client.toml`、`carryon-client.toml`、`carryon-common.toml`、`MouseTweaks.cfg`、`waddles-local.toml`。
 
 ## 有意和原件不一样的
 

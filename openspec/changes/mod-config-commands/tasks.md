@@ -16,46 +16,46 @@
 
 ## 2. 配置接口（能力 `mod-config`）
 
-- [ ] 2.1 接口定义：`sim/src/hooks/config.rs`（D1、D2）、`modapi` 重新导出、`modtest::ConfigDir`；函数体 `todo!()`。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 2.2 派子代理写 `crates/sim/tests/scenario_mod_config.rs`：前 7 条需求（声明配置项～自己格式的配置文件）的 21 个场景。验证：每个场景一个测试；能编译；现在失败。
-- [ ] 2.3 实现和单元测试：声明和校验、toml 读写（`config/toml.rs`）、改正、备份、`load_configs`。单元测试覆盖 Java 双精度数写法、字符串转义、注释归属、多级分类。验证：场景测试全过；`cargo test -p sim` 没有新的失败。
-- [ ] 2.4 客户端接入：`paths::config()`、`hooks::load` 里加载、`--config`、`.gitignore`；「客户端的配置目录」的 2 个场景由同一个子代理写成 client 里的测试。验证：`cargo test -p client --bins scenario_mod_config` 通过。
-- [ ] 2.5 自查并提交。验证：`git status` 干净。
+- [x] 2.1 接口定义：`sim/src/hooks/config.rs`（D1、D2）、`modapi` 重新导出、`modtest::ConfigDir`；函数体 `todo!()`。验证：`cargo build --workspace` 有 `Finished`。
+- [x] 2.2 派子代理写 `crates/sim/tests/scenario_mod_config.rs`：前 7 条需求（声明配置项～自己格式的配置文件）的 21 个场景。验证：每个场景一个测试；能编译；现在失败。
+- [x] 2.3 实现和单元测试：声明和校验、toml 读写（`config/toml.rs`）、改正、备份、`load_configs`。单元测试覆盖 Java 双精度数写法、字符串转义、注释归属、多级分类。验证：场景测试全过；`cargo test -p sim` 没有新的失败。
+- [x] 2.4 客户端接入：`paths::config()`、`hooks::load` 里加载、`--config`、`.gitignore`；「客户端的配置目录」的 2 个场景由同一个子代理写成 client 里的测试。验证：`cargo test -p client --bins scenario_mod_config` 通过。
+- [x] 2.5 自查并提交。验证：`git status` 干净。
 
 ## 3. AppleSkin、Waddles、Mouse Tweaks 读配置
 
-- [ ] 3.1 接口定义：三个模组的配置结构，`EntityClass::should_drop_loot_by`。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 3.2 派三个子代理，各写一个模组的 `tests/scenario_mod_config.rs`（AppleSkin 5 个、Waddles 2 个、Mouse Tweaks 4 个场景）。验证：同 2.2。
-- [ ] 3.3 实现和单元测试（D4）。验证：三个模组和 sim 的全部测试通过，现有场景测试没有改断言。
-- [ ] 3.4 自查并提交，一个模组一个提交。验证：`git status` 干净。
+- [x] 3.1 接口定义：三个模组的配置结构，`EntityClass::should_drop_loot_by`。验证：`cargo build --workspace` 有 `Finished`。
+- [x] 3.2 派三个子代理，各写一个模组的 `tests/scenario_mod_config.rs`（AppleSkin 5 个、Waddles 2 个、Mouse Tweaks 4 个场景）。验证：同 2.2。
+- [x] 3.3 实现和单元测试（D4）。验证：三个模组和 sim 的全部测试通过，现有场景测试没有改断言。
+- [x] 3.4 自查并提交，一个模组一个提交。验证：`git status` 干净。
 
 ## 4. Carry On 读配置
 
-- [ ] 4.1 接口定义：`haul::Rules`、`legacy_haul_rules`、模组的配置结构（D5）。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 4.2 派子代理写场景测试：「Carry On 的配置文件」2 个和画法 2 个放 `mods/carryon/tests/scenario_mod_config.rs`，搬运的 7 个放 client 的 `scenario_carryon_config`。验证：同 2.2。
-- [ ] 4.3 实现和单元测试。验证：`cargo test -p sim -p carryon -p client` 没有新的失败，现有搬运测试没有改断言。
-- [ ] 4.4 自查并提交。验证：`git status` 干净。
+- [x] 4.1 接口定义：`haul::Rules`、`legacy_haul_rules`、模组的配置结构（D5）。验证：`cargo build --workspace` 有 `Finished`。
+- [x] 4.2 派子代理写场景测试：「Carry On 的配置文件」2 个和画法 2 个放 `mods/carryon/tests/scenario_mod_config.rs`，搬运的 7 个放 client 的 `scenario_carryon_config`。验证：同 2.2。
+- [x] 4.3 实现和单元测试。验证：`cargo test -p sim -p carryon -p client` 没有新的失败，现有搬运测试没有改断言。
+- [x] 4.4 自查并提交。验证：`git status` 干净。
 
 ## 5. 指令接口（能力 `mod-commands`）
 
-- [ ] 5.1 接口定义：`sim/src/hooks/command.rs`（D6、D7）、`modapi` 重新导出。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 5.2 派子代理写 `crates/sim/tests/scenario_mod_commands.rs`：前 6 条需求（注册指令～补全）的 18 个场景。验证：同 2.2。
-- [ ] 5.3 实现和单元测试：读取器、节点合并、解析、错误、选择器、补全。验证：场景测试全过；`cargo test -p sim` 没有新的失败。
-- [ ] 5.4 自查并提交。验证：`git status` 干净。
+- [x] 5.1 接口定义：`sim/src/hooks/command.rs`（D6、D7）、`modapi` 重新导出。验证：`cargo build --workspace` 有 `Finished`。
+- [x] 5.2 派子代理写 `crates/sim/tests/scenario_mod_commands.rs`：前 6 条需求（注册指令～补全）的 18 个场景。验证：同 2.2。
+- [x] 5.3 实现和单元测试：读取器、节点合并、解析、错误、选择器、补全。验证：场景测试全过；`cargo test -p sim` 没有新的失败。
+- [x] 5.4 自查并提交。验证：`git status` 干净。
 
 ## 6. 聊天栏接入
 
-- [ ] 6.1 接口定义：client 里分发和补全的函数，能不建窗口就测。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 6.2 派子代理写 client 的 `scenario_mod_commands`：「聊天栏接入」的 7 个场景。验证：同 2.2。
-- [ ] 6.3 实现（D8）。验证：场景测试全过；`cargo test -p client` 没有新的失败。
-- [ ] 6.4 自查并提交。验证：`git status` 干净。
+- [x] 6.1 接口定义：client 里分发和补全的函数，能不建窗口就测。验证：`cargo build --workspace` 有 `Finished`。
+- [x] 6.2 派子代理写 client 的 `scenario_mod_commands`：「聊天栏接入」的 7 个场景。验证：同 2.2。
+- [x] 6.3 实现（D8）。验证：场景测试全过；`cargo test -p client` 没有新的失败。
+- [x] 6.4 自查并提交。验证：`git status` 干净。
 
 ## 7. `/carryon`
 
-- [ ] 7.1 接口定义：`Cmd::LegacyCarryClear`、`Cmd::LegacyCarryPlace`、`CommandContext::legacy_carry`；模组里注册指令树。验证：`cargo build --workspace` 有 `Finished`。
-- [ ] 7.2 派子代理写 client 的 `scenario_carryon_command`：「Carry On 的指令」的 7 个场景。验证：同 2.2。
-- [ ] 7.3 实现（D9），含 `drop_carry` 没有空位时掉成物品。验证：场景测试全过；`cargo test -p sim -p carryon -p client` 没有新的失败。
-- [ ] 7.4 自查并提交。验证：`git status` 干净。
+- [x] 7.1 接口定义：`Cmd::LegacyCarryClear`、`Cmd::LegacyCarryPlace`、`CommandContext::legacy_carry`；模组里注册指令树。验证：`cargo build --workspace` 有 `Finished`。
+- [x] 7.2 派子代理写 client 的 `scenario_carryon_command`：「Carry On 的指令」的 7 个场景。验证：同 2.2。
+- [x] 7.3 实现（D9），含 `drop_carry` 没有空位时掉成物品。验证：场景测试全过；`cargo test -p sim -p carryon -p client` 没有新的失败。
+- [x] 7.4 自查并提交。验证：`git status` 干净。
 
 ## 8. 收尾
 
