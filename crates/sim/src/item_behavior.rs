@@ -158,7 +158,7 @@ pub fn registered_food(name: &str) -> Option<Food> {
         modifier: f.food.saturation_modifier,
         always: f.food.can_always_eat,
         ticks: f.ticks,
-        drink: false,
+        drink: f.drink,
         left: f.converts_to.and_then(|to| r.item_of(to)).map(|i| i.name),
         effects: &[],
     })

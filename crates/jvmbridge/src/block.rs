@@ -97,6 +97,7 @@ fn methods(vm: &Vm) -> Result<&'static Methods, String> {
 fn call(which: Call, frame: Frame, args: &[JValue]) -> Result<i32, String> {
     let vm = vm::get().ok_or("JVM 没有启动")?;
     let m = methods(vm)?;
+    crate::event::sync_player(vm)?;
     let raw: Vec<jvalue> = args.iter().map(|a| a.as_jni()).collect();
     let ret = if SIGS[which as usize].1.ends_with('V') { Primitive::Void } else { Primitive::Int };
     crate::UPCALLS.fetch_add(1, Ordering::Relaxed);
@@ -111,7 +112,7 @@ fn call(which: Call, frame: Frame, args: &[JValue]) -> Result<i32, String> {
     })
 }
 
-fn result(code: i32) -> InteractionResult {
+pub fn result(code: i32) -> InteractionResult {
     match code {
         1 => InteractionResult::Success,
         2 => InteractionResult::Consume,

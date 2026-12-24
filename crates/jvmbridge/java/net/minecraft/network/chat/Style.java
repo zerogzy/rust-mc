@@ -3,6 +3,7 @@ package net.minecraft.network.chat;
 import java.util.EnumSet;
 import java.util.Set;
 import net.minecraft.ChatFormatting;
+import net.rmc.Extra;
 
 /** 文字的颜色和粗斜体。只存模组设过的格式，颜色最多一个。 */
 public final class Style {
@@ -36,6 +37,12 @@ public final class Style {
             style = style.applyFormat(format);
         }
         return style;
+    }
+
+    /** 颜色在 ChatFormatting 里是第几个，没设是 -1。 */
+    @Extra
+    public int rmcColor() {
+        return this.formats.stream().filter(Style::isColor).mapToInt(Enum::ordinal).findFirst().orElse(-1);
     }
 
     public boolean isEmpty() {

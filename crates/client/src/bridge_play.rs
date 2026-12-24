@@ -1,7 +1,9 @@
 //! 兼容桥的测试视图（openspec 变更 compat-bridge，要 `run/mods/` 里有 Macaw 的活板门和小径 jar）：
 //!
 //! - `--ui-test bridge:show`：活板门关着、开着各一排，小径一排，刻过、拍平过的各几个，截图看贴图对不对；
-//! - `--ui-test bridge-play:<trapdoor|path>`：照 `windows-play` 走玩家真实的放置、右键、挖掘，每一步以后核对那一格的状态。
+//! - `--ui-test bridge-play:<trapdoor|path>`：照 `windows-play` 走玩家真实的放置、右键、挖掘，每一步以后核对那一格的状态；
+//! - `--ui-test bridge-play:eat`（openspec 变更 compat-bridge-2，要 Spooky Foods 的 jar，`--mods` 里不写 `ls_spooky_foods`）：
+//!   生存模式按住使用键吃掉灰烬苹果和岩浆曲奇，核对饥饿值、数量和延后 80 刻加上的抗火，截图看饥饿条、效果图标和手里的贴图。
 //!
 //! 做完打印每一格、截一张图；配 `--out` 时截完退出，出过错（缺方块、状态不对、挖不掉）退出码是 1。
 
@@ -21,6 +23,12 @@ enum Do {
     /// 按住左键挖到没有。
     Dig { slot: usize, at: IVec3, aim: DVec3 },
     Survival,
+    /// 按住使用键吃掉快捷栏第几格的一个，饥饿值应该涨这么多。
+    Eat { slot: usize, food: i32 },
+    /// 上一步以后第 `after` 刻，身上的抗火应该还剩不少于 `left` 刻。
+    FireResistance { after: u64, left: i32 },
+    /// 等身上的火灭（着火时屏幕被火挡着）。
+    FireOut,
 }
 
 /// 走到哪一步。
@@ -33,8 +41,10 @@ pub struct BridgePlay {
     since: Option<u64>,
     /// 做完是第几刻。
     done: Option<u64>,
-    /// 做完以后站在哪、看哪。
-    view: (DVec3, DVec3),
+    /// 做完以后站在哪、看哪；没有就原样截图（要看生存模式的界面）。
+    view: Option<(DVec3, DVec3)>,
+    /// 开始吃的时候的饥饿值和手里的数量。
+    before: (i32, u8),
     shot: bool,
     pub errors: u32,
 }
@@ -43,6 +53,10 @@ pub struct BridgePlay {
 const SETTLE: u64 = 4;
 /// 一个方块最多挖多少刻。
 const DIG_LIMIT: u64 = 300;
+/// 一个食物最多吃多少刻。
+const EAT_LIMIT: u64 = 200;
+/// 最多等多少刻火灭。
+const FIRE_LIMIT: u64 = 600;
 
 /// 玩家站到 `stand`，看向 `target`。
 fn aim(c: &mut Controller, stand: DVec3, target: DVec3) {
@@ -107,7 +121,7 @@ impl App {
             }
         }
         self.streamer.set_blocks(&list);
-        self.bridge_play = Some(BridgePlay::new(Vec::new(), (DVec3::new(0.5, 68.0, 12.5), DVec3::new(0.5, 64.0, 3.0)), errors));
+        self.bridge_play = Some(BridgePlay::new(Vec::new(), Some((DVec3::new(0.5, 68.0, 12.5), DVec3::new(0.5, 64.0, 3.0))), errors));
     }
 
     pub(crate) fn bridge_play_start(&mut self, step: &str) {
@@ -149,12 +163,31 @@ impl App {
                 ];
                 (s, e)
             }
+            "eat" => {
+                let mut e = self.bridge_ready(&["ls_spooky_foods:ashen_apple", "ls_spooky_foods:magma_cookie"]);
+                if !jvmbridge::started() {
+                    eprintln!("兼容桥试玩：JVM 没启动，吃的不是走桥的物品（--mods 里不要写 ls_spooky_foods）");
+                    e += 1;
+                }
+                let c = &mut self.camera;
+                for s in c.inv.items.iter_mut().flatten() {
+                    s.count = 3;
+                }
+                // 抬头看天：右键打不到方块，只会吃
+                c.player.x_rot = -60.0;
+                c.player.vitals.food = 6;
+                c.player.vitals.saturation = 0.0;
+                c.player.vitals.effects.clear();
+                // 苹果给抗火 400 刻；曲奇 80 刻以后给 540 刻，剩得比 400 多才是曲奇给的
+                let s = vec![Do::Survival, Do::Eat { slot: 0, food: 4 }, Do::Eat { slot: 1, food: 3 }, Do::FireResistance { after: 100, left: 401 }, Do::FireOut];
+                (s, e)
+            }
             _ => {
-                eprintln!("兼容桥试玩：不认得步骤 {step}（只有 trapdoor、path）");
+                eprintln!("兼容桥试玩：不认得步骤 {step}（只有 trapdoor、path、eat）");
                 (Vec::new(), 1)
             }
         };
-        self.bridge_play = Some(BridgePlay::new(script, (DVec3::new(4.0, 66.0, 6.5), DVec3::new(4.0, 64.0, 0.5)), errors));
+        self.bridge_play = Some(BridgePlay::new(script, (step != "eat").then_some((DVec3::new(4.0, 66.0, 6.5), DVec3::new(4.0, 64.0, 0.5))), errors));
     }
 
     /// 每帧调一次；一刻只走一步。
@@ -199,6 +232,12 @@ impl App {
                     aim(c, stand(at), at.as_dvec3() + a);
                     c.act(Act::Attack, true);
                 }
+                Do::Eat { slot, .. } => {
+                    c.inv.selected = slot;
+                    p.before = (c.player.vitals.food, c.inv.items[slot].map_or(0, |s| s.count));
+                    c.act(Act::Use, true);
+                }
+                Do::FireResistance { .. } | Do::FireOut => {}
             }
             return;
         };
@@ -210,6 +249,30 @@ impl App {
                 }
                 self.camera.act(Act::Attack, false);
                 (!gone).then(|| format!("{at} 挖了 {DIG_LIMIT} 刻没挖掉"))
+            }
+            Do::Eat { slot, food } => {
+                let (food_before, count) = p.before;
+                let eaten = c.inv.items[slot].map_or(0, |s| s.count) != count;
+                if !eaten && t <= since + EAT_LIMIT {
+                    return;
+                }
+                c.act(Act::Use, false);
+                let (got, left) = (c.player.vitals.food - food_before, c.inv.items[slot].map_or(0, |s| s.count));
+                (!eaten || got != food || left + 1 != count).then(|| format!("吃第 {slot} 格应涨饥饿值 {food}、少 1 个，涨了 {got}、从 {count} 个到 {left} 个"))
+            }
+            Do::FireResistance { after, left } => {
+                if t < since + after {
+                    return;
+                }
+                let got = c.player.vitals.effects.iter().find(|e| e.0 == sim::vitals::Effect::FireResistance).map_or(0, |e| e.1);
+                (got < left).then(|| format!("抗火应还剩不少于 {left} 刻，剩 {got} 刻"))
+            }
+            Do::FireOut => {
+                let burning = c.player.vitals.fire > 0;
+                if burning && t <= since + FIRE_LIMIT {
+                    return;
+                }
+                burning.then(|| format!("过了 {FIRE_LIMIT} 刻火还没灭"))
             }
             _ if t < since + SETTLE => return,
             Do::Survival => None,
@@ -235,10 +298,12 @@ impl App {
     fn bridge_play_end(&mut self, p: &mut BridgePlay, t: u64) {
         let view = p.view;
         let done = *p.done.get_or_insert_with(|| {
-            let c = &mut self.camera;
-            c.player.set_mode(GameMode::Creative);
-            c.player.flying = true;
-            aim(c, view.0, view.1);
+            if let Some((stand, target)) = view {
+                let c = &mut self.camera;
+                c.player.set_mode(GameMode::Creative);
+                c.player.flying = true;
+                aim(c, stand, target);
+            }
             t
         });
         if t < done + 40 || p.shot {
@@ -257,13 +322,20 @@ impl App {
         for it in &self.fx.world.items {
             println!("兼容桥试玩 掉落 {} ×{}", r.full_id(it.stack.id), it.stack.count);
         }
+        if view.is_none() {
+            let (v, inv) = (&self.camera.player.vitals, &self.camera.inv);
+            println!("兼容桥试玩 饥饿值 {}，饱和 {:.1}，手里 {}", v.food, v.saturation, inv.selected_stack().map_or("空".to_string(), |s| format!("{} ×{}", s.name(), s.count)));
+            for (e, ticks, amp) in &v.effects {
+                println!("兼容桥试玩 效果 {e:?} 剩 {ticks} 刻 amplifier {amp}");
+            }
+        }
         println!("兼容桥试玩 做完 {} 步（共 {} 步），出错 {} 处", p.at, p.script.len(), p.errors);
         self.renderer.as_mut().unwrap().want_shot();
     }
 }
 
 impl BridgePlay {
-    fn new(script: Vec<Do>, view: (DVec3, DVec3), errors: u32) -> Self {
-        Self { script, at: 0, last: u64::MAX, since: None, done: None, view, shot: false, errors }
+    fn new(script: Vec<Do>, view: Option<(DVec3, DVec3)>, errors: u32) -> Self {
+        Self { script, at: 0, last: u64::MAX, since: None, done: None, view, before: (0, 0), shot: false, errors }
     }
 }

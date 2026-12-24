@@ -8,20 +8,21 @@ use glam::{DVec3, IVec3};
 use jni::objects::{JClass, JFloatArray, JIntArray, JObject, JObjectArray, JString};
 use jni::sys::{jboolean, jdouble, jfloat, jint, jlong};
 use jni::{JNIEnv, NativeMethod};
-use sim::item::Stack;
+use sim::hooks::Cmd;
+use sim::item::{Slot, Stack};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use world::BlockId;
+use std::sync::{Mutex, OnceLock};
 use world::blocks::{Block, Push, Support, flag, reg};
+use world::{BlockId, Identifier};
 
-type Env<'a> = JNIEnv<'a>;
-type Class<'a> = JClass<'a>;
+pub(crate) type Env<'a> = JNIEnv<'a>;
+pub(crate) type Class<'a> = JClass<'a>;
 
 /// 包住一个本地方法的身子：出错或 panic 时抛 Java 异常、返回默认值（panic 不许穿过 JVM）。
-fn guard_or<'a, R>(env: &mut JNIEnv<'a>, default: R, f: impl FnOnce(&mut JNIEnv<'a>) -> Result<R, String>) -> R {
+pub(crate) fn guard_or<'a, R>(env: &mut JNIEnv<'a>, default: R, f: impl FnOnce(&mut JNIEnv<'a>) -> Result<R, String>) -> R {
     let (class, msg) = match catch_unwind(AssertUnwindSafe(|| f(env))) {
         Ok(Ok(v)) => return v,
         Ok(Err(e)) => ("java/lang/IllegalStateException", e),
@@ -37,20 +38,20 @@ fn guard_or<'a, R>(env: &mut JNIEnv<'a>, default: R, f: impl FnOnce(&mut JNIEnv<
     default
 }
 
-fn guard<'a, R: Default>(env: &mut JNIEnv<'a>, f: impl FnOnce(&mut JNIEnv<'a>) -> Result<R, String>) -> R {
+pub(crate) fn guard<'a, R: Default>(env: &mut JNIEnv<'a>, f: impl FnOnce(&mut JNIEnv<'a>) -> Result<R, String>) -> R {
     guard_or(env, R::default(), f)
 }
 
 /// 返回对象的本地方法用：出错时返回 null。
-fn guard_obj<'a, R: From<JObject<'a>>>(env: &mut JNIEnv<'a>, f: impl FnOnce(&mut JNIEnv<'a>) -> Result<R, String>) -> R {
+pub(crate) fn guard_obj<'a, R: From<JObject<'a>>>(env: &mut JNIEnv<'a>, f: impl FnOnce(&mut JNIEnv<'a>) -> Result<R, String>) -> R {
     guard_or(env, JObject::null().into(), f)
 }
 
-fn err(e: jni::errors::Error) -> String {
+pub(crate) fn err(e: jni::errors::Error) -> String {
     e.to_string()
 }
 
-fn text(env: &mut JNIEnv, s: &JString) -> Result<String, String> {
+pub(crate) fn text(env: &mut JNIEnv, s: &JString) -> Result<String, String> {
     env.get_string(s).map(String::from).map_err(err)
 }
 
@@ -105,7 +106,9 @@ pub const PUSH: [(Push, &str); 5] =
     [(Push::Normal, "PUSH_PULL"), (Push::PushOnly, "PUSH"), (Push::Pop, "POPPED"), (Push::Block, "IMMOVEABLE"), (Push::Ignore, "IGNORE_ENTITY")];
 
 pub fn methods() -> Vec<NativeMethod> {
-    vec![
+    let mut all = crate::act::methods();
+    all.extend(crate::config::methods());
+    all.extend([
         method("log", "(ILjava/lang/String;)V", log as *mut c_void),
         method("blockByName", "(Ljava/lang/String;)I", block_by_name as *mut c_void),
         method("blockOf", "(I)I", block_of as *mut c_void),
@@ -125,7 +128,7 @@ pub fn methods() -> Vec<NativeMethod> {
             "(Ljava/lang/String;Ljava/lang/String;I[Ljava/lang/String;[[Ljava/lang/String;[I[F[I[Ljava/lang/String;[I[[F)[I",
             register_block as *mut c_void,
         ),
-        method("registerItem", "(Ljava/lang/String;IIIZ)I", register_item as *mut c_void),
+        method("registerItem", "(Ljava/lang/String;[I[FLjava/lang/String;)I", register_item as *mut c_void),
         method("registerTab", "(Ljava/lang/String;Ljava/lang/String;I[I)V", register_tab as *mut c_void),
         method("getBlock", "(III)I", get_block as *mut c_void),
         method("setBlock", "(IIIII)Z", set_block as *mut c_void),
@@ -153,7 +156,8 @@ pub fn methods() -> Vec<NativeMethod> {
         method("superOnPlace", "(IIIII)V", super_on_place as *mut c_void),
         method("superTick", "(IIII)V", super_tick as *mut c_void),
         method("superRandomTick", "(IIII)V", super_tick as *mut c_void),
-    ]
+    ]);
+    all
 }
 
 extern "system" fn log<'a>(mut env: Env<'a>, _: Class<'a>, level: jint, msg: JString<'a>) {
@@ -242,7 +246,7 @@ extern "system" fn item_by_name<'a>(mut env: Env<'a>, _: Class<'a>, id: JString<
     guard(&mut env, |env| Ok(reg().item(&text(env, &id)?).map_or(-1, |i| i as jint)))
 }
 
-fn item(i: jint) -> Result<&'static world::blocks::Item, String> {
+pub(crate) fn item(i: jint) -> Result<&'static world::blocks::Item, String> {
     BlockId::try_from(i).ok().and_then(|i| reg().item_of(i)).ok_or_else(|| format!("物品编号 {i} 不存在"))
 }
 
@@ -348,8 +352,11 @@ extern "system" fn register_block<'a>(
     })
 }
 
-extern "system" fn register_item<'a>(mut env: Env<'a>, _: Class<'a>, path: JString<'a>, base: jint, max_stack: jint, durability: jint, block_name: jboolean) -> jint {
-    guard_or(&mut env, -1, |env| register::item(&text(env, &path)?, BlockId::try_from(base).ok(), max_stack, durability, block_name != 0))
+extern "system" fn register_item<'a>(mut env: Env<'a>, _: Class<'a>, path: JString<'a>, all: JIntArray<'a>, nums: JFloatArray<'a>, converts_to: JString<'a>) -> jint {
+    guard_or(&mut env, -1, |env| {
+        let d = register::ItemDef { path: text(env, &path)?, ints: ints(env, &all)?, nums: floats(env, &nums)?, converts_to: text(env, &converts_to)? };
+        register::item(d)
+    })
 }
 
 extern "system" fn register_tab<'a>(mut env: Env<'a>, _: Class<'a>, path: JString<'a>, title: JString<'a>, icon: jint, items: JIntArray<'a>) {
@@ -362,46 +369,82 @@ extern "system" fn register_tab<'a>(mut env: Env<'a>, _: Class<'a>, path: JStrin
 // ---------------- 世界 ----------------
 
 /// 只读的回调里调了要写的方法：什么都不做，写一次警告。
-fn read_only(what: &str) {
+pub(crate) fn read_only(what: &str) {
     static SAID: AtomicBool = AtomicBool::new(false);
     if !SAID.swap(true, Ordering::Relaxed) {
         world::log::warn(format!("模组在只读的回调（updateShape、getStateForPlacement）里调了 {what}，不做（以后不再写）"));
     }
 }
 
-/// 能写的世界里做一件事；只读时警告、返回默认值。
+/// 这种回调里还做不了的事：不做，每件事写一次警告。
+fn not_here(what: &str) {
+    static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    if !said.iter().any(|s| s == what) {
+        said.push(what.to_string());
+        world::log::warn(format!("兼容桥：在事件的监听或 finishUsingItem 里调的 {what} 还不支持，不做（以后不再写）"));
+    }
+}
+
+/// 能写的世界里做一件事；只读时、只能交命令时警告、返回默认值。
 fn edit<R: Default>(what: &str, f: impl FnOnce(&mut sim::behavior::BlockCtx) -> R) -> Result<R, String> {
     context::with(|w| match w {
-        World::Edit(c) => Ok(f(c)),
-        _ => {
+        World::Edit(c) | World::Use(c, _) => Ok(f(c)),
+        World::View(_) | World::Place(_) => {
             read_only(what);
+            Ok(R::default())
+        }
+        World::Finish(_) | World::Event(_) => {
+            not_here(what);
             Ok(R::default())
         }
     })
 }
 
-extern "system" fn get_block<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint) -> jint {
-    guard(&mut env, |_| {
-        let p = IVec3::new(x, y, z);
-        context::with(|w| {
-            Ok(match w {
-                World::Edit(c) => c.get(p),
-                World::View(v) => v.get(p),
-                World::Place(c) => c.view.get(p),
-            } as jint)
-        })
+/// 能写的世界里直接做，只能交命令的交 `cmds`。
+fn edit_or(what: &str, f: impl FnOnce(&mut sim::behavior::BlockCtx), cmds: impl FnOnce() -> Vec<Cmd>) -> Result<(), String> {
+    context::with(|mut w| {
+        match &mut w {
+            World::Edit(c) | World::Use(c, _) => f(c),
+            World::View(_) | World::Place(_) => read_only(what),
+            World::Finish(_) | World::Event(_) => {
+                for c in cmds() {
+                    w.cmd(c);
+                }
+            }
+        }
+        Ok(())
     })
+}
+
+extern "system" fn get_block<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint) -> jint {
+    guard(&mut env, |_| context::with(|w| w.get(IVec3::new(x, y, z)).map(|s| s as jint)))
 }
 
 extern "system" fn set_block<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint, id: jint, flags: jint) -> jboolean {
     guard(&mut env, |_| {
-        let id = state(id)?;
-        edit("setBlock", |c| c.set_block(IVec3::new(x, y, z), id, flags as u32) as jboolean)
+        let (p, id) = (IVec3::new(x, y, z), state(id)?);
+        // 事件里交命令，标志位不看（compat-bridge-2 design.md D5）
+        let done = context::with(|w| Ok(if let World::Event(e) = w { Some(e.set(p, id) as jboolean) } else { None }))?;
+        done.map_or_else(|| edit("setBlock", |c| c.set_block(p, id, flags as u32) as jboolean), Ok)
     })
 }
 
 extern "system" fn destroy_block<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint, drop: jboolean) -> jboolean {
-    guard(&mut env, |_| edit("destroyBlock", |c| c.destroy_block(IVec3::new(x, y, z), drop != 0) as jboolean))
+    guard(&mut env, |_| {
+        let p = IVec3::new(x, y, z);
+        let done = context::with(|mut w| {
+            let World::Event(e) = &mut w else { return Ok(None) };
+            if drop == 0 {
+                return Ok(Some(e.set(p, world::AIR) as jboolean));
+            }
+            if w.get(p)? == world::AIR {
+                return Ok(Some(0));
+            }
+            Ok(Some(w.cmd(Cmd::Break(p)) as jboolean))
+        })?;
+        done.map_or_else(|| edit("destroyBlock", |c| c.destroy_block(p, drop != 0) as jboolean), Ok)
+    })
 }
 
 extern "system" fn schedule_tick<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint, delay: jint) {
@@ -410,24 +453,34 @@ extern "system" fn schedule_tick<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y:
 
 extern "system" fn play_sound<'a>(mut env: Env<'a>, _: Class<'a>, x: jdouble, y: jdouble, z: jdouble, name: JString<'a>, volume: jfloat, pitch: jfloat) {
     guard(&mut env, |env| {
-        let n = text(env, &name)?;
-        edit("playSound", |c| c.sound_at(DVec3::new(x, y, z), n.strip_prefix("minecraft:").unwrap_or(&n), volume, pitch))
+        let (n, pos) = (text(env, &name)?, DVec3::new(x, y, z));
+        let id = Identifier::parse(&n).map_err(|e| format!("声音名 {n} 不合法：{}", e.0))?;
+        edit_or(
+            "playSound",
+            |c| c.sound_at(pos, n.strip_prefix("minecraft:").unwrap_or(&n), volume, pitch),
+            || vec![Cmd::PlaySound { name: id, pos, volume, pitch }],
+        )
     })
 }
 
 extern "system" fn pop_resource<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint, id: jint, count: jint) {
     guard(&mut env, |_| {
         item(id)?;
-        edit("popResource", |c| {
-            for n in piles(id, count) {
-                c.drop(IVec3::new(x, y, z), n);
-            }
-        })
+        let p = IVec3::new(x, y, z);
+        edit_or(
+            "popResource",
+            |c| {
+                for n in piles(id, count) {
+                    c.drop(p, n);
+                }
+            },
+            || piles(id, count).into_iter().map(|s| Cmd::Drop(p, s)).collect(),
+        )
     })
 }
 
 /// `count` 个物品按最多叠多少拆成几叠；数量离谱时最多 64 叠。
-fn piles(id: jint, count: jint) -> Vec<Stack> {
+pub(crate) fn piles(id: jint, count: jint) -> Vec<Stack> {
     let id = id as BlockId;
     let max = sim::item::max_stack(id).max(1) as i32;
     let mut left = count.clamp(0, max * 64);
@@ -441,29 +494,11 @@ fn piles(id: jint, count: jint) -> Vec<Stack> {
 }
 
 extern "system" fn has_neighbor_signal<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint) -> jboolean {
-    guard(&mut env, |_| {
-        let p = IVec3::new(x, y, z);
-        context::with(|w| {
-            Ok(match w {
-                World::Edit(c) => c.has_neighbor_signal(p),
-                World::View(v) => v.has_neighbor_signal(p),
-                World::Place(c) => c.view.has_neighbor_signal(p),
-            } as jboolean)
-        })
-    })
+    guard(&mut env, |_| context::with(|w| w.has_neighbor_signal(IVec3::new(x, y, z)).map(|b| b as jboolean)))
 }
 
 extern "system" fn is_raining_at<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint) -> jboolean {
-    guard(&mut env, |_| {
-        let p = IVec3::new(x, y, z);
-        context::with(|w| {
-            Ok(match w {
-                World::Edit(c) => c.is_raining_at(p),
-                World::View(v) => v.is_raining_at(p),
-                World::Place(c) => c.view.is_raining_at(p),
-            } as jboolean)
-        })
-    })
+    guard(&mut env, |_| context::with(|w| w.is_raining_at(IVec3::new(x, y, z)).map(|b| b as jboolean)))
 }
 
 extern "system" fn level_event<'a>(mut env: Env<'a>, _: Class<'a>, kind: jint, x: jint, y: jint, z: jint, data: jint) {
@@ -477,15 +512,7 @@ extern "system" fn level_event<'a>(mut env: Env<'a>, _: Class<'a>, kind: jint, x
 }
 
 extern "system" fn game_time<'a>(mut env: Env<'a>, _: Class<'a>) -> jlong {
-    guard(&mut env, |_| {
-        context::with(|w| {
-            Ok(match w {
-                World::Edit(c) => c.game_time(),
-                World::View(v) => v.game_time(),
-                World::Place(c) => c.view.game_time(),
-            } as jlong)
-        })
-    })
+    guard(&mut env, |_| context::with(|w| Ok(w.game_time() as jlong)))
 }
 
 /// 只读的回调里动不了世界的随机数，另用一个（xorshift，0..1 的 32 位）。
@@ -504,46 +531,35 @@ extern "system" fn next_int<'a>(mut env: Env<'a>, _: Class<'a>, bound: jint) -> 
         if bound <= 0 {
             return Err(format!("nextInt 的上限要大于 0，给的是 {bound}"));
         }
-        context::with(|w| {
-            Ok(match w {
-                World::Edit(c) => c.random(bound),
-                _ => (spare_random() as u64 * bound as u64 >> 32) as jint,
-            })
-        })
+        context::with(|mut w| Ok(w.random(bound).unwrap_or_else(|| (spare_random() as u64 * bound as u64 >> 32) as jint)))
     })
 }
 
 extern "system" fn next_float<'a>(mut env: Env<'a>, _: Class<'a>) -> jfloat {
-    guard(&mut env, |_| {
-        context::with(|w| {
-            Ok(match w {
-                World::Edit(c) => c.random_float(),
-                _ => (spare_random() >> 8) as f32 / (1 << 24) as f32,
-            })
-        })
-    })
+    guard(&mut env, |_| context::with(|mut w| Ok(w.random_float().unwrap_or_else(|| (spare_random() >> 8) as f32 / (1 << 24) as f32))))
 }
 
 // ---------------- 玩家 ----------------
 
 extern "system" fn held<'a>(mut env: Env<'a>, _: Class<'a>, hand: jint) -> JIntArray<'a> {
     guard_obj(&mut env, |env| {
-        let s = context::with(|w| {
-            Ok(match w {
-                World::Edit(c) => c.held().filter(|h| h.0 == (hand == 1)).and_then(|h| h.1),
-                _ => None,
-            })
-        })?;
+        let s = context::with(|w| Ok(w.held(hand == 1)))?;
         int_array(env, &s.map_or([-1, 0, 0], |s| [s.id as i32, s.count as i32, s.damage as i32]))
     })
 }
 
-/// 改正在右键的那只手；说的是另一只手时不做。
-fn change_held(hand: jint, what: &str, f: impl FnOnce(&mut sim::behavior::BlockCtx)) -> Result<(), String> {
-    edit(what, |c| {
-        if c.held().is_some_and(|h| h.0 == (hand == 1)) {
-            f(c);
+/// 改正在用的那只手；说的是另一只手时不做，事件里改不了、写一次警告。
+fn change_held(hand: jint, what: &str, f: impl FnOnce(Slot) -> Slot) -> Result<(), String> {
+    context::with(|mut w| {
+        match w {
+            World::View(_) | World::Place(_) => read_only(what),
+            World::Event(_) => not_here(what),
+            _ => {
+                let s = w.held(hand == 1);
+                w.set_held(hand == 1, f(s));
+            }
         }
+        Ok(())
     })
 }
 
@@ -555,55 +571,58 @@ extern "system" fn set_held<'a>(mut env: Env<'a>, _: Class<'a>, hand: jint, id: 
             item(id)?;
             Some(Stack { damage: damage.clamp(0, u16::MAX as i32) as u16, ..Stack::new(id as BlockId, count.min(255) as u8) })
         };
-        change_held(hand, "setItemInHand", |c| c.set_held(s))
+        change_held(hand, "setItemInHand", |_| s)
     })
 }
 
 extern "system" fn shrink_held<'a>(mut env: Env<'a>, _: Class<'a>, hand: jint, count: jint) {
-    guard(&mut env, |_| {
-        change_held(hand, "shrink", |c| {
-            let s = c.held().and_then(|h| h.1);
-            c.set_held(s.and_then(|s| s.with((s.count as i32 - count).clamp(0, 255) as u8)));
-        })
-    })
+    guard(&mut env, |_| change_held(hand, "shrink", |s| s.and_then(|s| s.with((s.count as i32).saturating_sub(count).clamp(0, 255) as u8))))
 }
 
 extern "system" fn hurt_held<'a>(mut env: Env<'a>, _: Class<'a>, hand: jint, amount: jint) {
-    guard(&mut env, |_| change_held(hand, "hurtAndBreak", |c| c.hurt_held(amount.clamp(0, 10_000) as u16)))
+    guard(&mut env, |_| {
+        let n = amount.clamp(0, 10_000) as u16;
+        context::with(|w| {
+            match w {
+                World::Edit(c) if c.held().is_some_and(|h| h.0 == (hand == 1)) => c.hurt_held(n),
+                World::Use(_, u) if u.offhand() == (hand == 1) => {
+                    u.hurt_and_break(n);
+                }
+                World::Edit(_) | World::Use(..) => {}
+                World::View(_) | World::Place(_) => read_only("hurtAndBreak"),
+                World::Finish(_) | World::Event(_) => not_here("hurtAndBreak"),
+            }
+            Ok(())
+        })
+    })
 }
 
 extern "system" fn give<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, count: jint) {
     guard(&mut env, |_| {
         item(id)?;
-        edit("placeItemBackInInventory", |c| {
+        context::with(|mut w| {
             for s in piles(id, count) {
-                c.give(s);
+                match &mut w {
+                    // 方块的右键走引擎原来的那条路
+                    World::Edit(c) => c.give(s),
+                    w => {
+                        if !w.cmd(Cmd::Give(s)) {
+                            read_only("placeItemBackInInventory");
+                        }
+                    }
+                }
             }
+            Ok(())
         })
     })
 }
 
 extern "system" fn creative<'a>(mut env: Env<'a>, _: Class<'a>) -> jboolean {
-    guard(&mut env, |_| {
-        context::with(|w| {
-            Ok(match w {
-                World::Edit(c) => c.creative() as jboolean,
-                _ => 0,
-            })
-        })
-    })
+    guard(&mut env, |_| context::with(|w| Ok(w.creative() as jboolean)))
 }
 
 extern "system" fn sneaking<'a>(mut env: Env<'a>, _: Class<'a>) -> jboolean {
-    guard(&mut env, |_| {
-        context::with(|w| {
-            Ok(match w {
-                World::Edit(c) => c.player_look().is_some_and(|l| l.2),
-                World::Place(c) => c.sneaking,
-                World::View(_) => false,
-            } as jboolean)
-        })
-    })
+    guard(&mut env, |_| context::with(|w| Ok(w.sneaking() as jboolean)))
 }
 
 // ---------------- super（design.md D8） ----------------
@@ -632,9 +651,10 @@ extern "system" fn super_update_shape<'a>(mut env: Env<'a>, _: Class<'a>, id: ji
         let (id, d, n, p) = (state(id)?, dir(d)?, state(neighbor)?, IVec3::new(x, y, z));
         context::with(|w| {
             Ok(match w {
-                World::Edit(c) => c.view().vanilla_update_shape(id, p, d, n),
+                World::Edit(c) | World::Use(c, _) => c.view().vanilla_update_shape(id, p, d, n),
                 World::View(v) => v.vanilla_update_shape(id, p, d, n),
                 World::Place(c) => c.view.vanilla_update_shape(id, p, d, n),
+                World::Finish(_) | World::Event(_) => return Err("super.updateShape 只能在方块的回调里调".into()),
             } as jint)
         })
     })

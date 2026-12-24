@@ -4,18 +4,30 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.item.component.Consumable;
+import net.minecraft.world.item.component.Consumables;
 import net.minecraft.world.item.component.TooltipDisplay;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.ItemLike;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 import net.rmc.Extra;
+import net.rmc.Todo;
 import rmc.bridge.Ids;
 import rmc.bridge.Native;
 
@@ -50,8 +62,64 @@ public class Item implements ItemLike {
         return InteractionResult.PASS;
     }
 
+    /** 吃得下的开始吃，由引擎判断。 */
     public InteractionResult use(Level level, Player player, InteractionHand hand) {
+        if (this.properties.consumable() == null) {
+            return InteractionResult.PASS;
+        }
+        return switch (Native.superUseItem()) {
+            case 2 -> InteractionResult.CONSUME;
+            case 3 -> InteractionResult.FAIL;
+            default -> InteractionResult.PASS;
+        };
+    }
+
+    /** 默认结算（饥饿值、数量减 1）由引擎做，Consumable 带的效果在这里做。只在吃完的回调里有用。 */
+    public ItemStack finishUsingItem(ItemStack itemStack, Level level, LivingEntity entity) {
+        Consumable consumable = this.properties.consumable();
+        if (consumable != null && itemStack.rmcHand() >= 0 && Native.superFinish()) {
+            itemStack.rmcRefresh();
+            consumable.onConsumeEffects().forEach(e -> e.apply(level, itemStack, entity));
+        }
+        return itemStack;
+    }
+
+    public InteractionResult interactLivingEntity(ItemStack itemStack, Player player, LivingEntity target, InteractionHand type) {
         return InteractionResult.PASS;
+    }
+
+    // 下面几个引擎还不会调（rmc.bridge.Commit 启动时写日志），留着让 super 有得调
+
+    public ItemUseAnimation getUseAnimation(ItemStack itemStack) {
+        Consumable consumable = this.properties.consumable();
+        return consumable == null ? ItemUseAnimation.NONE : consumable.animation();
+    }
+
+    public int getUseDuration(ItemStack itemStack, LivingEntity user) {
+        Consumable consumable = this.properties.consumable();
+        return consumable == null ? 0 : consumable.consumeTicks();
+    }
+
+    public boolean releaseUsing(ItemStack itemStack, Level level, LivingEntity entity, int remainingTime) {
+        return false;
+    }
+
+    public void onUseTick(Level level, LivingEntity livingEntity, ItemStack itemStack, int ticksRemaining) {}
+
+    public void inventoryTick(ItemStack itemStack, ServerLevel level, Entity owner, EquipmentSlot slot) {}
+
+    public void hurtEnemy(ItemStack itemStack, LivingEntity mob, LivingEntity attacker) {}
+
+    public void postHurtEnemy(ItemStack itemStack, LivingEntity mob, LivingEntity attacker) {}
+
+    public boolean mineBlock(ItemStack itemStack, Level level, BlockState state, BlockPos pos, LivingEntity owner) {
+        return false;
+    }
+
+    public void onCraftedBy(ItemStack itemStack, Player player) {}
+
+    public boolean isFoil(ItemStack itemStack) {
+        return false;
     }
 
     @Deprecated
@@ -103,6 +171,49 @@ public class Item implements ItemLike {
         @Extra public boolean blockDescription;
         /** 写死的翻译键，null 时由 id 得出。 */
         @Extra public String descriptionId;
+        /** 写了 food 才有。 */
+        @Extra public FoodProperties food;
+        /** 直接用 component(CONSUMABLE, …) 给的，或者 food 的第二个参数；没给时见 {@link #consumable()}。 */
+        @Extra public Consumable consumable;
+        /** 吃完换成什么，null 是不换。 */
+        @Extra public Item convertsTo;
+
+        /** 吃的方式；吃不了的是 null。 */
+        @Extra
+        public Consumable consumable() {
+            return this.consumable != null || this.food == null ? this.consumable : Consumables.DEFAULT_FOOD;
+        }
+
+        public Properties food(FoodProperties foodProperties) {
+            return this.food(foodProperties, Consumables.DEFAULT_FOOD);
+        }
+
+        public Properties food(FoodProperties foodProperties, Consumable consumable) {
+            this.food = foodProperties;
+            this.consumable = consumable;
+            return this;
+        }
+
+        public Properties usingConvertsTo(Item item) {
+            this.convertsTo = item;
+            return this;
+        }
+
+        /** 桥认得的几个组件，别的写一条警告、不管。 */
+        public <T> Properties component(DataComponentType<T> type, T value) {
+            if (type == DataComponents.CONSUMABLE) {
+                this.consumable = (Consumable) value;
+            } else if (type == DataComponents.FOOD) {
+                this.food = (FoodProperties) value;
+            } else if (type == DataComponents.MAX_STACK_SIZE) {
+                this.maxStackSize = (Integer) value;
+            } else if (type == DataComponents.MAX_DAMAGE) {
+                this.maxDamage = (Integer) value;
+            } else {
+                Todo.once("Item.Properties.component(" + type + ")");
+            }
+            return this;
+        }
 
         public Properties setId(ResourceKey<Item> id) {
             this.id = id;

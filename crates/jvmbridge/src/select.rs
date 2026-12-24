@@ -5,7 +5,7 @@ use modjar::ModJar;
 /// jar 要不要桥来跑。
 #[derive(Debug, PartialEq, Eq)]
 pub enum Pick {
-    /// 要跑：带 `@Mod` 的候选类名（点分隔）。常量池里提到这个注解的都算，真正带没带由 Java 那边看。
+    /// 要跑：带 `@Mod`、`@EventBusSubscriber` 的候选类名（点分隔）。常量池里提到注解的都算，真正带没带由 Java 那边看。
     Run(Vec<String>),
     /// 带 Mixin 配置，跳过。
     Mixin,
@@ -16,15 +16,19 @@ pub enum Pick {
 /// 看一个 jar。
 pub fn pick(j: &ModJar) -> Pick {
     let mut entries = Vec::new();
+    let mut any_mod = false;
     for name in j.list("") {
         if !name.ends_with(".class") || name.starts_with("META-INF/") || reserved(&name) {
             continue;
         }
-        if j.read(&name).is_some_and(|b| mentions_mod(&b)) {
+        let Some(b) = j.read(&name) else { continue };
+        let is_mod = mentions_mod(&b);
+        any_mod |= is_mod;
+        if is_mod || mentions(&b, b"Lnet/neoforged/fml/common/EventBusSubscriber;") {
             entries.push(name[..name.len() - ".class".len()].replace('/', "."));
         }
     }
-    if entries.is_empty() {
+    if !any_mod {
         Pick::NotJava
     } else if has_mixin(j) {
         Pick::Mixin
@@ -39,9 +43,12 @@ pub fn reserved(path: &str) -> bool {
 }
 
 fn mentions_mod(class: &[u8]) -> bool {
-    // 常量池里的字符串原样存在类文件里，直接找字节
-    const NEEDLE: &[u8] = b"Lnet/neoforged/fml/common/Mod;";
-    class.windows(NEEDLE.len()).any(|w| w == NEEDLE)
+    mentions(class, b"Lnet/neoforged/fml/common/Mod;")
+}
+
+/// 常量池里的字符串原样存在类文件里，直接找字节。
+fn mentions(class: &[u8], needle: &[u8]) -> bool {
+    class.windows(needle.len()).any(|w| w == needle)
 }
 
 /// 三种写法：`neoforge.mods.toml` 的 `[[mixins]]`、MANIFEST 的 `MixinConfigs`、jar 根目录的 `*.mixins.json`。

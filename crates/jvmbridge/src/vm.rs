@@ -18,6 +18,8 @@ pub struct Vm {
     loader: GlobalRef,
     /// 异常转文字用的类，先装好：出异常时不用再装类。
     errors: GlobalRef,
+    /// 附着线程用的线程组 `SidedThreadGroups.SERVER`；启动到一半时还没有。
+    group: OnceLock<GlobalRef>,
 }
 
 static VM: OnceLock<Vm> = OnceLock::new();
@@ -89,12 +91,18 @@ pub fn start(home: &Path) -> Result<&'static Vm, String> {
         Ok((env.new_global_ref(&loader)?, env.new_global_ref(&errors)?))
     })();
     let (loader, errors) = built.map_err(|e| format!("建类装载器失败：{e}"))?;
-    let _ = VM.set(Vm { vm, loader, errors });
+    let _ = VM.set(Vm { vm, loader, errors, group: OnceLock::new() });
     let v = VM.get().expect("刚放进去");
-    v.run(|env| {
+    let group = v.run(|env| {
         let c = v.class(env, "rmc.bridge.Native")?;
-        env.register_native_methods(&c, &crate::native::methods())
+        env.register_native_methods(&c, &crate::native::methods())?;
+        let c = v.class(env, "net.neoforged.fml.util.thread.SidedThreadGroups")?;
+        let g = env.get_static_field(&c, "SERVER", "Lnet/neoforged/fml/util/thread/SidedThreadGroup;")?.l()?;
+        env.new_global_ref(&g)
     })?;
+    let _ = v.group.set(group);
+    // 建 JVM 的线程在 main 组里：脱离，下次用时带着组重新附着
+    detach(v.vm.get_java_vm_pointer());
     Ok(v)
 }
 
@@ -118,13 +126,56 @@ extern "system" fn loader_bytes<'a>(mut env: JNIEnv<'a>, _: JClass<'a>, name: JS
     r.ok().flatten().unwrap_or_else(null)
 }
 
+/// 让当前线程脱离 JVM。线程上不能还有 Java 的调用。
+fn detach(vm: *mut jni::sys::JavaVM) {
+    // SAFETY：JVM 不销毁，指针一直有效；没附着的线程调它什么都不做
+    unsafe {
+        if let Some(f) = (**vm).DetachCurrentThread {
+            f(vm);
+        }
+    }
+}
+
+/// 线程退出时脱离，不然 JVM 里一直留着这个线程。
+struct Attached(*mut jni::sys::JavaVM);
+
+impl Drop for Attached {
+    fn drop(&mut self) {
+        detach(self.0);
+    }
+}
+
+thread_local! {
+    static ATTACHED: std::cell::RefCell<Option<Attached>> = const { std::cell::RefCell::new(None) };
+}
+
 impl Vm {
+    /// 把当前线程附着成守护线程，线程组是 `SidedThreadGroups.SERVER`（compat-bridge-2 design.md D9）：
+    /// MCreator 的模组靠线程组判断是不是服务端。jni 库的附着函数给不了线程组，所以直接调 JNI。
+    fn attach(&self) -> Result<JNIEnv<'_>, String> {
+        let vm = self.vm.get_java_vm_pointer();
+        let group = self.group.get().map_or(std::ptr::null_mut(), |g| g.as_obj().as_raw());
+        let mut args = jni::sys::JavaVMAttachArgs { version: JNI_VERSION_10, name: std::ptr::null_mut(), group };
+        let mut env: *mut c_void = std::ptr::null_mut();
+        // SAFETY：指针来自建好的 JVM，参数照 jni.h，在调用期间都活着；group 是全局引用或 null
+        let code = unsafe {
+            let f = (**vm).AttachCurrentThreadAsDaemon.ok_or("JVM 没有 AttachCurrentThreadAsDaemon")?;
+            f(vm, &mut env, (&raw mut args).cast())
+        };
+        if code != JNI_OK {
+            return Err(format!("线程附着不到 JVM：返回 {code}"));
+        }
+        ATTACHED.with(|a| *a.borrow_mut() = Some(Attached(vm)));
+        // SAFETY：刚附着成功给的
+        unsafe { JNIEnv::from_raw(env.cast()) }.map_err(|e| format!("线程附着不到 JVM：{e}"))
+    }
+
     /// 在当前线程上跑一段（没附着的先附着成守护线程，之后一直附着），局部引用用完就放。
     /// Java 抛的异常清掉，换成含类名、信息和调用栈的文字。
     pub fn run<R>(&self, f: impl FnOnce(&mut JNIEnv) -> jni::errors::Result<R>) -> Result<R, String> {
         let mut env = match self.vm.get_env() {
             Ok(e) => e,
-            Err(_) => self.vm.attach_current_thread_as_daemon().map_err(|e| format!("线程附着不到 JVM：{e}"))?,
+            Err(_) => self.attach()?,
         };
         env.with_local_frame(16, |env| {
             let r = f(env);

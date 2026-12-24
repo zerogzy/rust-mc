@@ -1,11 +1,11 @@
 package rmc.bridge;
 
 /** 把异常写成日志里的一段文字。 */
-final class Errors {
+public final class Errors {
     private Errors() {}
 
     /** 异常类名、信息和最上面几层调用；有原因的接着写原因。 */
-    static String text(Throwable t) {
+    public static String text(Throwable t) {
         StringBuilder s = new StringBuilder();
         for (int depth = 0; t != null && depth < 4; depth++) {
             if (depth > 0) {

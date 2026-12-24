@@ -71,7 +71,8 @@ impl Cause {
         matches!(self, Cause::Fall | Cause::Stalagmite | Cause::OnFire | Cause::Drown | Cause::InWall | Cause::Starve | Cause::Freeze | Cause::Void | Cause::Magic | Cause::Wall | Cause::Generic)
     }
 
-    fn id(self) -> &'static str {
+    /// 原版 `DamageType` 的 message id。
+    pub fn id(self) -> &'static str {
         match self {
             Cause::Fall => "fall",
             Cause::Stalagmite => "stalagmite",

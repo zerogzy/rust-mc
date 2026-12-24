@@ -12,10 +12,13 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemUseAnimation;
+import net.minecraft.world.item.component.Consumable;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DoorBlock;
@@ -69,6 +72,13 @@ final class Commit {
         });
         if (!ignored.isEmpty()) {
             Native.log(0, "模组 " + modId + " 的方块重写了引擎还不会调的方法：" + String.join("、", ignored));
+        }
+        TreeSet<String> ignoredItems = new TreeSet<>();
+        for (Item item : c.items().values()) {
+            ITEM_IGNORED.stream().filter(m -> overridden(item.getClass(), m)).forEach(ignoredItems::add);
+        }
+        if (!ignoredItems.isEmpty()) {
+            Native.log(0, "模组 " + modId + " 的物品重写了引擎还不会调的方法：" + String.join("、", ignoredItems));
         }
         c.tabs().forEach((path, tab) -> {
             List<Item> list = new ArrayList<>();
@@ -219,6 +229,43 @@ final class Commit {
         }
     }
 
+    /** 引擎会回调的物品方法，位置就是位（Rust 的 item::over）。 */
+    private static final List<String> ITEM_CALLED = List.of("finishUsingItem", "use", "useOn", "interactLivingEntity", "appendHoverText");
+
+    /** 引擎不会调的物品方法，模组重写了就在日志里说一声。 */
+    private static final List<String> ITEM_IGNORED = List.of(
+            "inventoryTick", "hurtEnemy", "postHurtEnemy", "mineBlock", "releaseUsing", "onUseTick", "getUseAnimation", "getUseDuration", "isFoil",
+            "onCraftedBy", "getName", "canAttackBlock", "canDestroyBlock", "isCorrectToolForDrops", "getDestroySpeed", "isBarVisible", "getBarWidth", "getBarColor");
+
+    private static int overrides(Item item) {
+        int out = 0;
+        for (int i = 0; i < ITEM_CALLED.size(); i++) {
+            if (overridden(item.getClass(), ITEM_CALLED.get(i))) {
+                out |= 1 << i;
+            }
+        }
+        Consumable eat = item.properties.consumable();
+        // 吃完的效果在 Java 的 Item.finishUsingItem 里做
+        return eat != null && !eat.onConsumeEffects().isEmpty() ? out | 1 : out;
+    }
+
+    /** FoodProperties 存的是算好的饱和，引擎要系数：找一个乘回去正好相等的。 */
+    static float modifier(FoodProperties f) {
+        if (f.nutrition() == 0) {
+            if (f.saturation() != 0.0F) {
+                Native.log(1, "食物的营养是 0、饱和是 " + f.saturation() + "，引擎里表示不了，饱和算 0");
+            }
+            return 0.0F;
+        }
+        float m = f.saturation() / (f.nutrition() * 2.0F);
+        for (float x : new float[] {m, Math.nextUp(m), Math.nextDown(m)}) {
+            if (f.nutrition() * x * 2.0F == f.saturation()) {
+                return x;
+            }
+        }
+        return m;
+    }
+
     /** 注册到引擎里；这一步只有本地方法调用。 */
     void commit() {
         Map<Block, Integer> bases = new IdentityHashMap<>();
@@ -241,7 +288,14 @@ final class Commit {
                 }
             }
             Item.Properties p = item.properties;
-            int id = Native.registerItem(path, base, p.maxStackSize, p.maxDamage, p.blockDescription);
+            Consumable eat = p.consumable();
+            // 只有 Consumable、没有食物数值的：营养 0，随时能吃
+            FoodProperties food = p.food != null ? p.food : new FoodProperties(0, 0.0F, true);
+            int[] ints = {base, p.maxStackSize, p.maxDamage, flag(p.blockDescription), overrides(item), flag(eat != null),
+                    food.nutrition(), flag(food.canAlwaysEat()), flag(eat != null && eat.animation() == ItemUseAnimation.DRINK)};
+            float[] nums = {modifier(food), eat == null ? 0.0F : eat.consumeSeconds()};
+            // Item.toString 是完整 id
+            int id = Native.registerItem(path, ints, nums, p.convertsTo == null ? "" : p.convertsTo.toString());
             if (id >= 0) {
                 Ids.bindItem(item, id);
             }

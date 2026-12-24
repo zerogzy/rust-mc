@@ -75,6 +75,10 @@ public class SoundEvents {
     public static final SoundEvent STONE_PLACE = event("block.stone.place");
     public static final SoundEvent WOOD_PLACE = event("block.wood.place");
     public static final Holder.Reference<SoundEvent> SHOVEL_FLATTEN = holder("item.shovel.flatten");
+    public static final Holder.Reference<SoundEvent> GENERIC_DRINK = holder("entity.generic.drink");
+    public static final Holder.Reference<SoundEvent> GENERIC_EAT = holder("entity.generic.eat");
+    public static final Holder.Reference<SoundEvent> HONEY_DRINK = holder("item.honey_bottle.drink");
+    public static final Holder.Reference<SoundEvent> OMINOUS_BOTTLE_DISPOSE = holder("item.ominous_bottle.dispose");
     public static final SoundEvent UI_STONECUTTER_TAKE_RESULT = event("ui.stonecutter.take_result");
 
     private static SoundEvent event(String name) {

@@ -10,7 +10,12 @@ public class Items {
     /** 引擎的物品编号里没有空气，这里自己建。 */
     public static final Item AIR =
             new Item(new Item.Properties().setId(ResourceKey.create(Registries.ITEM, Identifier.withDefaultNamespace("air"))));
+    public static final Item BOWL = Ids.item("minecraft:bowl");
     public static final Item BUCKET = Ids.item("minecraft:bucket");
+    public static final Item COBBLESTONE = Ids.item("minecraft:cobblestone");
+    public static final Item DIAMOND = Ids.item("minecraft:diamond");
+    public static final Item GOLD_INGOT = Ids.item("minecraft:gold_ingot");
+    public static final Item STICK = Ids.item("minecraft:stick");
     public static final Item GLASS_BOTTLE = Ids.item("minecraft:glass_bottle");
     /** 引擎里没有药水：建一个不在引擎里的，拿它比较（is）得到否，和手里没有药水一样。 */
     public static final Item POTION = Native.itemByName("minecraft:potion") >= 0

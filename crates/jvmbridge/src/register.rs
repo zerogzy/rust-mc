@@ -1,6 +1,7 @@
 //! 把 Java 收集好的内容注册到模组接口（design.md D7、D8）。
 
 use crate::block::{JavaBlock, StateData};
+use crate::item::JavaItem;
 use crate::native::PUSH;
 use crate::vm;
 use jni::objects::JValue;
@@ -12,7 +13,7 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicU32;
 use world::BlockId;
 use world::Identifier;
-use world::blocks::{BlockProps, Box6, CreativeTab, ItemProps, Property, Push, SoundType};
+use world::blocks::{BlockProps, Box6, CreativeTab, FoodProps, ItemProps, Property, Push, SoundType};
 
 /// 引擎里有行为的原版方块类：类链里有它们的模组方块走引擎那个类的行为（design.md D8）。
 pub const ENGINE_CLASSES: &[&str] = &["TrapDoorBlock", "DoorBlock", "FenceBlock", "FenceGateBlock", "StairBlock", "SlabBlock", "WallBlock", "IronBarsBlock"];
@@ -68,9 +69,20 @@ pub fn init(r: &mut Registrar) {
         // 收集阶段都过了，这里出错是桥自己的问题；已经注册的留着，游戏照常启动
         world::log::error(format!("模组 {id} 注册到一半出错：{e}"));
     }
+    let first = crate::is_first(id);
+    if let Err(e) = crate::event::subscribe(r, id, first) {
+        world::log::error(format!("模组 {id} 的事件监听装不上：{e}"));
+    }
+    if first {
+        r.on_config_dir(|_| {
+            if let Err(e) = crate::event::lifecycle() {
+                world::log::error(format!("兼容桥：启动阶段的事件出错：{e}"));
+            }
+        });
+    }
 }
 
-fn with<R>(f: impl FnOnce(&mut Registrar) -> R) -> Result<R, String> {
+pub fn with<R>(f: impl FnOnce(&mut Registrar) -> R) -> Result<R, String> {
     let p = CURRENT.get().ok_or("只能在注册时调")?;
     // SAFETY：`init` 期间有效，同一线程，`f` 里不会再进 Java
     Ok(f(unsafe { &mut *p }))
@@ -152,22 +164,52 @@ pub fn block(d: BlockDef) -> Result<Option<(u16, BlockId)>, String> {
     })
 }
 
-/// 注册一个物品，`base` 是放下去的方块（本模组的）的第一个状态。返回背包编号，注册不上是 -1。
-pub fn item(path: &str, base: Option<BlockId>, max_stack: i32, durability: i32, block_name: bool) -> Result<i32, String> {
+/// `Native.registerItem` 的参数，各数的意思见那边。
+pub struct ItemDef {
+    pub path: String,
+    pub ints: Vec<i32>,
+    pub nums: Vec<f32>,
+    pub converts_to: String,
+}
+
+/// 注册一个物品。返回背包编号，注册不上是 -1。
+pub fn item(d: ItemDef) -> Result<i32, String> {
+    let path = &d.path;
+    let bad = || format!("物品 {path} 的参数个数不对");
+    let [base, max_stack, durability, block_name, overrides, edible, nutrition, always, drink] = d.ints[..] else { return Err(bad()) };
+    let [modifier, seconds] = d.nums[..] else { return Err(bad()) };
     let mut p = ItemProps::of().stacks_to(max_stack.clamp(1, 99) as u8);
     if durability > 0 {
         p = p.durability(durability.min(u16::MAX as i32) as u16);
     }
-    if block_name {
+    if block_name != 0 {
         p = p.use_block_description_prefix();
     }
-    let key = match base {
-        Some(b) => {
-            let k = KEYS.with_borrow(|k| k.iter().find(|k| k.default == b).copied()).ok_or_else(|| format!("物品 {path} 的方块不是这个模组注册的"))?;
-            with(|r| r.block_item_named(path, k, p))?
+    if edible != 0 {
+        let food = FoodProps::of(nutrition, modifier);
+        p = p.food(if always != 0 { food.always_edible() } else { food }).consume_seconds(seconds);
+        if drink != 0 {
+            p = p.drink();
         }
-        None => with(|r| r.item(path, p))?,
+    }
+    if !d.converts_to.is_empty() {
+        p.using_converts_to = Some(Identifier::parse(&d.converts_to).map_err(|e| format!("物品 {path} 吃完换成的 {} 不合法：{}", d.converts_to, e.0))?);
+    }
+    let block = match BlockId::try_from(base) {
+        Ok(b) => Some(KEYS.with_borrow(|k| k.iter().find(|k| k.default == b).copied()).ok_or_else(|| format!("物品 {path} 的方块不是这个模组注册的"))?),
+        Err(_) => None,
     };
+    let key = with(|r| {
+        let key = match block {
+            Some(k) => r.block_item_named(path, k, p),
+            None => r.item(path, p),
+        };
+        if overrides != 0 {
+            let id = format!("{}:{path}", r.mod_id());
+            r.behave(key, JavaItem { id, overrides: overrides as u32, failed: AtomicU32::new(0) });
+        }
+        key
+    })?;
     Ok(if key == ItemKey::NONE { -1 } else { key.item as i32 })
 }
 
