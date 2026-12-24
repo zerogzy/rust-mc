@@ -86,12 +86,13 @@ impl App {
             list.push(([x, 64, 8], source));
             list.push(([x, 65, 11], source));
         }
+        list.push(([0, 66, -7], r.default_of("glass").unwrap_or(AIR))); // 垫脚，机位不会掉下去
         self.streamer.set_blocks(&list);
         self.fx.world.items.clear(); // 测试世界开局撒在地上的
         let c = &mut self.camera;
         c.player.set_mode(GameMode::Creative);
         c.player.flying = true;
-        aim(c, DVec3::new(0.5, 67.5, -7.0), DVec3::new(0.5, 64.0, 4.5));
+        aim(c, DVec3::new(0.5, 67.0, -6.5), DVec3::new(0.5, 64.0, 4.5));
     }
 
     pub(crate) fn fluid_play_start(&mut self, step: &str) {
