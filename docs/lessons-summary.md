@@ -27,6 +27,8 @@
 - PowerShell 脚本：`try` 只包住确实会失败的那一句，`catch` 里认不出的异常照样抛；`param` 前加 `[CmdletBinding()]`，拼错的参数名才会报错；每个检查分支用变异让它真的触发一次。
 - `cmd start /affinity /high` 刚起来的进程可能先是 High、亲和性还没设上：读到对不上先隔一会儿重读，别只读一次就报错；`cmd /c start /wait` 进程的退出码总是 0，exe 的退出码在 ERRORLEVEL 里，用 `cmd /v:on /c start ... & exit !errorlevel!` 带出来。没查实的原因写成猜测。
 - 全机 CPU 忙不忙用 `GetSystemTimes` 量，不按进程的 `TotalProcessorTime` 加总（中途退出的进程会把差值减成 0）；两种量法的数差一倍多，阈值不能混用。PowerShell 的 `[math]::Max(0, 3.7)` 得 4，写 `0.0`。
+- `cargo test` 里 `--bins` 对所有 `-p` 生效，库包会被整个滤掉、不报错：`-p client --bins` 单独一条，库包另一条；数 `test result` 的行数。
+- 用截图判断四肢、手持物的姿势，从正面或侧面截，或者在测试里断言数值；背后的截图只看位置。
 
 ## 设计和审查
 
@@ -43,6 +45,7 @@
 - 导出方块属性前先查原版判断有没有用到标签；用到的在 `Dump.java` 里自己按标签算，导出后和原版对照。
 - 写"照 26.3 的 X"带具体数值、编号、名字时先查参考源码，不凭旧版本印象：26.3 的键码是 USB HID 用法码（W 26、E 8、左 Shift 225），鼠标键是 1 左 2 中 3 右，按键分类是 `KeyMapping.Category` 里的 id。
 - 加模组（哪怕只有物品）后每组编 release 客户端 `--offscreen` 起一次：GPU 资源有一次性上传的上限（四边形表 64 MB 暂存），单项测试撞不到；大表上传分块写。
+- 接新的试点 jar 后起一次客户端，在日志里搜模组 id，确认没有"读不到"之类的行：mods.toml 表头可能带注释（`[[mods]] #mandatory`），认不出时整个 jar 被悄悄跳过。
 
 ## 排优先级
 

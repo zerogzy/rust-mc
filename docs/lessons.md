@@ -220,3 +220,21 @@
 - 现象：mod-item-blockentity 加上 `ls_spooky_foods`（14 个物品、没有方块）以后，release 客户端 `--offscreen` 一启动就在 `crates/gfx/src/terrain.rs` 的 `assert!(quad_bytes <= STAGING_PER_FRAME * 2)` 崩掉。单项测试、场景测试都过，因为它们不建 GPU 资源。去掉这个模组（只带 `incontrol,mcwwindows`）不崩。
 - 原因：地形的四边形表（所有方块、物品模型的四边形）启动时一次写进 64 MB（`STAGING_PER_FRAME * 2`）的暂存缓冲再拷到显存。vanilla-parity 合回后，原版加已有模组的表已经贴着 64 MB，再多 14 个物品模型就超了。上限是一次性上传的写法带来的，不是显存或格式的限制，增长到哪个模组都会撞上，和这个模组本身无关。
 - 做法：一次性上传大表时按暂存缓冲的大小分块写、分块拷（`95b0413`），不靠断言卡总量。加模组（哪怕只有物品）的变更，实施完一组就编 release 客户端带 `--offscreen --preset 上次` 起一次，不等到收尾的端到端；只跑单项测试发现不了 GPU 资源的上限。
+
+## 2026-12-24 `cargo test` 同时给几个 `-p` 又带 `--bins`，库包的测试一个都没跑
+
+- 现象：mod-client-render 合完 main 以后跑 `cargo test -p client --bins -p modapi -p carryon -p modlist -p modtest`，输出只有一行 `263 passed`，乍一看像是全过了。数一下才发现那是 client 一个包的数；modapi、carryon、modlist、modtest 是库包，它们的单元测试和 `tests/` 下的场景测试都没跑。
+- 原因：`--bins` 这类目标选择对命令里所有的 `-p` 都生效，不是只管紧挨着的那个包。库包没有 bin 目标，被整个滤掉，cargo 也不报错。
+- 做法：要跑 client 的 bin 测试，就单独一条 `cargo test -p client --bins`；库包另写一条 `cargo test -p a -p b`，不带目标选择。看结果时数 `test result` 的行数，和包、测试目标的个数对一下。
+
+## 2026-12-24 模组 jar 的 mods.toml 表头后面带注释，整个 jar 被悄悄跳过
+
+- 现象：mod-client-render 用 debug 客户端截 Carry On 的测试视图时，日志里有一行"carryon 的 neoforge.mods.toml 里没有 [[mods]] 的 modId"，Carry On 的语言文件一条都没读到。单项测试和场景测试都过了，因为它们不读 jar 里的语言文件。
+- 原因：Carry On 26.3 的 jar 里，表头写的是 `[[mods]] #mandatory`。`modjar::parse_mods_toml` 拿整行和 `[[mods]]` 比是否相等，带了注释就认不出来。认不出来只写一行日志，不报错。
+- 做法：解析 TOML 表头前先去掉 `#` 后面的注释（`d6a90c0`）。接新的试点 jar 时，起一次客户端，在日志里搜这个模组的 id，确认没有"读不到""没有"之类的行；只看测试通过不够。
+
+## 2026-12-24 从背后截图判断手臂姿势，以为模组的姿势处理器没生效
+
+- 现象：mod-client-render 截 `carry:block3`（第三人称、从背后看搬着箱子）时，看不出两条手臂往前端着，以为 `setup_anim` 在运行时没被调到。为此临时加了打印和测试，确认处理器被调到了、`x_rot` 是 -1，花了一段时间才想到要换个角度看。从正面截一张（`carry:block5`），手臂确实端着。
+- 原因：从背后、略高的角度看，往前抬的手臂被身体和箱子挡住，在画面上和垂着的手臂差不多。
+- 做法：用截图判断四肢、手持物的姿势时，先从正面或侧面截，或者直接在测试里断言姿势的数值；从背后看的截图只用来确认位置，不用来判断姿势。怀疑"处理器没调到"时，先查有没有现成的场景测试已经断言了它被调用。
