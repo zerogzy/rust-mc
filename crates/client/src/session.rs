@@ -55,9 +55,9 @@ pub struct Opened {
 /// `loaded` = None：不读写存档（基准、自测）。
 pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, dir: &str, ents: &mut crate::entities::World) -> Opened {
     let loaded_or_new = loaded.is_some() || new.is_some();
-    let (sv, saved, edits, old_regions) = match loaded {
-        Some(l) => (Some(l.save), l.world, l.edits, l.old_regions),
-        None => (None, None, Default::default(), Vec::new()),
+    let (sv, saved, edits, old_regions, mut generated) = match loaded {
+        Some(l) => (Some(l.save), l.world, l.edits, l.old_regions, l.generated),
+        None => (None, None, Default::default(), Vec::new(), Default::default()),
     };
     let seed = saved.as_ref().map(|w| w.seed).or(new.map(|n| n.seed)).unwrap_or(cfg.seed);
     let name = match (&saved, new) {
@@ -72,7 +72,11 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     };
     earth::net::cancel();
     let bare = saved.as_ref().map(|w| w.bare.clone()).unwrap_or_default();
-    let terrain = save::terrain(earth, &bare);
+    let terrain = save::terrain_with(earth, &bare, &generated);
+    // 从现在起新生成的列算现在这组地物；超平坦没有地物，不记（mod-worldgen design.md D6）
+    if earth.is_some() {
+        generated.set_current(terrain.feature_set());
+    }
     // 跑分：等数据下到，镜头放在地面上方
     let bench_y = cfg.bench.then(|| loop {
         match terrain.grounds(0, 0, 1, 1) {
@@ -92,6 +96,7 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         w.level.restore(&mut lv, &edits);
     }
     streamer.load_edits(edits);
+    streamer.generated = generated;
     // 旧版本的区域文件下次保存时整个重写（规格「旧存档再保存」）
     streamer.dirty_regions.extend(old_regions);
     let lod = LodStreamer::new(terrain.clone(), ((cfg.view - 1) * 16) as f32, cfg.lod_levels, cfg.pools.clone());

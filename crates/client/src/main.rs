@@ -46,6 +46,8 @@ mod testkit;
 #[cfg(test)]
 mod scenario_mod_events;
 #[cfg(test)]
+mod scenario_mod_worldgen_save;
+#[cfg(test)]
 mod scenario_content_registry;
 #[cfg(test)]
 mod scenario_block_behavior;

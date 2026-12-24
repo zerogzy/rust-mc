@@ -4,6 +4,8 @@
 //!   格式（小端）："MCSV"、版本 u32、方块名表（u32 个数，每个 u16 长度 + UTF-8）、列数 u32、
 //!   每列 cx i32、cz i32、个数 u32、（列内下标 u32 = x | z<<4 | y<<8，名表序号 u16）…，最后 CRC32。
 //!   方块按名字（带属性）存，只列用到的；以后编号变了旧存档也能读，去掉了的方块当空气。
+//! - `generated.json`（只有真实地球世界有）：哪些列生成过、那时有哪些模组的地物（world 的 generated.rs）。没有它的旧存档，
+//!   玩家改过的列当作在没有地物时生成的。
 //!
 //! 写法：后台线程先写 `.tmp` 并落盘，再把旧文件改名成 `.bak`，最后把 `.tmp` 改名成正式文件。
 //! 中途断电最多丢这一次保存：读的时候正式文件缺失或校验不过就用 `.bak`。
@@ -24,6 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
+use world::generated::Generated;
 use world::stream::ColumnEdits;
 
 /// 1 = 世界高 256，列内下标是 u16；2 = 高 2048，下标 u32；3 = 方块和物品写完整 id（`命名空间:路径`，
@@ -53,11 +56,37 @@ impl EarthData {
 
 /// 按选地建地形；None = 超平坦。bare = 不长自然植被的列。
 pub fn terrain(e: Option<EarthData>, bare: &[Col]) -> Arc<world::terrain_gen::Terrain> {
+    terrain_with(e, bare, &Default::default())
+}
+
+/// 同 [`terrain`]，`generated` = 哪些列以前生成过，里面只放那时候有的模组地物（mod-worldgen design.md D6）。
+pub fn terrain_with(e: Option<EarthData>, bare: &[Col], generated: &Generated) -> Arc<world::terrain_gen::Terrain> {
     use world::terrain_gen::Terrain;
+    #[cfg(test)]
+    if e.is_some()
+        && let Some((stub, table)) = STUB.with(|s| s.borrow().clone())
+    {
+        return Arc::new(Terrain::stub(stub, table, generated));
+    }
     Arc::new(match e {
-        Some(e) => Terrain::earth(earth::Earth::new(earth::Params { lat: e.lat, lon: e.lon, scale: e.scale }), bare.iter().copied()),
+        Some(e) => {
+            let earth = earth::Earth::new(earth::Params { lat: e.lat, lon: e.lon, scale: e.scale });
+            Terrain::with_features(earth, bare.iter().copied(), world::worldgen::installed(), generated)
+        }
         None => Terrain::Flat,
     })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// 测试用：[`terrain`] 建真实地球时换成这个平地和地物表，不下载数据（mod-worldgen design.md D8）。
+    static STUB: std::cell::RefCell<Option<(world::terrain_gen::Stub, Option<Arc<world::worldgen::Table>>)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// 本线程之后打开的真实地球世界都用这个平地和地物表（None = 没装带地物的模组）。
+#[cfg(test)]
+pub fn stub_for_test(stub: world::terrain_gen::Stub, table: Option<Arc<world::worldgen::Table>>) {
+    STUB.with(|s| *s.borrow_mut() = Some((stub, table)));
 }
 
 type Col = (i32, i32);
@@ -941,12 +970,17 @@ impl WorldData {
 struct Job {
     regions: Vec<(Region, Vec<(Col, Arc<ColumnEdits>)>)>,
     world: WorldData,
+    /// `generated.json` 的内容；上次存档以后没变化是 None。
+    generated: Option<Generated>,
 }
+
+/// 没写成的：区域，和 `generated.json`。
+type Failed = (Vec<Region>, bool);
 
 pub struct Save {
     tx: Option<Sender<Job>>,
-    /// 没写成功的区域，下次再写。
-    failed: Receiver<Vec<Region>>,
+    /// 没写成功的，下次再写。
+    failed: Receiver<Failed>,
     worker: Option<JoinHandle<()>>,
     /// 占住这个世界，另一个窗口打开时不会互相覆盖。
     _lock: fs::File,
@@ -959,6 +993,8 @@ pub struct Loaded {
     pub edits: HashMap<Col, Arc<ColumnEdits>>,
     /// 版本低于 [`VERSION`] 的区域文件（旧存档）：下次保存时整个重写成新版本（规格「旧存档再保存」），玩家没动过的也写。
     pub old_regions: Vec<(i32, i32)>,
+    /// 哪些列生成过（mod-worldgen design.md D6）。
+    pub generated: Generated,
 }
 
 /// 打开（或新建）一个世界。失败时说明原因，这次就不保存。
@@ -1003,13 +1039,31 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
         w.bare.sort();
     }
 
+    let gpath = dir.join("generated.json");
+    let recorded = read(&gpath, |b| Generated::decode(b).map_err(Fail::Damaged)).unwrap_or_else(|e| {
+        world::log::warn(format!("{e}；按没有这份记录的旧存档处理：玩家改过的区块当作已经生成过"));
+        None
+    });
+    let generated = match (recorded, &world) {
+        (Some(g), _) => g,
+        (None, Some(w)) if w.earth.is_some() => Generated::legacy(edits.keys().copied()),
+        _ => Generated::default(),
+    };
+
     let (tx, rx) = channel::<Job>();
-    let (ftx, failed) = channel();
+    let (ftx, failed) = channel::<Failed>();
     let worker = std::thread::Builder::new()
         .name("save".into())
         .spawn(move || {
             while let Ok(job) = rx.recv() {
                 let mut bad = Vec::new();
+                let unrecorded = job.generated.is_some_and(|g| match write(&gpath, &g.encode()) {
+                    Ok(()) => false,
+                    Err(e) => {
+                        eprintln!("存档失败（generated.json）：{e}");
+                        true
+                    }
+                });
                 for (r, cols) in job.regions {
                     if let Err(e) = write(&rdir.join(format!("r.{}.{}.bin", r.0, r.1)), &encode(&cols)) {
                         eprintln!("存档失败（区域 {} {}）：{e}", r.0, r.1);
@@ -1020,13 +1074,13 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
                 if let Err(e) = &ok {
                     eprintln!("存档失败（world.json）：{e}");
                 }
-                if !bad.is_empty() || ok.is_err() {
-                    let _ = ftx.send(bad);
+                if !bad.is_empty() || unrecorded || ok.is_err() {
+                    let _ = ftx.send((bad, unrecorded));
                 }
             }
         })
         .map_err(|e| e.to_string())?;
-    Ok(Loaded { save: Save { tx: Some(tx), failed, worker: Some(worker), _lock: lock, error: false }, world, edits, old_regions })
+    Ok(Loaded { save: Save { tx: Some(tx), failed, worker: Some(worker), _lock: lock, error: false }, world, edits, old_regions, generated })
 }
 
 impl Save {
@@ -1043,16 +1097,18 @@ impl Save {
                 }
             }
         }
+        let generated = std::mem::take(&mut streamer.generated.dirty).then(|| streamer.generated.clone());
         if let Some(tx) = &self.tx {
-            let _ = tx.send(Job { regions: regions.into_iter().collect(), world });
+            let _ = tx.send(Job { regions: regions.into_iter().collect(), world, generated });
         }
     }
 
     /// 收上次的写入结果：没写成的区域重新标记，下次再试。
     pub fn poll(&mut self, streamer: &mut world::stream::Streamer) {
-        while let Ok(bad) = self.failed.try_recv() {
+        while let Ok((bad, unrecorded)) = self.failed.try_recv() {
             self.error = true;
             streamer.dirty_regions.extend(bad);
+            streamer.generated.dirty |= unrecorded;
         }
     }
 
@@ -1428,7 +1484,7 @@ pub(crate) mod testkit {
             regions.entry(region_of(c)).or_default().push((c, e.clone()));
         }
         if let Some(tx) = &l.save.tx {
-            tx.send(Job { regions: regions.into_iter().collect(), world }).map_err(|e| e.to_string())?;
+            tx.send(Job { regions: regions.into_iter().collect(), world, generated: None }).map_err(|e| e.to_string())?;
         }
         l.save.finish();
         if l.save.failed.try_recv().is_ok() { Err("存档没写成".into()) } else { Ok(()) }
