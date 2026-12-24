@@ -131,29 +131,37 @@ impl Registrar<'_> {
 }
 
 /// 一个气候带回答群系修改器的问题（design.md D11）。
-struct BandLookup<'a> {
-    band: Band,
+pub(super) struct BandLookup<'a> {
+    pub(super) band: Band,
     /// 群系标签文件：标签全名 → 里面的值（`#标签` 或群系名）。
-    tags: &'a HashMap<String, Vec<String>>,
-    types: &'a [EntityType],
+    pub(super) tags: &'a Tags,
+    pub(super) types: &'a [EntityType],
 }
 
+/// 标签文件：标签全名 → 里面的值（`#标签` 或名字），没有展开。
+pub(super) type Tags = HashMap<String, Vec<String>>;
+
 impl BandLookup<'_> {
-    fn is_in_at(&self, tag: &str, depth: u32) -> bool {
+    /// `also`：这个带另外算在里面的标签（NeoForge 自带的修改器用，见 `worldgen.rs`）。
+    pub(super) fn is_in_with(&self, tag: &str, also: &[&str]) -> bool {
+        self.is_in_at(tag, also, 0)
+    }
+
+    fn is_in_at(&self, tag: &str, also: &[&str], depth: u32) -> bool {
         // 群系名（不带 #）：引擎没有群系，哪个带都不是
         let Some(t) = tag.strip_prefix('#') else { return false };
         let t = if t.contains(':') { t.to_string() } else { format!("minecraft:{t}") };
-        if self.band.tags().contains(&t.as_str()) {
+        if self.band.tags().contains(&t.as_str()) || also.contains(&t.as_str()) {
             return true;
         }
         // 标签文件里引用自己的，到 16 层就当不在
-        depth < 16 && self.tags.get(&t).is_some_and(|vs| vs.iter().any(|v| self.is_in_at(v, depth + 1)))
+        depth < 16 && self.tags.get(&t).is_some_and(|vs| vs.iter().any(|v| self.is_in_at(v, also, depth + 1)))
     }
 }
 
 impl BiomeLookup for BandLookup<'_> {
     fn is_in(&self, tag: &str) -> bool {
-        self.is_in_at(tag, 0)
+        self.is_in_at(tag, &[], 0)
     }
 
     fn entity(&self, id: &str) -> Option<EntityKey> {
@@ -166,19 +174,15 @@ impl BiomeLookup for BandLookup<'_> {
     }
 }
 
-/// 读 jar 里的群系修改器和群系标签，建自然生成名单（`build_all` 调）。没有模组加生成项时是 None。
-pub(super) fn spawn_table(modifiers: &[(Identifier, BiomeModifierFn)], types: &[EntityType], jars: &modjar::Jars) -> Option<SpawnTable> {
-    let files = jars.data_files("neoforge/biome_modifier");
-    if files.is_empty() {
-        return None;
-    }
-    let mut tags: HashMap<String, Vec<String>> = HashMap::new();
-    for f in jars.data_files("tags/worldgen/biome") {
+/// 读 jar 的 `data/*/tags/<registry>/`。
+pub(super) fn read_tags(jars: &modjar::Jars, registry: &str) -> Tags {
+    let mut tags = Tags::new();
+    for f in jars.data_files(&format!("tags/{registry}")) {
         let id = format!("{}:{}", f.namespace, f.path);
         let json: serde_json::Value = match serde_json::from_slice(modjar::strip_bom(&f.bytes)) {
             Ok(j) => j,
             Err(e) => {
-                world::log::warn(format!("群系标签 data/{}/tags/worldgen/biome/{}.json（{}）读不了：{e}", f.namespace, f.path, f.jar));
+                world::log::warn(format!("标签 data/{}/tags/{registry}/{}.json（{}）读不了：{e}", f.namespace, f.path, f.jar));
                 continue;
             }
         };
@@ -189,6 +193,19 @@ pub(super) fn spawn_table(modifiers: &[(Identifier, BiomeModifierFn)], types: &[
         }
         list.extend(values.map(str::to_string));
     }
+    tags
+}
+
+/// 读 jar 里的群系修改器和群系标签，建自然生成名单（`build_all` 调）。没有模组加、删生成项时是 None。
+pub(super) fn spawn_table(modifiers: &[(Identifier, BiomeModifierFn)], types: &[EntityType], jars: &modjar::Jars) -> Option<SpawnTable> {
+    let files = jars.data_files("neoforge/biome_modifier");
+    if files.is_empty() {
+        return None;
+    }
+    let tags = read_tags(jars, "worldgen/biome");
+    let entity_tags = read_tags(jars, "entity_type");
+    // `neoforge:remove_spawns` 要删的，全部加完再删
+    let mut gone: [Vec<Kind>; 5] = Default::default();
     let mut table = SpawnTable::default();
     for f in files {
         let where_ = format!("data/{}/neoforge/biome_modifier/{}.json（{}）", f.namespace, f.path, f.jar);
@@ -200,28 +217,32 @@ pub(super) fn spawn_table(modifiers: &[(Identifier, BiomeModifierFn)], types: &[
             }
         };
         let ty = json.get("type").and_then(|t| t.as_str()).unwrap_or("");
-        let Some(&(_, parse)) = modifiers.iter().find(|m| m.0.as_str() == ty) else {
+        let result = if super::worldgen::is_builtin(ty) {
+            super::worldgen::spawns(ty, &json, &where_, &tags, &entity_tags, types, &mut gone)
+        } else if let Some(&(_, parse)) = modifiers.iter().find(|m| m.0.as_str() == ty) {
+            let mut added: [Vec<SpawnerData>; 5] = Default::default();
+            let mut failed = None;
+            for b in Band::ALL {
+                match parse(&json, &BandLookup { band: b, tags: &tags, types }) {
+                    Ok(v) => added[b.index()] = v,
+                    Err(e) => failed = Some(e),
+                }
+            }
+            failed.map_or(Ok(added), Err)
+        } else {
             world::log::warn(format!("群系修改器 {where_} 的类型 {ty} 没有模组登记，跳过"));
             continue;
         };
-        let mut added: [Vec<SpawnerData>; 5] = Default::default();
-        let mut failed = None;
-        for b in Band::ALL {
-            match parse(&json, &BandLookup { band: b, tags: &tags, types }) {
-                Ok(v) => added[b.index()] = v,
-                Err(e) => failed = Some(e),
-            }
-        }
-        match failed {
-            Some(e) => world::log::warn(format!("群系修改器 {where_} 解析不了，跳过：{e}")),
-            None => {
+        match result {
+            Err(e) => world::log::warn(format!("群系修改器 {where_} 解析不了，跳过：{e}")),
+            Ok(added) => {
                 for (to, v) in table.added.iter_mut().zip(added) {
                     to.extend(v);
                 }
             }
         }
     }
-    if table.added.iter().all(|a| a.is_empty()) {
+    if table.added.iter().all(|a| a.is_empty()) && gone.iter().all(|g| g.is_empty()) {
         return None;
     }
     for b in Band::ALL {
@@ -229,6 +250,7 @@ pub(super) fn spawn_table(modifiers: &[(Identifier, BiomeModifierFn)], types: &[
         table.lists[i] = crate::mob::kind::builtin_locals(b).to_vec();
         table.lists[i].extend(table.added[i].iter().map(|s| (s.ty.kind, s.weight)));
     }
+    super::worldgen::remove(&mut table, &gone);
     Some(table)
 }
 

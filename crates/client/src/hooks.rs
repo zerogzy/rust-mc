@@ -18,6 +18,14 @@ static HOOKS: OnceLock<Arc<Hooks>> = OnceLock::new();
 /// jar 里的标签要用）；建好以后对声明了要从 jar 读资源的模组检查 jar 在不在、版本对不对（只写警告）。同一个模组两个 jar
 /// 时返回错误。
 pub fn load(rules: &Path, only: Option<&[&str]>) -> Result<(), String> {
+    // 截图用（mod-worldgen design.md D8）：只装测试模组 rmc_test_g，jar 从 RMC_TEST_JARS 指的目录读
+    #[cfg(feature = "testmods")]
+    if let Some(dir) = std::env::var_os("RMC_TEST_JARS") {
+        modjar::install(modjar::Jars::scan(Path::new(&dir))?)?;
+        let hooks = sim::hooks::build_all(&[&modtest::testgen::MOD], &sim::hooks::Env { rules_dir: rules.to_path_buf() })?.install()?;
+        let _ = HOOKS.set(Arc::new(hooks));
+        return Ok(());
+    }
     load_with(rules, only, &crate::java_mods::options())
 }
 

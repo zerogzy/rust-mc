@@ -26,6 +26,7 @@ pub use interaction::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, HUR
 mod ext;
 mod entity;
 mod menus;
+mod worldgen;
 /// 模组配置（mod-config-commands）。
 pub mod config;
 /// 模组指令（mod-config-commands）。
@@ -86,6 +87,8 @@ pub struct Registrar<'e> {
     item_behaviors: Vec<(u16, Box<dyn crate::item_behavior::ItemBehaviour>)>,
     /// 模组注册的方块实体类型，按注册顺序（mod-item-blockentity design.md D4）。
     block_entities: Vec<(Identifier, crate::block_entity::BlockEntityType)>,
+    /// 模组登记的地物类型（mod-worldgen design.md D1，见 `worldgen.rs`）。
+    feature_types: Vec<(Identifier, world::worldgen::FeatureCodec)>,
 }
 
 /// 注册过的方块：完整 id 和编号（原版、老模块先注册，模组注册时编号已经定了，不用延迟解析，design.md D4）。
@@ -350,6 +353,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
         entities: Default::default(),
         item_behaviors: Vec::new(),
         block_entities: Vec::new(),
+        feature_types: Vec::new(),
     };
     world::blocks::during_init(|| {
         // 框架内的遗留处理器排在所有模组前面（模组位置 -1）
@@ -394,6 +398,8 @@ pub struct Built {
     pub item_behaviors: Vec<Option<Box<dyn crate::item_behavior::ItemBehaviour>>>,
     /// 模组的方块实体类型（mod-item-blockentity design.md D4）。
     pub block_entities: crate::block_entity::Table,
+    /// 模组的地物表；没有地物、也没有删掉自带矿时是 None（mod-worldgen design.md D2）。
+    pub worldgen: Option<std::sync::Arc<world::worldgen::Table>>,
 }
 
 /// 和 [`build`] 一样检查、初始化，另外按"原版 → 老模块 → 模组列表的顺序"建好注册表（不装）。数据文件从全局的模组 jar 表读。
@@ -437,7 +443,8 @@ pub fn build_all_in(mods: &[&ModDef], env: &Env, jars: &modjar::Jars) -> Result<
         item_behaviors[i as usize] = Some(f);
     }
     let block_entities = crate::block_entity::Table::build(&r.block_entities, &registry)?;
-    Ok(Built { hooks: r.hooks, registry, behaviors, entities, spawns, item_behaviors, block_entities })
+    let worldgen = worldgen::table(&r.feature_types, &registry, jars);
+    Ok(Built { hooks: r.hooks, registry, behaviors, entities, spawns, item_behaviors, block_entities, worldgen })
 }
 
 impl Built {
@@ -454,6 +461,9 @@ impl Built {
         }
         if let Some(s) = self.spawns {
             crate::mob::types::install_spawns(s)?;
+        }
+        if let Some(t) = self.worldgen {
+            world::worldgen::install(t)?;
         }
         Ok(self.hooks)
     }

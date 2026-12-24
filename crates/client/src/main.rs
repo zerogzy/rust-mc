@@ -52,6 +52,8 @@ mod testkit;
 #[cfg(test)]
 mod scenario_mod_events;
 #[cfg(test)]
+mod scenario_mod_worldgen_save;
+#[cfg(test)]
 mod scenario_content_registry;
 #[cfg(test)]
 mod scenario_block_behavior;
@@ -160,6 +162,7 @@ mod things;
 mod blockitem;
 mod be_play;
 mod action_play;
+mod worldgen_play;
 mod player_model;
 mod parkour;
 mod realcam;
@@ -479,6 +482,8 @@ struct App {
     be_play: Option<be_play::BePlay>,
     /// 物品使用试玩（`--ui-test item-actions-play:*`，见 `action_play.rs`）走到哪一步。
     action_play: Option<action_play::ActionPlay>,
+    /// 地物试玩（`--ui-test worldgen:*`，见 `worldgen_play.rs`）走到哪一步。
+    worldgen_play: Option<worldgen_play::WorldgenPlay>,
     /// 交互试玩（`--ui-test interaction-play:*`，mod-interaction-events）走到哪一步。
     inter_play: Option<interaction_play::Play>,
     /// 兼容桥的测试视图（`--ui-test bridge:show`、`bridge-play:*`，见 `bridge_play.rs`）走到哪一步。
@@ -1193,6 +1198,8 @@ impl App {
                 m if m.starts_with("mod-menus-play:") => self.be_play_start(&m["mod-menus-play:".len()..]),
                 // 物品使用试玩（mod-item-actions 7.1）：item-actions-play:<hammer|tooltip>
                 m if m.starts_with("item-actions-play:") => self.action_play_start(&m["item-actions-play:".len()..]),
+                // 地物试玩（mod-worldgen 6.1）：worldgen:<ore|pillar>
+                m if m.starts_with("worldgen:") => self.worldgen_play_start(&m["worldgen:".len()..]),
                 // 交互试玩（mod-interaction-events 10.6）：interaction-play:<carry|hit|toss>
                 m if m.starts_with("interaction-play:") => self.interaction_play_start(&m["interaction-play:".len()..]),
                 // 兼容桥（compat-bridge）：bridge:show、bridge-play:<trapdoor|path>
@@ -1341,10 +1348,11 @@ impl App {
         self.action_play();
         self.interaction_play();
         self.bridge_play();
+        self.worldgen_play();
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.action_play.is_none() && self.inter_play.is_none() && self.bridge_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.action_play.is_none() && self.inter_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
             && self.camera.ticks >= if self.args.out.is_some() { 60 } else { 40 }
@@ -4690,6 +4698,7 @@ impl App {
                     || self.action_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.inter_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.bridge_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.worldgen_play.as_ref().is_some_and(|p| p.errors > 0)
                 {
                     std::process::exit(1);
                 }
@@ -7408,6 +7417,7 @@ fn main() {
         effects_play: None,
         be_play: None,
         action_play: None,
+        worldgen_play: None,
         inter_play: None,
         home_open: None,
         jitter_index: 0,

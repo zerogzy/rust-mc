@@ -13,6 +13,7 @@ pub mod farm;
 pub mod fast;
 pub mod flora;
 pub mod furniture;
+pub mod generated;
 pub mod food;
 pub mod tech;
 mod pack;
@@ -32,6 +33,7 @@ pub mod turn;
 pub mod visual;
 pub mod warborn;
 pub mod stream;
+pub mod worldgen;
 pub mod tag;
 
 pub const SECTION: i32 = 16;
@@ -75,11 +77,13 @@ pub struct Column {
     pub sections: [Option<SectionBlocks>; SECTIONS_PER_COLUMN],
     /// 这一列和周围 8 列的地面高度，放矿用（ore.rs）。None = 地下没有矿。
     pub tops: Option<[i16; 9]>,
+    /// 模组的地物：挖开地底时接着放（worldgen）。None = 没有模组加地物。
+    pub mods: Option<Arc<worldgen::ColumnMods>>,
 }
 
 impl Column {
     pub fn empty() -> Self {
-        Self { sections: [const { None }; SECTIONS_PER_COLUMN], tops: None }
+        Self { sections: [const { None }; SECTIONS_PER_COLUMN], tops: None, mods: None }
     }
 
     /// 列内坐标取方块；y 超出范围：下面当实心（不出底面），上面当空气。

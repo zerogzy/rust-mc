@@ -1688,6 +1688,8 @@ dependencies = [
  "mcwwindows",
  "modapi",
  "modjar",
+ "png 0.17.16",
+ "serde_json",
  "sim",
  "world",
  "zip",
