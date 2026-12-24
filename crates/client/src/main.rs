@@ -36,6 +36,10 @@ mod projector;
 mod hooks;
 mod modclient;
 mod modconfig;
+mod screens;
+mod stagelines;
+mod ui_play;
+mod uiwire;
 mod commands;
 mod modworld;
 mod modblockentity;
@@ -46,6 +50,22 @@ mod interact;
 mod interaction_play;
 #[cfg(test)]
 mod testkit;
+#[cfg(test)]
+mod ui_stage;
+#[cfg(test)]
+mod scenario_mod_client_events;
+#[cfg(test)]
+mod scenario_mod_screens;
+#[cfg(test)]
+mod scenario_mod_client_tick;
+#[cfg(test)]
+mod scenario_mod_gui_layers;
+#[cfg(test)]
+mod scenario_mod_key_modifiers;
+#[cfg(test)]
+mod scenario_mod_level_stage;
+#[cfg(test)]
+mod scenario_mousetweaks_config_screen;
 #[cfg(test)]
 mod scenario_mod_events;
 #[cfg(test)]
@@ -358,6 +378,11 @@ struct App {
     hide_gui: bool,
     wheel_acc: f64,
     music_acc: f32,
+    /// 界面事件和模组界面（mod-client-events），以及世界不走刻时客户端每刻事件攒的时间。
+    ui: screens::Ui,
+    ui_acc: f64,
+    /// 要截图的菜单页已经画了几帧。
+    page_frames: u32,
     last_input: Instant,
     next_frame: Instant,
     cursor: winit::window::CursorIcon,
@@ -466,6 +491,8 @@ struct App {
     action_play: Option<action_play::ActionPlay>,
     /// 交互试玩（`--ui-test interaction-play:*`，mod-interaction-events）走到哪一步。
     inter_play: Option<interaction_play::Play>,
+    /// 界面试玩（`--ui-test ui-play:…`）。
+    ui_play: Option<ui_play::Play>,
     /// 家具的测试场景：过一会儿打开哪个界面。
     home_open: Option<sim::uses::Menu>,
     /// F3：左上角显示帧率。
@@ -722,7 +749,7 @@ impl App {
 
     /// 推进世界一帧（菜单打开时停住），算出要画的东西。
     fn world_frame(&mut self, el: &ActiveEventLoop, now: Instant, dt: f32) -> (FrameInput, gfx::Environment) {
-        let dt = if self.menu.is_some() { 0.0 } else { dt };
+        let dt = if self.frozen() { 0.0 } else { dt };
         // 基准：加载完以后原地转视角（旁观模式，不受重力）。
         if let BenchPhase::Measuring(since) = self.bench {
             let t = (now - since).as_secs_f32();
@@ -1175,6 +1202,9 @@ impl App {
                 m if m.starts_with("item-actions-play:") => self.action_play_start(&m["item-actions-play:".len()..]),
                 // 交互试玩（mod-interaction-events 10.6）：interaction-play:<carry|hit|toss>
                 m if m.starts_with("interaction-play:") => self.interaction_play_start(&m["interaction-play:".len()..]),
+                // 界面试玩、演示（mod-client-events D9）：试玩在 ui_play.rs 里每帧走，这里只装演示模组
+                "ui-demo" => self.ui_demo_start(),
+                m if m.starts_with("ui-play:") => {}
                 // 指令试玩（mod-config-commands 8.2）：config-commands:<hint|place|clear>
                 m if m.starts_with("config-commands:") => self.interaction_play_start(&m["config-commands:".len()..]),
                 // 全部方块各放一个（每种一格，隔一格），检查形状用。
@@ -1319,7 +1349,7 @@ impl App {
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.be_play.is_none() && self.action_play.is_none() && self.inter_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.be_play.is_none() && self.action_play.is_none() && self.inter_play.is_none() && self.ui_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
             && self.camera.ticks >= if self.args.out.is_some() { 60 } else { 40 }
@@ -1350,7 +1380,7 @@ impl App {
             self.camera.lv.launch(glam::DVec3::new(x, 64.0, 34.0), None, &s, false);
         }
         // 有界面开着时模组按键都算松开（照 Minecraft.setScreen 里的 KeyMapping.releaseAll，mod-client-ui D3）
-        if self.menu.is_some() || self.map.screen.is_some() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.chat.open.is_some()) {
+        if self.ui.modal() || self.menu.is_some() || self.map.screen.is_some() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.chat.open.is_some()) {
             modkeys::release_all(modapi::client::ClientContent::of(&self.camera.lv.hooks));
         }
         // 容器界面关着时没有拖动（界面开着时松开的键可能没送到，mod-client-ui D5）
@@ -1804,6 +1834,10 @@ impl App {
             outline.extend(w.lines);
             entities.glass.extend(w.fill);
         }
+        // 世界渲染阶段的事件（mod-client-events D8）
+        let lines = stagelines::collect(modapi::client::event::ClientBus::of(&self.camera.lv.hooks), cam_pos, pt);
+        let per_px = 2.0 * (camera.fov_y * 0.5).tan() / self.renderer.as_ref().map_or(1080, |r| r.extent().1).max(1) as f32;
+        stagelines::emit(lines.lines(), cam_pos, per_px, &mut entities.solid, &mut entities.glass);
         let input = FrameInput {
             mobs: herd.unwrap_or_default(),
             models: paint.f,
@@ -4412,6 +4446,13 @@ impl App {
             };
             self.fx.sounds.tick_music(now, self.options.music_frequency);
         }
+        self.ui_play(el);
+        self.ui_sync();
+        self.ui_ticks(dt as f64);
+        self.ui_sync();
+        let hooks = self.live_hooks();
+        let bus = modapi::client::event::ClientBus::of(&hooks);
+        let modal = self.ui.modal();
         let mut scene = self.in_world.then(|| self.world_frame(el, now, dt));
         self.page_frame(dt as f64);
         if let (Some((input, _)), Some(g), Some(r)) = (scene.as_mut(), self.gui.as_mut(), self.renderer.as_ref()) {
@@ -4446,7 +4487,31 @@ impl App {
                 let p = &self.camera.player;
                 let creative = p.mode == GameMode::Creative;
                 let spectator = p.mode == GameMode::Spectator;
-                if self.in_world && !spectator && self.camera.sleep.is_none() {
+                // 模组插了层、订阅了层事件时照完整的层顺序画（mod-client-events D6），下面各处不再画这些层
+                let content = modapi::client::ClientContent::of(&hooks);
+                let walk = self.in_world && gui::hudwalk::wanted(content, bus);
+                let sleep = gui::hudwalk::Sleep { in_bed: self.camera.sleep.is_some(), timer: self.camera.sleep_timer, clock: (self.time.celestial_angle() * 64.0 + 0.5) as usize % 64 };
+                if walk {
+                    let first_person = self.camera.camera_type == camera::CameraType::FirstPerson;
+                    let scoped = first_person && guns::ui::through_scope(&self.camera.guns);
+                    let state = gui::hudwalk::HudState {
+                        player: p,
+                        inv: &self.camera.inv,
+                        partial_tick: self.camera.pt(),
+                        hidden: self.hide_gui || scoped,
+                        first_person,
+                        no_hotbar: matches!(g.page, Some(guns::ui::Page::Parts(_))),
+                        no_chat: g.screen.is_some() || g.page.is_some(),
+                        ticks: self.camera.ticks,
+                        sleep,
+                    };
+                    if !g.walk_hud(&mut cv, content, bus, &state)
+                        && let Some((_, env)) = scene.as_mut()
+                    {
+                        gui::hudwalk::hide_crosshair(&mut env.attrs[11][3]);
+                    }
+                }
+                if self.in_world && !walk && !spectator && self.camera.sleep.is_none() {
                     g.screen_effects(&mut cv, p, self.camera.camera_type == camera::CameraType::FirstPerson);
                 }
                 if self.in_world && self.earth.is_some() && !sim::Blocks::open(&WorldEdit(&mut self.streamer, &self.lod), p.pos) {
@@ -4469,7 +4534,9 @@ impl App {
                     {
                         g.hive_care(&mut cv, care);
                     }
-                    g.draw_hud_layers(&mut cv, p, &self.camera.inv, modapi::client::ClientContent::of(&self.camera.lv.hooks), self.camera.pt(), self.hide_gui);
+                    if !walk {
+                        g.draw_hud_layers(&mut cv, p, &self.camera.inv, content, self.camera.pt(), self.hide_gui);
+                    }
                     if !spectator && g.screen.is_none() && g.page.is_none() {
                         let i = &self.camera.interact;
                         let aimed = self.camera.frame_hit(&WorldView(&self.streamer)).map(|h| h.pos);
@@ -4493,13 +4560,13 @@ impl App {
                             }
                         }
                     }
-                    if !matches!(g.page, Some(guns::ui::Page::Parts(_))) {
+                    if !walk && !matches!(g.page, Some(guns::ui::Page::Parts(_))) {
                         g.hud(&mut cv, &self.camera.inv, creative, spectator, self.camera.pt());
                     }
                     if !spectator && g.screen.is_none() {
                         effortless::draw::hud(g, &mut cv, &self.camera.eff, self.camera.pt());
                     }
-                    if g.screen.is_none() && g.page.is_none() {
+                    if !walk && g.screen.is_none() && g.page.is_none() {
                         let mut chat = std::mem::take(&mut g.chat);
                         chat.draw(g, &mut cv, self.camera.ticks, self.camera.pt());
                         g.chat = chat;
@@ -4528,22 +4595,14 @@ impl App {
                     };
                     map_tiles = self.map.draw(g, &mut cv, &mut s, &mut self.streamer, &self.pools, self.hide_gui || scoped || g.page.is_some());
                 }
-                if self.in_world && self.camera.sleep_timer > 0 {
-                    // Hud.extractSleepOverlay：睡着慢慢变黑，醒来 10 刻淡出
-                    let t = self.camera.sleep_timer as f32;
-                    let a = if t > 100.0 { 1.0 - (t - 100.0) / 10.0 } else { t / 100.0 };
-                    let (w, h) = g.size;
-                    cv.fill(0.0, 0.0, w, h, ((220.0 * a) as u32) << 24 | 0x10_1020);
-                    if self.camera.sleep.is_some() {
-                        // 右上角的大钟（SleepGui）
-                        let k = (self.time.celestial_angle() * 64.0 + 0.5) as usize % 64;
-                        if let Some(r) = g.tex(&format!("item/clock_{k:02}")) {
-                            cv.blit(r, w - 80.0, 16.0, 64.0, 64.0);
-                        }
-                        let s = g.tr("multiplayer.stopSleeping");
-                        g.button(&mut cv, &s, [(w / 2.0).floor() - 100.0, h - 40.0, 200.0, 20.0]);
-                    }
+                if self.in_world && !walk {
+                    g.sleep_overlay(&mut cv, sleep);
                 }
+                // 界面画之前、之后的事件（mod-client-events D3）：不画的（被取消、被模组界面盖住）画完把顶点截掉
+                let pt = self.camera.pt();
+                let under = self.menu.is_none() && !modal;
+                let hide = modal || under && self.ui.render_pre(bus, g, &mut cv, pt);
+                let mark = cv.verts.len();
                 if let Some(d) = g.death.take() {
                     d.draw(g, &mut cv);
                     g.death = Some(d);
@@ -4595,15 +4654,31 @@ impl App {
                     g.preview = pv;
                     g.screen = Some(sc);
                 }
+                if hide {
+                    cv.verts.truncate(mark);
+                } else if under {
+                    self.ui.draw(g, &mut cv, self.in_world, pt);
+                }
+                if under {
+                    self.ui.render_post(bus, g, &mut cv, pt);
+                }
                 let mut out = gfx::GuiDraw::default();
                 if let Some(m) = self.menu.as_mut() {
                     m.draw_behind(g, &mut cv);
+                }
+                if modal || self.menu.is_some() {
                     out.behind = cv.verts.len() as u32;
                     out.backdrop = Some(gfx::Backdrop {
                         panorama: (!self.in_world).then_some([10.0, -self.spin]),
-                        blur: if m.blurred() { self.options.blur as f32 } else { 0.0 },
+                        blur: if modal || self.menu.as_ref().is_some_and(|m| m.blurred()) { self.options.blur as f32 } else { 0.0 },
                     });
-                    m.draw(g, &mut cv, &self.options);
+                    if !self.ui.render_pre(bus, g, &mut cv, pt) {
+                        if let Some(m) = self.menu.as_mut().filter(|_| !modal) {
+                            m.draw(g, &mut cv, &self.options);
+                        }
+                        self.ui.draw(g, &mut cv, self.in_world, pt);
+                    }
+                    self.ui.render_post(bus, g, &mut cv, pt);
                 }
                 if self.show_fps && self.in_world {
                     // 原版 F3 的样子：灰底、浅色字、不带阴影
@@ -4618,6 +4693,7 @@ impl App {
             None => gfx::GuiDraw::default(),
         };
 
+        self.page_shot();
         let Some(renderer) = self.renderer.as_mut() else { return };
         // 光影面板。
         let ui = match (self.panel_open, self.egui_state.as_mut(), self.window.as_ref()) {
@@ -4663,6 +4739,7 @@ impl App {
                     || self.be_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.action_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.inter_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.ui_play.as_ref().is_some_and(|p| p.errors > 0)
                 {
                     std::process::exit(1);
                 }
@@ -5165,7 +5242,10 @@ impl App {
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, button, .. } => m.mouse_down(g, o, mouse_number(*button), self.shift),
             WindowEvent::MouseInput { button: MouseButton::Left, .. } => m.mouse_up(),
-            WindowEvent::MouseWheel { delta, .. } => m.wheel(wheel(o, delta) as f32),
+            WindowEvent::MouseWheel { delta, .. } => {
+                g.wheel_used = m.scrolls();
+                m.wheel(wheel(o, delta) as f32);
+            }
             WindowEvent::KeyboardInput { event: k, .. } => {
                 // 输入法正在处理的键不算（winit 在 Windows 上照样会发过来）
                 if k.state == ElementState::Pressed
@@ -5174,6 +5254,10 @@ impl App {
                 {
                     let es = &mut self.egui_state;
                     m.key(g, o, code, k.text.as_deref(), self.shift, self.ctrl, k.repeat, &mut || es.as_mut().and_then(|s| s.clipboard_text()));
+                } else if k.state == ElementState::Released
+                    && let PhysicalKey::Code(code) = k.physical_key
+                {
+                    m.key_up(g, o, code);
                 }
             }
             WindowEvent::Ime(winit::event::Ime::Commit(t)) => m.ime(t),
@@ -5250,15 +5334,15 @@ impl App {
 
     /// 世界里按下 / 松开一个绑定了的键。
     fn bind_event(&mut self, b: Bind, down: bool, repeat: bool) {
-        modkeys::on_input(&self.options, modapi::client::ClientContent::of(&self.camera.lv.hooks), b, down, repeat, false);
-        if repeat {
+        let taken = modkeys::on_input_with(&self.options, modapi::client::ClientContent::of(&self.camera.lv.hooks), b, down, repeat, false, self.mods());
+        if repeat || taken {
             return;
         }
         for a in self.options.acts(b) {
             if !self.camera.act(a, down) && down {
                 self.do_act(a);
             }
-            if self.menu.is_some() || self.map.screen.is_some() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.chat.open.is_some()) {
+            if self.ui.modal() || self.menu.is_some() || self.map.screen.is_some() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.chat.open.is_some()) {
                 break;
             }
         }
@@ -6357,6 +6441,7 @@ impl App {
                 if let WindowEvent::MouseInput { state: ElementState::Released, .. } = event {
                     g.mod_mouse_held = None;
                 }
+                g.wheel_used = true;
                 true
             }
             WindowEvent::CursorMoved { .. } => {
@@ -6648,7 +6733,7 @@ impl ApplicationHandler for App {
             WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } | WindowEvent::CursorMoved { .. } => self.last_input = Instant::now(),
             WindowEvent::Focused(false) => {
                 self.pressed.clear();
-                (self.shift, self.ctrl) = (false, false);
+                (self.shift, self.ctrl, self.alt) = (false, false, false);
             }
             _ => {}
         }
@@ -6667,7 +6752,8 @@ impl ApplicationHandler for App {
                 return;
             }
         }
-        if self.menu_input(el, &event) || self.death_input(&event) || self.chat_input(&event) || self.sign_input(&event) || self.page_input(&event) || self.screen_input(&event) || self.map_input(&event) {
+        // 界面事件和模组界面在前（mod-client-events D3）
+        if self.ui_input(&event, |a| a.menu_input(el, &event) || a.death_input(&event) || a.chat_input(&event) || a.sign_input(&event) || a.page_input(&event) || a.screen_input(&event) || a.map_input(&event)) {
             return;
         }
         match event {
@@ -6685,7 +6771,7 @@ impl ApplicationHandler for App {
                 self.set_grab(false);
                 self.camera.release_all();
                 // 切出去就暂停（pauseOnLostFocus）
-                let screen = self.map.screen.is_some() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.death.is_some());
+                let screen = self.ui.modal() || self.map.screen.is_some() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.death.is_some());
                 if self.in_world && !self.automated && self.menu.is_none() && !screen && !self.panel_open {
                     self.pause();
                 }
@@ -7279,7 +7365,7 @@ fn main() {
     }
     let (view, lod_levels) = (args.view.unwrap_or(options.render_distance).max(2), args.lod.unwrap_or(options.lod_levels));
     player_model::OUTER_LAYERS.store(options.model_mask(), std::sync::atomic::Ordering::Relaxed);
-    let menu_test = args.ui_test.as_deref().is_some_and(|m| Page::parse(m).is_some());
+    let menu_test = args.ui_test.as_deref().is_some_and(|m| Page::parse(m).is_some() || m == "ui-play:config");
     let direct = !menu_test && (automated || args.world.is_some() || args.start.is_some());
     let (ptx, panorama) = std::sync::mpsc::channel();
     if !direct || !automated {
@@ -7308,6 +7394,9 @@ fn main() {
         hide_gui: false,
         wheel_acc: 0.0,
         music_acc: 0.0,
+        ui: Default::default(),
+        ui_acc: 0.0,
+        page_frames: 0,
         last_input: Instant::now(),
         next_frame: Instant::now(),
         cursor: Default::default(),
@@ -7376,6 +7465,7 @@ fn main() {
         be_play: None,
         action_play: None,
         inter_play: None,
+        ui_play: None,
         home_open: None,
         jitter_index: 0,
         fx,
@@ -7413,6 +7503,7 @@ fn main() {
         app.enter = Some((enter_t.elapsed().as_secs_f32() * 1000.0, Instant::now()));
     }
 
+    app.ui_play_start();
     let event_loop = EventLoop::new().expect("创建事件循环失败");
     event_loop.set_control_flow(ControlFlow::Poll);
     if let Err(e) = event_loop.run_app(&mut app) {

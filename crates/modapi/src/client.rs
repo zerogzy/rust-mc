@@ -21,6 +21,7 @@
 use crate::{Effect, Hooks, Registrar, Stack};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use key::{KeyConflictContext, KeyInput, KeyModifier};
 
 // ---------------- 按键（design.md D3） ----------------
 
@@ -35,6 +36,12 @@ struct KeyInner {
     category: String,
     clicks: AtomicU32,
     down: AtomicBool,
+    /// 默认的鼠标键（mod-client-events）：1 左、2 中、3 右，0 是没有。
+    default_mouse: i32,
+    default_modifier: KeyModifier,
+    context: KeyConflictContext,
+    /// 现在绑着的键码和修饰键；鼠标键和不绑都是 `KEY_UNBOUND`。
+    bound: std::sync::Mutex<(i32, KeyModifier)>,
 }
 
 /// 不绑的键码（照 26.3 `InputConstants.UNKNOWN`）。
@@ -44,7 +51,64 @@ impl KeyMapping {
     /// `name` 是语言键（`key.<模组>.<名字>`）；`default_key` 是 26.3 `InputConstants` 的键码（USB HID 用法码：W 26、E 8、K 14、左 Shift 225），
     /// [`KEY_UNBOUND`] 是不绑；`category` 是分类的 id（照 `KeyMapping.Category`，例如 `mymod:main`）。
     pub fn new(name: &str, default_key: i32, category: &str) -> Self {
-        Self(Arc::new(KeyInner { name: name.to_owned(), default_key, category: category.to_owned(), clicks: AtomicU32::new(0), down: AtomicBool::new(false) }))
+        Self::build(name, default_key, 0, category, KeyModifier::None, KeyConflictContext::Universal)
+    }
+
+    /// 默认是鼠标键的按键（照 `InputConstants.Type.MOUSE`）：`button` 是 1 左、2 中、3 右、4 和 5 侧键。
+    pub fn mouse(name: &str, button: i32, category: &str) -> Self {
+        Self::build(name, KEY_UNBOUND, button, category, KeyModifier::None, KeyConflictContext::Universal)
+    }
+
+    /// 默认带的修饰键。注册以前调。
+    pub fn modifier(self, m: KeyModifier) -> Self {
+        let k = &self.0;
+        Self::build(&k.name, k.default_key, k.default_mouse, &k.category, m, k.context)
+    }
+
+    /// 冲突上下文，不写是到处。注册以前调。
+    pub fn context(self, c: KeyConflictContext) -> Self {
+        let k = &self.0;
+        Self::build(&k.name, k.default_key, k.default_mouse, &k.category, k.default_modifier, c)
+    }
+
+    fn build(name: &str, default_key: i32, default_mouse: i32, category: &str, default_modifier: KeyModifier, context: KeyConflictContext) -> Self {
+        Self(Arc::new(KeyInner {
+            name: name.to_owned(),
+            default_key,
+            category: category.to_owned(),
+            clicks: AtomicU32::new(0),
+            down: AtomicBool::new(false),
+            default_mouse,
+            default_modifier,
+            context,
+            bound: std::sync::Mutex::new((default_key, default_modifier)),
+        }))
+    }
+
+    /// 默认的鼠标键（1 左、2 中、3 右、4 和 5 侧键）；默认不是鼠标键时是 `None`。
+    pub fn default_mouse(&self) -> Option<i32> {
+        (self.0.default_mouse > 0).then_some(self.0.default_mouse)
+    }
+
+    /// 默认带的修饰键（照 `getDefaultKeyModifier`）。
+    pub fn default_modifier(&self) -> KeyModifier {
+        self.0.default_modifier
+    }
+
+    /// 照 `getKeyConflictContext`。
+    pub fn conflict_context(&self) -> KeyConflictContext {
+        self.0.context
+    }
+
+    /// 客户端用：玩家改绑以后告诉按键现在绑着什么；鼠标键和不绑给 [`KEY_UNBOUND`]。
+    pub fn set_bound(&self, key: i32, m: KeyModifier) {
+        *self.0.bound.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = (key, m);
+    }
+
+    /// 界面里的这次按键是不是这个按键（照 `isActiveAndMatches`）：键和修饰键都对，而且不是只在游戏里用的。
+    pub fn matches(&self, k: &KeyInput) -> bool {
+        let (key, m) = *self.0.bound.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        key != KEY_UNBOUND && key == k.key && self.0.context.is_active(true) && self.0.context.accepts(m, k.mods)
     }
 
     pub fn name(&self) -> &str {
@@ -326,10 +390,25 @@ pub type TickHandler = Box<dyn for<'a> Fn(&ClientTick<'a>) + Send + Sync>;
 
 // ---------------- 注册的内容（design.md D1） ----------------
 
+/// 完整层顺序里的一项。
+struct OrderEntry {
+    id: String,
+    kind: OrderKind,
+}
+
+enum OrderKind {
+    Vanilla,
+    /// 旧方法插的，层在 `ClientContent::layers` 里。
+    Old,
+    New(Layer),
+}
+
 /// 模组注册的全部客户端内容，存在事件总线的扩展槽里。初始化结束后不再变化。
 pub struct ClientContent {
     keys: Vec<KeyMapping>,
     layers: Vec<LayerEntry>,
+    /// 完整的层顺序（mod-client-events D6）：24 个原版层、旧方法插的层、新方法插的层。
+    order: Vec<OrderEntry>,
     mouse_pressed: Vec<MouseButtonHandler>,
     mouse_released: Vec<MouseButtonHandler>,
     mouse_dragged: Vec<MouseButtonHandler>,
@@ -345,6 +424,7 @@ impl Default for ClientContent {
         Self {
             keys: Vec::new(),
             layers: vec![vanilla(PLAYER_HEALTH), vanilla(FOOD_LEVEL)],
+            order: gui_layer::VANILLA_LAYERS.iter().map(|id| OrderEntry { id: (*id).to_owned(), kind: OrderKind::Vanilla }).collect(),
             mouse_pressed: Vec::new(),
             mouse_released: Vec::new(),
             mouse_dragged: Vec::new(),
@@ -406,14 +486,51 @@ impl ClientContent {
     /// 把层插在 `other` 后面一位（`above`）或所在的位置（`!above`），照 `RegisterGuiLayersEvent.register` 的 `index + 1` 和 `index`。
     /// 参照找不到、id 已经有了返回 `Err`（报错含那个名字）。
     pub fn add_layer(&mut self, other: &str, id: &str, above: bool, layer: Layer) -> Result<(), String> {
-        if self.layers.iter().any(|l| l.id == id) {
+        if self.order.iter().any(|l| l.id == id) {
             return Err(format!("HUD 层 {id} 已经注册过了"));
         }
         let Some(at) = self.layers.iter().position(|l| l.id == other) else {
             return Err(format!("HUD 层 {id} 的参照 {other} 不是能当参照的层（只能是 {PLAYER_HEALTH}、{FOOD_LEVEL} 和已经注册的模组层）"));
         };
         self.layers.insert(at + above as usize, LayerEntry { id: id.to_owned(), layer: Some(layer) });
+        if let Some(at) = self.order.iter().position(|l| l.id == other) {
+            self.order.insert(at + above as usize, OrderEntry { id: id.to_owned(), kind: OrderKind::Old });
+        }
         Ok(())
+    }
+
+    /// 把层插在完整顺序里（mod-client-events D6），每个原版层都能当锚点。锚点找不到、id 已经有了返回 `Err`（报错含那个名字）。
+    pub fn add_layer_at(&mut self, at: gui_layer::LayerAt, id: &str, layer: Layer) -> Result<(), String> {
+        use gui_layer::LayerAt;
+        if self.order.iter().any(|l| l.id == id) {
+            return Err(format!("HUD 层 {id} 已经注册过了"));
+        }
+        let find = |o: &str| self.order.iter().position(|l| l.id == o).ok_or_else(|| format!("HUD 层 {id} 的参照 {o} 不存在"));
+        let i = match at {
+            LayerAt::Above(o) => find(o)? + 1,
+            LayerAt::Below(o) => find(o)?,
+            LayerAt::AboveAll => self.order.len(),
+            LayerAt::BelowAll => 0,
+        };
+        self.order.insert(i, OrderEntry { id: id.to_owned(), kind: OrderKind::New(layer) });
+        Ok(())
+    }
+
+    /// 完整的层顺序，先画的在前：(id, 模组层)；原版的层没有第二项，由客户端自己画。
+    pub fn full_layers(&self) -> impl Iterator<Item = (&str, Option<&Layer>)> {
+        self.order.iter().map(|l| {
+            let f = match &l.kind {
+                OrderKind::Vanilla => None,
+                OrderKind::New(f) => Some(f),
+                OrderKind::Old => self.layers.iter().find(|o| o.id == l.id).and_then(|o| o.layer.as_ref()),
+            };
+            (l.id.as_str(), f)
+        })
+    }
+
+    /// 有没有用 [`add_layer_at`](Self::add_layer_at) 插的层。
+    pub fn has_new_layers(&self) -> bool {
+        self.order.iter().any(|l| matches!(l.kind, OrderKind::New(_)))
     }
 
     /// 按下事件；返回真表示被取消了（界面不再处理）。
@@ -548,6 +665,16 @@ pub mod entity;
 pub mod menu;
 /// 方块实体渲染器（mod-menus design.md D10）。
 pub mod block_entity;
+/// 客户端事件总线（mod-client-events design.md D2）。
+pub mod event;
+/// 模组自己的界面（mod-client-events design.md D5）。
+pub mod screen;
+/// 修饰键、冲突上下文（mod-client-events design.md D7）。
+pub mod key;
+/// 完整的 HUD 层顺序（mod-client-events design.md D6）。
+pub mod gui_layer;
+/// 世界渲染阶段（mod-client-events design.md D8）。
+pub mod level_stage;
 
 #[cfg(test)]
 mod tests {

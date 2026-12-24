@@ -593,6 +593,11 @@ impl Hooks {
         self.mods.contains(&id)
     }
 
+    /// 装着的模组 id，按列表的先后（照 `ModList.getMods`）。
+    pub fn mod_ids(&self) -> &[&'static str] {
+        &self.mods
+    }
+
     /// 处理器 panic 了：写"模组 `<id>` 处理 `<事件名>` 时出错"。不内联，不挤派发的循环。
     #[cold]
     #[inline(never)]

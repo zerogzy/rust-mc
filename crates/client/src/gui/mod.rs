@@ -7,11 +7,13 @@ pub mod chat;
 pub mod death;
 pub mod font;
 pub mod hudlayers;
+pub mod hudwalk;
 pub mod icons;
 pub mod jei;
 pub mod menu;
 pub mod modgfx;
 pub mod modscreen;
+pub mod modui;
 pub mod preview;
 pub mod raster;
 pub mod recipe_book;
@@ -110,6 +112,8 @@ pub struct Gui {
     pub mod_hooks: Option<std::sync::Arc<sim::hooks::Hooks>>,
     /// 容器界面里最早按下、还没松开的鼠标键（拖动事件用，mod-client-ui D5）。
     pub mod_mouse_held: Option<u8>,
+    /// 这次滚轮内置界面用掉没有（滚轮的之后事件用，mod-client-events D4）。
+    pub wheel_used: bool,
 }
 
 impl Gui {
@@ -154,6 +158,7 @@ impl Gui {
             mod_missing: Default::default(),
             mod_hooks: None,
             mod_mouse_held: None,
+            wheel_used: false,
         };
         g.load_lang(lang);
         g
@@ -464,6 +469,16 @@ impl Gui {
 
     /// 快捷栏 HUD（Hud.extractHotbarAndDecorations + 物品名）。
     pub fn hud(&mut self, cv: &mut Canvas, inv: &Inventory, creative: bool, spectator: bool, pt: f32) {
+        self.hud_message(cv, pt);
+        if spectator {
+            return;
+        }
+        self.hud_hotbar(cv, inv, pt);
+        self.hud_item_name(cv, inv, creative);
+    }
+
+    /// 快捷栏上方的提示和消息。
+    pub(super) fn hud_message(&mut self, cv: &mut Canvas, pt: f32) {
         if let Some((s, left)) = self.tips.front().cloned() {
             let a = ((left as f32 - pt) * 255.0 / 20.0).clamp(0.0, 255.0) as u32;
             let lines = self.wrap(&s, (self.size.0 - 40.0).min(320.0));
@@ -481,9 +496,10 @@ impl Gui {
                 self.text(cv, &s, ((self.size.0 - w) / 2.0).floor(), self.size.1 - 72.0, a << 24 | 0xFF_FFFF, true);
             }
         }
-        if spectator {
-            return;
-        }
+    }
+
+    /// 快捷栏和副手格。
+    pub(super) fn hud_hotbar(&mut self, cv: &mut Canvas, inv: &Inventory, pt: f32) {
         let cx = (self.size.0 / 2.0).floor();
         let h = self.size.1;
         if let Some(r) = self.sprite("hud/hotbar") {
@@ -504,7 +520,11 @@ impl Gui {
                 self.item(cv, s, cx - 88.0 + 20.0 * i as f32, h - 19.0, pop);
             }
         }
-        // 选中物品名：40 刻，最后 10 刻淡出；生存在 h−59，创造下移 14
+    }
+
+    /// 选中物品名：40 刻，最后 10 刻淡出；生存在 h−59，创造下移 14。
+    pub(super) fn hud_item_name(&mut self, cv: &mut Canvas, inv: &Inventory, creative: bool) {
+        let h = self.size.1;
         if self.tool_timer > 0
             && let Some(s) = inv.selected_stack()
         {
