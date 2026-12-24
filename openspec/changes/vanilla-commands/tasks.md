@@ -34,11 +34,11 @@
 
 ## 5. 测试数据包和视图
 
-- [ ] 5.1 自己写的测试数据包放 `crates/client/testdata/datapacks/rmc_demo/`：每刻跑的函数、`execute if score`、宏、`schedule`、标题。加视图 `commands:show`，在临时世界里装上它、跑一段、截图。验证：跑一次，看截图，标题、方块、分数的文字和预期一致。
-- [ ] 5.2 提交。验证：`git status` 干净。
+- [x] 5.1 自己写的测试数据包放 `crates/client/testdata/datapacks/rmc_demo/`：每刻跑的函数、`execute if score`、宏、`schedule`、标题。加视图 `commands:show`，在临时世界里装上它、跑一段、截图。验证：跑一次，看截图，标题、方块、分数的文字和预期一致。
+- [x] 5.2 提交。验证：`git status` 干净。
 
 ## 6. 收尾
 
-- [ ] 6.1 主代理自查一次（规格每个场景有测试、测试没有削弱；通读 `git diff main...HEAD`；抽查对照原版的数值），写 `review.md`；没做的写 `debt.md`（含没跑的端到端和跑分）。验证：查出的三类问题都改了，单项测试通过。
+- [x] 6.1 主代理自查一次（规格每个场景有测试、测试没有削弱；通读 `git diff main...HEAD`；抽查对照原版的数值），写 `review.md`；没做的写 `debt.md`（含没跑的端到端和跑分）。验证：查出的三类问题都改了，单项测试通过。
 - [ ] 6.2 合 origin/main，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`。验证：两半在同一个提交上通过。
 - [ ] 6.3 拿 `merge.lock`，归档，合回 main，推送，删分支。2026-12-25 22:00 到 2026-12-26 06:36 之间不合。验证：main 上的 CI 通过。
