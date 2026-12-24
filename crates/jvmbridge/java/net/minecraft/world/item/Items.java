@@ -1,0 +1,18 @@
+package net.minecraft.world.item;
+
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import rmc.bridge.Ids;
+
+public class Items {
+    /** 引擎的物品编号里没有空气，这里自己建。 */
+    public static final Item AIR =
+            new Item(new Item.Properties().setId(ResourceKey.create(Registries.ITEM, Identifier.withDefaultNamespace("air"))));
+    public static final Item BUCKET = Ids.item("minecraft:bucket");
+    public static final Item GLASS_BOTTLE = Ids.item("minecraft:glass_bottle");
+    public static final Item POTION = Ids.item("minecraft:potion");
+    public static final Item REDSTONE_TORCH = Ids.item("minecraft:redstone_torch");
+    public static final Item SHEARS = Ids.item("minecraft:shears");
+    public static final Item WATER_BUCKET = Ids.item("minecraft:water_bucket");
+}
