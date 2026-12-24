@@ -29,7 +29,7 @@
 | | 表是完整的 | G `standard_uniform_table_covers_iris`、P `pilot_uniforms_are_all_in_the_table` |
 | | 两个试点包（翻译） | P `derivative_translates`、`iteration_t_translates` |
 
-单元测试 25 个，另外守着调用链层数、核心模式的名字、`noperspective`、内置片段不用包里的同名函数。
+单元测试 27 个，另外守着调用链层数、核心模式的名字、`noperspective`、内置片段不用包里的同名函数。
 
 ## 实施中改过的规格和测试
 
@@ -47,6 +47,7 @@
 | 指数展开的宏 5 秒没有结果 | 每个记号各自合并一遍"不再展开"的名单 |
 | `i++` 拆成 `+ +` | 预处理没把 `++`、`--` 当一个记号 |
 | 上万层的调用链、初值链、结构体链会爆栈（通读发现） | 递归没有层数上限 |
+| 每层函数里再套很深的表达式会爆栈（CI 上单元测试爆栈后查出来的） | 只限了每一段的层数，没限总层数 |
 | 内置片段会调到包里定义的 `transpose`（通读发现） | 片段和包的代码用同一张函数表 |
 | `vaColor` 没有乘 `ColorModulator`（对照 Iris 发现） | 漏了 `VanillaCoreTransformer` 那一行 |
 | Complementary 24 个程序翻不过 | 没开 `LINEAR_INTERPOLATION`；没声明就用的 `projectionMatrix` 没有认 |
