@@ -150,3 +150,71 @@ fn 不认识的_id() {
         }
     });
 }
+
+// ---------------- waddles：模组和资源（openspec 变更 mod-entities，specs/waddles/spec.md） ----------------
+//
+// 这两个测试都调 `modlist::start` 装全局注册表，所以和上面一样在子进程里跑。都不读真实 jar（CI 上跑）。
+
+/// 和 [`in_child`] 一样在子进程里跑 `body`，父进程里多返回子进程的 stderr（子进程里返回 None）。
+/// 用来查日志：`world::log::warn` 同时写 stderr（一行 `警告：<内容>`），本 crate 没有 `world` 依赖，
+/// 拿不到 `world::log::Capture`，就由父进程读子进程的 stderr。
+fn in_child_stderr(test: &str, body: impl FnOnce()) -> Option<String> {
+    if std::env::var(CHILD).as_deref() == Ok(test) {
+        body();
+        return None;
+    }
+    let out = std::process::Command::new(std::env::current_exe().expect("找不到测试二进制"))
+        .args([test, "--exact", "--nocapture", "--test-threads=1"])
+        .env(CHILD, test)
+        .output()
+        .expect("跑不起子进程");
+    let text = |b: &[u8]| String::from_utf8_lossy(b).to_string();
+    let (stdout, stderr) = (text(&out.stdout), text(&out.stderr));
+    print!("{stdout}");
+    eprint!("{stderr}");
+    let ran = stdout.contains("1 passed") || stdout.contains("1 failed");
+    assert!(ran, "子进程里没有跑到测试 {test}");
+    assert!(out.status.success(), "测试 {test} 在子进程里失败了（输出见上）");
+    Some(stderr)
+}
+
+// waddles / 模组和资源 / 在模组列表里
+#[test]
+fn waddles_在模组列表里() {
+    in_child("waddles_在模组列表里", || {
+        let rules = RulesDir::new();
+        let env = Env { rules_dir: rules.path().to_path_buf() };
+        modlist::start(None, &env).unwrap_or_else(|e| panic!("用游戏的模组列表应能启动：{e}"));
+        let ids: Vec<&str> = modlist::ALL.iter().map(|m| m.id).collect();
+        assert!(ids.contains(&"waddles"), "游戏的模组列表里应有 waddles，列表是 {ids:?}");
+        assert!(modapi::Kind::named("waddles:adelie_penguin").is_some(), "启动后按名字 waddles:adelie_penguin 应查得到生物种类");
+    });
+}
+
+// waddles / 模组和资源 / jar 不在
+//
+// 照客户端启动流程（`crates/client/src/hooks.rs` 的 `load`）走一遍：扫模组目录 → `check` 拿掉没移植的 jar → 装进全局 →
+// `modlist::start` → 对声明了从 jar 读资源的模组 `warn_wanted`。模组目录用一个空的临时目录（`RulesDir` 建的
+// `rmc-test-` 目录，drop 时删掉），里面没有任何 jar。
+#[test]
+fn waddles_jar_不在() {
+    let stderr = in_child_stderr("waddles_jar_不在", || {
+        let rules = RulesDir::new();
+        let mods_dir = RulesDir::new();
+        let env = Env { rules_dir: rules.path().to_path_buf() };
+        let ids: Vec<&str> = modlist::selected(None).expect("游戏的模组列表").iter().map(|m| m.id).collect();
+        let mut jars = modtest::modjar::Jars::scan(mods_dir.path()).unwrap_or_else(|e| panic!("扫空的模组目录不应出错：{e}"));
+        assert!(jars.jars.is_empty(), "空的模组目录里不应扫出 jar");
+        jars.check(&ids, &[]);
+        modtest::modjar::install(jars).unwrap_or_else(|e| panic!("装 jar 表：{e}"));
+        let hooks = modlist::start(None, &env).unwrap_or_else(|e| panic!("没有 Waddles 的 jar 时用游戏的模组列表也应能启动：{e}"));
+        modtest::modjar::get().warn_wanted(hooks.jar_resources());
+        assert!(modapi::Kind::named("waddles:adelie_penguin").is_some(), "没有 jar 时 waddles:adelie_penguin 也应照样注册");
+    });
+    // 父进程：子进程的日志里应有一条含 waddles 的警告。启动时 Waddles 还会写别的含 waddles 的警告（例如引擎换算不了的 AI 目标），
+    // 所以要求这一条同时含 jar，确实是"jar 不在"的那条
+    if let Some(stderr) = stderr {
+        let warned: Vec<&str> = stderr.lines().filter(|l| l.starts_with("警告：") && l.contains("waddles") && l.contains("jar")).collect();
+        assert!(!warned.is_empty(), "没有 Waddles 的 jar 时日志里应有一条含 waddles 的警告，子进程 stderr 是：\n{stderr}");
+    }
+}

@@ -4,7 +4,7 @@
 
 use modapi::{Env, Hooks, ModDef};
 
-pub static ALL: &[&ModDef] = &[&incontrol::MOD, &mcwwindows::MOD, &ls_spooky_foods::MOD, &mcwfurnitures::MOD, &appleskin::MOD, &mousetweaks::MOD, &carryon::MOD];
+pub static ALL: &[&ModDef] = &[&incontrol::MOD, &mcwwindows::MOD, &ls_spooky_foods::MOD, &mcwfurnitures::MOD, &appleskin::MOD, &mousetweaks::MOD, &waddles::MOD, &carryon::MOD];
 
 /// 启动：按 `--mods` 过滤模组列表（`only` 为 None 时装全部）→ 初始化、建事件总线和注册表 → 装上注册表（冻结）。
 /// 必须是进程里第一件碰注册表的事（design.md D3）；之前有代码碰过时报错，报错里有那次取用的调用栈。

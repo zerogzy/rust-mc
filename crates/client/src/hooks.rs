@@ -29,6 +29,12 @@ pub fn load(rules: &Path, only: Option<&[&str]>) -> Result<(), String> {
     Ok(())
 }
 
+/// 测试用（`testkit::with_mods`）：子进程里装好模组以后把事件总线放进去，`shared` 取到它（mod-entities design.md D14）。
+#[cfg(test)]
+pub(crate) fn set_for_test(h: Hooks) {
+    let _ = HOOKS.set(Arc::new(h));
+}
+
 /// 建好的事件总线；没调过 `load`（测试、工具）时是空的。进世界时交给 `Level` 和 `Mobs`。
 pub fn shared() -> Arc<Hooks> {
     HOOKS.get().cloned().unwrap_or_else(Hooks::shared_empty)
@@ -90,6 +96,8 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
                 }
             }
             Cmd::SpawnAtPlayer { item, count, dy } => spawn_at(p, item, count, dy, lv),
+            Cmd::RemoveEffect(e) => p.remove_effect(e),
+            Cmd::Swing { offhand } => lv.events.push(Ev::Swing { offhand }),
             _ => {}
         }
     }
@@ -317,4 +325,108 @@ mod tests {
         assert!(!inv.death_dropped);
         assert_eq!(inv.selected, 0);
     }
+}
+
+// ---------------- mod-interaction-events ----------------
+
+/// 右键实体事件（design.md D2、D4）：没人订阅时不建事件、返回 false。返回事件是不是被取消了；交出的命令进 `lv.events`。
+pub fn entity_interact(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, target: &sim::mob::Mob) -> bool {
+    if !lv.hooks.has::<sim::hooks::EntityInteract>() {
+        return false;
+    }
+    let who = actor(p, inv);
+    fire::<sim::hooks::EntityInteract>(lv, w, &mut sim::hooks::EntityInteract { actor: &who, target, cancel: false })
+}
+
+/// 挖掘速度事件（design.md D5）：`speed` 是算上工具、效果、水下、离地以后的速度。返回处理器给的新速度；取消了是 None
+/// （挖不动）。调用方先判过有人订阅。
+#[allow(clippy::too_many_arguments)]
+pub fn break_speed(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, state: world::BlockId, pos: glam::IVec3, speed: f32) -> Option<f32> {
+    let who = actor(p, inv);
+    let mut ev = sim::hooks::BreakSpeed { actor: &who, state, pos, original_speed: speed, new_speed: speed, cancel: false };
+    if fire::<sim::hooks::BreakSpeed>(lv, w, &mut ev) {
+        return None;
+    }
+    Some(ev.new_speed)
+}
+
+/// 攻击实体事件（design.md D2、D4）：同 [`entity_interact`]。
+pub fn attack_entity(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, target: &sim::mob::Mob) -> bool {
+    if !lv.hooks.has::<sim::hooks::AttackEntity>() {
+        return false;
+    }
+    let who = actor(p, inv);
+    fire::<sim::hooks::AttackEntity>(lv, w, &mut sim::hooks::AttackEntity { actor: &who, target, cancel: false })
+}
+
+/// 受伤、死亡、重生事件（design.md D6）：每刻在玩家每刻事件之前调一次。取走 `p.hurts`，经 `sim::hooks::life_events`
+/// 按受伤 → 死亡 → 重生触发，交出的命令当场执行。重生时 `Controller::respawn` 已经把旧玩家记进 `life`。
+pub fn life_tick(life: &mut sim::hooks::Life, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
+    let hurts = std::mem::take(&mut p.hurts);
+    let cmds = {
+        let who = actor(p, inv);
+        sim::hooks::life_events(lv, &Sight(&*w), life, &who, hurts)
+    };
+    if !cmds.is_empty() {
+        apply(cmds, p, inv, w, lv, note);
+    }
+}
+
+/// 客户端到服务端的消息送达（design.md D12）：每刻在 [`life_tick`] 之后、[`player_tick`] 之前调，经
+/// `sim::hooks::deliver_payloads` 按发出的先后交给处理器，交出的命令当场执行。队列空时什么也不做。
+pub fn payload_tick(p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
+    let cmds = {
+        let who = actor(p, inv);
+        sim::hooks::deliver_payloads(lv, &Sight(&*w), &who)
+    };
+    if !cmds.is_empty() {
+        apply(cmds, p, inv, w, lv, note);
+    }
+}
+
+/// 捡起之前的事件（design.md D7，NeoForge `ItemEntityPickupEvent.Pre`）：返回处理器定的 `can_pickup`。调用方先判过有人订阅。
+pub fn pickup_pre(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, stack: crate::inventory::Stack) -> sim::hooks::TriState {
+    let who = actor(p, inv);
+    let mut ev = sim::hooks::ItemEntityPickupPre { actor: &who, stack, can_pickup: sim::hooks::TriState::Default };
+    fire::<sim::hooks::ItemEntityPickupPre>(lv, w, &mut ev);
+    ev.can_pickup
+}
+
+/// 捡到以后的事件（design.md D7，NeoForge `ItemEntityPickupEvent.Post`）：`current_stack` 是地上剩下的（全捡完时数量 0）。
+pub fn pickup_post(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, original_stack: crate::inventory::Stack, current_stack: crate::inventory::Stack) {
+    if !lv.hooks.has::<sim::hooks::ItemEntityPickupPost>() {
+        return;
+    }
+    let who = actor(p, inv);
+    fire::<sim::hooks::ItemEntityPickupPost>(lv, w, &mut sim::hooks::ItemEntityPickupPost { actor: &who, original_stack, current_stack });
+}
+
+/// 挥手命令（design.md D10）：`lv.events` 里处理器交出的 `Event::Swing` 让手的挥手动画从头开始（照 `LivingEntity.swing`）。
+/// 不取走事件。camera 每刻在 `fx.level` 取走世界事件之前调。
+pub fn swing_cmds(lv: &Level, hands: &mut crate::hand::Hands) {
+    // 第一人称只有一套挥手动画（hand.rs），主手副手都让它从头开始
+    if lv.events.iter().any(|e| matches!(e, Ev::Swing { .. })) {
+        hands.swing.start();
+    }
+}
+
+/// 把物品丢到世界里（mod-interaction-events design.md D7）：有人订阅就先触发 `ItemToss`，取消了掉落物不出现
+/// （物品已经从物品栏拿走，就没了，照 NeoForge `CommonHooks.onPlayerTossEvent`）；没取消或没人订阅照旧 `items.throw`。
+/// 处理器交出的命令进 `lv.events`，下一次 `drain` 执行。返回掉落物有没有出现。
+pub fn toss(items: &mut crate::entities::World, lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, stack: crate::inventory::Stack) -> bool {
+    if lv.hooks.has::<sim::hooks::ItemToss>() {
+        let who = actor(p, inv);
+        if fire::<sim::hooks::ItemToss>(lv, w, &mut sim::hooks::ItemToss { actor: &who, stack, cancel: false }) {
+            return false;
+        }
+    }
+    items.throw(p, stack);
+    true
+}
+
+/// 丢弃键：从主手拿出最多 `n` 个，经 [`toss`] 丢出去。主手是空的返回 false（调用方拿到 true 才挥手）。
+pub fn drop_held(items: &mut crate::entities::World, lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &mut Inventory, n: u8) -> bool {
+    let Some(st) = inv.take(false, n) else { return false };
+    toss(items, lv, w, p, inv, st);
+    true
 }

@@ -382,6 +382,8 @@ pub enum Event {
     /// 从 `pos`（死的那一刻玩家眼睛下 0.3 处）往随机水平方向扔出（速度 0～0.5，竖直 0.2），40 刻后才能捡。
     /// 位置在死的时候就定下来：处理这个事件时玩家可能已经重生了。
     Scatter { pos: DVec3, stack: Stack },
+    /// 处理器交出的挥手命令（`Cmd::Swing`，mod-interaction-events design.md D10）：持有玩家的一方让那只手的挥手动画从头开始。
+    Swing { offhand: bool },
 }
 
 /// 计划刻的排刻方块（[`Tick::owner`]）：原版方块和老模块排的（不记是哪个方块）。
@@ -513,6 +515,9 @@ pub struct Level {
     pub census: Vec<u32>,
     /// 处理器用的随机数，和 `rng` 分开（design.md D12；不存档）。
     pub hook_rng: u64,
+    /// 处理器交出、还没执行的生物命令（`Cmd::RemoveMob`、`Cmd::AddMob`）：执行命令的地方手里没有 `Mobs`，先放这里，
+    /// 由 `Mobs::run_level_cmds` 在下一次生物更新之前取走执行（mod-interaction-events design.md D11）。只在内存里，不存档。
+    pub mob_cmds: Vec<crate::hooks::Cmd>,
 }
 
 impl Level {
@@ -584,6 +589,7 @@ impl Level {
             hooks: crate::hooks::Hooks::shared_empty(),
             census: Vec::new(),
             hook_rng: crate::hooks::rng_seed(seed, 0x6A09_E667_F3BC_C909),
+            mob_cmds: Vec::new(),
         }
     }
 

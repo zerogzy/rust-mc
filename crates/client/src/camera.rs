@@ -146,6 +146,8 @@ pub struct Controller {
     pub eff_cfg: crate::effortless::Config,
     eff_clicks: Vec<crate::effortless::Click>,
     eff_held: [bool; 2],
+    /// 受伤、死亡、重生事件的每刻分发用：上一刻活没活着、刚重生留下的旧玩家（mod-interaction-events design.md D6；不存档）。
+    pub life: sim::hooks::Life,
 }
 
 impl Controller {
@@ -210,6 +212,7 @@ impl Controller {
             eff_cfg: Default::default(),
             eff_clicks: Vec::new(),
             eff_held: [false; 2],
+            life: Default::default(),
         }
     }
 
@@ -524,6 +527,11 @@ impl Controller {
                     }
                     fx.event(&e);
                 }
+                // 受伤、死亡、重生事件（mod-interaction-events D6），排在玩家每刻事件之前
+                crate::hooks::life_tick(&mut self.life, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
+                // 客户端发给服务端的消息（mod-interaction-events D12），也在玩家每刻事件之前
+                crate::hooks::payload_tick(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
+                // 玩家每刻事件，再客户端每刻事件（mod-client-ui）
                 crate::modclient::after_tick(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
                 crate::backpack::work::tick(&mut self.pack_work, self.ticks, &mut self.player, &mut self.inv, &mut self.lv, &mut fx.world.items);
                 self.warborn.tick(&mut self.player, &self.inv, self.ticks);
@@ -673,7 +681,7 @@ impl Controller {
                 self.hands.scoping = self.interact.scoping.is_some();
                 self.hands.tick(&self.player, self.inv.selected_stack().map(|s| s.id), self.inv.selected_stack().map_or(0, |s| s.tag));
                 let grab = self.player.mode != GameMode::Spectator && self.player.alive();
-                let picked = fx.world.tick(&*w, &self.player.bbox(), grab, &mut self.inv, &mut self.lv, self.player.mode == GameMode::Creative);
+                let picked = fx.world.tick(&*w, &self.player, grab, &mut self.inv, &mut self.lv, self.player.mode == GameMode::Creative);
                 fx.picked(picked);
                 self.machine_items(w, fx);
                 self.inv.tick();
@@ -999,6 +1007,8 @@ impl Controller {
     fn mob_tick(&mut self, day: f64, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
         self.survey(&*w, fx);
         let env = self.mob_env(day);
+        // 处理器交出的生物拿走、放回（mod-interaction-events D11），在生物更新之前
+        self.mobs.run_level_cmds(&mut self.lv);
         self.mobs.tick(&crate::interact::Sight(&*w), &env);
         // 沉浸工程：动物碰到带电的裸线
         if !self.lv.wirenet.is_empty() {
@@ -1193,6 +1203,8 @@ impl Controller {
         }
         self.lv.events.append(&mut self.mobs.out.events);
         self.hear(w);
+        // 处理器交出的挥手命令（mod-interaction-events D10）
+        crate::hooks::swing_cmds(&self.lv, &mut self.hands);
         fx.level(&mut self.lv, &mut self.player);
         self.player.rained = self.lv.weather.is_raining() && {
             let b = self.player.bbox();
@@ -1338,6 +1350,10 @@ impl Controller {
         let at = self.spawn.map_or(DVec3::new(0.5, 150.0, 0.5), |(p, _)| p.as_dvec3() + DVec3::new(0.5, 0.6, 0.5));
         // 附件只留标了 copyOnDeath 的（design.md D7）
         let mut keep = std::mem::take(&mut self.player.attachments);
+        // 重生事件（mod-interaction-events D6）：筛之前留一份旧位置和旧附件，下一刻 life_tick 触发 PlayerClone
+        if self.lv.hooks.has::<sim::hooks::PlayerClone>() {
+            self.life.respawned(self.player.pos, keep.clone());
+        }
         keep.on_death();
         let spectator = self.player.mode == sim::player::GameMode::Spectator;
         self.player = Player::new(at, self.player.mode);

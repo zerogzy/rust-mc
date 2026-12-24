@@ -88,7 +88,7 @@ fn game() -> Game {
     let mut mobs = Mobs::new(1);
     mobs.set_hooks(hooks.clone());
     let player = Player::new(DVec3::new(2.5, 64.0, 2.5), GameMode::Survival);
-    Game { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false }
+    Game { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false, life: Default::default() }
 }
 
 /// 按名字造 `n` 个物品，查不到直接失败。

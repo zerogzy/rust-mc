@@ -219,6 +219,10 @@ pub struct Player {
     pub(crate) climbed: Option<&'static str>,
     /// 跑酷（ParCool）。
     pub pk: parkour::Parkour,
+    /// 这一刻还没分发的受伤记录：(原因, 实际扣掉的血量)，`hurt` 真的扣了血就记一条，最多
+    /// [`crate::hooks::HURTS_MAX`] 条（满了丢最早的）。只在内存里，不存档；持有玩家的一方每刻取走
+    /// （mod-interaction-events design.md D6）。
+    pub hurts: Vec<(crate::vitals::Cause, f32)>,
 }
 
 fn wrap_degrees(a: f32) -> f32 {
@@ -315,6 +319,7 @@ impl Player {
             landed: None,
             climbed: None,
             pk: parkour::Parkour::new(),
+            hurts: Vec::new(),
         }
     }
 

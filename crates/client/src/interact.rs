@@ -383,6 +383,12 @@ impl Interact {
         (self.destroying, self.progress)
     }
 
+    /// 测试用：攻击冷却蓄了几刻（打一下清 0，每刻 +1；开始时是 100，算满）。
+    #[cfg(test)]
+    pub(crate) fn attack_strength(&self) -> u32 {
+        self.strength
+    }
+
     /// 测试用：不等右键的 4 刻间隔，下一刻就能再右键。
     #[cfg(test)]
     pub(crate) fn ready_use(&mut self) {
@@ -1097,7 +1103,7 @@ impl Interact {
     /// 手里是刷怪蛋、能扔的蛋：放出来、扔出去。
     fn release(&mut self, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts, off: bool, hit: Option<BlockHit>) -> bool {
         let Some(s) = *inv.hand(off) else { return false };
-        if let Some(kind) = s.name().strip_suffix("_spawn_egg").and_then(sim::mob::Kind::named) {
+        if let Some(kind) = sim::mob::Kind::of_spawn_egg(s.name()) {
             let Some(h) = hit else { return false };
             // 点在没有碰撞的方块（草）上就放在那一格
             let c = if reg().collision(at(w, h.pos)).is_empty() { h.pos } else { h.pos + h.normal };
@@ -1233,7 +1239,12 @@ impl Interact {
         if let Some(i) = self.tick_mob {
             // 精妙背包工具切换：拿着工具打生物换成剑
             crate::backpack::work::swap_for_mob(inv, lv);
-            self.strike(p, inv, &*w, b, i);
+            // 攻击实体事件（mod-interaction-events D4）：取消了这一下不生效，冷却照样重置（MultiPlayerGameMode.attack）
+            if crate::hooks::attack_entity(lv, &*w, p, inv, &b.mobs.list[i]) {
+                self.strength = 0;
+            } else {
+                self.strike(p, inv, &*w, b, i);
+            }
             self.events.push(Event::ResetSwap);
             self.events.push(Event::Swing);
             return true;
@@ -1289,13 +1300,16 @@ impl Interact {
         }
     }
 
-    fn destroy_progress(&self, p: &Player, inv: &Inventory, id: BlockId) -> f32 {
+    /// `lv`、`w`、`pos` 给挖掘速度事件用（mod-interaction-events D5）。
+    fn destroy_progress(&self, p: &Player, inv: &Inventory, id: BlockId, lv: &mut Level, w: &impl EditWorld, pos: IVec3) -> f32 {
         let b = reg().block(id);
         let h = world::branch::of(id).map_or(b.hardness, sim::timber::hardness);
         if h < 0.0 {
             return 0.0;
         }
-        if h == 0.0 {
+        // 挖掘速度事件：生存模式、有人订阅时才算速度、触发；没人订阅时硬度 0 照旧直接返回 1
+        let ask = p.mode != GameMode::Creative && lv.hooks.has::<sim::hooks::BreakSpeed>();
+        if h == 0.0 && !ask {
             return 1.0;
         }
         let tool = inv.selected_stack();
@@ -1305,6 +1319,15 @@ impl Interact {
         }
         if !p.on_ground {
             speed /= 5.0;
+        }
+        if ask {
+            match crate::hooks::break_speed(lv, w, p, inv, id, pos, speed) {
+                Some(s) => speed = s,
+                None => return 0.0,
+            }
+            if h == 0.0 {
+                return 1.0;
+            }
         }
         let modifier = if can_harvest(tool, id) { 30.0 } else { 100.0 };
         speed / h / modifier
@@ -1363,7 +1386,7 @@ impl Interact {
             let id = at(w, pos);
             // 精妙背包工具切换：开始挖时换成背包里最合适的工具
             crate::backpack::work::swap_for_block(p, inv, lv, id);
-            if id != AIR && self.destroy_progress(p, inv, id) >= 1.0 {
+            if id != AIR && self.destroy_progress(p, inv, id, lv, &*w, pos) >= 1.0 {
                 self.destroy(p, inv, w, lv, pos);
             } else {
                 self.destroying = true;
@@ -1399,7 +1422,7 @@ impl Interact {
                 self.destroying = false;
                 return false;
             }
-            self.progress += self.destroy_progress(p, inv, id);
+            self.progress += self.destroy_progress(p, inv, id, lv, &*w, pos);
             self.events.push(Event::Hit { pos, id, face: h.normal, destroy_ticks: self.destroy_ticks });
             self.destroy_ticks += 1;
             if self.progress >= 1.0 {
@@ -1467,7 +1490,9 @@ impl Interact {
             self.events.push(Event::Swing);
             return;
         }
+        // 右键实体事件（mod-interaction-events D4）：取消了生物不反应，照没点到往下走
         if let Some(i) = self.tick_mob
+            && !crate::hooks::entity_interact(lv, &*w, p, inv, &b.mobs.list[i])
             && self.touch(p, inv, w, lv, b, i)
         {
             return;

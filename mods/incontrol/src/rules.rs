@@ -706,12 +706,11 @@ pub fn first<'a>(list: &'a List, a: &mut Ask) -> Option<&'a Rule> {
 mod tests {
     use super::*;
     use modapi::World;
-    use modtest::sim::mob::kind;
 
     /// 牛 `cows` 只，别的每种 `others` 只。
     fn census(cows: u32, others: u32) -> Vec<u32> {
-        let mut c = vec![others; kind::ALL.len()];
-        c[Kind::Cow as usize] = cows;
+        let mut c = vec![others; Kind::count()];
+        c[Kind::Cow.index()] = cows;
         c
     }
 

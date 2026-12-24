@@ -777,6 +777,17 @@ impl Builder {
         Ok(())
     }
 
+    /// 往已有的物品页 `tab`（`Registry::tabs` 的下标）末尾加一个物品（NeoForge `BuildCreativeModeTabContentsEvent.accept`，
+    /// mod-entities design.md D6）。页不存在、编号不是物品时报错。
+    pub fn append_to_tab(&mut self, tab: usize, item: BlockId) -> Result<(), String> {
+        let r = &self.reg;
+        let k = if item >= super::ITEM_BASE { r.extra.get((item - super::ITEM_BASE) as usize).copied() } else { r.states.get(item as usize).map(|s| r.item_of[s.block as usize]) };
+        let k = k.filter(|&k| k != u16::MAX).ok_or_else(|| format!("编号 {item} 不是物品，加不进物品页"))?;
+        let t = self.reg.tabs.get_mut(tab).ok_or_else(|| format!("没有第 {tab} 个物品页"))?;
+        t.push(k);
+        Ok(())
+    }
+
     /// 建到一半的注册表（原版、老模块和已经追加的模组内容都查得到）。
     pub fn registry(&self) -> &Registry {
         &self.reg

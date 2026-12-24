@@ -27,10 +27,14 @@
 - PowerShell 脚本：`try` 只包住确实会失败的那一句，`catch` 里认不出的异常照样抛；`param` 前加 `[CmdletBinding()]`，拼错的参数名才会报错；每个检查分支用变异让它真的触发一次。
 - `cmd start /affinity /high` 刚起来的进程可能先是 High、亲和性还没设上：读到对不上先隔一会儿重读，别只读一次就报错；`cmd /c start /wait` 进程的退出码总是 0，exe 的退出码在 ERRORLEVEL 里，用 `cmd /v:on /c start ... & exit !errorlevel!` 带出来。没查实的原因写成猜测。
 - 全机 CPU 忙不忙用 `GetSystemTimes` 量，不按进程的 `TotalProcessorTime` 加总（中途退出的进程会把差值减成 0）；两种量法的数差一倍多，阈值不能混用。PowerShell 的 `[math]::Max(0, 3.7)` 得 4，写 `0.0`。
+- 每条 cargo 命令前面都固定加上 e2e.lock 的等锁循环（子代理的命令也带），不靠先看一眼。
+- 改 `modtest`、`testkit` 的结构体前，先在 `crates mods` 里搜它的字面量；每组提交前跑 `cargo test --workspace --no-run`。
+- 一次点名几个 crate 跑 `cargo test` 加 `--no-fail-fast`，否则第一个失败的测试程序之后的都不跑，也不列出来。
 - `cargo test` 里 `--bins` 对所有 `-p` 生效，库包会被整个滤掉、不报错：`-p client --bins` 单独一条，库包另一条；数 `test result` 的行数。
 - 用截图判断四肢、手持物的姿势，从正面或侧面截，或者在测试里断言数值；背后的截图只看位置。
 
 ## 设计和审查
+- 一条命令或一个事件写完，就把 design.md 里对应决策的每一句逐条对一遍，尤其是场景里不断言的副作用（连带掉什么、不触发什么）。
 
 - 审查意见要补设计时，先逐端写清"手里有什么数据、做什么检查、失败时怎样"，一次写全。
 - 变异检查一次只去掉一处，确认守着它的测试各自失败；依赖输入形态的测试先断言这个形态。

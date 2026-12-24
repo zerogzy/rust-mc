@@ -1,0 +1,178 @@
+//! 玩家和生物打交道的事件（openspec 变更 mod-interaction-events，design.md D1～D7）。
+//!
+//! 名字、字段、取消和修改的语义照 NeoForge 26.3：类型名照类名，字段名照 getter 去掉 `get` 改成蛇形。
+//! 订阅还是 `Registrar::on::<E>(优先级, 处理器)`；每个触发点先看 `hooks.has::<E>()`，没人订阅就不建事件。
+
+use super::{Actor, Attachments, Cancel, Cmd};
+use crate::item::Stack;
+use crate::level::{Level, View};
+use crate::mob::Mob;
+use crate::vitals::Cause;
+use glam::{DVec3, IVec3};
+use world::BlockId;
+
+/// 玩家右键一只生物，生物自己的反应（喂食、剪毛、骑、拴绳）之前（NeoForge `PlayerInteractEvent.EntityInteract`，
+/// 在 `Player.interactOn` 开头）。主手副手只触发一次。能取消：生物不反应，照"没点到实体"往下走（物品照常可以对空用）。
+pub struct EntityInteract<'a> {
+    pub actor: &'a Actor<'a>,
+    /// 被点的生物（只读；要留着的 `clone` 一份）。
+    pub target: &'a Mob,
+    pub cancel: bool,
+}
+
+/// 玩家左键打一只生物，伤害结算之前（NeoForge `AttackEntityEvent`，在 `Player.attack` 开头）。
+/// 能取消：不掉血、不击退、武器不掉耐久；攻击冷却照样重置、挥手照常。
+pub struct AttackEntity<'a> {
+    pub actor: &'a Actor<'a>,
+    pub target: &'a Mob,
+    pub cancel: bool,
+}
+
+/// 生存模式玩家挖方块、每次算挖掘速度时（NeoForge `PlayerEvent.BreakSpeed`，在 `Player.getDestroySpeed` 里）。
+/// 硬度是负数的方块、创造模式不触发。能改 `new_speed`；能取消：挖不动（进度不涨）。
+pub struct BreakSpeed<'a> {
+    pub actor: &'a Actor<'a>,
+    pub state: BlockId,
+    pub pos: IVec3,
+    /// 算上工具、效果、水下、离地以后的速度。
+    pub original_speed: f32,
+    /// 一开始等于 `original_speed`；游戏用改过的值算进度。
+    pub new_speed: f32,
+    pub cancel: bool,
+}
+
+/// 玩家真的受了伤、血扣完以后（NeoForge `LivingDamageEvent.Post`）。最迟在受伤后的下一刻结束之前触发；
+/// 一刻里受了几次伤就按先后触发几次。不能取消。这次只对玩家。
+pub struct LivingDamagePost<'a> {
+    pub actor: &'a Actor<'a>,
+    pub source: Cause,
+    /// 实际扣掉的血量。
+    pub new_damage: f32,
+}
+
+/// 死的是谁。
+#[derive(Clone, Copy)]
+pub enum Living<'a> {
+    Player(&'a Actor<'a>),
+    Mob(&'a Mob),
+}
+
+/// 死因。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeathSource {
+    /// 玩家：最后一次伤害的原因（没有记录时是魔法）。
+    Damage(Cause),
+    /// 生物：是不是玩家杀的。
+    Mob { by_player: bool },
+}
+
+/// 玩家或生物死的时候（NeoForge `LivingDeathEvent`）：生物的在它的掉落事件之前；玩家的最迟在死亡后的下一刻结束之前，
+/// 排在致死那一下的受伤事件之后、重生事件之前。这次不能取消。生物那一侧触发的上下文读不到附件和方块实体。
+pub struct LivingDeath<'a> {
+    pub entity: Living<'a>,
+    pub source: DeathSource,
+}
+
+/// 玩家死后重生（NeoForge `PlayerEvent.Clone`）：新玩家建好、附件按"死后保留"筛过之后，最迟在重生后的第一刻结束之前。
+/// 不能取消。处理器用 `Cmd::SetData` 把要留的数据写到新玩家身上。
+pub struct PlayerClone<'a> {
+    /// 新玩家。
+    pub actor: &'a Actor<'a>,
+    /// 旧玩家死时的位置。
+    pub original_pos: DVec3,
+    /// 旧玩家死时的全部附件（没筛过的，只读）。
+    pub original: &'a Attachments,
+    /// 是不是因为死亡（现在总是真）。
+    pub was_death: bool,
+}
+
+/// 三值（NeoForge `net.neoforged.neoforge.common.util.TriState`）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TriState {
+    True,
+    #[default]
+    Default,
+    False,
+}
+
+/// 活着的玩家碰到一个掉落物的每一刻，捡之前（NeoForge `ItemEntityPickupEvent.Pre`）；捡起延迟没到时也触发。不能取消。
+pub struct ItemEntityPickupPre<'a> {
+    pub actor: &'a Actor<'a>,
+    /// 地上的这叠。
+    pub stack: Stack,
+    /// `False`：这一刻不捡；`True`：不看捡起延迟直接捡；`Default`：照原来的条件。一开始是 `Default`。
+    pub can_pickup: TriState,
+}
+
+/// 真的捡到了（物品栏放进去至少 1 个）以后（NeoForge `ItemEntityPickupEvent.Post`）。不能取消。
+pub struct ItemEntityPickupPost<'a> {
+    pub actor: &'a Actor<'a>,
+    /// 捡之前地上的那叠。
+    pub original_stack: Stack,
+    /// 捡完地上剩下的那叠（全捡完时 `count` 是 0）。
+    pub current_stack: Stack,
+}
+
+/// 玩家把物品丢到世界里（丢弃键、界面里拖到外面），掉落物出现之前；这时物品已经从物品栏里拿走了
+/// （NeoForge `ItemTossEvent`）。能取消：掉落物不出现，这叠物品就没了。
+pub struct ItemToss<'a> {
+    pub actor: &'a Actor<'a>,
+    pub stack: Stack,
+    pub cancel: bool,
+}
+
+macro_rules! cancel {
+    ($($ty:ty),*) => { $(impl Cancel for $ty { fn cancelled(&self) -> bool { self.cancel } })* };
+}
+cancel!(EntityInteract<'_>, AttackEntity<'_>, BreakSpeed<'_>, ItemToss<'_>);
+impl Cancel for LivingDamagePost<'_> {}
+impl Cancel for LivingDeath<'_> {}
+impl Cancel for PlayerClone<'_> {}
+impl Cancel for ItemEntityPickupPre<'_> {}
+impl Cancel for ItemEntityPickupPost<'_> {}
+
+// ---------------- 受伤、死亡、重生的每刻分发（design.md D6） ----------------
+
+/// `Player::hurt` 记的受伤表最多几条，满了丢最早的（没人取时不一直涨）。
+pub const HURTS_MAX: usize = 32;
+
+/// 持有玩家的一方（client 的 `Controller`、`modtest::Game`）每个世界一份：上一刻活没活着、刚重生时留下的旧玩家。
+/// 只在内存里，不存档。
+#[derive(Default)]
+pub struct Life {
+    /// 上一刻活着；None = 刚进世界，还没看过（这一刻只记下来，不触发）。
+    was_alive: Option<bool>,
+    /// 刚重生：旧玩家死时的位置和没筛过的附件，下一刻触发 `PlayerClone` 后丢掉。
+    reborn: Option<(DVec3, Attachments)>,
+}
+
+impl Life {
+    /// 重生时调（在筛附件之前）：记下旧位置和旧附件。
+    pub fn respawned(&mut self, pos: DVec3, original: Attachments) {
+        self.reborn = Some((pos, original));
+    }
+}
+
+/// 每刻调一次，排在玩家每刻事件之前：`hurts` 是从 `Player::hurts` 取走的这一刻的受伤记录。
+/// 先后是受伤（每条一次）→ 死亡（上一刻活着、这一刻不活着）→ 重生（有 `Life::respawned` 留下的旧玩家）。
+/// 返回交出的命令，由调用方执行（client 的 `hooks::apply`、`modtest::Game::apply`）。没人订阅时不建事件。
+pub fn life_events(lv: &mut Level, view: &dyn View, life: &mut Life, actor: &Actor, hurts: Vec<(Cause, f32)>) -> Vec<Cmd> {
+    let mut cmds = Vec::new();
+    // 死因：这一刻最后一次伤害的原因；没有记录（直接把血量改成 0 的路径）用魔法
+    let last = hurts.last().map_or(Cause::Magic, |h| h.0);
+    if lv.hooks.has::<LivingDamagePost>() {
+        for (source, new_damage) in hurts {
+            cmds.extend(lv.fire::<LivingDamagePost>(view, &mut LivingDamagePost { actor, source, new_damage }));
+        }
+    }
+    let alive = actor.player.alive();
+    // 上一刻活着、这一刻不活着才算死；刚进世界（None）只记下来，读进一个已经死了的存档不触发
+    if life.was_alive == Some(true) && !alive {
+        cmds.extend(lv.fire::<LivingDeath>(view, &mut LivingDeath { entity: Living::Player(actor), source: DeathSource::Damage(last) }));
+    }
+    life.was_alive = Some(alive);
+    if let Some((original_pos, original)) = life.reborn.take() {
+        cmds.extend(lv.fire::<PlayerClone>(view, &mut PlayerClone { actor, original_pos, original: &original, was_death: true }));
+    }
+    cmds
+}
