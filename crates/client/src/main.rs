@@ -60,6 +60,8 @@ mod scenario_item_behavior;
 #[cfg(test)]
 mod scenario_item_actions_eat;
 #[cfg(test)]
+mod scenario_item_actions_pilots;
+#[cfg(test)]
 mod scenario_item_actions_use;
 #[cfg(test)]
 mod scenario_ls_spooky_foods;
