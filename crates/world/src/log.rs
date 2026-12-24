@@ -14,6 +14,15 @@ pub fn warn(msg: impl Into<String>) {
     write("警告", msg.into());
 }
 
+/// 写一条警告；一样的话这个进程里只写一次（每种没有的生物、粒子只提醒一次，mod-effects-particles design.md D7、D9）。
+pub fn warn_once(msg: impl Into<String>) {
+    static SEEN: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
+    let msg = msg.into();
+    if SEEN.lock().unwrap_or_else(|e| e.into_inner()).insert(msg.clone()) {
+        warn(msg);
+    }
+}
+
 /// 写一条错误。收集的测试和警告收在一起（[`Capture`] 不分级别）。
 pub fn error(msg: impl Into<String>) {
     write("错误", msg.into());

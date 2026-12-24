@@ -227,7 +227,8 @@ impl Mobs {
                     (m.pos, m.old) = (pos, pos);
                     self.add_fresh(m);
                 }
-                _ => {}
+                // 要用到世界的留给 Mobs::run_effect_cmds（mod-effects-particles design.md D5）
+                c => lv.mob_cmds.push(c),
             }
         }
     }

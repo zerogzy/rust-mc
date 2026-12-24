@@ -7,6 +7,7 @@
 
 pub mod bee;
 mod brain;
+mod effects;
 pub mod farm;
 pub mod kind;
 pub mod leash;
@@ -167,6 +168,8 @@ pub struct Mob {
     /// 拴在哪个石磨上拉磨（中心那格），转到多少度（森罗 MillstoneBlockEntity 的 bindEntity）。
     pub mill: Option<glam::IVec3>,
     pub mill_rot: f32,
+    /// 身上的状态效果（mod-effects-particles design.md D5），随存档。
+    pub effects: Vec<crate::effect::MobEffectInstance>,
 }
 
 impl Mob {
@@ -666,6 +669,7 @@ impl Mobs {
             return false;
         }
         let m = &mut self.list[i];
+        let damage = m.resist(damage);
         if !m.alive() || m.invul > 10 || damage <= 0.0 {
             return false;
         }
@@ -1021,6 +1025,9 @@ impl Mobs {
                 m.vel.y *= 0.6;
             }
         }
+        if m.alive() && !m.effects.is_empty() {
+            self.tick_effects(w.0, m);
+        }
         let turn = self.tick + m.id as u64;
         if m.death > 0 {
             m.death += 1;
@@ -1127,6 +1134,7 @@ impl Mobs {
 
     /// 环境伤害（m 正拿在手里，不在数组里）。
     fn wound(&mut self, v: &dyn View, m: &mut Mob, damage: f32) {
+        let damage = m.resist(damage);
         if damage <= 0.0 || m.invul > 10 || !m.alive() {
             return;
         }
@@ -1207,7 +1215,7 @@ impl Mobs {
                 dir = DVec3::new(-a.sin(), 0.0, a.cos());
                 // Mob.setSpeed 同时设了速度和输入，所以是平方
                 // 缓慢 II：移动速度 −30%
-                let s = (spec.speed * m.pace * if m.slow > 0 { 0.7 } else { 1.0 }) as f64;
+                let s = (spec.speed * m.pace * if m.slow > 0 { 0.7 } else { 1.0 } * m.effect_speed()) as f64;
                 push = s * s * 0.98 * if wrap(want - m.yaw).abs() > 60.0 { 0.35 } else { 1.0 };
                 if m.has(flag::BUMP) && (m.on_ground || m.wet) {
                     if m.kind == Kind::Squirrel && trunk(w, m) {

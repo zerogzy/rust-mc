@@ -542,6 +542,8 @@ impl ClientRegistrar for Registrar<'_> {
 pub mod model;
 /// 实体渲染器的登记和渲染状态（mod-entities design.md D9）。
 pub mod entity;
+/// 粒子的样子（mod-effects-particles design.md D9）。
+pub mod particle;
 
 #[cfg(test)]
 mod tests {

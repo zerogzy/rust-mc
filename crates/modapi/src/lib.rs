@@ -51,5 +51,9 @@ pub use sim::mob::Mob;
 pub use sim::vitals::Cause;
 // mod-interaction-events：世界访问的命令、客户端到服务端的消息（design.md D11、D12）
 pub use sim::hooks::{MobSnap, Payload};
+// mod-effects-particles：状态效果、粒子、爆炸（design.md D2、D8、D9）
+pub use sim::effect::{EffectCtx, EffectTarget, MobEffect, MobEffectCategory, MobEffectInstance, MobEffectProps};
+pub use sim::hooks::ExplosionInteraction;
+pub use sim::particle::{ParticleCmd, ParticleType};
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;
