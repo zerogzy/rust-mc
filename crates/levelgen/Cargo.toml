@@ -7,6 +7,10 @@ edition.workspace = true
 # float_roundtrip：json 里的 double 要读成最近的那个值，和 Java 一样，差一位噪声就全对不上。
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 zip = { workspace = true }
+# 地物用的位置、方向、旋转和结构模板的 NBT
+structure = { path = "../structure" }
+# 地物里的 sin、cos、pow、log 用纯 Rust 实现，结果不随平台变
+libm = "0.2"
 
 [dev-dependencies]
 assets = { workspace = true }
