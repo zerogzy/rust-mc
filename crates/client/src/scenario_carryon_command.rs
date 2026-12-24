@@ -162,6 +162,8 @@ fn place_puts_chest_near_player() {
     let at = chests(&w);
     assert_eq!(at.len(), 1, "世界里应正好有 1 个箱子：{at:?}");
     assert!(within_3().any(|p| p == at[0]), "箱子应在玩家 3 格以内，实际在 {}", at[0]);
+    // 玩家站在 (0.5, 64, 0.5)，身体占着 FEET 和它上面一格
+    assert!(at[0] != FEET && at[0] != FEET + IVec3::Y, "箱子不应放在玩家身上，实际在 {}", at[0]);
     let be = c.lv.entities.get(&at[0]).expect("放下的箱子应有方块实体");
     assert_eq!(count(be.items.iter().flatten()), BTreeMap::from([("cobblestone", 3)]), "箱子里应有 3 个圆石");
     assert!(drops(&c).is_empty(), "放下了就不应再掉东西：{:?}", drops(&c));

@@ -159,7 +159,7 @@
 
 ### Requirement: Carry On 的指令
 
-照 Carry On 2.12.4 的 `CommandCarryOn`。SHALL 有 `/carryon debug`、`/carryon clear [目标]`、`/carryon place [目标]`；`clear` 带目标和 `place` 要求 2 级。`clear` 清掉手上搬着的东西（东西消失）；`place` 把搬着的东西放在玩家旁边最近的空格（每个方向最多差 3 格，都满了就掉成物品）；两者都去掉玩家的缓慢效果（`clear` 只在搬着东西时去）。反馈文字照 jar，数的是目标玩家的人数。`debug` 显示搬着的是什么，没搬东西时什么也不显示。
+照 Carry On 2.12.4 的 `CommandCarryOn`。SHALL 有 `/carryon debug`、`/carryon clear [目标]`、`/carryon place [目标]`；`clear` 带目标和 `place` 要求 2 级。`clear` 清掉手上搬着的东西（东西消失）；`place` 把搬着的东西放在玩家旁边最近的空格（每个方向最多差 3 格，要站得住、不和玩家和生物重叠，找不到就掉成物品）；两者都去掉玩家的缓慢效果（`clear` 只在搬着东西时去）。反馈文字照 jar，数的是目标玩家的人数。`debug` 显示搬着的是什么，没搬东西时什么也不显示。
 
 #### Scenario: 清掉
 
@@ -174,7 +174,7 @@
 #### Scenario: 放下
 
 - **WHEN** 玩家搬着一个装着 3 个圆石的箱子，执行 `/carryon place`，世界推进 1 刻
-- **THEN** 手上没有搬着东西；玩家 3 格以内有一个箱子，里面有 3 个圆石；反馈是 `Placed 1 Item!`
+- **THEN** 手上没有搬着东西；玩家 3 格以内有一个箱子，不和玩家重叠，里面有 3 个圆石；反馈是 `Placed 1 Item!`
 
 #### Scenario: 没有地方放
 

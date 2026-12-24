@@ -1239,7 +1239,17 @@ impl Controller {
                 };
                 let mut near: Vec<IVec3> = (-3..=3).flat_map(|x| (-3..=3).flat_map(move |y| (-3..=3).map(move |z| IVec3::new(x, y, z)))).collect();
                 near.sort_by_key(|d| d.length_squared());
-                let Some(q) = near.into_iter().map(|d| c + d).find(|&q| free(q)) else {
+                // getDeathPlacementPos：放上去站得住，也不和玩家、生物重叠（isUnobstructed）
+                let bodies: Vec<sim::Aabb> = self.mobs.list.iter().filter(|m| m.alive()).map(|m| m.bbox()).chain([self.player.bbox()]).collect();
+                let clear = |q: IVec3| {
+                    sim::collide::solid_boxes(id).iter().all(|b| {
+                        let at = |i: usize| q.as_dvec3() + DVec3::new(b[i] as f64, b[i + 1] as f64, b[i + 2] as f64);
+                        let part = sim::Aabb { min: at(0), max: at(3) };
+                        !bodies.iter().any(|a| a.intersects(&part))
+                    })
+                };
+                let spots: Vec<IVec3> = near.into_iter().map(|d| c + d).filter(|&q| free(q) && clear(q)).collect();
+                let Some(q) = crate::interact::edit(w, &mut self.lv, |e| spots.into_iter().find(|&q| e.survives(id, q))) else {
                     let block = world::blocks::reg().item_id(id).map(|i| sim::item::Stack::new(i, 1));
                     let inside = inside.into_iter().flat_map(|b| b.items).flatten();
                     self.lv.events.extend(block.into_iter().chain(inside).map(|stack| sim::level::Event::Pop { pos: c, stack }));
