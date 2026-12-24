@@ -1,0 +1,175 @@
+//! 场景测试：Carry On 受伤时放下（openspec 变更 mod-entity-ai，`specs/mod-damage-events/spec.md`
+//! 「Carry On 受伤时放下」，design.md D9、D11）。
+//!
+//! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
+//!
+//! 约定：
+//! - 事件总线用 `modlist` 里的 `carryon` 建，配置从临时目录加载（[`ConfigDir`]，测完删掉），做法同 `scenario_carryon_config.rs`；
+//! - "游戏走 1 刻"是真的 `Controller::frame`，一次正好走一刻；箱子用潜行空手右键真的搬起来；
+//! - 受伤直接调 `Player::hurt_in`，之前至少走过 1 刻（受伤事件要的总线每刻同步一次）；
+//! - "旁边"按 3 格以内算（以玩家脚所在的格子为中心，7×7×7），并且不在玩家身上，同 `scenario_carryon_command.rs`。
+
+use crate::camera::Controller;
+use crate::interact::{EditWorld, Sight};
+use crate::options::Act;
+use crate::testkit::Flat;
+use glam::{DVec3, IVec3};
+use modtest::ConfigDir;
+use sim::haul::Load;
+use sim::hooks::{Env, Hooks, build};
+use sim::level::{BlockEntity, Kind as BeKind};
+use sim::player::GameMode;
+use sim::vitals::Cause;
+use std::sync::Arc;
+use world::blocks::reg;
+
+// ---------------- 配置 ----------------
+
+const COMMON: &str = "carryon-common.toml";
+const OFF: &str = "dropCarriedWhenHit = false";
+const ON: &str = "dropCarriedWhenHit = true";
+
+/// 新建一份模组列表 `[carryon]` 的事件总线，从 `dir` 加载配置。
+fn load(dir: &ConfigDir) -> Hooks {
+    let mods = modlist::selected(Some(&["carryon"])).unwrap_or_else(|e| panic!("模组列表里应有 carryon：{e}"));
+    let h = build(&mods, &Env::default()).unwrap_or_else(|e| panic!("carryon 应通过启动检查：{e}"));
+    h.load_configs(dir.path()).unwrap_or_else(|e| panic!("加载配置应成功：{e}"));
+    h
+}
+
+/// 加载过配置的事件总线。`drop_when_hit` 为假时是默认配置，为真时只把 `dropCarriedWhenHit` 那一行改成 true。
+fn hooks_with(drop_when_hit: bool) -> Arc<Hooks> {
+    let dir = ConfigDir::new();
+    let first = load(&dir);
+    let text = dir.read(COMMON);
+    assert_eq!(text.matches(OFF).count(), 1, "前提：默认的 {COMMON} 里应正好有一处 {OFF}：\n{text}");
+    if !drop_when_hit {
+        return Arc::new(first);
+    }
+    let changed = text.replace(OFF, ON);
+    dir.write(COMMON, &changed);
+    let h = load(&dir);
+    assert_eq!(dir.read(COMMON), changed, "前提：{ON} 是合法的值，加载时不应改写文件");
+    Arc::new(h)
+}
+
+// ---------------- 测试环境 ----------------
+
+/// 玩家脚所在的格子。
+const FEET: IVec3 = IVec3::new(0, 64, 0);
+/// 箱子原来的位置：玩家正前方 2 格。
+const CHEST: IVec3 = IVec3::new(0, 64, 2);
+
+/// 一局游戏：生存玩家站在 (0.5, 64, 0.5)，朝 +Z，y < 64 是石头，中午。
+struct Play {
+    c: Controller,
+    w: Flat,
+    fx: crate::fx::Fx,
+}
+
+impl Play {
+    /// 玩家已经搬着一个空箱子，满血，世界里没有箱子；没按着任何键。
+    fn carrying_chest(drop_when_hit: bool) -> Self {
+        let hooks = hooks_with(drop_when_hit);
+        let mut c = Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+        c.lv.set_hooks(hooks.clone());
+        c.mobs.set_hooks(hooks);
+        c.place(DVec3::new(0.5, 64.0, 0.5), 0.0, 0.0);
+        // 没有资源索引，也不开声卡
+        let fx = crate::fx::Fx::new(crate::sound::Sounds::without_device(None));
+        let mut g = Self { c, w: Flat::default(), fx };
+        g.ticks(3);
+
+        let chest = reg().default_of("chest").expect("应有箱子");
+        g.w.apply(&[(CHEST.to_array(), chest)]);
+        g.c.lv.restore(CHEST, BeKind::Chest, BlockEntity::default());
+        assert_eq!(g.chests(), vec![CHEST], "前提：箱子放好了");
+
+        // 潜行空手右键
+        assert!(g.c.inv.items[g.c.inv.selected].is_none() && g.c.inv.offhand.is_none(), "前提：两手空着");
+        g.c.keys.shift = true;
+        let d = CHEST.as_dvec3() + 0.5 - (g.c.player.pos + DVec3::Y * g.c.player.eye_height_target() as f64);
+        g.c.player.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
+        assert!(g.c.act(Act::Use, true), "前提：使用键归 Controller 管");
+        g.tick();
+        g.c.act(Act::Use, false);
+        g.c.keys.shift = false;
+        // 松开键再走 1 刻：受伤前总线同步过，也确认搬着的东西没有自己放下
+        g.tick();
+
+        assert!(g.carries_chest(), "前提：玩家正搬着箱子，实际：{}", g.carry_desc());
+        assert!(g.chests().is_empty(), "前提：搬起以后世界里没有箱子：{:?}", g.chests());
+        assert_eq!(g.c.player.vitals.health, 20.0, "前提：血量 20");
+        g
+    }
+
+    /// 走一刻。
+    fn tick(&mut self) {
+        let n = self.c.ticks;
+        self.c.frame(0.05, 6000.0, &mut self.w, &mut self.fx);
+        assert_eq!(self.c.ticks, n + 1, "前提：一次正好走一刻");
+    }
+
+    fn ticks(&mut self, n: u32) {
+        for _ in 0..n {
+            self.tick();
+        }
+    }
+
+    /// 玩家受 1 点 `cause` 的伤害（要真的受了伤），再走 2 刻。
+    fn hurt_then_two_ticks(&mut self, cause: Cause) {
+        assert!(self.c.player.hurt_in(&Sight(&self.w), cause, 1.0), "前提：玩家真的受了伤");
+        self.ticks(2);
+    }
+
+    fn carries_chest(&self) -> bool {
+        matches!(self.c.inv.carry.as_deref(), Some(Load::Block { id, .. }) if reg().block(*id).name == "chest")
+    }
+
+    fn carry_desc(&self) -> String {
+        match self.c.inv.carry.as_deref() {
+            None => "没有搬东西".into(),
+            Some(Load::Block { id, .. }) => format!("方块 {}", reg().block(*id).name),
+            Some(Load::Beast(m)) => format!("动物 {:?}", m.kind),
+        }
+    }
+
+    /// 世界里所有的箱子。
+    fn chests(&self) -> Vec<IVec3> {
+        self.w.0.iter().filter(|(_, b)| reg().block(**b).name == "chest").map(|(p, _)| IVec3::from_array(*p)).collect()
+    }
+}
+
+// ---------------- 场景 ----------------
+
+// mod-damage-events / Carry On 受伤时放下 / 开着配置挨打就放下
+#[test]
+fn drops_chest_when_hit_if_enabled() {
+    let mut g = Play::carrying_chest(true);
+    g.hurt_then_two_ticks(Cause::Cactus);
+
+    assert!(g.c.inv.carry.is_none(), "手上不应再搬着东西，实际：{}", g.carry_desc());
+    let at = g.chests();
+    assert_eq!(at.len(), 1, "世界里应正好有 1 个箱子：{at:?}");
+    assert!((at[0] - FEET).abs().max_element() <= 3, "箱子应在玩家旁边（3 格以内），实际在 {}", at[0]);
+    assert!(at[0] != FEET && at[0] != FEET + IVec3::Y, "箱子不应放在玩家身上，实际在 {}", at[0]);
+    assert_eq!(g.c.player.vitals.health, 19.0, "伤害照常：血量应是 19");
+}
+
+// mod-damage-events / Carry On 受伤时放下 / 默认不放下
+#[test]
+fn keeps_chest_when_hit_by_default() {
+    let mut g = Play::carrying_chest(false);
+    g.hurt_then_two_ticks(Cause::Cactus);
+
+    assert!(g.carries_chest(), "默认配置下手上应还搬着箱子，实际：{}", g.carry_desc());
+}
+
+// mod-damage-events / Carry On 受伤时放下 / 卡在墙里总是放下
+#[test]
+fn always_drops_chest_when_in_wall() {
+    let mut g = Play::carrying_chest(false);
+    g.hurt_then_two_ticks(Cause::InWall);
+
+    assert!(g.c.inv.carry.is_none(), "卡在墙里受伤，手上不应再搬着东西，实际：{}", g.carry_desc());
+}

@@ -3,10 +3,11 @@
 //! 照抄 Waddles 0.15.0 com/girafi/waddles/init/PenguinRegistry.class、entity/AdeliePenguinEntity.class、
 //! entity/AdeliePenguinEntity$EntityAIExtinguishFire.class、Waddles.class（register、lambda$register$0）、
 //! Waddles$Events.class（addEntityAttributes、addToCreativeTab）和 init/WaddlesSounds.class
-//! 改动：实体类写成 `EntityClass` 数据（mod-entities design.md D3、D4）。
+//! 改动：实体类写成 `EntityClass` 数据（mod-entities design.md D3；字段、`aiStep`、`getWalkTargetValue` 见 mod-entity-ai design.md D11）。
 
 use crate::config::Config;
-use modapi::{Attribute, AttributeSupplier, EntityClass, EntityKey, EntityTypeBuilder, Goal, ItemProps, MobCategory, MobView, Registrar, Sounds};
+use crate::spawn::PENGUIN_SPAWNABLE_BLOCKS;
+use modapi::{Attribute, AttributeSupplier, EntityClass, EntityFields, EntityKey, EntityTypeBuilder, Goal, GoalCtx, ItemProps, MobCategory, MobView, Registrar, Sounds, WalkTarget};
 
 /// `AdeliePenguinEntity.TEMPTATION_ITEMS`：`Ingredient.of(Items.COD, Items.SALMON)`；`isFood` 和 `TemptGoal` 用的是同一份。
 pub const TEMPTATION_ITEMS: &[&str] = &["minecraft:cod", "minecraft:salmon"];
@@ -19,8 +20,30 @@ fn extinguish_fire(m: &MobView) -> bool {
     m.is_baby() || m.is_on_fire()
 }
 
-// 照搬的失效：`aiStep` 在客户端 `getX() != zo && moveFlipper` 时给 `rotationFlipper` 加一，但 `moveFlipper` 构造时置 false、
-// 再没有地方改它（比较的还是 zo 而不是 xo），所以 `rotationFlipper` 永远是 0，没有用到它的东西，这里不移植。
+/// `AdeliePenguinEntity` 的字段。jar 里没有存、读方法，不随存档。
+///
+/// 照搬的失效：`moveFlipper` 构造时置 false、全 jar 没有别处改它，所以 `rotationFlipper` 一直是 0，鳍不拍动。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Penguin {
+    pub rotation_flipper: i16,
+    pub move_flipper: bool,
+}
+
+/// `AdeliePenguinEntity.aiStep`。原件拿 `getX()` 和 `zo` 比（不是 `xo`），照搬；原件只在客户端做，引擎不分两端。
+fn ai_step(c: &mut GoalCtx) {
+    let moved = c.position().x != c.old_position().z;
+    if let Some(p) = c.data_mut::<Penguin>()
+        && moved
+        && p.move_flipper
+    {
+        p.rotation_flipper = p.rotation_flipper.wrapping_add(1);
+    }
+}
+
+/// `AdeliePenguinEntity.getWalkTargetValue`：脚下在标签 `waddles:penguin_spawnable_blocks` 里是 10，否则照 `Animal`。
+fn walk_target_value(t: &WalkTarget) -> f32 {
+    if t.below_is(PENGUIN_SPAWNABLE_BLOCKS) { 10.0 } else { t.animal() }
+}
 
 /// `AdeliePenguinEntity` 这个类：`registerGoals`、`isFood`、`getDefaultDimensions`（`BABY_DIMENSIONS`）、`shouldDropLoot`。
 pub fn class(cfg: &Config) -> EntityClass {
@@ -30,13 +53,16 @@ pub fn class(cfg: &Config) -> EntityClass {
         .goal(1, Goal::Panic { speed: 2.0, when: Some(extinguish_fire) })
         .goal(2, Goal::Panic { speed: 1.5, when: None })
         .goal(3, Goal::Breed { speed: 0.8 })
-        // 引擎没有北极熊，这一条换算不了，启动时写警告（design.md Non-Goals 3）
+        // 引擎没有北极熊，这一条谁也躲不着，启动时写警告
         .goal(4, Goal::AvoidEntity { avoid: "minecraft:polar_bear", max_dist: 6.0, walk: 1.0, sprint: 1.2 })
         .goal(5, Goal::Tempt { speed: 1.0, items: TEMPTATION_ITEMS, can_scare: false })
         .goal(6, Goal::FollowParent { speed: 1.1 })
         .goal(7, Goal::RandomStroll { speed: 1.0 })
         .goal(8, Goal::LookAtPlayer { distance: 6.0 })
         .goal(10, Goal::RandomLookAround)
+        .fields(EntityFields::of(Penguin::default))
+        .ai_step(ai_step)
+        .walk_target_value(walk_target_value)
         .food(TEMPTATION_ITEMS)
         // BABY_DIMENSIONS = ADELIE_PENGUIN.getDimensions().scale(0.5F).withEyeHeight(0.5F)
         .baby_dimensions(0.5, 0.5)

@@ -8,6 +8,7 @@ use super::{Act, Env, Kind, Land, Mob, Mobs, PLAYER, flag, turn};
 use crate::collide::{self, Blocks, Ctx};
 use crate::level::{self, View};
 use crate::place::{facing_of, num, vec, with};
+use crate::vitals::Cause;
 use glam::{DVec3, IVec3};
 use world::blocks::reg;
 
@@ -255,7 +256,7 @@ impl Mobs {
             m.bee.sting = m.bee.sting.saturating_add(step);
             let left = 1200u32.saturating_sub(m.bee.sting as u32).max(1);
             if m.bee.sting % 5 < step && self.n(left) < 5 {
-                self.wound(w.0, m, 99.0);
+                self.wound(w.0, m, Cause::Generic, 99.0);
                 return;
             }
             m.target = 0;
@@ -275,7 +276,7 @@ impl Mobs {
                     if m.target == PLAYER {
                         self.out.hits.push((Kind::Bee, 2.0, m.pos));
                     } else if let Some(j) = self.find(m.target) {
-                        self.hurt(w.0, j, 2.0, m.id, Some(m.pos), 0.2);
+                        self.hurt_from(w.0, j, 2.0, Cause::Mob(m.kind), m.id, Some(m.pos), 0.2);
                     }
                     self.out.cry(m.pos, "entity.bee.sting", 1.0, 1.0);
                     m.set(flag::STUNG, true);

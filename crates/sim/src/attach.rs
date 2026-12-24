@@ -198,6 +198,8 @@ pub enum Holder {
     Player,
     /// 这一格的方块实体。
     BlockEntity(IVec3),
+    /// 编号是这个的生物（mod-entity-ai design.md D7）。处理器里只读得到事件里那只的。
+    Entity(u32),
 }
 
 /// 一个持有者上的附件（`AttachmentHolder`）。按注册顺序没有要求；空的时候不分配。
@@ -361,4 +363,6 @@ pub struct Sources<'w> {
     pub level: Option<&'w Attachments>,
     pub player: Option<&'w Attachments>,
     pub entities: Option<&'w world::fast::Map<IVec3, crate::level::BlockEntity>>,
+    /// 事件里那只生物：(编号, 它的附件)。
+    pub entity: Option<(u32, &'w Attachments)>,
 }

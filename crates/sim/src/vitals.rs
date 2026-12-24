@@ -3,6 +3,7 @@
 //! 难度固定为“普通”：饿死停在半颗心。创造和旁观不受伤（掉出世界除外）。
 
 use crate::collide::{Aabb, Blocks, Ctx, no_collision};
+use crate::level::View;
 use crate::player::{GameMode, Player, WIDTH};
 use glam::{DVec3, IVec3};
 use world::blocks::{flag, reg};
@@ -58,9 +59,18 @@ pub enum Cause {
     HotFloor,
     /// 通用机械：聚变反应堆里面（mekanismgenerators.fusion）。
     Fusion,
+    /// 玩家打的（player_attack）。
+    PlayerAttack,
+    /// 说不上来的（generic）。
+    Generic,
 }
 
 impl Cause {
+    /// 护甲减不了（damage_type 标签 bypasses_armor）。
+    pub fn bypasses_armor(self) -> bool {
+        matches!(self, Cause::Fall | Cause::Stalagmite | Cause::OnFire | Cause::Drown | Cause::InWall | Cause::Starve | Cause::Freeze | Cause::Void | Cause::Magic | Cause::Wall | Cause::Generic)
+    }
+
     fn id(self) -> &'static str {
         match self {
             Cause::Fall => "fall",
@@ -93,12 +103,14 @@ impl Cause {
             Cause::Flarestack => "ipFlarestack",
             Cause::HotFloor => "hotFloor",
             Cause::Fusion => "mekanismgenerators.fusion",
+            Cause::PlayerAttack => "player",
+            Cause::Generic => "generic",
         }
     }
 
     fn exhaustion(self) -> f32 {
         match self {
-            Cause::Lava | Cause::InFire | Cause::Cactus | Cause::BerryBush | Cause::Anvil | Cause::Explosion | Cause::Lightning | Cause::Firework | Cause::Fan | Cause::Mob(_) | Cause::StoveBurn | Cause::WireShock | Cause::Crushed | Cause::Sawmill | Cause::RazorWire | Cause::RazorShock | Cause::Flarestack | Cause::HotFloor | Cause::Fusion => 0.1,
+            Cause::Lava | Cause::InFire | Cause::Cactus | Cause::BerryBush | Cause::Anvil | Cause::Explosion | Cause::Lightning | Cause::Firework | Cause::Fan | Cause::Mob(_) | Cause::StoveBurn | Cause::WireShock | Cause::Crushed | Cause::Sawmill | Cause::RazorWire | Cause::RazorShock | Cause::Flarestack | Cause::HotFloor | Cause::Fusion | Cause::PlayerAttack => 0.1,
             _ => 0.0,
         }
     }
@@ -736,8 +748,18 @@ impl Player {
         self.sounds.push((name.into(), volume, pitch, spread));
     }
 
-    /// LivingEntity.hurtServer。返回有没有真的受伤。
+    /// 手里没有世界时用：同 [`Self::hurt_in`]，受伤事件的处理器看到的世界全是空气。
     pub fn hurt(&mut self, cause: Cause, damage: f32) -> bool {
+        self.hurt_in(&|_: IVec3| world::AIR, cause, damage)
+    }
+
+    /// 同 [`Self::hurt_in`]，世界是碰撞用的那种（只有方块）。
+    pub(crate) fn harm(&mut self, w: &impl Blocks, cause: Cause, damage: f32) -> bool {
+        self.hurt_in(&|p: IVec3| w.block(p.x, p.y, p.z), cause, damage)
+    }
+
+    /// LivingEntity.hurtServer。返回有没有真的受伤。`view` 给受伤、死亡事件的处理器看（mod-entity-ai design.md D9）。
+    pub fn hurt_in(&mut self, view: &dyn View, cause: Cause, damage: f32) -> bool {
         let safe = !self.mortal() && cause != Cause::Void;
         if safe || damage <= 0.0 || !self.alive() || self.mode == GameMode::Spectator {
             return false;
@@ -760,14 +782,16 @@ impl Player {
             return false;
         }
         // ParCool 躲闪的无敌帧：不穿甲的伤害躲得掉（PlayerDamageHandler.onAttack）
-        let bypass = matches!(cause, Cause::Fall | Cause::Stalagmite | Cause::OnFire | Cause::Drown | Cause::InWall | Cause::Starve | Cause::Freeze | Cause::Void | Cause::Magic | Cause::Wall);
+        let bypass = cause.bypasses_armor();
         if !bypass && self.pk_dodging() {
             return false;
         }
+        let original = damage;
+        let Some((damage, ticks)) = self.incoming(view, cause, damage) else { return false };
         let v = &mut self.vitals;
         let full = v.cooldown <= 10;
         let mut left = if full {
-            v.cooldown = 20;
+            v.cooldown = ticks;
             v.hurt_time = 10;
             v.hurt_len = 0;
             v.hurt_dir = 0.0;
@@ -791,6 +815,8 @@ impl Player {
         {
             left *= (1.0 - 0.2 * (a as f32 + 1.0)).max(0.0);
         }
+        left = self.damage_pre(view, cause, original, left);
+        let v = &mut self.vitals;
         let soaked = left.min(v.absorption);
         v.absorption -= soaked;
         left -= soaked;
@@ -810,7 +836,7 @@ impl Player {
             if self.hurts.len() >= crate::hooks::HURTS_MAX {
                 self.hurts.remove(0);
             }
-            self.hurts.push((cause, left));
+            self.hurts.push((cause, left, original));
         }
         // 森罗烧烤 AdvancedSeasoningHandler.onDeath：重金属顶一次，留 1 血，换成重金属中毒 10 分钟（不死图腾的动画和声音）
         if self.vitals.health <= 0.0 && self.vitals.has(Effect::HeavyMetal) && !self.vitals.has(Effect::HeavyMetalPoisoning) {
@@ -819,7 +845,7 @@ impl Player {
             self.affect(Effect::HeavyMetalPoisoning, 12000, 0);
             self.sound("item.totem.use", 1.0, 1.0, 0.0);
         }
-        if self.vitals.health <= 0.0 {
+        if self.vitals.health <= 0.0 && !self.spared(view, cause) {
             self.die(cause);
         }
         if full {
@@ -882,7 +908,7 @@ impl Player {
         if dmg > 0 {
             self.sound(if dmg > 4 { "entity.generic.big_fall" } else { "entity.generic.small_fall" }, 1.0, 1.0, 0.0);
             self.sound(b.sounds[1].replace(".step", ".fall"), b.volume * 0.5, b.pitch * 0.75, 0.0);
-            self.hurt(cause, dmg as f32);
+            self.harm(w, cause, dmg as f32);
         }
     }
 
@@ -902,18 +928,18 @@ impl Player {
             return;
         }
         if self.pos.y < -64.0 {
-            self.hurt(Cause::Void, 4.0);
+            self.harm(w, Cause::Void, 4.0);
         }
         // Entity.baseTick：身上的火
         if self.vitals.fire > 0 {
             if self.vitals.fire % 20 == 0 && self.lava <= 0.0 {
-                self.hurt(Cause::OnFire, 1.0);
+                self.harm(w, Cause::OnFire, 1.0);
             }
             self.vitals.fire -= 1;
         }
         // LivingEntity.baseTick
         if !self.vitals.asleep && self.in_wall(w) {
-            self.hurt(Cause::InWall, 1.0);
+            self.harm(w, Cause::InWall, 1.0);
         }
         let eye = DVec3::new(self.pos.x, self.pos.y + self.eye_height_target() as f64, self.pos.z).floor().as_ivec3();
         if self.eye_water && reg().block(w.block(eye.x, eye.y, eye.z)).name != "bubble_column" {
@@ -922,7 +948,7 @@ impl Player {
                 if self.vitals.air <= -20 {
                     self.vitals.air = 0;
                     self.vitals.bubbles = true;
-                    self.hurt(Cause::Drown, 2.0);
+                    self.harm(w, Cause::Drown, 2.0);
                 }
             }
         } else if !(self.eye_water && self.vitals.has(Effect::WaterBreathing)) {
@@ -937,13 +963,13 @@ impl Player {
         }
         // LivingEntity.aiStep：冰冻
         if self.vitals.frozen >= FREEZE && self.tick_count % 40 == 0 {
-            self.hurt(Cause::Freeze, 1.0);
+            self.harm(w, Cause::Freeze, 1.0);
         }
         self.tick_effects(w);
         self.effect_puffs();
         self.tire_moving(w);
         if self.mortal() && self.alive() {
-            self.tick_food();
+            self.tick_food(w);
         }
     }
 
@@ -971,15 +997,15 @@ impl Player {
     }
 
     /// Entity.thunderHit。
-    pub fn zap(&mut self) {
+    pub fn zap(&mut self, view: &dyn View) {
         self.ignite(160);
-        self.hurt(Cause::Lightning, 5.0);
+        self.hurt_in(view, Cause::Lightning, 5.0);
     }
 
     /// FlarestackTileEntity.tickServer：点着 15 刻，再扣血。
-    pub fn flare(&mut self, damage: f32) {
+    pub fn flare(&mut self, view: &dyn View, damage: f32) {
         self.ignite(15);
-        self.hurt(Cause::Flarestack, damage);
+        self.hurt_in(view, Cause::Flarestack, damage);
     }
 
     fn ignite(&mut self, ticks: i32) {
@@ -1004,24 +1030,24 @@ impl Player {
                     match reg().block(id).name {
                         "fire" => fire = true,
                         "campfire" if reg().is(id, "lit", "true") => {
-                            self.hurt(Cause::InFire, 1.0);
+                            self.harm(w, Cause::InFire, 1.0);
                         }
                         "cactus" => {
-                            self.hurt(Cause::Cactus, 1.0);
+                            self.harm(w, Cause::Cactus, 1.0);
                         }
                         "sweet_berry_bush" if !reg().is(id, "age", "0") && (moved.x >= 0.003 || moved.z >= 0.003) => {
-                            self.hurt(Cause::BerryBush, 1.0);
+                            self.harm(w, Cause::BerryBush, 1.0);
                         }
                         "pepper_leaves" => sting = true,
                         // FlarestackBlock.entityInside：上面那格（火口）烫脚
                         "flarestack" if reg().is(id, "slave", "true") => {
-                            self.hurt(Cause::HotFloor, 1.0);
+                            self.harm(w, Cause::HotFloor, 1.0);
                         }
                         // RazorWireBlockEntity.onEntityCollision：水平速度 /5，扎一下
                         "razor_wire" => {
                             self.delta.x /= 5.0;
                             self.delta.z /= 5.0;
-                            self.hurt(Cause::RazorWire, crate::tech::razor::damage(self.vitals.guard.lower));
+                            self.harm(w, Cause::RazorWire, crate::tech::razor::damage(self.vitals.guard.lower));
                         }
                         "powder_snow" => {
                             extinguish = true;
@@ -1033,7 +1059,7 @@ impl Player {
             }
         }
         // PepperLeavesBlock.sting：甜浆果丛的伤害 1 点，同一个人 20 刻最多扎一次
-        if sting && (self.sting == 0 || self.tick_count + 1 - self.sting >= 20) && self.hurt(Cause::BerryBush, 1.0) {
+        if sting && (self.sting == 0 || self.tick_count + 1 - self.sting >= 20) && self.harm(w, Cause::BerryBush, 1.0) {
             self.sting = self.tick_count + 1;
         }
         let v = &mut self.vitals;
@@ -1045,11 +1071,11 @@ impl Player {
             if v.fire >= 0 {
                 self.ignite(160);
             }
-            self.hurt(Cause::InFire, 1.0);
+            self.harm(w, Cause::InFire, 1.0);
         }
         if self.lava > 0.0 {
             self.ignite(300);
-            if self.hurt(Cause::Lava, 4.0) {
+            if self.harm(w, Cause::Lava, 4.0) {
                 self.sound("entity.generic.burn", 0.4, 2.2, 0.2);
             }
         } else if extinguish {
@@ -1075,7 +1101,7 @@ impl Player {
             match e {
                 Effect::Regeneration if every(50) => self.vitals.heal(1.0),
                 Effect::Poison if every(25) && self.vitals.health > 1.0 => {
-                    self.hurt(Cause::Magic, 1.0);
+                    self.harm(w, Cause::Magic, 1.0);
                 }
                 Effect::Hunger => self.tire(0.005 * (amp as f32 + 1.0)),
                 // NourishmentEffect：要拿饱和回血的时候让开
@@ -1153,7 +1179,7 @@ impl Player {
     }
 
     /// FoodData.tick。
-    fn tick_food(&mut self) {
+    fn tick_food(&mut self, w: &impl Blocks) {
         let v = &mut self.vitals;
         if v.exhaustion > 4.0 {
             v.exhaustion -= 4.0;
@@ -1184,7 +1210,7 @@ impl Player {
             if v.food_timer >= 80 {
                 v.food_timer = 0;
                 if v.health > 1.0 {
-                    self.hurt(Cause::Starve, 1.0);
+                    self.harm(w, Cause::Starve, 1.0);
                 }
             }
         } else {
