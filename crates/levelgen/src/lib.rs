@@ -21,9 +21,10 @@ mod random;
 mod sampler;
 mod settings;
 mod state;
+mod surface;
 mod volume;
 
-pub use biome::{Biome, ChunkBiomes};
+pub use biome::{Biome, ChunkBiomes, biome_info_noise};
 pub use chunk::{Chunk, ChunkGenerator, Neighborhood};
 pub use climate::{MultiNoiseBiomeSource, ParameterPoint};
 pub use data::WorldgenData;
@@ -35,6 +36,7 @@ pub use random::{PositionalRandomFactory, RandomSource};
 pub use sampler::{DensitySampler, SamplerContext};
 pub use settings::{NoiseGeneratorSettings, NoiseRouter};
 pub use state::RandomState;
+pub use surface::{BedrockFloor, SurfacePoint};
 pub use volume::DensityVolume;
 
 /// 读数据或造生成器时的错误，文本里写明是哪个文件。

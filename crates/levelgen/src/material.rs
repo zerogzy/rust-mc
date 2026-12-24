@@ -264,6 +264,35 @@ impl MaterialSystem {
         }
     }
 
+    /// 只算一格：地面最高的那块实心方块换成什么。当作不是陡坡、下面够厚、在预估的地表以上。
+    pub fn surface_block(&self, biomes: &BiomeView, [x, y, z]: [i32; 3], water: Option<i32>, surface_level: &Sampler) -> BlockState {
+        let mut c = Context {
+            system: self,
+            biomes,
+            surface_level,
+            context: &mut SamplerContext::uncached(),
+            surface_levels: None,
+            min_x: x,
+            min_z: z,
+            x,
+            z,
+            steep: false,
+            surface_depth: 0,
+            secondary: None,
+            min_surface_level: None,
+            noises: vec![None; self.noises.len()],
+            y,
+            depth_above: 1,
+            depth_below: 0,
+            water: None,
+            biome: None,
+        };
+        c.start_column(x, z, false);
+        c.min_surface_level = Some(self.min_y);
+        c.start_block(y, 1, y - self.min_y + 1, water);
+        self.rule.as_ref().and_then(|r| c.apply(r)).unwrap_or(self.default_block)
+    }
+
     /// 这些群系里，石柱、冰山最高能长到哪（不含）；都没有时是世界底。顶噪声的绝对值按不超过 2 算。
     pub fn extension_top(&self, possible: &[BiomeKey]) -> i32 {
         let mut top = self.min_y;

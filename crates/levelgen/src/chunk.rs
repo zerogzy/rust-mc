@@ -124,6 +124,11 @@ impl BiomeView {
         Self { seed, min, height, biomes, possible }
     }
 
+    /// 到处都是同一个群系。
+    fn single(biome: BiomeKey) -> Self {
+        Self { seed: 0, min: [0; 3], height: 1, biomes: Vec::new(), possible: vec![biome] }
+    }
+
     /// 方块位置（世界坐标，在这个区块里）的群系。
     pub fn get(&self, x: i32, y: i32, z: i32) -> BiomeKey {
         if let [only] = self.possible[..] {
@@ -176,6 +181,16 @@ impl ChunkGenerator {
         &self.settings
     }
 
+    /// 地形密度，大于 0 的是石头。给 `surface.rs` 用。
+    pub(crate) fn sample_density(&self, context: &mut SamplerContext, output: &mut [f32], volume: &DensityVolume) {
+        self.final_density.sample_volume(context, output, volume);
+    }
+
+    /// 四周都是 `biome` 的平地上，(x, y, z) 是最高的实心方块时铺什么。`water` = 上面水面的高度（水面方块的 y 加一）。
+    pub(crate) fn surface_block(&self, biome: BiomeKey, x: i32, y: i32, z: i32, water: Option<i32>) -> BlockState {
+        self.material.surface_block(&BiomeView::single(biome), [x, y, z], water, &self.surface_level)
+    }
+
     /// 单独查一个四分之一格的群系。和 [`Self::chunk_biomes`] 走的浮点路径不同，极少数边界上结果可能不一样，原版也是。
     pub fn noise_biome(&self, qx: i32, qy: i32, qz: i32) -> BiomeKey {
         let mut context = SamplerContext::uncached();
@@ -222,6 +237,12 @@ impl ChunkGenerator {
     pub fn biome(&self, x: i32, y: i32, z: i32) -> BiomeKey {
         let [qx, qy, qz] = biome::zoom(self.zoom_seed, x, y, z);
         self.chunk_biomes(qx >> 2, qz >> 2).get(qx, qy, qz)
+    }
+
+    /// 同 [`Self::biome`]，那个区块的群系由调用方给（留着算过的，不用重算）。
+    pub fn biome_with<B: std::ops::Deref<Target = ChunkBiomes>>(&self, x: i32, y: i32, z: i32, chunk: impl FnOnce(i32, i32) -> B) -> BiomeKey {
+        let [qx, qy, qz] = biome::zoom(self.zoom_seed, x, y, z);
+        chunk(qx >> 2, qz >> 2).get(qx, qy, qz)
     }
 
     /// 只填石头、水、岩浆、空气。
