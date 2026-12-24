@@ -34,7 +34,7 @@
 ## Impact
 
 - `crates/world/src/blocks/builder.rs`、`blocks.rs`：`ItemProps`、`Item` 加燃烧刻数。
-- `crates/sim`：新文件 `item_use.rs`（使用时的上下文、派发）、`placement_query.rs`（只读的放置查询）；`item_behavior.rs`、`behavior.rs` 加方法；`rules.rs` 把物品自带的燃烧刻数并进燃料表；`hooks/mod.rs` 加 `block_item_with`、`UseItemOn` 加两个字段；`tech/{ie,batcher,multiblock}.rs` 换旋转的调用。
+- `crates/sim`：新文件 `item_use.rs`（使用时的上下文、派发）、`turn.rs`（旋转、镜像）、`hooks/placement.rs`（只读的放置查询）；`item_behavior.rs`、`behavior.rs` 加方法；`rules.rs` 把物品自带的燃烧刻数并进燃料表；`hooks/mod.rs` 加 `block_item_with`、`UseItemOn` 加两个字段；`tech/{ie,batcher,multiblock}.rs` 换旋转的调用。
 - `crates/client`：`interact.rs`（右键、右键生物、吃完三处接上）、`gui/screen.rs`（提示文字）、`effortless/{mod,pattern}.rs`（换旋转的调用）、新的试玩视图。
 - `crates/modapi` 导出新类型；`crates/modtest` 加测试物品；`mods/mcwwindows`、`mods/mcwfurnitures` 试点。
 - 玩家看得出来的变化：窗户的锤子、钥匙、三种材料多一行灰色说明；轻松建造镜像柜台、窗帘这些 jar 里没写 `mirror` 的方块时，朝向不再跟着翻（和 jar 一样）。

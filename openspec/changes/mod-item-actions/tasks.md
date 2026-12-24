@@ -32,7 +32,7 @@
 
 ## 5. 旋转和镜像
 
-- [ ] 5.1 实现 `behavior::rotate_state`、`mirror_state`，换掉调用方，窗户和柜台照 jar 写 `rotate`、`mirror`。验证：旋转镜像的场景（sim、client、试点）全过；`rg "turn::(rotate|mirror)_state"` 只剩 `behavior.rs` 里的。
+- [ ] 5.1 实现 `sim::turn::rotate_state`、`mirror_state`，换掉调用方，窗户和柜台照 jar 写 `rotate`、`mirror`。验证：旋转镜像的场景（sim、client、试点）全过；`rg "world::turn::"` 在 `crates/*/src` 里只剩 `sim/src/turn.rs` 里的。
 - [ ] 5.2 跑 `cargo test -p sim`、`-p client`、`-p mcwwindows`、`-p mcwfurnitures`，提交。验证：全过。
 
 ## 6. 处理器里查放置状态

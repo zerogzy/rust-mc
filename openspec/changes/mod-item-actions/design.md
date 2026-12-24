@@ -101,9 +101,9 @@ jar 里读到的（`javap`）：
 
 ### D8 旋转和镜像
 
-`sim::behavior` 加 `Rotation { None, Clockwise90, Clockwise180, Counterclockwise90 }`（带 `rotate(方向名)`）、`Mirror { None, LeftRight, FrontBack }`（带 `rotation_of(方向名)`、`mirror(方向名)`），`BlockBehaviour` 加 `rotate`、`mirror`，默认返回原状态。
+新文件 `sim::turn` 放 `Rotation { None, Clockwise90, Clockwise180, Counterclockwise90 }`（带 `rotate(方向名)`）、`Mirror { None, LeftRight, FrontBack }`（带 `rotation_of(方向名)`、`mirror(方向名)`），`BlockBehaviour` 加 `rotate`、`mirror`，默认返回原状态。
 
-`sim::behavior::rotate_state(id, quarter)`、`mirror_state(id, axis)` 和 `world::turn` 的同名函数参数一样：模组方块问行为，其余交给 `world::turn`。上下翻（axis = Y）不是原版的 `Mirror`，照旧走 `world::turn`。调用方（轻松建造两处、沉浸工程锤子和转台、多方块）换成这两个。
+`sim::turn::rotate_state(id, quarter)`、`mirror_state(id, axis)` 和 `world::turn` 的同名函数参数一样：模组方块问行为，其余交给 `world::turn`。上下翻（axis = Y）不是原版的 `Mirror`，照旧走 `world::turn`。调用方（轻松建造两处、沉浸工程锤子和转台、多方块）换成这两个。
 
 ## Risks / Trade-offs
 
