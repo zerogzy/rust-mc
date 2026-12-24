@@ -51,5 +51,9 @@ pub use sim::mob::Mob;
 pub use sim::vitals::Cause;
 // mod-interaction-events：世界访问的命令、客户端到服务端的消息（design.md D11、D12）
 pub use sim::hooks::{MobSnap, Payload};
+// mod-config-commands：配置和指令
+pub use sim::hooks::config::{ConfigBuilder, ConfigEnum, ConfigNumber, ConfigSetting, ConfigSpec, ConfigType, ConfigValue};
+/// 往日志里写一条警告（`Logger.warn`）。
+pub use world::log::warn;
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;

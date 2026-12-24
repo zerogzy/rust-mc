@@ -35,6 +35,7 @@ mod survey;
 mod projector;
 mod hooks;
 mod modclient;
+mod modconfig;
 mod modworld;
 mod panel;
 mod timeline;
@@ -92,6 +93,8 @@ mod scenario_world_access;
 mod scenario_interaction_events_items;
 #[cfg(test)]
 mod scenario_mod_payloads;
+#[cfg(test)]
+mod scenario_mod_config;
 mod modkeys;
 mod sound;
 mod inventory;
@@ -241,8 +244,8 @@ fn parse_args() -> Args {
             "--time" => a.time = it.next().and_then(|s| s.parse().ok()),
             "--preset" => a.preset = it.next(),
             "--world" => a.world = it.next(),
-            // 启动时 mods_arg 已经读过
-            "--mods" => drop(it.next()),
+            // 启动时 mods_arg、modconfig 已经读过
+            "--mods" | "--config" => drop(it.next()),
             "--phys-ships" => a.phys_ships = it.next().and_then(|s| s.parse().ok()),
             "--phys-sea" => a.phys_sea = true,
             "--offscreen" => a.offscreen = true,
@@ -7202,7 +7205,7 @@ fn main() {
             std::process::exit(1);
         }
     };
-    if let Err(e) = hooks::load(&paths::rules(), only.as_deref()) {
+    if let Err(e) = hooks::load(&paths::rules(), only.as_deref()).and_then(|()| modconfig::load()) {
         eprintln!("模组加载失败：{e}");
         std::process::exit(1);
     }

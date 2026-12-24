@@ -10,6 +10,8 @@ modjar = { path = "../modjar" }
 computer = { path = "../computer" }
 serde.workspace = true
 serde_json.workspace = true
+# 读模组的 toml 配置文件（只解析；写出照 night-config 的格式自己写，见 src/hooks/config/toml.rs）
+toml_edit = { version = "0.25", default-features = false, features = ["parse"] }
 
 [dev-dependencies]
 # 集成测试（tests/*.rs）用测试模组和 Game（design.md D13）；sim 自己的单元测试不能用（会编出两份 sim）
