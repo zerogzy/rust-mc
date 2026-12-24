@@ -4,6 +4,7 @@
 use super::{Act, Env, Event, Kind, Land, Mob, Mobs, PLAYER, flag, path, turn, wrap};
 use crate::collide::{self, Blocks};
 use crate::level::View;
+use crate::vitals::Cause;
 use glam::{DVec3, IVec3};
 use world::blocks::reg;
 
@@ -15,22 +16,10 @@ fn tempting(m: &Mob, env: &Env) -> bool {
             || crate::food::bc::hood_for(m.kind.spec().name).is_some_and(|h| env.worn.contains(&Some(h))))
 }
 
-/// 受惊逃跑的速度倍数。原有种类：`spec.panic` 至少 1.2（原来的算法）。模组类型（mod-entities design.md D4）：带条件的
-/// `PanicGoal` 按优先级第一个条件成立的；都不成立用 `PanicGoal` 的速度，没登记 `PanicGoal` 是 1.2。
-fn panic_speed(m: &Mob) -> f32 {
-    let spec = m.kind.spec();
-    if m.kind.is_builtin() {
-        return spec.panic.max(1.2);
-    }
-    let view = super::types::MobView { mob: m };
-    let when = super::types::get(m.kind).and_then(|t| t.panics.iter().find(|p| (p.2)(&view)));
-    when.map_or(if spec.panic > 0.0 { spec.panic } else { 1.2 }, |p| p.1)
-}
-
 impl Mobs {
-    /// step = 离上次想隔了几刻。
-    pub(super) fn think(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, step: u16, d2: f64) {
-        let spec = m.kind.spec();
+    /// 长大、求偶冷却和几个倒计时。原有种类和模组类型都走这里。
+    #[inline]
+    pub(super) fn mature(&mut self, m: &mut Mob, step: u16) {
         let s = step as i32;
         // 长大、求偶冷却
         if m.age < 0 {
@@ -47,20 +36,12 @@ impl Mobs {
         m.full = m.full.saturating_sub(step);
         m.scare = m.scare.saturating_sub(step);
         m.grudge = m.grudge.saturating_sub(step);
-        if m.kind == Kind::Scarecrow {
-            return;
-        }
-        if m.kind == Kind::Bee {
-            return self.buzz(w, env, m, step);
-        }
-        if m.kind.farm() {
-            self.needs(w, m, step);
-            if !m.alive() {
-                return;
-            }
-        }
-        m.set(flag::STAND, false);
-        // 随口叫一声（平均 80 刻多一点才可能）
+    }
+
+    /// 随口叫一声（平均 80 刻多一点才可能）。原有种类和模组类型都走这里。
+    #[inline]
+    pub(super) fn ambient(&mut self, env: &Env, m: &mut Mob, step: u16, d2: f64) {
+        let spec = m.kind.spec();
         let often = if m.kept() && m.care.food < if m.kind == Kind::Chicken { 2 } else { 4 } { 6 } else { 2 };
         if d2 < 1024.0 && self.n(1000) < often * step as u32 && !m.has(flag::SLEEP) {
             let tame = m.has(flag::TAME);
@@ -78,6 +59,26 @@ impl Mobs {
             let pitch = self.pitch(m.baby());
             self.out.cry(m.pos, name, spec.voice.volume, pitch);
         }
+    }
+
+    /// 原有种类想一次。step = 离上次想隔了几刻。
+    pub(super) fn think(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, step: u16, d2: f64) {
+        let spec = m.kind.spec();
+        self.mature(m, step);
+        if m.kind == Kind::Scarecrow {
+            return;
+        }
+        if m.kind == Kind::Bee {
+            return self.buzz(w, env, m, step);
+        }
+        if m.kind.farm() {
+            self.needs(w, m, step);
+            if !m.alive() {
+                return;
+            }
+        }
+        m.set(flag::STAND, false);
+        self.ambient(env, m, step, d2);
         match m.kind {
             Kind::Rat => return self.rat(w, env, m, step, d2),
             Kind::Sparrow => return self.sparrow(w, env, m, step, d2),
@@ -119,7 +120,7 @@ impl Mobs {
         if m.scare > 0 && spec.chase == 0.0 || m.scare > 0 && (spec.panic > 0.0 || m.baby()) && m.target == 0 {
             m.act = Act::Flee;
             if m.goal.is_none() {
-                self.wander(w, m, 8, panic_speed(m), None);
+                self.wander(w, m, 8, spec.panic.max(1.2), None);
                 m.set(flag::RUN, true);
             }
             return;
@@ -261,7 +262,7 @@ impl Mobs {
     }
 
     /// 看得见 p 吗。
-    fn sees(&self, w: &Land<impl View>, m: &Mob, p: DVec3) -> bool {
+    pub(super) fn sees(&self, w: &Land<impl View>, m: &Mob, p: DVec3) -> bool {
         collide::raycast(w, m.pos + DVec3::Y * m.height() * 0.85, p).is_none()
     }
 
@@ -589,7 +590,7 @@ impl Mobs {
                         m.target = 0;
                     }
                 } else if let Some(j) = self.find(m.target) {
-                    self.hurt(w.0, j, dmg, m.id, Some(m.pos), if m.kind == Kind::Boar { 0.8 } else { 0.4 });
+                    self.hurt_from(w.0, j, dmg, Cause::Mob(m.kind), m.id, Some(m.pos), if m.kind == Kind::Boar { 0.8 } else { 0.4 });
                     let o = &self.list[j];
                     if o.kind == Kind::Sheep {
                         m.menace = 2400;

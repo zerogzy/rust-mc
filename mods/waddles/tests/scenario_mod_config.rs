@@ -51,6 +51,7 @@ fn texture(renderer: &dyn EntityRenderer, is_baby: bool, name: Option<&str>) -> 
         has_red_overlay: false,
         is_in_water: false,
         custom_name: name.map(str::to_string),
+        data: Default::default(),
     };
     renderer.get_texture_location(&state).as_str().to_string()
 }

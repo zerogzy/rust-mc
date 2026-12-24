@@ -125,7 +125,8 @@ pub fn dispatch(content: &ClientContent, sc: &mut Screen, g: &mut Gui, inv: &mut
             sc.mouse_move(inv, mx, my, shift);
         }
         MouseIn::Wheel(dy) => {
-            if !sc.wheel(inv, mx, my, dy) && mods {
+            g.wheel_used = sc.wheel(inv, mx, my, dy);
+            if !g.wheel_used && mods {
                 content.fire_mouse_scrolled(&mut MouseScrollEvent { x, y, scroll_y: dy as f64, shift }, &mut ModScreen { sc, inv });
             }
         }

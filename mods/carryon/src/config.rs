@@ -9,7 +9,7 @@
 //! 引擎里没有对应逻辑的配置项照样写进文件、照样校验，改了没有效果（design.md D5 的清单）。
 
 use modapi::client::render::HaulRules;
-use modapi::{ConfigBuilder, ConfigSpec, ConfigType, ConfigValue, Registrar};
+use modapi::{Cause, Cmd, ConfigBuilder, ConfigSpec, ConfigType, ConfigValue, Ctx, LivingIncomingDamage, Prio, Registrar};
 
 /// `CarryConfig$Client`
 #[derive(Clone)]
@@ -110,7 +110,7 @@ pub fn register_common(r: &mut Registrar) {
     boolean(b, "useWhitelistEntities", false, "Use Whitelist instead of Blacklist for Entities");
     boolean(b, "useWhitelistStacking", false, "Use Whitelist instead of Blacklist for Stacking");
     let hit_while_carrying = boolean(b, "hitWhileCarrying", false, "Whether the player can hit blocks and entities while carrying or not");
-    boolean(b, "dropCarriedWhenHit", false, "Whether the player drops the carried object when hit or not");
+    let drop_carried_when_hit = boolean(b, "dropCarriedWhenHit", false, "Whether the player drops the carried object when hit or not");
     boolean(b, "useScripts", false, "Use custom Pickup Scripts. Having this set to false, will not allow you to run scripts, but will increase your performance");
     let stackable_entities = boolean(b, "stackableEntities", true, "Allows entities to be stacked on top of each other");
     let entity_size_matters_stacking = boolean(
@@ -175,6 +175,15 @@ pub fn register_common(r: &mut Registrar) {
         pickup_unbreakable_blocks,
     };
     r.legacy_haul_rules(move || s.rules());
+    r.on::<LivingIncomingDamage>(Prio::Normal, move |ev, c| player_attack(ev, c, *drop_carried_when_hit.get()));
+}
+
+/// `CommonEvents.playerAttack`（`LivingIncomingDamageEvent`）→ `CarryOnCommon.onPlayerAttacked`：玩家受伤时，配置
+/// `dropCarriedWhenHit` 开着，或者是卡在墙里，把搬着的放下。没搬着东西时引擎不理这条命令。
+fn player_attack(ev: &mut LivingIncomingDamage, c: &mut Ctx, drop_carried_when_hit: bool) {
+    if ev.entity.player().is_some() && (drop_carried_when_hit || ev.source == Cause::InWall) {
+        c.cmd(Cmd::LegacyCarryPlace);
+    }
 }
 
 // ConfigLoaderImpl#buildProperty 的四种

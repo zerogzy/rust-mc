@@ -79,6 +79,7 @@ fn state(walk_pos: f32, walk_speed: f32, head_yaw_deg: f32, pitch_deg: f32, is_b
         has_red_overlay: false,
         is_in_water: false,
         custom_name: None,
+        data: Default::default(),
     }
 }
 

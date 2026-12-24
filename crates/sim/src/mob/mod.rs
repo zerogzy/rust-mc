@@ -5,10 +5,14 @@
 //! - 找人找猎物走空间格子表，不扫全部；直着能走就不找路，A* 每刻总共有预算；
 //! - 没被玩家碰过的动物走远就消失，回来时按种子重新放，不越攒越多。
 
+pub mod ai;
+pub mod attributes;
 pub mod bee;
 mod brain;
 mod effects;
+pub mod ext;
 pub mod farm;
+mod harm;
 pub mod kind;
 pub mod leash;
 mod path;
@@ -19,6 +23,8 @@ pub mod types;
 use crate::collide::{self, Aabb, Blocks, Ctx};
 use crate::item::Stack;
 use crate::level::{Event, View};
+use crate::vitals::Cause;
+pub use effects::kind_of;
 use glam::{DVec3, IVec3};
 pub use kind::{Kind, Spec};
 pub use leash::Tie;
@@ -170,6 +176,8 @@ pub struct Mob {
     pub mill_rot: f32,
     /// 身上的状态效果（mod-effects-particles design.md D5），随存档。
     pub effects: Vec<crate::effect::MobEffectInstance>,
+    /// 模组加的数据：字段、附件、属性修饰符、Goal 的运行状态（mod-entity-ai design.md D5）。没有时是 None。
+    pub(crate) ext: Option<Box<ext::Ext>>,
 }
 
 impl Mob {
@@ -214,6 +222,9 @@ impl Mob {
         self.death == 0
     }
     pub fn max_hp(&self) -> f32 {
+        if self.modified(types::Attribute::MaxHealth) {
+            return self.attribute_value(types::Attribute::MaxHealth) as f32;
+        }
         if self.has(flag::TAME) { self.kind.tame_hp() } else { self.kind.spec().hp }
     }
     pub fn at(&self, pt: f64) -> DVec3 {
@@ -496,7 +507,7 @@ impl Mobs {
     }
 
     /// 装着的事件总线。
-    pub(crate) fn hooks(&self) -> &crate::hooks::Hooks {
+    pub fn hooks(&self) -> &crate::hooks::Hooks {
         &self.hs.hooks
     }
 
@@ -543,7 +554,10 @@ impl Mobs {
             count_alive(&self.list, &mut self.hs.tally);
         }
         let census = if now { &self.hs.tally } else { &self.hs.snap };
-        let mut ctx = crate::hooks::Ctx::new(v, self.hs.world, census, self.hs.hook_rng, 1);
+        // 事件说的那只生物的附件读得到（mod-entity-ai design.md D7）
+        let entity = E::mob(ev).and_then(|m| Some((m.id, m.attachments()?)));
+        let data = crate::hooks::Sources { entity, ..Default::default() };
+        let mut ctx = crate::hooks::Ctx::new(v, self.hs.world, census, self.hs.hook_rng, 1).with_data(data);
         self.hs.hooks.fire::<E>(ev, &mut ctx);
         let (rng, cmds) = ctx.finish();
         self.hs.hook_rng = rng;
@@ -589,6 +603,7 @@ impl Mobs {
     pub(crate) fn add(&mut self, mut m: Mob) -> u32 {
         m.id = self.next_id;
         self.next_id += 1;
+        m.enter_world();
         if m.health <= 0.0 {
             m.health = m.max_hp();
         }
@@ -605,6 +620,7 @@ impl Mobs {
     pub(crate) fn add_fresh(&mut self, mut m: Mob) -> u32 {
         m.id = self.next_id;
         self.next_id += 1;
+        m.enter_world();
         self.list.push(m);
         self.next_id - 1
     }
@@ -665,25 +681,63 @@ impl Mobs {
     }
 
     /// 打一只。by = 谁打的（0 = 环境），from = 从哪打来的（击退方向），knock = 击退（原版平常 0.4）。
-    /// v = 世界（死了以后生物掉落事件的上下文用）。
+    /// v = 世界（死了以后生物掉落事件的上下文用）。原因按谁打的推，要写明的用 [`Self::hurt_from`]。
     pub fn hurt(&mut self, v: &dyn View, i: usize, damage: f32, by: u32, from: Option<DVec3>, knock: f64) -> bool {
+        let cause = match by {
+            0 => Cause::Generic,
+            PLAYER => Cause::PlayerAttack,
+            _ => self.get(by).map_or(Cause::Generic, |o| Cause::Mob(o.kind)),
+        };
+        self.hurt_from(v, i, damage, cause, by, from, knock)
+    }
+
+    /// 同 [`Self::hurt`]，写明伤害的原因（mod-entity-ai design.md D9）。`by` 那只正拿出来单独算的时候必须用这个。
+    #[allow(clippy::too_many_arguments)]
+    pub fn hurt_from(&mut self, v: &dyn View, i: usize, damage: f32, cause: Cause, by: u32, from: Option<DVec3>, knock: f64) -> bool {
         if self.list[i].kind == Kind::Scarecrow {
             if self.list[i].alive() && damage > 0.0 {
                 self.hit_crow(i, by, false, true);
             }
             return false;
         }
-        let m = &mut self.list[i];
-        let damage = m.resist(damage);
-        if !m.alive() || m.invul > 10 || damage <= 0.0 {
+        if !self.list[i].alive() || damage <= 0.0 {
             return false;
         }
-        (m.hurt, m.invul) = (10, 20);
+        let (original, mut invul) = (damage, 20);
+        let mut damage = damage;
+        if self.hs.hooks.has::<crate::hooks::LivingIncomingDamage>() {
+            let Some(d) = self.aside(i, |s, m| s.incoming(v, m, cause, original)) else { return false };
+            (damage, invul) = d;
+        }
+        let m = &mut self.list[i];
+        damage = m.resist(if cause.bypasses_armor() { damage } else { m.after_armor(damage) });
+        if m.invul > 10 || damage <= 0.0 {
+            return false;
+        }
+        if self.hs.hooks.has::<crate::hooks::LivingDamagePre>() {
+            damage = self.aside(i, |s, m| s.damage_pre(v, m, cause, original, damage));
+        }
+        self.strike(v, i, damage, invul, cause, by, from, knock);
+        if damage > 0.0 && self.hs.hooks.has::<crate::hooks::LivingDamagePost>() {
+            self.aside(i, |s, m| s.damage_post(v, m, cause, original, damage));
+        }
+        true
+    }
+
+    /// [`Self::hurt_from`] 的后一半：扣掉算好的伤害，击退、叫声、还手，死了掉东西。
+    #[allow(clippy::too_many_arguments)]
+    fn strike(&mut self, v: &dyn View, i: usize, damage: f32, invul: u8, cause: Cause, by: u32, from: Option<DVec3>, knock: f64) {
+        let m = &mut self.list[i];
+        (m.hurt, m.invul) = (10, invul);
         m.health -= damage;
         m.wake();
         m.set(flag::SIT, false);
         m.eat = 0;
-        if let Some(f) = from {
+        m.remember_hurt(cause, by);
+        // knockback：击退抗性把力气减到 0 就不动
+        let left = m.knockback_left();
+        let knock = knock * left;
+        if let Some(f) = from.filter(|_| left == 1.0 || knock > 0.0) {
             let d = (m.pos - f).with_y(0.0).normalize_or(DVec3::X);
             // LivingEntity.knockback
             m.vel = DVec3::new(m.vel.x / 2.0 + d.x * knock, if m.on_ground { (m.vel.y / 2.0 + knock).min(0.4) } else { m.vel.y }, m.vel.z / 2.0 + d.z * knock);
@@ -703,10 +757,16 @@ impl Mobs {
             let m = m.clone();
             let pitch = self.pitch(baby);
             self.out.cry(pos, spec.voice.death, spec.voice.volume, pitch);
-            self.loot(v, &m, by);
-            return true;
+            match self.fate(v, &m, by) {
+                harm::Fate::Die => self.loot(v, &m, by),
+                harm::Fate::Quiet => {}
+                harm::Fate::Live(h) => (self.list[i].death, self.list[i].health) = (0, h),
+            }
+            return;
         }
-        if spec.chase > 0.0 && kind != Kind::Cat && by != 0 && !(m.has(flag::TAME) && by == PLAYER) && !baby {
+        if !kind.is_builtin() {
+            // 模组类型逃不逃、还不还手由它的 Goal 看 remember_hurt 记下的
+        } else if spec.chase > 0.0 && kind != Kind::Cat && by != 0 && !(m.has(flag::TAME) && by == PLAYER) && !baby {
             (m.target, m.grudge) = (by, 400);
         } else {
             m.scare = 100;
@@ -728,7 +788,6 @@ impl Mobs {
         }
         let pitch = self.pitch(baby);
         self.out.cry(pos, spec.voice.hurt, spec.voice.volume, pitch);
-        true
     }
 
     /// 中弹：不管刚才有没有挨过打，挨完无敌时间照旧。
@@ -748,11 +807,6 @@ impl Mobs {
 
     /// 死了掉什么：战利品表，再照规则 loot.json 加减（所有对上的规则都算）。
     fn loot(&mut self, v: &dyn View, m: &Mob, by: u32) {
-        // 死亡事件（mod-interaction-events D2）：照 LivingEntity.die 里 CommonHooks.onLivingDeath 在掉落之前
-        if self.hs.hooks.has::<crate::hooks::LivingDeath>() {
-            let mut ev = crate::hooks::LivingDeath { entity: crate::hooks::Living::Mob(m), source: crate::hooks::DeathSource::Mob { by_player: by == PLAYER } };
-            self.fire::<crate::hooks::LivingDeath>(v, &mut ev, false);
-        }
         let from = self.out.events.len();
         let butchered = self.butcher.is_some();
         if let Some(t) = self.butcher.take() {
@@ -1076,7 +1130,13 @@ impl Mobs {
                 8
             };
             if turn % every == 0 && m.on == 0 {
-                self.think(w, env, m, every as u16, d2);
+                if m.kind.is_builtin() {
+                    self.think(w, env, m, every as u16, d2);
+                }
+            }
+            // 模组类型每刻都想，和原版一样（mod-entity-ai design.md D2）
+            if m.on == 0 && !m.kind.is_builtin() {
+                self.ai_step(w, env, m, d2);
             }
             if m.kind.spec().egg.is_some() {
                 self.bird(w, m);
@@ -1090,6 +1150,9 @@ impl Mobs {
             self.fly(w, env, m);
         } else {
             self.walk(w, env, m);
+        }
+        if !m.kind.is_builtin() {
+            self.class_ai_step(w, env, m);
         }
         if turn % 10 == 0 {
             self.hazards(w, m);
@@ -1153,21 +1216,32 @@ impl Mobs {
             return;
         }
         let r = reg();
-        let damage = if r.state(id).lava() {
-            4.0
+        let (cause, damage) = if r.state(id).lava() {
+            (Cause::Lava, 4.0)
         } else {
             match r.block(id).name {
-                "fire" | "soul_fire" | "cactus" => 1.0,
-                _ => 0.0,
+                "fire" | "soul_fire" => (Cause::InFire, 1.0),
+                "cactus" => (Cause::Cactus, 1.0),
+                _ => return,
             }
         };
-        self.wound(w.0, m, damage);
+        self.wound(w.0, m, cause, damage);
     }
 
     /// 环境伤害（m 正拿在手里，不在数组里）。
-    fn wound(&mut self, v: &dyn View, m: &mut Mob, damage: f32) {
-        let damage = m.resist(damage);
-        if damage <= 0.0 || m.invul > 10 || !m.alive() {
+    fn wound(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32) {
+        if damage <= 0.0 || !m.alive() {
+            return;
+        }
+        let original = damage;
+        let (damage, invul) = if m.kind == Kind::Scarecrow {
+            (damage, 20)
+        } else {
+            let Some(d) = self.incoming(v, m, cause, damage) else { return };
+            d
+        };
+        let damage = m.resist(if cause.bypasses_armor() { damage } else { m.after_armor(damage) });
+        if damage <= 0.0 || m.invul > 10 {
             return;
         }
         if m.kind == Kind::Scarecrow {
@@ -1176,15 +1250,24 @@ impl Mobs {
             self.out.cry(m.pos, "entity.armor_stand.break", 1.0, 1.0);
             return self.out.drop(m.pos + DVec3::Y, "scarecrow", 1);
         }
-        (m.hurt, m.invul, m.scare) = (10, 20, 100);
+        let damage = self.damage_pre(v, m, cause, original, damage);
+        (m.hurt, m.invul, m.scare) = (10, invul, 100);
         m.wake();
         m.health -= damage;
+        m.remember_hurt(cause, 0);
         let voice = &m.kind.spec().voice;
         self.out.cry(m.pos, if m.health <= 0.0 { voice.death } else { voice.hurt }, voice.volume, 1.0);
         if m.health <= 0.0 {
             m.death = 1;
             m.stop();
-            self.loot(v, m, 0);
+            match self.fate(v, m, 0) {
+                harm::Fate::Die => self.loot(v, m, 0),
+                harm::Fate::Quiet => {}
+                harm::Fate::Live(h) => (m.death, m.health) = (0, h),
+            }
+        }
+        if damage > 0.0 {
+            self.damage_post(v, m, cause, original, damage);
         }
     }
 
@@ -1207,13 +1290,14 @@ impl Mobs {
             return;
         }
         // 往哪使劲
+        let speed = m.move_speed();
         let mut push = 0.0f64;
         let mut dir = DVec3::ZERO;
         if let Some([side, forward, jump]) = ride {
             let a = m.yaw.to_radians() as f64;
             let f = DVec3::new(-a.sin(), 0.0, a.cos());
             dir = f * forward as f64 + DVec3::new(a.cos(), 0.0, a.sin()) * side as f64;
-            push = spec.speed as f64 * 0.98;
+            push = speed as f64 * 0.98;
             if m.kind == Kind::Pig {
                 // Pig.getRiddenSpeed
                 let (t, total) = m.spur;
@@ -1247,7 +1331,7 @@ impl Mobs {
                 dir = DVec3::new(-a.sin(), 0.0, a.cos());
                 // Mob.setSpeed 同时设了速度和输入，所以是平方
                 // 缓慢 II：移动速度 −30%
-                let s = (spec.speed * m.pace * if m.slow > 0 { 0.7 } else { 1.0 } * m.effect_speed()) as f64;
+                let s = (speed * m.pace * if m.slow > 0 { 0.7 } else { 1.0 } * m.effect_speed()) as f64;
                 push = s * s * 0.98 * if wrap(want - m.yaw).abs() > 60.0 { 0.35 } else { 1.0 };
                 if m.has(flag::BUMP) && (m.on_ground || m.wet) {
                     if m.kind == Kind::Squirrel && trunk(w, m) {
@@ -1338,7 +1422,7 @@ impl Mobs {
         if land {
             if m.fall > spec.safe_fall {
                 let k = if m.kind == Kind::Reindeer { 0.5 } else { 1.0 };
-                self.wound(w.0, m, ((m.fall - spec.safe_fall) * k).ceil());
+                self.wound(w.0, m, Cause::Fall, ((m.fall - spec.safe_fall) * k).ceil());
             }
             m.fall = 0.0;
         } else if mv.y < 0.0 {
@@ -1401,7 +1485,8 @@ impl Mobs {
             if let Some(j) = struck {
                 gone = true;
                 if s.hatch.is_none() {
-                    self.hurt(w.0, j, 1.0, 0, Some(s.pos), 0.2);
+                    // 獾刨的土块
+                    self.hurt_from(w.0, j, 1.0, Cause::Mob(Kind::Badger), 0, Some(s.pos), 0.2);
                 }
             } else if s.hatch.is_none() && env.prey && env.bbox.inflate(DVec3::splat(0.2)).intersects_segment(s.pos, end) {
                 gone = true;

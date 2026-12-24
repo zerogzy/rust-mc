@@ -1,0 +1,146 @@
+{
+ "processors": [
+  {
+   "processor_type": "minecraft:rule",
+   "rules": [
+    {
+     "input_predicate": {
+      "predicate_type": "minecraft:random_block_match",
+      "block": "minecraft:stone_bricks",
+      "probability": 0.4
+     },
+     "location_predicate": {
+      "predicate_type": "minecraft:always_true"
+     },
+     "output_state": "minecraft:cracked_stone_bricks"
+    },
+    {
+     "input_predicate": {
+      "predicate_type": "minecraft:random_block_match",
+      "block": "minecraft:stone_bricks",
+      "probability": 0.5
+     },
+     "location_predicate": {
+      "predicate_type": "minecraft:always_true"
+     },
+     "output_state": "minecraft:mossy_stone_bricks"
+    },
+    {
+     "input_predicate": {
+      "predicate_type": "minecraft:blockstate_match",
+      "block_state": {
+       "id": "minecraft:oak_log",
+       "properties": {
+        "axis": "z"
+       }
+      }
+     },
+     "location_predicate": {
+      "predicate_type": "minecraft:always_true"
+     },
+     "output_state": {
+      "id": "minecraft:birch_log",
+      "properties": {
+       "axis": "x"
+      }
+     }
+    },
+    {
+     "input_predicate": {
+      "predicate_type": "minecraft:random_blockstate_match",
+      "block_state": {
+       "id": "minecraft:stone_brick_slab",
+       "properties": {
+        "type": "top"
+       }
+      },
+      "probability": 0.5
+     },
+     "location_predicate": {
+      "predicate_type": "minecraft:always_true"
+     },
+     "output_state": {
+      "id": "minecraft:sandstone_slab",
+      "properties": {
+       "type": "top"
+      }
+     }
+    },
+    {
+     "input_predicate": {
+      "predicate_type": "minecraft:tag_match",
+      "tag": "t:walls"
+     },
+     "location_predicate": {
+      "predicate_type": "minecraft:block_match",
+      "block": "minecraft:stone"
+     },
+     "output_state": "minecraft:sandstone_wall"
+    },
+    {
+     "input_predicate": {
+      "predicate_type": "minecraft:all_of",
+      "rules": [
+       {
+        "predicate_type": "minecraft:block_match",
+        "block": "minecraft:sand"
+       },
+       {
+        "predicate_type": "minecraft:height_match",
+        "min_inclusive": 60,
+        "max_inclusive": 64
+       }
+      ]
+     },
+     "location_predicate": {
+      "predicate_type": "minecraft:always_true"
+     },
+     "output_state": "minecraft:red_sand"
+    },
+    {
+     "input_predicate": {
+      "predicate_type": "minecraft:any_of",
+      "rules": [
+       {
+        "predicate_type": "minecraft:random_block_match",
+        "block": "minecraft:gravel",
+        "probability": 0.3
+       },
+       {
+        "predicate_type": "minecraft:block_match",
+        "block": "minecraft:glass"
+       }
+      ]
+     },
+     "location_predicate": {
+      "predicate_type": "minecraft:always_true"
+     },
+     "output_state": "minecraft:white_stained_glass"
+    },
+    {
+     "input_predicate": {
+      "predicate_type": "minecraft:all_of",
+      "rules": [
+       {
+        "predicate_type": "minecraft:not",
+        "rule": {
+         "predicate_type": "minecraft:block_match",
+         "block": "minecraft:air"
+        }
+       },
+       {
+        "predicate_type": "minecraft:random_block_match",
+        "block": "minecraft:water",
+        "probability": 0.6
+       }
+      ]
+     },
+     "location_predicate": {
+      "predicate_type": "minecraft:always_true"
+     },
+     "output_state": "minecraft:ice"
+    }
+   ]
+  }
+ ]
+}

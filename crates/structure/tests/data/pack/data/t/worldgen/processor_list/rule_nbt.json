@@ -1,0 +1,79 @@
+{
+ "processors": [
+  {
+   "processor_type": "minecraft:rule",
+   "rules": [
+    {
+     "input_predicate": {
+      "predicate_type": "minecraft:blockstate_match",
+      "block_state": {
+       "id": "minecraft:chest",
+       "properties": {
+        "facing": "south"
+       }
+      }
+     },
+     "location_predicate": {
+      "predicate_type": "minecraft:always_true"
+     },
+     "output_state": "minecraft:barrel",
+     "block_entity_modifier": {
+      "type": "minecraft:append_static",
+      "data": {
+       "Custom": 9,
+       "x": {
+        "y": "z"
+       }
+      }
+     }
+    },
+    {
+     "input_predicate": {
+      "predicate_type": "minecraft:block_match",
+      "block": "minecraft:barrel"
+     },
+     "location_predicate": {
+      "predicate_type": "minecraft:always_true"
+     },
+     "output_state": {
+      "id": "minecraft:chest",
+      "properties": {
+       "facing": "east"
+      }
+     },
+     "block_entity_modifier": {
+      "type": "minecraft:clear"
+     }
+    },
+    {
+     "input_predicate": {
+      "predicate_type": "minecraft:block_match",
+      "block": "minecraft:chest"
+     },
+     "location_predicate": {
+      "predicate_type": "minecraft:always_true"
+     },
+     "output_state": "minecraft:trapped_chest",
+     "block_entity_modifier": {
+      "type": "minecraft:passthrough"
+     }
+    },
+    {
+     "input_predicate": {
+      "predicate_type": "minecraft:random_block_match",
+      "block": "minecraft:sand",
+      "probability": 0.5
+     },
+     "location_predicate": {
+      "predicate_type": "minecraft:always_true"
+     },
+     "output_state": "minecraft:suspicious_sand",
+     "block_entity_modifier": {
+      "type": "minecraft:append_loot",
+      "loot_table": "t:archaeology/x"
+     }
+    }
+   ]
+  }
+ ]
+}

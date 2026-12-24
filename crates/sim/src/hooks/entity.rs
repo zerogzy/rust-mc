@@ -12,7 +12,7 @@
 use super::{ItemKey, Registrar};
 use crate::mob::Kind;
 use crate::mob::kind::{BASE, BUILTIN, Spec, Voice};
-use crate::mob::types::{self, Attribute, AttributeSupplier, Band, BiomeLookup, BiomeModifierFn, DropLoot, EntityKey, EntityType,EntityTypeBuilder, Goal, Heightmap, Operation, PanicWhen, SpawnPlacementType, SpawnRule, SpawnTable, SpawnerData};
+use crate::mob::types::{self, Attribute, AttributeSupplier, Band, BiomeLookup, BiomeModifierFn, DropLoot, EntityKey, EntityType, EntityTypeBuilder, Goal, Heightmap, Operation, SpawnPlacementType, SpawnRule, SpawnTable, SpawnerData};
 use std::collections::HashMap;
 use world::Identifier;
 use world::blocks::{Builder, ItemProps};
@@ -267,6 +267,9 @@ pub(super) fn finish(r: &mut Registrar) {
         return;
     }
     let pending = std::mem::take(&mut r.entities.types);
+    // 类型表这时还没装，这次注册的自己认
+    let ids: Vec<Identifier> = pending.iter().map(|t| t.id).collect();
+    let known = |e: &str, ids: &[Identifier]| e == "minecraft:player" || Identifier::parse(e).is_ok_and(|id| ids.contains(&id) || crate::mob::kind_of(id).is_some());
     let mut done = Vec::with_capacity(pending.len());
     for (n, t) in pending.into_iter().enumerate() {
         let attributes = match &t.attributes {
@@ -286,12 +289,15 @@ pub(super) fn finish(r: &mut Registrar) {
             Kind::from_index(BUILTIN + n)
         };
         let Some(spec) = convert(r, &t, &attributes) else { continue };
-        let mut panics: Vec<(i32, f32, PanicWhen)> = t.builder.class.goals.iter().filter_map(|&(p, g)| match g {
-            Goal::Panic { speed, when: Some(f) } => Some((p, speed, f)),
-            _ => None,
-        }).collect();
-        panics.sort_by_key(|p| p.0);
-        done.push(EntityType { id: t.id, kind, spec: Box::leak(Box::new(spec)), builder: t.builder, attributes, eggs: t.eggs, panics, placement: t.placement });
+        for (_, g) in t.builder.class.goals.iter().chain(&t.builder.class.target_goals) {
+            if let Goal::Other(n) = g {
+                world::log::warn(format!("模组 {}：实体类型 {} 的 {n} 引擎没有，不起作用", t.mod_id, t.id));
+            }
+            for e in g.entities().iter().filter(|e| !known(e, &ids)) {
+                world::log::warn(format!("模组 {}：实体类型 {} 的 {} 要找的 {e} 引擎没有，找不到这种实体", t.mod_id, t.id, g.name()));
+            }
+        }
+        done.push(EntityType { id: t.id, kind, spec: Box::leak(Box::new(spec)), builder: t.builder, attributes, eggs: t.eggs, placement: t.placement });
     }
     r.entities.done = done;
 }
@@ -313,7 +319,8 @@ fn f64_of(x: f32) -> f64 {
     x.to_string().parse().unwrap_or(x as f64)
 }
 
-/// 类型、属性、Goal 换算成引擎的数值表（design.md D4）。换算不了的 Goal、要掉落的类型写警告；出错的记错误、返回 None。
+/// 类型、属性和几条 Goal 的速度换算成引擎的数值表（design.md D4；行为由 `mob/ai` 按登记的 Goal 跑）。要掉落的类型写警告；
+/// 出错的记错误、返回 None。
 fn convert(r: &mut Registrar, t: &PendingType, a: &AttributeSupplier) -> Option<Spec> {
     let class = &t.builder.class;
     let mut spec = Spec {
@@ -337,7 +344,6 @@ fn convert(r: &mut Registrar, t: &PendingType, a: &AttributeSupplier) -> Option<
     for &(_, g) in &class.goals {
         match g {
             Goal::Panic { speed, when: None } => spec.panic = speed,
-            Goal::Panic { when: Some(_), .. } => {} // 带条件的进类型表的 panics
             Goal::Breed { speed } => spec.mate = speed,
             Goal::Tempt { speed, items, .. } => {
                 let mut tempt = Vec::new();
@@ -356,8 +362,7 @@ fn convert(r: &mut Registrar, t: &PendingType, a: &AttributeSupplier) -> Option<
             }
             Goal::FollowParent { speed } => spec.parent = speed,
             Goal::RandomStroll { speed } => spec.stroll = speed,
-            Goal::Float | Goal::LookAtPlayer { .. } | Goal::RandomLookAround => {} // 引擎里动物固定有
-            g => world::log::warn(format!("模组 {}：实体类型 {} 的 {} 引擎换算不了，不起作用", t.mod_id, t.id, g.name())),
+            _ => {}
         }
     }
     if !has_loot_table(&t.id) {

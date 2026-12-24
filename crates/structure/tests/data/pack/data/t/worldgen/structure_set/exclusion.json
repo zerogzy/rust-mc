@@ -1,0 +1,18 @@
+{
+ "structures": [
+  {
+   "structure": "t:depth",
+   "weight": 1
+  }
+ ],
+ "placement": {
+  "type": "minecraft:random_spread",
+  "spacing": 5,
+  "separation": 1,
+  "salt": 99,
+  "exclusion_zone": {
+   "other_set": "t:linear",
+   "chunk_count": 3
+  }
+ }
+}

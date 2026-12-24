@@ -167,7 +167,9 @@ impl ModMobs {
         let Some(&Some(ei)) = self.by_kind.get(m.kind.index()) else { return 0 };
         let Self { layers, entries, textures, missing, warned, mats, .. } = self;
         let e = &mut entries[ei];
-        let state = render_state(m, pt, clock);
+        let mut state = render_state(m, pt, clock);
+        // 子类的 extractRenderState（mod-entity-ai design.md D10）
+        e.renderer.extract_render_state(m, &mut state, pt);
         // getTextureLocation：回答了没声明的贴图时用声明的第一张，同一个名字只警告一次
         let tex = e.renderer.get_texture_location(&state);
         let tex = if e.textures.contains(&tex) {
@@ -336,6 +338,7 @@ pub fn render_state(m: &Mob, pt: f32, clock: f32) -> LivingEntityRenderState {
         has_red_overlay: m.hurt > 0 || m.death > 0,
         is_in_water: m.wet,
         custom_name: None,
+        data: Default::default(),
     }
 }
 

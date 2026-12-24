@@ -1,0 +1,23 @@
+{
+ "processors": [
+  {
+   "processor_type": "minecraft:block_rot",
+   "integrity": 0.6
+  },
+  {
+   "processor_type": "minecraft:capped",
+   "limit": 400,
+   "delegate": {
+    "processor_type": "minecraft:block_rot",
+    "integrity": 0.5
+   }
+  },
+  {
+   "processor_type": "minecraft:capped",
+   "limit": 9,
+   "delegate": {
+    "processor_type": "minecraft:blackstone_replace"
+   }
+  }
+ ]
+}
