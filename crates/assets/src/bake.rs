@@ -12,6 +12,9 @@ use world::blocks::{Registry, flag, reg};
 use world::branch::{self, Bark};
 use world::visual::{self, BIG, Choice, DETAIL, Entry, ItemLook, Look, Material, NONE, Quad, Visuals, mflag, qflag};
 
+/// 缺失贴图的名字，也能写在 [`bake`] 的 `extra` 里要它的贴图层。
+pub use crate::model::MISSING;
+
 /// 会动的贴图：第 `layer` 层按时间换内容。
 pub struct Animation {
     pub layer: u32,

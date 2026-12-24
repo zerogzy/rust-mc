@@ -26,6 +26,7 @@ pub use interaction::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, HUR
 mod ext;
 mod entity;
 mod fluid;
+mod menus;
 /// 模组配置（mod-config-commands）。
 pub mod config;
 /// 模组指令（mod-config-commands）。
@@ -121,6 +122,7 @@ impl Registrar<'_> {
         let b = self.content.get_or_insert_with(Builder::vanilla);
         match b.block_lit(id, &props, &mut |s| (crate::behavior::shapes_of(&behavior, s), behavior.get_light_dampening(s), behavior.get_fluid_state(s).bits())) {
             Ok(default) => {
+                b.flag_states(default, world::blocks::flag::ANALOG, &mut |s| behavior.has_analog_output_signal(s));
                 let block = b.registry().state(default).block;
                 self.behaviors.push((block, Box::new(behavior)));
                 BlockKey { id, block, default }
@@ -351,6 +353,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
             r.errors.push(e);
         }
     }
+    menus::check(&mut r);
     if !r.errors.is_empty() {
         return Err(r.errors.join("\n"));
     }
@@ -426,6 +429,7 @@ impl Built {
         crate::behavior::install(self.behaviors)?;
         crate::item_behavior::install(self.item_behaviors)?;
         crate::block_entity::install(self.block_entities)?;
+        crate::effect::install(&self.hooks)?;
         if !self.entities.is_empty() {
             crate::mob::types::install(self.entities)?;
         }
@@ -883,6 +887,38 @@ pub enum Cmd {
     LegacyCarryClear,
     /// 把手上搬着的东西放在玩家旁边，下一刻执行；没有空位时掉成物品。玩家命令。
     LegacyCarryPlace,
+    // ---- mod-effects-particles（design.md D4～D9） ----
+    /// 给玩家加效果，带粒子、图标的开关（照 `LivingEntity.addEffect(MobEffectInstance)`）。玩家命令。
+    AddEffect(crate::effect::MobEffectInstance),
+    /// 把玩家的冻结刻数设成这个（照 `Entity.setTicksFrozen`）。玩家命令。
+    Freeze(i32),
+    /// 给编号是这个的生物加效果；不在、死了时什么都不做。世界命令，最迟在下一刻的生物更新之前生效。
+    AddMobEffect { mob: u32, effect: crate::effect::MobEffectInstance },
+    /// 去掉生物身上的这种效果。世界命令，生效的时机同上。
+    RemoveMobEffect { mob: u32, effect: Effect },
+    /// 过 `ticks` 刻再执行 `cmds`（MCreator 模组的 `queueServerWork`，D6）；小于等于 0 是这一刻。不存档。世界命令。
+    After { ticks: i32, cmds: Vec<Cmd> },
+    /// 在这一格生成一只（照 `EntityType.spawn(level, pos, MOB_SUMMONED)`，D7）。世界命令，生效的时机同 `AddMob`。
+    SpawnMob { entity: Identifier, pos: IVec3 },
+    /// 爆炸（照 `Level.explode`，D8）。世界命令。
+    Explode { pos: DVec3, power: f32, interaction: ExplosionInteraction },
+    /// 放粒子（D9），用 `Cmd::send_particles`、`Cmd::add_particle` 建。世界命令。
+    Particles(crate::particle::ParticleCmd),
+}
+
+/// 爆炸怎么对待方块（照 26.3 `Level.ExplosionInteraction`）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExplosionInteraction {
+    /// 不动方块。
+    None,
+    /// 破坏方块，掉落按 1/威力 的概率留下。
+    Block,
+    /// 生物引起的，同 `Block`。
+    Mob,
+    /// 破坏方块，掉落全留。
+    Tnt,
+    /// 只触发机关；现在当成不动方块（见变更的 debt.md）。
+    Trigger,
 }
 
 /// 一只生物的拷贝（`Cmd::AddMob` 用）：`Mob` 不能比较，照 [`Shared`] 的做法包一层、按指针比。
@@ -899,6 +935,7 @@ impl Cmd {
     /// 是玩家命令（要交给持有玩家数据的一方）。
     pub fn for_player(&self) -> bool {
         !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..) | Cmd::SetData { holder: Holder::Level | Holder::BlockEntity(_), .. } | Cmd::PlaySound { .. } | Cmd::RemoveMob(_) | Cmd::AddMob { .. } | Cmd::RemoveBlock(_) | Cmd::SetBlockEntity { .. })
+            && !matches!(self, Cmd::AddMobEffect { .. } | Cmd::RemoveMobEffect { .. } | Cmd::After { .. } | Cmd::SpawnMob { .. } | Cmd::Explode { .. } | Cmd::Particles(_))
     }
 
     /// `SetData` 命令。
@@ -1021,6 +1058,8 @@ pub enum Why {
     Natural,
     /// 刷怪蛋。
     Egg,
+    /// 处理器的命令召唤的（`EntitySpawnReason.MOB_SUMMONED`）。
+    Summoned,
 }
 
 /// 生物出现在世界里之前。能取消：不出现；刷怪蛋不消耗。

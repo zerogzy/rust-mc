@@ -1,0 +1,230 @@
+//! 生物身上的状态效果，和生成生物、给生物加去效果的命令（openspec 变更 mod-effects-particles，design.md D5、D7、D11）。
+
+use super::{Env, Kind, Mob, Mobs, flag, world_of};
+use crate::effect::{EffectCtx, EffectTarget, MobEffect, MobEffectInstance, Op, get, particle_of, puff};
+use crate::hooks::{Cmd, MobSpawn, Why};
+use crate::level::{Event, Level, View};
+use crate::vitals::Effect;
+use glam::{DVec3, IVec3};
+use world::Identifier;
+
+/// 原有种类里 id 是 `minecraft:` 开头的；其余是 `betteranimals:`（和电脑雷达报的一样，`client/src/cc_jobs.rs`）。
+const VANILLA: [Kind; 8] = [Kind::Cow, Kind::Pig, Kind::Sheep, Kind::Chicken, Kind::Wolf, Kind::Fox, Kind::Cat, Kind::Bee];
+
+/// 实体 id → 种类；引擎没有的是 None。
+pub fn kind_of(id: Identifier) -> Option<Kind> {
+    if let Some(t) = super::types::all().iter().find(|t| t.id == id) {
+        return Some(t.kind);
+    }
+    let vanilla = match id.namespace() {
+        "minecraft" => true,
+        "betteranimals" => false,
+        _ => return None,
+    };
+    Kind::named(id.path()).filter(|k| k.is_builtin() && VANILLA.contains(k) == vanilla)
+}
+
+impl Mob {
+    /// 效果的等级（从 0 数）；没有是 None。
+    pub fn effect_amp(&self, e: Effect) -> Option<u8> {
+        self.effects.iter().find(|x| x.effect == e).map(|x| x.amplifier)
+    }
+
+    /// 速度、缓慢对移动速度的倍数（`MobEffects`：每级 +20%、−15%，都乘在总值上）；没有效果是 1。
+    pub(super) fn effect_speed(&self) -> f32 {
+        if self.effects.is_empty() {
+            return 1.0;
+        }
+        let k = |e, per: f32| self.effect_amp(e).map_or(1.0, |a| (1.0 + per * (a as f32 + 1.0)).max(0.0));
+        k(Effect::Speed, 0.2) * k(Effect::Slowness, -0.15)
+    }
+
+    /// 抗性提升以后剩下的伤害（`getDamageAfterMagicAbsorb`：每级减 20%）。
+    pub(super) fn resist(&self, damage: f32) -> f32 {
+        self.effect_amp(Effect::Resistance).map_or(damage, |a| damage * (1.0 - 0.2 * (a as f32 + 1.0)).max(0.0))
+    }
+
+    /// 在发光（发光效果，或者森罗的“洞察”照的）。
+    pub fn glowing(&self) -> bool {
+        self.glow > 0 || self.effect_amp(Effect::Glowing).is_some()
+    }
+}
+
+impl Mobs {
+    /// 执行 [`Mobs::run_level_cmds`] 留下的命令：生成生物、给生物加去效果。紧跟在它后面调，在生物更新之前。
+    pub fn run_effect_cmds(&mut self, v: &dyn View, env: &Env, lv: &mut Level) {
+        if lv.mob_cmds.is_empty() {
+            return;
+        }
+        for c in std::mem::take(&mut lv.mob_cmds) {
+            match c {
+                Cmd::SpawnMob { entity, pos } => self.summon(v, env, entity, pos),
+                Cmd::AddMobEffect { mob, effect } => {
+                    if let Some(i) = self.find(mob).filter(|&i| self.list[i].alive()) {
+                        let mut m = self.take_shell(i);
+                        self.add_effect(v, &mut m, effect);
+                        self.list[i] = m;
+                    }
+                }
+                Cmd::RemoveMobEffect { mob, effect } => {
+                    if let Some(i) = self.find(mob) {
+                        self.list[i].effects.retain(|x| x.effect != effect);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// 把第 `i` 只拿出来单独算，原处留一个“死的”空壳（同 `Mobs::tick`）。
+    fn take_shell(&mut self, i: usize) -> Mob {
+        let m = &mut self.list[i];
+        let shell = Mob { id: m.id, death: 1, pos: m.pos, ..Mob::default() };
+        std::mem::replace(m, shell)
+    }
+
+    /// `EntityType.spawn(level, pos, MOB_SUMMONED)`：先触发生物生成事件，取消了就不出现。
+    fn summon(&mut self, v: &dyn View, env: &Env, entity: Identifier, at: IVec3) {
+        let Some(kind) = kind_of(entity) else {
+            return world::log::warn_once(format!("生成生物：没有 {entity} 这种生物，不生成"));
+        };
+        self.hs.world = world_of(env);
+        let pos = at.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+        let mut ev = MobSpawn { kind, pos, baby: false, why: Why::Summoned, health: kind.spec().hp, keep: true, near: None, cancel: false };
+        self.fire::<MobSpawn>(v, &mut ev, true);
+        if ev.cancel {
+            return;
+        }
+        let id = self.spawn(kind, pos, false, false);
+        let hooked = self.hs.hooks.has::<MobSpawn>();
+        if let Some(i) = self.find(id) {
+            let m = &mut self.list[i];
+            m.set(flag::KEEP, ev.keep);
+            if hooked {
+                m.health = ev.health;
+            }
+            // Mob.playAmbientSound
+            let voice = &kind.spec().voice;
+            let pitch = self.pitch(false);
+            self.out.cry(pos, voice.idle, voice.volume, pitch);
+        }
+    }
+
+    fn add_effect(&mut self, v: &dyn View, m: &mut Mob, new: MobEffectInstance) {
+        if let Effect::Mod(n) = new.effect
+            && get(n).is_none()
+        {
+            return;
+        }
+        let fresh = match m.effects.iter_mut().find(|x| x.effect == new.effect) {
+            Some(x) => {
+                x.update(&new);
+                false
+            }
+            None => {
+                m.effects.push(new);
+                true
+            }
+        };
+        if let Effect::Mod(n) = new.effect {
+            self.effect_call(v, m, n, |b, c| {
+                if fresh {
+                    b.on_effect_added(c, new.amplifier);
+                }
+                b.on_effect_started(c, new.amplifier);
+            });
+        }
+    }
+
+    /// 调一次模组效果的回调，做掉它记下的扣血、加血；命令放进 `out.events`。
+    fn effect_call<R: Default>(&mut self, v: &dyn View, m: &mut Mob, n: u16, f: impl FnOnce(&dyn MobEffect, &mut EffectCtx) -> R) -> R {
+        let Some(t) = get(n) else { return R::default() };
+        let seed = self.u64();
+        let mut c = EffectCtx::new(EffectTarget::Mob(m), seed);
+        let r = f(&*t.behaviour, &mut c);
+        let (ops, cmds) = (std::mem::take(&mut c.ops), std::mem::take(&mut c.cmds));
+        for op in ops {
+            match op {
+                Op::Hurt(d) => self.wound(v, m, d),
+                Op::Heal(d) => heal(m, d),
+            }
+        }
+        self.out.events.extend(cmds.into_iter().map(Event::Cmd));
+        r
+    }
+
+    /// 效果走一刻（`LivingEntity.tickEffects`）。`m` 是拿出来单独算的那只，活着才调。
+    pub(super) fn tick_effects(&mut self, v: &dyn View, m: &mut Mob) {
+        let mut i = 0;
+        while i < m.effects.len() {
+            let MobEffectInstance { effect, duration, amplifier, .. } = m.effects[i];
+            // RegenerationMobEffect、PoisonMobEffect：n >> 等级，Java 的移位只看低 5 位
+            let every = |n: i32| {
+                let n = n.wrapping_shr(amplifier as u32);
+                n <= 0 || duration % n == 0
+            };
+            let keep = duration > 0
+                && match effect {
+                    Effect::Regeneration if every(50) => {
+                        heal(m, 1.0);
+                        true
+                    }
+                    Effect::Poison if every(25) && m.health > 1.0 => {
+                        self.wound(v, m, 1.0);
+                        true
+                    }
+                    Effect::Mod(n) => match get(n) {
+                        Some(t) if t.behaviour.should_apply_effect_tick_this_tick(duration, amplifier) => self.effect_call(v, m, n, |b, c| b.apply_effect_tick(c, amplifier)),
+                        Some(_) => true,
+                        None => false,
+                    },
+                    _ => true,
+                };
+            if keep && duration > 1 {
+                m.effects[i].duration -= 1;
+                i += 1;
+            } else {
+                m.effects.remove(i);
+            }
+        }
+        if !m.alive() {
+            return;
+        }
+        let list: Vec<_> = m.effects.iter().filter(|x| x.visible).filter_map(|x| particle_of(x.effect)).collect();
+        let b = m.bbox();
+        if let Some(p) = puff(&list, b.min, b.max, || self.f()) {
+            self.out.events.push(Event::Particles(p));
+        }
+    }
+}
+
+fn heal(m: &mut Mob, n: f32) {
+    if m.alive() && m.health > 0.0 {
+        m.health = (m.health + n).min(m.max_hp());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids() {
+        let k = |s: &str| kind_of(Identifier::parse(s).unwrap());
+        assert_eq!(k("minecraft:chicken"), Some(Kind::Chicken));
+        assert_eq!(k("betteranimals:deer"), Some(Kind::Deer));
+        assert_eq!(k("minecraft:deer"), None);
+        assert_eq!(k("minecraft:warden"), None);
+        assert_eq!(k("othermod:cow"), None);
+    }
+
+    #[test]
+    fn speed_and_resistance() {
+        let mut m = Mob::default();
+        assert_eq!((m.effect_speed(), m.resist(5.0)), (1.0, 5.0));
+        m.effects.push(MobEffectInstance::new(Effect::Slowness, 10, 1));
+        assert!((m.effect_speed() - 0.7).abs() < 1e-6);
+        m.effects.push(MobEffectInstance::new(Effect::Resistance, 10, 9));
+        assert_eq!(m.resist(5.0), 0.0);
+    }
+}

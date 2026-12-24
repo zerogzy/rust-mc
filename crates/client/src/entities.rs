@@ -425,11 +425,13 @@ pub struct World {
     /// (秒, 风力)
     pub wind: [f32; 2],
     pub climate: Option<std::sync::Arc<gfx::ClimateMap>>,
+    /// 命令和状态效果放的粒子（mod-effects-particles）。
+    pub fx: crate::particles::Particles,
 }
 
 impl World {
     pub fn new() -> Self {
-        Self { items: Vec::new(), particles: Vec::new(), pending: Vec::new(), rng: Rng::new(0x9E37_79B9_7F4A_7C15), next_id: 1, drips: Vec::new(), honey: Vec::new(), shows: Vec::new(), rain_sound: 0, leaves: Default::default(), wind: [0.0; 2], climate: None }
+        Self { items: Vec::new(), particles: Vec::new(), pending: Vec::new(), rng: Rng::new(0x9E37_79B9_7F4A_7C15), next_id: 1, drips: Vec::new(), honey: Vec::new(), shows: Vec::new(), rain_sound: 0, leaves: Default::default(), wind: [0.0; 2], climate: None, fx: Default::default() }
     }
 
     /// Block.popResource（生存破坏方块掉落）。
@@ -849,6 +851,7 @@ impl World {
         let mut picked = Vec::new();
         let feet = DVec3::new((player_box.min.x + player_box.max.x) / 2.0, player_box.min.y, (player_box.min.z + player_box.max.z) / 2.0);
         self.leaves.tick(w, &mut self.rng, feet, self.wind);
+        self.fx.tick(w, (p.pos, p.delta), p.pos + DVec3::Y * p.eye_height_target() as f64);
         // 粒子
         let (pending, rng, drips, honey) = (&mut self.pending, &mut self.rng, &mut self.drips, &mut self.honey);
         let wind = flare_wind(lv.time);
@@ -1273,6 +1276,7 @@ impl World {
             [s as f32 / 15.0, b as f32 / 15.0]
         };
         self.leaves.emit(out, cam_pos, pt, cam_q, lv);
+        self.fx.emit(out, cam_pos, pt, cam_q, lv);
         // 掉落物（ItemEntityRenderer）
         for it in &self.items {
             let mut pos = it.pos_at(pt as f64);

@@ -6,6 +6,7 @@
 //! 贴图、模型、语言文件、战利品表、标签从 `run/mods/` 里的 jar 读（mod-resources），不在这里。
 
 pub mod classes;
+pub mod menu;
 pub mod table;
 
 use modapi::{BlockKey, BlockProps, CreativeTab, ItemKey, ItemProps, ModDef, Registrar};
@@ -36,6 +37,8 @@ pub fn init(r: &mut Registrar) {
     // ItemInit：new ItemBlock(block, new Item.Properties().setId(..))，没有别的属性；先后同方块
     let items: Vec<(String, ItemKey)> = blocks.into_iter().map(|(n, b)| (n, r.block_item(b, ItemProps::of()))).collect();
     r.block_entity(table::STORAGE_TYPE, classes::storage_type(storage));
+    r.item_handler_block_entity(&format!("mcwfurnitures:{}", table::STORAGE_TYPE), |_, _| Some(&modapi::ItemStacksHandler));
+    menu::register(r);
     let inv = |name: &str| items.iter().find(|(n, _)| n == name).map_or(modapi::AIR, |(_, k)| k.item);
     r.creative_tab(table::TAB, CreativeTab { title: table::TAB_TITLE.into(), icon: inv(table::TAB_ICON), items: table::TAB_ORDER.iter().map(|n| inv(n)).collect() });
 }

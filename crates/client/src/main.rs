@@ -38,6 +38,7 @@ mod modclient;
 mod modconfig;
 mod commands;
 mod modworld;
+mod modblockentity;
 mod panel;
 mod timeline;
 mod stars;
@@ -68,6 +69,7 @@ mod scenario_item_actions_use;
 #[cfg(test)]
 mod scenario_ls_spooky_foods;
 mod play_eat;
+mod play_effects;
 #[cfg(test)]
 mod scenario_incontrol_rules;
 #[cfg(test)]
@@ -100,6 +102,17 @@ mod scenario_world_access;
 mod scenario_interaction_events_items;
 #[cfg(test)]
 mod scenario_mod_payloads;
+#[cfg(test)]
+mod scenario_mod_effects;
+#[cfg(test)]
+mod scenario_mod_particles;
+mod particles;
+#[cfg(test)]
+mod scenario_mod_menus;
+#[cfg(test)]
+mod scenario_mod_block_entity;
+#[cfg(test)]
+mod scenario_mod_block_entity_renderer;
 #[cfg(test)]
 mod scenario_mod_config;
 #[cfg(test)]
@@ -456,6 +469,8 @@ struct App {
     ent_play: Option<entities_view::EntPlay>,
     /// 吃东西试玩（`--ui-test item-be-play:eat`）走到哪一步。
     eat_play: Option<play_eat::EatPlay>,
+    /// 效果和粒子的视图、试玩（`--ui-test effects:show`、`effects-play:*`）走到哪一步。
+    effects_play: Option<play_effects::EffectsPlay>,
     /// 柜台试玩（`--ui-test item-be-play:<open|dig>`，见 `be_play.rs`）走到哪一步。
     be_play: Option<be_play::BePlay>,
     /// 流体试玩（`--ui-test fluids-play:*`，见 `fluid_play.rs`）走到哪一步。
@@ -1165,11 +1180,16 @@ impl App {
                 m if m.starts_with("entities-play:") => self.entities_play_start(&m["entities-play:".len()..]),
                 // 吃东西试玩（mod-item-blockentity 3.4）
                 "item-be-play:eat" => self.eat_play_start(),
+                // 效果和粒子（mod-effects-particles 5.3）：effects:show、effects-play:<cookie|cake|steak|bowl>
+                "effects:show" => self.effects_play_start("show"),
+                m if m.starts_with("effects-play:") => self.effects_play_start(&m["effects-play:".len()..]),
                 // 柜台试玩（mod-item-blockentity 5.4）：item-be-play:<open|dig>
                 m if m.starts_with("item-be-play:") => self.be_play_start(&m["item-be-play:".len()..]),
                 // 模组流体（mod-fluids 4.3，见 fluid_play.rs）
                 "fluids:show" => self.fluids_show(),
                 m if m.starts_with("fluids-play:") => self.fluid_play_start(&m["fluids-play:".len()..]),
+                // 漏斗和模组菜单试玩（mod-menus 6.1）：mod-menus-play:<hopper|menu>
+                m if m.starts_with("mod-menus-play:") => self.be_play_start(&m["mod-menus-play:".len()..]),
                 // 物品使用试玩（mod-item-actions 7.1）：item-actions-play:<hammer|tooltip>
                 m if m.starts_with("item-actions-play:") => self.action_play_start(&m["item-actions-play:".len()..]),
                 // 交互试玩（mod-interaction-events 10.6）：interaction-play:<carry|hit|toss>
@@ -1312,6 +1332,7 @@ impl App {
         self.windows_play();
         self.entities_play();
         self.eat_play();
+        self.effects_play();
         self.be_play();
         self.fluid_play();
         self.action_play();
@@ -1319,7 +1340,7 @@ impl App {
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.inter_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.inter_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
             && self.camera.ticks >= if self.args.out.is_some() { 60 } else { 40 }
@@ -1611,6 +1632,7 @@ impl App {
                     let pl = &self.camera.player;
                     (s.pos, pl.y_body_rot_o + (pl.y_body_rot - pl.y_body_rot_o) * pt)
                 }), |x, y, z| st.light_at(x, y, z));
+                modblockentity::emit(&mut entities, &self.camera.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 live::thrown(&mut entities, &self.camera.lv, cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 // 沉浸原油 ProjectorItem.ClientRenderHandler：快捷栏 / 副手上的投影仪
                 {
@@ -4659,6 +4681,7 @@ impl App {
                 if self.win_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.ent_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.eat_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.effects_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.be_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.fluid_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.action_play.as_ref().is_some_and(|p| p.errors > 0)
@@ -5538,7 +5561,8 @@ impl App {
             let s = self.camera.lv.entities.get(&p).and_then(|b| b.sign.as_deref());
             g.sign = Some(gui::sign::SignEdit::new(p, back, id, s));
         } else {
-            g.screen = Some(gui::screen::Screen::block(m, id, &self.camera.lv, g.size, &self.options.recipe_book));
+            let Some(sc) = gui::screen::Screen::try_block(m, id, &self.camera.lv, g.size, &self.options.recipe_book) else { return };
+            g.screen = Some(sc);
             interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| e.view(&m, true));
         }
         self.camera.release_all();
@@ -7070,7 +7094,7 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
         let crack: Vec<String> = (0..10).map(|i| format!("block/destroy_stage_{i}")).collect();
         // 层号写死在着色器里（terrain.wgsl 的 WATER_STILL…）：裂纹 0..9，水 10..15，岩浆 16..20，后面是粒子
         let quarters = |n: &str| (0..4).map(|k| format!("block/{n}_flow#{k}")).collect::<Vec<_>>();
-        let extra = [
+        let mut extra = [
             crack.clone(),
             vec!["block/water_still".into()],
             quarters("water"),
@@ -7084,7 +7108,11 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
             iedyn::textures(),
         ]
         .concat();
+        // 命令放的粒子（mod-effects-particles D10）
+        let particle_defs = particles::definitions(&mut jar, &hooks::shared());
+        extra.extend(particles::textures(&particle_defs, &extra));
         let baked = assets::bake::bake_with_fluids(&jar, &extra, &fluid_play::sprites)?;
+        particles::install(particles::Kinds::new(&hooks::shared(), particles::resolve(&particle_defs, &baked.extra)));
         debug_assert!(extra[..21].iter().zip(CRACK_LAYER..).all(|(n, i)| baked.extra.get(n).is_some_and(|e| e.0 == i)));
         let _ = entities::SPRITES.set(baked.extra);
         world::visual::set(baked.visuals);
@@ -7372,6 +7400,7 @@ fn main() {
         win_play: None,
         ent_play: None,
         eat_play: None,
+        effects_play: None,
         be_play: None,
         fluid_play: None,
         action_play: None,

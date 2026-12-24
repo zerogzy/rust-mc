@@ -212,10 +212,15 @@ pub enum Effect {
     DirtyHands,
     /// 屠宰工艺：嗜血（只有动物会得：怪物戴着它的头套时；游戏里没有怪物，不会出现）。
     BloodLust,
+    /// 原版：虚弱，近战每级 −4。
+    Weakness,
+    /// 模组注册的效果，编号是注册顺序（`crate::effect`）。
+    Mod(u16),
 }
 
 impl Effect {
-    pub const ALL: [(Effect, &'static str); 56] = [
+    /// 引擎自带的（模组注册的在 [`crate::effect::all`]）。
+    pub const ALL: [(Effect, &'static str); 57] = [
         (Effect::Regeneration, "regeneration"),
         (Effect::Absorption, "absorption"),
         (Effect::Hunger, "hunger"),
@@ -272,19 +277,27 @@ impl Effect {
         (Effect::BloodTrail, "blood_trail"),
         (Effect::DirtyHands, "dirty_hands"),
         (Effect::BloodLust, "blood_lust"),
+        (Effect::Weakness, "weakness"),
     ];
 
+    /// 名字；模组注册的是完整 id。
     pub fn name(self) -> &'static str {
-        Self::ALL[self as usize].1
+        if let Effect::Mod(n) = self {
+            return crate::effect::get(n).map_or("", |t| t.id.as_str());
+        }
+        Self::ALL.iter().find(|e| e.0 == self).map_or("", |e| e.1)
     }
 
     pub fn parse(n: &str) -> Option<Effect> {
-        Self::ALL.iter().find(|e| e.1 == n).map(|e| e.0)
+        Self::ALL.iter().find(|e| e.1 == n).map(|e| e.0).or_else(|| crate::effect::parse(n))
     }
 
-    /// 图标贴图（相对 textures/）。
+    /// 图标贴图（相对 textures/）；模组注册的是 `<命名空间>:mob_effect/<路径>`。
     pub fn icon(self) -> String {
         use Effect::*;
+        if let Mod(n) = self {
+            return crate::effect::get(n).map_or(String::new(), |t| format!("{}:mob_effect/{}", t.id.namespace(), t.id.path()));
+        }
         let ns = match self {
             Nourishment | Comfort => "fd/",
             Warmth | SatiatedShield | Flatulence | Vigor | Mustard | Vitality | Sulfur | TundraStrider | InstantSmelting | ProjectileDodge | Hinder => "cookery/",
@@ -299,6 +312,10 @@ impl Effect {
     /// 名字的翻译键。
     pub fn key(self) -> String {
         use Effect::*;
+        if let Mod(n) = self {
+            // Util.makeDescriptionId
+            return crate::effect::get(n).map_or(String::new(), |t| format!("effect.{}.{}", t.id.namespace(), t.id.path().replace('/', ".")));
+        }
         let ns = match self {
             Nourishment | Comfort => "farmersdelight",
             Warmth | SatiatedShield | Flatulence | Vigor | Mustard | Vitality | Sulfur | TundraStrider | InstantSmelting | ProjectileDodge | Hinder => "kaleidoscope_cookery",
@@ -312,6 +329,9 @@ impl Effect {
 
     /// 有益（MobEffectCategory.BENEFICIAL）；中性的（幸运、发光）也算这一排。
     pub fn good(self) -> bool {
+        if let Effect::Mod(n) = self {
+            return crate::effect::get(n).is_some_and(|t| t.props.category != crate::effect::MobEffectCategory::Harmful);
+        }
         !matches!(
             self,
             Effect::Hunger
@@ -327,7 +347,16 @@ impl Effect {
                 | Effect::BloodTrail
                 | Effect::DirtyHands
                 | Effect::BloodLust
+                | Effect::Weakness
         )
+    }
+
+    /// 图标排在上面一排（`Hud` 按 `isBeneficial()` 分排）。模组的中性效果排下面；引擎自带的沿用 [`Self::good`]。
+    pub fn beneficial(self) -> bool {
+        match self {
+            Effect::Mod(n) => crate::effect::get(n).is_some_and(|t| t.props.category == crate::effect::MobEffectCategory::Beneficial),
+            e => e.good(),
+        }
     }
 }
 
@@ -522,6 +551,8 @@ pub struct Vitals {
     pub frozen: i32,
     /// (效果, 剩几刻, 等级)
     pub effects: Vec<(Effect, i32, u8)>,
+    /// 关了粒子或图标的效果（mod-effects-particles design.md D4）；不在这里的两个都开。
+    pub flags: Vec<(Effect, crate::effect::EffectFlags)>,
     /// 死了：死亡消息的键。
     pub dead: Option<String>,
     /// 刚受过伤，这段时间里只补差额（原版 damageCooldownTime）。
@@ -558,6 +589,7 @@ impl Default for Vitals {
             fire: -FIRE_IMMUNE,
             frozen: 0,
             effects: Vec::new(),
+            flags: Vec::new(),
             dead: None,
             cooldown: 0,
             last_hurt: 0.0,
@@ -590,6 +622,11 @@ impl Vitals {
 
     pub fn has(&self, e: Effect) -> bool {
         self.effects.iter().any(|x| x.0 == e)
+    }
+
+    /// 效果的两个开关（冒不冒粒子、画不画图标）。
+    pub fn effect_flags(&self, e: Effect) -> crate::effect::EffectFlags {
+        self.flags.iter().find(|x| x.0 == e).map(|x| x.1).unwrap_or_default()
     }
 
     /// 回血（森罗酒馆的瞬间治疗）。
@@ -683,17 +720,7 @@ impl Player {
 
     /// 加一个效果；已经有更强的就不动（addEffect）。
     pub fn affect(&mut self, e: Effect, ticks: i32, amp: u8) {
-        let v = &mut self.vitals;
-        {
-            match v.effects.iter_mut().find(|x| x.0 == e) {
-                Some(x) if x.2 > amp => {}
-                Some(x) => *x = (e, if x.2 == amp { x.1.max(ticks) } else { ticks }, amp),
-                None => v.effects.push((e, ticks, amp)),
-            }
-            if e == Effect::Absorption {
-                v.absorption = v.absorption.max(4.0 * (amp as f32 + 1.0));
-            }
-        }
+        self.add_effect(crate::effect::MobEffectInstance::new(e, ticks, amp));
     }
 
     /// LivingEntity.removeEffect：这种效果整个去掉（不分还剩多久、几级）；没有时什么都不做。黄心效果去掉时黄心跟着没了
@@ -913,6 +940,7 @@ impl Player {
             self.hurt(Cause::Freeze, 1.0);
         }
         self.tick_effects(w);
+        self.effect_puffs();
         self.tire_moving(w);
         if self.mortal() && self.alive() {
             self.tick_food();
@@ -1037,7 +1065,9 @@ impl Player {
 
     fn tick_effects(&mut self, w: &impl Blocks) {
         for i in 0..self.vitals.effects.len() {
-            let (e, left, amp) = self.vitals.effects[i];
+            // 模组效果的回调能扣血，扣死的那一下可能把效果表改短
+            let Some(&(e, left, amp)) = self.vitals.effects.get(i) else { break };
+            let mut keep = true;
             // Java 的 `n >> amp` 只取 amp 的低 5 位；wrapping_shr 一样，等级 ≥ 32 时 debug 构建也不 panic
             let every = |n: i32| n.wrapping_shr(amp as u32) <= 0 || left % n.wrapping_shr(amp as u32) == 0;
             let v = &self.vitals;
@@ -1060,9 +1090,12 @@ impl Player {
                 Effect::ArdentHeat if left <= 1 => self.affect(Effect::Hunger, 600, 0),
                 // GrassStealthEffect：每 10 刻，蹲在草丛里消耗一点饥饿（别的生物丢目标在客户端）
                 Effect::GrassStealth if left % 10 == 0 && self.hidden_in_grass(w) => self.tire(0.1),
+                Effect::Mod(n) => keep = self.tick_mod_effect(n, left, amp),
                 _ => {}
             }
-            self.vitals.effects[i].1 -= 1;
+            if let Some(x) = self.vitals.effects.get_mut(i).filter(|x| x.0 == e) {
+                x.1 = if keep { x.1 - 1 } else { 0 };
+            }
         }
         self.hidden = self.vitals.has(Effect::GrassStealth) && self.hidden_in_grass(w);
         // EffectEvent.onPlayerTick：炽热时饿空了（饥饿 0、饱和 ≈ 0）就去掉，换成饥饿

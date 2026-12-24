@@ -348,7 +348,11 @@ impl Gui {
     fn draw_effects(&mut self, cv: &mut Canvas, v: &Vitals) {
         let mut n = [0.0f32; 2];
         for &(e, left, _) in &v.effects {
-            let k = !e.good() as usize;
+            // 关了图标的不画、不占位置（MobEffectInstance.showIcon，mod-effects-particles D4）
+            if !v.effect_flags(e).show_icon {
+                continue;
+            }
+            let k = !e.beneficial() as usize;
             n[k] += 1.0;
             let (x, y) = (self.size.0 - 25.0 * n[k], 1.0 + 26.0 * k as f32);
             if let Some(r) = self.sprite("hud/effect_background") {

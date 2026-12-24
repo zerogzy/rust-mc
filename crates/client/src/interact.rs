@@ -980,6 +980,8 @@ impl Interact {
         let crit = strong && p.fall_distance > 0.0 && !p.on_ground && p.water <= 0.0 && !p.flying && !p.sprinting;
         // 力量：每级 +3（加在冷却折算之前，和武器伤害一起算）
         let damage = damage + p.vitals.amp(sim::vitals::Effect::Strength).map_or(0.0, |a| 3.0 * (a as f32 + 1.0));
+        // 虚弱：每级 −4，最低 0（MobEffects.WEAKNESS，mod-effects-particles D14）
+        let damage = (damage - p.vitals.amp(sim::vitals::Effect::Weakness).map_or(0.0, |a| 4.0 * (a as f32 + 1.0))).max(0.0);
         let damage = damage * (0.2 + k * k * 0.8) * if crit { 1.5 } else { 1.0 };
         let (id, at) = (b.mobs.list[i].id, b.mobs.list[i].bbox());
         if !b.mobs.hurt(&Sight(w), i, damage, sim::mob::PLAYER, Some(p.pos), if dash { 0.9 } else { 0.4 }) {
@@ -1130,8 +1132,8 @@ impl Interact {
                     if x.result == InteractionResult::Success {
                         self.events.push(Event::Swing);
                     }
-                    if let Some(q) = x.open {
-                        self.events.push(Event::Open(Menu::Chest(q, None)));
+                    if let Some(m) = x.open {
+                        self.events.push(Event::Open(m));
                     }
                     return true;
                 }
@@ -1673,7 +1675,7 @@ impl Interact {
                             meal = eat_mod(*hand.held, off);
                         }
                         match x.result {
-                            InteractionResult::Success | InteractionResult::Consume => return Some(x.open.map_or(Did::Done, |q| Did::Open(Menu::Chest(q, None)))),
+                            InteractionResult::Success | InteractionResult::Consume => return Some(x.open.map_or(Did::Done, Did::Open)),
                             InteractionResult::Fail => return None,
                             InteractionResult::Pass | InteractionResult::TryEmptyHand => {}
                         }
@@ -1773,7 +1775,7 @@ impl Interact {
                     if !x.result.consumes_action() {
                         return Some(Did::Pass);
                     }
-                    return Some(x.open.map_or(Did::Done, |q| Did::Open(Menu::Chest(q, None))));
+                    return Some(x.open.map_or(Did::Done, Did::Open));
                 }
                 // UnfinishedSkewerItem.use：潜行拆开；不潜行时穿满 3 块的变秘制串
                 if s.name() == "unfinished_skewer" {

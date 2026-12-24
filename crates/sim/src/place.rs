@@ -188,8 +188,8 @@ pub struct Edits<'a> {
     pub(crate) spent: u32,
     /// 模组方块 `set_block` 的标志位（`crate::behavior::UPDATE_*`），`changed` 里看；平常是 `UPDATE_ALL`。
     pub(crate) set_flags: u32,
-    /// 右键处理里模组方块行为要打开的容器（`BlockCtx::open_container`），`mod_use` 取走。
-    pub(crate) open_menu: Option<IVec3>,
+    /// 右键处理里模组方块行为要打开的界面（`BlockCtx::open_container`、`open_menu`），`mod_use` 取走。
+    pub(crate) open_menu: Option<crate::uses::Menu>,
 }
 
 /// 处理器看到的世界：先看这批改过的。
@@ -444,7 +444,11 @@ impl<'a> Edits<'a> {
                 // 放声音（mod-interaction-events D10，照 Level.playSound）：名字带命名空间，声音系统认 minecraft: 前缀
                 Cmd::PlaySound { name, pos, volume, pitch } => self.lv.sound_at(pos, name.as_str(), volume, pitch),
                 // 生物的拿走、放回（D11）：这里手里没有 Mobs，进待办表，Mobs::run_level_cmds 在下一次生物更新之前做
-                c @ (Cmd::RemoveMob(_) | Cmd::AddMob { .. }) => self.lv.mob_cmds.push(c),
+                c @ (Cmd::RemoveMob(_) | Cmd::AddMob { .. } | Cmd::SpawnMob { .. } | Cmd::AddMobEffect { .. } | Cmd::RemoveMobEffect { .. }) => self.lv.mob_cmds.push(c),
+                // mod-effects-particles D6、D8、D9
+                Cmd::After { ticks, cmds } => self.lv.run_later(ticks, cmds),
+                Cmd::Explode { pos, power, interaction } => self.explode_with(pos, power, 4.0, interaction),
+                Cmd::Particles(p) => self.lv.events.push(crate::level::Event::Particles(p)),
                 // 整格拿走、摆放（D9）
                 Cmd::RemoveBlock(p) => self.remove_block(p),
                 Cmd::SetBlockEntity { pos, state, entity } => self.set_block_entity(pos, state, entity.as_deref()),
