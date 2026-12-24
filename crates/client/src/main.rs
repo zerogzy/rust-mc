@@ -40,6 +40,7 @@ mod modclient;
 mod modconfig;
 mod commands;
 mod modworld;
+mod modblockentity;
 mod panel;
 mod timeline;
 mod stars;
@@ -103,6 +104,12 @@ mod scenario_world_access;
 mod scenario_interaction_events_items;
 #[cfg(test)]
 mod scenario_mod_payloads;
+#[cfg(test)]
+mod scenario_mod_menus;
+#[cfg(test)]
+mod scenario_mod_block_entity;
+#[cfg(test)]
+mod scenario_mod_block_entity_renderer;
 #[cfg(test)]
 mod scenario_mod_config;
 #[cfg(test)]
@@ -1169,6 +1176,8 @@ impl App {
                 "item-be-play:eat" => self.eat_play_start(),
                 // 柜台试玩（mod-item-blockentity 5.4）：item-be-play:<open|dig>
                 m if m.starts_with("item-be-play:") => self.be_play_start(&m["item-be-play:".len()..]),
+                // 漏斗和模组菜单试玩（mod-menus 6.1）：mod-menus-play:<hopper|menu>
+                m if m.starts_with("mod-menus-play:") => self.be_play_start(&m["mod-menus-play:".len()..]),
                 // 物品使用试玩（mod-item-actions 7.1）：item-actions-play:<hammer|tooltip>
                 m if m.starts_with("item-actions-play:") => self.action_play_start(&m["item-actions-play:".len()..]),
                 // 交互试玩（mod-interaction-events 10.6）：interaction-play:<carry|hit|toss>
@@ -1613,6 +1622,7 @@ impl App {
                     let pl = &self.camera.player;
                     (s.pos, pl.y_body_rot_o + (pl.y_body_rot - pl.y_body_rot_o) * pt)
                 }), |x, y, z| st.light_at(x, y, z));
+                modblockentity::emit(&mut entities, &self.camera.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 live::thrown(&mut entities, &self.camera.lv, cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 // 沉浸原油 ProjectorItem.ClientRenderHandler：快捷栏 / 副手上的投影仪
                 {
@@ -5540,7 +5550,8 @@ impl App {
             let s = self.camera.lv.entities.get(&p).and_then(|b| b.sign.as_deref());
             g.sign = Some(gui::sign::SignEdit::new(p, back, id, s));
         } else {
-            g.screen = Some(gui::screen::Screen::block(m, id, &self.camera.lv, g.size, &self.options.recipe_book));
+            let Some(sc) = gui::screen::Screen::try_block(m, id, &self.camera.lv, g.size, &self.options.recipe_book) else { return };
+            g.screen = Some(sc);
             interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| e.view(&m, true));
         }
         self.camera.release_all();

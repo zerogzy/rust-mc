@@ -163,8 +163,8 @@ impl Edits<'_> {
         (0..6).any(|d| self.emitted(p + vec(d), d) > 0)
     }
 
-    /// 比较器能读的数。
-    pub(crate) fn analog(&self, id: BlockId, p: IVec3) -> Option<u8> {
+    /// 比较器能读的数。`dir` 是从这一格看比较器在哪边（模组方块的 `get_analog_output_signal` 要）。
+    pub(crate) fn analog(&self, id: BlockId, p: IVec3, dir: usize) -> Option<u8> {
         if !reg().state(id).flag(flag::ANALOG) {
             return None;
         }
@@ -207,6 +207,7 @@ impl Edits<'_> {
             Kind::KtTub => be(p).map_or(0, |b| b.data[0].min(15) as u8),
             Kind::Tech => self.ie_analog(p, id),
             Kind::IeMultiblock => self.mb_analog(p, id),
+            Kind::Mod => crate::behavior::of_state(id).map_or(0, |b| b.get_analog_output_signal(&crate::capability::ComparatorCtx { e: self }, id, p, dir).min(15)),
             k if slots(k) > 0 => be(p).map_or(0, |b| fullness(b.items.iter())),
             _ => 0,
         })
@@ -337,13 +338,13 @@ impl Edits<'_> {
         let f = facing_of(id);
         let q = p + vec(f);
         let n = self.get(q);
-        if let Some(a) = self.analog(n, q) {
+        if let Some(a) = self.analog(n, q, opposite(f)) {
             return a;
         }
         if v < 15 && conducts(n) {
             let q = q + vec(f);
             let framed = self.lv.frame_signal(q, f);
-            return match self.analog(self.get(q), q) {
+            return match self.analog(self.get(q), q, opposite(f)) {
                 Some(a) => a.max(framed),
                 None if framed > 0 => framed,
                 None => v,
@@ -916,6 +917,8 @@ impl Edits<'_> {
             // 分拣器的格子是过滤（幽灵格），不让碰
             Kind::Tech if matches!(crate::tech::tk(id), crate::tech::Tk::Sorter | crate::tech::Tk::Batcher) => Vec::new(),
             Kind::Tech if matches!(crate::tech::tk(id), crate::tech::Tk::Mek(_)) => self.mek_ports(p, side, false),
+            // 模组方块实体（mod-menus design.md D7）：Container 的格子每个面都能碰
+            Kind::Mod => (0..crate::block_entity::slots_of(id)).map(|i| (p, i)).collect(),
             k => (0..slots(k)).map(|i| (p, i)).collect(),
         }
     }
@@ -997,6 +1000,9 @@ impl Edits<'_> {
         if k == Kind::IeMultiblock {
             return self.mb_has_items(p);
         }
+        if k == Kind::Mod {
+            return crate::block_entity::of_state(self.get(p)).is_some_and(|t| t.ty.container);
+        }
         if k == Kind::Tech {
             return crate::tech::crates::is_crate(self.get(p)) || crate::tech::conveyor::touches(self.get(p)) || matches!(crate::tech::tk(self.get(p)), crate::tech::Tk::Sorter | crate::tech::Tk::Batcher | crate::tech::Tk::Cloche | crate::tech::Tk::CraftTable) || crate::tech::mek::kind(self.get(p)).is_some_and(|k| crate::tech::mek::slots(k) > 0 || crate::tech::mek::logistic::is_transporter(k));
         }
@@ -1061,7 +1067,7 @@ impl Edits<'_> {
     fn hopper_push(&mut self, p: IVec3, f: usize) -> bool {
         let q = p + vec(f);
         if !self.is_container(q) {
-            return false;
+            return self.hopper_into_handler(p, q, opposite(f));
         }
         for i in 0..5 {
             let Some(s) = self.entity(p).items[i] else { continue };
@@ -1135,6 +1141,10 @@ impl Edits<'_> {
             }
             return false;
         }
+        // 不是容器、登记了物品能力：只从它抽，不吸掉落物（getSourceContainerOrHandler，mod-menus design.md D7）
+        if let Some(h) = self.handler_above(q) {
+            return self.hopper_from_handler(p, q, h);
+        }
         if self.pull_compost(p, q) {
             return true;
         }
@@ -1192,6 +1202,14 @@ impl Edits<'_> {
                 self.entity(p).items[i] = rest;
             }
             self.analog_changed(p);
+            return;
+        }
+        // NeoForge 给 DropperBlock 的补丁：前面不是容器、有物品处理器时放 1 个进去，放不进就留着、不扔出来
+        if kind(id) == Kind::Dropper && self.item_handler(q, Some(opposite(f))).is_some() {
+            if self.handler_insert(q, Some(opposite(f)), &one) == 1 {
+                self.entity(p).items[i] = rest;
+                self.analog_changed(p);
+            }
             return;
         }
         let used = if kind(id) == Kind::Dropper { None } else { self.dispense_use(p, f, one) };
@@ -1328,7 +1346,7 @@ impl Edits<'_> {
             self.set_oil_type(p, crate::food::kg::oil_type(s.tag));
             return self.set_oil(p, crate::food::kg::oil_count(s.tag).min(256));
         }
-        if s.title != 0 && (slots(kind(self.get(p))) > 0 || crate::furniture::has_entity(kind(self.get(p)))) {
+        if s.title != 0 && (slots(kind(self.get(p))) > 0 || crate::furniture::has_entity(kind(self.get(p))) || crate::block_entity::of_state(self.get(p)).is_some()) {
             self.entity(p).title = s.title;
         }
         if let Some(items) = (s.tag as usize).checked_sub(1).and_then(|i| self.lv.packs.get(i)).cloned() {

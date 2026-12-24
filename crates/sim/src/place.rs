@@ -193,8 +193,8 @@ pub struct Edits<'a> {
     pub(crate) spent: u32,
     /// 模组方块 `set_block` 的标志位（`crate::behavior::UPDATE_*`），`changed` 里看；平常是 `UPDATE_ALL`。
     pub(crate) set_flags: u32,
-    /// 右键处理里模组方块行为要打开的容器（`BlockCtx::open_container`），`mod_use` 取走。
-    pub(crate) open_menu: Option<IVec3>,
+    /// 右键处理里模组方块行为要打开的界面（`BlockCtx::open_container`、`open_menu`），`mod_use` 取走。
+    pub(crate) open_menu: Option<crate::uses::Menu>,
     /// 正在右键模组方块的那只手（compat-bridge）。
     pub(crate) using: Option<crate::behavior::Using>,
 }
