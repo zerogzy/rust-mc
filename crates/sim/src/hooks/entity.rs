@@ -232,6 +232,12 @@ pub(super) fn spawn_table(modifiers: &[(Identifier, BiomeModifierFn)], types: &[
     Some(table)
 }
 
+/// 模组 jar 里有没有这种实体的战利品表（mod-recipes-loot design.md D7）。
+fn has_loot_table(id: &Identifier) -> bool {
+    let name = format!("data/{}/loot_table/entities/{}.json", id.namespace(), id.path());
+    modjar::get().jars.iter().any(|j| j.read(&name).is_some())
+}
+
 /// 所有模组初始化完以后（还在 `during_init` 里）：检查登记、换算成类型表的项放进 `r.entities.done`（design.md D2、D4）。
 /// 出错的写进 `r.errors`。
 pub(super) fn finish(r: &mut Registrar) {
@@ -332,8 +338,8 @@ fn convert(r: &mut Registrar, t: &PendingType, a: &AttributeSupplier) -> Option<
             g => world::log::warn(format!("模组 {}：实体类型 {} 的 {} 引擎换算不了，不起作用", t.mod_id, t.id, g.name())),
         }
     }
-    if class.drop_loot {
-        world::log::warn(format!("模组 {}：实体类型 {} 登记了要掉落，本变更不读模组实体的战利品表，什么都不掉", t.mod_id, t.id));
+    if class.drop_loot && !has_loot_table(&t.id) {
+        world::log::warn(format!("模组 {}：实体类型 {} 登记了要掉落，但模组 jar 里没有它的战利品表 data/{}/loot_table/entities/{}.json，什么都不掉", t.mod_id, t.id, t.id.namespace(), t.id.path()));
     }
     spec.food = Box::leak(food.into_boxed_slice());
     Some(spec)

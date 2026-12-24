@@ -175,7 +175,7 @@ pub struct EntityClass {
     /// 幼体的尺寸倍数和眼高（`getDefaultDimensions` 里 `scale(…).withEyeHeight(…)`）；不写是 0.5、None。
     pub baby_scale: f32,
     pub baby_eye_height: Option<f32>,
-    /// `shouldDropLoot`。本变更不读模组实体的战利品表，登记 true 只写警告（design.md D8）。
+    /// `shouldDropLoot`：真的按 jar 里 `loot_table/entities/` 的表掉，没有表的启动时写警告（mod-recipes-loot design.md D7）。
     pub drop_loot: bool,
     pub sounds: Sounds,
 }

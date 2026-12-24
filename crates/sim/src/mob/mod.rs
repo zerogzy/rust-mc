@@ -813,10 +813,37 @@ impl Mobs {
         for (on, n) in [(m.leash.is_some(), "lead"), (m.has(flag::SADDLE), "saddle")] {
             self.out.drop(m.pos + DVec3::Y * 0.3, n, on as u32);
         }
-        // 模组类型不读战利品表，只有上面缰绳、鞍那一段（mod-entities design.md D8）
-        if m.baby() || !m.kind.is_builtin() {
+        if m.baby() {
             return;
         }
+        // 模组类型按 jar 里的 entities/ 表掉；登记了不掉的不掉（mod-recipes-loot design.md D7）
+        if !m.kind.is_builtin() {
+            if let Some(t) = types::get(m.kind).filter(|t| t.builder.class.drop_loot) {
+                self.jar_loot(m, format!("{}:entities/{}", t.id.namespace(), t.id.path()), None, by);
+            }
+            return;
+        }
+        let from = self.out.events.len();
+        self.builtin_loot(m, by);
+        // 全局修改器（mod-recipes-loot design.md D8）
+        if crate::rules::rules().has_loot_modifiers() {
+            let base = self.out.events.split_off(from);
+            let (thrown, rest): (Vec<_>, Vec<_>) = base.into_iter().partition(|e| matches!(e, Event::Throw { .. }));
+            self.out.events.extend(rest);
+            let base = thrown.into_iter().filter_map(|e| if let Event::Throw { stack, .. } = e { Some(stack) } else { None }).collect();
+            self.jar_loot(m, format!("minecraft:entities/{}", m.kind.spec().name), Some(base), by);
+        }
+    }
+
+    /// 掷 jar 里的表 `id`（`base` 是原有生物已经掷出来的），过全局修改器，掉出来。
+    fn jar_loot(&mut self, m: &Mob, id: String, base: Option<Vec<Stack>>, by: u32) {
+        let list = crate::rules::rules().mob_loot(id, base, by == PLAYER, &mut || self.f() as f64);
+        for stack in list {
+            self.out.events.push(Event::Throw { pos: m.pos + DVec3::Y * 0.3, vel: DVec3::new(0.0, 0.2, 0.0), stack });
+        }
+    }
+
+    fn builtin_loot(&mut self, m: &Mob, by: u32) {
         let pos = m.pos + DVec3::Y * 0.3;
         // 玩家宰的：膘肥体壮多给，消瘦少给
         let more = if by == PLAYER { farm::bonus(m) } else { &[] };
