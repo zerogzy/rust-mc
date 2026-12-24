@@ -42,9 +42,10 @@ enum What {
 
 /// 两步之间等几刻。
 const WAIT: u64 = 10;
-/// 箱子放在哪、放下时对着哪一格的顶面。
-const CHEST: IVec3 = IVec3::new(0, 64, 3);
-const DOWN_ON: IVec3 = IVec3::new(0, 63, -3);
+/// 箱子放在哪、放下时对着哪一格的顶面。搬运够得着的距离是 `sim::haul::REACH`（2.5 格，从玩家脚下量到方块中心），
+/// 玩家站在 (0.5, 64, 0.5)，箱子中心离它 2.06 格。
+const CHEST: IVec3 = IVec3::new(0, 64, 2);
+const DOWN_ON: IVec3 = IVec3::new(0, 63, -2);
 
 /// 玩家站到 `stand`，看向 `target`（原版约定：yaw 0 朝 +z、-90 朝 +x，pitch 正数往下）。
 fn aim(c: &mut Controller, stand: DVec3, target: DVec3) {
@@ -182,9 +183,10 @@ impl App {
                 {
                     let m = &c.mobs.list[i];
                     let center = m.pos + DVec3::Y * (m.height() / 2.0);
-                    // 打之前重记一次：羊这几刻可能走了两步
+                    // 打之前重记一次：羊这几刻可能走了两步；玩家站到羊北边 1.5 格再打（攻击够得着 3 格）
                     p.sheep = Some((id, m.health, m.pos));
-                    look(c, center);
+                    let stand = DVec3::new(m.pos.x, 64.0, m.pos.z - 1.5);
+                    aim(c, stand, center);
                     c.act(Act::Attack, true);
                     c.act(Act::Attack, false);
                 }
