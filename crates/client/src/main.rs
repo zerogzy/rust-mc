@@ -1923,6 +1923,7 @@ impl App {
         let per_px = 2.0 * (camera.fov_y * 0.5).tan() / self.renderer.as_ref().map_or(1080, |r| r.extent().1).max(1) as f32;
         stagelines::emit(lines.lines(), cam_pos, per_px, &mut entities.solid, &mut entities.glass);
         let input = FrameInput {
+            min_y: self.streamer.height().min_y(),
             mobs: herd.unwrap_or_default(),
             models: paint.f,
             entities: entities.solid,

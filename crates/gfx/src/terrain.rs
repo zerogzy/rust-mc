@@ -159,6 +159,8 @@ impl Camera {
 
 pub struct FrameInput {
     pub camera: Camera,
+    /// 世界最低的方块高度：再往下当实心，不透光。
+    pub min_y: i32,
     /// 冻结剔除用的相机（调试：看剔除效果）。冻结时不做遮挡剔除。
     pub cull_camera: Option<Camera>,
     pub occlusion: bool,
@@ -1135,7 +1137,7 @@ impl Terrain {
             view_proj: vp.to_cols_array(),
             cull_view_proj: cull_vp.to_cols_array(),
             planes,
-            cam_block: cam.block.extend(0).to_array(),
+            cam_block: cam.block.extend(input.min_y).to_array(),
             cam_frac: cam.frac.extend(0.0).to_array(),
             cull_block: cull_cam.block.extend(0).to_array(),
             cull_frac: cull_cam.frac.extend(0.0).to_array(),

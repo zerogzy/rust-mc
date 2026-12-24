@@ -12,6 +12,7 @@ struct Frame {
     view_proj: mat4x4<f32>,
     cull_view_proj: mat4x4<f32>,
     planes: array<vec4<f32>, 6>,
+    // w = 世界最低的方块高度
     cam_block: vec4<i32>,
     cam_frac: vec4<f32>,
     cull_block: vec4<i32>,
@@ -227,8 +228,8 @@ fn light_raw(b: vec3<i32>) -> u32 {
         let k = u32((l.y * 20 + l.z) * 20 + l.x);
         return (pages[(g_page - 1u) * 4000u + (k >> 1u)] >> ((k & 1u) * 16u)) & 0xffffu;
     }
-    if b.y < 0 {
-        return 768u;
+    if b.y < frame.cam_block.w {
+        return 768u; // 世界底下：实心
     }
     let c = vec2(b.x >> 4u, b.z >> 4u);
     let s = vec2(c.x & 15, c.y & 15);
@@ -338,7 +339,7 @@ fn smooth_light(block: vec3<i32>, dir: u32, cubic: bool, fp: vec3<f32>) -> vec3<
     let in_col = base.xz & vec2(15);
     let c = base.xz >> vec2(4u);
     let o = light_owner[(c.y & 15) * 16 + (c.x & 15)];
-    let inside = g_body == 0u && all(in_col > vec2(0)) && all(in_col < vec2(15)) && all(o.xy == c) && base.y > max(o.z, 0) && base.y < o.z + 255;
+    let inside = g_body == 0u && all(in_col > vec2(0)) && all(in_col < vec2(15)) && all(o.xy == c) && base.y > max(o.z, frame.cam_block.w) && base.y < o.z + 255;
     let c0 = cs[0];
     let c1 = cs[1];
     let c2 = cs[2];
