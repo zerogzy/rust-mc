@@ -1,0 +1,55 @@
+# 自查记录：mod-config-commands
+
+## 场景对照表
+
+两份规格的全部 77 个场景（mod-config 45、mod-commands 32）。每一格里的测试按规格里场景的先后列。文件简写：sc = `crates/sim/tests/scenario_mod_config.rs`，sm = `crates/sim/tests/scenario_mod_commands.rs`，cc = `crates/client/src/scenario_mod_config.rs`，cm = `crates/client/src/scenario_mod_commands.rs`，coc = `crates/client/src/scenario_carryon_config.rs`，cox = `crates/client/src/scenario_carryon_command.rs`，mt = `crates/client/src/scenario_mousetweaks_config.rs`；模组的是 `mods/<模组>/tests/scenario_mod_config.rs`。
+
+**mod-config**
+
+| 需求 | 场景数 | 测试 |
+|---|---|---|
+| 声明配置项 | 4 | sc `defaults_before_loading`、`default_out_of_range_fails`、`duplicate_entry_fails`、`dangling_comment_fails` |
+| 配置文件名 | 3 | sc `default_file_names`、`custom_file_name`、`file_name_conflict_fails` |
+| 生成默认的配置文件 | 3 | sc `default_file_content`、`one_sided_range`、`generated_file_is_stable` |
+| 读配置文件 | 2 | sc `reads_changed_value`、`order_does_not_matter` |
+| 改正不合法的值 | 6 | sc `out_of_range_is_clamped`、`wrong_type_becomes_default`、`bad_list_elements_are_removed`、`missing_added_and_unknown_removed`、`backup_before_correction`、`at_most_five_backups` |
+| 读不懂的配置文件 | 2 | sc `unparsable_file_is_rebuilt`、`unwritable_dir_fails` |
+| 自己格式的配置文件 | 1 | sc `config_dir_callback` |
+| 客户端的配置目录 | 2 | cc `config_arg_changes_dir`、`config_arg_without_dir_fails` |
+| AppleSkin 的配置 | 5 | appleskin `default_file`、`saturation_overlay_off`、`exhaustion_underlay_off`、`tooltip_only_with_shift`、`flash_max_alpha`；另有 5 个补充（`extra_*`），守着没有场景的 5 项 |
+| Waddles 的配置 | 2 | waddles `default_file`、`darkosto_default_on` |
+| Mouse Tweaks 的配置 | 4 | mt `default_file`、`wheel_tweak_off`、`wheel_direction_inverted`、`bad_value_uses_default_and_keeps_file`；另有 7 个补充（`extra_*`） |
+| Carry On 的配置文件 | 2 | carryon `default_client_file`、`default_common_file` |
+| Carry On 配置的效果 | 9 | coc `max_distance_limits_lifting`、`max_entity_width_limits_lifting`、`stackable_entities_off_keeps_chicken_in_hand`、`stack_limit_two_keeps_second_chicken_in_hand`、`block_slowness_multiplier_zero_ignores_contents`、`no_slowness_in_creative`、`hit_while_carrying_hurts_sheep`；carryon `render_arms_off`、`face_player_on` |
+
+**mod-commands**
+
+| 需求 | 场景数 | 测试 |
+|---|---|---|
+| 注册指令 | 3 | sm `runs_matching_function`、`separate_registrations_merge`、`later_function_replaces_earlier` |
+| 参数类型 | 4 | sm `argument_values`、`player_selectors`、`unknown_player`、`selector_with_non_players` |
+| 解析错误 | 5 | sm `unknown_subcommand`、`incomplete_command`、`not_an_integer`、`integer_out_of_range`、`trailing_characters_after_argument` |
+| 权限等级 | 2 | sm `insufficient_level`、`sufficient_level` |
+| 执行函数能做的事 | 2 | sm `function_issues_commands_and_feedback`、`function_returns_error` |
+| 补全 | 2 | sm `suggests_subcommands`、`suggests_arguments` |
+| 聊天栏接入 | 7 | cm `runs_and_shows_feedback`、`parse_error_shows_two_red_lines`、`builtin_command_wins`、`unknown_command_same_as_without_mods`、`help_lists_mod_commands_last`、`tab_completes_mod_commands`、`dead_player_does_not_run` |
+| Carry On 的指令 | 7 | cox `clear_removes_carried_chest`、`clear_with_empty_hands_says_the_same`、`place_puts_chest_near_player`、`place_without_room_drops_items`、`targets_and_place_need_level_2`、`debug_shows_carried_block`、`debug_with_empty_hands_is_silent` |
+
+聊天栏的测试从 `commands::say` 和 `commands::hints` 开始；`App` 把它们接到聊天栏和输入框的那几行由端到端视图 `config-commands` 走。
+
+## 自查时改掉的
+
+- 搬着东西能不能打，原来在这一刻开头就算好，同一刻里刚搬起来还会接着挖。改成用的时候再看。
+- AppleSkin 提示框画的时候多查了一次"按没按 Shift"，而且固定当没按，"按着 Shift 才显示"时会画不出来。去掉了：提示框每帧重新收集，加的时候已经查过。
+- Mouse Tweaks 的 `WheelScrollDirection` 取 2、3 时没有按"另一边在上面"对调（界面接口没有格子的位置）。补充测试查出来的；接口加了 `ContainerScreen::slot_y`，照 `Main.otherInventoryIsAbove` 的字节码写。
+- 规格里 `/carryon debug` 写成 5 行，字节码只有取到模型替换、自定义条件时才各多一行，普通箱子是 3 行。规格改了。
+
+## 和 jar 字节码抽查的
+
+- Carry On：`CommandCarryOn`（指令树、权限、文字、计数、什么时候去掉缓慢）、`PlacementHandler.placeCarried` 和 `dropAsItem`、`CarryConfig` 的 `@Property` 注解；`forbiddenTiles` 159 个、`forbiddenEntities` 51 个逐个比过。
+- AppleSkin `ModConfig`、Waddles `ConfigurationHandler$General`、Mouse Tweaks `Config`、`WheelScrollDirection`、`Main.otherInventoryIsAbove`：名字、默认值、注释、枚举编号。
+
+## 有意和原件不一样的
+
+- `/carryon place` 没有空位时，原件掉一个装着内容的方块物品，这里掉方块和里面的东西各自的掉落物（引擎的物品装不了方块实体的数据）。
+- 引擎现在的死亡放下也走同一个函数，没有空位时以前东西直接丢了，现在掉出来。

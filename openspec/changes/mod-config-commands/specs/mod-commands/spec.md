@@ -120,7 +120,7 @@
 
 ### Requirement: 聊天栏接入
 
-聊天栏里以 `/` 开头的一行，第一个词是模组注册的指令时 SHALL 交给它执行，反馈按行显示：成功白色，失败红色；解析错误显示两行红字：错误说明，和出错位置之前最多 10 个字加剩下的字加"此处"标记。引擎写死的指令 SHALL 照旧，重名时写死的优先。`/help` SHALL 在最后列出模组指令。输入框的补全 SHALL 含有模组指令。玩家死着时 SHALL NOT 执行。
+聊天栏里以 `/` 开头的一行，第一个词是模组注册的指令时 SHALL 交给它执行，反馈按行显示：成功白色，失败红色；解析错误显示两行红字：错误说明，和出错位置之前最多 10 个字加剩下的字加"此处"标记。引擎写死的指令 SHALL 照旧，重名时写死的优先。`/help` SHALL 在最后列出模组指令。输入框的补全 SHALL 含有模组指令。玩家死着时除了 `/help` SHALL NOT 执行。
 
 #### Scenario: 执行和反馈
 
@@ -159,7 +159,7 @@
 
 ### Requirement: Carry On 的指令
 
-照 Carry On 2.12.4 的 `CommandCarryOn`。SHALL 有 `/carryon debug`、`/carryon clear [目标]`、`/carryon place [目标]`；`clear` 带目标和 `place` 要求 2 级。`clear` 清掉手上搬着的东西（东西消失）；`place` 把搬着的东西放在玩家旁边；两者都去掉玩家的缓慢效果（`clear` 只在搬着东西时去）。反馈文字照 jar，数的是目标玩家的人数。`debug` 显示搬着的是什么，没搬东西时什么也不显示。
+照 Carry On 2.12.4 的 `CommandCarryOn`。SHALL 有 `/carryon debug`、`/carryon clear [目标]`、`/carryon place [目标]`；`clear` 带目标和 `place` 要求 2 级。`clear` 清掉手上搬着的东西（东西消失）；`place` 把搬着的东西放在玩家旁边最近的空格（每个方向最多差 3 格，都满了就掉成物品）；两者都去掉玩家的缓慢效果（`clear` 只在搬着东西时去）。反馈文字照 jar，数的是目标玩家的人数。`debug` 显示搬着的是什么，没搬东西时什么也不显示。
 
 #### Scenario: 清掉
 
