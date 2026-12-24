@@ -24,6 +24,8 @@
 - 测试以"文件出现"为信号时，写方先写临时文件再 `rename`；直接写目标会被读到半截。
 - 在另一个 worktree 开编译前，先看正在跑的变更走到 tasks.md 哪一步；全量测试、端到端、跑分阶段不开编译，最低优先级照样拖慢别人；编译前加让路条件。
 - 只换一个变量做对照（链接器、编译选项）时，两边同一份干净源码、同一条 cargo 命令编；`-p` 不同特性合并就不同；用 `fsutil hardlink list` 查 exe 来自哪个单元、比哈希，不按目录修改时间判断；轮流 5～7 轮，看逐轮配对的方向。
+- `cargo check` 过了、`cargo test` 编译时 rustc 内存猛涨（见过 51 GB）：停掉它，按模块、函数、语句一次去掉一处来找；常量颜色传给 `Font::draw_as` 触发过，用 `black_box` 挡住。
+- 每次启动编译前都查 `e2e.lock` 是不是“跑分”，写进启动脚本里等，不只在一组开始时看一次。
 - PowerShell 脚本：`try` 只包住确实会失败的那一句，`catch` 里认不出的异常照样抛；`param` 前加 `[CmdletBinding()]`，拼错的参数名才会报错；每个检查分支用变异让它真的触发一次。
 - `cmd start /affinity /high` 刚起来的进程可能先是 High、亲和性还没设上：读到对不上先隔一会儿重读，别只读一次就报错；`cmd /c start /wait` 进程的退出码总是 0，exe 的退出码在 ERRORLEVEL 里，用 `cmd /v:on /c start ... & exit !errorlevel!` 带出来。没查实的原因写成猜测。
 - 全机 CPU 忙不忙用 `GetSystemTimes` 量，不按进程的 `TotalProcessorTime` 加总（中途退出的进程会把差值减成 0）；两种量法的数差一倍多，阈值不能混用。PowerShell 的 `[math]::Max(0, 3.7)` 得 4，写 `0.0`。
