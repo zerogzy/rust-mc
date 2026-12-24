@@ -633,7 +633,10 @@ impl Lower<'_> {
         }
         match self.builtin_name(name, pos)? {
             Some(e) => Ok(e),
-            None => fail(pos, format!("没有声明 {name}")),
+            None => match self.core_name(name) {
+                Some(s) => self.snippet(s),
+                None => fail(pos, format!("没有声明 {name}")),
+            },
         }
     }
 
@@ -762,6 +765,7 @@ impl Lower<'_> {
             "at_tangent" if self.setup.family == Family::Geometry => "iris_in_at_tangent",
             // 字节归一化的，乘回方块的 1/64
             "at_midBlock" if self.setup.family == Family::Geometry => "iris_in_at_midBlock * 127.0",
+            "vaColor" if self.setup.family == Family::Geometry => "iris_in_iris_Color * iris_transform_ColorModulator",
             "vaColor" => "iris_in_iris_Color",
             "vaUV1" if self.setup.family == Family::Geometry => "iris_in_iris_UV1",
             "vaUV2" => "iris_in_iris_UV2",
@@ -860,6 +864,24 @@ impl Lower<'_> {
             "centerDepthSmooth" => "texture2DLod(iris_centerDepthSmooth, vec2(0.5), 0.0).r",
             _ => return None,
         })
+    }
+
+    /// 核心模式的名字包没有声明也能用：Iris 按名字直接换（VanillaCoreTransformer、CompositeCoreTransformer）。
+    fn core_name(&self, name: &str) -> Option<&'static str> {
+        let (vertex, family) = (self.setup.stage == Stage::Vertex, self.setup.family);
+        match name {
+            _ if family == Family::Distant => None,
+            "modelViewMatrix" | "modelViewMatrixInverse" | "projectionMatrix" | "projectionMatrixInverse" | "normalMatrix" | "textureMatrix"
+            | "chunkOffset" => self.uniform_snippet(name),
+            "vaPosition" if vertex => Some("iris_in_iris_Position"),
+            "vaUV0" if vertex => Some("iris_in_iris_UV0"),
+            _ if !vertex || family != Family::Geometry => None,
+            "vaColor" => Some("iris_in_iris_Color * iris_transform_ColorModulator"),
+            "vaUV1" => Some("iris_in_iris_UV1"),
+            "vaUV2" => Some("iris_in_iris_UV2"),
+            "vaNormal" => Some("iris_in_iris_Normal"),
+            _ => None,
+        }
     }
 
     fn frame(&mut self, name: &str, ty: Ty) -> Ex {
@@ -2543,5 +2565,20 @@ mod tests {
         let s = "mat4 transpose(mat4 m) { return m; }\nvoid main() { gl_Position = gl_ModelViewMatrixTranspose * gl_Vertex; }";
         let m = run(s, Stage::Vertex).map_err(|e| e.message).unwrap();
         assert_eq!(m.funcs.len(), 1, "只有 main");
+    }
+
+    /// 核心模式的名字声明不声明都一样，顶点色都乘上 ColorModulator；写错的名字照样报错。
+    #[test]
+    fn core_names_work_undeclared() {
+        let body = "void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(vaPosition + vaNormal, 1.0) * vaColor; }";
+        let decls = "uniform mat4 projectionMatrix, modelViewMatrix;\nin vec3 vaPosition, vaNormal;\nin vec4 vaColor;\n";
+        for s in [body.to_string(), format!("{decls}{body}")] {
+            let m = run(&s, Stage::Vertex).map_err(|e| e.message).unwrap();
+            let inputs: Vec<&str> = m.inputs.iter().map(|i| VERTEX_INPUTS[*i].0).collect();
+            assert_eq!(inputs, ["iris_Position", "iris_Color", "iris_Normal"]);
+            assert_eq!(m.transform.iter().collect::<Vec<_>>(), ["ColorModulator", "ModelViewMat", "ProjMat"]);
+        }
+        let e = run("void main() { gl_Position = projMatrix * vec4(1.0); }", Stage::Vertex).err().map(|e| e.message);
+        assert_eq!(e.as_deref(), Some("没有声明 projMatrix"));
     }
 }

@@ -335,7 +335,8 @@ fn compile(glsl: &str, stage: Stage, m: &Module) -> Result<Vec<u32>, String> {
     for (i, g) in m.gathers.iter().enumerate() {
         gather(&mut ir, i, g).ok_or("gather 换不进去")?;
     }
-    let caps = naga::valid::Capabilities::IMMEDIATES;
+    // noperspective 在 Vulkan 里总是能用的
+    let caps = naga::valid::Capabilities::IMMEDIATES | naga::valid::Capabilities::LINEAR_INTERPOLATION;
     let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps).validate(&ir).map_err(|e| {
         let mut s = e.to_string();
         let mut c: Option<&dyn std::error::Error> = std::error::Error::source(e.as_inner());
@@ -411,4 +412,22 @@ pub fn transform_layout() -> BlockLayout {
 /// push constant 的固定布局。
 pub fn push_layout() -> BlockLayout {
     std140(PUSH.iter().copied())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn noperspective_varyings_compile() {
+        let fsh = "#version 130\nnoperspective in vec2 uv;\nvoid main() { gl_FragData[0] = vec4(uv, 0.0, 1.0); }";
+        let vsh = "#version 130\nnoperspective out vec2 uv;\nvoid main() { gl_Position = ftransform(); uv = gl_Vertex.xy; }";
+        let files = [("composite.vsh", vsh), ("composite.fsh", fsh)].map(|(n, s)| (n, s.as_bytes().to_vec()));
+        let source = crate::Source::from_files("t", files);
+        let pack = Pack::load(&source, &BTreeMap::new(), &crate::Env::default()).unwrap();
+        match &translate_with(&pack, 1).programs["composite"] {
+            Outcome::Ok(p) => assert!(p.fragment_glsl.contains("noperspective in vec2")),
+            o => panic!("{o:?}"),
+        }
+    }
 }
