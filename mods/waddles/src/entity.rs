@@ -2,18 +2,11 @@
 //!
 //! 照抄 Waddles 0.15.0 com/girafi/waddles/init/PenguinRegistry.class、entity/AdeliePenguinEntity.class、
 //! entity/AdeliePenguinEntity$EntityAIExtinguishFire.class、Waddles.class（register、lambda$register$0）、
-//! Waddles$Events.class（addEntityAttributes、addToCreativeTab）、utils/ConfigurationHandler.class
-//! 和 init/WaddlesSounds.class
-//! 改动：实体类写成 `EntityClass` 数据（mod-entities design.md D3、D4）；配置不读文件，取 jar 里的默认值写成常量。
+//! Waddles$Events.class（addEntityAttributes、addToCreativeTab）和 init/WaddlesSounds.class
+//! 改动：实体类写成 `EntityClass` 数据（mod-entities design.md D3、D4）。
 
+use crate::config::Config;
 use modapi::{Attribute, AttributeSupplier, EntityClass, EntityKey, EntityTypeBuilder, Goal, ItemProps, MobCategory, MobView, Registrar, Sounds};
-
-/// `ConfigurationHandler$General.dropFish` 的默认值：`shouldDropLoot` 返回它。
-pub const DROP_FISH: bool = false;
-/// `ConfigurationHandler$General.dropExp` 的默认值。引擎的生物都不掉经验，用不上（design.md Non-Goals 10）。
-pub const DROP_EXP: bool = true;
-/// `ConfigurationHandler$General.darkostoDefault` 的默认值（渲染器选贴图用，见 `client.rs`）。
-pub const DARKOSTO_DEFAULT: bool = false;
 
 /// `AdeliePenguinEntity.TEMPTATION_ITEMS`：`Ingredient.of(Items.COD, Items.SALMON)`；`isFood` 和 `TemptGoal` 用的是同一份。
 pub const TEMPTATION_ITEMS: &[&str] = &["minecraft:cod", "minecraft:salmon"];
@@ -30,7 +23,8 @@ fn extinguish_fire(m: &MobView) -> bool {
 // 再没有地方改它（比较的还是 zo 而不是 xo），所以 `rotationFlipper` 永远是 0，没有用到它的东西，这里不移植。
 
 /// `AdeliePenguinEntity` 这个类：`registerGoals`、`isFood`、`getDefaultDimensions`（`BABY_DIMENSIONS`）、`shouldDropLoot`。
-pub fn class() -> EntityClass {
+pub fn class(cfg: &Config) -> EntityClass {
+    let drop_fish = cfg.drop_fish.clone();
     EntityClass::animal()
         .goal(0, Goal::Float)
         .goal(1, Goal::Panic { speed: 2.0, when: Some(extinguish_fire) })
@@ -47,7 +41,7 @@ pub fn class() -> EntityClass {
         // BABY_DIMENSIONS = ADELIE_PENGUIN.getDimensions().scale(0.5F).withEyeHeight(0.5F)
         .baby_dimensions(0.5, 0.5)
         // shouldDropLoot 返回 dropFish。jar 的战利品表放在 loot_tables/（复数），26.3 读 loot_table/，原模组里本来也读不到
-        .should_drop_loot(DROP_FISH)
+        .should_drop_loot_by(move || *drop_fish.get())
         // getAmbientSound：isBaby ? ADELIE_BABY_AMBIENT : ADELIE_AMBIENT；getHurtSound、getDeathSound
         .sounds(SOUNDS)
 }
@@ -56,12 +50,12 @@ pub fn class() -> EntityClass {
 pub const SOUNDS: Sounds = Sounds { ambient: "waddles:adelie.ambient", baby_ambient: "waddles:adelie.baby.ambient", hurt: "waddles:adelie.hurt", death: "waddles:adelie.death" };
 
 /// 注册企鹅的类型、属性、刷怪蛋，把蛋加进刷怪蛋物品页。返回企鹅的类型。
-pub fn register(r: &mut Registrar) -> EntityKey {
+pub fn register(r: &mut Registrar, cfg: &Config) -> EntityKey {
     // EntityType.Builder.of(AdeliePenguinEntity::new, CREATURE).sized(0.4F, 0.95F).clientTrackingRange(64).updateInterval(1)
     //   .eyeHeight(0.9F).canSpawnFarFromPlayer().build(key)
     let penguin = r.entity_type(
         ADELIE_PENGUIN,
-        EntityTypeBuilder::of(class(), MobCategory::Creature).sized(0.4, 0.95).client_tracking_range(64).update_interval(1).eye_height(0.9).can_spawn_far_from_player(),
+        EntityTypeBuilder::of(class(cfg), MobCategory::Creature).sized(0.4, 0.95).client_tracking_range(64).update_interval(1).eye_height(0.9).can_spawn_far_from_player(),
     );
     // Waddles$Events.addEntityAttributes：put(ADELIE_PENGUIN, AdeliePenguinEntity.createAttributes().build())
     // createAttributes = Animal.createAnimalAttributes().add(MAX_HEALTH, 8.0).add(MOVEMENT_SPEED, 0.16)
