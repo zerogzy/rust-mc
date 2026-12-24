@@ -1,6 +1,6 @@
 //! waddles 的模型、动作、贴图场景（mod-entities 第 7 组，design.md D14：纯逻辑，不读 jar，不装模组）。
 //!
-//! 对应规格 `openspec/changes/mod-entities/specs/waddles/spec.md`：
+//! 对应规格 `openspec/specs/waddles/spec.md`：
 //! 「模型」前 2 个场景、「动作」4 个场景、「贴图」的"成体和幼体的贴图"。
 
 use std::collections::BTreeSet;

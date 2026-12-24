@@ -1,7 +1,7 @@
 //! 场景测试 entity-types（刷怪蛋、物品页、存档），由测试子代理写。
 //!
-//! 规格：`openspec/changes/mod-entities/specs/entity-types/spec.md` 的需求「刷怪蛋和物品页」「存档里的名字」；
-//! 设计：`openspec/changes/mod-entities/design.md` D3、D6、D7、D14。
+//! 规格：`openspec/specs/entity-types/spec.md` 的需求「刷怪蛋和物品页」「存档里的名字」；
+//! 设计：`openspec/changes/archive/2026-12-24-mod-entities/design.md` D3、D6、D7、D14。
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
 //!
 //! 约定：

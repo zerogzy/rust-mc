@@ -1,7 +1,7 @@
 //! 场景测试 entity-rendering（登记模型层和渲染器、贴图从模组 jar 读、没有模组登记时原有画法不变），由测试子代理写。
 //!
-//! 规格：`openspec/changes/mod-entities/specs/entity-rendering/spec.md` 的需求「没有模组登记时原有生物的画法不变」
-//! 「登记模型层和渲染器」「贴图从模组 jar 读」；设计：`openspec/changes/mod-entities/design.md` D9、D10、D14。
+//! 规格：`openspec/specs/entity-rendering/spec.md` 的需求「没有模组登记时原有生物的画法不变」
+//! 「登记模型层和渲染器」「贴图从模组 jar 读」；设计：`openspec/changes/archive/2026-12-24-mod-entities/design.md` D9、D10、D14。
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
 //!
 //! 约定：

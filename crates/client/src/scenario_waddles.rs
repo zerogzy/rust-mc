@@ -1,6 +1,6 @@
 //! 场景测试 waddles（刷怪蛋、模型的面数、贴图从 jar 读进图集），由测试子代理写。
 //!
-//! 规格：`openspec/changes/mod-entities/specs/waddles/spec.md` 的需求「刷怪蛋」「模型」「贴图」里要 client 的场景。
+//! 规格：`openspec/specs/waddles/spec.md` 的需求「刷怪蛋」「模型」「贴图」里要 client 的场景。
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
 //!
 //! 约定：
