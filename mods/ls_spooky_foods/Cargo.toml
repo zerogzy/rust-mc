@@ -1,0 +1,16 @@
+[package]
+name = "ls_spooky_foods"
+version.workspace = true
+edition.workspace = true
+
+# Spooky Foods 1.0.3（ls_spooky_foods，26.3 NeoForge 版）的移植：14 种食物（openspec 变更 mod-item-blockentity）。只依赖 modapi。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }
+# jar 覆盖测试：读 jar 里的物品模型和语言文件
+assets = { workspace = true }
+world = { workspace = true }
+serde_json.workspace = true

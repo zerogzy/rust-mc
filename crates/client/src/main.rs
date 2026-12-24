@@ -55,6 +55,11 @@ mod scenario_mod_resources;
 #[cfg(test)]
 mod scenario_mcwwindows;
 #[cfg(test)]
+mod scenario_item_behavior;
+#[cfg(test)]
+mod scenario_ls_spooky_foods;
+mod play_eat;
+#[cfg(test)]
 mod scenario_incontrol_rules;
 #[cfg(test)]
 mod scenario_block_entity;
@@ -405,7 +410,9 @@ struct App {
     eff_test: Option<u64>,
     /// 窗户试玩（`--ui-test windows-play:*`）走到哪一步。
     win_play: Option<WinPlay>,
-    /// 柜台试玩（`--ui-test item-be-play:*`，见 `be_play.rs`）走到哪一步。
+    /// 吃东西试玩（`--ui-test item-be-play:eat`）走到哪一步。
+    eat_play: Option<play_eat::EatPlay>,
+    /// 柜台试玩（`--ui-test item-be-play:<open|dig>`，见 `be_play.rs`）走到哪一步。
     be_play: Option<be_play::BePlay>,
     /// 交互试玩（`--ui-test interaction-play:*`，mod-interaction-events）走到哪一步。
     inter_play: Option<interaction_play::Play>,
@@ -1094,6 +1101,8 @@ impl App {
                 "windows" => self.windows_scene(),
                 // 窗户试玩（mod-registry 13.5）：windows-play:<place|use|dig>
                 m if m.starts_with("windows-play:") => self.windows_play_start(&m["windows-play:".len()..]),
+                // 吃东西试玩（mod-item-blockentity 3.4）
+                "item-be-play:eat" => self.eat_play_start(),
                 // 柜台试玩（mod-item-blockentity 5.4）：item-be-play:<open|dig>
                 m if m.starts_with("item-be-play:") => self.be_play_start(&m["item-be-play:".len()..]),
                 // 交互试玩（mod-interaction-events 10.6）：interaction-play:<carry|hit|toss>
@@ -1232,10 +1241,11 @@ impl App {
         }
         // 窗户试玩每刻走一步，做完自己截图
         self.windows_play();
+        self.eat_play();
         self.be_play();
         self.interaction_play();
-        // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、柜台试玩、交互试玩除外
-        if (self.args.ui_test.as_deref() == Some("shot") || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.be_play.is_none() && self.inter_play.is_none()) && self.load_done.is_some() && self.camera.ticks == if self.args.out.is_some() { 60 } else { 40 } {
+        // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、吃东西试玩、柜台试玩、交互试玩除外
+        if (self.args.ui_test.as_deref() == Some("shot") || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.eat_play.is_none() && self.be_play.is_none() && self.inter_play.is_none()) && self.load_done.is_some() && self.camera.ticks == if self.args.out.is_some() { 60 } else { 40 } {
             self.renderer.as_mut().unwrap().want_shot();
         }
         if self.args.ui_test.as_deref() == Some("trees") && self.load_done.is_some() && matches!(self.camera.ticks, 100 | 180) && self.camera.ticks != self.walk_ticks {
@@ -4553,7 +4563,7 @@ impl App {
                     eprintln!("截图没存上：{e}");
                 }
                 // 窗户试玩出过错：截图照样留着给人看，直接以退出码 1 退出（不走退出时的存档）
-                if self.win_play.as_ref().is_some_and(|p| p.errors > 0) || self.be_play.as_ref().is_some_and(|p| p.errors > 0) || self.inter_play.as_ref().is_some_and(|p| p.errors > 0) {
+                if self.win_play.as_ref().is_some_and(|p| p.errors > 0) || self.eat_play.as_ref().is_some_and(|p| p.errors > 0) || self.be_play.as_ref().is_some_and(|p| p.errors > 0) || self.inter_play.as_ref().is_some_and(|p| p.errors > 0) {
                     std::process::exit(1);
                 }
                 el.exit();
@@ -7250,6 +7260,7 @@ fn main() {
         edit_test: (0, 0.0, 0.0, None),
         eff_test: None,
         win_play: None,
+        eat_play: None,
         be_play: None,
         inter_play: None,
         home_open: None,

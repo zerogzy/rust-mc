@@ -9,7 +9,7 @@
 //!   （标题键 `container.rmc_test_a.crate_small`、`container.rmc_test_a.crate_big`），没有开关回调。
 //! - `crate_locked`：带 27 格的方块实体 `rmc_test_a:crate_locked`，右键返回"没处理"（不打开）。
 //! - `plain`：不属于任何方块实体类型的整格方块。
-//! - 物品 `snack`：规格「存下再读回来一样」用的物品。第 2 组（物品行为）会把它改成带食物数值的物品；两边合并时只留第 2 组那一份。
+//! - 物品 `snack`：规格「存下再读回来一样」用的物品，注册在 `testfood.rs`（第 2 组，带食物数值）。
 //!
 //! 每个方块都有同名的方块物品。
 
@@ -76,7 +76,7 @@ pub(crate) fn register(r: &mut Registrar) {
     item_of(r, locked);
     let plain = r.block("plain", BlockProps::of(), sim::behavior::Plain);
     item_of(r, plain);
-    r.item("snack", ItemProps::of());
+    // 物品 `snack` 在 testfood.rs（第 2 组，带食物数值）注册，这里不再注册
     r.block_entity("crate", BlockEntityType::new(vec![c], 27, "container.rmc_test_a.crate").opened(crate_open).closed(crate_close));
     r.block_entity("crate_small", BlockEntityType::new(vec![small], 9, "container.rmc_test_a.crate_small"));
     r.block_entity("crate_big", BlockEntityType::new(vec![big], 54, "container.rmc_test_a.crate_big"));

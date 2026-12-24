@@ -1,5 +1,5 @@
 //! 场景测试：mcwfurnitures 能力（openspec 变更 mod-item-blockentity，任务 5.3，
-//! 规格 `openspec/changes/mod-item-blockentity/specs/mcwfurnitures/spec.md`）。
+//! 规格 `openspec/specs/mcwfurnitures/spec.md`）。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景；测试名就是场景标题。
 //!
