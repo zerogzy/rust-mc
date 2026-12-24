@@ -116,7 +116,7 @@ jar 里的 `Math.random()` 就是 JDK 的随机数，照原样。手工移植版
 
 ### D11 测试
 
-- 测试模组：`testmod/rmc_test_events`（监听、配置、启动阶段）、`testmod/rmc_test_items`（食物、使用、命令）。监听收到事件时用 `sendSystemMessage` 说一句话，Rust 从 `Cmd::Message` 看。
+- 测试模组：`testmod/rmc_test_events`（监听、配置、启动阶段）、`testmod/rmc_test_items`（食物、使用、命令）。监听收到事件时用 log4j 的 `Logger` 写一行 `@@ …`，Rust 从 `world::log::Capture` 看（世界打开、启动阶段这类事件没有玩家，发不了消息）。
 - `tests/scenario_compat_bridge_events.rs`、`tests/scenario_compat_bridge_items.rs`：CI 和本机都跑。公共部分放 `tests/common/mod.rs`。
 - `tests/jar_compat_bridge_foods.rs`：要 Spooky Foods 的 jar，进本机清单。写法照 `jar_compat_bridge.rs`：同一段脚本在两个子进程里各跑一次，一个装移植版、一个走桥，逐行比。
 - 配置写到 `rmc-test-` 临时目录。
