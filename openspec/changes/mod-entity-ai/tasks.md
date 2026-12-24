@@ -29,7 +29,7 @@
 
 - [ ] 3.1 接口定义：`hooks/damage.rs` 的三个事件、`LivingDeath` 的两个新字段、`Cause` 的两个新值、`DamageBus`、`Player::hurt_in`、`Mobs::hurt_from`。`LivingDamagePost.actor` 改成 `entity`；先 grep 用到它的测试（`scenario_interaction_events.rs`），同一组里改成取 `entity` 里的玩家，断言不动。验证：`cargo check --workspace --all-targets` 通过。
 - [ ] 3.2 派子代理写 `crates/sim/tests/scenario_mod_damage_events.rs`：`mod-damage-events` 除 Carry On 以外的场景。验证：能编译，每个场景一个测试，实现前失败。
-- [ ] 3.3 实现；游戏里 `Player::hurt` 的调用方全部换成 `hurt_in`；client 每刻同步 `bus`、执行命令。验证：`cargo test -p sim --test scenario_mod_damage_events --test scenario_interaction_events` 全过；`grep` 确认 client、sim 的非测试代码里没有剩下的 `.hurt(Cause`。
+- [ ] 3.3 实现；游戏里 `Player::hurt` 手上有世界的调用方全部换成 `hurt_in`（没有世界的两类见 design.md D9）；client 每刻同步 `bus`、执行命令。验证：`cargo test -p sim --test scenario_mod_damage_events --test scenario_interaction_events` 全过；`grep` 确认 client、sim 的非测试代码里剩下的 `.hurt(Cause` 只有那两类和 `main.rs` 的试玩视图。
 - [ ] 3.4 提交前自查，同 2.5。验证：`cargo test -p sim`、`cargo test -p client --bins` 全过；提交。
 
 ## 4. 存档和渲染状态（client）
@@ -44,7 +44,7 @@
 - [ ] 5.1 派两个子代理：`mods/waddles/tests/scenario_waddles_ai.rs`（「Waddles 企鹅接上 Goal 和字段」4 个场景）；client 的 `#[cfg(test)]` 模块 `scenario_carryon_hit`（「Carry On 受伤时放下」3 个场景）。验证：能编译，实现前失败。
 - [ ] 5.2 Waddles 实现，数值逐个和字节码对。验证：`cargo test -p waddles` 全过，已有的测试没改断言；提交。
 - [ ] 5.3 Carry On 实现。验证：`cargo test -p carryon`、`cargo test -p client --bins carryon` 全过；提交。
-- [ ] 5.4 试玩视图 `--ui-test ai-play:<chase|guard>`（`crates/client/src/play_ai.rs`，走真实输入 `Controller::act`，失败非 0 退出）和 client 的 `testmods` 特性。验证：带和不带特性都能编译；带特性的 release 客户端各跑一次，退出码 0；提交。
+- [ ] 5.4 试玩视图 `--ui-test ai-play:<chase|guard>`（`crates/client/src/play_ai.rs`，走真实输入 `App::bind_event`，失败非 0 退出）和 client 的 `testmods` 特性。验证：带和不带特性都能编译；带特性的 release 客户端各跑一次，退出码 0；提交。
 
 ## 6. 收尾
 
