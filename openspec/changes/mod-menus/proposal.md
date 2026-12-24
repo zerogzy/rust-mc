@@ -34,7 +34,7 @@
 
 - `crates/sim`：新文件 `menu.rs`、`capability.rs`、`block_entity/` 下的数据和每刻部分；`block_entity.rs`（类型加字段）、`behavior.rs`（比较器两个方法、`BlockCtx` 打开菜单）、`level.rs`、`redstone.rs`、`uses.rs`、`hooks/mod.rs` 各加几行。
 - `crates/modapi`：导出新类型；新文件 `client/menu.rs`、`client/block_entity.rs`。
-- `crates/client`：新文件 `gui/modmenu.rs`；`gui/screen.rs`、`main.rs`、`live.rs`、`save.rs` 各加几行。
+- `crates/client`：新文件 `gui/screen/modmenu.rs`、`modblockentity.rs`；`gui/screen.rs`、`main.rs`、`live.rs`、`save.rs` 各加几行。
 - `crates/modtest`：新文件 `testmenu.rs`。`mods/mcwfurnitures`：新文件 `menu.rs`。
 - 存档：版本仍是 3。方块实体记录加一个可省略的字段，旧存档照常读；没有自定义数据的方块实体写出来和以前一样。
 - 性能：不装模组时每刻、漏斗、比较器的路径上只多一次按方块种类的判断。

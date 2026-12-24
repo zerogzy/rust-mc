@@ -51,7 +51,7 @@ pub struct MenuKey(u16);
 
 原版每打开一次就造一个菜单对象，双方各存一份再同步。本项目界面直接读写方块实体，菜单只要说明格子怎么排、怎么搬，用一份数据就够。`quickMoveStack` 在原版里都是"按格子编号和物品分支，调一两次 `moveItemStackTo`"，写成返回几段区间能表达，还能直接接上 `Screen::quick_ranges`（它本来就返回这种列表）。放弃的做法：让模组写完整的 `quickMoveStack` 回调，那要把整套点击代码从 client 挪到 sim。
 
-`Registrar::menu_type(path, MenuType) -> MenuKey`；`sim::menu::get(key)`、`sim::menu::by_name(id)` 在表冻结以后查。`MenuType::standard(...)` 之类的助手：`MenuSlot::container(i, x, y)`、`MenuSlot::player(i, x, y)`、`MenuType::player_inventory(x, y)` 返回背包加快捷栏 36 格。
+`Registrar::menu_type(path, MenuType) -> MenuKey`。菜单类型表存在事件总线的扩展槽里，不另建全局表：`MenuTypes::of(&hooks)`，再 `get(key)`、`by_name(id)`、`id(key)`。助手：`MenuSlot::container(i, x, y)`、`MenuSlot::player(i, x, y)`、`MenuType::standard_inventory_slots(x, y)`（接上背包加快捷栏 36 格）。
 
 ### D2 打开菜单
 
@@ -59,7 +59,7 @@ pub struct MenuKey(u16);
 
 ### D3 界面
 
-`modapi::client::menu`：`MenuScreen { texture, texture_size, size, title, inventory_label, label_color }`，`MenuScreenRegistrar::menu_screen(key, MenuScreen)`，存在扩展槽里。client 新文件 `gui/modmenu.rs` 放三件事：`Screen` 按菜单类型排格子、画背景和两行字、按格子规则判断。`gui/screen.rs` 的 `place`、`may_place`、`max_for`、`quick_ranges`、`draw_block`、`boxes` 各加一个分支转过去。
+`modapi::client::menu`：`MenuScreen { texture, texture_size, size, title, inventory_label, label_color }`，`MenuScreenRegistrar::menu_screen(key, MenuScreen)`，存在扩展槽里。client 新文件 `gui/screen/modmenu.rs`（`screen.rs` 的子模块，能用它的私有字段）放三件事：`Screen` 按菜单类型排格子、画背景和两行字、按格子规则判断。`gui/screen.rs` 的 `place`、`may_place`、`max_for`、`quick_ranges`、`draw_block`、`boxes` 各加一个分支转过去。
 
 没有注册界面的在 `main.rs` 打开界面那一处挡掉，写警告，也不调开关回调（原版服务器会开、客户端不显示，然后立刻关；这里没有两端，直接不开）。
 
@@ -104,7 +104,7 @@ pub type ItemProvider = fn(BlockId, Option<usize>) -> Option<&'static dyn ItemHa
 
 每个方法都有默认实现，存取这一格方块实体的 `items`。处理器没有自己的状态，状态都在方块实体里，所以是 `&'static`。没有事务：漏斗先看自己装不装得下，再从处理器抽；抽出来几个就放几个。
 
-`Registrar::item_handler_block_entity(类型路径, provider)`、`item_handler_block(BlockKey, provider)`，冻结时检查并建按方块下标的表。`Edits::item_handler(pos, side)` 查。
+`Registrar::item_handler_block_entity(类型的完整 id, provider)`、`item_handler_block(BlockKey, provider)`，按登记的先后存在事件总线的扩展槽里；全部模组初始化完检查类型都注册过。`Edits::item_handler(pos, side)` 顺着这张表找第一个返回了处理器的；登记的数量很少，不另建索引。
 
 是不是容器：`BlockEntityType` 默认是（`BaseContainerBlockEntity`），`not_container()` 关掉。漏斗的次序照 NeoForge 的 `getContainerOrHandlerAt`：先容器，再处理器。`is_container`、`ports` 对 `Kind::Mod` 查类型；`hopper_push`、`hopper_pull`、`dispense` 在容器判断之后加处理器的分支。
 
@@ -128,5 +128,5 @@ pub type ItemProvider = fn(BlockId, Option<usize>) -> Option<&'static dyn ItemHa
 - [漏斗、比较器是热路径] → 新分支都放在 `Kind::Mod` 或查表之后；收尾和 main 对照跑 `bench_hooks`。
 - [每刻回调里把自己这一格换掉] → 回调只拿位置，每次取数据都重新查；换掉以后 `data` 返回空。
 - [存档丢数据] → 往返、旧存档两个场景都有测试；数据是空表时不写，已有方块的存档内容不变。
-- [`Screen` 是共用文件，几个会话都在改] → 逻辑放 `gui/modmenu.rs`，`screen.rs` 每处只加一个分支。
+- [`Screen` 是共用文件，几个会话都在改] → 逻辑放 `gui/screen/modmenu.rs`，`screen.rs` 每处只加一个分支。
 - [`mcw` 的 `example_chest` 前 27 格和快捷栏、背包重复指向同一格] → 这是 jar 的样子，照搬；没有方块打开它，玩家碰不到。

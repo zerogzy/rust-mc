@@ -14,7 +14,7 @@
 
 ## 1. 菜单类型和界面（`mod-menus`）
 
-- [ ] 1.1 接口定义：`crates/sim/src/menu.rs`（D1）、`Registrar::menu_type`、`Menu::Mod`、`BlockCtx::open_menu`（D2）、`crates/modapi/src/client/menu.rs`（D3）、`crates/client/src/gui/modmenu.rs`；`crates/modtest/src/testmenu.rs` 加 `bin`、`no_screen` 和三个注册失败的模组。验证：`cargo check --workspace --all-targets` 有 `Finished`。
+- [ ] 1.1 接口定义：`crates/sim/src/menu.rs`（D1）、`Registrar::menu_type`、`Menu::Mod`、`BlockCtx::open_menu`（D2）、`crates/modapi/src/client/menu.rs`（D3）、`crates/client/src/gui/screen/modmenu.rs`；`crates/modtest/src/testmenu.rs` 加 `bin`、`no_screen` 和三个注册失败的模组。验证：`cargo check --workspace --all-targets` 有 `Finished`。
 - [ ] 1.2 派子代理写测试：注册的场景放 `crates/sim/tests/scenario_mod_menus.rs`，界面的场景放 `crates/client/src/scenario_mod_menus.rs`。验证：需求「注册菜单类型」「方块打开自己的菜单」「格子的规则」「Shift 点击按菜单的搬法」「注册界面」共 16 个场景各有一个测试，能编译，现在是失败的。
 - [ ] 1.3 实现和单元测试。先读 26.3 的 `AbstractContainerMenu.doClick`、`AbstractContainerScreen`。验证：`cargo test -p sim --lib --test scenario_mod_menus`、`cargo test -p client --bins scenario_mod_menus`、`cargo test -p modapi` 全过。
 - [ ] 1.4 提交前自查（`git diff --stat` 行数对得上，没改已有测试的断言，新代码在新文件）并提交。验证：`cargo test -p sim`、`-p modapi`、`-p modtest`、`-p client` 全过，`git status` 干净。
