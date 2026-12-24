@@ -29,12 +29,12 @@ pub fn load(rules: &Path, only: Option<&[&str]>) -> Result<(), String> {
     load_with(rules, only, &crate::java_mods::options())
 }
 
-/// 同 [`load`]，兼容桥的选项另给。没有 Rust 移植版的 jar 交给桥跑（compat-bridge design.md D2）；`--mods` 只管 Rust 模组，
-/// 有移植版但没被选中的 jar 不交给桥。
+/// 同 [`load`]，兼容桥的选项另给。这次没有装 Rust 移植版的 jar 交给桥跑（compat-bridge design.md D2、compat-bridge-2 design.md D10），
+/// 所以有移植版的模组不写进 `--mods` 就换成跑它的 jar。
 pub fn load_with(rules: &Path, only: Option<&[&str]>, java: &jvmbridge::Options) -> Result<(), String> {
     let mut ids: Vec<&str> = modlist::selected(only)?.iter().map(|m| m.id).collect();
     let mut jars = modjar::Jars::scan(&crate::paths::mods())?;
-    let ported: Vec<&str> = modlist::ALL.iter().map(|m| m.id).collect();
+    let ported = ids.clone();
     let bridged = jvmbridge::load(&mut jars, &ported, java);
     ids.extend(bridged.iter().map(|m| m.id));
     jars.check(&ids, &[]);
