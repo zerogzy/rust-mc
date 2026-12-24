@@ -13,6 +13,7 @@ pub mod leash;
 mod path;
 mod pest;
 mod touch;
+pub mod types;
 
 use crate::collide::{self, Aabb, Blocks, Ctx};
 use crate::item::Stack;
@@ -179,8 +180,23 @@ impl Mob {
     pub fn baby(&self) -> bool {
         self.age < 0
     }
+    /// 正在做什么（场景测试看得见行为用，mod-entities design.md D4）。
+    pub fn doing(&self) -> Act {
+        self.act
+    }
+    /// 正在走的速度倍数（乘种类的速度）。
+    pub fn pace(&self) -> f32 {
+        self.pace
+    }
     pub fn scale(&self) -> f64 {
-        if self.baby() { 0.5 } else { 1.0 }
+        if !self.baby() {
+            1.0
+        } else if self.kind.is_builtin() {
+            0.5
+        } else {
+            // 模组类型的幼体倍数（实体类的 baby_dimensions，不写是 0.5；mod-entities design.md D5）
+            types::get(self.kind).map_or(0.5, |t| t.builder.class.baby_scale as f64)
+        }
     }
     pub fn width(&self) -> f64 {
         self.kind.spec().size[0] * self.scale()
@@ -783,7 +799,8 @@ impl Mobs {
         for (on, n) in [(m.leash.is_some(), "lead"), (m.has(flag::SADDLE), "saddle")] {
             self.out.drop(m.pos + DVec3::Y * 0.3, n, on as u32);
         }
-        if m.baby() {
+        // 模组类型不读战利品表，只有上面缰绳、鞍那一段（mod-entities design.md D8）
+        if m.baby() || !m.kind.is_builtin() {
             return;
         }
         let pos = m.pos + DVec3::Y * 0.3;
@@ -856,6 +873,8 @@ impl Mobs {
                 }
             }
             Kind::Wolf | Kind::Fox | Kind::Cat | Kind::Coyote | Kind::Badger | Kind::Squirrel | Kind::Bee | Kind::Rat | Kind::Sparrow | Kind::Scarecrow => {}
+            // 模组类型在上面就返回了
+            _ => {}
         }
     }
 
@@ -1423,7 +1442,15 @@ impl Mobs {
         if kind == Kind::Sparrow && self.dark {
             return;
         }
-        let herd = kind.spec().herd;
+        self.spawn_group(v, kind, x, z, env);
+    }
+
+    /// 在 (x, z) 附近放一群 `kind`（自然生成）：一群几只照 `Spec.herd`，模组类型照追加它的生成项；
+    /// 每只要过落脚检查、类型登记的生成位置规则（design.md D11）和生物生成事件。
+    pub fn spawn_group(&mut self, v: &impl View, kind: Kind, x: i32, z: i32, env: &Env) {
+        let climate = v.climate(x, z);
+        let herd = types::spawns().and_then(|t| t.herd(kind)).unwrap_or(kind.spec().herd);
+        let rule = types::get(kind).and_then(|t| t.placement);
         let n = self.between(herd[0] as u32, herd[1] as u32);
         let variant = self.n(5) as u8;
         for i in 0..n {
@@ -1436,6 +1463,12 @@ impl Mobs {
             let soil = matches!(reg().block(ground).name, "grass_block" | "dirt" | "coarse_dirt" | "podzol" | "snow_block" | "sand" | "red_sand" | "mycelium" | "moss_block");
             if !soil || reg().state(at).fluid != 0 || reg().collision(at).iter().any(|b| b[4] > 0.6) {
                 continue;
+            }
+            if let Some(rule) = rule {
+                let [sky, block] = v.light(IVec3::new(x, y, z));
+                if !rule(&types::SpawnCtx { below: ground, light: sky.max(block), _p: std::marker::PhantomData }) {
+                    continue;
+                }
             }
             let baby = i > 0 && self.f() < if kind.bear() { 0.6 } else { 0.1 };
             let pos = DVec3::new(x as f64 + 0.5, y as f64, z as f64 + 0.5);
@@ -1478,12 +1511,12 @@ struct HookState {
     world: crate::hooks::World,
 }
 
-/// 每种活着的生物几只（按 Kind as usize）。
+/// 每种活着的生物几只（按 `Kind::index`）。
 fn count_alive(list: &[Mob], out: &mut Vec<u32>) {
     out.clear();
-    out.resize(kind::ALL.len(), 0);
+    out.resize(Kind::count(), 0);
     for m in list.iter().filter(|m| m.alive()) {
-        out[m.kind as usize] += 1;
+        out[m.kind.index()] += 1;
     }
 }
 

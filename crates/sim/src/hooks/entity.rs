@@ -1,0 +1,340 @@
+//! 模组注册实体类型（openspec 变更 mod-entities，design.md D2、D3、D6、D11）。
+//!
+//! | 方法 | 照的原件 |
+//! |---|---|
+//! | [`Registrar::entity_type`] | `DeferredRegister.Entities#registerEntityType` / `EntityType.Builder.build(key)` |
+//! | [`Registrar::entity_attributes`] | NeoForge `EntityAttributeCreationEvent.put` |
+//! | [`Registrar::spawn_egg_item`] | `ITEMS.registerItem(name, p -> new SpawnEggItem(p.spawnEgg(type)))` |
+//! | [`Registrar::creative_tab_accept`] | NeoForge `BuildCreativeModeTabContentsEvent.accept`（只接了 `minecraft:spawn_eggs`） |
+//! | [`Registrar::biome_modifier_serializer`] | NeoForge `NeoForgeRegistries.Keys.BIOME_MODIFIER_SERIALIZERS` |
+//! | [`Registrar::spawn_placement`] | NeoForge `RegisterSpawnPlacementsEvent.register` |
+
+use super::{ItemKey, Registrar};
+use crate::mob::Kind;
+use crate::mob::kind::{BASE, BUILTIN, Spec, Voice};
+use crate::mob::types::{self, Attribute, AttributeSupplier, Band, BiomeLookup, BiomeModifierFn, EntityKey, EntityType, EntityTypeBuilder, Goal, Heightmap, Operation, PanicWhen, SpawnPlacementType, SpawnRule, SpawnTable, SpawnerData};
+use std::collections::HashMap;
+use world::Identifier;
+use world::blocks::{Builder, ItemProps};
+
+/// 引擎的刷怪蛋物品页（`world::blocks` 建页时把 `_spawn_egg` 结尾的放进第 9 页）。
+const SPAWN_EGG_TAB: usize = 9;
+
+/// 这次初始化里注册的实体类型和相关登记，`build` 结束时检查、换算（`Registrar` 的字段）。
+#[derive(Default)]
+pub(super) struct Pending {
+    pub(super) types: Vec<PendingType>,
+    /// 加到刷怪蛋物品页末尾的物品，按登记顺序。
+    pub(super) tab_eggs: Vec<ItemKey>,
+    /// 群系修改器类型：(全名, 解析函数)。
+    pub(super) modifiers: Vec<(Identifier, BiomeModifierFn)>,
+    /// `finish` 换算好的类型表，`build_all` 交给 `Built`。
+    pub(super) done: Vec<EntityType>,
+}
+
+pub(super) struct PendingType {
+    pub(super) id: Identifier,
+    pub(super) mod_id: &'static str,
+    pub(super) builder: EntityTypeBuilder,
+    /// 登记过几次属性、最后一次的值。
+    pub(super) attributes: (u32, Option<AttributeSupplier>),
+    pub(super) eggs: Vec<Identifier>,
+    pub(super) placement: Option<SpawnRule>,
+}
+
+impl Registrar<'_> {
+    /// 注册实体类型 `<模组 id>:<path>`。编号接在原有 23 种后面（design.md D2）；路径不合法、重名由 `build` 报错，
+    /// 这时返回 [`EntityKey::NONE`]。
+    pub fn entity_type(&mut self, path: &str, builder: EntityTypeBuilder) -> EntityKey {
+        let Some(id) = self.own_id("实体类型", path) else { return EntityKey::NONE };
+        if self.entities.types.iter().any(|t| t.id == id) {
+            self.errors.push(format!("模组 {}：实体类型 {id} 注册了两次", self.mod_id));
+            return EntityKey::NONE;
+        }
+        let n = self.entities.types.len();
+        let kind = if types::is_installed() {
+            // 全局表已经装过（测试里再建一份事件总线）：按全名找回编号；找不到的给不能用来生成的临时编号（design.md D2）
+            types::all().iter().find(|t| t.id == id).map_or(Kind::from_index(u16::MAX as usize - 1 - n), |t| t.kind)
+        } else {
+            Kind::from_index(BUILTIN + n)
+        };
+        self.entities.types.push(PendingType { id, mod_id: self.mod_id, builder, attributes: (0, None), eggs: Vec::new(), placement: None });
+        EntityKey { id, kind }
+    }
+
+    /// 登记类型的默认属性（`EntityAttributeCreationEvent.put`）。没登记、登记两次由 `build` 报错。
+    pub fn entity_attributes(&mut self, ty: EntityKey, attributes: AttributeSupplier) {
+        if let Some(t) = self.pending_type(ty) {
+            t.attributes.0 += 1;
+            t.attributes.1 = Some(attributes);
+        }
+    }
+
+    /// 这次初始化注册的类型；`EntityKey::NONE`（注册失败的，错误已经记了）、别的模组列表里的键是 None。
+    fn pending_type(&mut self, ty: EntityKey) -> Option<&mut PendingType> {
+        if ty == EntityKey::NONE {
+            return None;
+        }
+        let found = self.entities.types.iter().position(|t| t.id == ty.id);
+        if found.is_none() {
+            self.errors.push(format!("模组 {}：实体类型 {} 不是这次启动注册的", self.mod_id, ty.id));
+        }
+        found.map(|i| &mut self.entities.types[i])
+    }
+
+    /// 注册刷怪蛋物品 `<模组 id>:<path>`，对应类型 `ty`（`new SpawnEggItem(props.spawnEgg(ty))`）。
+    pub fn spawn_egg_item(&mut self, path: &str, props: ItemProps, ty: EntityKey) -> ItemKey {
+        let key = self.item(path, props);
+        if key.item != world::AIR
+            && let Some(t) = self.pending_type(ty)
+        {
+            t.eggs.push(key.id);
+        }
+        key
+    }
+
+    /// 把物品加到原版物品页 `tab` 的末尾（`BuildCreativeModeTabContentsEvent.accept`）。只认 `minecraft:spawn_eggs`，
+    /// 别的页名由 `build` 报错，报错里有页名。
+    pub fn creative_tab_accept(&mut self, tab: &str, item: ItemKey) {
+        if tab != "minecraft:spawn_eggs" {
+            // 原版其余几页的名字和引擎页号的对应没有核实过，这次不接（design.md D6）
+            self.errors.push(format!("模组 {}：物品页 {tab} 不认识，现在只能加到 minecraft:spawn_eggs", self.mod_id));
+            return;
+        }
+        if item.item == world::AIR {
+            return; // 物品没注册成，错误已经记了
+        }
+        if let Err(e) = self.content.get_or_insert_with(Builder::vanilla).append_to_tab(SPAWN_EGG_TAB, item.item) {
+            self.errors.push(format!("模组 {}：{e}", self.mod_id));
+        }
+        self.entities.tab_eggs.push(item);
+    }
+
+    /// 登记群系修改器类型 `<模组 id>:<path>`：修改器文件的 `type` 是它的，交给 `f`（design.md D11）。
+    pub fn biome_modifier_serializer(&mut self, path: &str, f: BiomeModifierFn) {
+        let Some(id) = self.own_id("群系修改器类型", path) else { return };
+        if self.entities.modifiers.iter().any(|m| m.0 == id) {
+            self.errors.push(format!("模组 {}：群系修改器类型 {id} 登记了两次", self.mod_id));
+            return;
+        }
+        self.entities.modifiers.push((id, f));
+    }
+
+    /// 登记类型的生成位置规则（`RegisterSpawnPlacementsEvent.register`）。放置类型、高度图只存着（design.md Non-Goals 16）；
+    /// 模组类型没有原版的默认规则，`And` 和别的几种效果一样，都是只看这一条。
+    pub fn spawn_placement(&mut self, ty: EntityKey, placement: SpawnPlacementType, heightmap: Heightmap, rule: SpawnRule, op: Operation) {
+        let _ = (placement, heightmap, op);
+        if let Some(t) = self.pending_type(ty) {
+            t.placement = Some(rule);
+        }
+    }
+}
+
+/// 一个气候带回答群系修改器的问题（design.md D11）。
+struct BandLookup<'a> {
+    band: Band,
+    /// 群系标签文件：标签全名 → 里面的值（`#标签` 或群系名）。
+    tags: &'a HashMap<String, Vec<String>>,
+    types: &'a [EntityType],
+}
+
+impl BandLookup<'_> {
+    fn is_in_at(&self, tag: &str, depth: u32) -> bool {
+        // 群系名（不带 #）：引擎没有群系，哪个带都不是
+        let Some(t) = tag.strip_prefix('#') else { return false };
+        let t = if t.contains(':') { t.to_string() } else { format!("minecraft:{t}") };
+        if self.band.tags().contains(&t.as_str()) {
+            return true;
+        }
+        // 标签文件里引用自己的，到 16 层就当不在
+        depth < 16 && self.tags.get(&t).is_some_and(|vs| vs.iter().any(|v| self.is_in_at(v, depth + 1)))
+    }
+}
+
+impl BiomeLookup for BandLookup<'_> {
+    fn is_in(&self, tag: &str) -> bool {
+        self.is_in_at(tag, 0)
+    }
+
+    fn entity(&self, id: &str) -> Option<EntityKey> {
+        let parsed = Identifier::parse(id).ok()?;
+        if let Some(t) = self.types.iter().find(|t| t.id == parsed) {
+            return Some(EntityKey { id: parsed, kind: t.kind });
+        }
+        let name = id.strip_prefix("minecraft:")?;
+        Kind::named(name).filter(|k| k.is_builtin()).map(|kind| EntityKey { id: parsed, kind })
+    }
+}
+
+/// 读 jar 里的群系修改器和群系标签，建自然生成名单（`build_all` 调）。没有模组加生成项时是 None。
+pub(super) fn spawn_table(modifiers: &[(Identifier, BiomeModifierFn)], types: &[EntityType], jars: &modjar::Jars) -> Option<SpawnTable> {
+    let files = jars.data_files("neoforge/biome_modifier");
+    if files.is_empty() {
+        return None;
+    }
+    let mut tags: HashMap<String, Vec<String>> = HashMap::new();
+    for f in jars.data_files("tags/worldgen/biome") {
+        let id = format!("{}:{}", f.namespace, f.path);
+        let json: serde_json::Value = match serde_json::from_slice(modjar::strip_bom(&f.bytes)) {
+            Ok(j) => j,
+            Err(e) => {
+                world::log::warn(format!("群系标签 data/{}/tags/worldgen/biome/{}.json（{}）读不了：{e}", f.namespace, f.path, f.jar));
+                continue;
+            }
+        };
+        let values = json.get("values").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().or_else(|| v.get("id").and_then(|i| i.as_str())));
+        let list = tags.entry(id).or_default();
+        if json.get("replace").and_then(|r| r.as_bool()) == Some(true) {
+            list.clear();
+        }
+        list.extend(values.map(str::to_string));
+    }
+    let mut table = SpawnTable::default();
+    for f in files {
+        let where_ = format!("data/{}/neoforge/biome_modifier/{}.json（{}）", f.namespace, f.path, f.jar);
+        let json: serde_json::Value = match serde_json::from_slice(modjar::strip_bom(&f.bytes)) {
+            Ok(j) => j,
+            Err(e) => {
+                world::log::warn(format!("群系修改器 {where_} 读不了：{e}"));
+                continue;
+            }
+        };
+        let ty = json.get("type").and_then(|t| t.as_str()).unwrap_or("");
+        let Some(&(_, parse)) = modifiers.iter().find(|m| m.0.as_str() == ty) else {
+            world::log::warn(format!("群系修改器 {where_} 的类型 {ty} 没有模组登记，跳过"));
+            continue;
+        };
+        let mut added: [Vec<SpawnerData>; 5] = Default::default();
+        let mut failed = None;
+        for b in Band::ALL {
+            match parse(&json, &BandLookup { band: b, tags: &tags, types }) {
+                Ok(v) => added[b.index()] = v,
+                Err(e) => failed = Some(e),
+            }
+        }
+        match failed {
+            Some(e) => world::log::warn(format!("群系修改器 {where_} 解析不了，跳过：{e}")),
+            None => {
+                for (to, v) in table.added.iter_mut().zip(added) {
+                    to.extend(v);
+                }
+            }
+        }
+    }
+    if table.added.iter().all(|a| a.is_empty()) {
+        return None;
+    }
+    for b in Band::ALL {
+        let i = b.index();
+        table.lists[i] = crate::mob::kind::builtin_locals(b).to_vec();
+        table.lists[i].extend(table.added[i].iter().map(|s| (s.ty.kind, s.weight)));
+    }
+    Some(table)
+}
+
+/// 所有模组初始化完以后（还在 `during_init` 里）：检查登记、换算成类型表的项放进 `r.entities.done`（design.md D2、D4）。
+/// 出错的写进 `r.errors`。
+pub(super) fn finish(r: &mut Registrar) {
+    if r.entities.types.is_empty() && r.entities.tab_eggs.is_empty() && r.entities.modifiers.is_empty() {
+        return;
+    }
+    let pending = std::mem::take(&mut r.entities.types);
+    let mut done = Vec::with_capacity(pending.len());
+    for (n, t) in pending.into_iter().enumerate() {
+        let attributes = match &t.attributes {
+            (1, Some(a)) => a.clone(),
+            (0, _) => {
+                r.errors.push(format!("模组 {}：实体类型 {} 没有登记属性（EntityAttributeCreationEvent.put）", t.mod_id, t.id));
+                continue;
+            }
+            _ => {
+                r.errors.push(format!("模组 {}：实体类型 {} 的属性登记了两次", t.mod_id, t.id));
+                continue;
+            }
+        };
+        let kind = if types::is_installed() {
+            types::all().iter().find(|x| x.id == t.id).map_or(Kind::from_index(u16::MAX as usize - 1 - n), |x| x.kind)
+        } else {
+            Kind::from_index(BUILTIN + n)
+        };
+        let Some(spec) = convert(r, &t, &attributes) else { continue };
+        let mut panics: Vec<(i32, f32, PanicWhen)> = t.builder.class.goals.iter().filter_map(|&(p, g)| match g {
+            Goal::Panic { speed, when: Some(f) } => Some((p, speed, f)),
+            _ => None,
+        }).collect();
+        panics.sort_by_key(|p| p.0);
+        done.push(EntityType { id: t.id, kind, spec: Box::leak(Box::new(spec)), builder: t.builder, attributes, eggs: t.eggs, panics, placement: t.placement });
+    }
+    r.entities.done = done;
+}
+
+/// 原版物品写全名（`minecraft:cod`），引擎里原版物品的名字是短名：换成物品注册表里的名字。查不到的记错误。
+fn item_name(r: &mut Registrar, mod_id: &str, ty: Identifier, item: &str) -> Option<&'static str> {
+    let reg = r.content.get_or_insert_with(Builder::vanilla).registry();
+    match reg.item(item).and_then(|id| reg.item_of(id)) {
+        Some(i) => Some(i.name),
+        None => {
+            r.errors.push(format!("模组 {mod_id}：实体类型 {ty} 的食物 {item} 不是已经注册的物品"));
+            None
+        }
+    }
+}
+
+/// 照 f32 的十进制写法换成 f64（0.95f32 换成 0.95，不是 0.949999988…）。
+fn f64_of(x: f32) -> f64 {
+    x.to_string().parse().unwrap_or(x as f64)
+}
+
+/// 类型、属性、Goal 换算成引擎的数值表（design.md D4）。换算不了的 Goal、要掉落的类型写警告；出错的记错误、返回 None。
+fn convert(r: &mut Registrar, t: &PendingType, a: &AttributeSupplier) -> Option<Spec> {
+    let class = &t.builder.class;
+    let mut spec = Spec {
+        // 一个进程只装一次，名字跟着类型表活到最后
+        name: Box::leak(t.id.to_string().into_boxed_str()),
+        size: t.builder.size.map(f64_of),
+        hp: a.get(Attribute::MaxHealth).unwrap_or(20.0) as f32,
+        speed: a.get(Attribute::MovementSpeed).unwrap_or(0.7) as f32,
+        herd: [1, 1],
+        // 叫声（design.md D12）：音量 1.0（`getSoundVolume` 的默认），没有脚步声
+        voice: {
+            let s = t.builder.class.sounds;
+            Voice { idle: s.ambient, hurt: s.hurt, death: s.death, step: "", volume: 1.0, baby_idle: s.baby_ambient }
+        },
+        ..BASE
+    };
+    let mut food = Vec::new();
+    for item in &class.food {
+        food.push(item_name(r, t.mod_id, t.id, item)?);
+    }
+    for &(_, g) in &class.goals {
+        match g {
+            Goal::Panic { speed, when: None } => spec.panic = speed,
+            Goal::Panic { when: Some(_), .. } => {} // 带条件的进类型表的 panics
+            Goal::Breed { speed } => spec.mate = speed,
+            Goal::Tempt { speed, items, .. } => {
+                let mut tempt = Vec::new();
+                for item in items {
+                    tempt.push(item_name(r, t.mod_id, t.id, item)?);
+                }
+                let (mut x, mut y) = (tempt.clone(), food.clone());
+                x.sort_unstable();
+                y.sort_unstable();
+                if x != y {
+                    // 引擎只有一份 Spec.food（design.md Non-Goals 6）
+                    r.errors.push(format!("模组 {}：实体类型 {} 的 TemptGoal 物品 {items:?} 和 isFood {:?} 不一样，引擎表达不了", t.mod_id, t.id, class.food));
+                    return None;
+                }
+                spec.tempt = speed;
+            }
+            Goal::FollowParent { speed } => spec.parent = speed,
+            Goal::RandomStroll { speed } => spec.stroll = speed,
+            Goal::Float | Goal::LookAtPlayer { .. } | Goal::RandomLookAround => {} // 引擎里动物固定有
+            g => world::log::warn(format!("模组 {}：实体类型 {} 的 {} 引擎换算不了，不起作用", t.mod_id, t.id, g.name())),
+        }
+    }
+    if class.drop_loot {
+        world::log::warn(format!("模组 {}：实体类型 {} 登记了要掉落，本变更不读模组实体的战利品表，什么都不掉", t.mod_id, t.id));
+    }
+    spec.food = Box::leak(food.into_boxed_slice());
+    Some(spec)
+}

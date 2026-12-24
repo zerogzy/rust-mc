@@ -48,10 +48,26 @@ const CHILD: &str = "RMC_TEST_WITH_MODS";
 /// （子进程的输出照样打出来）；子进程里最先装上测试模组，再跑 `body`。别的测试先碰了注册表也不影响子进程。
 /// `test` 写 `module_path!()` 加 `::` 加测试函数名。
 pub fn with_test_mods(test: &str, body: impl FnOnce()) {
+    in_child(test, modtest::install_test_mods, body);
+}
+
+/// 和 [`with_test_mods`] 一样在子进程里跑，只是子进程里装的是给定的模组列表 `mods`（mod-entities design.md D14），
+/// 建好的事件总线放进 `hooks::shared()`。装不上时 panic，信息里写原因。
+pub fn with_mods(test: &str, mods: &[&sim::hooks::ModDef], body: impl FnOnce()) {
+    let install = || {
+        let rules = modtest::RulesDir::new();
+        let env = sim::hooks::Env { rules_dir: rules.path().to_path_buf() };
+        let hooks = sim::hooks::build_all(mods, &env).and_then(|b| b.install()).unwrap_or_else(|e| panic!("装不上模组：{e}"));
+        crate::hooks::set_for_test(hooks);
+    };
+    in_child(test, install, body);
+}
+
+fn in_child(test: &str, install: impl FnOnce(), body: impl FnOnce()) {
     // 测试二进制里的测试名不带 crate 名
     let name = test.split_once("::").map_or(test, |(_, rest)| rest);
     if std::env::var(CHILD).as_deref() == Ok(name) {
-        modtest::install_test_mods();
+        install();
         body();
         return;
     }

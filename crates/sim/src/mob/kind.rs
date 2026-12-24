@@ -1,52 +1,111 @@
 //! 动物的种类和数值。牛猪羊鸡狼狐狸猫照原版 26.3，其余照 Better Animals Plus（ModEntities.java 和各自的 Entity 类）。
+// 种类名是关联常量、在模式里照旧写 `Wolf`（design.md D1）
+#![allow(non_upper_case_globals)]
 
+use super::types::Band;
 use world::climate::Climate;
 
+/// 生物种类：运行时编号（openspec 变更 mod-entities，design.md D1）。原有 23 种占 0～22，名字留成关联常量
+/// （`Kind::Cow` 在表达式和模式里照旧能写）；模组注册的类型从 23 往上排（`types.rs`）。
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, Default)]
-#[repr(u8)]
-pub enum Kind {
-    #[default]
-    Cow,
-    Pig,
-    Sheep,
-    Chicken,
-    Wolf,
-    Fox,
-    Cat,
-    Deer,
-    Reindeer,
-    Gazelle,
-    Boar,
-    BrownBear,
-    BlackBear,
-    FeralWolf,
-    Coyote,
-    Badger,
-    Squirrel,
-    Pheasant,
-    Turkey,
-    Bee,
-    Rat,
-    Sparrow,
-    Scarecrow,
-}
+pub struct Kind(u16);
 
-use Kind::*;
+/// 原有种类的个数。
+pub const BUILTIN: usize = 23;
 
-pub const ALL: [Kind; 23] = [Cow, Pig, Sheep, Chicken, Wolf, Fox, Cat, Deer, Reindeer, Gazelle, Boar, BrownBear, BlackBear, FeralWolf, Coyote, Badger, Squirrel, Pheasant, Turkey, Bee, Rat, Sparrow, Scarecrow];
-/// 是不是枚举里最后声明的种类。故意不写通配分支：加了种类不改这里就编译不过，改的时候把 true 给新的最后一个。
-const fn is_last(k: Kind) -> bool {
-    match k {
-        Cow | Pig | Sheep | Chicken | Wolf | Fox | Cat | Deer | Reindeer | Gazelle | Boar | BrownBear | BlackBear | FeralWolf | Coyote | Badger | Squirrel | Pheasant | Turkey | Bee | Rat | Sparrow => false,
-        Scarecrow => true,
+#[allow(non_upper_case_globals)]
+impl Kind {
+    pub const Cow: Kind = Kind(0);
+    pub const Pig: Kind = Kind(1);
+    pub const Sheep: Kind = Kind(2);
+    pub const Chicken: Kind = Kind(3);
+    pub const Wolf: Kind = Kind(4);
+    pub const Fox: Kind = Kind(5);
+    pub const Cat: Kind = Kind(6);
+    pub const Deer: Kind = Kind(7);
+    pub const Reindeer: Kind = Kind(8);
+    pub const Gazelle: Kind = Kind(9);
+    pub const Boar: Kind = Kind(10);
+    pub const BrownBear: Kind = Kind(11);
+    pub const BlackBear: Kind = Kind(12);
+    pub const FeralWolf: Kind = Kind(13);
+    pub const Coyote: Kind = Kind(14);
+    pub const Badger: Kind = Kind(15);
+    pub const Squirrel: Kind = Kind(16);
+    pub const Pheasant: Kind = Kind(17);
+    pub const Turkey: Kind = Kind(18);
+    pub const Bee: Kind = Kind(19);
+    pub const Rat: Kind = Kind(20);
+    pub const Sparrow: Kind = Kind(21);
+    pub const Scarecrow: Kind = Kind(22);
+
+    /// 编号（计数表、类型表的下标）。
+    #[inline]
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    /// 编号对应的种类；只给类型表和测试用，不检查范围。
+    #[inline]
+    pub const fn from_index(i: usize) -> Kind {
+        Kind(i as u16)
+    }
+
+    /// 是不是原有的 23 种之一。
+    #[inline]
+    pub const fn is_builtin(self) -> bool {
+        (self.0 as usize) < BUILTIN
+    }
+
+    /// 生物种类一共几种：原有 23 种加装进来的模组类型。
+    pub fn count() -> usize {
+        BUILTIN + super::types::installed_count()
+    }
+
+    /// 按编号的全部种类（原有的在前）。
+    pub fn all() -> impl Iterator<Item = Kind> {
+        (0..Self::count()).map(Kind::from_index)
     }
 }
-// 生物计数按 `Kind as usize` 下标存（census），长度取 ALL.len()：ALL 要从 0 起连续、最后一个是最后的种类
-const _: () = assert!(is_last(ALL[ALL.len() - 1]));
+
+/// 和关联常量同名的模块级常量，给 `use …::names::*` 用（关联常量不能整体导入，design.md D1）。
+#[allow(non_upper_case_globals)]
+pub mod names {
+    use super::Kind;
+    pub const Cow: Kind = Kind::Cow;
+    pub const Pig: Kind = Kind::Pig;
+    pub const Sheep: Kind = Kind::Sheep;
+    pub const Chicken: Kind = Kind::Chicken;
+    pub const Wolf: Kind = Kind::Wolf;
+    pub const Fox: Kind = Kind::Fox;
+    pub const Cat: Kind = Kind::Cat;
+    pub const Deer: Kind = Kind::Deer;
+    pub const Reindeer: Kind = Kind::Reindeer;
+    pub const Gazelle: Kind = Kind::Gazelle;
+    pub const Boar: Kind = Kind::Boar;
+    pub const BrownBear: Kind = Kind::BrownBear;
+    pub const BlackBear: Kind = Kind::BlackBear;
+    pub const FeralWolf: Kind = Kind::FeralWolf;
+    pub const Coyote: Kind = Kind::Coyote;
+    pub const Badger: Kind = Kind::Badger;
+    pub const Squirrel: Kind = Kind::Squirrel;
+    pub const Pheasant: Kind = Kind::Pheasant;
+    pub const Turkey: Kind = Kind::Turkey;
+    pub const Bee: Kind = Kind::Bee;
+    pub const Rat: Kind = Kind::Rat;
+    pub const Sparrow: Kind = Kind::Sparrow;
+    pub const Scarecrow: Kind = Kind::Scarecrow;
+}
+
+use names::*;
+
+/// 原有的 23 种，按编号。要遍历全部种类（含模组类型）用 [`Kind::all`]。
+pub const ALL: [Kind; BUILTIN] = [Cow, Pig, Sheep, Chicken, Wolf, Fox, Cat, Deer, Reindeer, Gazelle, Boar, BrownBear, BlackBear, FeralWolf, Coyote, Badger, Squirrel, Pheasant, Turkey, Bee, Rat, Sparrow, Scarecrow];
+// 生物计数、SPECS 按编号取：ALL 要从 0 起连续
 const _: () = {
     let mut i = 0;
     while i < ALL.len() {
-        assert!(ALL[i] as usize == i);
+        assert!(ALL[i].index() == i);
         i += 1;
     }
 };
@@ -67,6 +126,8 @@ pub struct Voice {
     pub death: &'static str,
     pub step: &'static str,
     pub volume: f32,
+    /// 幼体的平常叫声；空串 = 和成体一样（模组类型用，mod-entities design.md D12）。
+    pub baby_idle: &'static str,
 }
 
 pub struct Spec {
@@ -83,6 +144,8 @@ pub struct Spec {
     pub panic: f32,
     /// 跟着拿食物的人走的速度；0 = 不跟。
     pub tempt: f32,
+    /// 求偶时走向配偶的速度（`BreedGoal` 的速度，原有种类都是 1.0；mod-entities design.md D4）。
+    pub mate: f32,
     /// 喂什么会繁殖。
     pub food: &'static [&'static str],
     /// 小的跟着大的走；0 = 不跟。
@@ -107,7 +170,7 @@ pub struct Spec {
 }
 
 const fn voice(idle: &'static str, hurt: &'static str, death: &'static str, step: &'static str, volume: f32) -> Voice {
-    Voice { idle, hurt, death, step, volume }
+    Voice { idle, hurt, death, step, volume, baby_idle: "" }
 }
 
 const COW_V: Voice = voice("entity.cow.ambient", "entity.cow.hurt", "entity.cow.death", "entity.cow.step", 0.4);
@@ -118,7 +181,10 @@ const BEAR_V: Voice = voice("entity.polar_bear.ambient", "entity.polar_bear.hurt
 /// 没有自己的叫声：只有受伤的闷响和蹄子声。
 const QUIET_V: Voice = voice("", "entity.generic.hurt", "entity.generic.hurt", "entity.sheep.step", 1.0);
 
-const BASE: Spec = Spec {
+/// 编号对不上任何种类时给的空表（名字是空串，查不到、生不出）。
+static UNKNOWN: Spec = Spec { herd: [1, 1], ..BASE };
+
+pub(crate) const BASE: Spec = Spec {
     name: "",
     size: [0.9, 1.4],
     hp: 10.0,
@@ -127,6 +193,7 @@ const BASE: Spec = Spec {
     stroll: 1.0,
     panic: 0.0,
     tempt: 0.0,
+    mate: 1.0,
     food: &[],
     parent: 0.0,
     chase: 0.0,
@@ -155,7 +222,7 @@ pub const MEAT: &[&str] = &[
     "turkey_leg_raw", "turkey_leg_cooked",
 ];
 
-static SPECS: [Spec; 23] = [
+static SPECS: [Spec; BUILTIN] = [
     Spec { name: "cow", panic: 2.0, tempt: 1.25, food: &["wheat"], parent: 1.25, voice: COW_V, ..BASE },
     Spec { name: "pig", size: [0.9, 0.9], speed: 0.25, panic: 1.25, tempt: 1.2, food: ROOTS, parent: 1.1, voice: PIG_V, ..BASE },
     Spec { name: "sheep", size: [0.9, 1.3], hp: 8.0, speed: 0.23, panic: 1.25, tempt: 1.1, food: &["wheat"], parent: 1.1, graze: true, voice: voice("entity.sheep.ambient", "entity.sheep.hurt", "entity.sheep.death", "entity.sheep.step", 1.0), ..BASE },
@@ -228,11 +295,21 @@ static SPECS: [Spec; 23] = [
 impl Kind {
     #[inline]
     pub fn spec(self) -> &'static Spec {
-        &SPECS[self as usize]
+        match SPECS.get(self.index()) {
+            Some(s) => s,
+            // 模组类型（design.md D2）；类型表没装、编号越界（`build` 给的临时编号、`EntityKey::NONE`）时给一份不能用的空表，不崩
+            None => super::types::get(self).map_or(&UNKNOWN, |t| t.spec),
+        }
     }
 
+    /// 按存档名找：原有的是短名（`cow`），模组类型是全名（`waddles:adelie_penguin`）。
     pub fn named(name: &str) -> Option<Self> {
-        ALL.into_iter().find(|k| k.spec().name == name)
+        ALL.into_iter().find(|k| k.spec().name == name).or_else(|| super::types::all().iter().find(|t| t.spec.name == name).map(|t| t.kind))
+    }
+
+    /// 刷怪蛋物品（名字）对应的种类：先查模组注册的蛋，再照原来去掉 `_spawn_egg` 按名字找（design.md D6）。
+    pub fn of_spawn_egg(item: &str) -> Option<Self> {
+        super::types::of_egg(item).or_else(|| item.strip_suffix("_spawn_egg").and_then(Self::named))
     }
 
     /// 鸟（会扇翅膀、慢慢落下）。
@@ -260,20 +337,25 @@ impl Kind {
 }
 
 /// 这种气候里都有谁：(种类, 权重)。真实地图只知道气候，森林和平原的动物合在一起。
+/// 模组的群系修改器加了生成项时，是装上的名单（[`super::types::spawns`]）。
 pub fn locals(c: &Climate, y: i32) -> &'static [(Kind, u32)] {
-    let t = c.at(y);
-    if t < 0.15 {
-        &[(Reindeer, 10), (Fox, 4), (FeralWolf, 4), (Sheep, 3), (BlackBear, 2)]
-    } else if !c.rain {
-        &[(Coyote, 5), (Gazelle, 5)]
-    } else if t < 0.45 {
-        &[(Sheep, 12), (Pig, 8), (Chicken, 8), (Cow, 8), (Wolf, 8), (Fox, 8), (Deer, 16), (BrownBear, 7), (BlackBear, 5), (FeralWolf, 7), (Squirrel, 8), (Badger, 7), (Pheasant, 8), (Sparrow, 6)]
-    } else if t < 0.9 {
-        &[
+    let b = Band::of(c, y);
+    match super::types::spawns() {
+        Some(t) => t.list(b),
+        None => builtin_locals(b),
+    }
+}
+
+/// 原有的名单（不算模组加的）。
+pub fn builtin_locals(b: Band) -> &'static [(Kind, u32)] {
+    match b {
+        Band::Cold => &[(Reindeer, 10), (Fox, 4), (FeralWolf, 4), (Sheep, 3), (BlackBear, 2)],
+        Band::Dry => &[(Coyote, 5), (Gazelle, 5)],
+        Band::Cool => &[(Sheep, 12), (Pig, 8), (Chicken, 8), (Cow, 8), (Wolf, 8), (Fox, 8), (Deer, 16), (BrownBear, 7), (BlackBear, 5), (FeralWolf, 7), (Squirrel, 8), (Badger, 7), (Pheasant, 8), (Sparrow, 6)],
+        Band::Temperate => &[
             (Sheep, 12), (Pig, 10), (Chicken, 10), (Cow, 8), (Cat, 3), (Wolf, 4), (Fox, 5), (Pheasant, 12), (Squirrel, 8), (Badger, 7), (Turkey, 11), (Deer, 16), (Boar, 9), (BlackBear, 4), (BrownBear, 4),
             (FeralWolf, 4), (Coyote, 3), (Sparrow, 12),
-        ]
-    } else {
-        &[(Gazelle, 14), (Boar, 9), (Cow, 8), (Pig, 8), (Chicken, 8), (Sheep, 5), (Pheasant, 8), (Badger, 4), (Coyote, 4), (Cat, 2), (Sparrow, 6)]
+        ],
+        Band::Hot => &[(Gazelle, 14), (Boar, 9), (Cow, 8), (Pig, 8), (Chicken, 8), (Sheep, 5), (Pheasant, 8), (Badger, 4), (Coyote, 4), (Cat, 2), (Sparrow, 6)],
     }
 }

@@ -1,0 +1,18 @@
+[package]
+name = "waddles"
+version.workspace = true
+edition.workspace = true
+
+# Waddles 0.15.0（NeoForge 26.3）的阿德利企鹅，照 jar 字节码手工移植（openspec 变更 mod-entities，design.md D13）。只依赖 modapi。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }
+world = { path = "../../crates/world" }
+# 场景测试 scenario_waddles_spawn 在临时目录里现场拼假 jar（mod-entities design.md D14）
+zip = { workspace = true }
+serde_json = { workspace = true }
+# jar_waddles 烘焙刷怪蛋的外观、查语言文件
+assets = { workspace = true }

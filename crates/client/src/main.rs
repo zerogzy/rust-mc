@@ -62,6 +62,10 @@ mod play_eat;
 #[cfg(test)]
 mod scenario_incontrol_rules;
 #[cfg(test)]
+mod scenario_entity_types;
+#[cfg(test)]
+mod scenario_waddles;
+#[cfg(test)]
 mod scenario_client_extensions;
 #[cfg(test)]
 mod scenario_appleskin;
@@ -94,6 +98,8 @@ mod lids;
 mod home;
 mod clips;
 mod mobs;
+mod modmobs;
+mod entities_view;
 mod ambient;
 mod weather;
 mod tint;
@@ -405,6 +411,8 @@ struct App {
     eff_test: Option<u64>,
     /// 窗户试玩（`--ui-test windows-play:*`）走到哪一步。
     win_play: Option<WinPlay>,
+    /// 企鹅试玩（`--ui-test entities-play:*`，mod-entities 10.3）走到哪一步。
+    ent_play: Option<entities_view::EntPlay>,
     /// 吃东西试玩（`--ui-test item-be-play:eat`）走到哪一步。
     eat_play: Option<play_eat::EatPlay>,
     /// 柜台试玩（`--ui-test item-be-play:<open|dig>`，见 `be_play.rs`）走到哪一步。
@@ -1095,7 +1103,7 @@ impl App {
                     let at = c.player.pos;
                     let id = c.mobs.spawn(sim::mob::Kind::Reindeer, at, false, false);
                     for k in sim::mob::kind::ALL {
-                        c.mobs.spawn(k, at + glam::DVec3::new(k as u8 as f64 - 9.0, 0.0, 12.0), false, false);
+                        c.mobs.spawn(k, at + glam::DVec3::new(k.index() as f64 - 9.0, 0.0, 12.0), false, false);
                     }
                     c.ride = Some(id);
                     c.camera_type = camera::CameraType::ThirdBack;
@@ -1105,6 +1113,9 @@ impl App {
                 "windows" => self.windows_scene(),
                 // 窗户试玩（mod-registry 13.5）：windows-play:<place|use|dig>
                 m if m.starts_with("windows-play:") => self.windows_play_start(&m["windows-play:".len()..]),
+                // 模组生物（mod-entities 10.3，见 entities_view.rs）：entities:show、entities-play:<tab|egg|tempt|hit>
+                "entities:show" => self.entities_show(),
+                m if m.starts_with("entities-play:") => self.entities_play_start(&m["entities-play:".len()..]),
                 // 吃东西试玩（mod-item-blockentity 3.4）
                 "item-be-play:eat" => self.eat_play_start(),
                 // 柜台试玩（mod-item-blockentity 5.4）：item-be-play:<open|dig>
@@ -1243,10 +1254,15 @@ impl App {
         }
         // 窗户试玩每刻走一步，做完自己截图
         self.windows_play();
+        self.entities_play();
         self.eat_play();
         self.be_play();
-        // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、吃东西试玩、柜台试玩除外
-        if (self.args.ui_test.as_deref() == Some("shot") || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.eat_play.is_none() && self.be_play.is_none()) && self.load_done.is_some() && self.camera.ticks == if self.args.out.is_some() { 60 } else { 40 } {
+        // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩除外
+        if (self.args.ui_test.as_deref() == Some("shot")
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.be_play.is_none())
+            && self.load_done.is_some()
+            && self.camera.ticks == if self.args.out.is_some() { 60 } else { 40 }
+        {
             self.renderer.as_mut().unwrap().want_shot();
         }
         if self.args.ui_test.as_deref() == Some("trees") && self.load_done.is_some() && matches!(self.camera.ticks, 100 | 180) && self.camera.ticks != self.walk_ticks {
@@ -4575,7 +4591,11 @@ impl App {
                     eprintln!("截图没存上：{e}");
                 }
                 // 窗户试玩出过错：截图照样留着给人看，直接以退出码 1 退出（不走退出时的存档）
-                if self.win_play.as_ref().is_some_and(|p| p.errors > 0) || self.eat_play.as_ref().is_some_and(|p| p.errors > 0) || self.be_play.as_ref().is_some_and(|p| p.errors > 0) {
+                if self.win_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.ent_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.eat_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.be_play.as_ref().is_some_and(|p| p.errors > 0)
+                {
                     std::process::exit(1);
                 }
                 el.exit();
@@ -6431,7 +6451,7 @@ impl ApplicationHandler for App {
         let size = window.inner_size();
         let Loaded { herd, terrain: assets, skin, animations } = self.assets.take().and_then(|h| h.join().ok()).unwrap_or_default();
         self.animations = animations;
-        let (herd, models) = herd.unwrap_or_else(mobs::Herd::load);
+        let (herd, models) = herd.unwrap_or_else(mobs::Herd::load_shared);
         self.herd = Some(herd);
         // 游戏界面：自己开一个 jar 句柄（界面贴图第一次用时才读）。
         {
@@ -7121,7 +7141,7 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
             eprintln!("读不到 Steve 皮肤，第三人称不画玩家");
         }
         println!("从 {} 读取原版资源：{:.1} ms", path.display(), t.elapsed().as_secs_f32() * 1000.0);
-        Ok(Loaded { herd: Some(mobs::Herd::load()), terrain: terrain_assets(baked.layers, baked.big), skin, animations: baked.animations })
+        Ok(Loaded { herd: Some(mobs::Herd::load_shared()), terrain: terrain_assets(baked.layers, baked.big), skin, animations: baked.animations })
     };
     match load() {
         Ok(a) => a,
@@ -7274,6 +7294,7 @@ fn main() {
         edit_test: (0, 0.0, 0.0, None),
         eff_test: None,
         win_play: None,
+        ent_play: None,
         eat_play: None,
         be_play: None,
         home_open: None,
