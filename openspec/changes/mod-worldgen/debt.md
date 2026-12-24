@@ -39,4 +39,12 @@
 ## 审查和性能
 
 - 没派审查子代理，只有主代理自查一次（`review.md`）。变异检查做了 4 处（每格随机数、地底方块的记录、旧存档、新列的记录），别的场景没做。
-- 性能只和 main 对照跑一次（`bench.md`），没按"不装新模组时不变慢"的线逐项判。
+- 性能只和 main 对照跑一次（`bench.md`），没按"不装新模组时不变慢"的线逐项判。跑的是 `31ca8c0`，合进 mod-recipes-loot 以后没重跑。
+
+## 端到端没跑的
+
+用户 2026-12-25 00:52 定的，这一次合回放宽：展示视图和跑分等全部合完后，由规划会话在 main 上统一跑。
+
+- 展示清单的 16 个视图没跑。
+- `--ui-test worldgen:ore`、`worldgen:pillar`（带 `testmods` 编）合进 mod-recipes-loot 之前跑过，退出码 0，截图看过；合进以后没重跑。跑法：`cargo build --release --workspace --bins --example worldgen_pack --features client/testmods`，`worldgen_pack <空目录>` 拼 jar，环境变量 `RMC_TEST_JARS` 指着它，client 带 `--offscreen --preset 上次 --earth 47.0,8.0 --ui-test worldgen:ore --out <图>`；柱子用 `--earth 23.5,8.0`，别处会被树挡住。
+- 不带 `testmods` 特性时这两个视图应报错、退出码 1，只看过代码，没有实际跑。
