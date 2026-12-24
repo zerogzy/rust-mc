@@ -7,13 +7,15 @@
 测试文件都在 `crates/protocol/tests/`，每个需求的去处：
 
 - `scenario_protocol_codec`：`基本类型的编码`、`包表`、`成包`。
-- `scenario_protocol_phases`：`连接的阶段`、`阶段切换不乱序`、`通道分配`、`内存通道不编码`、`发送出错`、`登录`、`回到配置阶段`、`保活和延迟`、`断开`。
-- `scenario_protocol_config`：`注册模组消息`、`协商模组消息通道`、`收发模组消息`、`内置注册表的编号对照`、`数据驱动的注册表`、`标签、功能开关和同步配置`、`配置任务`、`选择发给哪些玩家`。
+- `scenario_protocol_phases`：`连接的阶段`、`阶段切换不乱序`、`通道分配`、`内存通道不编码`、`发送出错`。
+- `scenario_protocol_session`：`登录`、`回到配置阶段`、`保活和延迟`、`断开`。
+- `scenario_protocol_config`：`内置注册表的编号对照`、`数据驱动的注册表`、`标签、功能开关和同步配置`、`配置任务`。
+- `scenario_protocol_payloads`：`注册模组消息`、`协商模组消息通道`、`收发模组消息`、`选择发给哪些玩家`。
 
 ## 1. 骨架和接口
 
 - [ ] 1.1 `crates/protocol` 骨架，全部公开类型和函数签名（design.md D1、D8）；`Identifier::get`。验证：`cargo check -p protocol --all-targets -j 6` 通过，`cargo test -p world --lib id -j 6` 通过。
-- [ ] 1.2 派三个子代理各写一个场景测试文件，只看规格、design.md 和接口。验证：能编译。
+- [ ] 1.2 派五个子代理各写一个场景测试文件，只看规格、design.md 和接口。验证：能编译。
 
 ## 2. 编码、包表、连接
 
@@ -25,7 +27,7 @@
 ## 3. 登录、配置、模组消息
 
 - [ ] 3.1 `registry`、`payload`、`negotiation`、`task`（D6、D7、D8）。验证：单元测试通过，协商的每条规则都有。
-- [ ] 3.2 `server`、`client`、`distributor`（D2、D6、D9、D10）。验证：`scenario_protocol_phases`、`scenario_protocol_config` 全过。
+- [ ] 3.2 `server`、`client`、`distributor`（D2、D6、D9、D10）。验证：五个场景测试文件全过。
 - [ ] 3.3 自查、提交。验证：`cargo test -p protocol -j 6` 全过；场景都有测试，没有削弱断言。
 
 ## 4. 基准程序

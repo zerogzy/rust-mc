@@ -29,7 +29,7 @@
 | `registry.rs` | `RegistryAccess`、`RegistrySnapshot`、`KnownPack`、`SYNCHRONIZED_REGISTRIES` | `RegistryDataLoader`、NeoForge `RegistrySnapshot`、`RegistryManager` |
 | `payload.rs` | `CustomPacketPayload`、`PayloadRegistrar`、`NetworkRegistry`、`PayloadContext` | NeoForge `network.registration`、`network.handling` |
 | `negotiation.rs` | 协商 | NeoForge `network.negotiation.NetworkComponentNegotiator` |
-| `task.rs` | `ConfigurationTask`、`ICustomConfigurationTask`、`RegisterConfigurationTasksEvent` | 同名 |
+| `task.rs` | `ConfigurationTask`、`RegisterConfigurationTasksEvent` | 同名；NeoForge 的 `ICustomConfigurationTask` 并进前一个，发消息用连接的句柄 |
 | `server.rs` | `ServerConnectionListener` | `ServerConnectionListener`、`ServerLoginPacketListenerImpl`、`ServerConfigurationPacketListenerImpl`、`ServerCommonPacketListenerImpl` |
 | `client.rs` | `ClientConnection` | `ClientHandshakePacketListenerImpl`、`ClientConfigurationPacketListenerImpl`、`ClientCommonPacketListenerImpl` |
 | `distributor.rs` | `PacketDistributor` | 同名 |
@@ -98,12 +98,12 @@ finish_configuration ■         ───────▶  出站=游戏，再�
 
 ### D4 线上格式
 
-- 0 号通道：`阶段(1 字节) + VarInt(包号+1) + 内容`。阶段字节用来查出阶段对不上的包，而不是把它当成另一种包解码。
+- 0 号通道：`阶段(1 字节) + VarInt(包号+1) + 内容`。阶段是登录 0、配置 1、游戏 2，用来查出阶段对不上的包，而不是把它当成另一种包解码。
 - 1～6 号通道：`VarInt(包号+1) + 内容`，只在游戏阶段用。
 - 不可靠：`第几次(1 字节) + VarInt(包号+1) + 内容`。
 - 包号位置是 0 的是框架自己的：`0 0` 空消息（编码失败时占位，收到忽略），`0 1` 栅栏标记。
 - 内容解完还有剩余字节是错误，照 `PacketDecoder`。
-- 成包：一条消息里放"个数 + 各个子包"，最多 4096 个，子包必须都在同一条通道，不能有栅栏包。原版是在流里放两个分隔包，因为它只有一条流；这里一条消息本来就是整体送达的。
+- 成包：一条消息里放"个数 + 各个子包"，最多 4096 个，子包必须都在同一条通道，不能有栅栏包，不能再套成包，至少一个。原版是在流里放两个分隔包，因为它只有一条流；这里一条消息本来就是整体送达的。
 
 包号按加入包表的顺序从 0 分配，照 `ProtocolInfoBuilder`。两端的包表来自同一个游戏版本，版本不同在握手时就被拒。
 
@@ -116,13 +116,13 @@ finish_configuration ■         ───────▶  出站=游戏，再�
 - 强制编码（`force_encode`）：在内存通道上当场编码成字节再发，对端照网络的路径解码。
 - 不可靠包当场编码，因为要知道有没有超过 `net::MAX_UNRELIABLE`；超过的改走 2 号通道。
 
-`net::Packet::encode` 不能报错。编码失败或者超过单条上限时，输出换成空消息，把原因记进这条连接共用的位置，下一次 `tick` 看到后带着原因断开。包表里标了 `skippable` 的只跳过、计数，照 `SkipPacketException`。
+`net::Packet::encode` 不能报错。编码失败或者超过单条上限时，输出换成空消息，把原因记进这条连接共用的位置，下一次 `tick` 看到后带着原因断开。包表里标了 `skippable` 的只跳过，照 `SkipPacketException`。
 
 单条上限用 `net::Limits::max_message`，默认 8 MiB，和原版 `CompressionDecoder.MAXIMUM_UNCOMPRESSED_LENGTH` 一样。NeoForge 的 `GenericPacketSplitter` 是为了绕开原版更小的上限，这里不需要，传输层自己会分片。
 
 `net` 的发送队列满时，协议层自己排队，每条通道一个队列，总量上限默认 64 MiB，超过就断开。`ConnectionHandle::queued_bytes` 给出排了多少，发区块的一方据此停下。
 
-解码防护：个数、长度不按对方声明的分配（预分配上限 65536，照原版），个数比剩余字节还多直接报错；嵌套的文字最多 16 层；每次 `tick` 每条连接最多处理 4096 条消息。
+解码防护：个数、长度不按对方声明的分配（预分配上限 65536，照原版），个数比剩余字节还多直接报错；嵌套的文字最多 16 层；不是 UTF-8 的字符串报错（原版换成替代字符，这里有意不同：坏数据早点断开）；每次 `tick` 每条连接最多处理 4096 条消息。
 
 `Identifier` 的字符串是永久驻留的，客户端每次发一个新名字，服务端内存就永久多一份。所以服务端方向的 `IDENTIFIER` 解码只认已经有的名字（`Identifier::get`），没有就报错；协商里的通道名、模组名用普通字符串。
 
@@ -135,15 +135,15 @@ finish_configuration ■         ───────▶  出站=游戏，再�
 3. 任务，一个完成才开始下一个：
    1. `neoforge:sync_registries`：内置注册表的编号对照。内存通道跳过。
    2. `minecraft:synchronize_registries`：`select_known_packs` 一问一答，然后每个数据驱动的注册表一个 `registry_data`，最后 `update_tags`。
-   3. `RegisterConfigurationTasksEvent` 收集的任务。框架自己的两个在最前：`neoforge:sync_config`（内存通道不发）、`neoforge:check_feature_flags`。
+   3. `RegisterConfigurationTasksEvent` 收集的任务。框架自己的两个在最前：`neoforge:sync_config`（内存通道不发）、`neoforge:check_feature_flags`（内存通道跳过）。
    4. `prepare_spawn`：问调用方出生点准备好没有，每次 `tick` 问一遍。
    5. `join_world`：发 `finish_configuration`。
 
 任务的规则照原版：完成的任务和当前任务不是同一个就断开，任务启动或 `tick` 出错以 `multiplayer.disconnect.configuration_error` 断开。
 
-内置注册表（NeoForge `FrozenRegistry*`）：服务端发 `编号 → 名字` 和别名。客户端逐个对照自己的：服务端有、客户端没有的，列出来断开；客户端多出来的不管；客户端没有的注册表，空的不管，不空就断开。对上以后客户端用服务端的编号。
+内置注册表（NeoForge `FrozenRegistry*`）：服务端发 `编号 → 名字` 和别名。客户端逐个对照自己的：服务端有、客户端没有的，列出来断开；客户端多出来的不管；客户端没有的注册表，空的不管，不空就断开。对上以后客户端用服务端的编号，服务端发来的别名也能查到。内存通道不对照，两端本来就是同一个进程里的同一份登记。
 
-数据驱动的注册表：条目的内容对框架是不透明的字节，调用方自己定。两端已知数据包**完全相同**时，来自这些包的条目只发名字，客户端从本机取（`ClientHooks::known_entry`）；取不到就断开。编号是条目在列表里的次序。`SYNCHRONIZED_REGISTRIES` 是原版那 32 个的名字、次序和"不能为空"标记。发送按这个次序，不在里面的（模组的）排在后面。原版要求 32 个都有，引擎现在没有狼、猪的变种，所以只对**发来的**注册表检查不能为空，没发的不管。
+数据驱动的注册表：条目的内容对框架是不透明的字节，调用方自己定。两端已知数据包**完全相同**时，来自这些包的条目只发名字，客户端从本机取（`ClientHooks::known_entry`）；取不到就断开，原因里有注册表和条目名。编号是条目在列表里的次序。`SYNCHRONIZED_REGISTRIES` 是原版那 32 个的名字、次序和能不能为空。发送按这个次序，不在里面的（模组的）排在后面。原版要求 32 个都有，引擎现在没有狼、猪的变种，所以只对**发来的**注册表检查不能为空，没发的不管。
 
 标签：`注册表 → 标签 → 编号列表`，照 `TagNetworkSerialization`，空的注册表不发；客户端收到编号超出范围的断开。
 
@@ -170,7 +170,7 @@ finish_configuration ■         ───────▶  出站=游戏，再�
 | 本项目 | NeoForge |
 |---|---|
 | `trait CustomPacketPayload { const ID: &str }` | `CustomPacketPayload.type()`、`CustomPacketPayload.Type` |
-| `NetworkRegistry::setup(\|event\| …)` 里的 `event.registrar(modid, version)` | `RegisterPayloadHandlersEvent.registrar(version)` |
+| `NetworkRegistry::setup(\|event\| …)` 里的 `event.registrar(mod_id, version)` | `RegisterPayloadHandlersEvent.registrar(version)` |
 | `PayloadRegistrar::{versioned, optional, executes_on}`，各返回一个副本 | 同名 |
 | `play_to_server(codec, 处理器)`、`configuration_to_server`、`common_to_server` | 同名 |
 | `play_to_client(codec)`、`configuration_to_client`、`common_to_client` | 同名（不带处理器的那个重载） |
@@ -196,17 +196,17 @@ finish_configuration ■         ───────▶  出站=游戏，再�
 
 ### D10 保活、超时、断开
 
-照 `ServerCommonPacketListenerImpl`：服务端每 15 秒发一次 `keep_alive`，下一次到点时上一个还没回就以 `disconnect.timeout` 断开；回的编号不对也断开。延迟 `(旧*3 + 这次)/4`。登录 30 秒没完成断开（`multiplayer.disconnect.slow_login`）。30 秒什么都没收到，两端都断开（`ReadTimeoutHandler(30)`）。内存通道没有保活和超时。时间都放在 `Timeouts` 里，测试用短的。
+照 `ServerCommonPacketListenerImpl`：服务端每 15 秒发一次 `keep_alive`，下一次到点时上一个还没回就以 `disconnect.timeout` 断开；回的编号不对也断开。延迟 `(旧*3 + 这次)/4`。登录 30 秒没完成断开（`multiplayer.disconnect.slow_login`）。30 秒什么都没收到，两端都断开（`ReadTimeoutHandler(30)`）。内存通道没有保活和读超时，登录时限照样有。保活编号不对也报 `disconnect.timeout`，照原版。时间都放在 `Timeouts` 里，测试用短的。
 
 传输层自己的空闲超时（15 秒）更短，断线通常先由它发现；协议的保活查的是"对端的游戏循环卡住了"。
 
 断开：服务端发带原因的 `disconnect`（登录阶段是 `login_disconnect`），再关传输；客户端直接关传输。原因是 `Component`：翻译键加参数，或者原文。传输层报的原因对到 `disconnect.timeout`、`disconnect.endOfStream`、`disconnect.genericReason`。
 
-登录时单人玩家名（`singleplayer_profile`）用调用方给的档案，其余用离线 UUID。人满和重名在登录时查一次，进游戏前再查一次，照原版；算人数时只算在游戏阶段的。
+登录时单人玩家名（`singleplayer_profile`）用调用方给的档案，其余用离线 UUID。人满和重名在登录时查一次，进游戏前再查一次，照原版；算人数时只算在游戏阶段的。两个同名的人都在配置阶段时，先配置完的进游戏，后一个收到 `duplicate_login`。名字照 `StringUtil.isValidPlayerName` 只收可见的 ASCII 字符，另外不收空名字（原版能过）。
 
 ### D11 测试和基准
 
-- 场景测试分三个文件，都走公开接口、只用回环：`scenario_protocol_codec`（编码、包表）、`scenario_protocol_phases`（阶段、登录、保活、断开、通道、编码出错）、`scenario_protocol_config`（协商、注册表、标签、任务、模组消息、选人）。全流程在内存、强制编码的内存、QUIC、WebSocket 上各跑一遍。
+- 场景测试分五个文件（清单在 tasks.md），都走公开接口、只用回环。全流程在内存、强制编码的内存、QUIC、WebSocket 上各跑一遍。
 - 故意发坏数据的用 `net` 的原始连接手写字节。
 - `protocol_bench`：编码解码速度；注册表同步的字节和时间，方块名用 `world` 里真实的，物品和实体数在 `bench.md` 写明来源；从连上到进游戏的时间。
 
