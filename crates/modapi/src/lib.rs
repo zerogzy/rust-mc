@@ -30,6 +30,7 @@ pub use sim::mob::Kind;
 pub use sim::vitals::Effect;
 pub use world::blocks::reg;
 pub use world::{AIR, BlockId, id_of};
+pub use sim::vitals::{Food, food};
 // 物品行为（mod-item-blockentity）
 pub use sim::item_behavior::{ItemBehaviour, ItemCtx};
 pub use world::blocks::FoodProps;
@@ -42,3 +43,5 @@ pub use sim::mob::Mob;
 pub use sim::vitals::Cause;
 // mod-interaction-events：世界访问的命令、客户端到服务端的消息（design.md D11、D12）
 pub use sim::hooks::{MobSnap, Payload};
+/// 客户端扩展点（mod-client-ui）。
+pub mod client;

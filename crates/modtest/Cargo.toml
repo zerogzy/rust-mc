@@ -10,6 +10,7 @@ sim.workspace = true
 world.workspace = true
 glam.workspace = true
 modjar.workspace = true
+modapi = { path = "../modapi" }
 mcwwindows = { path = "../../mods/mcwwindows" }
 
 [dev-dependencies]

@@ -1,0 +1,597 @@
+//! 模组的客户端扩展点（openspec 变更 mod-client-ui，design.md D1～D8）。
+//!
+//! 这里只有类型、trait 和纯逻辑（层的插入顺序、重名检查、按顺序调处理器），不碰窗口和显卡；
+//! 客户端（`crates/client`）实现画图接口、玩家数据、容器界面这几个 trait，并在该触发的地方调 [`ClientContent`] 的 `fire_*`。
+//!
+//! 模组在 `init` 里 `use modapi::client::ClientRegistrar;`，然后在 [`Registrar`] 上调 `register_*`、`on_*`。
+//! 注册的内容存在事件总线的扩展槽里（[`Registrar::ext`]），建好以后客户端用 [`ClientContent::of`] 取。
+//!
+//! | 方法 | 照的原件 |
+//! |---|---|
+//! | [`ClientRegistrar::register_key_mapping`] | NeoForge `RegisterKeyMappingsEvent.register` |
+//! | [`ClientRegistrar::register_layer_above`]、[`ClientRegistrar::register_layer_below`] | NeoForge `RegisterGuiLayersEvent.registerAbove`、`registerBelow` |
+//! | [`ClientRegistrar::on_mouse_pressed`]、`on_mouse_released`、`on_mouse_dragged` | NeoForge `ScreenEvent.MouseButtonPressed.Pre`、`MouseButtonReleased.Pre`、`MouseDragged.Pre` |
+//! | [`ClientRegistrar::on_mouse_scrolled`] | NeoForge `ScreenEvent.MouseScrolled.Post` |
+//! | [`ClientRegistrar::on_gather_tooltip`] | NeoForge `RenderTooltipEvent.GatherComponents` |
+//! | [`ClientRegistrar::on_client_tick`] | NeoForge `ClientTickEvent.Post` |
+//!
+//! 处理器都是 `Fn + Send + Sync + 'static`；模组自己的状态放 `Arc<Mutex<…>>`，在 `init` 里建、被几个闭包共用。
+//! 同一种处理器按模组列表的顺序调，同一个模组里按注册先后调。
+
+use crate::{Effect, Hooks, Registrar, Stack};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+// ---------------- 按键（design.md D3） ----------------
+
+/// 模组的按键（照 26.3 `KeyMapping`）。克隆出来的是同一个按键的句柄：
+/// 注册时把它交给 [`ClientRegistrar::register_key_mapping`]，留着返回的句柄在客户端每刻里调 [`consume_click`](Self::consume_click)、[`is_down`](Self::is_down)。
+#[derive(Clone)]
+pub struct KeyMapping(Arc<KeyInner>);
+
+struct KeyInner {
+    name: String,
+    default_key: i32,
+    category: String,
+    clicks: AtomicU32,
+    down: AtomicBool,
+}
+
+/// 不绑的键码（照 26.3 `InputConstants.UNKNOWN`）。
+pub const KEY_UNBOUND: i32 = -1;
+
+impl KeyMapping {
+    /// `name` 是语言键（`key.<模组>.<名字>`）；`default_key` 是 26.3 `InputConstants` 的键码（USB HID 用法码：W 26、E 8、K 14、左 Shift 225），
+    /// [`KEY_UNBOUND`] 是不绑；`category` 是分类的 id（照 `KeyMapping.Category`，例如 `mymod:main`）。
+    pub fn new(name: &str, default_key: i32, category: &str) -> Self {
+        Self(Arc::new(KeyInner { name: name.to_owned(), default_key, category: category.to_owned(), clicks: AtomicU32::new(0), down: AtomicBool::new(false) }))
+    }
+
+    pub fn name(&self) -> &str {
+        &self.0.name
+    }
+
+    pub fn default_key(&self) -> i32 {
+        self.0.default_key
+    }
+
+    pub fn category(&self) -> &str {
+        &self.0.category
+    }
+
+    /// 分类标题的语言键：`key.category.<命名空间>.<路径>`（照 `Identifier.toLanguageKey("key.category")`）。
+    pub fn category_title_key(&self) -> String {
+        // Identifier.parse：没写命名空间的是 minecraft
+        let (ns, path) = self.0.category.split_once(':').unwrap_or(("minecraft", &self.0.category));
+        format!("key.category.{ns}.{}", path.replace('/', "."))
+    }
+
+    /// 有记着的点击就返回真并减一，没有就返回假（照 `KeyMapping.consumeClick`）。
+    pub fn consume_click(&self) -> bool {
+        self.0.clicks.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1)).is_ok()
+    }
+
+    /// 绑定的键现在是不是按着（照 `KeyMapping.isDown`）。
+    pub fn is_down(&self) -> bool {
+        self.0.down.load(Ordering::Acquire)
+    }
+
+    /// 客户端用：绑定的键按下了一次（照 `KeyMapping.click` 加 `setDown(true)`）。
+    pub fn press(&self) {
+        self.0.clicks.fetch_add(1, Ordering::AcqRel);
+        self.0.down.store(true, Ordering::Release);
+    }
+
+    /// 客户端用：绑定的键松开了，或者打开了界面（照 `setDown(false)`、`releaseAll`）。
+    pub fn release(&self) {
+        self.0.down.store(false, Ordering::Release);
+    }
+
+    /// 两个句柄是不是同一个按键。
+    pub fn same(&self, o: &KeyMapping) -> bool {
+        Arc::ptr_eq(&self.0, &o.0)
+    }
+}
+
+// ---------------- 画图接口（design.md D2） ----------------
+
+/// 层和提示框组件画图用的接口（名字照 26.3 `GuiGraphicsExtractor` 的方法）。
+///
+/// 坐标是界面缩放以后的像素；颜色是 ARGB（照原版 `ARGB`），透明度乘进去，不透明的白色是 `0xFFFF_FFFF`。
+/// 名字都是完整 id：贴图 `ns:path` 对应 jar 里的 `assets/<ns>/<path>`（例如 `appleskin:textures/icons.png`）；
+/// 精灵 `ns:path` 对应 `assets/<ns>/textures/gui/sprites/<path>.png`（例如 `minecraft:hud/food_full`）。
+/// 找不到的贴图不画，同一个名字只警告一次。
+pub trait GuiGraphics {
+    /// 界面缩放以后的宽。
+    fn gui_width(&self) -> i32;
+    /// 界面缩放以后的高。
+    fn gui_height(&self) -> i32;
+    /// 贴图文件的一块：画在 (x, y)、大小 width×height，取贴图里从 (u, v) 起同样大小的一块，贴图总大小 texture_width×texture_height
+    /// （照 `blit(RenderPipeline, Identifier, int, int, float, float, int, int, int, int, int)`）。
+    #[allow(clippy::too_many_arguments)]
+    fn blit(&mut self, texture: &str, x: i32, y: i32, u: f32, v: f32, width: i32, height: i32, texture_width: i32, texture_height: i32, color: u32);
+    /// GUI 精灵整张拉伸画在 (x, y)、大小 width×height（照 `blitSprite`）。
+    fn blit_sprite(&mut self, sprite: &str, x: i32, y: i32, width: i32, height: i32, color: u32);
+    /// 一段文字，左上角在 (x, y)（照 `text`）。
+    fn text(&mut self, s: &str, x: i32, y: i32, color: u32, shadow: bool);
+    /// 文字的宽（照 `Font.width`）。要可变借用：客户端第一次量一个字时要把字形放进图集。
+    fn text_width(&mut self, s: &str) -> i32;
+    /// 色块，从 (x0, y0) 到 (x1, y1)（照 `fill`）。
+    fn fill(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, color: u32);
+}
+
+/// 把 0..1 的不透明度乘进白色（照 `ARGB.white(float)`）。
+pub fn white(alpha: f32) -> u32 {
+    // ARGB.as8BitChannel：Mth.floor(value * 255)
+    let a = (alpha.clamp(0.0, 1.0) * 255.0).floor() as u32;
+    a << 24 | 0x00FF_FFFF
+}
+
+// ---------------- 玩家数据（design.md D8） ----------------
+
+/// 只读的本地玩家数据（方法名照原版 `Player`、`FoodData`）。
+pub trait LocalPlayer {
+    /// `FoodData.getFoodLevel`。
+    fn food_level(&self) -> i32;
+    /// `FoodData.getSaturationLevel`。
+    fn saturation(&self) -> f32;
+    /// `FoodData.getExhaustionLevel`。
+    fn exhaustion(&self) -> f32;
+    fn health(&self) -> f32;
+    fn max_health(&self) -> f32;
+    fn absorption(&self) -> f32;
+    fn main_hand(&self) -> Option<Stack>;
+    fn off_hand(&self) -> Option<Stack>;
+    /// 会不会受伤（照 `gameMode.canHurtPlayer`）：生存是真，创造、旁观是假。
+    fn can_hurt(&self) -> bool;
+    fn has_effect(&self, e: Effect) -> bool;
+    /// 照 `Player.canEat(boolean)`。
+    fn can_eat(&self, always: bool) -> bool;
+    /// 世界难度是和平。
+    fn peaceful(&self) -> bool;
+    /// 游戏规则 `naturalRegeneration`。
+    fn natural_regeneration(&self) -> bool;
+}
+
+// ---------------- HUD 层（design.md D4） ----------------
+
+/// 原版血条层的 id（照 NeoForge `VanillaGuiLayers.PLAYER_HEALTH`）。
+pub const PLAYER_HEALTH: &str = "minecraft:player_health";
+/// 原版饥饿条层的 id（照 NeoForge `VanillaGuiLayers.FOOD_LEVEL`）。
+pub const FOOD_LEVEL: &str = "minecraft:food_level";
+
+/// 每帧画层时给层的东西。
+pub struct LayerCtx<'a> {
+    /// 这一帧的部分刻（0..1）。
+    pub partial_tick: f32,
+    /// 界面的刻数（照 `Gui.getGuiTicks`）。
+    pub gui_ticks: u32,
+    pub player: &'a dyn LocalPlayer,
+    /// 左边一摞状态条现在的高度（照 NeoForge `Hud.leftHeight`，每帧从 39 开始）；层可以改，后面的层拿到改过的。
+    pub left_height: i32,
+    /// 右边的（照 `Hud.rightHeight`）。
+    pub right_height: i32,
+}
+
+/// 一个 HUD 层（照 NeoForge `GuiLayer.render`）。
+pub type Layer = Box<dyn for<'a> Fn(&mut dyn GuiGraphics, &mut LayerCtx<'a>) + Send + Sync>;
+
+/// 层的顺序表里的一项：原版层的 `layer` 是 `None`，由客户端自己画。
+pub struct LayerEntry {
+    pub id: String,
+    pub layer: Option<Layer>,
+}
+
+// ---------------- 容器界面的鼠标事件（design.md D5） ----------------
+
+/// 鼠标键的编号（照 26.3 `MouseButtonInfo`）：1 左、2 中、3 右。
+pub const MOUSE_LEFT: i32 = 1;
+pub const MOUSE_MIDDLE: i32 = 2;
+pub const MOUSE_RIGHT: i32 = 3;
+
+/// 按下、松开、拖动事件（照 NeoForge `ScreenEvent.MouseButtonPressed.Pre`、`MouseButtonReleased.Pre`、`MouseDragged.Pre`）。
+/// 位置是界面缩放以后的像素。
+pub struct MouseButtonEvent {
+    pub x: f64,
+    pub y: f64,
+    /// 照 26.3 `MouseButtonInfo`：1 左、2 中、3 右。
+    pub button: i32,
+    pub shift: bool,
+    cancelled: bool,
+}
+
+impl MouseButtonEvent {
+    pub fn new(x: f64, y: f64, button: i32, shift: bool) -> Self {
+        Self { x, y, button, shift, cancelled: false }
+    }
+
+    /// 取消：界面不再处理这一下，后面的处理器也不再调（照 `ICancellableEvent.setCanceled(true)`）。
+    pub fn cancel(&mut self) {
+        self.cancelled = true;
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled
+    }
+}
+
+/// 滚轮事件（照 NeoForge `ScreenEvent.MouseScrolled.Post`），界面自己没用掉这次滚动时才触发，不能取消。
+pub struct MouseScrollEvent {
+    pub x: f64,
+    pub y: f64,
+    /// 滚动量，往上滚是正的。
+    pub scroll_y: f64,
+    pub shift: bool,
+}
+
+/// 容器界面（照 26.3 `AbstractContainerScreen`、`AbstractContainerMenu`、`Slot`；方法是 Mouse Tweaks 的 `IGuiScreenHandler` 用到的那些）。
+/// 格子按界面里的编号（`menu.slots` 的下标）。
+pub trait ContainerScreen {
+    /// 格子总数。
+    fn slot_count(&self) -> usize;
+    /// 位置 (x, y) 下面是哪一格；不在格子上是 `None`。
+    fn slot_under_mouse(&self, x: f64, y: f64) -> Option<usize>;
+    /// 一格里的物品。
+    fn stack(&self, slot: usize) -> Option<Stack>;
+    /// 手上拿着的物品（照 `menu.getCarried`）。
+    fn carried(&self) -> Option<Stack>;
+    /// 这一格最多能放几个这种物品（照 `Slot.getMaxStackSize(ItemStack)`）。
+    fn max_stack_size(&self, slot: usize, stack: &Stack) -> i32;
+    /// 这种物品能不能放进这一格（照 `Slot.mayPlace`）。
+    fn may_place(&self, slot: usize, stack: &Stack) -> bool;
+    /// 是不是玩家物品栏的格子（`slot.container instanceof Inventory`）。
+    fn is_player_inventory(&self, slot: usize) -> bool;
+    /// 是不是只出不进的结果格（工作台、熔炉的结果格这类）。
+    fn is_crafting_output(&self, slot: usize) -> bool;
+    /// 是不是模组不该碰的格子（创造模式的物品网格、摧毁格）。
+    fn is_ignored(&self, slot: usize) -> bool;
+    /// 点一格，结果和玩家用鼠标点这一格一样（照 `slotClicked(slot, index, button, PICKUP 或 QUICK_MOVE)`）。
+    /// `button` 照 `AbstractContainerMenu.clicked` 的 `buttonNum`：0 左键、1 右键；`shift` 为真时是 Shift 点（QUICK_MOVE）。
+    fn click_slot(&mut self, slot: usize, button: i32, shift: bool);
+    /// 取消这一次右键拖的"松手才平分"（照 Mouse Tweaks `IGuiScreenHandler.disableRMBDraggingFunctionality`）。
+    fn disable_rmb_dragging(&mut self);
+}
+
+/// 按下、松开、拖动的处理器。
+pub type MouseButtonHandler = Box<dyn Fn(&mut MouseButtonEvent, &mut dyn ContainerScreen) + Send + Sync>;
+/// 滚轮的处理器。
+pub type MouseScrollHandler = Box<dyn Fn(&mut MouseScrollEvent, &mut dyn ContainerScreen) + Send + Sync>;
+
+// ---------------- 提示框组件（design.md D6） ----------------
+
+/// 提示框里的一块内容（照 26.3 `ClientTooltipComponent`）。
+pub trait ClientTooltipComponent {
+    /// 高（照 `getHeight(Font)`）。
+    fn height(&self) -> i32;
+    /// 宽（照 `getWidth(Font)`）。
+    fn width(&self, g: &mut dyn GuiGraphics) -> i32;
+    /// 画，(x, y) 是这块内容的左上角（照 `extractImage`）。
+    fn render(&self, g: &mut dyn GuiGraphics, x: i32, y: i32);
+}
+
+/// 收集物品提示框内容的事件（照 NeoForge `RenderTooltipEvent.GatherComponents`）：处理器用 [`add`](Self::add) 在文字行后面追加组件。
+pub struct GatherTooltip {
+    /// 鼠标指着的物品。
+    pub stack: Stack,
+    /// Shift 是不是按着。
+    pub shift: bool,
+    components: Vec<Box<dyn ClientTooltipComponent>>,
+}
+
+impl GatherTooltip {
+    pub fn new(stack: Stack, shift: bool) -> Self {
+        Self { stack, shift, components: Vec::new() }
+    }
+
+    /// 在文字行（和已经追加的组件）后面追加一块。
+    pub fn add(&mut self, c: Box<dyn ClientTooltipComponent>) {
+        self.components.push(c);
+    }
+
+    /// 追加的组件，按追加的先后。
+    pub fn components(&self) -> &[Box<dyn ClientTooltipComponent>] {
+        &self.components
+    }
+
+    /// 拿走追加的组件。
+    pub fn into_components(self) -> Vec<Box<dyn ClientTooltipComponent>> {
+        self.components
+    }
+}
+
+/// 提示框处理器。
+pub type TooltipHandler = Box<dyn Fn(&mut GatherTooltip) + Send + Sync>;
+
+// ---------------- 客户端每刻（design.md D7） ----------------
+
+/// 客户端每刻事件（照 NeoForge `ClientTickEvent.Post`）：世界每走一刻一次，在这一刻的世界更新和玩家每刻事件之后。
+pub struct ClientTick<'a> {
+    pub player: &'a dyn LocalPlayer,
+}
+
+/// 客户端每刻处理器。
+pub type TickHandler = Box<dyn for<'a> Fn(&ClientTick<'a>) + Send + Sync>;
+
+// ---------------- 注册的内容（design.md D1） ----------------
+
+/// 模组注册的全部客户端内容，存在事件总线的扩展槽里。初始化结束后不再变化。
+pub struct ClientContent {
+    keys: Vec<KeyMapping>,
+    layers: Vec<LayerEntry>,
+    mouse_pressed: Vec<MouseButtonHandler>,
+    mouse_released: Vec<MouseButtonHandler>,
+    mouse_dragged: Vec<MouseButtonHandler>,
+    mouse_scrolled: Vec<MouseScrollHandler>,
+    gather_tooltip: Vec<TooltipHandler>,
+    client_tick: Vec<TickHandler>,
+}
+
+impl Default for ClientContent {
+    /// 没有模组注册时的样子：层的顺序表只有原版的血条和饥饿条，别的都空。
+    fn default() -> Self {
+        let vanilla = |id: &str| LayerEntry { id: id.to_owned(), layer: None };
+        Self {
+            keys: Vec::new(),
+            layers: vec![vanilla(PLAYER_HEALTH), vanilla(FOOD_LEVEL)],
+            mouse_pressed: Vec::new(),
+            mouse_released: Vec::new(),
+            mouse_dragged: Vec::new(),
+            mouse_scrolled: Vec::new(),
+            gather_tooltip: Vec::new(),
+            client_tick: Vec::new(),
+        }
+    }
+}
+
+impl ClientContent {
+    /// 事件总线里的客户端内容；没有模组注册过时给一份共用的空的（只有原版的两个层）。
+    pub fn of(hooks: &Hooks) -> &ClientContent {
+        static EMPTY: std::sync::LazyLock<ClientContent> = std::sync::LazyLock::new(ClientContent::default);
+        hooks.ext::<ClientContent>().unwrap_or(&EMPTY)
+    }
+
+    /// 注册的按键，按注册先后。
+    pub fn keys(&self) -> &[KeyMapping] {
+        &self.keys
+    }
+
+    /// 层的顺序表，先画的在前。
+    pub fn layers(&self) -> &[LayerEntry] {
+        &self.layers
+    }
+
+    /// 层的 id，先画的在前。
+    pub fn layer_ids(&self) -> Vec<&str> {
+        self.layers.iter().map(|l| l.id.as_str()).collect()
+    }
+
+    /// 有没有模组注册的层（没有时客户端走原来的画法）。
+    pub fn has_mod_layers(&self) -> bool {
+        self.layers.iter().any(|l| l.layer.is_some())
+    }
+
+    pub fn has_mouse_handlers(&self) -> bool {
+        !(self.mouse_pressed.is_empty() && self.mouse_released.is_empty() && self.mouse_dragged.is_empty() && self.mouse_scrolled.is_empty())
+    }
+
+    pub fn has_tooltip_handlers(&self) -> bool {
+        !self.gather_tooltip.is_empty()
+    }
+
+    pub fn has_tick_handlers(&self) -> bool {
+        !self.client_tick.is_empty()
+    }
+
+    /// 加一个按键；同名的已经有了返回 `Err`（报错含名字）。
+    pub fn add_key(&mut self, key: KeyMapping) -> Result<KeyMapping, String> {
+        if self.keys.iter().any(|k| k.name() == key.name()) {
+            return Err(format!("按键 {} 已经注册过了（两个按键同名）", key.name()));
+        }
+        self.keys.push(key.clone());
+        Ok(key)
+    }
+
+    /// 把层插在 `other` 后面一位（`above`）或所在的位置（`!above`），照 `RegisterGuiLayersEvent.register` 的 `index + 1` 和 `index`。
+    /// 参照找不到、id 已经有了返回 `Err`（报错含那个名字）。
+    pub fn add_layer(&mut self, other: &str, id: &str, above: bool, layer: Layer) -> Result<(), String> {
+        if self.layers.iter().any(|l| l.id == id) {
+            return Err(format!("HUD 层 {id} 已经注册过了"));
+        }
+        let Some(at) = self.layers.iter().position(|l| l.id == other) else {
+            return Err(format!("HUD 层 {id} 的参照 {other} 不是能当参照的层（只能是 {PLAYER_HEALTH}、{FOOD_LEVEL} 和已经注册的模组层）"));
+        };
+        self.layers.insert(at + above as usize, LayerEntry { id: id.to_owned(), layer: Some(layer) });
+        Ok(())
+    }
+
+    /// 按下事件；返回真表示被取消了（界面不再处理）。
+    pub fn fire_mouse_pressed(&self, ev: &mut MouseButtonEvent, screen: &mut dyn ContainerScreen) -> bool {
+        fire_cancellable(&self.mouse_pressed, ev, screen)
+    }
+
+    /// 松开事件；返回真表示被取消了。
+    pub fn fire_mouse_released(&self, ev: &mut MouseButtonEvent, screen: &mut dyn ContainerScreen) -> bool {
+        fire_cancellable(&self.mouse_released, ev, screen)
+    }
+
+    /// 拖动事件；返回真表示被取消了。
+    pub fn fire_mouse_dragged(&self, ev: &mut MouseButtonEvent, screen: &mut dyn ContainerScreen) -> bool {
+        fire_cancellable(&self.mouse_dragged, ev, screen)
+    }
+
+    /// 滚轮事件（界面没用掉这次滚动时调）。
+    pub fn fire_mouse_scrolled(&self, ev: &mut MouseScrollEvent, screen: &mut dyn ContainerScreen) {
+        for f in &self.mouse_scrolled {
+            f(ev, screen);
+        }
+    }
+
+    /// 收集提示框组件。
+    pub fn fire_gather_tooltip(&self, ev: &mut GatherTooltip) {
+        for f in &self.gather_tooltip {
+            f(ev);
+        }
+    }
+
+    /// 客户端每刻。
+    pub fn fire_client_tick(&self, ev: &ClientTick) {
+        for f in &self.client_tick {
+            f(ev);
+        }
+    }
+}
+
+/// 按顺序调，取消以后后面的不再调（NeoForge 的监听默认不收已取消的事件）。返回是不是取消了。
+fn fire_cancellable(list: &[MouseButtonHandler], ev: &mut MouseButtonEvent, screen: &mut dyn ContainerScreen) -> bool {
+    for f in list {
+        if ev.is_cancelled() {
+            break;
+        }
+        f(ev, screen);
+    }
+    ev.is_cancelled()
+}
+
+fn add_layer_or_error(r: &mut Registrar, other: &str, id: &str, above: bool, layer: Layer) {
+    if let Err(e) = r.ext::<ClientContent>().add_layer(other, id, above, layer) {
+        let m = r.mod_id();
+        r.error(format!("模组 {m}：{e}"));
+    }
+}
+
+// ---------------- 注册（design.md D1） ----------------
+
+/// 给 [`Registrar`] 加上注册客户端内容的方法（`use modapi::client::ClientRegistrar;`）。出错时用 [`Registrar::error`] 报，启动失败。
+pub trait ClientRegistrar {
+    /// 注册按键，返回同一个按键的句柄（照 `RegisterKeyMappingsEvent.register`）。两个按键同名时启动失败，报错含名字。
+    fn register_key_mapping(&mut self, key: KeyMapping) -> KeyMapping;
+    /// 把层 `id` 注册在 `other` 上面（后画，照 `RegisterGuiLayersEvent.registerAbove`）。
+    fn register_layer_above(&mut self, other: &str, id: &str, layer: impl for<'a> Fn(&mut dyn GuiGraphics, &mut LayerCtx<'a>) + Send + Sync + 'static);
+    /// 把层 `id` 注册在 `other` 下面（先画，照 `registerBelow`）。
+    fn register_layer_below(&mut self, other: &str, id: &str, layer: impl for<'a> Fn(&mut dyn GuiGraphics, &mut LayerCtx<'a>) + Send + Sync + 'static);
+    /// 容器界面的按下事件（照 `ScreenEvent.MouseButtonPressed.Pre`）。
+    fn on_mouse_pressed(&mut self, f: impl Fn(&mut MouseButtonEvent, &mut dyn ContainerScreen) + Send + Sync + 'static);
+    /// 容器界面的松开事件（照 `ScreenEvent.MouseButtonReleased.Pre`）。
+    fn on_mouse_released(&mut self, f: impl Fn(&mut MouseButtonEvent, &mut dyn ContainerScreen) + Send + Sync + 'static);
+    /// 容器界面的拖动事件（照 `ScreenEvent.MouseDragged.Pre`）。
+    fn on_mouse_dragged(&mut self, f: impl Fn(&mut MouseButtonEvent, &mut dyn ContainerScreen) + Send + Sync + 'static);
+    /// 容器界面的滚轮事件（照 `ScreenEvent.MouseScrolled.Post`）。
+    fn on_mouse_scrolled(&mut self, f: impl Fn(&mut MouseScrollEvent, &mut dyn ContainerScreen) + Send + Sync + 'static);
+    /// 物品提示框收集内容（照 `RenderTooltipEvent.GatherComponents`）。
+    fn on_gather_tooltip(&mut self, f: impl Fn(&mut GatherTooltip) + Send + Sync + 'static);
+    /// 客户端每刻（照 `ClientTickEvent.Post`）。
+    fn on_client_tick(&mut self, f: impl for<'a> Fn(&ClientTick<'a>) + Send + Sync + 'static);
+}
+
+impl ClientRegistrar for Registrar<'_> {
+    fn register_key_mapping(&mut self, key: KeyMapping) -> KeyMapping {
+        match self.ext::<ClientContent>().add_key(key.clone()) {
+            Ok(k) => k,
+            Err(e) => {
+                let m = self.mod_id();
+                self.error(format!("模组 {m}：{e}"));
+                key
+            }
+        }
+    }
+
+    fn register_layer_above(&mut self, other: &str, id: &str, layer: impl for<'a> Fn(&mut dyn GuiGraphics, &mut LayerCtx<'a>) + Send + Sync + 'static) {
+        add_layer_or_error(self, other, id, true, Box::new(layer));
+    }
+
+    fn register_layer_below(&mut self, other: &str, id: &str, layer: impl for<'a> Fn(&mut dyn GuiGraphics, &mut LayerCtx<'a>) + Send + Sync + 'static) {
+        add_layer_or_error(self, other, id, false, Box::new(layer));
+    }
+
+    fn on_mouse_pressed(&mut self, f: impl Fn(&mut MouseButtonEvent, &mut dyn ContainerScreen) + Send + Sync + 'static) {
+        self.ext::<ClientContent>().mouse_pressed.push(Box::new(f));
+    }
+
+    fn on_mouse_released(&mut self, f: impl Fn(&mut MouseButtonEvent, &mut dyn ContainerScreen) + Send + Sync + 'static) {
+        self.ext::<ClientContent>().mouse_released.push(Box::new(f));
+    }
+
+    fn on_mouse_dragged(&mut self, f: impl Fn(&mut MouseButtonEvent, &mut dyn ContainerScreen) + Send + Sync + 'static) {
+        self.ext::<ClientContent>().mouse_dragged.push(Box::new(f));
+    }
+
+    fn on_mouse_scrolled(&mut self, f: impl Fn(&mut MouseScrollEvent, &mut dyn ContainerScreen) + Send + Sync + 'static) {
+        self.ext::<ClientContent>().mouse_scrolled.push(Box::new(f));
+    }
+
+    fn on_gather_tooltip(&mut self, f: impl Fn(&mut GatherTooltip) + Send + Sync + 'static) {
+        self.ext::<ClientContent>().gather_tooltip.push(Box::new(f));
+    }
+
+    fn on_client_tick(&mut self, f: impl for<'a> Fn(&ClientTick<'a>) + Send + Sync + 'static) {
+        self.ext::<ClientContent>().client_tick.push(Box::new(f));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn nop() -> Layer {
+        Box::new(|_, _| {})
+    }
+
+    #[test]
+    fn insert_first_and_last() {
+        let mut c = ClientContent::default();
+        c.add_layer(PLAYER_HEALTH, "m:first", false, nop()).unwrap();
+        c.add_layer(FOOD_LEVEL, "m:last", true, nop()).unwrap();
+        assert_eq!(c.layer_ids(), ["m:first", PLAYER_HEALTH, FOOD_LEVEL, "m:last"]);
+        assert!(c.has_mod_layers());
+    }
+
+    #[test]
+    fn insert_several_in_a_row() {
+        let mut c = ClientContent::default();
+        for id in ["m:a", "m:b", "m:c"] {
+            c.add_layer(PLAYER_HEALTH, id, true, nop()).unwrap();
+        }
+        // 每次都插在血条后面一位：后插的在前
+        assert_eq!(c.layer_ids(), [PLAYER_HEALTH, "m:c", "m:b", "m:a", FOOD_LEVEL]);
+        for id in ["m:x", "m:y"] {
+            c.add_layer(FOOD_LEVEL, id, false, nop()).unwrap();
+        }
+        // 每次都插在饥饿条所在的位置：先插的在前
+        assert_eq!(c.layer_ids(), [PLAYER_HEALTH, "m:c", "m:b", "m:a", "m:x", "m:y", FOOD_LEVEL]);
+    }
+
+    #[test]
+    fn errors_name_the_layer() {
+        let mut c = ClientContent::default();
+        let e = c.add_layer("minecraft:hotbar", "m:a", true, nop()).unwrap_err();
+        assert!(e.contains("minecraft:hotbar"), "{e}");
+        c.add_layer(FOOD_LEVEL, "m:a", true, nop()).unwrap();
+        let e = c.add_layer(FOOD_LEVEL, "m:a", true, nop()).unwrap_err();
+        assert!(e.contains("m:a"), "{e}");
+        assert_eq!(c.layer_ids(), [PLAYER_HEALTH, FOOD_LEVEL, "m:a"], "出错的不插");
+    }
+
+    #[test]
+    fn key_clicks_and_title() {
+        let k = KeyMapping::new("key.m.ping", 14, "m:main");
+        assert_eq!(k.category_title_key(), "key.category.m.main");
+        assert!(!k.consume_click());
+        k.press();
+        k.press();
+        assert!(k.is_down());
+        k.release();
+        assert!(!k.is_down());
+        assert!(k.consume_click() && k.consume_click() && !k.consume_click());
+        let mut c = ClientContent::default();
+        c.add_key(k.clone()).unwrap();
+        let e = c.add_key(KeyMapping::new("key.m.ping", 15, "m:main")).err().unwrap();
+        assert!(e.contains("key.m.ping"), "{e}");
+    }
+
+    #[test]
+    fn white_alpha() {
+        assert_eq!(white(1.0), 0xFFFF_FFFF);
+        assert_eq!(white(0.0), 0x00FF_FFFF);
+        assert_eq!(white(0.5) >> 24, 127);
+    }
+}
