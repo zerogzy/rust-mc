@@ -130,6 +130,10 @@ mod scenario_mod_payloads;
 #[cfg(test)]
 mod scenario_mod_effects;
 #[cfg(test)]
+mod scenario_mod_entity_ai;
+#[cfg(test)]
+mod scenario_carryon_hit;
+#[cfg(test)]
 mod scenario_mod_particles;
 mod particles;
 #[cfg(test)]
@@ -185,6 +189,7 @@ mod blockitem;
 mod be_play;
 mod fluid_play;
 mod action_play;
+mod play_ai;
 mod worldgen_play;
 mod player_model;
 mod parkour;
@@ -512,6 +517,8 @@ struct App {
     fluid_play: Option<fluid_play::FluidPlay>,
     /// 物品使用试玩（`--ui-test item-actions-play:*`，见 `action_play.rs`）走到哪一步。
     action_play: Option<action_play::ActionPlay>,
+    /// 会打人的生物试玩（`--ui-test ai-play:*`，见 `play_ai.rs`）走到哪一步。
+    ai_play: Option<play_ai::AiPlay>,
     /// 地物试玩（`--ui-test worldgen:*`，见 `worldgen_play.rs`）走到哪一步。
     worldgen_play: Option<worldgen_play::WorldgenPlay>,
     /// 交互试玩（`--ui-test interaction-play:*`，mod-interaction-events）走到哪一步。
@@ -1233,6 +1240,8 @@ impl App {
                 m if m.starts_with("mod-menus-play:") => self.be_play_start(&m["mod-menus-play:".len()..]),
                 // 物品使用试玩（mod-item-actions 7.1）：item-actions-play:<hammer|tooltip>
                 m if m.starts_with("item-actions-play:") => self.action_play_start(&m["item-actions-play:".len()..]),
+                // 会打人的生物试玩（mod-entity-ai 5.4）：ai-play:<chase|guard>
+                m if m.starts_with("ai-play:") => self.ai_play_start(&m["ai-play:".len()..]),
                 // 地物试玩（mod-worldgen 6.1）：worldgen:<ore|pillar>
                 m if m.starts_with("worldgen:") => self.worldgen_play_start(&m["worldgen:".len()..]),
                 // 交互试玩（mod-interaction-events 10.6）：interaction-play:<carry|hit|toss>
@@ -1385,13 +1394,14 @@ impl App {
         self.be_play();
         self.fluid_play();
         self.action_play();
+        self.ai_play();
         self.interaction_play();
         self.bridge_play();
         self.worldgen_play();
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.inter_play.is_none() && self.ui_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.ui_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
             && self.camera.ticks >= if self.args.out.is_some() { 60 } else { 40 }
@@ -4782,6 +4792,7 @@ impl App {
                     || self.be_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.fluid_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.action_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.ai_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.inter_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.ui_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.bridge_play.as_ref().is_some_and(|p| p.errors > 0)
@@ -7517,6 +7528,7 @@ fn main() {
         be_play: None,
         fluid_play: None,
         action_play: None,
+        ai_play: None,
         worldgen_play: None,
         inter_play: None,
         ui_play: None,

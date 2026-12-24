@@ -46,7 +46,7 @@ pub use world::blocks::FoodProps;
 pub use sim::block_entity::{BlockEntityType, OpenerFn};
 
 // mod-interaction-events：交互事件（design.md D1）
-pub use sim::hooks::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Living, LivingDamagePost, LivingDeath, PlayerClone, TriState};
+pub use sim::hooks::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingIncomingDamage, PlayerClone, TriState};
 pub use sim::mob::Mob;
 pub use sim::vitals::Cause;
 // mod-interaction-events：世界访问的命令、客户端到服务端的消息（design.md D11、D12）
@@ -68,6 +68,10 @@ pub use world::log::warn;
 // mod-item-actions：物品的使用、吃完、提示文字，方块的旋转镜像（design.md D1、D5、D6、D8）
 pub use sim::item_use::{FinishUse, GRAY, HoverText, ItemUse};
 pub use sim::turn::{Mirror, Rotation};
+// mod-entity-ai：Goal、实体字段、属性修饰符（design.md D1、D6、D8）
+pub use sim::mob::ai::{EntityRef, EntityView, Flags, GoalBehaviour, GoalCtx, RunningGoal, TargetType, WalkTarget, reduced_tick_delay};
+pub use sim::mob::attributes::{AttributeModifier, ModifierOperation};
+pub use sim::mob::ext::EntityFields;
 // mod-worldgen：地物类型（`Registrar::feature_type`，design.md D1）
 pub use world::worldgen::{Feature, FeatureCodec, FeatureLookup, RandomSource, WorldGenLevel};
 // mod-fluids：流体的登记（design.md D2），画面在 [`client::fluid`]

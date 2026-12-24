@@ -222,10 +222,14 @@ pub struct Player {
     pub(crate) climbed: Option<&'static str>,
     /// 跑酷（ParCool）。
     pub pk: parkour::Parkour,
-    /// 这一刻还没分发的受伤记录：(原因, 实际扣掉的血量)，`hurt` 真的扣了血就记一条，最多
+    /// 受伤时当场触发事件要用的东西（mod-entity-ai design.md D9）；没人订阅时是 None。
+    pub bus: Option<Box<crate::hooks::DamageBus>>,
+    /// 这次死亡的死亡事件已经在 `hurt_in` 里触发过了。
+    pub(crate) death_told: bool,
+    /// 这一刻还没分发的受伤记录：(原因, 实际扣掉的血量, 减伤之前的伤害)，`hurt` 真的扣了血就记一条，最多
     /// [`crate::hooks::HURTS_MAX`] 条（满了丢最早的）。只在内存里，不存档；持有玩家的一方每刻取走
     /// （mod-interaction-events design.md D6）。
-    pub hurts: Vec<(crate::vitals::Cause, f32)>,
+    pub hurts: Vec<(crate::vitals::Cause, f32, f32)>,
     /// 身上的效果交出、还没执行的命令（mod-effects-particles design.md D2）：持有玩家的一方在 `live` 之后取走执行。
     pub fx_cmds: Vec<crate::hooks::Cmd>,
 }
@@ -325,6 +329,8 @@ impl Player {
             landed: None,
             climbed: None,
             pk: parkour::Parkour::new(),
+            bus: None,
+            death_told: false,
             hurts: Vec::new(),
             fx_cmds: Vec::new(),
         }
@@ -1181,7 +1187,7 @@ impl Player {
             let damage = ((v.x.hypot(v.z) - self.delta.x.hypot(self.delta.z)) * 10.0 - 3.0) as f32;
             if damage > 0.0 {
                 self.sound(if damage > 4.0 { "entity.player.big_fall" } else { "entity.player.small_fall" }, 1.0, 1.0, 0.0);
-                self.hurt(crate::vitals::Cause::Wall, damage);
+                self.harm(w, crate::vitals::Cause::Wall, damage);
             }
         }
         // checkFallDistanceAccumulation
@@ -1311,7 +1317,7 @@ impl Player {
                     let b = self.bbox();
                     let (lo, hi) = (on + DVec3::new(3.0 / 16.0, 1.0, 3.0 / 16.0), on + DVec3::new(13.0 / 16.0, 1.0 + 1.0 / 16.0, 13.0 / 16.0));
                     if b.min.x < hi.x && b.max.x > lo.x && b.min.y < hi.y && b.max.y > lo.y && b.min.z < hi.z && b.max.z > lo.z {
-                        self.hurt(crate::vitals::Cause::StoveBurn, 1.0);
+                        self.harm(w, crate::vitals::Cause::StoveBurn, 1.0);
                     }
                 }
             }
@@ -1330,7 +1336,7 @@ impl Player {
                     self.fall_distance = 0.0;
                 }
                 if let Some(id) = collide::leaves_in(w, &self.bbox()) {
-                    self.brush(id);
+                    self.brush(w, id);
                 }
             }
         }
@@ -1341,7 +1347,7 @@ impl Player {
     }
 
     /// 身子在树叶里（PassableFoliage.onEntityCollidedWithLeaves）：沙沙响、走得慢、掉下来被托一下。
-    fn brush(&mut self, id: BlockId) {
+    fn brush(&mut self, w: &impl Blocks, id: BlockId) {
         let b = reg().block(id);
         let hard = self.fall_distance > 3.0;
         if hard || self.tick_count % 6 == 0 && self.delta.length_squared() > 5.0e-7 {
@@ -1353,7 +1359,7 @@ impl Player {
         }
         if self.fall_distance > 20.0 && !self.may_fly() {
             // 摔得太高：先按 20 格的一半算一次
-            self.hurt(crate::vitals::Cause::Fall, 8.0);
+            self.harm(w, crate::vitals::Cause::Fall, 8.0);
         }
         self.fall_distance = self.fall_distance.min(1.0);
     }

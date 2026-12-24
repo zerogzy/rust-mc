@@ -261,7 +261,7 @@ impl Mobs {
             m.care.starve = m.care.starve.saturating_sub(step);
             if m.care.starve == 0 {
                 m.care.starve = STARVE as u16;
-                self.wound(w.0, m, 2.0);
+                self.wound(w.0, m, crate::vitals::Cause::Starve, 2.0);
             }
         } else {
             m.care.starve = STARVE as u16;

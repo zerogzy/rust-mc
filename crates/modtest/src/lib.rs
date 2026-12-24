@@ -45,6 +45,7 @@ pub mod testcap;
 pub mod testconfig;
 pub use testconfig::ConfigDir;
 pub mod testaction;
+pub mod testai;
 pub mod testfluid;
 pub mod testgen;
 
@@ -259,6 +260,10 @@ pub struct Game {
     /// 受伤、死亡、重生事件的每刻分发用（mod-interaction-events design.md D6）：[`Self::tick`] 每刻分发一次，
     /// [`Self::respawn`] 记下旧玩家。
     pub life: sim::hooks::Life,
+    /// 玩家打得着（像 client 里的生存模式，`mob::Env::prey`）。默认 false：生物不会来打。
+    pub prey: bool,
+    /// 生物打中玩家的记录：(谁, 伤害, 从哪打来的)，[`Self::mob_ticks`] 每刻取走 `mobs.out.hits` 记进来，也照样让玩家受伤。
+    pub struck: Vec<(Kind, f32, DVec3)>,
 }
 
 impl Game {
@@ -286,7 +291,7 @@ impl Game {
         let mut mobs = Mobs::new(seed);
         mobs.set_hooks(hooks.clone());
         let player = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        Self { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false, life: Default::default() }
+        Self { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false, life: Default::default(), prey: false, struck: Vec::new() }
     }
 
     /// 事件里的玩家。
@@ -303,7 +308,7 @@ impl Game {
             eye: pos + DVec3::new(0.0, 1.62, 0.0),
             bbox: sim::Aabb::at_feet(pos, 0.6, 1.8),
             seen: true,
-            prey: false,
+            prey: self.prey,
             sneaking: false,
             held: name(self.held),
             off: name(self.offhand),
@@ -364,7 +369,18 @@ impl Game {
             self.mobs.run_level_cmds(&mut self.lv);
             self.mobs.run_effect_cmds(&self.world, &env, &mut self.lv);
             self.mobs.tick(&self.world, &env);
+            // 像 client 的 Camera：打中玩家的在这里结算
+            for hit in std::mem::take(&mut self.mobs.out.hits) {
+                self.hurt_player(sim::vitals::Cause::Mob(hit.0), hit.1);
+                self.struck.push(hit);
+            }
         }
+    }
+
+    /// 玩家受伤（`Player::hurt_in`，看得到这局的世界）：先同步事件总线。处理器交出的命令在下一次 [`Self::tick`] 里执行。
+    pub fn hurt_player(&mut self, cause: sim::vitals::Cause, damage: f32) -> bool {
+        self.player.sync_bus(&self.lv, self.held, self.offhand, self.armor);
+        self.player.hurt_in(&self.world, cause, damage)
     }
 
     /// 杀死编号 `id` 的生物（`by_player` = 玩家杀的），返回掉出来的东西。没有这只时返回空。
@@ -486,10 +502,11 @@ impl Game {
         for _ in 0..n {
             // 像 client 的 hooks::life_tick：这一刻开始时分发受伤、死亡、重生事件（mod-interaction-events D6）
             let hurts = std::mem::take(&mut self.player.hurts);
-            let cmds = {
+            let mut cmds = self.player.take_bus_cmds();
+            cmds.extend({
                 let who = Actor { player: &self.player, held: self.held, offhand: self.offhand, armor: self.armor };
                 sim::hooks::life_events(&mut self.lv, &self.world, &mut self.life, &who, hurts)
-            };
+            });
             self.apply(cmds);
             // 再像 client 那样送达客户端消息（D12）、触发玩家每刻事件；交出的命令照 client 的路子以 Event::Cmd 放进
             // lv.events（Game 没有物品栏，测试用 take_cmds 取、要执行的自己 apply）

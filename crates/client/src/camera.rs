@@ -576,7 +576,7 @@ impl Controller {
                 if alive && self.player.mortal() && self.lv.wirenet.touches(&self.player.bbox()) {
                     let body = self.player.bbox();
                     for d in crate::interact::edit(w, &mut self.lv, |e| e.ie_shock(body)) {
-                        self.player.hurt(sim::vitals::Cause::WireShock, d);
+                        self.player.hurt_in(&crate::interact::Sight(&*w), sim::vitals::Cause::WireShock, d);
                         // ApiUtils.knockbackNoSource：朝看的反方向推，力度 = 伤害 / 10
                         let p = &mut self.player;
                         let look = p.look_vector().as_dvec3().with_y(0.0).normalize_or_zero() * (d as f64 / 10.0);
@@ -635,7 +635,7 @@ impl Controller {
                 if alive && self.player.mortal() && touches_machine(&*w, &self.player.bbox()) {
                     let body = self.player.bbox();
                     if let Some((c, d)) = crate::interact::edit(w, &mut self.lv, |e| e.mb_hurt(&body)) {
-                        self.player.hurt(c, d);
+                        self.player.hurt_in(&crate::interact::Sight(&*w), c, d);
                     }
                 }
                 if self.sleep.is_some() && self.player.vitals.hurt_time == 10 {
@@ -1028,7 +1028,7 @@ impl Controller {
                 let look = glam::DVec3::new(-yaw.sin() * pitch.cos(), 0.0, yaw.cos() * pitch.cos());
                 for d in crate::interact::edit(w, &mut self.lv, |e| e.ie_shock(body)) {
                     // 无敌时间里没扣血也照样被推开（原版 knockbackNoSource 不看 hurt 的结果）
-                    if !self.mobs.hurt(&crate::interact::Sight(&*w), i, d, 0, Some(pos + look), d as f64 / 10.0) {
+                    if !self.mobs.hurt_from(&crate::interact::Sight(&*w), i, d, sim::vitals::Cause::WireShock, 0, Some(pos + look), d as f64 / 10.0) {
                         let m = &mut self.mobs.list[i];
                         let (v, k) = (m.vel, d as f64 / 10.0);
                         m.vel = glam::DVec3::new(v.x / 2.0 - look.x * k, if m.on_ground { (v.y / 2.0 + k).min(0.4) } else { v.y }, v.z / 2.0 - look.z * k);
@@ -1039,7 +1039,7 @@ impl Controller {
         // 沉浸工程：通了电的刀片刺网（insertEnergy）电那一片里的活物；动物碰到刺网（onEntityCollision）水平速度 /5、扎一下
         let shocks = std::mem::take(&mut self.lv.razor_shocks);
         if !shocks.is_empty() && self.player.alive() && self.player.mortal() && shocks.iter().any(|a| a.intersects(&self.player.bbox())) {
-            self.player.hurt(sim::vitals::Cause::RazorShock, sim::tech::razor::SHOCK);
+            self.player.hurt_in(&crate::interact::Sight(&*w), sim::vitals::Cause::RazorShock, sim::tech::razor::SHOCK);
         }
         for i in 0..self.mobs.list.len() {
             let m = &self.mobs.list[i];
@@ -1052,10 +1052,10 @@ impl Controller {
                 let m = &mut self.mobs.list[i];
                 m.vel.x /= 5.0;
                 m.vel.z /= 5.0;
-                self.mobs.hurt(&crate::interact::Sight(&*w), i, sim::tech::razor::damage(0), 0, None, 0.0);
+                self.mobs.hurt_from(&crate::interact::Sight(&*w), i, sim::tech::razor::damage(0), sim::vitals::Cause::RazorWire, 0, None, 0.0);
             }
             if shocked {
-                self.mobs.hurt(&crate::interact::Sight(&*w), i, sim::tech::razor::SHOCK, 0, None, 0.0);
+                self.mobs.hurt_from(&crate::interact::Sight(&*w), i, sim::tech::razor::SHOCK, sim::vitals::Cause::RazorShock, 0, None, 0.0);
             }
         }
         // 沉浸工程：动物掉进粉碎机
@@ -1065,8 +1065,8 @@ impl Controller {
                 continue;
             }
             let body = m.bbox();
-            if let Some((_, d)) = crate::interact::edit(w, &mut self.lv, |e| e.mb_hurt(&body)) {
-                self.mobs.hurt(&crate::interact::Sight(&*w), i, d, 0, None, 0.0);
+            if let Some((c, d)) = crate::interact::edit(w, &mut self.lv, |e| e.mb_hurt(&body)) {
+                self.mobs.hurt_from(&crate::interact::Sight(&*w), i, d, c, 0, None, 0.0);
             }
         }
         let out = std::mem::take(&mut self.mobs.out);
@@ -1098,7 +1098,7 @@ impl Controller {
             });
         }
         for (kind, damage, from) in out.hits {
-            if self.player.hurt(sim::vitals::Cause::Mob(kind), damage) {
+            if self.player.hurt_in(&crate::interact::Sight(&*w), sim::vitals::Cause::Mob(kind), damage) {
                 if kind == sim::mob::Kind::Bee {
                     self.player.affect(sim::vitals::Effect::Poison, 200, 0);
                 }
@@ -1181,6 +1181,7 @@ impl Controller {
         }
         for e in &self.lv.events {
             use sim::level::Event as E;
+            use sim::vitals::Cause;
             match *e {
                 E::Push { body, delta, launch } if body > 0 => {
                     if let Some(m) = self.mobs.list.get_mut(body - 1) {
@@ -1192,17 +1193,25 @@ impl Controller {
                     }
                 }
                 E::Zap { body } if body > 0 && body <= self.mobs.list.len() => {
-                    self.mobs.hurt(&crate::interact::Sight(&*w), body - 1, 5.0, 0, None, 0.0);
+                    self.mobs.hurt_from(&crate::interact::Sight(&*w), body - 1, 5.0, Cause::Lightning, 0, None, 0.0);
                 }
                 E::Crush { body, damage } | E::Burst { body, damage } | E::Slice { body, damage } | E::Flare { body, damage } | E::Harm { body, damage, .. } if body > 0 && body <= self.mobs.list.len() => {
-                    self.mobs.hurt(&crate::interact::Sight(&*w), body - 1, damage, 0, None, 0.0);
+                    // 原因和玩家那边一样（`fx.rs`）
+                    let cause = match *e {
+                        E::Crush { .. } => Cause::Anvil,
+                        E::Burst { .. } => Cause::Firework,
+                        E::Slice { .. } => Cause::Fan,
+                        E::Harm { cause, .. } => cause,
+                        _ => Cause::Flarestack,
+                    };
+                    self.mobs.hurt_from(&crate::interact::Sight(&*w), body - 1, damage, cause, 0, None, 0.0);
                 }
                 E::Explode { pos, power, .. } => {
                     for i in 0..self.mobs.list.len() {
                         let d = self.mobs.list[i].pos.distance(pos) / (power as f64 * 2.0);
                         if d <= 1.0 {
                             let k = 1.0 - d;
-                            self.mobs.hurt(&crate::interact::Sight(&*w), i, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32, 0, Some(pos), k);
+                            self.mobs.hurt_from(&crate::interact::Sight(&*w), i, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32, Cause::Explosion, 0, Some(pos), k);
                         }
                     }
                 }
@@ -1218,7 +1227,7 @@ impl Controller {
         self.hear(w);
         // 处理器交出的挥手命令（mod-interaction-events D10）
         crate::hooks::swing_cmds(&self.lv, &mut self.hands);
-        fx.level(&mut self.lv, &mut self.player);
+        fx.level(&mut self.lv, &mut self.player, &crate::interact::Sight(&*w));
         self.player.rained = self.lv.weather.is_raining() && {
             let b = self.player.bbox();
             let (x, z) = (self.player.pos.x.floor() as i32, self.player.pos.z.floor() as i32);
