@@ -51,6 +51,7 @@ cargo test -p sim          # 测某个 crate
 | `earth` | 真实地球地形数据 |
 | `levelgen` | 原版 26.3 地形的噪声、群系、地表规则，和地表的树、花草等地物（`feature`），读官方 jar；还没接进游戏。对照数据用 `tools/地形导出/导出.sh`、`tools/地物导出/导出.sh` 重新导出。基准：`cargo run --release -p levelgen --bin bench_levelgen -- <官方 jar>`，地物的换成 `bench_features` |
 | `structure` | 原版 26.3 的结构模板、拼图拼接、选址、改地形的密度，读官方 jar 和数据包；还没接进游戏。基准：`cargo run -p structure --release --example bench_structure` |
+| `net` | 联机的传输层：内存通道、QUIC、WebSocket 用同一个接口；还没接进游戏。回显服务器和压测：`cargo run --release -p net --bin net_bench` |
 | `gfx` | Vulkan 渲染和光影模块 |
 | `assets` | 从官方 jar 读取并烘焙贴图、模型 |
 | `phys` | 物理引擎（船、车、飞机这些方块搭的刚体），|
