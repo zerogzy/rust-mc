@@ -17,5 +17,6 @@ pub fn dir(args: &[String]) -> Result<PathBuf, String> {
 pub fn load() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let hooks = crate::hooks::shared();
+    crate::commands::warn_shadowed(&hooks);
     hooks.load_configs(&dir(&args)?)
 }

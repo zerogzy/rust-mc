@@ -27,6 +27,8 @@ mod ext;
 mod entity;
 /// 模组配置（mod-config-commands）。
 pub mod config;
+/// 模组指令（mod-config-commands）。
+pub mod command;
 
 // ---------------- 模组 ----------------
 

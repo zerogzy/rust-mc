@@ -36,6 +36,7 @@ mod projector;
 mod hooks;
 mod modclient;
 mod modconfig;
+mod commands;
 mod modworld;
 mod panel;
 mod timeline;
@@ -95,6 +96,8 @@ mod scenario_interaction_events_items;
 mod scenario_mod_payloads;
 #[cfg(test)]
 mod scenario_mod_config;
+#[cfg(test)]
+mod scenario_mod_commands;
 mod modkeys;
 mod sound;
 mod inventory;
@@ -881,8 +884,8 @@ impl App {
                     if let Some((last, done)) = lines.split_last() {
                         done.iter().for_each(|l| self.say_line(l));
                         if let Some(g) = self.gui.as_mut().filter(|_| !last.is_empty()) {
-                            let ess = &self.camera.ess;
-                            g.chat.start(last, &|b| essentials::hints(b, ess));
+                            let c = &self.camera;
+                            g.chat.start(last, &|b| commands::hints(b, c));
                         }
                     }
                 }
@@ -5240,8 +5243,8 @@ impl App {
             Act::Inventory => self.open_inventory(),
             Act::Chat | Act::Command => {
                 let Some(g) = self.gui.as_mut() else { return };
-                let ess = &self.camera.ess;
-                g.chat.start(if a == Act::Command { "/" } else { "" }, &|b| essentials::hints(b, ess));
+                let c = &self.camera;
+                g.chat.start(if a == Act::Command { "/" } else { "" }, &|b| commands::hints(b, c));
                 self.camera.release_all();
                 self.set_grab(false);
                 self.update_cursor();
@@ -6049,8 +6052,8 @@ impl App {
         if g.chat.open.is_none() {
             return false;
         }
-        let ess = &self.camera.ess;
-        let names = |b: &str| essentials::hints(b, ess);
+        let c = &self.camera;
+        let names = |b: &str| commands::hints(b, c);
         let said = match event {
             WindowEvent::KeyboardInput { event: k, .. } if k.state == ElementState::Pressed && k.logical_key != winit::keyboard::NamedKey::Process => {
                 let PhysicalKey::Code(code) = k.physical_key else { return true };
