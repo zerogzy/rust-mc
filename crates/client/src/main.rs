@@ -97,6 +97,8 @@ mod scenario_mod_payloads;
 #[cfg(test)]
 mod scenario_mod_config;
 #[cfg(test)]
+mod scenario_carryon_config;
+#[cfg(test)]
 mod scenario_mousetweaks_config;
 #[cfg(test)]
 mod scenario_mod_commands;

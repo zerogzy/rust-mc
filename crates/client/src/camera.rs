@@ -541,7 +541,7 @@ impl Controller {
                 // Carry On：抱着东西慢（创造也慢）
                 (self.player.wings, self.player.god) = (self.ess.fly, self.ess.god);
                 self.player.quick = (1.0 + self.ess.speed as f32 / 100.0).max(0.0);
-                self.player.burden = self.inv.carry.as_ref().map_or(1.0, |l| l.burden());
+                self.player.burden = self.inv.carry.as_ref().map_or(1.0, |l| l.burden_by(&sim::haul::rules(&self.lv.hooks), self.player.mode == GameMode::Creative));
                 self.hands.swing.tick();
                 self.steer();
                 self.sit_tick(&*w);
