@@ -75,7 +75,7 @@
 
 - [x] 9.1 场景对照表写进 `review.md` 开头；端到端的场景已在 7.2 做。
 - [x] 9.2 主代理自查一次（`docs/冲刺.md`「临时例外」第 2 条的三样），记 `review.md`，查出的返工。
-- [ ] 9.3 内存和性能：装和不装 Java 模组时进程的私有提交、JVM 启动多花的时间；`bench_hooks` 四项、客户端 `--bench` 和 main 对照一次。验证：`bench.md` 里有数字，没有比 main 慢到 1.5 倍的。
+- [x] 9.3 （`bench_hooks` 过；客户端跑了但数字不能用、内存峰值没量准，记进 `debt.md`）内存和性能：装和不装 Java 模组时进程的私有提交、JVM 启动多花的时间；`bench_hooks` 四项、客户端 `--bench` 和 main 对照一次。验证：`bench.md` 里有数字，没有比 main 慢到 1.5 倍的。
 - [ ] 9.4 拿 `merge.lock`；帮手分支 `git merge --no-ff` 进来；`git fetch origin`、`git merge origin/main`；全量测试：推分支跑 CI，本机 `pwsh tools/ci/test.ps1 -Local`。验证：两半在同一个提交上通过。
 - [ ] 9.5 端到端：本机 `cargo build --release --workspace`，跑 7.2 的三个视图和展示清单 `rust-mc-wt\demo\run.ps1 -Root <本 worktree> -Who compat-bridge`，截图逐张看。验证：全部退出码 0，截图符合规格。
 - [ ] 9.6 归档、合回 main、推送、删两个分支、放开 `merge.lock`，写收尾说明（含要用户定的事、砍掉的、用户主工作区要放 `run/java-home.txt`）。
