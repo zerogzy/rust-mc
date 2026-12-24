@@ -1,5 +1,5 @@
 //! 场景测试：mod-item-actions 的需求「窗户和家具试点照 jar」（openspec 变更 mod-item-actions，
-//! 规格 `openspec/changes/mod-item-actions/specs/mod-item-actions/spec.md`），全部 7 个场景。
+//! 规格 `openspec/specs/mod-item-actions/spec.md`），全部 7 个场景。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景；测试名就是场景标题。
 //!
