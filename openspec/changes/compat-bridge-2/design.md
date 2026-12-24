@@ -43,6 +43,10 @@
 
 优先级 `HIGHEST`…`LOWEST` 对 `Prio::First`…`Last`。`register::init` 问 Java 这个模组在哪些（事件，优先级）上有监听，只订阅这些；每次触发调 `Callbacks.event(模组, 事件, 优先级, …)`，现建一个 Java 事件对象、依次给这一档的监听。能改的值放在引擎的事件里：回调完把取消、新速度、能不能捡、掉落表读回来，下一档看到的是改过的。原件里同一次触发是同一个对象，这里不是，模组拿对象当键的写法不行。
 
+每刻的六个是例外：不管监听是哪一档，每个模组只订阅一次 `PlayerTick`（`Prio::Normal`），一次进 JVM 按上面的顺序触发六个、每个再按五档给监听。分五档各订一次的话，`Post` 的 `HIGHEST` 会跑到 `Pre` 的 `NORMAL` 前面。代价是几个模组之间按模组先后，不按优先级。
+
+引擎事件里没有的东西：`LeftClickBlock` 是哪一面（给 `null`）、放置前的方块和点的是哪个方块（没有 `getBlockSnapshot`、`getPlacedAgainst`）、方块掉的经验、`LivingDamageEvent.Post` 里格挡掉的伤害（算 0）、点生物时点在哪（给零向量）。右键方块引擎两只手只触发一次，都算主手。只不许方块或只不许物品（`setUseBlock`、`setUseItem` 只设一个）做不到，写一次警告；两个都不许算取消。取消死亡做不到，写一次警告。
+
 引擎的事件在玩家死着、睡着时也每刻触发 `PlayerTick`，所以服务端每刻事件不会停。`MinecraftServer.getTickCount()` 是这个事件带的刻数。
 
 注册做完以后（启动阶段的事件里）才登记的监听：这个模组在这一档已经订阅过的照样收到，没有的写一条警告。
@@ -97,7 +101,7 @@
 | `Level.explode` | `Cmd::Explode` |
 | `Level.addParticle`、`ServerLevel.sendParticles` | `Cmd::add_particle`、`Cmd::send_particles` |
 | `EntityType.spawn` | `Cmd::SpawnMob` |
-| `Player.sendSystemMessage`、`displayClientMessage` | `Cmd::Message` |
+| `Player.sendSystemMessage`、`sendOverlayMessage` | `Cmd::Message` |
 | `Player.addItem`、`Inventory.placeItemBackInInventory` | `Cmd::Give` |
 
 引擎没有的效果、生物名字写一条警告、不做。
