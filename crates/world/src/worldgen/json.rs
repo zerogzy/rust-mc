@@ -142,12 +142,13 @@ impl IntProvider {
 
 /// `VerticalAnchor`，换成原版主世界的 y。
 fn anchor(v: &Value) -> Res<i32> {
-    let of = |k: &str| v.get(k).and_then(as_int);
+    // `Codec.intRange(DimensionType.MIN_Y, DimensionType.MAX_Y)`
+    let of = |k: &str| v.get(k).and_then(as_int).filter(|n| (-2032..=2031).contains(n));
     match (of("absolute"), of("above_bottom"), of("below_top"), of("relative_to_sea_level")) {
         (Some(y), ..) => Ok(y),
-        (_, Some(n), ..) => Ok(LOW.saturating_add(n)),
-        (_, _, Some(n), _) => Ok(HIGH.saturating_sub(n)),
-        (.., Some(n)) => Ok(SEA.saturating_add(n)),
+        (_, Some(n), ..) => Ok(LOW + n),
+        (_, _, Some(n), _) => Ok(HIGH - n),
+        (.., Some(n)) => Ok(SEA + n),
         _ => Err(format!("看不懂的高度 {v}")),
     }
 }
@@ -355,7 +356,7 @@ mod tests {
             let p = height_provider(&v).unwrap_or_else(|e| panic!("{v}：{e}"));
             assert_eq!(span(|r| p.sample(r)), want, "{v}");
         }
-        for v in [json!({}), json!({"above": 1}), json!({"type": "minecraft:uniform"}), json!({"type": "minecraft:odd", "min_inclusive": {"absolute": 0}, "max_inclusive": {"absolute": 1}})] {
+        for v in [json!({}), json!({"above": 1}), json!({"absolute": 2032}), json!({"type": "minecraft:uniform"}), json!({"type": "minecraft:odd", "min_inclusive": {"absolute": 0}, "max_inclusive": {"absolute": 1}})] {
             assert!(height_provider(&v).is_err(), "{v} 应报错");
         }
     }
