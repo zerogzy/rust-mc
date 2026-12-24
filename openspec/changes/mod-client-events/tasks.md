@@ -57,5 +57,5 @@
 - [x] 7.3 写 `debt.md`：design.md 的 Non-Goals 10 条、D3 和 D7 的偏差、做的时候发现的。`docs/总纲/计划.md`「进度」的「模组接口」末尾加一行，单独提交；踩坑记录有就写。验证：都在。
 - [x] 7.4 `git merge origin/main`，再跑全量测试两半：推分支等 CI（按完整哈希找运行），本机 `pwsh tools/ci/test.ps1 -Local`。推之前看 `git log --stat origin/main..HEAD`。照 `docs/冲刺.md`「2026-12-25 当天的做法」，这一步不拿 `merge.lock`。验证：两半在同一个提交上都过。
 - [x] 7.5 截图：`cargo build --release --workspace`，看 `client.exe` 的修改时间；拿 `e2e.lock` 跑一次 7.1 的三个视图、`--ui-test keys`、`--ui-test in:pause`，逐张看截图。展示清单和跑分照「当天的做法」不跑，记 `debt.md`。验证：截图符合规格。
-- [ ] 7.6 拿 `merge.lock`，合最新的 main，代码目录和两半都过的提交没有差别才往下走；归档（`/openspec-archive-change mod-client-events`），照 `docs/冲刺.md` 的步骤合回 main、推送、确认推上去了再删分支和 `merge.lock`。验证：`origin/main` 上有合并提交，两个新能力在 `openspec/specs/` 里。
-- [ ] 7.7 收尾说明：做了什么；要用户定的事（旧规格的三处窄约束要不要去掉、并成一套）；怎么演示；欠的账。
+- [x] 7.6 拿 `merge.lock`，合最新的 main，代码目录和两半都过的提交没有差别才往下走；归档（`/openspec-archive-change mod-client-events`），照 `docs/冲刺.md` 的步骤合回 main、推送、确认推上去了再删分支和 `merge.lock`。验证：`origin/main` 上有合并提交，两个新能力在 `openspec/specs/` 里。
+- [x] 7.7 收尾说明：做了什么；要用户定的事（旧规格的三处窄约束要不要去掉、并成一套）；怎么演示；欠的账。
