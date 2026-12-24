@@ -177,7 +177,7 @@ fn on_mouse_drag(st: &mut State, ev: &MouseButtonEvent, sc: &mut dyn ContainerSc
                     sc.click_slot(slot, LEFT, true);
                 }
                 Some(c) => {
-                    if !st.cfg.lmb_tweak_with_item ||!compatible(Some(&s), Some(&c)) {
+                    if !st.cfg.lmb_tweak_with_item || !compatible(Some(&s), Some(&c)) {
                         return;
                     }
                     if shift {
