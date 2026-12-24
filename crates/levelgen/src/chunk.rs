@@ -313,3 +313,28 @@ impl ChunkGenerator {
         chunk
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::density::DensityFunction;
+
+    /// 预估的地表高度比实际高很多时，段往下放宽到底下全是石头为止，段里的方块和整列一样。
+    #[test]
+    fn jar_band_goes_down_to_solid_ground() {
+        let jar = assets::find_jar(None).expect("找不到官方 26.3 jar");
+        let data = WorldgenData::open(&jar).unwrap();
+        let mut settings = data.noise_settings("overworld").unwrap().without_caves().unwrap();
+        settings.noise_router.functions[6] = Arc::new(DensityFunction::Constant(200.0));
+        let g = ChunkGenerator::new(&data, settings, MultiNoiseBiomeSource::overworld(), 0).unwrap();
+        let (whole, band) = (g.generate(0, 0), g.generate_band(0, 0));
+        assert!((0..256).all(|i| band.get(i % 16, band.min_y(), i / 16).is_solid()), "段底 {} 不全是方块", band.min_y());
+        for y in band.min_y()..band.min_y() + band.height() {
+            for i in 0..256 {
+                assert_eq!(band.get(i % 16, y, i / 16), whole.get(i % 16, y, i / 16), "{},{y},{}", i % 16, i / 16);
+            }
+        }
+    }
+}

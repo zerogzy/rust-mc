@@ -8,7 +8,7 @@ use crate::{BlockState, Error};
 
 #[derive(Clone, Debug)]
 pub struct NoiseRouter {
-    functions: [Function; 8],
+    pub(crate) functions: [Function; 8],
 }
 
 impl NoiseRouter {

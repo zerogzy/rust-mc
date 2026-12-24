@@ -537,7 +537,7 @@ fn solid_surface_not_below_full() {
 // 场景：和整列生成的一致
 #[test]
 fn band_matches_whole_column() {
-    band_matches(&chunks());
+    band_matches(|seed| generator(seed, true), &chunks());
 }
 
 // 场景：和整列生成的一致（石柱、冰山高出地表很多的地方，和地表起伏大的一片）
@@ -545,12 +545,16 @@ fn band_matches_whole_column() {
 fn band_matches_where_surface_grows() {
     let area = |seed, x, z| (0..100).map(move |i| (seed, x - 5 + i % 10, z - 5 + i / 10));
     let near: Vec<_> = area(12345, -624, -224).chain(area(0, -160, 176)).chain(area(-4172144997902289642, 250, 1500)).collect();
-    band_matches(&near);
+    band_matches(|seed| generator(seed, true), &near);
+    // 放大化的地形起伏最大，预估的高度离实际最远
+    let settings = data().noise_settings("amplified").unwrap().without_caves().unwrap();
+    let amplified = ChunkGenerator::new(data(), settings, MultiNoiseBiomeSource::overworld(), 12345).unwrap();
+    band_matches(|_| &amplified, &area(12345, 0, 0).chain(area(12345, 300, -200)).collect::<Vec<_>>());
 }
 
-fn band_matches(chunks: &[(i64, i32, i32)]) {
+fn band_matches<'a>(generator: impl Fn(i64) -> &'a ChunkGenerator + Sync, chunks: &[(i64, i32, i32)]) {
     let parts = parallel(chunks, |&(seed, cx, cz)| {
-        let g = generator(seed, true);
+        let g = generator(seed);
         let stone = g.settings().default_block;
         let (whole, band) = (g.generate(cx, cz), g.generate_band(cx, cz));
         let (low, high) = (band.min_y(), band.min_y() + band.height());
