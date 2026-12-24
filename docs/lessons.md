@@ -306,3 +306,9 @@
 - 现象：mod-menus 合并 mod-item-actions，5 个文件的冲突解完就提交并推送（`3081e91`），接着才跑 `cargo check`，报 `item_use.rs` 类型对不上。提交已经推了，只能再补一个提交（`b6e19e3`），`3081e91` 单独编译不过，CI 在它上面也失败。
 - 原因：两个变更各改了一头：mod-menus 把 `Edits::open_menu` 从 `Option<IVec3>` 改成 `Option<Menu>`，mod-item-actions 新写的 `item_use.rs` 还按旧类型用。两处不在同一个文件，git 不报冲突，只有编译才看得出来。
 - 做法：`git merge` 解完冲突先不提交，跑 `cargo check --workspace --all-targets`，过了再提交合并、再推送；要改的一起放进合并提交。冲突按"两边都留"解时，另看属性有没有丢：一串 `#[cfg(test)] mod x;` 两边并起来，接缝处会少一个 `#[cfg(test)]`（同一天合并 mod-config-commands 时遇到）。
+
+## 2026-12-24 合回的命令串在一起，合并失败了还接着删了锁和远端分支
+
+- 现象：mod-menus 合回 main 时，把合并、推送、删分支、删 `merge.lock` 写在一次调用里。`git merge --no-ff ... -F -` 报 `could not read file '-'`，合并没做，后面的命令照样执行：推送推的是没变的 main，远端的变更分支和锁都删了，锁马上被下一个会话拿走。本地分支还在，没丢东西；和对方说好以后才补推。
+- 原因：`git commit -F -` 能从标准输入读说明，`git merge -F` 不能。以为开头写了 `set -e` 出错就会停，实际没有停（原因没查）。
+- 做法：合并说明先写进文件再 `-F <文件>`。合并、推送、删分支、删锁分开做，每步看到结果再做下一步；删锁之前先 `git fetch`，确认 `origin/main` 的顶端就是自己的合并提交。
