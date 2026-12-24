@@ -143,3 +143,16 @@ debug 客户端带 `--offscreen --preset 上次` 截了 `carry:block`、`carry:b
 - **不装 carryon 时已经搬着东西的存档**：`CarryData` 照常读写（没改）。`interact.rs` 里放下走在 `has_mod` 判断前面，所以照样能放下（测试 `without_carryon_carried_chest_can_be_placed`）；只是手上什么都不画。结论：不坏档，没问题。
 - **Carry On 的变换和字节码**：用 javap 抽查 `CarryRenderHelper.applyEntityTransformations`，-3.1、-0.65、1.666、9.9、10、0.08、0.1、0.7 都和 `apply_entity_transformations` 对得上；`setYRot`、`setYHeadRot`、`setXRot` 清零在 `draw_entity` 里也有。结论：没问题。
 - **格式**：`camera.rs` 删掉 `hold` 赋值时把下一句挤到了同一行，`hand.rs` 写成了 `let a =if`。只改空白，不改行为，顺手改了（单独提交）。
+
+## 7.6 端到端（release，`afb9e5a`）
+
+`cargo build --release --workspace`，client.exe 10:28（构建 10:25 开始），拿 `e2e.lock`（截图）后跑，全部带 `--offscreen --preset 上次`。
+
+- 现有的截图自测：`tools\模组接口\窗户截图检查.py`、`appleskin截图检查.py` 都通过，退出码 0，品红色像素 0。
+- 1.4 那 5 个测试视图，和 `before2\` 的对照逐张看过：
+  - `carry:block`（第一人称搬箱子）：没有手，箱子在胸前，位置大小和对照一样。对照左下角的碎屑是那次运行偶然出现的。
+  - `carry:block3`、`carry:beast3`（背后看）：和对照一样，背后看不到搬着的东西，两手往前端着。
+  - `carry:block5`（正面看）：箱子在胸前、两手端着；比对照高一点（5.5 已解释：26.3 的层从模型根算起）。
+  - `carry:beast`（第一人称搬羊）：没有手，羊在胸前，比对照稍远、稍低（1.3、5.5 已解释：jar 的平移和老写法不同）。
+  - 截图里没有品红色，没有用户名之类的个人信息。
+- **按键设置页没截成**：`--ui-test in:keys`（进世界后打开）和 `--ui-test keys`（标题菜单上直接打开）都等到 180 秒、90 秒超时，按 PID 结束。现有的截图条件要求"已经进世界，并且到了第 60 刻"：`in:` 页面一打开游戏就暂停，刻数不再走；标题菜单上的页面根本不进世界。所以现有工具截不了菜单页，和本变更无关。要截就得改 `main.rs` 里截图的条件，这是共享文件，又在收尾阶段，不改。"按键设置里有 Carry On 的分类"由场景测试 `carry_key_in_keybinds_page` 覆盖（打开按键页，断言有 Carry On 的分类和按键），记 debt。
