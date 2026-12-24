@@ -160,6 +160,8 @@ struct Lower<'a> {
     /// 全局量的初值：声明的次序、语句
     init: Vec<(usize, Vec<St>)>,
     ctx: Ctx,
+    /// 函数调用、全局量的初值、结构体成员套了几层
+    depth: u32,
     next: u32,
     /// 算过的实参类型，键是语法树里的地址（`unit` 不动，地址不变）
     types: HashMap<*const Expr, Ty>,
@@ -183,6 +185,7 @@ pub fn lower(unit: &Unit, setup: &Setup) -> Res<Module> {
         impure: HashSet::new(),
         init: Vec::new(),
         ctx: Ctx::new(Ty::Void),
+        depth: 0,
         next: 0,
         types: HashMap::new(),
     };
@@ -215,6 +218,9 @@ pub fn lower(unit: &Unit, setup: &Setup) -> Res<Module> {
     Ok(l.m)
 }
 
+/// 函数一个调一个、全局量的初值一个用一个、结构体一层套一层，最多这么多层：都是递归处理的，再深会爆栈。
+const MAX_CHAIN: u32 = 256;
+
 fn unsupported<T>(pos: Pos, what: impl Into<String>) -> Res<T> {
     Err(Fail { pos: Some(pos), message: what.into(), unsupported: true })
 }
@@ -225,6 +231,17 @@ fn promote(a: Scalar, b: Scalar) -> Scalar {
 }
 
 impl Lower<'_> {
+    /// 往里走一层。
+    fn deeper<T>(&mut self, pos: Pos, f: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
+        if self.depth >= MAX_CHAIN {
+            return fail(pos, "函数调用、初值或结构体套得太深");
+        }
+        self.depth += 1;
+        let r = f(self);
+        self.depth -= 1;
+        r
+    }
+
     // ───────────────────────── 变量和语句 ─────────────────────────
 
     /// 输出里不重复的名字。
@@ -478,7 +495,7 @@ impl Lower<'_> {
 
     fn base_type(&mut self, t: &TypeRef) -> Res<Ty> {
         if let Some(i) = self.structs.get(&t.name).copied() {
-            return Ok(Ty::Struct(self.struct_type(i)?));
+            return Ok(Ty::Struct(self.deeper(t.pos, |l| l.struct_type(i))?));
         }
         match Ty::builtin(&t.name) {
             Some(t) => Ok(t),
@@ -605,7 +622,7 @@ impl Lower<'_> {
             self.globals.insert(name.clone(), None);
             // 初值在全局的环境里算，看不到函数里的名字
             let saved = std::mem::replace(&mut self.ctx, Ctx::new(Ty::Void));
-            let r = self.global(name, o, pos);
+            let r = self.deeper(pos, |l| l.global(name, o, pos));
             let code = std::mem::replace(&mut self.ctx, saved).code.concat();
             let (order, e) = r?;
             if !code.is_empty() {
@@ -862,8 +879,11 @@ impl Lower<'_> {
     /// 内置的一小段 GLSL。
     fn snippet(&mut self, source: &str) -> Res<Ex> {
         let e = parse_expr(source)?;
-        // 函数里的名字不会是 gl_、iris_ 开头，不会串
-        self.ex(&e)
+        // 只用内置函数，包里有同名的也不用它的；里面的名字都是 gl_、iris_ 开头，不会串
+        let funcs = std::mem::take(&mut self.funcs);
+        let r = self.ex(&e);
+        self.funcs = funcs;
+        r
     }
 
     /// 内置量。读一次和读几次一样，所以缓存。
@@ -1764,7 +1784,7 @@ impl Lower<'_> {
         let f = &self.unit.functions[index];
         let ret = self.ty(&f.ret)?;
         let saved = std::mem::replace(&mut self.ctx, Ctx::new(ret.clone()));
-        let r = self.function(f, &key.1);
+        let r = self.deeper(pos, |l| l.function(f, &key.1));
         let ctx = std::mem::replace(&mut self.ctx, saved);
         let params = r?;
         let mut body = ctx.code.concat();
@@ -2477,3 +2497,51 @@ const NAMES: &[&str] = &[
     "gl_NormalMatrix", "gl_Position", "gl_FragCoord", "gl_FragDepth", "gl_Fog", "gl_PointSize", "gl_VertexID", "gl_InstanceID",
     "gl_FrontFacing", "gl_BackColor", "gl_FrontSecondaryColor", "gl_BackSecondaryColor", "gl_ClipVertex", "dhMaterialId",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::include::{Line, Text};
+
+    fn run(source: &str, stage: Stage) -> Res<Module> {
+        let lines = source.lines().enumerate().map(|(i, l)| Line { text: l.into(), file: "a".into(), line: i as u32 + 1 }).collect();
+        let (overridden, custom) = (BTreeSet::new(), BTreeMap::new());
+        let setup = Setup { stage, family: Family::Geometry, shadow: false, overridden: &overridden, custom: &custom };
+        lower(&parse(&Text { lines })?, &setup)
+    }
+
+    /// 1 万层的调用链、初值链、结构体链报错，不爆栈。
+    #[test]
+    fn long_chains_are_errors() {
+        const N: usize = 10_000;
+        let chain = |first: &str, step: &dyn Fn(usize) -> String, main: &str| {
+            format!("{first}\n{}void main() {{ gl_FragColor = vec4({main}); }}", (1..N).map(step).collect::<String>())
+        };
+        let last = N - 1;
+        let cases = [
+            chain("float f0(float x) { return x; }", &|i| format!("float f{i}(float x) {{ return f{}(x) + 1.0; }}\n", i - 1), &format!("f{last}(1.0)")),
+            chain("uniform float viewWidth;\nfloat g0 = viewWidth;", &|i| format!("float g{i} = g{} + 1.0;\n", i - 1), &format!("g{last}")),
+            chain("struct S0 { float x; };", &|i| format!("struct S{i} {{ S{} a; }};\n", i - 1), &format!("S{last}[1](S{last}(1)).length()")),
+        ];
+        for c in cases {
+            let e = run(&c, Stage::Fragment).err().map(|e| e.message);
+            assert_eq!(e.as_deref(), Some("函数调用、初值或结构体套得太深"));
+        }
+    }
+
+    /// 200 层是正常的。
+    #[test]
+    fn moderate_chains_are_fine() {
+        let f: String = (1..200).map(|i| format!("float f{i}(float x) {{ return f{}(x) + 1.0; }}\n", i - 1)).collect();
+        let s = format!("float f0(float x) {{ return x; }}\n{f}void main() {{ gl_FragColor = vec4(f199(1.0)); }}");
+        assert_eq!(run(&s, Stage::Fragment).map(|m| m.funcs.len()).map_err(|e| e.message), Ok(201));
+    }
+
+    /// 包里自己写了 transpose 时，内置量里的 transpose 还是内置的。
+    #[test]
+    fn builtin_snippets_ignore_pack_functions() {
+        let s = "mat4 transpose(mat4 m) { return m; }\nvoid main() { gl_Position = gl_ModelViewMatrixTranspose * gl_Vertex; }";
+        let m = run(s, Stage::Vertex).map_err(|e| e.message).unwrap();
+        assert_eq!(m.funcs.len(), 1, "只有 main");
+    }
+}
