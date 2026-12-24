@@ -1,6 +1,6 @@
 //! 场景测试：能力 mod-effects 里要客户端的那些（openspec 变更 mod-effects-particles，任务 3.1）。
 //!
-//! 规格 `openspec/changes/mod-effects-particles/specs/mod-effects/spec.md`。每个测试函数上方的注释按
+//! 规格 `openspec/specs/mod-effects/spec.md`。每个测试函数上方的注释按
 //! 「能力 / 需求 / 场景名」写。sim 这一层的场景在 `crates/sim/tests/scenario_mod_effects.rs`。
 //!
 //! 约定：
