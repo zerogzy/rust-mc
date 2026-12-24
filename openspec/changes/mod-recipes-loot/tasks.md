@@ -43,7 +43,7 @@
 
 ## 6. 试点 jar
 
-- [ ] 6.1 主代理写 `crates/sim/tests/jar_recipes_loot.rs`：「Macaw 的 960 条」「Macaw 的战利品表」，加进 `tools/ci/test.ps1` 的本机清单；8 个 jar 从 `rust-mc-wt\jars\` 复制到 `run/mods/`。不派子代理：数量要对着 jar 核。验证：`cargo test -p sim --test jar_recipes_loot` 通过；临时挪走一个 jar 时失败，信息里有缺的文件名和 `run/mods`。提交。
+- [x] 6.1 主代理写 `crates/sim/tests/jar_recipes_loot.rs`：「Macaw 的 960 条」「Macaw 的战利品表」，加进 `tools/ci/test.ps1` 的本机清单；8 个 jar 从 `rust-mc-wt\jars\` 复制到 `run/mods/`。不派子代理：数量要对着 jar 核。验证：`cargo test -p sim --test jar_recipes_loot` 通过；临时挪走一个 jar 时失败，信息里有缺的文件名和 `run/mods`。提交。
 
 ## 7. 收尾
 
