@@ -1,0 +1,607 @@
+//! net-transport 的场景测试：「保护」「压测」两个需求。
+
+mod common;
+
+use std::io::{ErrorKind, Read};
+use std::net::TcpStream;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use common::*;
+use net::netsim::{Conditions, UdpRelay};
+use net::{
+    Channel, CloseReason, ConnectError, Connection, Limits, Listener, Message, Net, NetConfig, RejectCode, Scheme,
+    SendError, TRANSPORT_VERSION,
+};
+use tokio_tungstenite::tungstenite::{self, WebSocket};
+
+// ---- 自己拼字节的 WebSocket 客户端（线路格式见 design.md D12） ----
+
+const FRAME_HANDSHAKE: u8 = 0;
+const FRAME_RELIABLE: u8 = 1;
+/// 可靠块的标志位：这条消息的最后一块、这条消息压缩过。
+const LAST: u8 = 1;
+const COMPRESSED: u8 = 2;
+/// 可靠块的内容最多这么长。
+const CHUNK: usize = 16 * 1024;
+
+fn is_timeout(e: &std::io::Error) -> bool {
+    matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut)
+}
+
+/// 读一次，最多等 50 毫秒，返回对端是不是已经断开了。
+fn tcp_closed(s: &mut TcpStream) -> bool {
+    s.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    match s.read(&mut [0; 256]) {
+        Ok(n) => n == 0,
+        Err(e) => !is_timeout(&e),
+    }
+}
+
+fn wait_tcp_closed(s: &mut TcpStream, end: Instant, what: &str) {
+    while !tcp_closed(s) {
+        assert!(Instant::now() < end, "{what}：一直没有被断开");
+    }
+}
+
+struct Raw(WebSocket<TcpStream>);
+
+impl Raw {
+    /// 只做到 WebSocket 升级完成，不发握手数据。
+    fn upgrade(port: u16) -> Raw {
+        let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream.set_read_timeout(Some(LONG)).unwrap();
+        stream.set_write_timeout(Some(LONG)).unwrap();
+        let (ws, _) = tungstenite::client(format!("ws://127.0.0.1:{port}/"), stream)
+            .unwrap_or_else(|e| panic!("WebSocket 升级失败：{e}"));
+        Raw(ws)
+    }
+
+    /// 升级并完成握手。
+    fn connect(port: u16) -> Raw {
+        let mut raw = Raw::upgrade(port);
+        let mut hello = vec![FRAME_HANDSHAKE];
+        hello.extend_from_slice(b"RMCN");
+        hello.extend_from_slice(&TRANSPORT_VERSION.to_le_bytes());
+        hello.push(0); // Hello
+        hello.extend_from_slice(&(8u32 << 20).to_le_bytes());
+        hello.extend_from_slice(&(VERSION.len() as u16).to_le_bytes());
+        hello.extend_from_slice(VERSION.as_bytes());
+        hello.extend_from_slice(&0u32.to_le_bytes());
+        raw.send(hello);
+        let reply = raw.0.read().expect("没有收到握手的回答").into_data();
+        assert_eq!(&reply[..5], b"\0RMCN", "回答不是握手数据");
+        assert_eq!(reply[7], 1, "回答不是 Welcome");
+        raw
+    }
+
+    fn send(&mut self, frame: Vec<u8>) {
+        self.0.send(tungstenite::Message::Binary(frame.into())).expect("发不出去");
+    }
+
+    /// 读到连接断开为止，中间收到的帧（ping、bye）不管。
+    fn wait_disconnected(&mut self, end: Instant, what: &str) {
+        self.0.get_ref().set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        loop {
+            match self.0.read() {
+                Ok(tungstenite::Message::Close(_)) => return,
+                Ok(_) => {}
+                Err(tungstenite::Error::Io(e)) if is_timeout(&e) => {}
+                Err(_) => return,
+            }
+            assert!(Instant::now() < end, "{what}：一直没有被断开");
+        }
+    }
+}
+
+fn reliable_frame(channel: u8, flags: u8, body: &[u8]) -> Vec<u8> {
+    let mut f = vec![FRAME_RELIABLE, channel, flags];
+    f.extend_from_slice(body);
+    f
+}
+
+/// 一条单块的压缩消息：声明的解压后长度，加压缩数据。
+fn compressed_frame(declared: u32, data: &[u8]) -> Vec<u8> {
+    let mut body = declared.to_le_bytes().to_vec();
+    body.extend_from_slice(data);
+    reliable_frame(0, LAST | COMPRESSED, &body)
+}
+
+/// 手拼的合法 zstd 帧（RFC 8878），解压后是 `len` 个 `byte`，`len` 不超过 128 KiB。
+fn zstd_repeat(byte: u8, len: u32) -> Vec<u8> {
+    assert!(len <= 128 * 1024);
+    let mut v = 0xFD2F_B528u32.to_le_bytes().to_vec();
+    v.push(0xA0); // 内容长度占 4 字节，单段
+    v.extend_from_slice(&len.to_le_bytes());
+    let block = 1 | 1 << 1 | len << 3; // 最后一块，类型是重复一个字节
+    v.extend_from_slice(&block.to_le_bytes()[..3]);
+    v.push(byte);
+    v
+}
+
+// ---- 两端都用正常接口时的小辅助 ----
+
+fn ws_port(l: &Listener) -> u16 {
+    l.ws_addr().unwrap().port()
+}
+
+fn accept(l: &Listener) -> Box<dyn Connection> {
+    l.accept_timeout(LONG).expect("服务端没有接到连接")
+}
+
+/// 两个方向各发一条，确认连接是好的。
+fn check_alive(a: &dyn Connection, b: &dyn Connection, what: &str) {
+    for (from, to) in [(a, b), (b, a)] {
+        send(from, Channel::Reliable(3), what.as_bytes().to_vec());
+        let (ch, m) = recv(to);
+        assert_eq!((ch, &m[..]), (Channel::Reliable(3), what.as_bytes()), "{what}：收到的不对");
+    }
+}
+
+/// 新连一个正常的客户端，确认能用。
+fn check_new_client(l: &Listener, kind: Kind, what: &str) {
+    let c = connect(l, kind, client_config()).unwrap_or_else(|e| panic!("{what}：{kind:?} 新客户端连不上：{e}"));
+    let s = accept(l);
+    check_alive(&*c, &*s, what);
+}
+
+// ---- 保护 ----
+
+/// net-transport / 保护 / 握手超时
+#[test]
+fn handshake_timeout() {
+    let mut c = server_config();
+    c.handshake_timeout = Duration::from_millis(500);
+    let l = listen(c);
+    let port = ws_port(&l);
+
+    let tcp_start = Instant::now();
+    let mut silent = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let ws_start = Instant::now();
+    let mut upgraded = Raw::upgrade(port);
+
+    for kind in NETWORK {
+        check_new_client(&l, kind, "有人卡在握手时");
+    }
+
+    let limit = Duration::from_secs(3);
+    wait_tcp_closed(&mut silent, tcp_start + limit, "只连 TCP 的");
+    let took = tcp_start.elapsed();
+    assert!(took < limit, "只连 TCP 的过了 {took:?} 才断开");
+    assert!(took >= Duration::from_millis(450), "没到握手时限就断开了：{took:?}");
+
+    upgraded.wait_disconnected(ws_start + limit, "升级后不发握手");
+    assert!(ws_start.elapsed() < limit, "升级后不发握手的过了 {:?} 才断开", ws_start.elapsed());
+    assert!(l.try_accept().is_none(), "没握手的不该出现在 try_accept 里");
+}
+
+/// net-transport / 保护 / 正在握手的太多
+#[test]
+fn too_many_handshakes() {
+    let mut c = server_config();
+    c.max_handshakes = 2;
+    // 比整个测试都长：第 3 个断开只能是因为上限，前 2 个也不会自己超时腾出位置。
+    c.handshake_timeout = Duration::from_secs(120);
+    let l = listen(c);
+    let port = ws_port(&l);
+    let open = || TcpStream::connect(("127.0.0.1", port)).unwrap();
+
+    let mut first = [open(), open()];
+    let mut third = open();
+    wait_tcp_closed(&mut third, Instant::now() + Duration::from_secs(1), "第 3 个");
+    for (i, s) in first.iter_mut().enumerate() {
+        assert!(!tcp_closed(s), "第 {} 个没超过上限，不该断开", i + 1);
+    }
+
+    drop(first);
+    // 服务端要过一会儿才知道前 2 个断开了，外面看不到，只能连到连上为止；这期间只会是连不上，不会是别的错误。
+    wait_until("前 2 个断开后正常的客户端能连上", LONG, || match connect(&l, Kind::Ws, client_config()) {
+        Ok(c) => {
+            check_alive(&*c, &*accept(&l), "前 2 个断开后");
+            true
+        }
+        Err(ConnectError::AllFailed(_)) => false,
+        Err(e) => panic!("不该是这个错误：{e}"),
+    });
+    for kind in NETWORK {
+        check_new_client(&l, kind, "位置空出来以后");
+    }
+}
+
+/// net-transport / 保护 / 连接数上限
+#[test]
+fn connection_limit() {
+    for kind in ALL {
+        let mut c = server_config();
+        c.max_connections = 2;
+        let l = listen(c);
+        let open = || {
+            let c = connect(&l, kind, client_config()).unwrap_or_else(|e| panic!("{kind:?} 连不上：{e}"));
+            (c, accept(&l))
+        };
+        let check_full = || match connect(&l, kind, client_config()) {
+            Err(ConnectError::Rejected { code, .. }) => assert_eq!(code, RejectCode::Full, "{kind:?}"),
+            Err(e) => panic!("{kind:?} 应该得到 Full 拒绝，得到的是：{e}"),
+            Ok(_) => panic!("{kind:?} 超过上限还连上了"),
+        };
+
+        let (c1, s1) = open();
+        let (c2, s2) = open();
+        check_full();
+        assert!(l.try_accept().is_none(), "{kind:?} 被拒绝的不该出现在 try_accept 里");
+        check_alive(&*c2, &*s2, "拒绝第三个以后");
+
+        c1.close("走了");
+        assert_eq!(wait_closed(&*s1), CloseReason::Remote("走了".into()), "{kind:?}");
+        drop((c1, s1));
+        wait_until("连接数减到 1", LONG, || l.connection_count() == 1);
+
+        let (c3, s3) = open();
+        check_alive(&*c3, &*s3, "空出位置后新连的");
+        check_full();
+    }
+}
+
+const SMALL_LIMIT: usize = 64 * 1024;
+
+fn small_message_server() -> net::ServerConfig {
+    let mut c = server_config();
+    c.limits.max_message = SMALL_LIMIT;
+    c
+}
+
+/// net-transport / 保护 / 消息太大（正常接口）
+#[test]
+fn too_large_by_api() {
+    for kind in ALL {
+        let p = pair_with(kind, small_message_server(), client_config());
+        let ch = Channel::Reliable(0);
+        match p.client.try_send(ch, random_bytes(1, SMALL_LIMIT + 1).into()) {
+            Err(SendError::TooLarge { max }) => assert_eq!(max, SMALL_LIMIT, "{kind:?}"),
+            other => panic!("{kind:?} 应该返回 TooLarge，得到的是 {other:?}"),
+        }
+        // 刚好到上限的发得出去，说明连接还在，被拒的那条也没有发出去。
+        let max = random_bytes(2, SMALL_LIMIT);
+        send(&*p.client, ch, max.clone());
+        let (got_ch, got) = recv(&*p.server);
+        assert_eq!(got_ch, ch, "{kind:?}");
+        assert!(got == max, "{kind:?} 刚好 64 KiB 的消息内容变了");
+        check_alive(&*p.client, &*p.server, "TooLarge 以后");
+    }
+}
+
+/// net-transport / 保护 / 消息太大（改过的客户端）
+#[test]
+fn too_large_by_modified_client() {
+    let other = pair_with(Kind::Ws, small_message_server(), client_config());
+    let l = &other.listener;
+    let over = SMALL_LIMIT as u32 + 1;
+    let chunk = vec![7; CHUNK];
+    // 块加起来的那种不发「最后一块」：服务端要边收边查，不能等收完。
+    let mut chunks = vec![reliable_frame(0, 0, &chunk); SMALL_LIMIT / CHUNK];
+    chunks.push(reliable_frame(0, 0, &[7]));
+    let cases = [
+        ("压缩消息声明的长度超限", vec![compressed_frame(over, &zstd_repeat(7, over))]),
+        ("各块加起来超限", chunks),
+    ];
+    for (what, frames) in cases {
+        let mut raw = Raw::connect(ws_port(l));
+        let server = accept(l);
+        // 先发刚好到上限的，确认拼的帧是对的，断开只因为超限。
+        raw.send(compressed_frame(SMALL_LIMIT as u32, &zstd_repeat(7, SMALL_LIMIT as u32)));
+        let (_, m) = recv(&*server);
+        assert!(m == vec![7; SMALL_LIMIT], "{what}：刚好到上限的压缩消息内容不对");
+
+        for f in frames {
+            raw.send(f);
+        }
+        let reason = wait_closed(&*server);
+        assert!(matches!(reason, CloseReason::Protocol(_)), "{what}：原因应该是 Protocol，得到 {reason:?}");
+        raw.wait_disconnected(Instant::now() + LONG, what);
+        check_alive(&*other.client, &*other.server, what);
+    }
+}
+
+/// 发 600 KB 不可压缩数据，返回从开始发到收齐用的时间。
+fn time_600_kb(kind: Kind, server: Limits, client: Limits) -> Duration {
+    const PART: usize = 10_000;
+    let mut s = server_config();
+    s.limits = server;
+    let mut c = client_config();
+    c.limits = client;
+    let p = pair_with(kind, s, c);
+    let data = random_bytes(3, 600_000);
+    let start = Instant::now();
+    for part in data.chunks(PART) {
+        send(&*p.client, Channel::Reliable(0), part.to_vec());
+    }
+    let mut got = Vec::with_capacity(data.len());
+    while got.len() < data.len() {
+        got.extend_from_slice(&recv(&*p.server).1);
+    }
+    let took = start.elapsed();
+    assert!(got == data, "{kind:?} 限速时内容变了");
+    took
+}
+
+fn check_rate(kind: Kind, server: Limits, client: Limits) {
+    let took = time_600_kb(kind, server, client);
+    assert!(
+        took >= Duration::from_millis(1500) && took <= Duration::from_secs(10),
+        "{kind:?} 限 200 KB/s 发 600 KB 用了 {took:?}，应该在 1.5 到 10 秒之间"
+    );
+}
+
+fn send_limited() -> Limits {
+    Limits { send_rate: Some(200_000), ..Limits::default() }
+}
+
+fn recv_limited() -> Limits {
+    Limits { recv_rate: Some(200_000), ..Limits::default() }
+}
+
+/// net-transport / 保护 / 限速（发送方限，QUIC）。600 KB 按 200 KB/s 本来就要 3 秒左右，下面三个也是。
+#[test]
+fn send_rate_quic() {
+    check_rate(Kind::Quic, Limits::default(), send_limited());
+}
+
+/// net-transport / 保护 / 限速（发送方限，WebSocket）
+#[test]
+fn send_rate_ws() {
+    check_rate(Kind::Ws, Limits::default(), send_limited());
+}
+
+/// net-transport / 保护 / 限速（只在接收方限，QUIC）
+#[test]
+fn recv_rate_quic() {
+    check_rate(Kind::Quic, recv_limited(), Limits::default());
+}
+
+/// net-transport / 保护 / 限速（只在接收方限，WebSocket）
+#[test]
+fn recv_rate_ws() {
+    check_rate(Kind::Ws, recv_limited(), Limits::default());
+}
+
+/// net-transport / 保护 / 坏帧
+#[test]
+fn bad_frames() {
+    let other = pair(Kind::Ws);
+    let l = &other.listener;
+    let good = zstd_repeat(9, 2000);
+    let mut broken = good.clone();
+    broken[0] ^= 0xFF;
+    let max = Limits::default().max_message as u32;
+    let cases = [
+        ("空帧", vec![]),
+        ("不认识的帧类型", vec![200, 1, 2, 3]),
+        ("通道号刚好超出范围", reliable_frame(net::RELIABLE_CHANNELS, LAST, b"x")),
+        ("通道号 255", reliable_frame(255, LAST, b"x")),
+        ("压缩数据的开头不对", compressed_frame(2000, &broken)),
+        ("压缩数据缺了结尾", compressed_frame(2000, &good[..good.len() - 1])),
+        ("压缩消息连长度都不全", reliable_frame(0, LAST | COMPRESSED, &[1, 2])),
+        ("声明的长度到上限，实际只有 2000", compressed_frame(max, &good)),
+        ("声明的长度是 u32 最大值，实际只有 2000", compressed_frame(u32::MAX, &good)),
+        ("声明 2000，实际解出 100000", compressed_frame(2000, &zstd_repeat(9, 100_000))),
+    ];
+    for (what, frame) in cases {
+        let mut raw = Raw::connect(ws_port(l));
+        let server = accept(l);
+        // 先发好的，确认握手和帧格式没拼错，断开只因为后面那一帧。
+        raw.send(reliable_frame(0, LAST, b"ok"));
+        assert_eq!(&recv(&*server).1[..], b"ok", "{what}");
+        raw.send(compressed_frame(2000, &good));
+        assert!(recv(&*server).1 == vec![9; 2000], "{what}：好的压缩消息内容不对");
+
+        raw.send(frame);
+        let reason = wait_closed(&*server);
+        assert!(matches!(reason, CloseReason::Protocol(_)), "{what}：原因应该是 Protocol，得到 {reason:?}");
+        raw.wait_disconnected(Instant::now() + LONG, what);
+        check_alive(&*other.client, &*other.server, what);
+        check_new_client(l, Kind::Ws, what);
+    }
+}
+
+// ---- 压测 ----
+
+/// 一个线程轮询全部连接，收到什么就在同一条通道上发回去。丢掉时线程收掉。
+struct EchoServer {
+    stop: Arc<AtomicBool>,
+    /// 服务端现在的连接数，线程每轮更新。
+    count: Arc<AtomicUsize>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl EchoServer {
+    fn start(listener: Listener) -> EchoServer {
+        let stop = Arc::new(AtomicBool::new(false));
+        let count = Arc::new(AtomicUsize::new(0));
+        let (stop2, count2) = (stop.clone(), count.clone());
+        let thread = std::thread::spawn(move || {
+            // 每条连接带着一条还没发回去的消息（发送队列满的时候）。
+            let mut conns: Vec<(Box<dyn Connection>, Option<(Channel, Message)>)> = Vec::new();
+            while !stop2.load(Ordering::Relaxed) {
+                while let Some(c) = listener.try_accept() {
+                    conns.push((c, None));
+                }
+                conns.retain_mut(|(c, pending)| echo(&**c, pending));
+                count2.store(listener.connection_count(), Ordering::Relaxed);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        EchoServer { stop, count, thread: Some(thread) }
+    }
+
+    fn count(&self) -> usize {
+        self.count.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for EchoServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        let result = self.thread.take().unwrap().join();
+        if !std::thread::panicking() {
+            result.expect("回显线程崩了");
+        }
+    }
+}
+
+/// 把现在能收到的都发回去；连接关了返回 `false`。
+fn echo(c: &dyn Connection, pending: &mut Option<(Channel, Message)>) -> bool {
+    loop {
+        let (ch, m) = match pending.take() {
+            Some(p) => p,
+            None => match c.try_recv() {
+                Ok(Some(p)) => p,
+                Ok(None) => return true,
+                Err(_) => return false,
+            },
+        };
+        match c.try_send(ch, m) {
+            Ok(()) => {}
+            Err(SendError::Full(m)) => {
+                *pending = Some((ch, m));
+                return true;
+            }
+            Err(SendError::Closed) => return false,
+            Err(e) => panic!("回显发不出去：{e}"),
+        }
+    }
+}
+
+const ROUNDS: usize = 50;
+
+/// 第 `client` 个客户端的第 `i` 条消息，各条都不一样。
+fn load_message(client: usize, i: usize, reliable: bool) -> Vec<u8> {
+    let len = if reliable { i * 60 } else { i * 10 };
+    let mut v = vec![client as u8, i as u8, reliable as u8];
+    v.extend(random_bytes((client * ROUNDS + i) as u64, len));
+    v
+}
+
+struct Bot {
+    conn: Box<dyn Connection>,
+    sent: usize,
+    reliable: usize,
+    unreliable: usize,
+}
+
+/// net-transport / 压测 / 一百个连接。规格给 30 秒；100 次握手加 10000 条消息，可能超过 2 秒。
+#[test]
+fn hundred_connections() {
+    // 用自己的 `Net`：100 个握手会占满网络线程，共用 `NET` 会把 `handshake_timeout` 里限时 500 毫秒的握手挤超时。最先声明，最后丢掉。
+    let net = Net::new(NetConfig::default()).unwrap();
+    let mut c = server_config();
+    // 100 个同时握手，默认上限 64 会把多出来的直接断开。
+    c.max_handshakes = 128;
+    let l = net.listen(with_binds(c)).unwrap();
+    let quic = target(Scheme::Quic, l.quic_addr().unwrap().port());
+    let ws = target(Scheme::Ws, ws_port(&l));
+    let server = EchoServer::start(l);
+
+    let start = Instant::now();
+    let limit = Duration::from_secs(30);
+    let mut pending: Vec<_> = (0..100)
+        .map(|i| {
+            let t = if i % 2 == 0 { &quic } else { &ws };
+            let mut c = client_config();
+            c.quic_timeout = limit;
+            c.ws_timeout = limit;
+            (i, net.connect(vec![t.clone()], c))
+        })
+        .collect();
+    let mut bots: Vec<Option<Bot>> = (0..100).map(|_| None).collect();
+    loop {
+        pending.retain_mut(|(i, p)| match p.try_take() {
+            None => true,
+            Some(Ok(conn)) => {
+                bots[*i] = Some(Bot { conn, sent: 0, reliable: 0, unreliable: 0 });
+                false
+            }
+            Some(Err(e)) => panic!("第 {i} 个连不上：{e}"),
+        });
+        for (i, b) in bots.iter_mut().enumerate() {
+            let Some(b) = b else { continue };
+            if b.sent < ROUNDS {
+                // 总共不到 80 KB，远小于队列上限，不会满。
+                for (ch, reliable) in [(Channel::Reliable(1), true), (Channel::Unreliable, false)] {
+                    b.conn
+                        .try_send(ch, load_message(i, b.sent, reliable).into())
+                        .unwrap_or_else(|e| panic!("第 {i} 个发不出去：{e}"));
+                }
+                b.sent += 1;
+            }
+            while let Some((ch, m)) = b.conn.try_recv().unwrap_or_else(|e| panic!("第 {i} 个断了：{e}")) {
+                let m = m.into_bytes();
+                if ch == Channel::Unreliable {
+                    assert!(m[..] == load_message(i, m[1] as usize, false), "第 {i} 个的不可靠消息内容变了");
+                    b.unreliable += 1;
+                } else {
+                    assert_eq!(ch, Channel::Reliable(1));
+                    assert!(m[..] == load_message(i, b.reliable, true), "第 {i} 个的第 {} 条可靠消息不对", b.reliable);
+                    b.reliable += 1;
+                }
+            }
+        }
+        let done =
+            bots.iter().flatten().filter(|b| b.sent == ROUNDS && b.reliable == ROUNDS && b.unreliable > 0).count();
+        if done == bots.len() {
+            break;
+        }
+        assert!(start.elapsed() < limit, "30 秒内只有 {done} 个连接收齐，还有 {} 个没连上", pending.len());
+        std::thread::sleep(Duration::from_millis(1));
+    }
+
+    wait_until("服务端数到 100 条连接", LONG, || server.count() == 100);
+    for b in bots.iter().flatten() {
+        b.conn.close("");
+    }
+    drop(bots);
+    wait_until("服务端连接数回到 0", LONG, || server.count() == 0);
+}
+
+/// net-transport / 压测 / 坏网络上可靠通道照样对。丢包后要等重传、拥塞窗口变小，可能超过 2 秒。
+#[test]
+fn reliable_over_bad_network() {
+    let l = listen(server_config());
+    let relay = UdpRelay::start(
+        l.quic_addr().unwrap(),
+        Conditions {
+            delay: Duration::from_millis(20),
+            jitter: Duration::from_millis(10),
+            loss: 0.05,
+            reorder: 0.05,
+            seed: 7,
+            ..Conditions::default()
+        },
+    )
+    .unwrap();
+    let mut c = client_config();
+    c.quic_timeout = LONG; // 握手的包也会丢
+    let client = connect_to(vec![target(Scheme::Quic, relay.addr().port())], c).unwrap();
+    let server = accept(&l);
+
+    let message = |i: usize| {
+        let mut v = (i as u32).to_le_bytes().to_vec();
+        v.extend(random_bytes(i as u64, i * 37 % 2000));
+        v
+    };
+    let ch = Channel::Reliable(5);
+    for i in 0..500 {
+        send(&*client, ch, message(i));
+    }
+    for i in 0..500 {
+        let (got_ch, m) = recv(&*server);
+        assert_eq!(got_ch, ch);
+        assert!(m[..] == message(i), "第 {i} 条的次序或内容不对");
+    }
+
+    // 确认真的走了坏网络。
+    let stats = client.stats();
+    assert!(stats.rtt.is_some_and(|t| t >= Duration::from_millis(40)), "往返时间不对：{:?}", stats.rtt);
+    assert!(stats.loss.is_some_and(|x| x > 0.0), "一个包也没有丢：{:?}", stats.loss);
+}
