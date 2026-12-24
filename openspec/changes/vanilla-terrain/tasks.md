@@ -48,5 +48,5 @@
 - [x] 7.2 改后的 `bench_hooks`、`--bench` 和 1.1 比。验证：不慢到 1.5 倍，写进 `bench.md`。
 - [x] 7.3 原版的出生点搜索：砍掉，记在 `debt.md`。
 - [x] 7.4 自查，写 `review.md`、`debt.md`；跑展示清单 16 个视图。验证：逐张看过。
-- [ ] 7.5 合 `origin/main`，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过。
-- [ ] 7.6 拿 `merge.lock`，归档，合回 main（2026-12-25 22:00 到 2026-12-26 06:36 之间不合），删分支，写收尾说明。
+- [x] 7.5 合 `origin/main`，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过（`aa204af`）。
+- [x] 7.6 拿 `merge.lock`，归档，合回 main（2026-12-25 22:00 到 2026-12-26 06:36 之间不合），删分支，写收尾说明。
