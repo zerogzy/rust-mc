@@ -1148,6 +1148,8 @@ impl App {
                 "item-be-play:eat" => self.eat_play_start(),
                 // 柜台试玩（mod-item-blockentity 5.4）：item-be-play:<open|dig>
                 m if m.starts_with("item-be-play:") => self.be_play_start(&m["item-be-play:".len()..]),
+                // 漏斗和模组菜单试玩（mod-menus 6.1）：mod-menus-play:<hopper|menu>
+                m if m.starts_with("mod-menus-play:") => self.be_play_start(&m["mod-menus-play:".len()..]),
                 // 交互试玩（mod-interaction-events 10.6）：interaction-play:<carry|hit|toss>
                 m if m.starts_with("interaction-play:") => self.interaction_play_start(&m["interaction-play:".len()..]),
                 // 全部方块各放一个（每种一格，隔一格），检查形状用。
