@@ -34,6 +34,7 @@
 | 窗户原 jar 和移植版一致 | 注册的内容一致 | jar `windows_registry_matches_port` |
 | | 每个状态的形状一致 | jar `windows_shapes_match_port` |
 | | 放置和右键一致 | jar `windows_operations_match_port` |
+| | （规格没列）旋转、镜像后的状态一致 | jar `windows_turns_match_port` |
 | 活板门和小径直接能用 | 活板门注册齐 | jar `trapdoors_registered` |
 | | 活板门能放能开 | jar `trapdoors_place_and_open` |
 | | 小径注册齐 | jar `paths_registered` |
