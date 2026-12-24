@@ -2642,6 +2642,11 @@ impl Screen {
         self.hovered(mx, my)
     }
 
+    /// 第 i 格的纵坐标（从界面上沿往下量）。
+    pub(super) fn slot_y(&self, i: usize) -> f32 {
+        self.slots.get(i).map_or(0.0, |s| s.2)
+    }
+
     pub(super) fn slot_stack(&self, inv: &Inventory, i: usize) -> Slot {
         self.slots.get(i).and_then(|s| self.get(inv, s.0))
     }
