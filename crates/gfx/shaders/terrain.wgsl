@@ -82,8 +82,10 @@ const BIG: u32 = 0x80000000u;
 
 // 哪一级的哪块能画，见 cover.inc。
 @group(0) @binding(17) var<storage, read> cover: array<u32>;
-// 方块贴图第二张：一张贴图数组最多 2048 层，层号 ≥ 2048 的在这里
+// 方块贴图第二、三、四张：一张贴图数组最多 2048 层，层号每过 2048 换下一张
 @group(0) @binding(18) var tex2: texture_2d_array<f32>;
+@group(0) @binding(23) var tex3: texture_2d_array<f32>;
+@group(0) @binding(24) var tex4: texture_2d_array<f32>;
 
 // ---- 物体（船），见 gfx/src/terrain.rs 的 BodyDraw ----
 // 区段元数据第 14 字 = 物体编号 + 1（0 = 地形），第 15 字 = 船舱光照页 + 1。
@@ -629,6 +631,12 @@ fn snap_uv(uv: vec2<f32>, size: f32, du: vec2<f32>, dv: vec2<f32>) -> vec2<f32> 
 
 fn sample_nearest(uv: vec2<f32>, layer: u32, du: vec2<f32>, dv: vec2<f32>) -> vec4<f32> {
     if layer >= 2048u {
+        if layer >= 6144u {
+            return textureSampleGrad(tex4, samp, snap_uv(uv, 16.0, du, dv), layer - 6144u, du, dv);
+        }
+        if layer >= 4096u {
+            return textureSampleGrad(tex3, samp, snap_uv(uv, 16.0, du, dv), layer - 4096u, du, dv);
+        }
         return textureSampleGrad(tex2, samp, snap_uv(uv, 16.0, du, dv), layer - 2048u, du, dv);
     }
     return textureSampleGrad(tex, samp, snap_uv(uv, 16.0, du, dv), layer, du, dv);
