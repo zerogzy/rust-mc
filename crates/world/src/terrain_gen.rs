@@ -102,12 +102,31 @@ pub enum Terrain {
     Earth(Box<Planet>),
 }
 
+/// 测试用的地面：不下载地球数据，每一格都是 `ground`，柯本气候代号都是 `code`；其余走真实地球的代码
+/// （openspec 变更 mod-worldgen，design.md D8）。
+#[derive(Clone, Copy, Debug)]
+pub struct Stub {
+    pub ground: Ground,
+    pub code: &'static str,
+}
+
+impl Stub {
+    /// 地面在 `top`（最高的实心方块的 y）、表层是 `id`、没有水和植被的平地。
+    pub fn flat(top: i32, id: BlockId, code: &'static str) -> Self {
+        Self { ground: Ground { top, id, fill: STONE, water: -1, cover: 0, sea: false }, code }
+    }
+}
+
 /// 真实地球 + 上面长的东西。
 pub struct Planet {
     pub earth: Earth,
     /// 这些列不长自然的树和花草（加入植被以前的老存档里玩家动过的地方）。
     bare: HashSet<(i32, i32)>,
     plots: Mutex<Plots>,
+    /// 模组的地物；没有模组加地物时是 None。
+    rules: Option<Arc<crate::worldgen::Rules>>,
+    /// 测试用的平地：换掉 `earth` 的地面和气候。
+    stub: Option<Stub>,
 }
 
 /// 一列的地面和树根；旁边的列长树冠时也要用，所以留着。
@@ -115,6 +134,8 @@ struct Plot {
     ground: [Ground; 256],
     trees: Vec<flora::Tree>,
     zone: flora::Zone,
+    /// 气候带，按这一列的最低处算（模组的地物用）。
+    band: crate::climate::Band,
 }
 
 #[derive(Default)]
@@ -127,6 +148,19 @@ struct Plots {
 const PLOTS: usize = 6000;
 
 impl Planet {
+    fn new(earth: Earth, bare: HashSet<(i32, i32)>, table: Option<Arc<crate::worldgen::Table>>, generated: &crate::generated::Generated, stub: Option<Stub>) -> Self {
+        let rules = table.map(|t| Arc::new(crate::worldgen::Rules::new(t, generated)));
+        Self { earth, bare, plots: Default::default(), rules, stub }
+    }
+
+    /// n×n 个格子的地面，每格 step 宽。None = 数据还在下载。
+    fn cells(&self, x0: i32, z0: i32, step: i32, n: usize) -> Option<Vec<Ground>> {
+        match self.stub {
+            Some(s) => Some(vec![s.ground; n * n]),
+            None => Some(self.earth.cells(x0, z0, step, n)?.iter().map(ground).collect()),
+        }
+    }
+
     fn plot(&self, cx: i32, cz: i32) -> Option<Arc<Plot>> {
         {
             let mut p = self.plots.lock().unwrap();
@@ -137,9 +171,9 @@ impl Planet {
                 return Some(e.1.clone());
             }
         }
-        let cells = self.earth.cells(cx * 16, cz * 16, 1, 16)?;
-        let ground: [Ground; 256] = std::array::from_fn(|i| ground(&cells[i]));
-        let code = self.earth.climate_or_sea(cx as f64 * 16.0 + 8.0, cz as f64 * 16.0 + 8.0);
+        let cells = self.cells(cx * 16, cz * 16, 1, 16)?;
+        let ground: [Ground; 256] = std::array::from_fn(|i| cells[i]);
+        let code = self.code(cx * 16, cz * 16);
         let mut trees = Vec::new();
         if !self.near_bare(cx, cz) && ground.iter().any(|g| g.cover != 0) {
             let g0 = |v: i32| v.div_euclid(flora::GRID);
@@ -152,7 +186,9 @@ impl Planet {
                 }
             }
         }
-        let plot = Arc::new(Plot { ground, trees, zone: flora::zone(code) });
+        let low = ground.iter().map(|g| g.top).min().unwrap_or(0);
+        let band = crate::climate::Band::of(&crate::climate::Climate::koppen(code, self.earth.p.scale), low);
+        let plot = Arc::new(Plot { ground, trees, zone: flora::zone(code), band });
         let mut p = self.plots.lock().unwrap();
         p.tick += 1;
         let now = p.tick;
@@ -189,10 +225,17 @@ impl Planet {
         let mut col = build(&own.ground, edge.min().unwrap());
         col.tops = Some(std::array::from_fn(|i| around[i].as_ref().unwrap().ground.iter().map(|g| g.top).min().unwrap() as i16));
         let bare = col.sections.iter().enumerate().fold(0, |m, (i, s)| m | ((s.is_some() && !buried(s)) as u128) << i);
-        self.ore(&mut col, cx, cz, bare | open);
+        let wrote = match &self.rules {
+            Some(r) => self.features(r, &mut col, &around, (cx, cz), bare | open)?,
+            None => {
+                self.ore(&mut col, cx, cz, bare | open);
+                Vec::new()
+            }
+        };
         if !self.bare.contains(&(cx, cz)) {
             grow_plants(&mut col, &own, cx, cz);
         }
+        put_features(&mut col, wrote.iter().filter(|w| w.0));
         // 各列看到的树都按同一个顺序放，交叠的地方才会一致
         let mut trees: Vec<flora::Tree> = around.iter().flatten().flat_map(|p| p.trees.iter().copied()).filter(|t| {
             let r = flora::REACH;
@@ -225,6 +268,7 @@ impl Planet {
         if !self.bare.contains(&(cx, cz)) {
             pepper_tree(&mut col, &own, cx, cz);
         }
+        put_features(&mut col, wrote.iter().filter(|w| !w.0));
         Some(col)
     }
 
@@ -234,8 +278,35 @@ impl Planet {
         }
     }
 
-    /// 远景用：某一点的柯本气候。
+    /// 装了带地物的模组时：放引擎的矿（去掉模组删的）、模组的矿，跑自定义地物。返回自定义地物写在露着的区段里的方块
+    /// （在草木之前吗, 列内下标, 方块），花草和树放好以后由 [`put_features`] 写；落在共用石头区段里的记在 `Column::mods` 里。
+    fn features(&self, rules: &Arc<crate::worldgen::Rules>, col: &mut Column, around: &[Option<Arc<Plot>>; 9], c: (i32, i32), which: u128) -> Option<Vec<(bool, u32, BlockId)>> {
+        let tops = col.tops?;
+        let r = rules.reach();
+        let mut plots = Vec::new();
+        for dz in -r..=r {
+            for dx in -r..=r {
+                plots.push(match (dx.abs() | dz.abs()) <= 1 {
+                    true => around[((dz + 1) * 3 + dx + 1) as usize].clone()?,
+                    false => self.plot(c.0 + dx, c.1 + dz)?,
+                });
+            }
+        }
+        let ground = crate::worldgen::Grounds { at: c, r, cols: plots.iter().map(|p| &p.ground).collect() };
+        let mut mods = rules.column(c, std::array::from_fn(|i| around[i].as_ref().unwrap().band));
+        crate::ore::fill_without(col, c.0, c.1, self.lode(), &tops, which, &mods.no_ore());
+        mods.ores(col, c, self.lode(), which, Some(&ground));
+        let (late, now): (Vec<_>, Vec<_>) = mods.customs(&tops, c, self.lode(), &ground).into_iter().partition(|w| buried(&col.sections[(w.1 >> 12) as usize]));
+        mods.keep(late.into_iter().map(|(_, k, id)| (k, id)).collect());
+        col.mods = Some(Arc::new(mods));
+        Some(now)
+    }
+
+    /// 某一点的柯本气候。
     pub fn code(&self, x: i32, z: i32) -> &'static str {
+        if let Some(s) = self.stub {
+            return s.code;
+        }
         self.earth.climate_or_sea((x >> 4) as f64 * 16.0 + 8.0, (z >> 4) as f64 * 16.0 + 8.0)
     }
 
@@ -247,6 +318,22 @@ impl Planet {
 
     pub fn cleared(&self, x: i32, z: i32) -> bool {
         self.near_bare(x >> 4, z >> 4)
+    }
+}
+
+/// 写自定义地物的方块。两格高的草被顶掉一半，另一半也没了。
+fn put_features<'a>(col: &mut Column, cells: impl Iterator<Item = &'a (bool, u32, BlockId)>) {
+    for &(_, k, id) in cells {
+        let (x, y, z) = ((k & 15) as usize, (k >> 8) as i32, (k >> 4 & 15) as usize);
+        let old = col.get(x, y, z);
+        if old != AIR && !reg().state(old).flag(blocks::flag::SOLID_RENDER) {
+            for (half, other) in [("lower", y + 1), ("upper", y - 1)] {
+                if reg().is(old, "half", half) && reg().same_block(col.get(x, other, z), old) {
+                    col.set(x, other, z, AIR);
+                }
+            }
+        }
+        col.set(x, y, z, id);
     }
 }
 
@@ -326,8 +413,8 @@ impl Terrain {
     pub fn biomes(&self, x: i32, z: i32) -> Option<u16> {
         use biome::*;
         let Terrain::Earth(e) = self else { return Some(CLAY_PAN) };
-        let g = ground(e.earth.cells(x, z, 1, 1)?.first()?);
-        let code = e.earth.climate_or_sea(x as f64, z as f64);
+        let g = *e.cells(x, z, 1, 1)?.first()?;
+        let code = if e.stub.is_some() { e.code(x, z) } else { e.earth.climate_or_sea(x as f64, z as f64) };
         let wet = g.water > g.top;
         let mut t = 0;
         if wet && g.sea {
@@ -357,22 +444,44 @@ impl Terrain {
         Some(t)
     }
 
-    /// `bare` = 不长自然植被的列。
+    /// 测试用的平地（[`Stub`]），带给定的地物表和"哪些列已经生成过"。
+    pub fn stub(stub: Stub, table: Option<Arc<crate::worldgen::Table>>, generated: &crate::generated::Generated) -> Self {
+        // 只用它的参数（矿的种子、比例），不会去下载
+        let earth = Earth::new(earth::Params { lat: 30.0, lon: 100.0, scale: 1.0 });
+        Terrain::Earth(Box::new(Planet::new(earth, HashSet::new(), table, generated, Some(stub))))
+    }
+
+    /// `bare` = 不长自然植被的列。没有模组的地物（地图工具用；世界用 [`Terrain::with_features`]）。
     pub fn earth(e: Earth, bare: impl IntoIterator<Item = (i32, i32)>) -> Self {
-        Terrain::Earth(Box::new(Planet { earth: e, bare: bare.into_iter().collect(), plots: Default::default() }))
+        Self::with_features(e, bare, None, &Default::default())
+    }
+
+    /// 真实地球，带模组的地物表；`generated` = 以前生成过的列，里面只放那时候有的地物。
+    pub fn with_features(e: Earth, bare: impl IntoIterator<Item = (i32, i32)>, table: Option<Arc<crate::worldgen::Table>>, generated: &crate::generated::Generated) -> Self {
+        Terrain::Earth(Box::new(Planet::new(e, bare.into_iter().collect(), table, generated, None)))
+    }
+
+    /// 现在有哪些模组的地物（记进 `generated.json`）；没有是空的。
+    pub fn feature_set(&self) -> crate::generated::Set {
+        match self {
+            Terrain::Flat => Vec::new(),
+            Terrain::Earth(e) => e.rules.as_ref().map(|r| r.set()).unwrap_or_default(),
+        }
     }
 
     /// n×n 个格子，每格 step 宽，取格子中间那一点。None = 数据还在下载。
     pub fn grounds(&self, x0: i32, z0: i32, step: i32, n: usize) -> Option<Vec<Ground>> {
         match self {
             Terrain::Flat => Some(vec![FLAT; n * n]),
-            Terrain::Earth(e) => Some(e.earth.cells(x0, z0, step, n)?.iter().map(ground).collect()),
+            Terrain::Earth(e) => e.cells(x0, z0, step, n),
         }
     }
 
     /// 叫人先去下这一片完整方块要用的数据（边长 n 格）。
     pub fn prefetch(&self, x0: i32, z0: i32, n: usize) {
-        if let Terrain::Earth(e) = self {
+        if let Terrain::Earth(e) = self
+            && e.stub.is_none()
+        {
             e.earth.want(x0, z0, 1, n);
         }
     }
@@ -381,6 +490,7 @@ impl Terrain {
     pub fn sketch(&self, x0: i32, z0: i32, step: i32, n: usize) -> Option<Vec<Ground>> {
         match self {
             Terrain::Flat => Some(vec![FLAT; n * n]),
+            Terrain::Earth(e) if e.stub.is_some() => e.cells(x0, z0, step, n),
             Terrain::Earth(e) => Some(e.earth.sketch(x0, z0, step, n)?.iter().map(ground).collect()),
         }
     }
@@ -404,7 +514,15 @@ impl Terrain {
     pub fn unearth(&self, col: &mut Column, cx: i32, cz: i32, which: u128) -> u128 {
         let Terrain::Earth(e) = self else { return 0 };
         let which = col.sections.iter().enumerate().fold(0, |m, (i, s)| m | (which >> i & 1 & buried(s) as u128) << i);
-        e.ore(col, cx, cz, which);
+        match (col.mods.clone(), col.tops) {
+            // 共用的石头区段离地面至少 3 格，四周没有空气，不用地形（mod-worldgen design.md D4）
+            (Some(m), Some(tops)) => {
+                crate::ore::fill_without(col, cx, cz, e.lode(), &tops, which, &m.no_ore());
+                m.ores(col, (cx, cz), e.lode(), which, None);
+                m.unbury(col, which);
+            }
+            _ => e.ore(col, cx, cz, which),
+        }
         which
     }
 

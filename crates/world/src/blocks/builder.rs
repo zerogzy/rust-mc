@@ -99,6 +99,8 @@ pub struct BlockProps {
     pub light: u8,
     /// 模组的类继承的原版类链（`StainedGlassPaneBlock>IronBarsBlock>…`），接在 `ModBlock` 后面；空的是直接继承 `Block`。
     pub extends: &'static str,
+    /// 类名就是 `extends`，不加 `ModBlock`：引擎按这个原版类派发（见 [`BlockProps::engine_class`]）。
+    pub engine: bool,
 }
 
 impl Default for BlockProps {
@@ -123,6 +125,7 @@ impl Default for BlockProps {
             jump_factor: 1.0,
             light: 0,
             extends: "",
+            engine: false,
         }
     }
 }
@@ -138,6 +141,13 @@ impl BlockProps {
     /// （design.md D4）。
     pub fn extends(mut self, chain: &'static str) -> Self {
         self.extends = chain;
+        self
+    }
+
+    /// 方块就是原版类 `chain` 的一个实例（`new TrapDoorBlock(...)`），或者它的子类：放置、右键、形状更新、红石走引擎里这个类现有的
+    /// 行为，子类重写了的方法由 `BlockBehaviour::overrides` 说明（openspec 变更 compat-bridge，design.md D8）。
+    pub fn engine_class(mut self, chain: &'static str) -> Self {
+        (self.extends, self.engine) = (chain, true);
         self
     }
 
@@ -367,6 +377,11 @@ pub struct StateView<'a> {
 }
 
 impl<'a> StateView<'a> {
+    /// 相对方块第一个状态的偏移（0 是默认状态）。
+    pub fn index(&self) -> usize {
+        self.index as usize
+    }
+
     /// 属性 `prop` 的值；没有这个属性是 None。
     pub fn get(&self, prop: &str) -> Option<&'static str> {
         let p = self.props.iter().find(|p| p.name == prop)?;
@@ -391,6 +406,18 @@ pub struct Shapes {
     pub outline: Vec<Box6>,
     pub collision: Vec<Box6>,
     pub occlusion: Vec<Box6>,
+}
+
+/// 注册时一个状态的全部内容（[`Builder::block_with`]）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StateInfo {
+    pub shapes: Shapes,
+    /// 挡光多少，None = 按形状算（见 [`Builder::block_lit`]）。
+    pub dampen: Option<u8>,
+    /// 发光等级。
+    pub light: u8,
+    /// 流体，写法同 [`State::fluid`]。
+    pub fluid: u8,
 }
 
 #[cfg(test)]
@@ -511,6 +538,14 @@ impl Builder {
     /// [`State::fluid`]，0 = 没有）。挡光 None 照 26.3 的默认算法：遮挡形状是整格（`isSolidRender`）挡 15，否则轮廓
     /// 不是整格又没有流体（`propagatesSkylightDown`）挡 0，再否则挡 1。
     pub fn block_lit(&mut self, id: Identifier, props: &BlockProps, shapes: &mut dyn FnMut(&StateView) -> (Shapes, Option<u8>, u8)) -> Result<BlockId, String> {
+        self.block_with(id, props, &mut |s| {
+            let (shapes, dampen, fluid) = shapes(s);
+            StateInfo { shapes, dampen, light: props.light, fluid }
+        })
+    }
+
+    /// 同 [`Self::block_lit`]，发光也按状态给（26.3 `lightLevel(ToIntFunction<BlockState>)`），不看 `props.light`。
+    pub fn block_with(&mut self, id: Identifier, props: &BlockProps, info: &mut dyn FnMut(&StateView) -> StateInfo) -> Result<BlockId, String> {
         if self.reg.registered_block(id.as_str()).is_some() {
             return Err(format!("方块 {id} 重复注册"));
         }
@@ -541,7 +576,7 @@ impl Builder {
         // 形状对每个状态算一次（design.md D4）；遮挡、挡光、支撑面照 26.3 BlockStateBase.initCache 的默认算法算好
         let mut states = Vec::with_capacity(count as usize);
         for i in 0..count {
-            let (s, dampen, fluid) = shapes(&StateView { props: &list, index: i });
+            let StateInfo { shapes: s, dampen, light, fluid } = info(&StateView { props: &list, index: i });
             let collision: &[Box6] = if props.collision { &s.collision } else { &[] };
             let mut flags = 0;
             // canOcclude 为假时遮挡形状是空的
@@ -592,14 +627,14 @@ impl Builder {
                 flags |= flag::LAVA_IGNITES;
             }
             let (collision, outline) = (self.shape(collision)?, self.shape(&s.outline)?);
-            states.push(State { block: at, collision, outline, light: props.light, dampen, flags, fluid, liquid: super::fluids::kind_of(fluid), occ, sturdy, special: 0 });
+            states.push(State { block: at, collision, outline, light, dampen, flags, fluid, liquid: super::fluids::kind_of(fluid), occ, sturdy, special: 0 });
         }
         self.reg.states.extend(states);
         let s = props.sound.unwrap_or(SoundType::STONE);
         self.reg.blocks.push(Block {
             name: id.as_str(),
             ident: id,
-            class: if props.extends.is_empty() { "ModBlock" } else { Box::leak(format!("ModBlock>{}", props.extends).into_boxed_str()) },
+            class: if props.engine { props.extends } else if props.extends.is_empty() { "ModBlock" } else { Box::leak(format!("ModBlock>{}", props.extends).into_boxed_str()) },
             props: list,
             base,
             count,

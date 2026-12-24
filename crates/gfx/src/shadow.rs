@@ -110,7 +110,7 @@ fn cascade_matrix(light: Vec3, cam: DVec3, r: f32) -> Mat4 {
 }
 
 impl ShadowMap {
-    pub fn new(gpu: &Gpu, (faces, metas, cover, bodies): (&Buffer, &Buffer, &Buffer, &Buffer), cut: (&Buffer, &Buffer, [vk::ImageView; 3], vk::Sampler)) -> Result<Self, vk::Result> {
+    pub fn new(gpu: &Gpu, (faces, metas, cover, bodies): (&Buffer, &Buffer, &Buffer, &Buffer), cut: (&Buffer, &Buffer, ([vk::ImageView; crate::textures::MAX_PARTS], vk::ImageView), vk::Sampler)) -> Result<Self, vk::Result> {
         let dev = &gpu.device;
         use vk::BufferUsageFlags as U;
         let uniforms = Buffer::new(gpu, STRIDE * CASCADES as u64 * 2, U::UNIFORM_BUFFER, Location::Upload)?;
@@ -163,13 +163,13 @@ impl ShadowMap {
                 vk::DescriptorSetLayoutBinding::default().binding(binding).descriptor_type(ty).descriptor_count(1).stage_flags(vk::ShaderStageFlags::ALL)
             };
             use vk::DescriptorType as T;
-            let bindings = [b(0, T::UNIFORM_BUFFER_DYNAMIC), b(1, T::STORAGE_BUFFER), b(2, T::STORAGE_BUFFER), b(3, T::STORAGE_BUFFER), b(4, T::STORAGE_BUFFER), b(5, T::STORAGE_BUFFER), b(6, T::STORAGE_BUFFER), b(7, T::SAMPLED_IMAGE), b(8, T::SAMPLED_IMAGE), b(9, T::SAMPLER), b(10, T::STORAGE_BUFFER), b(11, T::SAMPLED_IMAGE), b(12, T::STORAGE_BUFFER)];
+            let bindings = [b(0, T::UNIFORM_BUFFER_DYNAMIC), b(1, T::STORAGE_BUFFER), b(2, T::STORAGE_BUFFER), b(3, T::STORAGE_BUFFER), b(4, T::STORAGE_BUFFER), b(5, T::STORAGE_BUFFER), b(6, T::STORAGE_BUFFER), b(7, T::SAMPLED_IMAGE), b(8, T::SAMPLED_IMAGE), b(9, T::SAMPLER), b(10, T::STORAGE_BUFFER), b(11, T::SAMPLED_IMAGE), b(12, T::STORAGE_BUFFER), b(13, T::SAMPLED_IMAGE), b(14, T::SAMPLED_IMAGE)];
             let set_layout = dev.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings), None)?;
             let pool = dev.create_descriptor_pool(
                 &vk::DescriptorPoolCreateInfo::default().max_sets(1).pool_sizes(&[
                     vk::DescriptorPoolSize { ty: T::UNIFORM_BUFFER_DYNAMIC, descriptor_count: 1 },
                     vk::DescriptorPoolSize { ty: T::STORAGE_BUFFER, descriptor_count: 8 },
-                    vk::DescriptorPoolSize { ty: T::SAMPLED_IMAGE, descriptor_count: 3 },
+                    vk::DescriptorPoolSize { ty: T::SAMPLED_IMAGE, descriptor_count: 5 },
                     vk::DescriptorPoolSize { ty: T::SAMPLER, descriptor_count: 1 },
                 ]),
                 None,
@@ -182,7 +182,7 @@ impl ShadowMap {
             let bd = sb(bodies);
             let (q, mt) = (sb(cut.0), sb(cut.1));
             let im = |view: vk::ImageView| [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: view, image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL }];
-            let (t16, t64, t2) = (im(cut.2[0]), im(cut.2[1]), im(cut.2[2]));
+            let ([t16, t2, t3, t4], t64) = (cut.2.0.map(im), im(cut.2.1));
             let sm = [vk::DescriptorImageInfo { sampler: cut.3, image_view: vk::ImageView::null(), image_layout: vk::ImageLayout::UNDEFINED }];
             let w = |binding: u32, ty: T| vk::WriteDescriptorSet::default().dst_set(set).dst_binding(binding).descriptor_type(ty);
             dev.update_descriptor_sets(
@@ -199,6 +199,8 @@ impl ShadowMap {
                     w(9, T::SAMPLER).image_info(&sm),
                     w(10, T::STORAGE_BUFFER).buffer_info(&cv),
                     w(11, T::SAMPLED_IMAGE).image_info(&t2),
+                    w(13, T::SAMPLED_IMAGE).image_info(&t3),
+                    w(14, T::SAMPLED_IMAGE).image_info(&t4),
                     w(12, T::STORAGE_BUFFER).buffer_info(&bd),
                 ],
                 &[],

@@ -30,6 +30,8 @@ struct Kind {
     /// 每区块几条（高山的：每格高几条）。
     count: f32,
     spread: Spread,
+    /// `ROWS` 的第几行（按位）。
+    row: u64,
 }
 
 impl Kind {
@@ -52,46 +54,60 @@ impl Kind {
     }
 }
 
+/// 引擎里的矿：(对应的原版放置地物, 方块, 大小, 每区块几条, 分布)。模组可以按原版的放置名去掉（`neoforge:remove_features`）；
+/// 沉浸工程、通用机械的没有原版名，去不掉。去掉的按行号记在 u64 里，不能超过 64 行。
+const ROWS: &[(&str, &str, u32, f32, Spread)] = &[
+    ("minecraft:ore_coal_lower", "coal_ore", 17, 20.0, Tent(0.0, 192.0)),
+    ("minecraft:ore_coal_upper", "coal_ore", 17, 0.16, Hill(80.0)),
+    ("minecraft:ore_iron_middle", "iron_ore", 9, 10.0, Tent(-24.0, 56.0)),
+    ("minecraft:ore_iron_small", "iron_ore", 4, 10.0, Even(-64.0, 72.0)),
+    ("minecraft:ore_iron_upper", "iron_ore", 9, 0.3, Hill(80.0)),
+    ("minecraft:ore_copper", "copper_ore", 10, 16.0, Tent(-16.0, 112.0)),
+    ("minecraft:ore_gold", "gold_ore", 9, 4.0, Tent(-64.0, 32.0)),
+    ("minecraft:ore_gold_lower", "gold_ore", 9, 0.5, Even(-64.0, -48.0)),
+    ("minecraft:ore_redstone", "redstone_ore", 8, 4.0, Even(-64.0, 15.0)),
+    ("minecraft:ore_redstone_lower", "redstone_ore", 8, 8.0, Tent(-96.0, -32.0)),
+    ("minecraft:ore_lapis", "lapis_ore", 7, 2.0, Tent(-32.0, 32.0)),
+    ("minecraft:ore_lapis_buried", "lapis_ore", 7, 4.0, Even(-64.0, 64.0)),
+    ("minecraft:ore_diamond", "diamond_ore", 4, 7.0, Tent(-144.0, 16.0)),
+    ("minecraft:ore_diamond_medium", "diamond_ore", 8, 2.0, Even(-64.0, -4.0)),
+    ("minecraft:ore_diamond_large", "diamond_ore", 12, 1.0 / 9.0, Tent(-144.0, 16.0)),
+    ("minecraft:ore_diamond_buried", "diamond_ore", 8, 4.0, Tent(-144.0, 16.0)),
+    ("minecraft:ore_emerald", "emerald_ore", 3, 0.2, Hill(160.0)),
+    // 沉浸工程（IEServerConfig.Ores.VeinType 的默认值；不管露没露在空气里）
+    ("", "ore_aluminum", 6, 16.0, Tent(32.0, 112.0)),
+    ("", "ore_lead", 8, 12.0, Tent(-32.0, 80.0)),
+    ("", "ore_silver", 9, 10.0, Tent(-48.0, 32.0)),
+    ("", "ore_nickel", 5, 7.0, Even(-64.0, 24.0)),
+    ("", "ore_nickel", 6, 11.0, Tent(-120.0, -8.0)),
+    ("", "ore_uranium", 4, 9.0, Tent(-64.0, -16.0)),
+    // 通用机械（OreType 的默认值）。锇矿上层原版在 y 72 到顶、每区块 65 条：按高山表层算，平均每格高 0.24 条
+    ("", "tin_ore", 4, 14.0, Tent(-20.0, 94.0)),
+    ("", "tin_ore", 9, 12.0, Tent(-32.0, 72.0)),
+    ("", "osmium_ore", 7, 0.24, Hill(160.0)),
+    ("", "osmium_ore", 9, 6.0, Tent(-32.0, 56.0)),
+    ("", "osmium_ore", 4, 8.0, Even(-64.0, 64.0)),
+    ("", "uranium_ore", 4, 4.0, Tent(-64.0, 8.0)),
+    ("", "uranium_ore", 9, 7.0, Tent(-88.0, -8.0)),
+    ("", "fluorite_ore", 5, 5.0, Even(-64.0, 23.0)),
+    ("", "fluorite_ore", 13, 3.0, Tent(-64.0, 4.0)),
+    ("", "lead_ore", 9, 8.0, Tent(-88.0, 64.0)),
+];
+const _: () = assert!(ROWS.len() <= 64);
+
 static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
-    let t: &[(&str, u32, f32, Spread)] = &[
-        ("coal_ore", 17, 20.0, Tent(0.0, 192.0)),
-        ("coal_ore", 17, 0.16, Hill(80.0)),
-        ("iron_ore", 9, 10.0, Tent(-24.0, 56.0)),
-        ("iron_ore", 4, 10.0, Even(-64.0, 72.0)),
-        ("iron_ore", 9, 0.3, Hill(80.0)),
-        ("copper_ore", 10, 16.0, Tent(-16.0, 112.0)),
-        ("gold_ore", 9, 4.0, Tent(-64.0, 32.0)),
-        ("gold_ore", 9, 0.5, Even(-64.0, -48.0)),
-        ("redstone_ore", 8, 4.0, Even(-64.0, 15.0)),
-        ("redstone_ore", 8, 8.0, Tent(-96.0, -32.0)),
-        ("lapis_ore", 7, 2.0, Tent(-32.0, 32.0)),
-        ("lapis_ore", 7, 4.0, Even(-64.0, 64.0)),
-        ("diamond_ore", 4, 7.0, Tent(-144.0, 16.0)),
-        ("diamond_ore", 8, 2.0, Even(-64.0, -4.0)),
-        ("diamond_ore", 12, 1.0 / 9.0, Tent(-144.0, 16.0)),
-        ("diamond_ore", 8, 4.0, Tent(-144.0, 16.0)),
-        ("emerald_ore", 3, 0.2, Hill(160.0)),
-        // 沉浸工程（IEServerConfig.Ores.VeinType 的默认值；不管露没露在空气里）
-        ("ore_aluminum", 6, 16.0, Tent(32.0, 112.0)),
-        ("ore_lead", 8, 12.0, Tent(-32.0, 80.0)),
-        ("ore_silver", 9, 10.0, Tent(-48.0, 32.0)),
-        ("ore_nickel", 5, 7.0, Even(-64.0, 24.0)),
-        ("ore_nickel", 6, 11.0, Tent(-120.0, -8.0)),
-        ("ore_uranium", 4, 9.0, Tent(-64.0, -16.0)),
-        // 通用机械（OreType 的默认值）。锇矿上层原版在 y 72 到顶、每区块 65 条：按高山表层算，平均每格高 0.24 条
-        ("tin_ore", 4, 14.0, Tent(-20.0, 94.0)),
-        ("tin_ore", 9, 12.0, Tent(-32.0, 72.0)),
-        ("osmium_ore", 7, 0.24, Hill(160.0)),
-        ("osmium_ore", 9, 6.0, Tent(-32.0, 56.0)),
-        ("osmium_ore", 4, 8.0, Even(-64.0, 64.0)),
-        ("uranium_ore", 4, 4.0, Tent(-64.0, 8.0)),
-        ("uranium_ore", 9, 7.0, Tent(-88.0, -8.0)),
-        ("fluorite_ore", 5, 5.0, Even(-64.0, 23.0)),
-        ("fluorite_ore", 13, 3.0, Tent(-64.0, 4.0)),
-        ("lead_ore", 9, 8.0, Tent(-88.0, 64.0)),
-    ];
-    t.iter().filter_map(|&(n, size, count, spread)| Some(Kind { id: reg().default_of(n)?, size, count, spread })).collect()
+    ROWS.iter().enumerate().filter_map(|(i, &(_, n, size, count, spread))| Some(Kind { id: reg().default_of(n)?, size, count, spread, row: 1 << i })).collect()
 });
+
+/// 原版放置地物 `placed` 对应哪几行（按位）；引擎里没有的是 0。
+pub(crate) fn rows_of(placed: &str) -> u64 {
+    ROWS.iter().enumerate().filter(|(_, r)| !r.0.is_empty() && r.0 == placed).fold(0, |m, (i, _)| m | 1 << i)
+}
+
+/// 反过来：这些行的原版放置名。
+pub(crate) fn names_of(rows: u64) -> Vec<&'static str> {
+    ROWS.iter().enumerate().filter(|(i, _)| rows >> i & 1 != 0).map(|(_, r)| r.0).collect()
+}
 
 /// splitmix64。
 struct Rng(u64);
@@ -120,8 +136,8 @@ struct Vein {
     seed: u64,
 }
 
-/// 中心落在这个区段里的矿脉。top = 那一列的地面。
-fn veins(seed: u64, c: IVec3, top: i32, out: &mut Vec<Vein>) {
+/// 中心落在这个区段里的矿脉。top = 那一列的地面，off = 去掉的几行（随机数照样取，别的矿不变）。
+fn veins(seed: u64, c: IVec3, top: i32, off: u64, out: &mut Vec<Vein>) {
     let y0 = c.y * 16;
     if y0 > top {
         return;
@@ -138,7 +154,7 @@ fn veins(seed: u64, c: IVec3, top: i32, out: &mut Vec<Vein>) {
             let depth = (top - at.y) as f32;
             let v = (63.0 - depth * squeeze).max(-64.0);
             let keep = r.f() < k.share(v, depth, hill);
-            if depth >= 0.0 && at.y > 0 && keep {
+            if depth >= 0.0 && at.y > 0 && keep && k.row & off == 0 {
                 out.push(Vein { id: k.id, size: k.size, at, seed: b });
             }
         }
@@ -173,6 +189,11 @@ fn lay(v: &Vein, mut put: impl FnMut(IVec3)) {
 
 /// 把矿放进这些区段（按位）。tops = 3×3 列的地面高度。放过的区段不再是共用的那份。
 pub fn fill(col: &mut Column, cx: i32, cz: i32, seed: u64, tops: &[i16; 9], which: u128) {
+    fill_without(col, cx, cz, seed, tops, which, &[0; 9]);
+}
+
+/// 同 [`fill`]，off = 3×3 列里模组去掉了哪几行（[`rows_of`]）。
+pub(crate) fn fill_without(col: &mut Column, cx: i32, cz: i32, seed: u64, tops: &[i16; 9], which: u128, off: &[u64; 9]) {
     if which == 0 {
         return;
     }
@@ -187,7 +208,7 @@ pub fn fill(col: &mut Column, cx: i32, cz: i32, seed: u64, tops: &[i16; 9], whic
     for (i, &top) in tops.iter().enumerate() {
         let (x, z) = (cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1);
         for sy in (0..SECTIONS_PER_COLUMN as i32).filter(|&sy| near >> sy & 1 != 0) {
-            veins(seed, IVec3::new(x, sy, z), top as i32, &mut list);
+            veins(seed, IVec3::new(x, sy, z), top as i32, off[i], &mut list);
         }
     }
     let o = IVec3::new(cx * 16, 0, cz * 16);
@@ -256,6 +277,28 @@ mod tests {
         assert!(per("coal_ore") > per("iron_ore") && per("iron_ore") > per("redstone_ore") && per("redstone_ore") > per("diamond_ore"));
         assert!((15.0..45.0).contains(&per("diamond_ore")));
         assert!(!count.contains_key("emerald_ore"));
+    }
+
+    /// 规格 mod-worldgen「不装模组时不变」：没有地物表时，矿和加地物以前的代码放得逐格一样。
+    /// 常量是在提交 ef5d90b（还没改矿的代码）上算出来的；按方块名字算，编号变了不影响。
+    #[test]
+    fn unchanged_without_mods() {
+        let mut h = 0xCBF2_9CE4_8422_2325u64;
+        for c in 0..64i32 {
+            // 深海底、正好一份、有深处、高山各 16 列，旁边的列高低不一
+            let top = [30, 127, 400, 900][c as usize & 3];
+            let tops: [i16; 9] = std::array::from_fn(|i| (top + i as i32 * 3) as i16);
+            let mut col = solid(top);
+            fill(&mut col, c * 5 - 100, 40 - c, 0x5EED, &tops, (1u128 << (top >> 4)) - 1);
+            for s in col.sections.iter().flatten() {
+                for &id in s.iter() {
+                    for b in reg().block(id).name.bytes() {
+                        h = (h ^ b as u64).wrapping_mul(0x100_0000_01B3);
+                    }
+                }
+            }
+        }
+        assert_eq!(h, 14962788145714475026, "矿和加地物以前不一样了");
     }
 
     #[test]

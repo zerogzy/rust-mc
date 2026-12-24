@@ -118,6 +118,8 @@ pub struct Streamer {
     open: crate::fast::Map<(i32, i32), u128>,
     /// 上次存档之后改过的区域（32×32 列）。
     pub dirty_regions: std::collections::HashSet<(i32, i32)>,
+    /// 哪些列生成过、那时有哪些地物；存档写进 `generated.json`（mod-worldgen design.md D6）。
+    pub generated: crate::generated::Generated,
     /// 正在动的方块（箱盖、钟）：不进网格，由实体那边画。
     hidden: std::collections::HashSet<[i32; 3]>,
     epoch: u64,
@@ -228,6 +230,7 @@ impl Streamer {
             edits: HashMap::new(),
             open: Default::default(),
             dirty_regions: Default::default(),
+            generated: Default::default(),
             hidden: Default::default(),
             epoch: 0,
             held: Vec::new(),
@@ -347,6 +350,7 @@ impl Streamer {
                             s.retry = Some(Instant::now() + RETRY);
                             continue;
                         };
+                        self.generated.mark((x, z));
                         // 生成的时候旁边又挖开了
                         if let Some(&m) = self.open.get(&(x, z)) {
                             unearth(&self.terrain, &mut col, (x, z), m);

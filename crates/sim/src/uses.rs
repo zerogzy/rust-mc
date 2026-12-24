@@ -3,7 +3,7 @@
 use crate::item::{Slot, Stack};
 use crate::level::{Kind, Sign, kind};
 use crate::place::{DOWN, Edits, HORIZONTAL, UP, Use, base, cycle_num, face, facing_of, from_yaw, is, num, on, tag, vec, with, withb};
-use crate::redstone::sound_set;
+use crate::redstone::{sound_set, swing_sound};
 use crate::rules::{can_harvest, rules};
 use glam::{DVec3, IVec3};
 use world::blocks::{DIR_NAMES, flag, opposite, reg};
@@ -111,6 +111,13 @@ pub struct Hand<'a> {
     pub effects: Vec<(crate::vitals::Effect, i32, u8)>,
 }
 
+impl<'a> Hand<'a> {
+    /// 只有手里的东西，别的都没有（副手的样子）。
+    pub(crate) fn new(held: &'a mut Slot, creative: bool) -> Self {
+        Hand { held, creative, hungry: true, ate: None, eye: DVec3::ZERO, give: Vec::new(), hotbar: None, seated: false, meal: None, bag: None, shift: false, say: None, hurt: (crate::vitals::Cause::InFire, 0.0), sel: usize::MAX, effects: Vec::new() }
+    }
+}
+
 impl Hand<'_> {
     fn name(&self) -> &'static str {
         self.held.map_or("", |s| s.name())
@@ -183,24 +190,34 @@ impl Edits<'_> {
     }
 
     fn use_inner(&mut self, u: &Use, h: &mut Hand) -> Did {
+        let p = u.pos;
+        let id = self.get(p);
+        if let Some(d) = self.use_kc_crop(p, id, h) {
+            return d;
+        }
+        if crate::behavior::overridden(id, crate::behavior::over::USE_ITEM_ON | crate::behavior::over::USE_WITHOUT_ITEM) {
+            return self.mod_use(u, h, id);
+        }
+        self.use_vanilla(u, h)
+    }
+
+    /// [`Self::use_inner`] 按类派发的部分；模组子类的 `super.useWithoutItem` 也走这里。
+    pub(crate) fn use_vanilla(&mut self, u: &Use, h: &mut Hand) -> Did {
         let r = reg();
         let p = u.pos;
         let id = self.get(p);
         let b = r.block(id);
         let held = h.name();
-        if let Some(d) = self.use_kc_crop(p, id, h) {
-            return d;
-        }
         match kind(id) {
             Kind::Mod => self.mod_use(u, h, id),
             Kind::Door | Kind::Trapdoor => {
-                if b.name.starts_with("iron_") {
+                if !crate::behavior::door_set(id).map_or(!b.name.starts_with("iron_"), |d| d.by_hand) {
                     return Did::Pass;
                 }
                 let now = !on(id, "open");
                 let pitch = self.pitch();
                 self.set(p, withb(id, "open", now));
-                self.lv.sound(p, format!("{}.{}", sound_set(id), if now { "open" } else { "close" }), 1.0, pitch);
+                self.lv.sound(p, swing_sound(id, now), 1.0, pitch);
                 Did::Done
             }
             Kind::Gate => {
@@ -209,7 +226,7 @@ impl Edits<'_> {
                 let s = if now && facing_of(id) == opposite(f) { face(id, f) } else { id };
                 let pitch = self.pitch();
                 self.set(p, withb(s, "open", now));
-                self.lv.sound(p, format!("{}.{}", sound_set(id), if now { "open" } else { "close" }), 1.0, pitch);
+                self.lv.sound(p, swing_sound(id, now), 1.0, pitch);
                 Did::Done
             }
             Kind::Lever => {
