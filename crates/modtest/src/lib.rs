@@ -357,10 +357,16 @@ impl Game {
             self.mobs.tick(&self.world, &env);
             // 像 client 的 Camera：打中玩家的在这里结算
             for hit in std::mem::take(&mut self.mobs.out.hits) {
-                self.player.hurt(sim::vitals::Cause::Mob(hit.0), hit.1);
+                self.hurt_player(sim::vitals::Cause::Mob(hit.0), hit.1);
                 self.struck.push(hit);
             }
         }
+    }
+
+    /// 玩家受伤（`Player::hurt_in`，看得到这局的世界）：先同步事件总线。处理器交出的命令在下一次 [`Self::tick`] 里执行。
+    pub fn hurt_player(&mut self, cause: sim::vitals::Cause, damage: f32) -> bool {
+        self.player.sync_bus(&self.lv, self.held, self.offhand, self.armor);
+        self.player.hurt_in(&self.world, cause, damage)
     }
 
     /// 杀死编号 `id` 的生物（`by_player` = 玩家杀的），返回掉出来的东西。没有这只时返回空。
@@ -482,10 +488,11 @@ impl Game {
         for _ in 0..n {
             // 像 client 的 hooks::life_tick：这一刻开始时分发受伤、死亡、重生事件（mod-interaction-events D6）
             let hurts = std::mem::take(&mut self.player.hurts);
-            let cmds = {
+            let mut cmds = self.player.take_bus_cmds();
+            cmds.extend({
                 let who = Actor { player: &self.player, held: self.held, offhand: self.offhand, armor: self.armor };
                 sim::hooks::life_events(&mut self.lv, &self.world, &mut self.life, &who, hurts)
-            };
+            });
             self.apply(cmds);
             // 再像 client 那样送达客户端消息（D12）、触发玩家每刻事件；交出的命令照 client 的路子以 Event::Cmd 放进
             // lv.events（Game 没有物品栏，测试用 take_cmds 取、要执行的自己 apply）

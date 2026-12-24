@@ -2528,7 +2528,7 @@ impl Player {
                     self.pk.ws_dcool = 1;
                     let cool = self.vitals.cooldown;
                     self.vitals.cooldown = 0;
-                    self.hurt(crate::vitals::Cause::WallSlide, 0.3);
+                    self.harm(w, crate::vitals::Cause::WallSlide, 0.3);
                     self.vitals.cooldown = cool;
                 } else {
                     self.pk.ws_dcool -= 1;

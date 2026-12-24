@@ -12,6 +12,7 @@ mod brain;
 mod effects;
 pub mod ext;
 pub mod farm;
+mod harm;
 pub mod kind;
 pub mod leash;
 mod path;
@@ -553,7 +554,10 @@ impl Mobs {
             count_alive(&self.list, &mut self.hs.tally);
         }
         let census = if now { &self.hs.tally } else { &self.hs.snap };
-        let mut ctx = crate::hooks::Ctx::new(v, self.hs.world, census, self.hs.hook_rng, 1);
+        // 事件说的那只生物的附件读得到（mod-entity-ai design.md D7）
+        let entity = E::mob(ev).and_then(|m| Some((m.id, m.attachments()?)));
+        let data = crate::hooks::Sources { entity, ..Default::default() };
+        let mut ctx = crate::hooks::Ctx::new(v, self.hs.world, census, self.hs.hook_rng, 1).with_data(data);
         self.hs.hooks.fire::<E>(ev, &mut ctx);
         let (rng, cmds) = ctx.finish();
         self.hs.hook_rng = rng;
@@ -696,12 +700,35 @@ impl Mobs {
             }
             return false;
         }
-        let m = &mut self.list[i];
-        let damage = m.resist(if cause.bypasses_armor() { damage } else { m.after_armor(damage) });
-        if !m.alive() || m.invul > 10 || damage <= 0.0 {
+        if !self.list[i].alive() || damage <= 0.0 {
             return false;
         }
-        (m.hurt, m.invul) = (10, 20);
+        let (original, mut invul) = (damage, 20);
+        let mut damage = damage;
+        if self.hs.hooks.has::<crate::hooks::LivingIncomingDamage>() {
+            let Some(d) = self.aside(i, |s, m| s.incoming(v, m, cause, original)) else { return false };
+            (damage, invul) = d;
+        }
+        let m = &mut self.list[i];
+        damage = m.resist(if cause.bypasses_armor() { damage } else { m.after_armor(damage) });
+        if m.invul > 10 || damage <= 0.0 {
+            return false;
+        }
+        if self.hs.hooks.has::<crate::hooks::LivingDamagePre>() {
+            damage = self.aside(i, |s, m| s.damage_pre(v, m, cause, original, damage));
+        }
+        self.strike(v, i, damage, invul, cause, by, from, knock);
+        if damage > 0.0 && self.hs.hooks.has::<crate::hooks::LivingDamagePost>() {
+            self.aside(i, |s, m| s.damage_post(v, m, cause, original, damage));
+        }
+        true
+    }
+
+    /// [`Self::hurt_from`] 的后一半：扣掉算好的伤害，击退、叫声、还手，死了掉东西。
+    #[allow(clippy::too_many_arguments)]
+    fn strike(&mut self, v: &dyn View, i: usize, damage: f32, invul: u8, cause: Cause, by: u32, from: Option<DVec3>, knock: f64) {
+        let m = &mut self.list[i];
+        (m.hurt, m.invul) = (10, invul);
         m.health -= damage;
         m.wake();
         m.set(flag::SIT, false);
@@ -730,8 +757,12 @@ impl Mobs {
             let m = m.clone();
             let pitch = self.pitch(baby);
             self.out.cry(pos, spec.voice.death, spec.voice.volume, pitch);
-            self.loot(v, &m, by);
-            return true;
+            match self.fate(v, &m, by) {
+                harm::Fate::Die => self.loot(v, &m, by),
+                harm::Fate::Quiet => {}
+                harm::Fate::Live(h) => (self.list[i].death, self.list[i].health) = (0, h),
+            }
+            return;
         }
         if !kind.is_builtin() {
             // 模组类型逃不逃、还不还手由它的 Goal 看 remember_hurt 记下的
@@ -757,7 +788,6 @@ impl Mobs {
         }
         let pitch = self.pitch(baby);
         self.out.cry(pos, spec.voice.hurt, spec.voice.volume, pitch);
-        true
     }
 
     /// 中弹：不管刚才有没有挨过打，挨完无敌时间照旧。
@@ -777,11 +807,6 @@ impl Mobs {
 
     /// 死了掉什么：战利品表，再照规则 loot.json 加减（所有对上的规则都算）。
     fn loot(&mut self, v: &dyn View, m: &Mob, by: u32) {
-        // 死亡事件（mod-interaction-events D2）：照 LivingEntity.die 里 CommonHooks.onLivingDeath 在掉落之前
-        if self.hs.hooks.has::<crate::hooks::LivingDeath>() {
-            let mut ev = crate::hooks::LivingDeath { entity: crate::hooks::Living::Mob(m), source: crate::hooks::DeathSource::Mob { by_player: by == PLAYER } };
-            self.fire::<crate::hooks::LivingDeath>(v, &mut ev, false);
-        }
         let from = self.out.events.len();
         let butchered = self.butcher.is_some();
         if let Some(t) = self.butcher.take() {
@@ -1178,8 +1203,18 @@ impl Mobs {
 
     /// 环境伤害（m 正拿在手里，不在数组里）。
     fn wound(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32) {
+        if damage <= 0.0 || !m.alive() {
+            return;
+        }
+        let original = damage;
+        let (damage, invul) = if m.kind == Kind::Scarecrow {
+            (damage, 20)
+        } else {
+            let Some(d) = self.incoming(v, m, cause, damage) else { return };
+            d
+        };
         let damage = m.resist(if cause.bypasses_armor() { damage } else { m.after_armor(damage) });
-        if damage <= 0.0 || m.invul > 10 || !m.alive() {
+        if damage <= 0.0 || m.invul > 10 {
             return;
         }
         if m.kind == Kind::Scarecrow {
@@ -1188,7 +1223,8 @@ impl Mobs {
             self.out.cry(m.pos, "entity.armor_stand.break", 1.0, 1.0);
             return self.out.drop(m.pos + DVec3::Y, "scarecrow", 1);
         }
-        (m.hurt, m.invul, m.scare) = (10, 20, 100);
+        let damage = self.damage_pre(v, m, cause, original, damage);
+        (m.hurt, m.invul, m.scare) = (10, invul, 100);
         m.wake();
         m.health -= damage;
         m.remember_hurt(cause, 0);
@@ -1197,7 +1233,14 @@ impl Mobs {
         if m.health <= 0.0 {
             m.death = 1;
             m.stop();
-            self.loot(v, m, 0);
+            match self.fate(v, m, 0) {
+                harm::Fate::Die => self.loot(v, m, 0),
+                harm::Fate::Quiet => {}
+                harm::Fate::Live(h) => (m.death, m.health) = (0, h),
+            }
+        }
+        if damage > 0.0 {
+            self.damage_post(v, m, cause, original, damage);
         }
     }
 

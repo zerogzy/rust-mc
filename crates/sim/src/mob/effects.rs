@@ -92,7 +92,7 @@ impl Mobs {
     }
 
     /// 把第 `i` 只拿出来单独算，原处留一个“死的”空壳（同 `Mobs::tick`）。
-    fn take_shell(&mut self, i: usize) -> Mob {
+    pub(super) fn take_shell(&mut self, i: usize) -> Mob {
         let m = &mut self.list[i];
         let shell = Mob { id: m.id, death: 1, pos: m.pos, ..Mob::default() };
         std::mem::replace(m, shell)

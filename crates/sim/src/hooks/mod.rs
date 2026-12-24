@@ -22,7 +22,9 @@ mod legacy;
 mod interaction;
 mod payload;
 pub use payload::{Payload, deliver_payloads};
-pub use interaction::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, Living, LivingDamagePost, LivingDeath, PlayerClone, TriState, life_events};
+pub use interaction::{AttackEntity, BreakSpeed, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, PlayerClone, TriState, life_events};
+pub(crate) mod damage;
+pub use damage::{DamageBus, DeathSource, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingIncomingDamage};
 mod ext;
 mod entity;
 mod menus;
@@ -459,6 +461,11 @@ pub trait Event: Sized + 'static {
     fn actor<'a>(_ev: &Self::Of<'a>) -> Option<&'a Actor<'a>> {
         None
     }
+    /// 事件说的那只生物（没有的事件是 None）：上下文读 `Holder::Entity` 的附件用。
+    #[doc(hidden)]
+    fn mob<'a>(_ev: &Self::Of<'a>) -> Option<&'a crate::mob::Mob> {
+        None
+    }
 }
 
 /// 一个处理器。
@@ -504,6 +511,8 @@ pub struct Hooks {
     break_speed: Vec<Entry<BreakSpeed<'static>>>,
     living_damage_post: Vec<Entry<LivingDamagePost<'static>>>,
     living_death: Vec<Entry<LivingDeath<'static>>>,
+    living_incoming_damage: Vec<Entry<LivingIncomingDamage<'static>>>,
+    living_damage_pre: Vec<Entry<LivingDamagePre<'static>>>,
     player_clone: Vec<Entry<PlayerClone<'static>>>,
     item_pickup_pre: Vec<Entry<ItemEntityPickupPre<'static>>>,
     item_pickup_post: Vec<Entry<ItemEntityPickupPost<'static>>>,
@@ -625,6 +634,8 @@ impl Hooks {
         sort::<BreakSpeed>(self);
         sort::<LivingDamagePost>(self);
         sort::<LivingDeath>(self);
+        sort::<LivingIncomingDamage>(self);
+        sort::<LivingDamagePre>(self);
         sort::<PlayerClone>(self);
         sort::<ItemEntityPickupPre>(self);
         sort::<ItemEntityPickupPost>(self);
@@ -640,7 +651,7 @@ fn event_name<E: Event>() -> &'static str {
 }
 
 macro_rules! event {
-    ($field:ident, $ty:ident<'_>, |$ev:ident| $actor:expr) => {
+    ($field:ident, $ty:ident<'_>, |$ev:ident| $actor:expr $(, |$em:ident| $mob:expr)?) => {
         impl Event for $ty<'static> {
             type Of<'a> = $ty<'a>;
             fn list(h: &Hooks) -> &Vec<Entry<Self>> {
@@ -652,6 +663,9 @@ macro_rules! event {
             fn actor<'a>($ev: &Self::Of<'a>) -> Option<&'a Actor<'a>> {
                 $actor
             }
+            $(fn mob<'a>($em: &Self::Of<'a>) -> Option<&'a crate::mob::Mob> {
+                $mob
+            })?
         }
     };
     ($field:ident, $ty:ident) => {
@@ -683,11 +697,10 @@ event!(level_unload, LevelUnload<'_>, |_e| None);
 event!(entity_interact, EntityInteract<'_>, |e| Some(e.actor));
 event!(attack_entity, AttackEntity<'_>, |e| Some(e.actor));
 event!(break_speed, BreakSpeed<'_>, |e| Some(e.actor));
-event!(living_damage_post, LivingDamagePost<'_>, |e| Some(e.actor));
-event!(living_death, LivingDeath<'_>, |e| match e.entity {
-    Living::Player(a) => Some(a),
-    Living::Mob(_) => None,
-});
+event!(living_damage_post, LivingDamagePost<'_>, |e| e.entity.player(), |m| m.entity.mob());
+event!(living_death, LivingDeath<'_>, |e| e.entity.player(), |m| m.entity.mob());
+event!(living_incoming_damage, LivingIncomingDamage<'_>, |e| e.entity.player(), |m| m.entity.mob());
+event!(living_damage_pre, LivingDamagePre<'_>, |e| e.entity.player(), |m| m.entity.mob());
 event!(player_clone, PlayerClone<'_>, |e| Some(e.actor));
 event!(item_pickup_pre, ItemEntityPickupPre<'_>, |e| Some(e.actor));
 event!(item_pickup_post, ItemEntityPickupPost<'_>, |e| Some(e.actor));

@@ -70,8 +70,8 @@ impl Fx {
         }
     }
 
-    /// 世界里自己发生的事：声音、粒子、掉落物、推人。
-    pub fn level(&mut self, lv: &mut Level, p: &mut Player) {
+    /// 世界里自己发生的事：声音、粒子、掉落物、推人。w = 世界（玩家受伤事件的上下文用）。
+    pub fn level(&mut self, lv: &mut Level, p: &mut Player, w: &dyn sim::level::View) {
         for e in std::mem::take(&mut lv.events) {
             match e {
                 Lv::Broke { pos, id } => {
@@ -130,7 +130,7 @@ impl Fx {
                     }
                 }
                 Lv::Squash { damage } => {
-                    p.hurt(Cause::Anvil, damage);
+                    p.hurt_in(w, Cause::Anvil, damage);
                 }
                 Lv::Explode { pos, power, seen, loud } => {
                     let (a, b) = (self.sounds.rand(), self.sounds.rand());
@@ -144,7 +144,7 @@ impl Fx {
                         let dir = p.pos + DVec3::new(0.0, p.eye_height_target() as f64, 0.0) - pos;
                         if d <= 1.0 {
                             let k = (1.0 - d) * seen as f64;
-                            p.hurt(Cause::Explosion, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32);
+                            p.hurt_in(w, Cause::Explosion, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32);
                             if !p.flying {
                                 p.delta += dir.normalize_or_zero() * k;
                             }
@@ -159,16 +159,16 @@ impl Fx {
                     if p.mode != GameMode::Spectator {
                         let mid = p.pos + DVec3::new(0.0, p.bbox().max.y - p.bbox().min.y, 0.0) * 0.5;
                         if let Some((d, push)) = sim::tech::mining::hit(pos, mid, intensity, 0.0) {
-                            p.hurt(Cause::Explosion, d);
+                            p.hurt_in(w, Cause::Explosion, d);
                             if !p.flying {
                                 p.delta += push;
                             }
                         }
                     }
                 }
-                Lv::Zap { body: 0 } => p.zap(),
+                Lv::Zap { body: 0 } => p.zap(w),
                 Lv::Crush { body: 0, damage } => {
-                    p.hurt(Cause::Anvil, damage);
+                    p.hurt_in(w, Cause::Anvil, damage);
                 }
                 Lv::Crash { wood, leaves } => self.world.crash(&wood, &leaves),
                 Lv::Trail { pos, vel } => {
@@ -177,13 +177,13 @@ impl Fx {
                 }
                 Lv::Firework { pos, vel, tag } => self.world.shows.push(crate::fireworks::Show::new(pos, vel, tag)),
                 Lv::Burst { body: 0, damage } => {
-                    p.hurt(Cause::Firework, damage);
+                    p.hurt_in(w, Cause::Firework, damage);
                 }
                 Lv::Slice { body: 0, damage } => {
-                    p.hurt(Cause::Fan, damage);
+                    p.hurt_in(w, Cause::Fan, damage);
                 }
-                Lv::Flare { body: 0, damage } => p.flare(damage),
-                Lv::Harm { body: 0, cause, damage } => _ = p.hurt(cause, damage),
+                Lv::Flare { body: 0, damage } => p.flare(w, damage),
+                Lv::Harm { body: 0, cause, damage } => _ = p.hurt_in(w, cause, damage),
                 Lv::Flip { pos, i } => self.home.flip(pos, i),
                 Lv::Tap { pos } => self.home.tap(pos),
                 Lv::Swallow { min, max } => {
