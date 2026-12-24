@@ -114,11 +114,13 @@ impl App {
         }
     }
 
-    /// 脚下这一列和周围 8 列的地底里找一格矿：南边（+z）一格是石头，正面 3×3 里矿最多的那格。
+    /// 脚下这个区块的地底里找一格矿：南边（+z）一格是石头，正面 3×3 里矿最多的那格。
     fn find_vein(&self, want: BlockId) -> Option<IVec3> {
         let c = self.camera.player.pos.floor().as_ivec3();
-        let col = self.streamer.terrain().column(c.x >> 4, c.z >> 4, u128::MAX)?;
-        let top = self.streamer.terrain().grounds(c.x, c.z, 1, 1)?[0].top;
+        // 加载好的这一列，把还没放矿的地底也放上
+        let mut col = (*self.streamer.column(c.x >> 4, c.z >> 4)?).clone();
+        self.streamer.terrain().unearth(&mut col, c.x >> 4, c.z >> 4, u128::MAX);
+        let top = col.tops?[4] as i32;
         let (x0, z0) = (c.x & !15, c.z & !15);
         let mut best = None;
         for y in (top - 60).max(6)..top - 12 {
@@ -132,16 +134,20 @@ impl App {
                 }
             }
         }
+        if best.is_none() && self.camera.ticks % 200 == 0 {
+            let n = (0..top).flat_map(|y| (0..256).map(move |i| (i & 15, y, i >> 4))).filter(|&(x, y, z)| col.get(x, y, z) == want).count();
+            eprintln!("地物试玩：区块 ({}, {}) 地面 {top}，矿 {n} 格，没有合适的", c.x >> 4, c.z >> 4);
+        }
         best.map(|b| b.1)
     }
 
     /// 矿的南边隔一格石头挖一间 5×4×5 的小室，放灯，人站进去看着矿。
     fn carve(&mut self, at: IVec3) {
         println!("地物试玩 矿脉在 {at}");
-        let lamp = world::blocks::reg().default_of("glowstone").unwrap_or(AIR);
+        let lamp = world::blocks::reg().default_of("torch").expect("有火把");
         let mut list = Vec::new();
         for (dx, dy, dz) in (-2..=2).flat_map(|x| (-1..=2).flat_map(move |y| (2..=6).map(move |z| (x, y, z)))) {
-            let corner = (dx == -2 || dx == 2) && dy == 2 && dz > 2;
+            let corner = (dx == -2 || dx == 2) && dy == -1;
             list.push(((at + IVec3::new(dx, dy, dz)).to_array(), if corner { lamp } else { AIR }));
         }
         crate::WorldEdit(&mut self.streamer, &self.lod).apply(&list);
