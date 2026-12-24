@@ -554,7 +554,7 @@ impl Eff {
         let held = inv.selected_stack();
         let name = held.map_or("", |s| s.name());
         let empty_bucket = name == "bucket";
-        let full_bucket = name.ends_with("_bucket") && name != "bucket";
+        let full_bucket = name.ends_with("_bucket") && name != "bucket" || world::reg().mod_bucket(name).is_some();
         let item = held.map_or(world::AIR, |s| s.id);
         let ray = || {
             let h = if empty_bucket { pick_fluid(e, eye.eye, eye.look, MAX_REACH, true) } else { pick_block(e, eye.eye, eye.look, MAX_REACH) };

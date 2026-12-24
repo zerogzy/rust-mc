@@ -129,6 +129,8 @@ mod scenario_mod_commands;
 #[cfg(test)]
 mod scenario_carryon_command;
 #[cfg(test)]
+mod scenario_mod_fluids;
+#[cfg(test)]
 mod scenario_mod_recipes;
 mod modkeys;
 mod sound;
@@ -161,6 +163,7 @@ mod tint;
 mod things;
 mod blockitem;
 mod be_play;
+mod fluid_play;
 mod action_play;
 mod worldgen_play;
 mod player_model;
@@ -480,6 +483,8 @@ struct App {
     effects_play: Option<play_effects::EffectsPlay>,
     /// 柜台试玩（`--ui-test item-be-play:<open|dig>`，见 `be_play.rs`）走到哪一步。
     be_play: Option<be_play::BePlay>,
+    /// 流体试玩（`--ui-test fluids-play:*`，见 `fluid_play.rs`）走到哪一步。
+    fluid_play: Option<fluid_play::FluidPlay>,
     /// 物品使用试玩（`--ui-test item-actions-play:*`，见 `action_play.rs`）走到哪一步。
     action_play: Option<action_play::ActionPlay>,
     /// 地物试玩（`--ui-test worldgen:*`，见 `worldgen_play.rs`）走到哪一步。
@@ -1194,6 +1199,9 @@ impl App {
                 m if m.starts_with("effects-play:") => self.effects_play_start(&m["effects-play:".len()..]),
                 // 柜台试玩（mod-item-blockentity 5.4）：item-be-play:<open|dig>
                 m if m.starts_with("item-be-play:") => self.be_play_start(&m["item-be-play:".len()..]),
+                // 模组流体（mod-fluids 4.3，见 fluid_play.rs）
+                "fluids:show" => self.fluids_show(),
+                m if m.starts_with("fluids-play:") => self.fluid_play_start(&m["fluids-play:".len()..]),
                 // 漏斗和模组菜单试玩（mod-menus 6.1）：mod-menus-play:<hopper|menu>
                 m if m.starts_with("mod-menus-play:") => self.be_play_start(&m["mod-menus-play:".len()..]),
                 // 物品使用试玩（mod-item-actions 7.1）：item-actions-play:<hammer|tooltip>
@@ -1345,6 +1353,7 @@ impl App {
         self.eat_play();
         self.effects_play();
         self.be_play();
+        self.fluid_play();
         self.action_play();
         self.interaction_play();
         self.bridge_play();
@@ -1352,7 +1361,7 @@ impl App {
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.action_play.is_none() && self.inter_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.inter_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
             && self.camera.ticks >= if self.args.out.is_some() { 60 } else { 40 }
@@ -1944,8 +1953,8 @@ impl App {
             let snow = world::blocks::reg().block(sim::Blocks::block(&view, c.x, c.y, c.z)).name == "powder_snow";
             let p = &self.camera.player;
             attrs[11][0] = match interact::fluid_at(&view, cam_pos) {
-                Some(f) if f.lava && p.mode != GameMode::Spectator => 2.0,
-                Some(f) if !f.lava => 1.0,
+                Some(f) if f.lava() && p.mode != GameMode::Spectator => 2.0,
+                Some(f) if f.water() => 1.0,
                 _ if snow && p.mode != GameMode::Spectator => 3.0,
                 _ => 0.0,
             };
@@ -4695,6 +4704,7 @@ impl App {
                     || self.eat_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.effects_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.be_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.fluid_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.action_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.inter_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.bridge_play.as_ref().is_some_and(|p| p.errors > 0)
@@ -7124,7 +7134,7 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
         // 命令放的粒子（mod-effects-particles D10）
         let particle_defs = particles::definitions(&mut jar, &hooks::shared());
         extra.extend(particles::textures(&particle_defs, &extra));
-        let baked = assets::bake::bake(&jar, &extra)?;
+        let baked = assets::bake::bake_with_fluids(&jar, &extra, &fluid_play::sprites)?;
         particles::install(particles::Kinds::new(&hooks::shared(), particles::resolve(&particle_defs, &baked.extra)));
         debug_assert!(extra[..21].iter().zip(CRACK_LAYER..).all(|(n, i)| baked.extra.get(n).is_some_and(|e| e.0 == i)));
         let _ = entities::SPRITES.set(baked.extra);
@@ -7416,6 +7426,7 @@ fn main() {
         bridge_play: None,
         effects_play: None,
         be_play: None,
+        fluid_play: None,
         action_play: None,
         worldgen_play: None,
         inter_play: None,

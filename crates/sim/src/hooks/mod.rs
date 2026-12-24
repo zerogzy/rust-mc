@@ -25,6 +25,7 @@ pub use payload::{Payload, deliver_payloads};
 pub use interaction::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, Living, LivingDamagePost, LivingDeath, PlayerClone, TriState, life_events};
 mod ext;
 mod entity;
+mod fluid;
 mod menus;
 mod worldgen;
 /// 模组配置（mod-config-commands）。

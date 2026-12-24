@@ -70,6 +70,8 @@ pub use sim::item_use::{FinishUse, GRAY, HoverText, ItemUse};
 pub use sim::turn::{Mirror, Rotation};
 // mod-worldgen：地物类型（`Registrar::feature_type`，design.md D1）
 pub use world::worldgen::{Feature, FeatureCodec, FeatureLookup, RandomSource, WorldGenLevel};
+// mod-fluids：流体的登记（design.md D2），画面在 [`client::fluid`]
+pub use world::blocks::{FluidDef, FluidKey, FluidMover, FluidProps, FluidTypeKey, FluidTypeProps};
 // mod-recipes-loot：配方类型、战利品修改器、规则表
 pub use sim::loot::{LootCx, LootModifier};
 pub use sim::recipes::{Recipe, RecipeCx, RecipeHolder, RecipeType};

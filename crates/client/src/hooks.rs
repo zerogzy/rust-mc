@@ -39,7 +39,12 @@ pub fn load_with(rules: &Path, only: Option<&[&str]>, java: &jvmbridge::Options)
     ids.extend(bridged.iter().map(|m| m.id));
     jars.check(&ids, &[]);
     modjar::install(jars)?;
-    let hooks = modlist::start_with(only, &bridged, &sim::hooks::Env { rules_dir: rules.to_path_buf() })?;
+    let env = sim::hooks::Env { rules_dir: rules.to_path_buf() };
+    // 选中的模组后面接兼容桥装的 Java 模组（compat-bridge design.md D2）；流体的展示和试玩视图再另外装测试流体
+    // （mod-fluids design.md D7），平常启动没有
+    let mut extra = bridged;
+    extra.extend_from_slice(crate::fluid_play::test_mods());
+    let hooks = modlist::start_with(only, &extra, &env)?;
     modjar::get().warn_wanted(hooks.jar_resources());
     // 只在启动时调一次；再调（不会发生）就留着第一次的
     let _ = HOOKS.set(Arc::new(hooks));

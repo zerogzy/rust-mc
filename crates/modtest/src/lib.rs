@@ -45,6 +45,7 @@ pub mod testcap;
 pub mod testconfig;
 pub use testconfig::ConfigDir;
 pub mod testaction;
+pub mod testfluid;
 pub mod testgen;
 
 use glam::{DVec3, IVec3};

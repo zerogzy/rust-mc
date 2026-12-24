@@ -2414,12 +2414,12 @@ impl Edits<'_> {
             return false;
         }
         let id = self.get(hit);
-        let Some(f) = crate::fluid::fluid_of(id).filter(|f| f.source) else { return false };
+        let Some(f) = crate::fluid::fluid_of(id).filter(|f| f.source && (f.water() || f.lava())) else { return false };
         let _ = id;
         if self.scoop(hit).is_none() {
             return false;
         }
-        let code = if f.lava { 2 } else { 1 };
+        let code = if f.lava() { 2 } else { 1 };
         *h.held = Some(Stack { tag: code << 2, ..s });
         true
     }

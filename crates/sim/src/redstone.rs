@@ -384,7 +384,7 @@ impl Edits<'_> {
             if st.lava() && k == Kind::Liquid && self.lava_meets_water(p, id) {
                 return;
             }
-            self.schedule_fluid(p, st.fluid);
+            self.schedule_fluid(p, st.liquid);
         }
         if crate::behavior::overridden(id, crate::behavior::over::NEIGHBOR_CHANGED) {
             return self.mod_neighbor_changed(p, id);
