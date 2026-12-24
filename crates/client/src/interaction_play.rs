@@ -1,7 +1,8 @@
 //! 交互试玩（`--ui-test interaction-play:<carry|hit|toss>`，openspec 变更 mod-interaction-events 2.3）：走玩家真实的输入
 //! （`Controller::act` 按键、`App::do_act` 丢弃键），端到端验"不装模组时行为不变"：
 //!
-//! - `carry`：潜行空手右键箱子搬起来，转身，右键放下；放下后打印那个箱子里的东西。
+//! - `carry`：潜行空手右键箱子搬起来，转身，右键放下；放下后打印那个箱子里的东西。潜行和 Carry On 的按键经
+//!   `App::bind_event` 按下松开，和真实键盘一样。
 //! - `hit`：生存模式空手打一只羊一下，打印羊挨打前后的血量和位置。
 //! - `toss`：主手 5 个圆石，按一次丢弃键，等捡起延迟过了往前走，把它捡回来；打印物品栏里的圆石数和地上的掉落物。
 //!
@@ -101,6 +102,23 @@ impl App {
         self.inter_play = Some(p);
     }
 
+    /// 按住 / 松开搬起要用的键，走真实键盘同一条路（`App::bind_event`：先 `modkeys::on_input` 改模组按键按没按着，
+    /// 再 `Controller::act`）。按的是潜行键的绑定，加上 Carry On 的按键 `key.carry.desc` 的绑定（默认都是左 Shift，
+    /// 同一个键只按一次）。搬起时看的是 Carry On 的键（mod-client-render D7），解绑了才看潜行。
+    fn hold_carry_keys(&mut self, down: bool) {
+        let mut binds = vec![self.options.bind(Act::Sneak)];
+        let carry = modapi::client::ClientContent::of(&self.camera.lv.hooks).keys().iter().find(|k| k.name() == "key.carry.desc").map(|k| crate::modkeys::bind_of(&self.options, k));
+        if let Some(b) = carry
+            && b != crate::options::Bind::None
+            && !binds.contains(&b)
+        {
+            binds.push(b);
+        }
+        for b in binds {
+            self.bind_event(b, down, false);
+        }
+    }
+
     fn interaction_play_step(&mut self, p: &mut Play) {
         let r = world::blocks::reg();
         match (p.what, p.step) {
@@ -115,9 +133,8 @@ impl App {
                 self.camera.lv.restore(CHEST, sim::level::Kind::Chest, be);
             }
             (What::Carry, 1) => {
-                let c = &mut self.camera;
-                look(c, CHEST.as_dvec3() + DVec3::new(0.5, 0.5, 0.0));
-                c.act(Act::Sneak, true);
+                look(&mut self.camera, CHEST.as_dvec3() + DVec3::new(0.5, 0.5, 0.0));
+                self.hold_carry_keys(true);
             }
             (What::Carry, 2) => {
                 let c = &mut self.camera;
@@ -125,8 +142,8 @@ impl App {
                 c.act(Act::Use, false);
             }
             (What::Carry, 3) => {
+                self.hold_carry_keys(false);
                 let c = &mut self.camera;
-                c.act(Act::Sneak, false);
                 if c.inv.carry.is_none() {
                     eprintln!("交互试玩：潜行空手右键箱子没搬起来");
                     p.errors += 1;
