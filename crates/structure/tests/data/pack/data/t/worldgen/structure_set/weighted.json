@@ -1,0 +1,22 @@
+{
+ "structures": [
+  {
+   "structure": "t:depth",
+   "weight": 1
+  },
+  {
+   "structure": "t:desert_only",
+   "weight": 2
+  },
+  {
+   "structure": "t:village_empty",
+   "weight": 3
+  }
+ ],
+ "placement": {
+  "type": "minecraft:random_spread",
+  "spacing": 4,
+  "separation": 1,
+  "salt": 5
+ }
+}

@@ -1,0 +1,16 @@
+{
+ "structures": [
+  {
+   "structure": "t:depth",
+   "weight": 1
+  }
+ ],
+ "placement": {
+  "type": "minecraft:random_spread",
+  "spacing": 3,
+  "separation": 1,
+  "salt": 500,
+  "frequency": 0.35,
+  "frequency_reduction_method": "default"
+ }
+}

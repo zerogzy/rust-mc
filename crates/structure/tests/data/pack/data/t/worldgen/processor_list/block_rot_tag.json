@@ -1,0 +1,17 @@
+{
+ "processors": [
+  {
+   "processor_type": "minecraft:block_rot",
+   "integrity": 0.5,
+   "rottable_blocks": "#t:stairs"
+  },
+  {
+   "processor_type": "minecraft:block_rot",
+   "integrity": 0.2,
+   "rottable_blocks": [
+    "minecraft:stone",
+    "minecraft:sand"
+   ]
+  }
+ ]
+}

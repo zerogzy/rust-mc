@@ -367,3 +367,21 @@
 - 现象：规划会话在一个旧 worktree 里编合并后的 release 客户端，编完才把 `run/java-home.txt` 和两个 jar 复制过去，跑兼容桥的三个视图全部退出码 1，报"没有方块 mcwtrpdoors:…"。日志开头有一行"这些模组 jar 要 Java 25 才能跑，跳过……这份程序编的时候没有 JDK 25，不带兼容桥的 Java 那一半"。
 - 原因：`crates/jvmbridge/build.rs` 在编译时找 JDK 25（环境变量 `RMC_JAVA_HOME`、`JAVA_HOME`，再是 `run/java-home.txt`），找不到只给一条 `cargo:warning`，照样编得过，Java 那一半不编进去；这条警告混在 client 的一片警告里没看见。`run/java-home.txt` 不存在时 build.rs 不盯着它，所以编完再放，cargo 也不会重编 `jvmbridge`。新 worktree 要复制的运行文件，CLAUDE.md 列的是 `run/presets/上次.json`、`run/mods/`、`shaders/vanilla/` 三样，没有它。
 - 做法：要跑兼容桥的 worktree，第一次编译之前就把 `run/java-home.txt` 复制过去（内容是 JDK 25 的目录，现在是 `rust-mc-wt\jdk\jdk-25.0.5.1+2`）。编完才放的，先 `cargo clean -p jvmbridge --release`（debug 的不带 `--release`）再编。兼容桥的视图报"没有方块""没有物品"时，先看日志开头有没有这一行，再去怀疑代码。
+
+## 2026-12-25 测试数据先提交、crate 后提交，中间那个提交整个工作区都读不了
+
+- 现象：structure-jigsaw 把导出的对照数据（`crates/structure/tests/data/`）和 crate 的代码拆成两个提交。前一个检出来跑 `cargo metadata`，报 `failed to load manifest for workspace member ... crates\structure`，别的 crate 也都编不了。推送前发现，重排了提交。
+- 原因：根 `Cargo.toml` 的 `members = ["crates/*", "mods/*"]` 把每个子目录都当成成员，目录在、`Cargo.toml` 不在就报错。
+- 做法：新 crate 的 `Cargo.toml` 要在建这个目录的第一个提交里，数据和代码放一起，或者先提交空 crate。拆完提交后用 `git worktree add --detach <临时目录> <提交>` 逐个检出，跑 `cargo metadata --no-deps --locked`，几秒钟就知道。
+
+## 2026-12-25 给编译加了限时，没编完就去跑测试，跑到的是旧程序
+
+- 现象：`timeout 100 cargo test --no-run` 和直接跑测试 exe 写在一条命令里。机器忙，编译被限时打断，后面照样跑了上一次编出来的 exe，五个测试程序全绿；只有前面夹着一行 `could not compile`。
+- 原因：编译的输出过了 `grep`，退出码丢了，后面的命令不知道没编成。
+- 做法：编译和跑测试写在一起时，先确认输出里有 `Finished`，没有就退出，不跑。看到全绿也先看这一行。
+
+## 2026-12-25 导出对照数据时跑了全部结构集，记下的不是要核对的那个的结果
+
+- 现象：核对"按权重挑结构"时 200 行里有 11 行对不上。查了半天实现，最后发现是导出错了：`ChunkGenerator.createStructures` 会先看这个集里的结构有没有哪个已经在这个区块生成过，测试包里别的结构集先放下了同一个结构，原版就跳过了要核对的集。
+- 原因：导出时把测试包的全部结构集都给了原版，没想到它们会互相影响。
+- 做法：跑原版整段流程导出时，只留要核对的那一样输入。对不上时先读原版那段流程的每个提前返回，看导出的场景有没有走进去，再去改实现。

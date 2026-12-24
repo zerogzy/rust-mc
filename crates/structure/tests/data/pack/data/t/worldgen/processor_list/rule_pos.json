@@ -1,0 +1,72 @@
+{
+ "processors": [
+  {
+   "processor_type": "minecraft:rule",
+   "rules": [
+    {
+     "input_predicate": {
+      "predicate_type": "minecraft:block_match",
+      "block": "minecraft:stone"
+     },
+     "location_predicate": {
+      "predicate_type": "minecraft:always_true"
+     },
+     "output_state": "minecraft:andesite",
+     "position_predicate": {
+      "predicate_type": "minecraft:linear_pos",
+      "min_chance": 0.1,
+      "max_chance": 0.9,
+      "min_dist": 2,
+      "max_dist": 20
+     }
+    },
+    {
+     "input_predicate": {
+      "predicate_type": "minecraft:block_match",
+      "block": "minecraft:cobblestone"
+     },
+     "location_predicate": {
+      "predicate_type": "minecraft:always_true"
+     },
+     "output_state": "minecraft:diorite",
+     "position_predicate": {
+      "predicate_type": "minecraft:axis_aligned_linear_pos",
+      "axis": "x",
+      "min_chance": 0.9,
+      "max_chance": 0.0,
+      "min_dist": 0,
+      "max_dist": 8
+     }
+    },
+    {
+     "input_predicate": {
+      "predicate_type": "minecraft:block_match",
+      "block": "minecraft:sand"
+     },
+     "location_predicate": {
+      "predicate_type": "minecraft:always_true"
+     },
+     "output_state": "minecraft:clay",
+     "position_predicate": {
+      "predicate_type": "minecraft:axis_aligned_linear_pos",
+      "max_chance": 0.5,
+      "max_dist": 100
+     }
+    },
+    {
+     "input_predicate": {
+      "predicate_type": "minecraft:block_match",
+      "block": "minecraft:gravel"
+     },
+     "location_predicate": {
+      "predicate_type": "minecraft:always_true"
+     },
+     "output_state": "minecraft:tuff",
+     "position_predicate": {
+      "predicate_type": "minecraft:always_true"
+     }
+    }
+   ]
+  }
+ ]
+}

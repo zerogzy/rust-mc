@@ -1,0 +1,19 @@
+{
+ "structures": [
+  {
+   "structure": "t:depth",
+   "weight": 1
+  }
+ ],
+ "placement": {
+  "type": "minecraft:concentric_rings",
+  "salt": 0,
+  "distance": 12,
+  "spread": 4,
+  "count": 40,
+  "preferred_biomes": [
+   "minecraft:desert"
+  ],
+  "frequency": 0.8
+ }
+}

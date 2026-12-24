@@ -1,0 +1,10 @@
+{
+ "values": [
+  "#t:cobble_walls",
+  "minecraft:stone_brick_wall",
+  {
+   "id": "nobody:missing",
+   "required": false
+  }
+ ]
+}

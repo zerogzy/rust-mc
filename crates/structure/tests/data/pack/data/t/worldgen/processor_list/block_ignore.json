@@ -1,0 +1,14 @@
+[
+ {
+  "processor_type": "minecraft:block_ignore",
+  "blocks": [
+   "minecraft:cobblestone",
+   {
+    "id": "minecraft:oak_log",
+    "properties": {
+     "axis": "x"
+    }
+   }
+  ]
+ }
+]
