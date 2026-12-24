@@ -263,7 +263,7 @@ async fn run(socket: Socket, shared: Arc<Shared>, link: Arc<Link>) -> CloseReaso
                     shared.hear();
                 }
                 if silence.is_dead(shared.heard.load(Ordering::Relaxed), Instant::now()) {
-                    return CloseReason::TimedOut;
+                    return closing.map_or(CloseReason::TimedOut, CloseReason::Local);
                 }
             }
             why = link.close_requested(), if closing.is_none() => {

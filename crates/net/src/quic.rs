@@ -281,7 +281,7 @@ async fn run(wire: QuicWire, link: Arc<Link>) -> CloseReason {
             () = &mut dg_in, if !in_done => in_done = true,
             () = &mut dg_out, if !out_done => out_done = true,
             _ = tick.tick() => if silence.is_dead(conn.stats().udp_rx.datagrams, Instant::now()) {
-                return CloseReason::TimedOut;
+                return closing.map_or(CloseReason::TimedOut, CloseReason::Local);
             },
             why = link.close_requested(), if closing.is_none() => {
                 closing = Some(why);

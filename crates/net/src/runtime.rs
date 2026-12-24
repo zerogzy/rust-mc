@@ -65,6 +65,7 @@ impl Net {
             .worker_threads(config.threads.max(1))
             .thread_name_fn(move || format!("net-{}", n.fetch_add(1, std::sync::atomic::Ordering::Relaxed)))
             .enable_all()
+            .on_thread_start(keep_awake)
             .build()?;
         let shared = Shared {
             shutdown: watch::Sender::new(false),
@@ -242,6 +243,27 @@ impl Drop for TimerResolution {
         // SAFETY: 同上。
         unsafe {
             windows_sys::Win32::Media::timeEndPeriod(1);
+        }
+    }
+}
+
+/// 当前线程不许系统为省电降频，优先级提一档。网络线程平时几乎不占 CPU，但是要随叫随到：
+/// Windows 会把没有前台窗口的进程（专用服务器就是）放到小核低频跑，500 条连接时往返会从十几毫秒涨到一秒多。
+fn keep_awake() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::*;
+        let state = THREAD_POWER_THROTTLING_STATE {
+            Version: THREAD_POWER_THROTTLING_CURRENT_VERSION,
+            ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+            StateMask: 0,
+        };
+        // SAFETY: 句柄是当前线程的伪句柄；结构体活到调用结束，大小如实给。失败了只是照旧，不用管。
+        unsafe {
+            let me = GetCurrentThread();
+            let size = size_of::<THREAD_POWER_THROTTLING_STATE>() as u32;
+            SetThreadInformation(me, ThreadPowerThrottling, (&raw const state).cast(), size);
+            SetThreadPriority(me, THREAD_PRIORITY_ABOVE_NORMAL);
         }
     }
 }
