@@ -81,3 +81,11 @@
 - 行为的 `use_on` 开始吃东西时，原来的收尾不写回手上的改动，已补上（`interact.rs` 的 `modded`）。
 
 不在这三类里的写在 `debt.md`。
+
+## 全量和端到端
+
+- 全量两半都在 `2d8fe73` 上通过：CI（`test`、`release`），本机 `tools/ci/test.ps1 -Local`。
+- 展示清单 16 个视图（`266cd60` 的 release）退出码都是 0，截图逐张看过，没有看出问题。之后代码只改了试玩视图 `action_play.rs`，没有重跑这 16 个，只重截了搬羊那张。
+- `item-actions-play:hammer`：右边那扇窗敲三下，样式从 base 换到 bottom，上边框没了，左边没变。
+- `item-actions-play:tooltip`：第一次截图没有提示框（创造模式物品栏布局不同，鼠标停在空处），改成生存模式后重截，名字下面有一行灰色提示。
+- 截图里没有个人信息。

@@ -11,7 +11,7 @@
 ## 1. 准备
 
 - [x] 1.1 建 worktree，复制不进 git 的运行文件（`run/presets/上次.json`、`run/mods/`、`shaders/vanilla/`）。验证：三处都在，`git status` 干净。
-- [ ] 1.2 第一次整仓编译：`cargo build --workspace`。验证：输出里有 `Finished`。
+- [x] 1.2 第一次整仓编译：`cargo build --workspace`。验证：输出里有 `Finished`。
 
 ## 2. 接口定义、燃料、提示文字
 
@@ -42,12 +42,12 @@
 
 ## 7. 收尾
 
-- [ ] 7.1 试玩视图 `--ui-test item-actions-play:<hammer|tooltip>`：走真实右键，用窗户的锤子换一扇窗户的样式；物品栏里鼠标停在锤子上看提示。验证：能编译，步骤出错时退出码 1。
+- [x] 7.1 试玩视图 `--ui-test item-actions-play:<hammer|tooltip>`：走真实右键，用窗户的锤子换一扇窗户的样式；物品栏里鼠标停在锤子上看提示。验证：能编译，步骤出错时退出码 1。
 - [x] 7.2 场景对照表写在 `review.md` 开头：规格每个场景对应的测试名。验证：条数和规格一样，没有空着的。
 - [x] 7.3 自查一次：测试没被削弱；通读 `git diff main...HEAD`，找会崩、卡死、坏存档、展示时看得出来的问题；抽查 jar 字节码数值。结果写进 `review.md`，这三类返工，其余记 `debt.md`。验证：每条有结论。
 - [x] 7.4 写 `debt.md`（Non-Goals 13 条、实施时记下的、欠着的性能验收）；`docs/总纲/计划.md`「进度」的「模组接口」加一行；踩坑有的话单独提交。验证：Non-Goals 每条都在。
-- [ ] 7.5 拿 `merge.lock`，`git merge origin/main`，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`。推之前看一遍 `git log --stat origin/main..HEAD`。验证：两半在同一个提交上全过。
-- [ ] 7.6 端到端：`cargo build --release --workspace`，跑自己的试玩视图和展示清单 16 个视图（`demo\run.ps1`），逐张看截图。验证：退出码都是 0，画面符合规格，没有个人信息。
-- [ ] 7.7 性能对照一次：`bench_hooks` 四项（钉 P 核）、客户端 `--offscreen --bench 10 --preset 上次`，和 main 的记录比，写进 `bench.md`。验证：每项有两边数字，1.5 倍以上的处理掉。
+- [x] 7.5 拿 `merge.lock`，`git merge origin/main`，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`。推之前看一遍 `git log --stat origin/main..HEAD`。验证：两半在同一个提交上全过。
+- [x] 7.6 端到端：`cargo build --release --workspace`，跑自己的试玩视图和展示清单 16 个视图（`demo\run.ps1`），逐张看截图。验证：退出码都是 0，画面符合规格，没有个人信息。
+- [x] 7.7 性能对照一次：`bench_hooks` 四项（钉 P 核）、客户端 `--offscreen --bench 10 --preset 上次`，和 main 的记录比，写进 `bench.md`。验证：每项有两边数字，1.5 倍以上的处理掉。
 - [ ] 7.8 归档，照 `docs/冲刺.md` 合回 main 并推送，删分支、锁、worktree。验证：`git log --first-parent -1 origin/main` 是这次合并。
 - [ ] 7.9 收尾说明：做了什么、砍了什么、`debt.md` 要点、`getBurnTime` 在 26.3 不起作用这件事。验证：四样都有。
