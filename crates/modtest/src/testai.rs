@@ -8,11 +8,27 @@
 //! | `brute` | 血 40、护甲 20、击退抗性 1，站着不动 |
 //! | `tinker` | 自己写的 Goal（[`Charge`]）、字段（[`TinkerData`]）和附件（`rmc_test_ai:mark`） |
 
+use modapi::client::entity::{AgeableMobRenderer, EntityRenderer, EntityRendererContext, EntityRenderersRegistrar};
 use modapi::{
     Attribute, AttributeSupplier, AttachmentType, EntityClass, EntityFields, EntityKey, EntityTypeBuilder, Flags, Goal, GoalBehaviour, GoalCtx, ItemProps, MobCategory, ModDef, Registrar, serde_json,
 };
 
 pub static MOD: ModDef = ModDef { id: "rmc_test_ai", deps: &[], init };
+
+/// 同 [`MOD`]，四种生物另外登记了渲染器，外观借 Waddles 企鹅的模型层和贴图（所以要一起装 Waddles）。client 的 `testmods`
+/// 特性装这个。
+pub static LOOK_MOD: ModDef = ModDef { id: "rmc_test_ai", deps: &["waddles"], init: init_with_looks };
+
+fn init_with_looks(r: &mut Registrar) {
+    use waddles::client::{PenguinModel, get_texture_location, penguin_layer, penguin_layer_baby, textures};
+    for key in register(r) {
+        r.register_entity_renderer(key, |ctx: &mut EntityRendererContext| {
+            let adult = PenguinModel::new(ctx.bake_layer(&penguin_layer())?)?;
+            let baby = PenguinModel::new(ctx.bake_layer(&penguin_layer_baby())?)?;
+            Ok(Box::new(AgeableMobRenderer::new(adult, baby, 0.5, textures(), |s| get_texture_location(s, false))) as Box<dyn EntityRenderer>)
+        });
+    }
+}
 
 /// `tinker` 的字段：`charge` 随存档（键 `Charge`），`scratch` 不存。
 #[derive(Clone, Debug, PartialEq)]
@@ -77,6 +93,10 @@ fn mob(r: &mut Registrar, path: &str, class: EntityClass, category: MobCategory,
 }
 
 pub fn init(r: &mut Registrar) {
+    register(r);
+}
+
+fn register(r: &mut Registrar) -> [EntityKey; 4] {
     r.attachment("mark", AttachmentType::builder(|| 0i32).serialize().build());
     let stalker = EntityClass::monster()
         .goal(0, Goal::Float)
@@ -87,13 +107,13 @@ pub fn init(r: &mut Registrar) {
         .target_goal(1, Goal::HurtByTarget { ignore: &[], alert_others: false })
         .target_goal(2, Goal::NearestAttackableTarget { target: "minecraft:player", must_see: true });
     let attributes = AttributeSupplier::monster().add(Attribute::MaxHealth, 20.0).add(Attribute::MovementSpeed, 0.25).add(Attribute::AttackDamage, 3.0).add(Attribute::FollowRange, 16.0);
-    mob(r, "stalker", stalker, MobCategory::Monster, attributes);
+    let stalker = mob(r, "stalker", stalker, MobCategory::Monster, attributes);
 
     let coward = EntityClass::animal().goal(1, Goal::AvoidEntity { avoid: STALKER, max_dist: 8.0, walk: 1.0, sprint: 1.4 });
-    mob(r, "coward", coward, MobCategory::Creature, AttributeSupplier::animal().add(Attribute::MovementSpeed, 0.25));
+    let coward = mob(r, "coward", coward, MobCategory::Creature, AttributeSupplier::animal().add(Attribute::MovementSpeed, 0.25));
 
     let brute = AttributeSupplier::mob().add(Attribute::MaxHealth, 40.0).add(Attribute::MovementSpeed, 0.2).add(Attribute::Armor, 20.0).add(Attribute::KnockbackResistance, 1.0);
-    mob(r, "brute", EntityClass::monster(), MobCategory::Monster, brute);
+    let brute = mob(r, "brute", EntityClass::monster(), MobCategory::Monster, brute);
 
     let tinker = EntityClass::animal()
         .goal(1, Goal::Custom { name: "Charge", new: || Box::new(Charge { walked: false }) })
@@ -109,5 +129,6 @@ pub fn init(r: &mut Registrar) {
                 d.steps += 1;
             }
         });
-    mob(r, "tinker", tinker, MobCategory::Creature, AttributeSupplier::animal().add(Attribute::MovementSpeed, 0.25));
+    let tinker = mob(r, "tinker", tinker, MobCategory::Creature, AttributeSupplier::animal().add(Attribute::MovementSpeed, 0.25));
+    [stalker, coward, brute, tinker]
 }

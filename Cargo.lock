@@ -1672,6 +1672,7 @@ dependencies = [
  "modapi",
  "modjar",
  "sim",
+ "waddles",
  "world",
  "zip",
 ]
