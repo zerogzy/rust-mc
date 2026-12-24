@@ -2,7 +2,7 @@
 //! 家最多 1 个、/back 记 10 步冷却 30 秒、/home /spawn /warp 冷却 10 秒、/rtp 500～25000 格冷却 600 秒。
 //! 只做单人能用的；/tpa、/mute、/nick、/near、/invsee、/kickme 这些要等联机。
 
-use crate::gui::chat::{AQUA, GOLD, RED, WHITE, YELLOW};
+use crate::gui::chat::{AQUA, GOLD, RED, WHITE};
 use crate::inventory::Stack;
 use glam::{DVec3, IVec3};
 use serde::{Deserialize, Serialize};
@@ -114,6 +114,14 @@ fn seconds(s: &str) -> Option<i64> {
     })
 }
 
+/// /heal
+pub fn heal(p: &mut sim::player::Player) {
+    p.vitals.health = p.vitals.max_health();
+    (p.vitals.food, p.vitals.saturation) = (20, 20.0);
+    p.vitals.fire = 0;
+    p.vitals.effects.clear();
+}
+
 impl crate::App {
     fn chat(&mut self, text: impl Into<String>, color: u32) {
         let now = self.camera.ticks;
@@ -123,11 +131,7 @@ impl crate::App {
     }
 
     fn tr_ftb(&self, key: &str, args: &[&str]) -> String {
-        let mut s = self.gui.as_ref().map_or(key.to_string(), |g| g.tr(key));
-        for a in args {
-            s = s.replacen("%s", &a.replace('%', "\u{1}"), 1);
-        }
-        s.replace("%%", "%").replace('\u{1}', "%")
+        crate::commands::fill(self.gui.as_ref().map_or(key.to_string(), |g| g.tr(key)), args)
     }
 
     fn ftb(&mut self, key: &str, args: &[&str], color: u32) {
@@ -222,17 +226,18 @@ impl crate::App {
             self.chat(format!("<{you}> {line}"), WHITE);
             return;
         };
+        // 模组指令、/help、/heal、不认识的、死着的时候，都在 commands.rs 里办完；剩下的写死的指令接着往下走
+        let gui = self.gui.as_ref();
+        let tr = |key: &str, args: &[String]| crate::commands::fill(gui.map_or(key.to_string(), |g| g.tr(key)), args);
+        if let crate::commands::Reply::Lines(lines) = crate::commands::say(line, &mut self.camera, &mut crate::WorldEdit(&mut self.streamer, &self.lod), &tr) {
+            lines.into_iter().for_each(|(s, color)| self.chat(s, color));
+            return;
+        }
         let words: Vec<&str> = cmd.split_whitespace().collect();
         let Some((&name, args)) = words.split_first() else { return };
         let rest = args.join(" ");
         let named = |d: &str| if rest.is_empty() { d.to_string() } else { rest.clone() };
-        let alive = self.camera.player.alive();
         match name {
-            "help" => {
-                let list = COMMANDS.iter().map(|c| format!("/{c}")).collect::<Vec<_>>().join("  ");
-                self.chat(list, YELLOW);
-            }
-            _ if !alive => {}
             // ---------- 传送 ----------
             "back" => match self.camera.ess.back.last().cloned() {
                 None => self.ftb("ftbessentials.teleport.history_empty", &[], RED),
@@ -340,13 +345,6 @@ impl crate::App {
                 self.camera.teleport(q.x as f64 + 0.5, Some(q.y as f64), q.z as f64 + 0.5);
             }
             // ---------- 作弊 ----------
-            "heal" => {
-                let p = &mut self.camera.player;
-                p.vitals.health = p.vitals.max_health();
-                (p.vitals.food, p.vitals.saturation) = (20, 20.0);
-                p.vitals.fire = 0;
-                p.vitals.effects.clear();
-            }
             "feed" => {
                 let v = &mut self.camera.player.vitals;
                 (v.food, v.saturation) = (20, 20.0);
@@ -394,11 +392,7 @@ impl crate::App {
                 self.open_here(sim::uses::Menu::Chest(HERE, None), "chest", Some(t));
             }
             "kit" => self.kit(args),
-            _ => {
-                let s = self.tr_ftb("command.unknown.command", &[]);
-                self.chat(s, RED);
-                self.chat(format!("{line}<--[HERE]"), RED);
-            }
+            _ => {}
         }
     }
 

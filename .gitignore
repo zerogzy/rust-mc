@@ -24,6 +24,7 @@ __pycache__/
 /run/bench-results/
 /run/screenshots/
 /run/presets/上次.json
+/run/config/
 /crates/phys/bench-results/
 *.log
 

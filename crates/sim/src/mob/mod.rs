@@ -492,6 +492,11 @@ impl Mobs {
         self.hs.hooks = hooks;
     }
 
+    /// 装着的事件总线。
+    pub(crate) fn hooks(&self) -> &crate::hooks::Hooks {
+        &self.hs.hooks
+    }
+
     /// 每种活着的生物几只，写进 `lv.census`（按 `Kind as usize`）。client 每刻开始时调用。
     pub fn take_census(&mut self, lv: &mut crate::level::Level) {
         count_alive(&self.list, &mut self.hs.snap);

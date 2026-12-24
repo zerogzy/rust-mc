@@ -176,14 +176,30 @@ pub struct EntityClass {
     pub baby_scale: f32,
     pub baby_eye_height: Option<f32>,
     /// `shouldDropLoot`。本变更不读模组实体的战利品表，登记 true 只写警告（design.md D8）。
-    pub drop_loot: bool,
+    pub drop_loot: DropLoot,
     pub sounds: Sounds,
+}
+
+/// `shouldDropLoot` 的返回值：写死的，或者每次问（比如模组的配置，mod-config-commands design.md D4）。
+#[derive(Clone)]
+pub enum DropLoot {
+    Always(bool),
+    By(std::sync::Arc<dyn Fn() -> bool + Send + Sync>),
+}
+
+impl std::fmt::Debug for DropLoot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Always(b) => write!(f, "Always({b})"),
+            Self::By(_) => f.write_str("By(..)"),
+        }
+    }
 }
 
 impl EntityClass {
     /// 继承 `Animal` 的类，什么都还没写。
     pub fn animal() -> Self {
-        Self { goals: Vec::new(), food: Vec::new(), baby_scale: 0.5, baby_eye_height: None, drop_loot: true, sounds: Sounds::default() }
+        Self { goals: Vec::new(), food: Vec::new(), baby_scale: 0.5, baby_eye_height: None, drop_loot: DropLoot::Always(true),sounds: Sounds::default() }
     }
     /// `goalSelector.addGoal(priority, goal)`。
     pub fn goal(mut self, priority: i32, g: Goal) -> Self {
@@ -202,7 +218,12 @@ impl EntityClass {
     }
     /// `shouldDropLoot` 的返回值。
     pub fn should_drop_loot(mut self, drop: bool) -> Self {
-        self.drop_loot = drop;
+        self.drop_loot = DropLoot::Always(drop);
+        self
+    }
+    /// `shouldDropLoot` 读配置的：加载配置以后才问，不在注册的时候问。
+    pub fn should_drop_loot_by(mut self, f: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        self.drop_loot = DropLoot::By(std::sync::Arc::new(f));
         self
     }
     pub fn sounds(mut self, s: Sounds) -> Self {

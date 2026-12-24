@@ -20,6 +20,8 @@ pub struct Inventory {
     pub curios: crate::curio::Curios,
     /// 空手抱着的方块或动物（搬运）。抱着时快捷栏选中那格锁住、留空。
     pub carry: Option<Box<sim::haul::Load>>,
+    /// `/carryon place`：下一刻把抱着的放下（`Cmd::LegacyCarryPlace`，由 `Controller::carry_tick` 执行）。不进存档。
+    pub carry_place: bool,
     /// 森罗烧烤高级厨具架：每个快捷栏格子上次从哪个架子的哪一格拿的。
     pub rack: sim::food::kg::RackMem,
     /// 玩家死了以后物品栏已经掉出去了（[`crate::hooks::settle_death`]）；重生时清掉。不进存档。
@@ -28,7 +30,7 @@ pub struct Inventory {
 
 impl Default for Inventory {
     fn default() -> Self {
-        Self { items: [None; 36], armor: [None; 4], offhand: None, selected: 0, carried: None, craft: [None; 9], pop: [0; 36], curios: Default::default(), carry: None, rack: [None; 9], death_dropped: false }
+        Self { items: [None; 36], armor: [None; 4], offhand: None, selected: 0, carried: None, craft: [None; 9], pop: [0; 36], curios: Default::default(), carry: None, carry_place: false, rack: [None; 9], death_dropped: false }
     }
 }
 
