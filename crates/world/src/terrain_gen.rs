@@ -49,7 +49,13 @@ impl Ground {
     /// 某个高度原本是什么方块（近处和远景都用它，两边必须一致）。
     #[inline]
     pub fn block_at(&self, y: i32) -> BlockId {
-        if y <= 0 {
+        self.block_from(0, y)
+    }
+
+    /// 同上，世界最低一层是 `min_y`。
+    #[inline]
+    pub(crate) fn block_from(&self, min_y: i32, y: i32) -> BlockId {
+        if y <= min_y {
             BEDROCK
         } else if y > self.top {
             if y <= self.water { self::ids().water } else { AIR }
@@ -157,7 +163,7 @@ const PLOTS: usize = 6000;
 
 impl Planet {
     fn new(earth: Earth, bare: HashSet<(i32, i32)>, table: Option<Arc<crate::worldgen::Table>>, generated: &crate::generated::Generated, stub: Option<Stub>) -> Self {
-        let rules = table.map(|t| Arc::new(crate::worldgen::Rules::new(t, generated)));
+        let rules = table.and_then(|t| crate::worldgen::Rules::by_band(t, generated)).map(Arc::new);
         Self { earth, bare, plots: Default::default(), rules, stub }
     }
 
@@ -301,7 +307,7 @@ impl Planet {
             }
         }
         let ground = crate::worldgen::Grounds { height: col.height, at: c, r, cols: plots.iter().map(|p| &p.ground).collect() };
-        let mut mods = rules.column(c, std::array::from_fn(|i| around[i].as_ref().unwrap().band));
+        let mut mods = rules.column(c, std::array::from_fn(|i| crate::worldgen::Zone::Band(around[i].as_ref().unwrap().band)));
         crate::ore::fill_without(col, c.0, c.1, self.lode(), &tops, which, &mods.no_ore());
         mods.ores(col, c, self.lode(), which, Some(&ground));
         let (late, now): (Vec<_>, Vec<_>) = mods.customs(&tops, c, self.lode(), &ground).into_iter().partition(|w| col.height.index(height::uncell(w.1).1 >> 4).is_some_and(|i| buried(&col.sections[i])));
@@ -324,7 +330,7 @@ impl Planet {
 }
 
 /// 写自定义地物的方块。两格高的草被顶掉一半，另一半也没了。
-fn put_features<'a>(col: &mut Column, cells: impl Iterator<Item = &'a (bool, u32, BlockId)>) {
+pub(crate) fn put_features<'a>(col: &mut Column, cells: impl Iterator<Item = &'a (bool, u32, BlockId)>) {
     for &(_, k, id) in cells {
         let (x, y, z) = height::uncell(k);
         let old = col.get(x, y, z);
@@ -580,6 +586,11 @@ impl Terrain {
     /// 方块位置的群系；按气候带的世界是 None。
     pub fn biome(&self, x: i32, y: i32, z: i32) -> Option<levelgen::BiomeKey> {
         self.generator.biome(x, y, z)
+    }
+
+    /// 见 [`ChunkGenerator::surface_biomes`]。
+    pub fn surface_biomes(&self, x0: i32, z0: i32, step: i32, nx: usize, nz: usize) -> Option<Vec<levelgen::BiomeKey>> {
+        self.generator.surface_biomes(x0, z0, step, nx, nz)
     }
 
     /// 群系的气温、颜色、标签；按气候带的世界是 None。

@@ -74,6 +74,13 @@ pub use sim::mob::attributes::{AttributeModifier, ModifierOperation};
 pub use sim::mob::ext::EntityFields;
 // mod-worldgen：地物类型（`Registrar::feature_type`，design.md D1）
 pub use world::worldgen::{Feature, FeatureCodec, FeatureLookup, RandomSource, WorldGenLevel};
+/// 区块生成器和世界预设（vanilla-terrain design.md D4）：`Registrar::chunk_generator`、`world_preset`。
+pub mod generator {
+    pub use world::climate::Climate;
+    pub use world::generator::{ChunkGenerator, DimensionType, GeneratorContext, GeneratorFactory, LevelStem};
+    pub use world::terrain_gen::Ground;
+    pub use world::{Column, LevelHeight};
+}
 // mod-fluids：流体的登记（design.md D2），画面在 [`client::fluid`]
 pub use world::blocks::{FluidDef, FluidKey, FluidMover, FluidProps, FluidTypeKey, FluidTypeProps};
 // mod-recipes-loot：配方类型、战利品修改器、规则表

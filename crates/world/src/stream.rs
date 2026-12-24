@@ -843,6 +843,12 @@ impl Streamer {
         self.terrain.biomes(x, z)
     }
 
+    /// 这一格的群系是不是 `name`（群系名或 `#标签`）。None = 这个世界按气候带，没有群系。
+    pub fn is_biome(&self, p: glam::IVec3, name: &str) -> Option<bool> {
+        let data = self.terrain.biome_data()?;
+        Some(data.is(self.terrain.biome(p.x, p.y, p.z)?, name))
+    }
+
     pub fn climate(&self, x: i32, z: i32) -> crate::climate::Climate {
         let (cx, cz) = (x >> 4, z >> 4);
         match self.cols.get(&(cx, cz)) {

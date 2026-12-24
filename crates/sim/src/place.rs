@@ -223,6 +223,9 @@ impl View for Edits<'_> {
     fn climate(&self, x: i32, z: i32) -> world::climate::Climate {
         self.world.climate(x, z)
     }
+    fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
+        self.world.is_biome(p, name)
+    }
 }
 
 pub(crate) fn is(id: BlockId, class: &str) -> bool {

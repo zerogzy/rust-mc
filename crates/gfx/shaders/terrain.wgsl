@@ -401,7 +401,7 @@ fn climate_tint(kind: u32, b: vec2<i32>, plain: vec3<f32>) -> vec3<f32> {
     if kind == 0u || frame.climate.z == 0 {
         return plain;
     }
-    let p = clamp((vec2<f32>(b - frame.climate.xy)) / 128.0 - 0.5, vec2(0.0), vec2(510.99));
+    let p = clamp((vec2<f32>(b - frame.climate.xy)) / f32(frame.climate.z) - 0.5, vec2(0.0), vec2(510.99));
     let i = vec2<u32>(p);
     let f = p - floor(p);
     let k = (i.y * 512u + i.x) * 3u + kind - 1u;

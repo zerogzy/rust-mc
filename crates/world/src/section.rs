@@ -33,6 +33,11 @@ impl Section {
         Self { buried: true, ..self }
     }
 
+    /// 去掉上面的标记：挖到附近，矿和地物都放好了。
+    pub(crate) fn open(self) -> Self {
+        Self { buried: false, ..self }
+    }
+
     pub(crate) fn is_buried(&self) -> bool {
         self.buried
     }

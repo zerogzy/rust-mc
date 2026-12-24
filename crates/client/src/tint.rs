@@ -24,17 +24,20 @@ impl ClimateTint {
         {
             (self.map, self.job) = (Some(Arc::new(m)), None);
         }
-        let moved = self.center.is_none_or(|c| (c.0 - x).abs().max((c.1 - z).abs()) > world::tint::MOVE);
-        if moved && self.job.is_none()
+        if self.job.is_none()
             && let Some(t) = self.terrain.upgrade()
-            && t.planet().is_some()
+            && let Some(far) = t.planet().map(|_| world::tint::MOVE).or(t.biome_data().map(|_| world::tint::BIOME_MOVE))
+            && self.center.is_none_or(|c| (c.0 - x).abs().max((c.1 - z).abs()) > far)
         {
             let (tx, rx) = channel();
             (self.job, self.center) = (Some(rx), Some((x, z)));
             std::thread::spawn(move || {
-                if let Some(e) = t.planet() {
-                    let (origin, colors) = world::tint::build(&e.earth, x, z);
-                    let _ = tx.send(gfx::ClimateMap { origin, colors });
+                let map = match t.planet() {
+                    Some(e) => Some((world::tint::TEXEL, world::tint::build(&e.earth, x, z))),
+                    None => world::tint::build_biomes(&t, x, z).map(|m| (world::tint::BIOME_TEXEL, m)),
+                };
+                if let Some((texel, (origin, colors))) = map {
+                    let _ = tx.send(gfx::ClimateMap { origin, texel, colors });
                 }
             });
         }

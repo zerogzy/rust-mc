@@ -261,10 +261,13 @@ fn block(c: &mut Ctx, s: &Source, a: &Args) -> Res<bool> {
     Ok(a.block_test("block")?.has(c.host.view().block(p)))
 }
 
-/// 引擎没有原版的群系，只认气候带的标签。
+/// 原版地形的世界按真正的群系；别的世界没有群系，只认气候带的标签。
 fn biome(c: &mut Ctx, s: &Source, a: &Args) -> Res<bool> {
     let p = loaded_pos(c, s, a.coords("pos")?)?;
     let (tag, id) = a.function("biome")?;
+    if let Some(is) = c.host.view().is_biome(p, &format!("{}{id}", if tag { "#" } else { "" })) {
+        return Ok(is);
+    }
     let band = Band::of(&c.host.view().climate(p.x, p.z), p.y);
     Ok(tag && band.tags().contains(&id))
 }

@@ -126,6 +126,12 @@ impl Tints {
     fn new(t: &Terrain, size: i32, rx: i32, rz: i32) -> Self {
         let texel = (size / 32).max(128);
         let rgb = |v: u32| [v & 255, v >> 8 & 255, v >> 16 & 255].map(|v| linear(v as f32 / 255.0));
+        // 有群系的世界可以细到 16 格一点
+        let fine = (size / 32).max(16);
+        let origin = [rx * size - 12 * fine, rz * size - 12 * fine];
+        if let Some(c) = world::tint::biome_area(t, origin, fine, TINTS, TINTS) {
+            return Self { origin, texel: fine as f64, c: c.iter().map(|c| c.map(rgb)).collect() };
+        }
         match t.planet() {
             None => {
                 let p = world::visual::visuals().plains;

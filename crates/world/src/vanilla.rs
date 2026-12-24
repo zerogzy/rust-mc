@@ -6,10 +6,12 @@
 use crate::biome::{Biomes, Tags};
 use crate::climate::Climate;
 use crate::generator::{ChunkGenerator, GeneratorContext};
+use crate::height::uncell;
 use crate::section::Section;
-use crate::terrain_gen::{Ground, biome as ie, stones};
+use crate::terrain_gen::{Ground, biome as ie, buried, put_features, stones};
+use crate::worldgen::{Grounds, Rules, Zone};
 use crate::{AIR, BEDROCK, BlockId, Column, DIRT, GRASS, LevelHeight, STONE, reg};
-use levelgen::{BedrockFloor, BiomeKey, BlockState, ChunkBiomes, MultiNoiseBiomeSource, Neighborhood, SamplerContext, WorldgenData};
+use levelgen::{BedrockFloor, BiomeKey, BlockState, ChunkBiomes, MultiNoiseBiomeSource, Neighborhood, WorldgenData};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -119,6 +121,20 @@ pub struct NoiseBasedChunkGenerator {
     biomes: Arc<Biomes>,
     chunk_biomes: Cache<ChunkBiomes>,
     tops: Cache<Tops>,
+    /// 模组的地物；没有时是 None。
+    rules: Option<Arc<Rules>>,
+    seed: u64,
+}
+
+/// 这些区段（按位）放开：各自一份，不再算没动过的地底。
+fn open_sections(col: &mut Column, which: u128) {
+    for (_, s) in col.sections.iter_mut().enumerate().filter(|(i, _)| which >> i & 1 != 0) {
+        if buried(s)
+            && let Some(s) = s
+        {
+            *s = Arc::new((**s).clone().open());
+        }
+    }
 }
 
 /// 设置要是主世界的噪声设置，维度类型的高度要和它一样。
@@ -128,7 +144,9 @@ pub(crate) fn factory(c: &GeneratorContext) -> Result<Box<dyn ChunkGenerator>, S
         return Err(format!("现在只有主世界的地形设置 {SETTINGS}，没有 {name}"));
     }
     let jar = c.jar.ok_or("没找到原版 26.3 的官方 jar，原版地形的数据要从那里读")?;
-    Ok(Box::new(NoiseBasedChunkGenerator::new(jar, c.seed, c.dimension.height, c.biome_tags)?))
+    let mut g = NoiseBasedChunkGenerator::new(jar, c.seed, c.dimension.height, c.biome_tags)?;
+    g.rules = c.table.clone().and_then(|t| Rules::by_biome(t, c.generated, &g.biomes, g.height)).map(Arc::new);
+    Ok(Box::new(g))
 }
 
 impl NoiseBasedChunkGenerator {
@@ -143,7 +161,7 @@ impl NoiseBasedChunkGenerator {
         // 生成器建好以后，它会给的方块名全部登记过了
         let blocks = BlockState::all().iter().map(|b| block_for(b.name())).collect();
         let floor = BedrockFloor::new(noise.state(), height.min_y());
-        Ok(Self { noise, floor, height, sea_level, blocks, biomes: data.biomes.clone(), chunk_biomes: Cache::new(), tops: Cache::new() })
+        Ok(Self { noise, floor, height, sea_level, blocks, biomes: data.biomes.clone(), chunk_biomes: Cache::new(), tops: Cache::new(), rules: None, seed: seed as u64 })
     }
 
     fn chunk_biomes(&self, cx: i32, cz: i32) -> Arc<ChunkBiomes> {
@@ -202,16 +220,52 @@ impl NoiseBasedChunkGenerator {
 
     /// 真正生成的一列的地面：最高的实心方块（水不算，冰算）。
     fn tops_of(&self, col: &Column) -> Tops {
+        let high = col.sections.iter().rposition(|s| s.is_some()).map_or(self.height.min_y(), |i| self.height.section_y(i) * 16 + 15);
         let at = |i: usize| {
             let (x, z) = (i & 15, i >> 4);
-            let (mut y, mut id) = col.top(x, z);
-            while y >= self.height.min_y() && reg().state(id).fluid != 0 {
+            // 不用 Column::top：它不认冰和细雪
+            let mut y = high;
+            while y >= self.height.min_y() && matches!(col.get(x, y, z), id if id == AIR || reg().state(id).fluid != 0) {
                 y -= 1;
-                id = col.get(x, y, z);
             }
-            self.ground(y, id)
+            self.ground(y, col.get(x, y, z))
         };
         Tops { ground: std::array::from_fn(at) }
+    }
+
+    fn tops(&self, cx: i32, cz: i32) -> Arc<Tops> {
+        self.tops.get(cx, cz, || self.tops_of(&self.build(cx, cz)))
+    }
+
+    /// 放模组的地物，做法和真实地球的 `Planet::features` 一样，只是按群系挑、高度不换算、没有引擎自带的矿。
+    fn features(&self, rules: &Arc<Rules>, col: &mut Column, c: (i32, i32), open: u128) {
+        let r = rules.reach();
+        let plots: Vec<Arc<Tops>> = (-r..=r).flat_map(|dz| (-r..=r).map(move |dx| (dx, dz))).map(|(dx, dz)| self.tops(c.0 + dx, c.1 + dz)).collect();
+        let near = |i: usize| ((i as i32 % 3 - 1), (i as i32 / 3 - 1));
+        let tops: [i16; 9] = std::array::from_fn(|i| {
+            let (dx, dz) = near(i);
+            plots[((dz + r) * (2 * r + 1) + dx + r) as usize].ground.iter().map(|g| g.top).min().unwrap() as i16
+        });
+        col.tops = Some(tops);
+        let ground = Grounds { height: col.height, at: c, r, cols: plots.iter().map(|p| &p.ground).collect() };
+        let zones = std::array::from_fn(|i| {
+            let (dx, dz) = near(i);
+            Zone::Biome(self.surface_biome((c.0 + dx) * 16 + 8, (c.1 + dz) * 16 + 8))
+        });
+        let mut mods = rules.column(c, zones);
+        let bare = col.sections.iter().enumerate().fold(0, |m, (i, s)| m | ((s.is_some() && !buried(s)) as u128) << i);
+        open_sections(col, open);
+        mods.ores(col, c, self.seed, bare | open, Some(&ground));
+        let (late, now): (Vec<_>, Vec<_>) =
+            mods.customs(&tops, c, self.seed, &ground).into_iter().partition(|w| col.height.index(uncell(w.1).1 >> 4).is_some_and(|i| buried(&col.sections[i])));
+        mods.keep(late.into_iter().map(|(_, k, id)| (k, id)).collect());
+        col.mods = Some(Arc::new(mods));
+        put_features(col, now.iter());
+    }
+
+    /// 地面上的群系。不能用固定的高度问：高山底下是洞穴的群系。
+    fn surface_biome(&self, x: i32, z: i32) -> BiomeKey {
+        self.noise.surface_biomes(x & !3, z & !3, 4, 1, 1)[0]
     }
 
     /// 直接用的底层生成器（测试和跑分用）。
@@ -221,11 +275,28 @@ impl NoiseBasedChunkGenerator {
 }
 
 impl ChunkGenerator for NoiseBasedChunkGenerator {
-    fn column(&self, cx: i32, cz: i32, _open: u128) -> Option<Arc<Column>> {
+    fn column(&self, cx: i32, cz: i32, open: u128) -> Option<Arc<Column>> {
         profile::zone!("vanilla_column");
-        let col = self.build(cx, cz);
+        let mut col = self.build(cx, cz);
         self.tops.get(cx, cz, || self.tops_of(&col));
+        if let Some(r) = &self.rules {
+            self.features(r, &mut col, (cx, cz), open);
+        }
         Some(Arc::new(col))
+    }
+
+    fn unearth(&self, col: &mut Column, cx: i32, cz: i32, which: u128) -> u128 {
+        let which = col.sections.iter().enumerate().fold(0, |m, (i, s)| m | (which >> i & 1 & buried(s) as u128) << i);
+        if let Some(m) = col.mods.clone() {
+            open_sections(col, which);
+            m.ores(col, (cx, cz), self.seed, which, None);
+            m.unbury(col, which);
+        }
+        which
+    }
+
+    fn feature_set(&self) -> crate::generated::Set {
+        self.rules.as_ref().map(|r| r.set()).unwrap_or_default()
     }
 
     /// 一格不到 4 格宽时取真正生成的列；再宽的只问格点上的密度（design.md D8）。
@@ -238,27 +309,24 @@ impl ChunkGenerator for NoiseBasedChunkGenerator {
                 let (x, z) = at(i);
                 let c = (x >> 4, z >> 4);
                 if last.as_ref().is_none_or(|l| l.0 != c) {
-                    last = Some((c, self.tops.get(c.0, c.1, || self.tops_of(&self.build(c.0, c.1)))));
+                    last = Some((c, self.tops(c.0, c.1)));
                 }
                 last.as_ref().unwrap().1.ground[((z & 15) << 4 | x & 15) as usize]
             }).collect());
         }
-        let mut context = SamplerContext::cached();
-        Some((0..n * n).map(|i| {
-            let (x, z) = at(i);
-            let p = self.noise.surface_point(&mut context, x, z);
-            self.ground(p.top, self.block(p.block))
-        }).collect())
+        // 每一格的中间，往下取到密度的插值格点上
+        let (x, z) = at(0);
+        Some(self.noise.surface_points(x & !3, z & !3, step, n).iter().map(|p| self.ground(p.top, self.block(p.block))).collect())
     }
 
     fn climate(&self, cx: i32, cz: i32) -> Climate {
         let (x, z) = (cx * 16 + 8, cz * 16 + 8);
-        self.biomes.climate(self.biome(x, self.sea_level, z).unwrap(), x, z)
+        self.biomes.climate(self.surface_biome(x, z), x, z)
     }
 
     /// 照群系标签和名字对到沉浸工程要的那几种。
     fn biomes(&self, x: i32, z: i32) -> Option<u16> {
-        let b = self.biome(x, self.sea_level, z)?;
+        let b = self.surface_biome(x, z);
         let of = |names: &[&str], bit| if names.iter().any(|n| self.biomes.is(b, n)) { bit } else { 0 };
         Some(of(&["#is_ocean"], ie::OCEAN)
             | of(&["#is_river"], ie::RIVER)
@@ -275,6 +343,10 @@ impl ChunkGenerator for NoiseBasedChunkGenerator {
         Some(self.noise.biome_with(x, y, z, |cx, cz| self.chunk_biomes(cx, cz)))
     }
 
+    fn surface_biomes(&self, x0: i32, z0: i32, step: i32, nx: usize, nz: usize) -> Option<Vec<BiomeKey>> {
+        Some(self.noise.surface_biomes(x0 & !3, z0 & !3, step, nx, nz))
+    }
+
     fn biome_data(&self) -> Option<&Arc<Biomes>> {
         Some(&self.biomes)
     }
@@ -285,7 +357,6 @@ mod tests {
     use super::*;
     use crate::generator::{DimensionType, Registry};
     use crate::terrain_gen::Terrain;
-    use std::time::Instant;
 
     fn terrain(seed: i64) -> Terrain {
         let jar = assets::find_jar(None).expect("找不到官方 26.3 jar");
@@ -324,21 +395,5 @@ mod tests {
         assert!(crate::terrain_gen::buried(&col.sections[0]));
         col.set(3, -60, 3, AIR);
         assert!(!crate::terrain_gen::buried(&col.sections[0]));
-    }
-
-    /// 不是断言，只量时间：`cargo test -p world --lib jar_speed -- --nocapture`。
-    #[test]
-    fn jar_speed() {
-        let clock = Instant::now();
-        let t = terrain(7);
-        println!("建生成器 {:.0} ms", clock.elapsed().as_secs_f64() * 1e3);
-        let clock = Instant::now();
-        (0..256).for_each(|i| _ = t.column(i % 16, i / 16, 0).unwrap());
-        println!("一列 {:.2} ms（16×16 片，单线程）", clock.elapsed().as_secs_f64() * 1e3 / 256.0);
-        for step in [4, 8, 16, 64] {
-            let clock = Instant::now();
-            t.grounds(100_000, 0, step, 34).unwrap();
-            println!("远景一块 34×34、格距 {step}：{:.1} ms", clock.elapsed().as_secs_f64() * 1e3);
-        }
     }
 }

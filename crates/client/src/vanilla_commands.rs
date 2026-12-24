@@ -85,6 +85,9 @@ impl<W: EditWorld> View for World<'_, W> {
     fn climate(&self, x: i32, z: i32) -> Climate {
         Sight(&*self.0).climate(x, z)
     }
+    fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
+        self.0.is_biome(p, name)
+    }
     fn biomes(&self, x: i32, z: i32) -> Option<u16> {
         Sight(&*self.0).biomes(x, z)
     }

@@ -68,6 +68,11 @@ pub trait ChunkGenerator: Send + Sync {
         None
     }
 
+    /// 从 (x0, z0) 起 nx×nz 个点、每点隔 step 格（4 的倍数）的地表群系，先 x 后 z；按气候带的世界没有。
+    fn surface_biomes(&self, _x0: i32, _z0: i32, _step: i32, _nx: usize, _nz: usize) -> Option<Vec<BiomeKey>> {
+        None
+    }
+
     /// 群系的气温、颜色、标签；按气候带的世界没有。
     fn biome_data(&self) -> Option<&Arc<Biomes>> {
         None
@@ -226,14 +231,21 @@ impl Registry {
         self.presets.iter().find(|p| p.id.as_str() == id)
     }
 
+    pub fn has_generator(&self, id: Identifier) -> bool {
+        self.generators.iter().any(|g| g.0 == id)
+    }
+
     /// 造地形。生成器类型没登记、设置不对、缺数据时报错。
     pub fn create(&self, preset: Identifier, stem: LevelStem, ctx: &GeneratorContext) -> Result<Terrain, String> {
-        let Some((_, f)) = self.generators.iter().find(|g| g.0 == stem.generator) else {
-            return Err(format!("没有这个世界用的生成器类型 {}（加它的模组没装？）", stem.generator));
-        };
+        let Some((_, f)) = self.generators.iter().find(|g| g.0 == stem.generator) else { return Err(missing(stem.generator)) };
         let g = f(&GeneratorContext { settings: &stem.settings, dimension: &stem.dimension, table: ctx.table.clone(), biome_tags: &self.biome_tags, ..*ctx })?;
         Ok(Terrain::new(preset, stem, g))
     }
+}
+
+/// 生成器类型没有登记时的说明。
+pub fn missing(id: Identifier) -> String {
+    format!("没有这个世界用的生成器类型 {id}（加它的模组没装？）")
 }
 
 static GLOBAL: OnceLock<Arc<Registry>> = OnceLock::new();

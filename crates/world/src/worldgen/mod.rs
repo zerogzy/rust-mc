@@ -6,6 +6,7 @@
 //! 每一列各算各的（和 `ore.rs` 一样）：生成一列时把周围 3×3 列的地物各走一遍，只写落在这一列里的方块，所以结果和生成的
 //! 先后、线程无关。为此地物的 `place` 只能用给它的随机数，读到的方块只有地形本身和自己这一次写过的。
 
+use crate::biome::Biomes;
 use crate::blocks::Registry;
 use crate::climate::Band;
 use crate::generated::Generated;
@@ -13,6 +14,7 @@ use crate::terrain_gen::Ground;
 use crate::height::{cell, uncell};
 use crate::{AIR, BlockId, Column, LevelHeight};
 use glam::IVec3;
+use levelgen::BiomeKey;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -122,7 +124,7 @@ impl WorldGenLevel<'_> {
         if !self.near(p.x, p.z) {
             return AIR;
         }
-        self.ground.at(p.x, p.z).map_or(AIR, |g| g.block_at(p.y))
+        self.ground.at(p.x, p.z).map_or(AIR, |g| g.block_from(self.ground.height.min_y(), p.y))
     }
     /// 写一格。只能写原点所在的列周围 3×3 列（`ensureCanWrite`），超出范围、超出世界高度不写、返回 false。
     pub fn set_block(&mut self, p: IVec3, id: BlockId) -> bool {
@@ -146,6 +148,8 @@ impl WorldGenLevel<'_> {
 struct Depth {
     top: i32,
     squeeze: f32,
+    /// 不换算，原版的 y 就是这里的 y（原版地形的世界）。
+    real: Option<LevelHeight>,
 }
 
 /// 原版主世界的海平面、最低、最高。
@@ -157,13 +161,25 @@ const SPAN: i32 = SEA - LOW;
 
 impl Depth {
     fn new(top: i32) -> Self {
-        Self { top, squeeze: SPAN as f32 / (top as f32).clamp(1.0, SPAN as f32) }
+        Self { top, squeeze: SPAN as f32 / (top as f32).clamp(1.0, SPAN as f32), real: None }
+    }
+    /// 放在哪一层；没有高度修饰器的在世界最底下。None = 太低，放不了。
+    fn place(self, v: Option<i32>) -> Option<i32> {
+        match (self.real, v) {
+            (Some(h), None) => Some(h.min_y()),
+            (Some(h), Some(v)) => (v >= h.min_y()).then_some(v),
+            (None, None) => Some(0),
+            (None, Some(v)) => (v >= LOW && self.y(v) >= 1).then(|| self.y(v)),
+        }
     }
     fn y(self, v: i32) -> i32 {
         if v <= SEA { (self.top as f32 - (SEA - v) as f32 / self.squeeze).round() as i32 } else { self.top + (v - SEA) }
     }
     /// 反过来；比最深处还深的当最深处。
     fn v(self, y: i32) -> i32 {
+        if self.real.is_some() {
+            return y;
+        }
         if y <= self.top { (SEA - ((self.top - y) as f32 * self.squeeze).round() as i32).max(LOW) } else { SEA + (y - self.top) }
     }
 }
@@ -318,7 +334,23 @@ pub struct Table {
     no_ore: [u64; 5],
     /// 上面这些矿的原版放置名。
     removed: Vec<&'static str>,
-    custom: bool,
+    /// 有群系的世界用的规则，按先后；到建世界时才按那里的群系展开（[`Rules::by_biome`]）。
+    by_biome: Vec<BiomeRule>,
+}
+
+/// 见 [`Builder::biome_rule`]。
+struct BiomeRule {
+    biomes: Vec<String>,
+    steps: Vec<usize>,
+    placed: usize,
+    adding: bool,
+}
+
+/// 一列按什么挑地物：没有群系的世界按气候带，原版世界按群系。
+#[derive(Clone, Copy)]
+pub(crate) enum Zone {
+    Band(Band),
+    Biome(BiomeKey),
 }
 
 /// 引擎里算在"草木"的步骤：在它之前的地物压在树下面，它和之后的在树之后写。
@@ -330,13 +362,9 @@ impl Table {
         self.bands[b.index()].iter().map(|&(s, i)| (s, self.placed[i].id.as_str())).collect()
     }
 
-    /// 这张表的地物名单（记进 [`Generated`]）：用到的放置地物，加上去掉的自带矿 `!<原版放置名>`。
-    pub fn set(&self) -> Vec<String> {
-        let mut v: Vec<String> = self.bands.iter().flatten().map(|&(_, i)| self.placed[i].id.clone()).collect();
-        v.extend(self.removed.iter().map(|n| format!("!{n}")));
-        v.sort();
-        v.dedup();
-        v
+    /// 按气候带的世界用不用得上这张表。
+    fn has_bands(&self) -> bool {
+        !self.removed.is_empty() || self.bands.iter().any(|l| !l.is_empty())
     }
 
     fn view(&self, set: Option<&Vec<String>>) -> View {
@@ -359,33 +387,89 @@ pub(crate) struct Rules {
     past: Generated,
     /// 第 0 个是现在的全部，后面是 `past` 的每一组。
     views: Vec<View>,
+    /// 每个群系里放什么，排法同 [`Table::bands`]。按气候带的世界是空的。
+    biomes: HashMap<BiomeKey, Vec<(usize, usize)>>,
+    /// 按群系的世界高度用真实的 y，不换算。
+    real: Option<LevelHeight>,
+    /// 有没有自定义地物。
+    custom: bool,
 }
 
 /// 一列放地物要的东西，和这一列一起存着（`Column::mods`），挖开地底时不用再查地形。
 pub struct ColumnMods {
     rules: Arc<Rules>,
     /// 周围 3×3 列的气候带和视图。
-    around: [(Band, u16); 9],
+    around: [(Zone, u16); 9],
     /// 自定义地物写进还没放矿的地底区段的方块：(列内下标 x | z<<4 | y<<8, 方块)，按写的先后。
     late: Vec<(u32, BlockId)>,
 }
 
 impl Rules {
-    pub fn new(table: Arc<Table>, past: &Generated) -> Self {
+    fn build(table: Arc<Table>, past: &Generated, biomes: HashMap<BiomeKey, Vec<(usize, usize)>>, real: Option<LevelHeight>) -> Self {
         let views = std::iter::once(table.view(None)).chain(past.sets().iter().map(|s| table.view(Some(s)))).collect();
-        Self { table, past: past.clone(), views }
+        let mut r = Self { custom: false, table, past: past.clone(), views, biomes, real };
+        let custom = r.used().any(|i| matches!(*r.table.placed[i].body, Body::Custom(_)));
+        r.custom = custom;
+        r
     }
 
+    /// 按气候带的世界。表里没有给气候带的东西时是 None。
+    pub fn by_band(table: Arc<Table>, past: &Generated) -> Option<Self> {
+        table.has_bands().then(|| Self::build(table, past, HashMap::new(), None))
+    }
+
+    /// 有群系的世界：把规则按 `data` 里的群系和标签展开。一个群系都没对上时是 None。
+    pub fn by_biome(table: Arc<Table>, past: &Generated, data: &Biomes, height: LevelHeight) -> Option<Self> {
+        let mut biomes: HashMap<BiomeKey, Vec<(usize, usize)>> = HashMap::new();
+        for key in data.keys() {
+            let mut list = Vec::new();
+            for r in table.by_biome.iter().filter(|r| r.biomes.iter().any(|b| data.is(key, b))) {
+                if !r.adding {
+                    list.retain(|&(s, p)| p != r.placed || !r.steps.contains(&s));
+                    continue;
+                }
+                for &s in &r.steps {
+                    if !list.contains(&(s, r.placed)) {
+                        list.push((s, r.placed));
+                    }
+                }
+            }
+            list.sort_by_key(|e| e.0); // 稳定排序：同一步骤里还是加的先后
+            if !list.is_empty() {
+                biomes.insert(key, list);
+            }
+        }
+        (!biomes.is_empty()).then(|| Self::build(table, past, biomes, Some(height)))
+    }
+
+    /// 用到的放置地物（下标，有重复）。
+    fn used(&self) -> impl Iterator<Item = usize> {
+        let bands = self.table.bands.iter().filter(|_| self.real.is_none());
+        bands.chain(self.biomes.values()).flatten().map(|e| e.1)
+    }
+
+    /// 地物名单（记进 [`Generated`]）：用到的放置地物，加上去掉的自带矿 `!<原版放置名>`。
     pub fn set(&self) -> Vec<String> {
-        self.table.set()
+        let mut v: Vec<String> = self.used().map(|i| self.table.placed[i].id.clone()).collect();
+        if self.real.is_none() {
+            v.extend(self.table.removed.iter().map(|n| format!("!{n}")));
+        }
+        v.sort();
+        v.dedup();
+        v
     }
 
     /// 自定义地物读地形要多看几圈（design.md D5）；只有矿时看一圈就够。
     pub fn reach(&self) -> i32 {
-        if self.table.custom { 2 } else { 1 }
+        if self.custom { 2 } else { 1 }
     }
 
-    pub fn column(self: &Arc<Self>, c: (i32, i32), bands: [Band; 9]) -> ColumnMods {
+    /// 地面最低处在 `top` 的一列，原版的 y 怎么换。
+    fn depth(&self, top: i32) -> Depth {
+        Depth { real: self.real, ..Depth::new(top) }
+    }
+
+    pub fn column(self: &Arc<Self>, c: (i32, i32), bands: [Zone; 9]) -> ColumnMods {
         let around = std::array::from_fn(|i| {
             let o = (c.0 + i as i32 % 3 - 1, c.1 + i as i32 / 3 - 1);
             (bands[i], self.past.index_of(o).map_or(0, |s| s + 1))
@@ -398,14 +482,21 @@ impl ColumnMods {
     /// 每一列里去掉了哪些自带的矿（给 `ore::fill`）。
     pub fn no_ore(&self) -> [u64; 9] {
         let v = &self.rules.views;
-        self.around.map(|(b, o)| self.rules.table.no_ore[b.index()] & v[self.around[4].1 as usize].no_ore & v[o as usize].no_ore)
+        self.around.map(|(z, o)| match z {
+            Zone::Band(b) => self.rules.table.no_ore[b.index()] & v[self.around[4].1 as usize].no_ore & v[o as usize].no_ore,
+            Zone::Biome(_) => 0, // 自带的矿不放在有群系的世界里
+        })
     }
 
     /// 第 `i` 列（3×3）里要放的地物：(步骤, 放置地物)。两边生成时都有它才放。
     fn active(&self, i: usize) -> impl Iterator<Item = (usize, &Placed)> {
-        let (r, (b, o)) = (&self.rules, self.around[i]);
+        let (r, (z, o)) = (&self.rules, self.around[i]);
         let (mine, theirs) = (&r.views[self.around[4].1 as usize], &r.views[o as usize]);
-        r.table.bands[b.index()].iter().filter(|&&(_, p)| mine.on[p] && theirs.on[p]).map(|&(s, p)| (s, &r.table.placed[p]))
+        let list = match z {
+            Zone::Band(b) => &r.table.bands[b.index()][..],
+            Zone::Biome(k) => r.biomes.get(&k).map_or(&[][..], |l| l),
+        };
+        list.iter().filter(|&&(_, p)| mine.on[p] && theirs.on[p]).map(|&(s, p)| (s, &r.table.placed[p]))
     }
 
     /// 把模组的矿放进这些区段（按位）。`ground` = 周围一圈的地形，检查矿露没露在空气里用；None = 这些区段四周都是实心的。
@@ -418,7 +509,7 @@ impl ColumnMods {
             let o = (c.0 + i as i32 % 3 - 1, c.1 + i as i32 / 3 - 1);
             for (step, p) in self.active(i) {
                 if let Body::Ore(ore) = p.body.as_ref() {
-                    ore::scatter(ore, &p.placement, &[seed, o.0 as u64, o.1 as u64, step as u64, p.key], top as i32, o, &mut ore::Target { col, c, which, ground });
+                    ore::scatter(ore, &p.placement, &[seed, o.0 as u64, o.1 as u64, step as u64, p.key], self.rules.depth(top as i32), o, &mut ore::Target { col, c, which, ground });
                 }
             }
         }
@@ -427,21 +518,17 @@ impl ColumnMods {
     /// 跑一遍自定义地物，返回落在这一列里的方块：(步骤在草木之前吗, 列内下标, 方块)，按写的先后。
     pub(crate) fn customs(&self, tops: &[i16; 9], c: (i32, i32), seed: u64, ground: &Grounds) -> Vec<(bool, u32, BlockId)> {
         let mut out = Vec::new();
-        if !self.rules.table.custom {
+        if !self.rules.custom {
             return out;
         }
         for (i, &top) in tops.iter().enumerate() {
             let o = (c.0 + i as i32 % 3 - 1, c.1 + i as i32 / 3 - 1);
-            let depth = Depth::new(top as i32);
+            let depth = self.rules.depth(top as i32);
             for (step, p) in self.active(i) {
                 let Body::Custom(f) = p.body.as_ref() else { continue };
                 let mut r = RandomSource::of(&[seed, o.0 as u64, o.1 as u64, step as u64, p.key]);
                 walk(&p.placement, Spot { x: o.0 * 16, z: o.1 * 16, v: None }, &mut r, &mut |s, seed| {
-                    let y = match s.v {
-                        None => 0,
-                        Some(v) if v < LOW || depth.y(v) < 1 => return,
-                        Some(v) => depth.y(v),
-                    };
+                    let Some(y) = depth.place(s.v) else { return };
                     let mut level = WorldGenLevel { ground, col: o, over: HashMap::new() };
                     let at = IVec3::new(s.x, y, s.z);
                     let run = std::panic::AssertUnwindSafe(|| f.place(&mut level, &mut RandomSource::new(seed), at));

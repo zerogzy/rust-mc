@@ -51,6 +51,10 @@ pub trait View {
     fn climate(&self, _x: i32, _z: i32) -> Climate {
         Climate::PLAINS
     }
+    /// 这一格的群系是不是 `name`（群系名或 `#标签`）。None = 这个世界按气候带，没有群系。
+    fn is_biome(&self, _p: IVec3, _name: &str) -> Option<bool> {
+        None
+    }
     /// 这一列的生物群系标签（world::terrain_gen::biome）；None = 还不知道。
     fn biomes(&self, _x: i32, _z: i32) -> Option<u16> {
         Some(world::terrain_gen::biome::CLAY_PAN)

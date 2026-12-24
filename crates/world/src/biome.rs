@@ -148,6 +148,10 @@ impl Biomes {
         Ok(Self { map, sea_level })
     }
 
+    pub fn keys(&self) -> impl Iterator<Item = BiomeKey> {
+        self.map.keys().copied()
+    }
+
     pub fn get(&self, key: BiomeKey) -> Option<&Biome> {
         self.map.get(&key)
     }

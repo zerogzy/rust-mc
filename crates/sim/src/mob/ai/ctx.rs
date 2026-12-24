@@ -37,6 +37,9 @@ impl View for Dyn<'_> {
     fn climate(&self, x: i32, z: i32) -> world::climate::Climate {
         self.0.climate(x, z)
     }
+    fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
+        self.0.is_biome(p, name)
+    }
     fn biomes(&self, x: i32, z: i32) -> Option<u16> {
         self.0.biomes(x, z)
     }
