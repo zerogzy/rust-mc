@@ -4,7 +4,8 @@
 //!   格式（小端）："MCSV"、版本 u32、方块名表（u32 个数，每个 u16 长度 + UTF-8）、列数 u32、
 //!   每列 cx i32、cz i32、个数 u32、（列内下标 u32 = x | z<<4 | y<<8，名表序号 u16）…，最后 CRC32。
 //!   方块按名字（带属性）存，只列用到的；以后编号变了旧存档也能读，去掉了的方块当空气。
-//! - `generated.json`（只有真实地球世界有）：哪些列生成过、那时有哪些模组的地物（world 的 generated.rs）。没有它的旧存档，
+//! - `world.json` 里原版、模组地形的世界多一个 `generator`（[`GeneratorData`]）；没有它的按有没有选地分成真实地球和超平坦。
+//! - `generated.json`（超平坦世界没有）：哪些列生成过、那时有哪些模组的地物（world 的 generated.rs）。没有它的旧存档，
 //!   玩家改过的列当作在没有地物时生成的。
 //!
 //! 写法：后台线程先写 `.tmp` 并落盘，再把旧文件改名成 `.bak`，最后把 `.tmp` 改名成正式文件。
@@ -26,7 +27,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
+use world::Identifier;
 use world::generated::Generated;
+use world::generator::{self, DimensionType, GeneratorContext, LevelStem};
 use world::stream::ColumnEdits;
 
 /// 1 = 世界高 256，列内下标是 u16；2 = 高 2048，下标 u32；3 = 方块和物品写完整 id（`命名空间:路径`，
@@ -38,6 +41,65 @@ const FLAT: &str = "flat-1";
 const EARTH: &str = "earth-2";
 /// 还没有树和花草的时候。
 const EARTH_BARE: &str = "earth-1";
+/// 写了 `generator` 的世界（原版和模组的地形）。没有这个字段的旧版游戏读到它会报错，不会当成超平坦打开。
+const GENERATED: &str = "noise-1";
+
+/// `world.json` 的 `generator`：从哪个预设建的、主世界的维度类型和生成器，形状照 `level.dat` 的 `dimensions`
+/// （openspec 变更 vanilla-terrain，design.md D10）。真实地球和超平坦的世界不写。
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct GeneratorData {
+    pub preset: String,
+    /// 维度类型的 id。高度也记下来：模组以后改了维度类型，旧世界的高度不跟着变。
+    #[serde(rename = "type")]
+    dimension: String,
+    min_y: i32,
+    height: i32,
+    /// `type` 是生成器类型的 id，其余是它的设置。
+    generator: serde_json::Map<String, serde_json::Value>,
+}
+
+impl GeneratorData {
+    fn new(preset: Identifier, stem: &LevelStem) -> Self {
+        let mut generator = stem.settings.as_object().cloned().unwrap_or_default();
+        generator.insert("type".into(), stem.generator.as_str().into());
+        let d = stem.dimension;
+        Self { preset: preset.as_str().into(), dimension: d.id.as_str().into(), min_y: d.height.min_y(), height: d.height.height(), generator }
+    }
+
+    /// 选了这个预设的新世界要写的；真实地球和超平坦、没有这个预设时是 None。
+    pub fn of_preset(id: &str) -> Option<Self> {
+        let p = generator::installed().preset(id)?.clone();
+        (p.id != generator::earth_id() && p.id != generator::flat_id()).then(|| Self::new(p.id, &p.overworld))
+    }
+
+    /// 这个地形要写的；真实地球和超平坦是 None。
+    pub fn of(t: &world::terrain_gen::Terrain) -> Option<Self> {
+        (t.preset() != generator::earth_id() && t.preset() != generator::flat_id()).then(|| Self::new(t.preset(), t.stem()))
+    }
+
+    fn stem(&self) -> Result<LevelStem, String> {
+        let id = |s: &str| Identifier::parse(s).map_err(|e| format!("存档里的名字 {s} 不合法：{}", e.0));
+        let mut settings = self.generator.clone();
+        let ty = settings.remove("type").and_then(|t| Some(t.as_str()?.to_string())).ok_or("存档的 generator 里没有写生成器类型")?;
+        Ok(LevelStem { dimension: DimensionType::new(id(&self.dimension)?, self.min_y, self.height)?, generator: id(&ty)?, settings: settings.into() })
+    }
+
+    /// 能不能打开：名字、高度对不对，生成器类型有没有登记。
+    fn check(&self) -> Result<(), String> {
+        let stem = self.stem()?;
+        if generator::installed().has_generator(stem.generator) { Ok(()) } else { Err(generator::missing(stem.generator)) }
+    }
+
+    /// 建地形。
+    pub fn terrain(&self, seed: u32, generated: &Generated) -> Result<Arc<world::terrain_gen::Terrain>, String> {
+        let stem = self.stem()?;
+        let preset = Identifier::parse(&self.preset).map_err(|e| format!("存档里的预设 {} 不合法：{}", self.preset, e.0))?;
+        let jar = crate::paths::jar();
+        let (settings, dimension) = (stem.settings.clone(), stem.dimension);
+        let ctx = GeneratorContext { seed: seed as i64, settings: &settings, dimension: &dimension, jar: jar.as_deref(), bare: &[], generated, table: world::worldgen::installed(), biome_tags: &Default::default() };
+        generator::installed().create(preset, stem, &ctx).map(Arc::new)
+    }
+}
 
 /// 真实地球世界的选地。
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -610,6 +672,9 @@ pub struct WorldData {
     terrain: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub earth: Option<EarthData>,
+    /// 真实地球、超平坦的世界不写。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generator: Option<GeneratorData>,
     /// 有树和花草以前就动过的列：那里不长，免得戳穿盖好的东西。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bare: Vec<(i32, i32)>,
@@ -911,7 +976,15 @@ impl WorldData {
                 Some(Drop { pos: i.pos.to_array(), delta: i.delta.to_array(), item: pack(Some(i.stack))?, age: i.age, pickup_delay: i.pickup_delay })
             })
             .collect();
-        Self { version: VERSION, name: name.into(), seed, terrain: if earth.is_some() { EARTH } else { FLAT }.into(), earth, bare: Vec::new(), time, player, drops, level, mobs: Some(mobs), hives, ranch, ess: Default::default(), commands: None }
+        Self { version: VERSION, name: name.into(), seed, terrain: if earth.is_some() { EARTH } else { FLAT }.into(), earth, generator: None, bare: Vec::new(), time, player, drops, level, mobs: Some(mobs), hives, ranch, ess: Default::default(), commands: None }
+    }
+
+    /// 记下这个世界的地形从哪来（真实地球和超平坦不记，照旧）。
+    pub fn set_terrain(&mut self, t: &world::terrain_gen::Terrain) {
+        self.generator = GeneratorData::of(t);
+        if self.generator.is_some() {
+            self.terrain = GENERATED.into();
+        }
     }
 
     /// 说过的提示。
@@ -1049,11 +1122,18 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
 
     let wpath = dir.join("world.json");
     let mut world = read(&wpath, parse_world)?;
-    if let Some(w) = &world
-        && w.terrain != if w.earth.is_some() { EARTH } else { FLAT }
-        && !(w.earth.is_some() && w.terrain == EARTH_BARE)
-    {
-        return Err(format!("不认识这个世界的地形（{}）", w.terrain));
+    if let Some(w) = &world {
+        let known: &[&str] = match (&w.generator, w.earth) {
+            (Some(_), _) => &[GENERATED],
+            (None, Some(_)) => &[EARTH, EARTH_BARE],
+            (None, None) => &[FLAT],
+        };
+        if !known.contains(&w.terrain.as_str()) {
+            return Err(format!("不认识这个世界的地形（{}）", w.terrain));
+        }
+        if let Some(g) = &w.generator {
+            g.check()?;
+        }
     }
     let mut edits = HashMap::new();
     let mut old_regions = Vec::new();
@@ -1089,7 +1169,7 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
     });
     let generated = match (recorded, &world) {
         (Some(g), _) => g,
-        (None, Some(w)) if w.earth.is_some() => Generated::legacy(edits.keys().copied()),
+        (None, Some(w)) if w.earth.is_some() || w.generator.is_some() => Generated::legacy(edits.keys().copied()),
         _ => Generated::default(),
     };
 
@@ -1170,6 +1250,8 @@ pub struct Info {
     pub name: String,
     pub seed: u32,
     pub earth: Option<EarthData>,
+    /// 世界预设的 id。
+    pub preset: String,
     pub mode: String,
     pub played: std::time::SystemTime,
     /// 读不了的原因。
@@ -1192,9 +1274,11 @@ pub fn list(root: &Path) -> Vec<Info> {
             Err(Fail::Newer(e)) => Err(e),
             Ok(w) => Ok(w),
         };
+        // 缺生成器的也打不开，列表里就标出来（不然“重新创建”会换成别的预设）
+        let got = got.and_then(|w| w.generator.as_ref().map_or(Ok(()), |g| g.check()).map(|()| w));
         out.push(match got {
-            Ok(w) => Info { name: if w.name.is_empty() { dir.clone() } else { w.name }, dir, seed: w.seed, earth: w.earth, mode: w.player.mode, played, broken: None },
-            Err(e) => Info { name: dir.clone(), dir, seed: 0, earth: None, mode: String::new(), played, broken: Some(e) },
+            Ok(w) => Info { name: if w.name.is_empty() { dir.clone() } else { w.name }, dir, seed: w.seed, earth: w.earth, preset: w.generator.map_or_else(|| if w.earth.is_some() { generator::earth_id() } else { generator::flat_id() }.as_str().into(), |g| g.preset), mode: w.player.mode, played, broken: None },
+            Err(e) => Info { name: dir.clone(), dir, seed: 0, earth: None, preset: String::new(), mode: String::new(), played, broken: Some(e) },
         });
     }
     out.sort_by(|a, b| b.played.cmp(&a.played));
