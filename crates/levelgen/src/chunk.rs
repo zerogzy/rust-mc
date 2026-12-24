@@ -139,6 +139,16 @@ impl BiomeView {
         self.biomes[(y + ((qx - self.min[0]) + (qz - self.min[2]) * 6) * self.height) as usize]
     }
 
+    /// `biome` 最低能在哪一层出现；没有时是 None。
+    fn lowest(&self, biome: BiomeKey) -> Option<i32> {
+        if !self.possible.contains(&biome) {
+            return None;
+        }
+        let row = self.biomes.chunks_exact(self.height as usize).filter_map(|c| c.iter().position(|b| *b == biome)).min();
+        // 边界的抖动最多往下错一个四分之一格
+        Some(row.map_or(i32::MIN, |r| (self.min[1] + r as i32 - 1) * 4))
+    }
+
     /// 查得到的全部群系。
     pub fn possible(&self) -> &[BiomeKey] {
         &self.possible
@@ -149,8 +159,8 @@ impl BiomeView {
 pub struct ChunkGenerator {
     settings: NoiseGeneratorSettings,
     state: RandomState,
-    source: MultiNoiseBiomeSource,
-    climate: Vec<Sampler>,
+    pub(crate) source: MultiNoiseBiomeSource,
+    pub(crate) climate: Vec<Sampler>,
     surface_level: Sampler,
     final_density: Sampler,
     material: MaterialSystem,
@@ -293,7 +303,7 @@ impl ChunkGenerator {
         f(&Neighborhood(biomes.each_ref()))
     }
 
-    /// 铺好地表，但只算地表上下一段，段以下一律当默认方块。给底层取法用：地下是实心的。
+    /// 铺好地表，但只算地表上下一段，段以下除了基岩和深板岩全是默认方块。给底层取法用：地下是实心的。
     pub fn generate_band(&self, cx: i32, cz: i32) -> Chunk {
         self.around(cx, cz, |around| self.generate_band_with(cx, cz, around))
     }
@@ -312,6 +322,10 @@ impl ChunkGenerator {
         let (world_low, world_high) = (s.min_y, s.min_y + s.height);
         let align = |y: i32| world_low + (y - world_low).div_euclid(CELL) * CELL;
         let mut low = align(lowest as i32 - BAND_MARGIN).clamp(world_low, world_high - CELL);
+        // 地下的规则（`material_rule/overworld/underground.json`）只有这一种群系会把石头换掉：段要盖住它
+        if let Some(y) = biomes.lowest(BiomeKey::of("minecraft:sulfur_caves")) {
+            low = low.min(align(y.max(world_low)));
+        }
         let mut high = align((highest as i32).max(s.sea_level) + BAND_MARGIN).clamp(low + CELL, world_high);
         let mut chunk = loop {
             let chunk = self.fill_range(&mut context, cx, cz, low, high - low);
@@ -341,6 +355,29 @@ mod tests {
 
     use super::*;
     use crate::density::DensityFunction;
+
+    /// 硫磺洞穴的地下规则会把很深的石头换掉，段要盖住它：段以下只剩石头、深板岩和基岩。
+    #[test]
+    fn jar_band_covers_sulfur_caves() {
+        let jar = assets::find_jar(None).expect("找不到官方 26.3 jar");
+        let data = WorldgenData::open(&jar).unwrap();
+        let settings = data.noise_settings("overworld").unwrap().without_caves().unwrap();
+        let g = ChunkGenerator::new(&data, settings, MultiNoiseBiomeSource::overworld(), 12345).unwrap();
+        let (whole, band) = (g.generate(-142, 26), g.generate_band(-142, 26));
+        let mut deep = 0;
+        for y in whole.min_y()..band.min_y() + band.height() {
+            for i in 0..256 {
+                let want = whole.get(i % 16, y, i / 16);
+                deep += (y < 40 && want.name() == "minecraft:cinnabar") as u32;
+                if y >= band.min_y() {
+                    assert_eq!(band.get(i % 16, y, i / 16), want, "{},{y},{}", i % 16, i / 16);
+                } else {
+                    assert!(["minecraft:stone", "minecraft:deepslate", "minecraft:bedrock"].contains(&want.name()), "段底 {} 以下的 {},{y},{} 是 {}", band.min_y(), i % 16, i / 16, want.name());
+                }
+            }
+        }
+        assert!(deep > 0, "前提：这个区块的地下有朱砂");
+    }
 
     /// 预估的地表高度比实际高很多时，段往下放宽到底下全是石头为止，段里的方块和整列一样。
     #[test]
