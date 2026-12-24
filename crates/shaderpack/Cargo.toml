@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+glam.workspace = true
 naga = { workspace = true, features = ["glsl-in"] }
 rayon.workspace = true
 serde.workspace = true

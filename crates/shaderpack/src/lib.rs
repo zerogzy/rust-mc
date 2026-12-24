@@ -21,6 +21,7 @@ pub mod plan;
 pub mod source;
 pub mod translate;
 pub mod uniforms;
+pub mod values;
 
 pub use cache::{CacheStatus, translate_cached};
 pub use directives::{BufferDirectives, Directives, PackDirectives, ShadowDirectives, Target};
