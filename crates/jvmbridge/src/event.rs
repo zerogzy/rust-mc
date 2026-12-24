@@ -285,7 +285,13 @@ fn listen(r: &mut Registrar, s: Sub, prio: Prio) {
             s.fire(ctx, Some(ev.actor), Args::ints([ev.was_death as i32]));
         }),
         Kind::Damage => r.on::<LivingDamagePost>(prio, move |ev, ctx| {
-            s.fire(ctx, Some(ev.actor), Args { ints: Vec::new(), nums: vec![ev.new_damage as f64], text: ev.source.id() });
+            // 生物的样子（玩家的空着）、实际扣的、原来的；文字是伤害来源，生物的后面接种类
+            let (id, mut nums, text) = match ev.entity {
+                Living::Player(_) => (-1, vec![0.0; 4], ev.source.id().to_string()),
+                Living::Mob(m) => (m.id as i32, mob_nums(m), format!("{} {}", ev.source.id(), m.kind.spec().name)),
+            };
+            nums.extend([ev.new_damage as f64, ev.original_damage as f64]);
+            s.fire(ctx, ev.entity.player(), Args { ints: vec![id], nums, text: &text });
         }),
         Kind::Death => r.on::<LivingDeath>(prio, move |ev, ctx| {
             match (ev.entity, ev.source) {

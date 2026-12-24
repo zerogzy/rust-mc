@@ -22,7 +22,9 @@ mod legacy;
 mod interaction;
 mod payload;
 pub use payload::{Payload, deliver_payloads};
-pub use interaction::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, Living, LivingDamagePost, LivingDeath, PlayerClone, TriState, life_events};
+pub use interaction::{AttackEntity, BreakSpeed, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, PlayerClone, TriState, life_events};
+pub(crate) mod damage;
+pub use damage::{DamageBus, DeathSource, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingIncomingDamage};
 mod ext;
 mod entity;
 mod fluid;
@@ -491,6 +493,11 @@ pub trait Event: Sized + 'static {
     fn actor<'a>(_ev: &Self::Of<'a>) -> Option<&'a Actor<'a>> {
         None
     }
+    /// 事件说的那只生物（没有的事件是 None）：上下文读 `Holder::Entity` 的附件用。
+    #[doc(hidden)]
+    fn mob<'a>(_ev: &Self::Of<'a>) -> Option<&'a crate::mob::Mob> {
+        None
+    }
 }
 
 /// 一个处理器。
@@ -536,6 +543,8 @@ pub struct Hooks {
     break_speed: Vec<Entry<BreakSpeed<'static>>>,
     living_damage_post: Vec<Entry<LivingDamagePost<'static>>>,
     living_death: Vec<Entry<LivingDeath<'static>>>,
+    living_incoming_damage: Vec<Entry<LivingIncomingDamage<'static>>>,
+    living_damage_pre: Vec<Entry<LivingDamagePre<'static>>>,
     player_clone: Vec<Entry<PlayerClone<'static>>>,
     item_pickup_pre: Vec<Entry<ItemEntityPickupPre<'static>>>,
     item_pickup_post: Vec<Entry<ItemEntityPickupPost<'static>>>,
@@ -626,6 +635,11 @@ impl Hooks {
         self.mods.contains(&id)
     }
 
+    /// 装着的模组 id，按列表的先后（照 `ModList.getMods`）。
+    pub fn mod_ids(&self) -> &[&'static str] {
+        &self.mods
+    }
+
     /// 处理器 panic 了：写"模组 `<id>` 处理 `<事件名>` 时出错"。不内联，不挤派发的循环。
     #[cold]
     #[inline(never)]
@@ -657,6 +671,8 @@ impl Hooks {
         sort::<BreakSpeed>(self);
         sort::<LivingDamagePost>(self);
         sort::<LivingDeath>(self);
+        sort::<LivingIncomingDamage>(self);
+        sort::<LivingDamagePre>(self);
         sort::<PlayerClone>(self);
         sort::<ItemEntityPickupPre>(self);
         sort::<ItemEntityPickupPost>(self);
@@ -672,7 +688,7 @@ fn event_name<E: Event>() -> &'static str {
 }
 
 macro_rules! event {
-    ($field:ident, $ty:ident<'_>, |$ev:ident| $actor:expr) => {
+    ($field:ident, $ty:ident<'_>, |$ev:ident| $actor:expr $(, |$em:ident| $mob:expr)?) => {
         impl Event for $ty<'static> {
             type Of<'a> = $ty<'a>;
             fn list(h: &Hooks) -> &Vec<Entry<Self>> {
@@ -684,6 +700,9 @@ macro_rules! event {
             fn actor<'a>($ev: &Self::Of<'a>) -> Option<&'a Actor<'a>> {
                 $actor
             }
+            $(fn mob<'a>($em: &Self::Of<'a>) -> Option<&'a crate::mob::Mob> {
+                $mob
+            })?
         }
     };
     ($field:ident, $ty:ident) => {
@@ -715,11 +734,10 @@ event!(level_unload, LevelUnload<'_>, |_e| None);
 event!(entity_interact, EntityInteract<'_>, |e| Some(e.actor));
 event!(attack_entity, AttackEntity<'_>, |e| Some(e.actor));
 event!(break_speed, BreakSpeed<'_>, |e| Some(e.actor));
-event!(living_damage_post, LivingDamagePost<'_>, |e| Some(e.actor));
-event!(living_death, LivingDeath<'_>, |e| match e.entity {
-    Living::Player(a) => Some(a),
-    Living::Mob(_) => None,
-});
+event!(living_damage_post, LivingDamagePost<'_>, |e| e.entity.player(), |m| m.entity.mob());
+event!(living_death, LivingDeath<'_>, |e| e.entity.player(), |m| m.entity.mob());
+event!(living_incoming_damage, LivingIncomingDamage<'_>, |e| e.entity.player(), |m| m.entity.mob());
+event!(living_damage_pre, LivingDamagePre<'_>, |e| e.entity.player(), |m| m.entity.mob());
 event!(player_clone, PlayerClone<'_>, |e| Some(e.actor));
 event!(item_pickup_pre, ItemEntityPickupPre<'_>, |e| Some(e.actor));
 event!(item_pickup_post, ItemEntityPickupPost<'_>, |e| Some(e.actor));
@@ -781,6 +799,7 @@ impl<'w> Ctx<'w> {
             Holder::Level => self.data.level,
             Holder::Player => self.data.player,
             Holder::BlockEntity(p) => self.data.entities?.get(&p).map(|b| &b.attachments),
+            Holder::Entity(id) => self.data.entity.filter(|e| e.0 == id).map(|e| e.1),
         }
     }
 
@@ -935,6 +954,11 @@ pub enum Cmd {
     Explode { pos: DVec3, power: f32, interaction: ExplosionInteraction },
     /// 放粒子（D9），用 `Cmd::send_particles`、`Cmd::add_particle` 建。世界命令。
     Particles(crate::particle::ParticleCmd),
+    // ---- mod-entity-ai（design.md D8） ----
+    /// 给编号是这个的生物加属性修饰符，同一个 id 的换掉；`permanent` 的随存档。不在、死了时什么都不做。世界命令，生效的时机同 `AddMobEffect`。
+    AddAttributeModifier { mob: u32, attribute: crate::mob::types::Attribute, modifier: crate::mob::attributes::AttributeModifier, permanent: bool },
+    /// 去掉生物身上这个 id 的属性修饰符。世界命令，生效的时机同上。
+    RemoveAttributeModifier { mob: u32, attribute: crate::mob::types::Attribute, id: Identifier },
 }
 
 /// 爆炸怎么对待方块（照 26.3 `Level.ExplosionInteraction`）。
@@ -967,6 +991,7 @@ impl Cmd {
     pub fn for_player(&self) -> bool {
         !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..) | Cmd::SetData { holder: Holder::Level | Holder::BlockEntity(_), .. } | Cmd::PlaySound { .. } | Cmd::RemoveMob(_) | Cmd::AddMob { .. } | Cmd::RemoveBlock(_) | Cmd::SetBlockEntity { .. })
             && !matches!(self, Cmd::AddMobEffect { .. } | Cmd::RemoveMobEffect { .. } | Cmd::After { .. } | Cmd::SpawnMob { .. } | Cmd::Explode { .. } | Cmd::Particles(_))
+            && !matches!(self, Cmd::AddAttributeModifier { .. } | Cmd::RemoveAttributeModifier { .. } | Cmd::SetData { holder: Holder::Entity(_), .. })
     }
 
     /// `SetData` 命令。

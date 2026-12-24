@@ -9,16 +9,18 @@ public abstract class LivingDamageEvent extends LivingEvent {
         super(entity);
     }
 
-    /** 引擎只给实际扣掉的血，原来的伤害、格挡掉的都不知道：几个数都用它，格挡算 0。 */
+    /** 引擎给原来的伤害和实际扣掉的血；格挡掉的不知道，算 0。 */
     public static class Post extends LivingDamageEvent {
         private final DamageSource source;
         private final float damage;
+        private final float original;
 
         @Extra
-        public Post(LivingEntity entity, DamageSource source, float damage) {
+        public Post(LivingEntity entity, DamageSource source, float damage, float original) {
             super(entity);
             this.source = source;
             this.damage = damage;
+            this.original = original;
         }
 
         public DamageSource getSource() {
@@ -26,7 +28,7 @@ public abstract class LivingDamageEvent extends LivingEvent {
         }
 
         public float getOriginalDamage() {
-            return this.damage;
+            return this.original;
         }
 
         public float getInflictedDamage() {

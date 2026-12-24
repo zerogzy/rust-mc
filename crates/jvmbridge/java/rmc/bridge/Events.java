@@ -122,7 +122,7 @@ public final class Events {
         if (kind == null) {
             // 模组自己的事件由模组自己触发，不用管
             if (!(modBus && STARTUP.contains(type)) && type.getName().startsWith("net.neoforged.") && WARNED.add(mod + " " + type.getName())) {
-                Native.log(1, "模组 " + mod + " 监听 " + type.getName() + "，引擎还没有对应的事件，不会触发");
+                Native.log(1, "模组 " + mod + " 监听 " + type.getName() + "，这个事件还没有对到引擎，不会触发");
             }
             return;
         }
@@ -234,8 +234,12 @@ public final class Events {
             }
             case CLONE:
                 return post(mod, prio, new PlayerEvent.Clone(player, Player.rmcPrevious(), i[0] != 0));
-            case DAMAGE:
-                return post(mod, prio, new LivingDamageEvent.Post(player, DamageSources.rmcOf(text), (float) d[2]));
+            case DAMAGE: {
+                // 来源，生物的后面接种类
+                String[] s = text.split(" ", 2);
+                LivingEntity who = i[0] < 0 ? player : mob(i[0], d, s[1]);
+                return post(mod, prio, new LivingDamageEvent.Post(who, DamageSources.rmcOf(s[0]), (float) d[6], (float) d[7]));
+            }
             case DEATH: {
                 LivingEntity who = i[0] < 0 ? player : mob(i[0], d, text);
                 var e = new LivingDeathEvent(who, DamageSources.rmcOf(i[0] < 0 ? text : i[1] != 0 ? "player" : "generic"));

@@ -906,7 +906,7 @@ impl Interact {
                 if worn.is_empty() {
                     self.ardent += 1;
                     if self.ardent >= 5 {
-                        p.hurt(sim::vitals::Cause::Wall, 1.0);
+                        p.hurt_in(&Sight(&*w), sim::vitals::Cause::Wall, 1.0);
                         self.ardent -= 5;
                     }
                 } else {
@@ -1108,7 +1108,7 @@ impl Interact {
             }
             let m = &b.mobs.list[i];
             let at = m.pos + DVec3::Y * (m.height() * 0.85 + 0.25);
-            b.mobs.hurt(&Sight(&*w), i, 3.0, 0, None, 0.0);
+            b.mobs.hurt_from(&Sight(&*w), i, 3.0, sim::vitals::Cause::Lava, 0, None, 0.0);
             p.sound("block.fire.extinguish", 1.0, 1.0, 0.0);
             lv.puff("lava", at, DVec3::splat(0.33), 10);
             self.events.push(Event::Swing);
@@ -1987,7 +1987,7 @@ impl Interact {
                 self.events.push(Event::Say(k, a));
             }
             if hand.hurt.1 > 0.0 {
-                p.hurt(hand.hurt.0, hand.hurt.1);
+                p.hurt_in(&Sight(&*w), hand.hurt.0, hand.hurt.1);
             }
             for (e, t, a) in std::mem::take(&mut hand.effects) {
                 p.affect(e, t, a);
@@ -2449,7 +2449,7 @@ fn eat_effects(p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, lv: &mut
                     p.sound("entity.item.break", 1.0, 0.65, 0.0);
                     p.sound("entity.lightning_bolt.impact", 0.7, 0.55, 0.0);
                     p.vitals.cooldown = 0;
-                    p.hurt(sim::vitals::Cause::Magic, f32::MAX);
+                    p.hurt_in(&Sight(w), sim::vitals::Cause::Magic, f32::MAX);
                 }
             }
             _ => {}

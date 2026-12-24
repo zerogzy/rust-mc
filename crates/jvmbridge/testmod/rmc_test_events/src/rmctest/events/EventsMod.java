@@ -219,8 +219,10 @@ public class EventsMod {
                 e.setCanceled(true);
             }
         });
-        // "damage <多少>"，"death"，"clone <是不是死亡>"
-        bus.addListener((LivingDamageEvent.Post e) -> say("damage " + e.getHealthDamage()));
+        // 玩家 "damage <多少>"，生物 "mob-damage <种类> <多少> <原来的>"，"death"，"clone <是不是死亡>"
+        bus.addListener((LivingDamageEvent.Post e) -> say(e.getEntity() instanceof Player
+                ? "damage " + e.getHealthDamage()
+                : "mob-damage " + e.getEntity().typeHolder().getRegisteredName() + " " + e.getHealthDamage() + " " + e.getOriginalDamage()));
         bus.addListener((LivingDeathEvent e) -> say("death " + (e.getEntity() instanceof Player ? "player" : e.getEntity().typeHolder().getRegisteredName())));
         bus.addListener((PlayerEvent.Clone e) -> say("clone " + e.isWasDeath()));
         bus.addListener((LevelEvent.Load e) -> say("level load"));

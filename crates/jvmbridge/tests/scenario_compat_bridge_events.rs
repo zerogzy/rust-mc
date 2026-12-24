@@ -237,7 +237,7 @@ fn interacting_with_and_attacking_a_pig() {
     let log = Capture::start();
     assert!(!interact(&mut g, &pig));
     assert!(!attack(&mut g, id), "空手打没有监听取消");
-    assert_eq!(said_no_ticks(&log), ["interact minecraft:pig MAIN_HAND", "attack minecraft:pig"], "两个监听各一次");
+    assert_eq!(said_no_ticks(&log), ["interact minecraft:pig MAIN_HAND", "attack minecraft:pig", "mob-damage minecraft:pig 1.0 1.0"], "两个监听各一次，打中了再有受伤事件");
     assert_eq!(g.mobs.get(id).unwrap().health, pig.health - 1.0, "没取消的攻击应掉血");
 
     // 拿木棍时监听取消攻击。换一只没挨过打的，免得是受伤后的无敌时间挡住的
@@ -321,6 +321,18 @@ fn damage_death_and_clone() {
     g.respawn();
     g.tick(3);
     assert_eq!(said_no_ticks(&log), ["clone true"], "重生事件一次，isWasDeath 是真");
+}
+
+// compat-bridge-events / 事件对到引擎 / 生物受伤
+#[test]
+fn hurt_pig_fires_damage() {
+    let (s, _g) = shared(EVENTS);
+    let mut g = game(s);
+    let id = g.mobs.spawn(Kind::Pig, DVec3::new(0.5, 64.0, 3.5), false, false);
+    let i = g.mobs.find(id).unwrap();
+    let log = Capture::start();
+    assert!(g.mobs.hurt(&g.world, i, 3.0, 0, None, 0.0));
+    assert_eq!(said_no_ticks(&log), ["mob-damage minecraft:pig 3.0 3.0"], "种类、扣掉的血、原来的伤害");
 }
 
 // compat-bridge-events / 事件对到引擎 / 世界打开、保存、关闭

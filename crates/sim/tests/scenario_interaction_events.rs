@@ -57,7 +57,12 @@ fn take_log() -> Vec<Rec> {
 
 /// 订阅受伤、死亡、生物掉落事件，按调用顺序记进 [`LOG`]。
 fn init_watch(r: &mut Registrar) {
-    r.on::<LivingDamagePost>(Prio::Normal, |ev, _| log(Rec::Hurt(ev.source, ev.new_damage, ev.actor.player.vitals.health)));
+    r.on::<LivingDamagePost>(Prio::Normal, |ev, _| {
+        // 生物的受伤后事件归 mod-damage-events（mod-entity-ai 起也触发），这里只记玩家的
+        if let Some(who) = ev.entity.player() {
+            log(Rec::Hurt(ev.source, ev.new_damage, who.player.vitals.health));
+        }
+    });
     r.on::<LivingDeath>(Prio::Normal, |ev, _| {
         let who = match ev.entity {
             Living::Player(_) => Dead::Player,

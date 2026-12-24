@@ -81,6 +81,17 @@ pub fn client_tick(p: &Player, inv: &Inventory, lv: &Level) {
     content.fire_client_tick(&ClientTick { player: &player });
 }
 
+/// 世界里每刻的开头（`ClientTickPre`）、末尾（`ClientTickPost`）的事件（mod-client-events D2）。`camera.rs` 每刻调。
+pub fn world_tick<E>(p: &Player, inv: &Inventory, lv: &Level)
+where
+    E: for<'a> modapi::client::event::ClientEvent<Of<'a> = modapi::client::event::TickInfo<'a>>,
+{
+    let bus = modapi::client::event::ClientBus::of(&lv.hooks);
+    if bus.has::<E>() {
+        bus.fire::<E>(&mut modapi::client::event::TickInfo { in_world: true, paused: false, player: Some(&ClientPlayer::new(p, inv)) });
+    }
+}
+
 /// 测试视图（design.md D12）：`appleskin:hud` 生存、饥饿 14、饱和度 5、消耗度 2、血量 10，主手先空着（面包由
 /// [`ui_test_appleskin_tick`] 放）；`appleskin:tooltip` 生存、快捷栏第 2 格放面包（物品栏由调用方打开）。
 pub fn ui_test_appleskin(p: &mut Player, inv: &mut Inventory, mode: &str) {

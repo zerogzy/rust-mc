@@ -14,6 +14,8 @@
 //!
 //! 类型表和方块注册表一样，一个进程装一次（[`install`]），装好以后按种类编号查（编号从 23 起）。
 
+use super::ai::{GoalBehaviour, GoalCtx, WalkTarget};
+use super::ext::EntityFields;
 use super::kind::{BUILTIN, Kind, Spec};
 use std::sync::OnceLock;
 use world::{BlockId, Identifier};
@@ -114,16 +116,17 @@ impl MobView<'_> {
 /// 带条件的逃跑：`PanicGoal` 的子类改写的 `canUse`。
 pub type PanicWhen = fn(&MobView) -> bool;
 
-/// 登记的一条 Goal（原版类名和构造参数）。引擎认得的换算成行为的开关（design.md D4），认不得的写警告。
+/// 登记的一条 Goal（原版类名和构造参数）。每只生物照它建一份跑起来的（`mob/ai/goals.rs`，openspec 变更 mod-entity-ai）；
+/// 引擎没有的写警告。实体种类写全名：`minecraft:player`、原有种类（`minecraft:cow`）、模组类型。
 #[derive(Clone, Copy, Debug)]
 pub enum Goal {
-    /// `FloatGoal`。引擎固定有。
+    /// `FloatGoal`。往上浮引擎固定有，这里只占住跳的标志。
     Float,
     /// `PanicGoal(speedModifier)`；`when` 是子类改写的条件（None = 原版的条件）。
     Panic { speed: f32, when: Option<PanicWhen> },
     /// `BreedGoal(speedModifier)`。
     Breed { speed: f32 },
-    /// `AvoidEntityGoal(avoidClass, maxDist, walkSpeedModifier, sprintSpeedModifier)`。换算不了。
+    /// `AvoidEntityGoal(avoidClass, maxDist, walkSpeedModifier, sprintSpeedModifier)`。
     AvoidEntity { avoid: &'static str, max_dist: f32, walk: f64, sprint: f64 },
     /// `TemptGoal(speedModifier, items, canScare)`。
     Tempt { speed: f32, items: &'static [&'static str], can_scare: bool },
@@ -131,11 +134,19 @@ pub enum Goal {
     FollowParent { speed: f32 },
     /// `RandomStrollGoal(speedModifier)`。
     RandomStroll { speed: f32 },
-    /// `LookAtPlayerGoal(Player.class, lookDistance)`。引擎固定有。
+    /// `LookAtPlayerGoal(Player.class, lookDistance)`。
     LookAtPlayer { distance: f32 },
-    /// `RandomLookAroundGoal`。引擎固定有。
+    /// `RandomLookAroundGoal`。
     RandomLookAround,
-    /// 别的 Goal，只有类名（换算不了，写警告）。
+    /// `MeleeAttackGoal(speedModifier, followingTargetEvenIfNotSeen)`。
+    MeleeAttack { speed: f64, follow_even_if_not_seen: bool },
+    /// `NearestAttackableTargetGoal(targetType, mustSee)`，登记到目标选择器。
+    NearestAttackableTarget { target: &'static str, must_see: bool },
+    /// `HurtByTargetGoal(toIgnoreDamage...)`，`alert_others` 是调了 `setAlertOthers()`。登记到目标选择器。
+    HurtByTarget { ignore: &'static [&'static str], alert_others: bool },
+    /// 模组自己写的 Goal：类名，和给一只生物建一份的函数（`new XxxGoal(this)`）。
+    Custom { name: &'static str, new: fn() -> Box<dyn GoalBehaviour> },
+    /// 别的 Goal，只有类名（引擎没有，写警告）。
     Other(&'static str),
 }
 
@@ -152,7 +163,21 @@ impl Goal {
             Goal::RandomStroll { .. } => "RandomStrollGoal",
             Goal::LookAtPlayer { .. } => "LookAtPlayerGoal",
             Goal::RandomLookAround => "RandomLookAroundGoal",
+            Goal::MeleeAttack { .. } => "MeleeAttackGoal",
+            Goal::NearestAttackableTarget { .. } => "NearestAttackableTargetGoal",
+            Goal::HurtByTarget { .. } => "HurtByTargetGoal",
+            Goal::Custom { name, .. } => name,
             Goal::Other(n) => n,
+        }
+    }
+
+    /// 参数里写到的实体种类（启动时检查引擎有没有）。
+    pub(crate) fn entities(&self) -> &[&'static str] {
+        match self {
+            Goal::AvoidEntity { avoid, .. } => std::slice::from_ref(avoid),
+            Goal::NearestAttackableTarget { target, .. } => std::slice::from_ref(target),
+            Goal::HurtByTarget { ignore, .. } => ignore,
+            _ => &[],
         }
     }
 }
@@ -178,6 +203,14 @@ pub struct EntityClass {
     /// `shouldDropLoot`：真的按 jar 里 `loot_table/entities/` 的表掉，没有表的写警告（mod-recipes-loot design.md D7）。
     pub drop_loot: DropLoot,
     pub sounds: Sounds,
+    /// 目标选择器（`targetSelector`）里的 Goal。
+    pub target_goals: Vec<(i32, Goal)>,
+    /// 实体类自己声明的字段。
+    pub fields: Option<EntityFields>,
+    /// 重写的 `aiStep`。
+    pub ai_step: Option<fn(&mut GoalCtx)>,
+    /// 重写的 `getWalkTargetValue`；不写照 `Animal`。
+    pub walk_target_value: Option<fn(&WalkTarget) -> f32>,
 }
 
 /// `shouldDropLoot` 的返回值：写死的，或者每次问（比如模组的配置，mod-config-commands design.md D4）。
@@ -209,11 +242,46 @@ impl std::fmt::Debug for DropLoot {
 impl EntityClass {
     /// 继承 `Animal` 的类，什么都还没写。
     pub fn animal() -> Self {
-        Self { goals: Vec::new(), food: Vec::new(), baby_scale: 0.5, baby_eye_height: None, drop_loot: DropLoot::Always(true),sounds: Sounds::default() }
+        Self {
+            goals: Vec::new(),
+            food: Vec::new(),
+            baby_scale: 0.5,
+            baby_eye_height: None,
+            drop_loot: DropLoot::Always(true),
+            sounds: Sounds::default(),
+            target_goals: Vec::new(),
+            fields: None,
+            ai_step: None,
+            walk_target_value: None,
+        }
+    }
+    /// 继承 `Monster` 的类：挑落脚点时越暗越好（`Monster.getWalkTargetValue`），别的和 [`Self::animal`] 一样。
+    pub fn monster() -> Self {
+        Self::animal().walk_target_value(|t| t.monster())
     }
     /// `goalSelector.addGoal(priority, goal)`。
     pub fn goal(mut self, priority: i32, g: Goal) -> Self {
         self.goals.push((priority, g));
+        self
+    }
+    /// `targetSelector.addGoal(priority, goal)`。
+    pub fn target_goal(mut self, priority: i32, g: Goal) -> Self {
+        self.target_goals.push((priority, g));
+        self
+    }
+    /// 实体类自己声明的字段和它们的存、读方法（mod-entity-ai design.md D6）：`EntityFields::of(T::new).save(..).read(..)`。
+    pub fn fields(mut self, f: impl Into<EntityFields>) -> Self {
+        self.fields = Some(f.into());
+        self
+    }
+    /// 重写 `aiStep`：每刻走完以后调（睡着、冻住的不调）。
+    pub fn ai_step(mut self, f: fn(&mut GoalCtx)) -> Self {
+        self.ai_step = Some(f);
+        self
+    }
+    /// 重写 `getWalkTargetValue`：随机走动时落脚点的分数。
+    pub fn walk_target_value(mut self, f: fn(&WalkTarget) -> f32) -> Self {
+        self.walk_target_value = Some(f);
         self
     }
     /// `isFood` 认的物品。
@@ -244,14 +312,18 @@ impl EntityClass {
 
 // ---------------- 属性 ----------------
 
-/// 属性（`Attributes`）。引擎只用最大生命和移动速度（design.md Non-Goals 7）。
+/// 属性（`Attributes`）。值和修饰符的算法在 `mob/attributes.rs`。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Attribute {
     MaxHealth,
     MovementSpeed,
     FollowRange,
     TemptRange,
-    /// 别的属性，只有名字（`minecraft:armor` 之类），登记了不用。
+    AttackDamage,
+    Armor,
+    ArmorToughness,
+    KnockbackResistance,
+    /// 别的属性，只有名字（`minecraft:step_height` 之类），登记了不用。
     Other(&'static str),
 }
 
@@ -265,6 +337,14 @@ impl AttributeSupplier {
     /// `Animal.createAnimalAttributes()`：最大生命 20、移动速度 0.7（`LivingEntity` 的默认值）、跟随范围 16（`Mob`）、引诱范围 10（`Animal`）。
     pub fn animal() -> Self {
         Self { values: vec![(Attribute::MaxHealth, 20.0), (Attribute::MovementSpeed, 0.7), (Attribute::FollowRange, 16.0), (Attribute::TemptRange, 10.0)] }
+    }
+    /// `Mob.createMobAttributes()`：最大生命 20、移动速度 0.7、跟随范围 16；没写的照各属性的默认值（护甲、击退抗性是 0）。
+    pub fn mob() -> Self {
+        Self { values: vec![(Attribute::MaxHealth, 20.0), (Attribute::MovementSpeed, 0.7), (Attribute::FollowRange, 16.0)] }
+    }
+    /// `Monster.createMonsterAttributes()`：再加攻击伤害 2。
+    pub fn monster() -> Self {
+        Self::mob().add(Attribute::AttackDamage, 2.0)
     }
     /// `add(attribute, value)`：已经有就改。
     pub fn add(mut self, a: Attribute, v: f64) -> Self {
@@ -441,8 +521,6 @@ pub struct EntityType {
     pub attributes: AttributeSupplier,
     /// 刷怪蛋物品（全名）。
     pub eggs: Vec<Identifier>,
-    /// 带条件的逃跑：(优先级, 速度, 条件)，按优先级排。
-    pub panics: Vec<(i32, f32, PanicWhen)>,
     /// 生成位置规则。
     pub placement: Option<SpawnRule>,
 }

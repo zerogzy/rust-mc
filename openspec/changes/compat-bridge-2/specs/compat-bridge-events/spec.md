@@ -63,6 +63,11 @@ NeoForge 的事件 SHALL 照 design.md D2 的表对到引擎的事件，字段�
 - **WHEN** 玩家受 3 点伤，之后死亡、重生
 - **THEN** `LivingDamageEvent.Post`、`LivingDeathEvent`、`PlayerEvent.Clone` 的监听依次各被调一次，伤害是 3，`isWasDeath` 是真
 
+#### Scenario: 生物受伤
+
+- **WHEN** 一只猪受 3 点伤，没有死
+- **THEN** `LivingDamageEvent.Post` 的监听被调一次，`getEntity()` 的种类是 `minecraft:pig`，扣掉的血和原来的伤害都是 3
+
 #### Scenario: 世界打开、保存、关闭
 
 - **WHEN** 触发世界的打开、保存、关闭

@@ -45,7 +45,7 @@
 
 每刻的六个是例外：不管监听是哪一档，每个模组只订阅一次 `PlayerTick`（`Prio::Normal`），一次进 JVM 按上面的顺序触发六个、每个再按五档给监听。分五档各订一次的话，`Post` 的 `HIGHEST` 会跑到 `Pre` 的 `NORMAL` 前面。代价是几个模组之间按模组先后，不按优先级。
 
-引擎事件里没有的东西：`LeftClickBlock` 是哪一面（给 `null`）、放置前的方块和点的是哪个方块（没有 `getBlockSnapshot`、`getPlacedAgainst`）、方块掉的经验、`LivingDamageEvent.Post` 里格挡掉的伤害（算 0）、点生物时点在哪（给零向量）。右键方块引擎两只手只触发一次，都算主手。只不许方块或只不许物品（`setUseBlock`、`setUseItem` 只设一个）做不到，写一次警告；两个都不许算取消。取消死亡做不到，写一次警告。
+引擎事件里没有的东西：`LeftClickBlock` 是哪一面（给 `null`）、放置前的方块和点的是哪个方块（没有 `getBlockSnapshot`、`getPlacedAgainst`）、方块掉的经验、`LivingDamageEvent.Post` 里格挡掉的伤害（算 0）、点生物时点在哪（给零向量）。右键方块引擎两只手只触发一次，都算主手。只不许方块或只不许物品（`setUseBlock`、`setUseItem` 只设一个）做不到，写一次警告；两个都不许算取消。取消死亡写一次警告、不起作用。`mod-entity-ai` 合进来以后，受伤事件生物也发、带原来的伤害，桥照着接；它新加的 `LivingIncomingDamage`、`LivingDamagePre` 和能取消的死亡这次不接。
 
 引擎的事件在玩家死着、睡着时也每刻触发 `PlayerTick`，所以服务端每刻事件不会停。`MinecraftServer.getTickCount()` 是这个事件带的刻数。
 

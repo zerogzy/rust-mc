@@ -1,0 +1,495 @@
+//! Goal 看得见、动得了的东西（openspec 变更 mod-entity-ai，design.md D3）。内置的 Goal 也只用这里的方法。
+
+use super::super::attributes::AttributeModifier;
+use super::super::types::{self, Attribute};
+use super::super::{Env, Kind, Land, Mob, Mobs, PLAYER, effects, path};
+use super::Flags;
+use crate::attach::{AttachData, AttachKey};
+use crate::collide::Aabb;
+use crate::hooks::Cmd;
+use crate::level::{Event, View};
+use crate::vitals::Cause;
+use glam::{DVec3, IVec3};
+use world::{BlockId, Identifier};
+
+/// 擦掉类型的世界（Goal 是 trait 对象，方法不能带类型参数）。
+pub(super) struct Dyn<'a>(pub(super) &'a dyn View);
+
+impl View for Dyn<'_> {
+    fn block(&self, p: IVec3) -> BlockId {
+        self.0.block(p)
+    }
+    fn light(&self, p: IVec3) -> [u8; 2] {
+        self.0.light(p)
+    }
+    fn loaded(&self, cx: i32, cz: i32) -> bool {
+        self.0.loaded(cx, cz)
+    }
+    fn growing(&self, cx: i32, cz: i32) -> u128 {
+        self.0.growing(cx, cz)
+    }
+    fn roof(&self, x: i32, z: i32) -> i32 {
+        self.0.roof(x, z)
+    }
+    fn climate(&self, x: i32, z: i32) -> world::climate::Climate {
+        self.0.climate(x, z)
+    }
+    fn biomes(&self, x: i32, z: i32) -> Option<u16> {
+        self.0.biomes(x, z)
+    }
+    fn nests(&self, cx: i32, cz: i32) -> Vec<IVec3> {
+        self.0.nests(cx, cz)
+    }
+}
+
+/// 指着一个实体。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntityRef {
+    Player,
+    /// 生物编号。
+    Mob(u32),
+}
+
+impl EntityRef {
+    pub(in crate::mob) fn from_id(id: u32) -> Option<Self> {
+        match id {
+            0 => None,
+            PLAYER => Some(Self::Player),
+            n => Some(Self::Mob(n)),
+        }
+    }
+
+    fn id(self) -> u32 {
+        match self {
+            Self::Player => PLAYER,
+            Self::Mob(n) => n,
+        }
+    }
+}
+
+/// 一个活着的实体这一刻的样子。
+#[derive(Clone, Copy, Debug)]
+pub struct EntityView {
+    pub entity: EntityRef,
+    pub pos: DVec3,
+    pub eye: DVec3,
+    pub bbox: Aabb,
+}
+
+/// 实体的种类（Goal 构造参数里的 `Class<? extends LivingEntity>`）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TargetType {
+    Player,
+    Mob(Kind),
+    /// 引擎里没有的种类：谁都不是。
+    Unknown,
+}
+
+impl TargetType {
+    /// 按实体类型全名：`minecraft:player`、原有种类、模组类型。
+    pub fn named(name: &str) -> Self {
+        if name == "minecraft:player" {
+            return Self::Player;
+        }
+        Identifier::parse(name).ok().and_then(effects::kind_of).map_or(Self::Unknown, Self::Mob)
+    }
+}
+
+/// 挑落脚点时看得到的东西（`PathfinderMob.getWalkTargetValue(pos, level)`）。
+pub struct WalkTarget<'a> {
+    pub pos: IVec3,
+    view: &'a dyn View,
+    night: bool,
+}
+
+impl WalkTarget<'_> {
+    /// 脚下那一格的方块在不在方块标签 `tag`（不带 `#`）里。
+    pub fn below_is(&self, tag: &str) -> bool {
+        world::blocks::reg().tag(self.view.block(self.pos - IVec3::Y), tag)
+    }
+
+    /// `LevelReader.getPathfindingCostFromLightLevels`：亮度曲线（`DimensionType` 主世界，环境光 0）减 0.5。
+    pub fn light_cost(&self) -> f32 {
+        let [sky, block] = self.view.light(self.pos);
+        // 夜里天空光减 11（skyDarken）
+        let l = sky.saturating_sub(if self.night { 11 } else { 0 }).max(block) as f32 / 15.0;
+        l / (4.0 - 3.0 * l) - 0.5
+    }
+
+    /// `Animal.getWalkTargetValue`：脚下是草方块 10，否则看亮度。
+    pub fn animal(&self) -> f32 {
+        if world::blocks::reg().block(self.view.block(self.pos - IVec3::Y)).name == "grass_block" { 10.0 } else { self.light_cost() }
+    }
+
+    /// `Monster.getWalkTargetValue`：越暗越好。
+    pub fn monster(&self) -> f32 {
+        -self.light_cost()
+    }
+}
+
+/// `Entity.getEyePosition`（引擎里生物的眼高是身高的 0.85）。
+pub(super) fn eye_of(m: &Mob) -> DVec3 {
+    m.pos + DVec3::Y * m.height() * 0.85
+}
+
+/// Goal 每个方法拿到的上下文：这只生物，加上它看得见的世界。
+pub struct GoalCtx<'a> {
+    pub(super) mobs: &'a mut Mobs,
+    pub(super) w: Land<'a, Dyn<'a>>,
+    pub(super) env: &'a Env,
+    pub(super) m: &'a mut Mob,
+    pub(super) disabled: Flags,
+}
+
+impl GoalCtx<'_> {
+    // ---- 这只生物 ----
+
+    pub fn mob(&self) -> &Mob {
+        self.m
+    }
+
+    pub fn position(&self) -> DVec3 {
+        self.m.pos
+    }
+
+    /// 这一刻开始时的位置（`xo`、`yo`、`zo`）。
+    pub fn old_position(&self) -> DVec3 {
+        self.m.old
+    }
+
+    pub fn eye_position(&self) -> DVec3 {
+        eye_of(self.m)
+    }
+
+    /// `tickCount`：进世界以后第几刻，从 1 数。
+    pub fn tick_count(&self) -> u32 {
+        self.m.ext.as_ref().map_or(0, |e| e.tick_count)
+    }
+
+    /// `getNoActionTime`
+    pub fn no_action_time(&self) -> u32 {
+        self.m.ext.as_ref().map_or(0, |e| e.no_action)
+    }
+
+    /// `random.nextInt(n)`：0..n。
+    pub fn random_int(&mut self, n: i32) -> i32 {
+        self.mobs.n(n.max(1) as u32) as i32
+    }
+
+    /// `random.nextFloat()`：0..1。
+    pub fn random_float(&mut self) -> f32 {
+        self.mobs.f()
+    }
+
+    /// `getAttributeValue`
+    pub fn attribute_value(&self, a: Attribute) -> f64 {
+        self.m.attribute_value(a)
+    }
+
+    /// 加修饰符，同一个 id 的换掉；`permanent` = 随存档。
+    pub fn add_modifier(&mut self, a: Attribute, m: AttributeModifier, permanent: bool) {
+        self.m.add_modifier(a, m, permanent);
+    }
+
+    pub fn remove_modifier(&mut self, a: Attribute, id: Identifier) -> bool {
+        self.m.remove_modifier(a, id)
+    }
+
+    /// 实体类声明的字段（`EntityClass::fields`）；没有声明、类型对不上时是 None。
+    pub fn data<T: 'static>(&self) -> Option<&T> {
+        self.m.data()
+    }
+
+    pub fn data_mut<T: 'static>(&mut self) -> Option<&mut T> {
+        self.m.data_mut()
+    }
+
+    /// 读附件，没有时是默认值。
+    pub fn get_data<T: AttachData>(&self, key: AttachKey<T>) -> T {
+        self.m.get_data(key)
+    }
+
+    pub fn set_data<T: AttachData>(&mut self, key: AttachKey<T>, value: T) -> Option<T> {
+        self.m.set_data(key, value)
+    }
+
+    /// 最近一次受伤的原因（`getLastDamageSource`）：40 刻以内的。
+    pub fn last_damage_source(&self) -> Option<Cause> {
+        let e = self.m.ext.as_ref()?;
+        e.last_damage.filter(|d| e.tick_count.saturating_sub(d.1) <= 40).map(|d| d.0)
+    }
+
+    /// 最近被谁打的、那是第几刻（`getLastHurtByMob`、`getLastHurtByMobTimestamp`）；100 刻后忘掉。
+    pub fn last_hurt_by(&self) -> Option<(EntityRef, u32)> {
+        self.m.ext.as_ref()?.last_hurt_by
+    }
+
+    /// 开关行为选择器的标志（`goalSelector.setControlFlag`）：关掉的标志，占着它的 Goal 停下、不再开始。
+    pub fn set_control_flag(&mut self, flags: Flags, enabled: bool) {
+        self.disabled = self.disabled.with(flags, !enabled);
+    }
+
+    // ---- 世界 ----
+
+    pub fn block(&self, p: IVec3) -> BlockId {
+        self.w.0.block(p)
+    }
+
+    /// 累计的时刻（`getDayTime`，不取余）。
+    pub fn clock(&self) -> i64 {
+        self.env.clock
+    }
+
+    /// 交一条命令（改世界、改玩家的事都走命令，和事件处理器一样）。
+    pub fn cmd(&mut self, c: Cmd) {
+        self.mobs.out.events.push(Event::Cmd(c));
+    }
+
+    /// 在这只生物的位置放声音（`playSound`）。
+    pub fn play_sound(&mut self, name: &'static str, volume: f32, pitch: f32) {
+        let pos = self.m.pos;
+        self.mobs.out.cry(pos, name, volume, pitch);
+    }
+
+    // ---- 别的实体 ----
+
+    /// 玩家；死了、旁观、藏起来时是 None。
+    pub fn player(&self) -> Option<EntityView> {
+        self.env.seen.then_some(EntityView { entity: EntityRef::Player, pos: self.env.pos, eye: self.env.eye, bbox: self.env.bbox })
+    }
+
+    /// 玩家手上（主手或副手）拿着这些物品里的一样；名字用引擎的短名。
+    pub(super) fn player_holds(&self, items: &[&'static str]) -> bool {
+        [self.env.held, self.env.off].into_iter().flatten().any(|h| items.contains(&h))
+    }
+
+    /// 活着的实体这一刻的样子；死了、不在了是 None。
+    pub fn entity(&self, e: EntityRef) -> Option<EntityView> {
+        match e {
+            EntityRef::Player => self.player(),
+            EntityRef::Mob(id) => self.mobs.get(id).filter(|o| o.alive()).map(|o| EntityView { entity: e, pos: o.pos, eye: eye_of(o), bbox: o.bbox() }),
+        }
+    }
+
+    /// 生物的种类；玩家、不在了的是 None。
+    pub fn kind_of(&self, e: EntityRef) -> Option<Kind> {
+        match e {
+            EntityRef::Player => None,
+            EntityRef::Mob(id) => self.mobs.get(id).map(|o| o.kind),
+        }
+    }
+
+    /// 能不能打它（`LivingEntity.canAttack`）：玩家要是生存模式。
+    pub fn can_attack(&self, e: EntityRef) -> bool {
+        match e {
+            EntityRef::Player => self.env.prey && self.env.seen,
+            EntityRef::Mob(id) => id != self.m.id && self.entity(e).is_some(),
+        }
+    }
+
+    /// 最近的、`pick` 点头的那种实体（`getNearestEntity`、`getNearestPlayer`）：水平 `range` 格、上下 `vertical` 格以内，不算自己。
+    pub fn nearest(&self, what: TargetType, range: f64, vertical: f64, pick: impl Fn(&Self, &EntityView) -> bool) -> Option<EntityView> {
+        let area = self.m.bbox().inflate(DVec3::new(range, vertical, range));
+        let good = |v: &EntityView| area.intersects(&v.bbox) && pick(self, v);
+        match what {
+            TargetType::Unknown => None,
+            TargetType::Player => self.player().filter(good),
+            TargetType::Mob(kind) => {
+                // 一样远的取编号小的：结果和格子表的顺序无关
+                let mut best: Option<(f64, u32, EntityView)> = None;
+                self.mobs.grid.near(self.m.pos, range + 2.0, |j| {
+                    let Some(o) = self.mobs.list.get(j).filter(|o| o.kind == kind && o.alive() && o.id != self.m.id) else { return };
+                    let d = o.pos.distance_squared(self.m.pos);
+                    if best.as_ref().is_none_or(|b| (d, o.id) < (b.0, b.1))
+                        && let Some(v) = self.entity(EntityRef::Mob(o.id)).filter(good)
+                    {
+                        best = Some((d, o.id, v));
+                    }
+                });
+                best.map(|b| b.2)
+            }
+        }
+    }
+
+    /// 看不看得见（`Sensing.hasLineOfSight`：眼睛到眼睛没有方块挡着）。
+    pub fn has_line_of_sight(&self, e: EntityRef) -> bool {
+        self.entity(e).is_some_and(|v| self.mobs.sees(&self.w, self.m, v.eye))
+    }
+
+    /// `TargetingConditions.test`：距离（潜行打八折，至少 2 格）和看不看得见。
+    pub(super) fn targeting(&self, v: &EntityView, range: f64, must_see: bool) -> bool {
+        let visible = if v.entity == EntityRef::Player && self.env.sneaking { 0.8 } else { 1.0 };
+        v.pos.distance_squared(self.m.pos) <= (range * visible).max(2.0).powi(2) && (!must_see || self.has_line_of_sight(v.entity))
+    }
+
+    // ---- 目标 ----
+
+    /// `getTarget`：死了、不在了是 None。
+    pub fn target(&self) -> Option<EntityRef> {
+        self.m.target_ref().filter(|&t| self.entity(t).is_some())
+    }
+
+    pub fn set_target(&mut self, t: Option<EntityRef>) {
+        self.m.target = t.map_or(0, EntityRef::id);
+    }
+
+    /// `HurtByTargetGoal.alertOthers`：水平 `within`、上下 10 格里还没有目标的同类，目标都设成 `t`。
+    pub(super) fn alert_others(&mut self, within: f64, t: EntityRef) {
+        let (kind, me) = (self.m.kind, self.m.id);
+        let area = Aabb { min: self.m.pos, max: self.m.pos + DVec3::ONE }.inflate(DVec3::new(within, 10.0, within));
+        for o in &mut self.mobs.list {
+            if o.kind == kind && o.id != me && o.id != t.id() && o.alive() && o.target == 0 && o.bbox().intersects(&area) {
+                o.target = t.id();
+            }
+        }
+    }
+
+    /// `Mob.isWithinMeleeAttackRange`：碰撞箱水平外扩 `sqrt(2.04) - 0.6` 以后碰得到。
+    pub fn within_melee_range(&self, e: EntityRef) -> bool {
+        let reach = 2.04f32.sqrt() as f64 - 0.6;
+        self.entity(e).is_some_and(|v| self.m.bbox().inflate(DVec3::new(reach, 0.0, reach)).intersects(&v.bbox))
+    }
+
+    /// `doHurtTarget`：按攻击伤害属性打一下，击退 0.4。打玩家的交给持有玩家的一方结算（护甲、无敌时间都算）。
+    pub fn do_hurt_target(&mut self, e: EntityRef) -> bool {
+        let damage = self.m.attribute_value(Attribute::AttackDamage) as f32;
+        match e {
+            EntityRef::Player => {
+                if !self.can_attack(e) {
+                    return false;
+                }
+                self.mobs.out.hits.push((self.m.kind, damage, self.m.pos));
+                self.mobs.foe = self.m.id; // 狗来帮主人
+                true
+            }
+            EntityRef::Mob(id) => {
+                let Some(j) = self.mobs.find(id) else { return false };
+                self.mobs.hurt_from(self.w.0, j, damage, Cause::Mob(self.m.kind), self.m.id, Some(self.m.pos), 0.4)
+            }
+        }
+    }
+
+    // ---- 走、看、跳 ----
+
+    /// `PathNavigation.moveTo(x, y, z, speedModifier)`：走得到（或者能走近一点）时返回 true。
+    pub fn move_to(&mut self, p: DVec3, speed: f64) -> bool {
+        self.mobs.go(&self.w, self.m, p, speed as f32, true);
+        self.m.goal.is_some()
+    }
+
+    /// `PathNavigation.setSpeedModifier`
+    pub fn set_speed(&mut self, speed: f64) {
+        self.m.pace = speed as f32;
+    }
+
+    /// `PathNavigation.stop`
+    pub fn stop_navigation(&mut self) {
+        self.m.stop();
+    }
+
+    /// `PathNavigation.isDone`
+    pub fn navigation_done(&self) -> bool {
+        self.m.goal.is_none()
+    }
+
+    /// `LookControl.setLookAt`：接下来 2 刻把头转向这个点。
+    pub fn look_at(&mut self, p: DVec3) {
+        self.m.ext_mut().look = Some((p, 2));
+    }
+
+    /// `JumpControl.jump`
+    pub fn jump(&mut self) {
+        if self.m.on_ground {
+            self.m.vel.y = 0.42;
+            self.m.on_ground = false;
+        }
+    }
+
+    /// 在水里（`isInWater`）。
+    pub fn in_water(&self) -> bool {
+        self.m.wet
+    }
+
+    /// 这一格当落脚点有多好：实体类登记的，没登记照 `Animal`。
+    fn walk_target_value(&self, pos: IVec3) -> f32 {
+        let t = WalkTarget { pos, view: self.w.0, night: self.env.night() };
+        match types::get(self.m.kind).and_then(|t| t.builder.class.walk_target_value) {
+            Some(f) => f(&t),
+            None => t.animal(),
+        }
+    }
+
+    /// `DefaultRandomPos.getPos`（`away` 给了时是 `getPosAway`）：试 10 次，取站得住的里面落脚点最好的；
+    /// 一次也没有时是 None（平地上也常有：上下也是随机的，只有正好落在地面上的才算）。
+    pub fn random_pos(&mut self, horizontal: i32, vertical: i32, away: Option<DVec3>) -> Option<DVec3> {
+        let mut best: Option<(f32, IVec3)> = None;
+        for _ in 0..10 {
+            let h = horizontal as f64;
+            let (x, z) = match away {
+                None => ((self.random_int(2 * horizontal + 1) - horizontal) as f64, 0.0),
+                Some(from) => {
+                    // RandomPos.generateRandomDirectionWithinRadians，左右各 90 度
+                    let d = self.m.pos - from;
+                    let a = d.z.atan2(d.x) - std::f64::consts::FRAC_PI_2 + (2.0 * self.random_float() as f64 - 1.0) * std::f64::consts::FRAC_PI_2;
+                    let dist = (self.random_float() as f64).sqrt() * h * std::f64::consts::SQRT_2;
+                    (-dist * a.sin(), dist * a.cos())
+                }
+            };
+            if x.abs() > h || z.abs() > h {
+                continue;
+            }
+            let y = (self.random_int(2 * vertical + 1) - vertical) as f64;
+            let z = if away.is_none() { (self.random_int(2 * horizontal + 1) - horizontal) as f64 } else { z };
+            // BlockPos.containing(方向取整 + 生物的坐标)
+            let p = (self.m.pos + DVec3::new(x.floor(), y, z.floor())).floor().as_ivec3();
+            if !self.w.0.loaded(p.x >> 4, p.z >> 4) || !path::stands(&self.w, self.m.kind, p) {
+                continue;
+            }
+            let v = self.walk_target_value(p);
+            if best.is_none_or(|b| v > b.0) {
+                best = Some((v, p));
+            }
+        }
+        best.map(|(_, p)| p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5))
+    }
+
+    // ---- 繁殖（内置的 BreedGoal 用） ----
+
+    /// `BreedGoal.getFreePartner`：8 格里在求偶、没受惊的同类。
+    pub(super) fn has_partner(&self) -> bool {
+        self.m.love > 0 && {
+            let kind = self.m.kind;
+            let courting = |c: &Self, v: &EntityView| matches!(v.entity, EntityRef::Mob(id) if c.mobs.get(id).is_some_and(|o| o.love > 0 && o.act != super::Act::Flee));
+            self.nearest(TargetType::Mob(kind), 8.0, 8.0, courting).is_some_and(|v| v.pos.distance_squared(self.m.pos) < 64.0)
+        }
+    }
+
+    /// 走近、对看、满 60 刻生一只（`Mobs::mate`，速度是登记的 `BreedGoal` 的）。
+    pub(super) fn mate(&mut self) {
+        self.mobs.mate(&self.w, self.m, 2);
+    }
+
+    /// `FollowParentGoal`：水平 8、上下 4 格里最近的成体同类。
+    pub(super) fn parent(&self) -> Option<EntityView> {
+        self.nearest(TargetType::Mob(self.m.kind), 8.0, 4.0, |c, v| matches!(v.entity, EntityRef::Mob(id) if c.mobs.get(id).is_some_and(|o| !o.baby())))
+    }
+
+    /// 被人引着走过的不再自己消失（引擎的规矩，原有种类也这样）。
+    pub(super) fn keep(&mut self) {
+        self.m.set(super::flag::KEEP, true);
+    }
+
+    /// 带条件的 `PanicGoal` 用。
+    pub(super) fn check(&self, f: types::PanicWhen) -> bool {
+        f(&types::MobView { mob: self.m })
+    }
+
+    pub(super) fn food(&self) -> &'static [&'static str] {
+        self.m.kind.spec().food
+    }
+
+    /// 水平朝 `yaw`（弧度）方向 1 格、和眼睛一样高的点（`RandomLookAroundGoal`）。
+    pub(super) fn ahead(&self, angle: f64) -> DVec3 {
+        self.eye_position() + DVec3::new(angle.cos(), 0.0, angle.sin())
+    }
+}
