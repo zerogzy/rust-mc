@@ -14,10 +14,10 @@
 
 ## 1. 客户端事件和模组界面（`mod-client-events` 前六条，`mod-screens` 前四条）
 
-- [ ] 1.1 接口定义：`crates/modapi/src/client/event.rs`、`screen.rs`（D2、D5），`crates/client/src/screens.rs`、`gui/modui.rs` 的函数签名和测试用的小台子（菜单加模组界面加事件总线，不要窗口），`crates/modtest/src/ui.rs`。验证：`cargo check -p client --all-targets` 有 `Finished`。
+- [ ] 1.1 接口定义：`crates/modapi/src/client/event.rs`、`screen.rs`（D2、D5），`crates/client/src/screens.rs`、`gui/modui.rs` 的函数签名和测试用的小台子 `ui_stage.rs`（菜单加模组界面加事件总线，不要窗口）。验证：`cargo check -p client --all-targets` 有 `Finished`。
 - [ ] 1.2 派子代理写测试：总线的先后和取消、登记两次放 `crates/modapi/tests/scenario_mod_client_events.rs`；界面事件放 `crates/client/src/scenario_mod_client_events.rs`；模组界面放 `crates/client/src/scenario_mod_screens.rs`。验证：这十条需求的场景各有一个测试，能编译，现在是失败的。
 - [ ] 1.3 实现和单元测试，接进 `main.rs`（输入前后、每帧开头、画界面前后、暂停）；菜单加“模组”页和按钮。验证：`cargo test -p modapi --lib --test scenario_mod_client_events`、`cargo test -p client --bins scenario_mod_` 里这些场景全过。
-- [ ] 1.4 提交前自查（`git diff --stat` 行数对得上，没改已有测试的断言）并提交。验证：`cargo test -p modapi`、`-p modtest`、`-p client` 全过，`git status` 干净。
+- [ ] 1.4 提交前自查（`git diff --stat` 行数对得上，没改已有测试的断言）并提交。验证：`cargo test -p modapi`、`-p client` 全过，`git status` 干净。
 
 ## 2. 客户端每刻和截图自测
 

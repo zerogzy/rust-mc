@@ -55,7 +55,7 @@ ClientBus::of(&hooks).has::<KeyPressedPre>() -> bool
 
 放弃的做法：接进 `sim` 的 `Hooks::on`。那里的处理器都要 `Ctx`，标题画面给不出来，而且要在 `Hooks` 里给每种事件加字段。
 
-处理器改界面用 `Screens`（`r.screens()` 拿到的句柄，也在事件里）：`open(Box<dyn Screen>)`、`close()` 进队列，客户端在每次输入之后、每帧开头执行。这样在哪个处理器里都能调，不会在借着 `App` 的时候重入。
+处理器改界面用 `Screens`（`r.screens()` 拿到的句柄）：`open(Box<dyn Screen>)`、`close()` 进队列，客户端在每次输入之后、每帧开头执行。这样在哪个处理器里都能调，不会在借着 `App` 的时候重入。
 
 ### D3 当前界面靠比较得出
 
@@ -101,6 +101,8 @@ Widget::button(text, x, y, w, h, on_press)  Widget::cycle(name, values, index, x
 
 `modkeys::on_input` 的签名不变（旧测试在用），新加 `on_input_with`，多收按着的修饰键，返回“这个键有没有被带修饰键的绑定拿走”；拿走了就不做内置动作。
 
+重复的标记：NeoForge 26.3 的 `KeyMapping.same` 在上下文不重叠时落到最后一行 `key.equals`，仍然标成重复。规格的场景写的是不标（上下文的本意），这里照规格做，记进 `debt.md`，收尾说明里请用户定。
+
 改绑：NeoForge 在全部松开时才定下来。这里按下普通键就定（连同按着的修饰键），只有单独按修饰键时等松开。和原来“按下就绑上”的手感一致，结果一样，记进 `debt.md`。
 
 ### D8 世界里的线框
@@ -113,7 +115,7 @@ Widget::button(text, x, y, w, h, on_press)  Widget::cycle(name, values, index, x
 
 菜单页的截图条件：`--ui-test` 指定的页已经显示、渲染器画了 30 帧（`in:` 的还要世界加载完）。条件写成一个纯函数，单独测。
 
-`ui_play.rs` 是试玩视图，走真实输入（和 `window_event` 同一条路）：`ui-play:config`（标题画面、“模组”页、Mouse Tweaks 设置界面、改一项、截图）、`ui-play:world`（世界里开暂停菜单进设置界面）。配置目录用 `rmc-test-` 临时目录，不碰 `run/config`。`crates/modtest/src/ui.rs` 的测试模组只在测试里装，所以线框、层事件的画面用 `--ui-test ui-demo` 看：这个视图自己往事件总线上装一个演示模组。
+`ui_play.rs` 是试玩视图，走真实输入（和 `window_event` 同一条路）：`ui-play:config`（标题画面、“模组”页、Mouse Tweaks 设置界面、改一项、截图）、`ui-play:world`（世界里开暂停菜单进设置界面）。配置目录用 `rmc-test-` 临时目录，不碰 `run/config`。测试用的模组直接写在各个场景测试文件里，没有放进 `crates/modtest`；线框、层事件的画面用 `--ui-test ui-demo` 看：这个视图自己往事件总线上装一个演示模组。
 
 ### D10 Mouse Tweaks
 
