@@ -92,7 +92,7 @@ naga 对不支持的写法会 panic，调用处用 `catch_unwind` 包住，变�
 - `scenario_shaderpack_loader`、`scenario_shaderpack_glsl`：CI 上跑，用测试目录里自己写的小光影包和内联源码。SPIR-V 用 naga 的 SPIR-V 前端读回来核对装饰（`spv-in`，只在测试依赖里开）。
 - "算出来的值不变"和"顶点输出的深度"：测试辅助里写一个小解释器跑 naga 的 IR（只支持标量、向量、数组、控制流），不需要显卡。
 - `jar_shaderpack_pilots`：读本机的两个试点包，进 `tools/ci/test.ps1` 的本机清单，找不到就失败。找的顺序照 `crates/structure`：环境变量 `RMC_SHADERPACKS`、工作区的 `reference/参考光影`、主工作区的同名目录。
-- 仓库外另做两项核对，结果写进 `review.md`：spirv-val（wasm 版），和用 shaderc 编同一份中间产物。
+- 仓库外另做两项核对，结果写进 `review.md`：官方 SPIRV-Tools 的校验（`shaderc.dll` 里导出的），和用 shaderc 编同一份中间产物。
 
 ## Risks / Trade-offs
 
