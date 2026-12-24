@@ -6,7 +6,7 @@ use glam::IVec3;
 use jni::objects::{GlobalRef, JClass, JStaticMethodID, JValue};
 use jni::signature::{Primitive, ReturnType};
 use jni::sys::jvalue;
-use sim::behavior::{BlockBehaviour, BlockCtx, BlockView, DoorSet, FluidState, Hit, InteractionResult, PlaceCtx, Player, over};
+use sim::behavior::{BlockBehaviour, BlockCtx, BlockView, DoorSet, FluidState, Hit, InteractionResult, Mirror, PlaceCtx, Player, Rotation, over};
 use sim::item::Slot;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -26,6 +26,8 @@ pub struct StateData {
     pub dampen: Option<u8>,
     pub light: u8,
     pub fluid: FluidState,
+    /// 转 90°、180°、270°，南北翻、东西翻后的状态，从这个方块的第一个状态数起。
+    pub turned: [u32; 5],
 }
 
 pub struct JavaBlock {
@@ -145,6 +147,12 @@ impl JavaBlock {
                 None
             }
         }
+    }
+
+    /// [`StateData::turned`] 的第 `k` 个。
+    fn turn(&self, state: BlockId, k: usize) -> BlockId {
+        let base = world::blocks::reg().block(state).base;
+        base + self.states[(state - base) as usize].turned[k] as BlockId
     }
 
     fn shape_of(&self, s: &StateView, k: usize) -> Vec<Box6> {
@@ -316,6 +324,21 @@ impl BlockBehaviour for JavaBlock {
 
     fn get_fluid_state(&self, s: &StateView) -> FluidState {
         self.states[s.index()].fluid
+    }
+
+    fn rotate(&self, state: BlockId, rotation: Rotation) -> BlockId {
+        match rotation.quarters() {
+            0 => state,
+            q => self.turn(state, q as usize - 1),
+        }
+    }
+
+    fn mirror(&self, state: BlockId, mirror: Mirror) -> BlockId {
+        match mirror {
+            Mirror::None => state,
+            Mirror::LeftRight => self.turn(state, 3),
+            Mirror::FrontBack => self.turn(state, 4),
+        }
     }
 
     fn overrides(&self) -> u32 {

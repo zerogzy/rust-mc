@@ -455,6 +455,27 @@ fn windows_shapes_match_port() {
     });
 }
 
+// compat-bridge / 窗户原 jar 和移植版一致：每个状态转 90°、180°、270°，南北翻、东西翻的结果一样（锤子、转台用）
+#[test]
+fn windows_turns_match_port() {
+    compare("windows_turns_match_port", |s, how| {
+        let blocks = blocks("mcwwindows");
+        assert_eq!(blocks.len(), 346, "{how}：方块个数，日志：{:#?}", s.log);
+        let mut out = String::new();
+        let mut moved = 0;
+        for b in blocks {
+            for id in b.base..b.base + b.count {
+                let to = [1, 2, 3].map(|q| sim::turn::rotate_state(id, q)).into_iter().chain([2, 0].map(|axis| sim::turn::mirror_state(id, axis)));
+                let to: Vec<BlockId> = to.collect();
+                moved += to.iter().filter(|&&t| t != id).count();
+                line(&mut out, b.ident.as_str(), &state_id(id), &to.iter().map(|&t| state_id(t)).collect::<Vec<_>>().join(" → "));
+            }
+        }
+        assert!(moved > 0, "{how}：没有一个状态会转");
+        out
+    });
+}
+
 /// 玩家的四个朝向（原版 yaw）。
 const YAWS: [(f32, &str); 4] = [(180.0, "朝北"), (270.0, "朝东"), (0.0, "朝南"), (90.0, "朝西")];
 

@@ -20,6 +20,8 @@ import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -108,11 +110,12 @@ final class Commit {
         // 每个状态算一次，按引擎的顺序放
         List<BlockState> all = block.stateDefinition.getPossibleStates();
         int[] strides = Ids.strides(sizes);
-        int[] states = new int[all.size() * 6];
+        int[] states = new int[all.size() * 11];
         ShapeTable shapes = new ShapeTable();
         for (int i = 0; i < all.size(); i++) {
             BlockState s = all.get(i);
-            int at = Ids.toEngine(i, strides, sizes, defaults) * 6;
+            int own = Ids.toEngine(i, strides, sizes, defaults);
+            int at = own * 11;
             states[at] = shapes.add(s.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO));
             states[at + 1] = shapes.add(s.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO));
             states[at + 2] = shapes.add(s.getOcclusionShape());
@@ -120,6 +123,12 @@ final class Commit {
             states[at + 4] = s.getLightEmission();
             FluidState f = s.getFluidState();
             states[at + 5] = f.isEmpty() ? 0 : f.is(FluidTags.LAVA) ? 2 : 1;
+            BlockState[] turned = {s.rotate(Rotation.CLOCKWISE_90), s.rotate(Rotation.CLOCKWISE_180), s.rotate(Rotation.COUNTERCLOCKWISE_90),
+                    s.mirror(Mirror.LEFT_RIGHT), s.mirror(Mirror.FRONT_BACK)};
+            for (int k = 0; k < turned.length; k++) {
+                // 换成了别的方块的，引擎这边没法表示，当成不变
+                states[at + 6 + k] = turned[k].getBlock() == block ? Ids.toEngine(turned[k].index, strides, sizes, defaults) : own;
+            }
         }
 
         SoundType sound = p.soundType;

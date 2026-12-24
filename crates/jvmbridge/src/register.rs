@@ -31,7 +31,7 @@ pub struct BlockDef {
     pub flags: Vec<i32>,
     /// 音色、活塞反应、破坏声、踩声、放声、敲声、打开声、关上声。
     pub texts: Vec<String>,
-    /// 按引擎的状态顺序，每个 6 个数：轮廓、碰撞、遮挡的下标、挡光或 -1、发光、流体。
+    /// 按引擎的状态顺序，每个 11 个数：轮廓、碰撞、遮挡的下标、挡光或 -1、发光、流体，转 90°、180°、270° 和南北翻、东西翻后的状态。
     pub states: Vec<i32>,
     pub shapes: Vec<Vec<Box6>>,
 }
@@ -118,14 +118,15 @@ pub fn block(d: BlockDef) -> Result<Option<(u16, BlockId)>, String> {
         count *= values.len();
         p = p.prop(Property::of(name, &values)).default_value(name, def);
     }
-    if d.states.len() != count * 6 {
+    if d.states.len() != count * 11 {
         return Err(bad("状态个数"));
     }
     let states = d
         .states
-        .chunks_exact(6)
+        .chunks_exact(11)
         .map(|s| {
             let shape = |i: i32| u16::try_from(i).ok().filter(|&i| (i as usize) < d.shapes.len()).ok_or_else(|| bad("形状下标"));
+            let state = |i: i32| u32::try_from(i).ok().filter(|&i| (i as usize) < count).ok_or_else(|| bad("旋转、镜像后的状态"));
             Ok(StateData {
                 shapes: [shape(s[0])?, shape(s[1])?, shape(s[2])?],
                 dampen: (s[3] >= 0).then_some(s[3].min(15) as u8),
@@ -135,6 +136,7 @@ pub fn block(d: BlockDef) -> Result<Option<(u16, BlockId)>, String> {
                     2 => FluidState::Lava,
                     _ => FluidState::Empty,
                 },
+                turned: [state(s[6])?, state(s[7])?, state(s[8])?, state(s[9])?, state(s[10])?],
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
