@@ -343,3 +343,15 @@
 - 现象：几个会话同时编译，32 GB 内存只剩 1 GB 多。放在后台的 `cargo test`、排队等锁的循环先后三次被 Claude Code 停掉，说是内存不足，任务本身没有错。
 - 原因：会话空闲（回合结束、只等后台任务）时，内存紧就会停后台命令；会话正在跑前台命令时没有被停过。
 - 做法：编译带 `-j 4`，开始前看空闲内存够不够 5 GB；后台任务跑着的时候用前台的等待循环（每次不超过 10 分钟）守着，不结束回合。被停了先看是不是内存，再从断的地方接着跑。
+
+## 2026-12-25 三个变更同时等着合回，互相的冲突要轮到自己才撞上
+
+- 现象：`compat-bridge`、`mod-worldgen`、`mod-fluids` 都做完了实现、各自和 main 合过、CI 都是绿的，排队等 `merge.lock`。规划会话把三个分支试着合到一起才发现：两两之间有 10 处冲突（client 的 `main.rs`、`hooks.rs`，`modapi/src/lib.rs`，`modtest` 的 `lib.rs` 和 `Cargo.toml`，world 的 `blocks.rs`、`builder.rs`）；另有一处 git 不报冲突：`mod-worldgen` 给 client 加了可选依赖 `modtest`，`mod-fluids` 把 `modtest` 从 dev-dependencies 挪进 dependencies，自动合并后 `[dependencies]` 里有两条 `modtest`，cargo 直接拒绝解析。照原来的走法，第二个、第三个变更要等前一个合回、轮到自己合 main 时才一个一个撞上，每撞一次重跑一遍全量。
+- 原因：每个分支只和 main 合，分支和分支之间没合过；各自的 CI 只证明"我加 main"能过。几个会话都会改的那几个文件（`docs/冲刺.md`「几个会话同时做时的规矩」里列着）正是冲突的地方。
+- 做法：有两个以上的变更同时等着合回时，先做一次不推送的试合并找冲突：`git merge-tree --write-tree --name-only origin/main <分支>` 能不落盘地试算；要编译就在一个空着的 worktree 里 `git switch --detach origin/main` 后依次 `git merge --no-ff` 各分支，解完 `cargo build --release --workspace --locked`。合并顺序定下来以后，排在后面的变更把排在前面的分支顶端先合进自己的分支、解掉冲突，在合并后的树上跑全量；前面的合回以后再 `git merge origin/main`，用 `git diff --stat <跑过全量的提交> HEAD -- crates mods shaders rules tools Cargo.toml Cargo.lock .github` 看代码有没有变。代码没变时能不能不重跑全量，照 CLAUDE.md 是要重跑的；这一次没重跑，是用户 2026-12-25 00:52 只给这次交付的放宽。清单文件（`Cargo.toml`）两边都动过的，合并后跑一次 `cargo metadata --locked`，重复的键只有它报得出来。
+
+## 2026-12-25 编译时没有 JDK 25，编出来的客户端不带兼容桥的 Java 那一半
+
+- 现象：规划会话在一个旧 worktree 里编合并后的 release 客户端，编完才把 `run/java-home.txt` 和两个 jar 复制过去，跑兼容桥的三个视图全部退出码 1，报"没有方块 mcwtrpdoors:…"。日志开头有一行"这些模组 jar 要 Java 25 才能跑，跳过……这份程序编的时候没有 JDK 25，不带兼容桥的 Java 那一半"。
+- 原因：`crates/jvmbridge/build.rs` 在编译时找 JDK 25（环境变量 `RMC_JAVA_HOME`、`JAVA_HOME`，再是 `run/java-home.txt`），找不到只给一条 `cargo:warning`，照样编得过，Java 那一半不编进去；这条警告混在 client 的一片警告里没看见。`run/java-home.txt` 不存在时 build.rs 不盯着它，所以编完再放，cargo 也不会重编 `jvmbridge`。新 worktree 要复制的运行文件，CLAUDE.md 列的是 `run/presets/上次.json`、`run/mods/`、`shaders/vanilla/` 三样，没有它。
+- 做法：要跑兼容桥的 worktree，第一次编译之前就把 `run/java-home.txt` 复制过去（内容是 JDK 25 的目录，现在是 `rust-mc-wt\jdk\jdk-25.0.5.1+2`）。编完才放的，先 `cargo clean -p jvmbridge --release`（debug 的不带 `--release`）再编。兼容桥的视图报"没有方块""没有物品"时，先看日志开头有没有这一行，再去怀疑代码。
