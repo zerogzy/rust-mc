@@ -48,14 +48,13 @@ impl WorldgenData {
         let file = std::fs::File::open(jar).map_err(|e| fail(&e))?;
         let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file)).map_err(|e| fail(&e))?;
         let mut files = Vec::new();
-        for i in 0..zip.len() {
-            let mut entry = zip.by_index(i).map_err(|e| fail(&e))?;
-            let Some(path) = entry.name().strip_prefix(ROOT).map(str::to_owned) else { continue };
-            if path.ends_with(".json") && FOLDERS.iter().any(|f| path.starts_with(f)) {
-                let mut text = String::new();
-                entry.read_to_string(&mut text).map_err(|e| fail(&e))?;
-                files.push((path, text));
-            }
+        // 只打开要的条目：每打开一个都要在 jar 里跳一次，全开一遍要两秒
+        let wanted = |path: &str| path.ends_with(".json") && FOLDERS.iter().any(|f| path.starts_with(f));
+        let names: Vec<String> = zip.file_names().filter(|n| n.strip_prefix(ROOT).is_some_and(wanted)).map(str::to_owned).collect();
+        for name in names {
+            let mut text = String::new();
+            zip.by_name(&name).map_err(|e| fail(&e))?.read_to_string(&mut text).map_err(|e| fail(&e))?;
+            files.push((name[ROOT.len()..].to_owned(), text));
         }
         if files.is_empty() {
             return Err(fail(&format!("里面没有 {ROOT}")));

@@ -537,7 +537,19 @@ fn solid_surface_not_below_full() {
 // 场景：和整列生成的一致
 #[test]
 fn band_matches_whole_column() {
-    let parts = parallel(&chunks(), |&(seed, cx, cz)| {
+    band_matches(&chunks());
+}
+
+// 场景：和整列生成的一致（石柱、冰山高出地表很多的地方，和地表起伏大的一片）
+#[test]
+fn band_matches_where_surface_grows() {
+    let area = |seed, x, z| (0..100).map(move |i| (seed, x - 5 + i % 10, z - 5 + i / 10));
+    let near: Vec<_> = area(12345, -624, -224).chain(area(0, -160, 176)).chain(area(-4172144997902289642, 250, 1500)).collect();
+    band_matches(&near);
+}
+
+fn band_matches(chunks: &[(i64, i32, i32)]) {
+    let parts = parallel(chunks, |&(seed, cx, cz)| {
         let g = generator(seed, true);
         let stone = g.settings().default_block;
         let (whole, band) = (g.generate(cx, cz), g.generate_band(cx, cz));
