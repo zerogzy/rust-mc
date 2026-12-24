@@ -244,7 +244,8 @@ impl Registrar<'_> {
         self.behave(key, behaviour)
     }
 
-    fn behave(&mut self, key: ItemKey, behaviour: impl crate::item_behavior::ItemBehaviour) -> ItemKey {
+    /// 给注册好的物品带上行为。`key` 是 `NONE` 时什么都不做。
+    pub fn behave(&mut self, key: ItemKey, behaviour: impl crate::item_behavior::ItemBehaviour) -> ItemKey {
         if key != ItemKey::NONE
             && let Some(i) = self.content.as_ref().and_then(|b| b.registry().item_index_of(key.item))
         {

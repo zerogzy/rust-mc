@@ -425,6 +425,23 @@ impl ConfigBuilder {
         self.add(path, (default, Value::Str(default.name().to_string())), read, |_, d| d.clone())
     }
 
+    /// 带校验函数的配置项（`define(path, default, Predicate)`）；类型不对、校验不过都用默认值。
+    pub fn define_checked<T: ConfigSetting>(&mut self, path: &str, default: T, valid: impl Fn(&T) -> bool + Send + Sync + 'static) -> ConfigValue<T> {
+        let (raw, valid) = (default.to_raw(), Arc::new(valid));
+        self.add(path, (default, raw), move |v| T::from_raw(v).filter(|v| valid(v)), |_, d| d.clone())
+    }
+
+    /// 取值在运行时才知道的枚举（兼容桥用），值就是名字；别的同 [`define_enum`](Self::define_enum)。
+    pub fn define_names(&mut self, path: &str, default: String, names: Vec<String>) -> ConfigValue<String> {
+        self.comment(&format!("Allowed Values: {}", names.join(", ")));
+        let read = move |v: &Value| {
+            let Value::Str(s) = v else { return None };
+            names.iter().find(|n| n.eq_ignore_ascii_case(s)).cloned()
+        };
+        let raw = default.to_raw();
+        self.add(path, (default, raw), read, |_, d| d.clone())
+    }
+
     /// `build()`：没用掉的注释是错误，分类的注释放进树里。
     fn build(mut self) -> Result<Level, Vec<String>> {
         if !self.comment.is_empty() {
@@ -774,6 +791,30 @@ mod tests {
         // 去完坏元素就空了：默认值
         assert_eq!(some.get(), &[1]);
         assert!(!spec.correct(&mut t), "改正过的再改正不变");
+    }
+
+    /// 带校验函数的、按名字的枚举：合格的留着，不合格的换成默认值。
+    #[test]
+    fn checked_values_and_named_enums() {
+        let mut b = ConfigSpec::builder();
+        let even = b.define_checked("even", 4, |i| i % 2 == 0);
+        let odd = b.define_checked("odd", 1, |i| i % 2 == 1);
+        let names = || vec!["FAST".to_string(), "SLOW".to_string()];
+        let mode = b.define_names("mode", "SLOW".into(), names());
+        let other = b.define_names("other", "SLOW".into(), names());
+        let spec = b.build().unwrap();
+        let mut t = toml::parse("even = 6\nodd = 6\nmode = \"fast\"\nother = \"none\"").unwrap();
+        assert!(spec.correct(&mut t));
+        let allowed = "#Allowed Values: FAST, SLOW";
+        assert_eq!(toml::write(&t).lines().collect::<Vec<_>>(), ["even = 6", "odd = 1", allowed, "mode = \"fast\"", allowed, "other = \"SLOW\""]);
+        spec.assign(&mut t);
+        assert_eq!((*even.get(), *odd.get(), mode.get().as_str(), other.get().as_str()), (6, 1, "FAST", "SLOW"));
+        // 默认值自己就过不了校验：声明错了
+        assert!(errors(|r| {
+            let mut b = ConfigSpec::builder();
+            b.define_checked("bad", 3, |i| i % 2 == 0);
+            r.register_config(ConfigType::Client, b);
+        }).contains("bad"));
     }
 
     #[test]

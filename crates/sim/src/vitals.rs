@@ -61,7 +61,8 @@ pub enum Cause {
 }
 
 impl Cause {
-    fn id(self) -> &'static str {
+    /// 原版 `DamageType` 的 message id。
+    pub fn id(self) -> &'static str {
         match self {
             Cause::Fall => "fall",
             Cause::Stalagmite => "stalagmite",
