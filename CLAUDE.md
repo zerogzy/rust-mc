@@ -19,7 +19,7 @@
 - 先提交第一版，之后小步修改。
 - 每次提交只解决一个问题，改错了可以单独回退。不要把无关的改动混进同一次提交。
 - 变更可以并行，最多同时 3 个，每个在自己的 git worktree 里做。修改同一份能力规格（`openspec/specs/` 下同一个目录）的变更不并行：归档时 MODIFIED 会整条替换需求，后归档的会用旧文本盖掉先归档的修改，而且不报错。
-- worktree 有自己的 `target/`（几十 GB），变更合回或丢弃后连同 worktree 一起删。客户端按编译时的源码目录找 `run\`、`shaders\`，新 worktree 要跑客户端的，先把不进 git 的运行文件（`run/presets/上次.json`、`run/mods/`、`shaders/vanilla/`）复制过去，只复制不改原件；参考资料照旧读主工作区的 `reference/`。
+- worktree 有自己的 `target/`（几十 GB），变更合回或丢弃后连同 worktree 一起删。客户端按编译时的源码目录找 `run\`、`shaders\`，新 worktree 要跑客户端的，先把不进 git 的运行文件（`run/presets/上次.json`、`run/mods/`、`shaders/vanilla/`、`run/java-home.txt`）复制过去，只复制不改原件；`run/java-home.txt` 要在第一次编译之前放好，否则编出来的客户端不带兼容桥的 Java 那一半（编译只给一条警告），编完才放的先 `cargo clean -p jvmbridge` 再编。参考资料照旧读主工作区的 `reference/`。
 - 端到端测试（截图自测、跑分）和 sim 基准同一时间只跑一个，跑的时候别的 worktree 不编译，否则抢 CPU 和 GPU，数字没法比。
 - 和变更相关的设计修改（`docs/总纲/计划.md`、design.md、specs）留在变更分支上，不直接提交到 main。
 - 最后一次跑全量测试之前，先用 merge（不用 rebase）把最新的 main 合进分支，保证合回 main 的结果是测过的。一次只合一个变更回 main：跑完全量测试后 main 又有了新提交，就再 merge 一次 main、重跑全量测试，再合回。
