@@ -1,5 +1,5 @@
 //! 读本机的两个试点光影包（Derivative、iterationT）。名字以 `jar_` 开头：要本机文件，CI 上不跑（tools/ci/test.ps1）。
-//! 找不到包就失败，不跳过。找法：环境变量 `RMC_SHADERPACKS`，再是工作区的 `reference/参考光影`，再是主工作区的。
+//! 找不到包就失败，不跳过。找法：设了环境变量 `RMC_SHADERPACKS` 就只看它，没设先看工作区的 `reference/参考光影`，再看主工作区的。
 
 use shaderpack::{Env, Outcome, Pack, Source, Stage, translate};
 use std::collections::{BTreeMap, BTreeSet};
@@ -8,12 +8,15 @@ use std::path::{Path, PathBuf};
 fn root() -> PathBuf {
     let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut tried = Vec::new();
-    let mut dirs: Vec<PathBuf> = std::env::var_os("RMC_SHADERPACKS").map(PathBuf::from).into_iter().collect();
-    dirs.push(here.join("reference/参考光影"));
+    let mut dirs = vec![here.join("reference/参考光影")];
     // worktree 的 .git 是一个文件，写着主工作区的位置
     if let Ok(t) = std::fs::read_to_string(here.join(".git")) {
         let main = t.trim().trim_start_matches("gitdir:").trim().split("/.git/").next().unwrap_or("").to_string();
         dirs.push(Path::new(&main).join("reference/参考光影"));
+    }
+    // 指定了就只看那里，写错了要失败，不悄悄用别处的
+    if let Some(d) = std::env::var_os("RMC_SHADERPACKS") {
+        dirs = vec![d.into()];
     }
     for d in dirs {
         if d.join("Derivative").is_dir() && d.join("iterationT").is_dir() {
