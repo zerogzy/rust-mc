@@ -56,5 +56,8 @@ pub use sim::hooks::command::{self, ArgumentType, CommandBuilder, CommandContext
 pub use sim::hooks::config::{ConfigBuilder, ConfigEnum, ConfigNumber, ConfigSetting, ConfigSpec, ConfigType, ConfigValue};
 /// 往日志里写一条警告（`Logger.warn`）。
 pub use world::log::warn;
+// mod-item-actions：物品的使用、吃完、提示文字，方块的旋转镜像（design.md D1、D5、D6、D8）
+pub use sim::item_use::{FinishUse, GRAY, HoverText, ItemUse};
+pub use sim::turn::{Mirror, Rotation};
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;
