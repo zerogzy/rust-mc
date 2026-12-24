@@ -92,6 +92,8 @@ mod scenario_world_access;
 mod scenario_interaction_events_items;
 #[cfg(test)]
 mod scenario_mod_payloads;
+#[cfg(test)]
+mod scenario_mod_effects;
 mod modkeys;
 mod sound;
 mod inventory;

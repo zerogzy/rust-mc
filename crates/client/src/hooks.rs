@@ -97,6 +97,8 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
             }
             Cmd::SpawnAtPlayer { item, count, dy } => spawn_at(p, item, count, dy, lv),
             Cmd::RemoveEffect(e) => p.remove_effect(e),
+            Cmd::AddEffect(e) => p.add_effect(e),
+            Cmd::Freeze(ticks) => p.vitals.frozen = ticks.max(0),
             Cmd::Swing { offhand } => lv.events.push(Ev::Swing { offhand }),
             _ => {}
         }
