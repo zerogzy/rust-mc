@@ -111,6 +111,16 @@ pub struct Target<'a> {
     /// 留下的片元输出位置
     pub outputs: &'a BTreeSet<u32>,
     pub alpha_test: Option<CompareFunc>,
+    /// 顶点着色器自己从地形的缓冲取数，不要顶点输入
+    pub pull: Option<Pull>,
+}
+
+/// 取数时环境光遮蔽怎么给。
+#[derive(Clone, Copy)]
+pub struct Pull {
+    /// 放在颜色的 alpha 里，不乘进颜色
+    pub separate_ao: bool,
+    pub ao_level: f32,
 }
 
 struct Printer<'a> {
@@ -552,6 +562,9 @@ pub fn print(m: &Module, t: &Target) -> String {
         }
     }
     late.iter().for_each(|s| p.line(s));
+    if t.pull.is_some() {
+        p.line("rmc_fetch();");
+    }
     m.init.iter().for_each(|s| p.st(s));
     p.line(&format!("{}();", m.main));
     if t.vertex {
@@ -560,6 +573,9 @@ pub fn print(m: &Module, t: &Target) -> String {
         let z = if t.shadow { "0.5 * (p.z + p.w)" } else { "0.5 * (p.w - p.z)" };
         p.line(&format!("vec4 p = {pos};"));
         p.line(&format!("gl_Position = vec4(p.xy, {z}, p.w);"));
+        if t.pull.is_some() {
+            p.line("if (rmc_skip) { gl_Position = vec4(0.0, 0.0, -1.0, 1.0); }");
+        }
         for (i, l) in t.links.iter().enumerate() {
             p.line(&format!("link{i} = {};", l.from));
         }
@@ -594,7 +610,7 @@ pub fn print(m: &Module, t: &Target) -> String {
     let mut head = String::from("#version 450 core\n");
     if t.vertex {
         head.push_str("invariant gl_Position;\n");
-        for i in &m.inputs {
+        for i in m.inputs.iter().filter(|_| t.pull.is_none()) {
             let (n, ty) = VERTEX_INPUTS[*i];
             let _ = writeln!(head, "layout(location = {i}) in {ty} in_{n};");
         }
@@ -627,6 +643,13 @@ pub fn print(m: &Module, t: &Target) -> String {
         let sampler = if s.ty.shadow { "samplerShadow" } else { "sampler" };
         let _ = writeln!(head, "layout(set = {SAMPLER_SET}, binding = {at}) uniform {texture} {n}_t;");
         let _ = writeln!(head, "layout(set = {SAMPLER_SET}, binding = {}) uniform {sampler} {n}_s;", at + 1);
+    }
+    if let Some(pull) = t.pull {
+        for (n, ty) in VERTEX_INPUTS {
+            let _ = writeln!(head, "{ty} in_{n};");
+        }
+        let _ = writeln!(head, "const bool RMC_SEPARATE_AO = {};\nconst float RMC_AO_LEVEL = {:?};", pull.separate_ao, pull.ao_level);
+        head.push_str(include_str!("pull.glsl"));
     }
     head + &p.types + &p.out
 }

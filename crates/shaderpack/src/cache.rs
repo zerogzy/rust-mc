@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::Path;
 
 /// 翻译器改了、同一个包会翻出不同的东西时加一。
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const MAGIC: &[u8; 8] = b"RMCSP\0\0\x01";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -99,6 +99,9 @@ pub struct Manifest {
 pub struct TranslatedProgram {
     pub vertex: Vec<u32>,
     pub fragment: Vec<u32>,
+    /// 画地形用的另一个顶点着色器：自己从 set 2、set 3 取数，没有顶点输入。只有画几何体的程序有；
+    /// 编不过时是原因
+    pub terrain: Option<Result<Vec<u32>, String>>,
     /// 中间产物：规整过的 Vulkan GLSL，查问题用
     pub vertex_glsl: String,
     pub fragment_glsl: String,
@@ -283,14 +286,19 @@ fn finish(pack: &Pack, p: &Program, r: &Ready, frame: &BlockLayout) -> Result<Tr
         None => Some(CompareFunc::Greater),
     };
     let kept: BTreeSet<u32> = outputs.iter().map(|o| o.location).collect();
-    let text = |m: &Module, vertex: bool| {
-        print(m, &print::Target { vertex, links: &r.links, frame, samplers: &r.samplers, shadow, outputs: &kept, alpha_test })
+    let text = |m: &Module, vertex: bool, pull: Option<print::Pull>| {
+        print(m, &print::Target { vertex, links: &r.links, frame, samplers: &r.samplers, shadow, outputs: &kept, alpha_test, pull })
     };
-    let (vertex_glsl, fragment_glsl) = (text(v, true), text(f, false));
+    let (vertex_glsl, fragment_glsl) = (text(v, true, None), text(f, false, None));
     let spirv = |glsl: &str, stage: Stage, m: &Module| {
         compile(glsl, stage, m).map_err(|e| Outcome::Error(format!("{} 翻译出来的 GLSL 编不过：{e}", if stage == Stage::Vertex { "顶点着色器" } else { "片元着色器" })))
     };
     let (vertex, fragment) = (spirv(&vertex_glsl, Stage::Vertex, v)?, spirv(&fragment_glsl, Stage::Fragment, f)?);
+    let terrain = (family(&p.name) != Family::Fullscreen).then(|| {
+        let ao_level = pack.sets.get(&p.dir).map_or(1.0, |s| s.directives.ambient_occlusion_level);
+        let pull = print::Pull { separate_ao: pack.properties.flag("separateAo", false), ao_level };
+        compile(&text(v, true, Some(pull)), Stage::Vertex, v)
+    });
     let union = |a: BTreeSet<String>, b: BTreeSet<String>| a.union(&b).cloned().collect::<Vec<_>>();
     let mut push: BTreeSet<String> = f.push.clone();
     if alpha_test.is_some() {
@@ -323,7 +331,7 @@ fn finish(pack: &Pack, p: &Program, r: &Ready, frame: &BlockLayout) -> Result<Tr
         depth: if shadow { DepthMode::Forward } else { DepthMode::Reversed },
         alpha_test,
     };
-    Ok(TranslatedProgram { vertex, fragment, vertex_glsl, fragment_glsl, manifest })
+    Ok(TranslatedProgram { vertex, fragment, terrain, vertex_glsl, fragment_glsl, manifest })
 }
 
 /// 规整过的 GLSL → SPIR-V 1.3。

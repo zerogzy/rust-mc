@@ -115,6 +115,13 @@ fn translates(name: &str, unsupported: &[(&str, &str)], broken: &[(&str, &str, &
                 Outcome::Ok(p) => {
                     ok += 1;
                     assert!(!p.vertex.is_empty() && !p.fragment.is_empty(), "{path}");
+                    // 画几何体的程序都另有一份自己取数的顶点着色器
+                    let geometry = ["gbuffers_", "shadow", "dh_"].iter().any(|k| path.rsplit('/').next().unwrap_or("").starts_with(k)) && !path.contains("shadowcomp");
+                    match &p.terrain {
+                        Some(Ok(code)) => assert!(geometry && !code.is_empty(), "{path}"),
+                        Some(Err(e)) => bad.push(format!("{label} {path} 的取数变体：{e}")),
+                        None => assert!(!geometry, "{path} 没有取数变体"),
+                    }
                     if unsupported.contains_key(path.as_str()) {
                         bad.push(format!("{label} {path}：翻得过，名单该去掉它"));
                     }
