@@ -77,5 +77,12 @@ jobs:
       - name: 磁盘空间
         run: Get-PSDrive C, D -ErrorAction SilentlyContinue | Format-Table Name, @{ n = '空闲 GB'; e = { [int]($_.Free / 1GB) } }
 
+      # 兼容桥（crates/jvmbridge）的测试要 JDK 25 编桥的 Java 那一半和测试模组，再启动 JVM；它把 JAVA_HOME 设成装好的这份。
+      # 上面的 release job 不装，守住"没有 JDK 25 也编得过"。
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '25'
+
       - name: 测试（不含要本机文件的）
         run: ./tools/ci/test.ps1 -Ci

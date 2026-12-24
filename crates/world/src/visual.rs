@@ -59,6 +59,8 @@ pub mod mflag {
     pub const FAR_WATER: u32 = 1 << 18;
     /// 树叶：贴图有洞，但当实心的画（洞里是深色）；只有最近一级阴影照着洞漏光。
     pub const LEAF: u32 = 1 << 19;
+    /// 只用在模组流体的近景材质里（[`super::FluidLook`]）：流动贴图不分四块。
+    pub const WHOLE: u32 = 1 << 30;
 }
 
 /// 显卡上的四边形表项（96 字节，和 terrain.wgsl 的 Quad 一致）。
@@ -200,6 +202,8 @@ pub struct Visuals {
     pub plains: [u32; 2],
     /// 远景水面的材质。
     pub far_water: u16,
+    /// 模组流体怎么画，下标是编号 − [`blocks::FIRST_MOD`]。
+    pub fluids: Vec<FluidLook>,
     /// 圆枝干的四边形从哪开始。
     pub branches: u32,
     /// 每种方块的树叶片从哪开始（u32::MAX = 没有），排法见 leaf_cards。
@@ -211,6 +215,38 @@ pub struct Visuals {
     pub held_looks: Vec<ItemLook>,
     /// 指南针、时钟是第几个物品。
     pub turning: [u16; 2],
+}
+
+/// 一种模组流体的贴图层和材质（mod-fluids design.md D6）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FluidLook {
+    /// 静止贴图的层。
+    pub still: u32,
+    /// 流动贴图的第一层；32×32 的切成四块，占连着的四层。
+    pub flowing: u32,
+    /// 流动的只有一层，不分四块（缺失贴图）。
+    pub whole: bool,
+    /// 隔着玻璃、树叶看到的侧面；没有时用流动的。
+    pub overlay: Option<u32>,
+    /// 乘上去的颜色（线性），没有时是白的。
+    pub tint: [f32; 3],
+}
+
+impl FluidLook {
+    /// 近景的面查的材质：`base` 静止层，`overlay` 隔玻璃层，`flags` 流动第一层（[`mflag::WHOLE`] = 不分四块）。
+    fn near(&self) -> Material {
+        Material { base: self.still, overlay: self.overlay.unwrap_or(u32::MAX), flags: self.flowing | if self.whole { mflag::WHOLE } else { 0 }, tint: self.tint }
+    }
+
+    /// 远景的面：和远处的水一样当不透明的整块画。
+    fn far(&self) -> Material {
+        Material { base: self.still, overlay: u32::MAX, flags: mflag::TINT_BASE | mflag::FAR_WATER, tint: self.tint }
+    }
+}
+
+/// 材质表最前面放模组流体：先每种一项近景的（着色器按编号直接查），再每种一项远景的（[`Visuals::far_fluid`]）。
+pub fn fluid_materials(fluids: &[FluidLook]) -> Vec<Material> {
+    fluids.iter().map(FluidLook::near).chain(fluids.iter().map(FluidLook::far)).collect()
 }
 
 /// alts 里从哪开始。
@@ -302,7 +338,8 @@ pub fn skip_table() -> Vec<u8> {
 /// 纯色的后备样子：方块是单色立方体，物品没有模型。测试拿它做底，再补上要用的物品模型。
 pub fn fallback() -> Visuals {
     let r = reg();
-    let mut materials = Vec::new();
+    let fluids = vec![FluidLook { still: 0, flowing: 0, whole: true, overlay: None, tint: [0.5, 0.3, 0.1] }; r.fluids.len() - blocks::FIRST_MOD as usize];
+    let mut materials = fluid_materials(&fluids);
     let mut looks = vec![Look::None];
     let mut of_state = vec![0u32; r.states.len()];
     let color = |n: &str| match n {
@@ -337,6 +374,7 @@ pub fn fallback() -> Visuals {
         tints: Vec::new(),
         plains: [0x57bd91, 0x2fab77],
         far_water,
+        fluids,
         branches: 0,
         cards: vec![u32::MAX; r.blocks.len()],
         alts: Vec::new(),
@@ -347,6 +385,14 @@ pub fn fallback() -> Visuals {
 }
 
 impl Visuals {
+    /// 流体在远景里的材质（岩浆一直是照水画的）。
+    pub fn far_fluid(&self, kind: u8) -> u16 {
+        match kind.checked_sub(blocks::FIRST_MOD) {
+            Some(k) => self.fluids.len() as u16 + k as u16,
+            None => self.far_water,
+        }
+    }
+
     /// 树叶的颜色（高 8 位：跟着哪种气候颜色变）。
     pub fn leaf_tint(&self, id: BlockId) -> u32 {
         let c = self.cards[crate::reg().state(id).block as usize];

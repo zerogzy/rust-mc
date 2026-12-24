@@ -123,6 +123,7 @@ pub(crate) fn append(blocks: &mut Vec<Block>, states: &mut Vec<State>, shapes: &
                 dampen: (n.full || wet) as u8,
                 flags: n.flags,
                 fluid: if wet { WATERLOGGED } else { 0 },
+                liquid: 0,
                 occ: [0; 6],
                 sturdy: if n.full { 0x3ffff } else { 0 },
                 special: 0,

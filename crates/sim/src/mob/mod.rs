@@ -7,6 +7,7 @@
 
 pub mod bee;
 mod brain;
+mod effects;
 pub mod farm;
 pub mod kind;
 pub mod leash;
@@ -167,6 +168,8 @@ pub struct Mob {
     /// 拴在哪个石磨上拉磨（中心那格），转到多少度（森罗 MillstoneBlockEntity 的 bindEntity）。
     pub mill: Option<glam::IVec3>,
     pub mill_rot: f32,
+    /// 身上的状态效果（mod-effects-particles design.md D5），随存档。
+    pub effects: Vec<crate::effect::MobEffectInstance>,
 }
 
 impl Mob {
@@ -671,6 +674,7 @@ impl Mobs {
             return false;
         }
         let m = &mut self.list[i];
+        let damage = m.resist(damage);
         if !m.alive() || m.invul > 10 || damage <= 0.0 {
             return false;
         }
@@ -818,10 +822,37 @@ impl Mobs {
         for (on, n) in [(m.leash.is_some(), "lead"), (m.has(flag::SADDLE), "saddle")] {
             self.out.drop(m.pos + DVec3::Y * 0.3, n, on as u32);
         }
-        // 模组类型不读战利品表，只有上面缰绳、鞍那一段（mod-entities design.md D8）
-        if m.baby() || !m.kind.is_builtin() {
+        if m.baby() {
             return;
         }
+        // 模组类型按 jar 里的 entities/ 表掉；登记了不掉的不掉（mod-recipes-loot design.md D7）
+        if !m.kind.is_builtin() {
+            if let Some(t) = types::get(m.kind).filter(|t| t.builder.class.drop_loot.now()) {
+                self.jar_loot(m, format!("{}:entities/{}", t.id.namespace(), t.id.path()), None, by);
+            }
+            return;
+        }
+        let from = self.out.events.len();
+        self.builtin_loot(m, by);
+        // 全局修改器（mod-recipes-loot design.md D8）
+        if crate::rules::rules().has_loot_modifiers() {
+            let base = self.out.events.split_off(from);
+            let (thrown, rest): (Vec<_>, Vec<_>) = base.into_iter().partition(|e| matches!(e, Event::Throw { .. }));
+            self.out.events.extend(rest);
+            let base = thrown.into_iter().filter_map(|e| if let Event::Throw { stack, .. } = e { Some(stack) } else { None }).collect();
+            self.jar_loot(m, format!("minecraft:entities/{}", m.kind.spec().name), Some(base), by);
+        }
+    }
+
+    /// 掷 jar 里的表 `id`（`base` 是原有生物已经掷出来的），过全局修改器，掉出来。
+    fn jar_loot(&mut self, m: &Mob, id: String, base: Option<Vec<Stack>>, by: u32) {
+        let list = crate::rules::rules().mob_loot(id, base, by == PLAYER, &mut || self.f() as f64);
+        for stack in list {
+            self.out.events.push(Event::Throw { pos: m.pos + DVec3::Y * 0.3, vel: DVec3::new(0.0, 0.2, 0.0), stack });
+        }
+    }
+
+    fn builtin_loot(&mut self, m: &Mob, by: u32) {
         let pos = m.pos + DVec3::Y * 0.3;
         // 玩家宰的：膘肥体壮多给，消瘦少给
         let more = if by == PLAYER { farm::bonus(m) } else { &[] };
@@ -1026,6 +1057,9 @@ impl Mobs {
                 m.vel.y *= 0.6;
             }
         }
+        if m.alive() && !m.effects.is_empty() {
+            self.tick_effects(w.0, m);
+        }
         let turn = self.tick + m.id as u64;
         if m.death > 0 {
             m.death += 1;
@@ -1132,6 +1166,7 @@ impl Mobs {
 
     /// 环境伤害（m 正拿在手里，不在数组里）。
     fn wound(&mut self, v: &dyn View, m: &mut Mob, damage: f32) {
+        let damage = m.resist(damage);
         if damage <= 0.0 || m.invul > 10 || !m.alive() {
             return;
         }
@@ -1212,7 +1247,7 @@ impl Mobs {
                 dir = DVec3::new(-a.sin(), 0.0, a.cos());
                 // Mob.setSpeed 同时设了速度和输入，所以是平方
                 // 缓慢 II：移动速度 −30%
-                let s = (spec.speed * m.pace * if m.slow > 0 { 0.7 } else { 1.0 }) as f64;
+                let s = (spec.speed * m.pace * if m.slow > 0 { 0.7 } else { 1.0 } * m.effect_speed()) as f64;
                 push = s * s * 0.98 * if wrap(want - m.yaw).abs() > 60.0 { 0.35 } else { 1.0 };
                 if m.has(flag::BUMP) && (m.on_ground || m.wet) {
                     if m.kind == Kind::Squirrel && trunk(w, m) {
@@ -1449,7 +1484,12 @@ impl Mobs {
         let (x, z) = (c.0 * 16 + self.n(16) as i32, c.1 * 16 + self.n(16) as i32);
         let climate = v.climate(x, z);
         let list = kind::locals(&climate, v.roof(x, z));
-        let mut k = self.n(list.iter().map(|l| l.1).sum());
+        // 模组把这个气候带的名单删空了（neoforge:remove_spawns）：不生成
+        let total = list.iter().map(|l| l.1).sum();
+        if total == 0 {
+            return;
+        }
+        let mut k = self.n(total);
         let mut kind = list[0].0;
         for &(n, weight) in list {
             if k < weight {

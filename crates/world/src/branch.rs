@@ -147,7 +147,7 @@ pub(crate) fn append(blocks: &mut Vec<Block>, states: &mut Vec<State>, shapes: &
                     }
                     let sturdy = if thick { 0x3ffff } else { 0 };
                     let fluid = if wet { fluid::WATER | fluid::SOURCE | 8 } else { 0 };
-                    states.push(State { block: at, collision: k, outline: k, light: 0, dampen: wet as u8, flags: f, fluid, occ: [0; 6], sturdy, special: 0 });
+                    states.push(State { block: at, collision: k, outline: k, light: 0, dampen: wet as u8, flags: f, fluid, liquid: 0, occ: [0; 6], sturdy, special: 0 });
                 }
             }
         }

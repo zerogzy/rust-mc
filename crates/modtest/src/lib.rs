@@ -38,11 +38,15 @@ pub mod testfood;
 pub use testfood::{clear_tonic_calls, tonic_calls};
 pub use testmod::{COUNTER, Call, SAVES, SCRATCH, calls, clear_calls, counter, saves, scratch, toggle_also_sets};
 pub mod testbe;
+pub mod testfx;
+pub use testfx::{FxCall, clear_fx_calls, fx_calls};
 pub mod testmenu;
 pub mod testcap;
 pub mod testconfig;
 pub use testconfig::ConfigDir;
 pub mod testaction;
+pub mod testfluid;
+pub mod testgen;
 
 use glam::{DVec3, IVec3};
 use sim::behavior::Plain;
@@ -114,6 +118,7 @@ fn init_a(r: &mut Registrar) {
     testmod::register(r);
     testfood::register(r);
     testbe::register(r);
+    testfx::register(r);
     testmenu::register(r);
     testcap::register(r);
     testaction::register(r);
@@ -139,10 +144,12 @@ pub fn install_test_mods() {
     install_test_mods_with(&[]);
 }
 
+/// 装过了没有、结果怎样。
+static DONE: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+
 /// 装上 [`TEST_A`]、[`TEST_B`] 再加 `extra`（按这个顺序），一个进程只装一次：第一个调用的说了算，之后再调（含
 /// [`install_test_mods`]）什么也不做（mod-entities design.md D14）。装不上时 panic，信息里写原因。
 pub fn install_test_mods_with(extra: &[&ModDef]) {
-    static DONE: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
     let r = DONE.get_or_init(|| {
         let mut mods: Vec<&ModDef> = vec![&TEST_A, &TEST_B];
         mods.extend_from_slice(extra);
@@ -262,14 +269,24 @@ impl Game {
 
     pub fn with_seed(mods: &[&ModDef], rules: &Path, seed: u64) -> Result<Self, String> {
         install_test_mods();
-        let hooks = Arc::new(build(mods, &Env { rules_dir: rules.to_path_buf() })?);
+        Ok(Self::start(Arc::new(build(mods, &Env { rules_dir: rules.to_path_buf() })?), seed))
+    }
+
+    /// 用调用方自己装好的一套建一局：`hooks` 是装全局注册表那次（`Builder::install`）得到的，不再装测试模组。
+    /// 在本 crate 别的取方块的函数之前调（compat-bridge design.md D10）。
+    pub fn with_hooks(hooks: Arc<Hooks>, seed: u64) -> Self {
+        let _ = DONE.set(Ok(()));
+        Self::start(hooks, seed)
+    }
+
+    fn start(hooks: Arc<Hooks>, seed: u64) -> Self {
         let mut lv = Level::new(seed);
         lv.set_hooks(hooks.clone());
         lv.clock = 6000;
         let mut mobs = Mobs::new(seed);
         mobs.set_hooks(hooks.clone());
         let player = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        Ok(Self { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false, life: Default::default() })
+        Self { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false, life: Default::default() }
     }
 
     /// 事件里的玩家。
@@ -345,6 +362,7 @@ impl Game {
             let env = self.env();
             // 像 client：处理器交出的生物拿走、放回在生物更新之前（mod-interaction-events D11）
             self.mobs.run_level_cmds(&mut self.lv);
+            self.mobs.run_effect_cmds(&self.world, &env, &mut self.lv);
             self.mobs.tick(&self.world, &env);
         }
     }
@@ -484,6 +502,8 @@ impl Game {
             self.lv.events.extend(f.cmds.into_iter().map(Ev::Cmd));
             // 生物命令最迟在下一刻的生物更新之前生效；tick 不走生物更新，在这里做掉（mod-interaction-events D11）
             self.mobs.run_level_cmds(&mut self.lv);
+            let env = self.env();
+            self.mobs.run_effect_cmds(&self.world, &env, &mut self.lv);
             let center = self.player.pos.floor().as_ivec3();
             let l = self.lv.tick(&self.world, center, 2);
             self.world.write(l);
@@ -563,6 +583,10 @@ impl Game {
                 // 像 client 的 hooks::apply（mod-interaction-events D10）
                 Cmd::RemoveEffect(e) => self.player.remove_effect(e),
                 Cmd::Swing { offhand } => self.lv.events.push(Ev::Swing { offhand }),
+                // mod-effects-particles D4、D8
+                Cmd::Potion(e, ticks, amp) => self.player.affect(e, ticks, amp),
+                Cmd::AddEffect(e) => self.player.add_effect(e),
+                Cmd::Freeze(n) => self.player.vitals.frozen = n,
                 _ => {}
             }
         }
@@ -575,6 +599,7 @@ impl Game {
     pub fn respawn(&mut self) {
         let mut keep = std::mem::take(&mut self.player.attachments);
         // 重生事件：筛之前留一份旧位置和旧附件，下一刻 tick 触发（mod-interaction-events D6）
+        self.lv.forget_player_cmds();
         self.life.respawned(self.player.pos, keep.clone());
         keep.on_death();
         self.player = Player::new(DVec3::new(0.5, 64.0, 0.5), self.player.mode);

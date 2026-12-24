@@ -53,7 +53,7 @@ pub struct EntityRenderer {
 }
 
 impl EntityRenderer {
-    pub fn new(gpu: &Gpu, depth_format: vk::Format, skin: &Skin, blocks: [vk::ImageView; 3], atlas: vk::ImageView) -> Result<Self, vk::Result> {
+    pub fn new(gpu: &Gpu, depth_format: vk::Format, skin: &Skin, (blocks, big): ([vk::ImageView; crate::textures::MAX_PARTS], vk::ImageView), atlas: vk::ImageView) -> Result<Self, vk::Result> {
         let dev = &gpu.device;
         let vertices = Buffer::new(gpu, MAX_VERTICES * VERTEX_BYTES * 2, vk::BufferUsageFlags::VERTEX_BUFFER, Location::Upload)?;
         let uniforms = Buffer::new(gpu, UNIFORM_STRIDE * 2, vk::BufferUsageFlags::UNIFORM_BUFFER, Location::Upload)?;
@@ -132,12 +132,12 @@ impl EntityRenderer {
                 vk::DescriptorSetLayoutBinding::default().binding(binding).descriptor_type(ty).descriptor_count(1).stage_flags(vk::ShaderStageFlags::ALL)
             };
             let bindings =
-                [b(0, vk::DescriptorType::UNIFORM_BUFFER), b(1, vk::DescriptorType::SAMPLED_IMAGE), b(2, vk::DescriptorType::SAMPLER), b(3, vk::DescriptorType::SAMPLED_IMAGE), b(4, vk::DescriptorType::SAMPLED_IMAGE), b(5, vk::DescriptorType::SAMPLED_IMAGE), b(6, vk::DescriptorType::SAMPLED_IMAGE), b(7, vk::DescriptorType::SAMPLED_IMAGE)];
+                [b(0, vk::DescriptorType::UNIFORM_BUFFER), b(1, vk::DescriptorType::SAMPLED_IMAGE), b(2, vk::DescriptorType::SAMPLER), b(3, vk::DescriptorType::SAMPLED_IMAGE), b(4, vk::DescriptorType::SAMPLED_IMAGE), b(5, vk::DescriptorType::SAMPLED_IMAGE), b(6, vk::DescriptorType::SAMPLED_IMAGE), b(7, vk::DescriptorType::SAMPLED_IMAGE), b(8, vk::DescriptorType::SAMPLED_IMAGE), b(9, vk::DescriptorType::SAMPLED_IMAGE)];
             let set_layout = dev.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings), None)?;
             let pool = dev.create_descriptor_pool(
                 &vk::DescriptorPoolCreateInfo::default().max_sets(2).pool_sizes(&[
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::UNIFORM_BUFFER, descriptor_count: 2 },
-                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 12 },
+                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 16 },
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLER, descriptor_count: 2 },
                 ]),
                 None,
@@ -148,9 +148,8 @@ impl EntityRenderer {
                 let ub = [vk::DescriptorBufferInfo { buffer: uniforms.handle, offset: i as u64 * UNIFORM_STRIDE, range: UNIFORM_STRIDE }];
                 let ii = [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: view, image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL }];
                 let si = [vk::DescriptorImageInfo { sampler, image_view: vk::ImageView::null(), image_layout: vk::ImageLayout::UNDEFINED }];
-                let bg = [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: blocks[1], image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL }];
-                let bi = [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: blocks[0], image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL }];
-                let b2 = [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: blocks[2], image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL }];
+                let bg = [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: big, image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL }];
+                let [bi, b2, b3, b4] = blocks.map(|v| [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: v, image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL }]);
                 let gi = [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: atlas, image_layout: vk::ImageLayout::GENERAL }];
                 let w = |binding: u32, ty: vk::DescriptorType| vk::WriteDescriptorSet::default().dst_set(set).dst_binding(binding).descriptor_type(ty);
                 dev.update_descriptor_sets(
@@ -162,6 +161,8 @@ impl EntityRenderer {
                         w(4, vk::DescriptorType::SAMPLED_IMAGE).image_info(&bg),
                         w(6, vk::DescriptorType::SAMPLED_IMAGE).image_info(&gi),
                         w(7, vk::DescriptorType::SAMPLED_IMAGE).image_info(&b2),
+                        w(8, vk::DescriptorType::SAMPLED_IMAGE).image_info(&b3),
+                        w(9, vk::DescriptorType::SAMPLED_IMAGE).image_info(&b4),
                     ],
                     &[],
                 );

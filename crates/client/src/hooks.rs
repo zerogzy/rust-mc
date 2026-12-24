@@ -18,11 +18,33 @@ static HOOKS: OnceLock<Arc<Hooks>> = OnceLock::new();
 /// jar 里的标签要用）；建好以后对声明了要从 jar 读资源的模组检查 jar 在不在、版本对不对（只写警告）。同一个模组两个 jar
 /// 时返回错误。
 pub fn load(rules: &Path, only: Option<&[&str]>) -> Result<(), String> {
-    let ids: Vec<&str> = modlist::selected(only)?.iter().map(|m| m.id).collect();
+    // 截图用（mod-worldgen design.md D8）：只装测试模组 rmc_test_g，jar 从 RMC_TEST_JARS 指的目录读
+    #[cfg(feature = "testmods")]
+    if let Some(dir) = std::env::var_os("RMC_TEST_JARS") {
+        modjar::install(modjar::Jars::scan(Path::new(&dir))?)?;
+        let hooks = sim::hooks::build_all(&[&modtest::testgen::MOD], &sim::hooks::Env { rules_dir: rules.to_path_buf() })?.install()?;
+        let _ = HOOKS.set(Arc::new(hooks));
+        return Ok(());
+    }
+    load_with(rules, only, &crate::java_mods::options())
+}
+
+/// 同 [`load`]，兼容桥的选项另给。没有 Rust 移植版的 jar 交给桥跑（compat-bridge design.md D2）；`--mods` 只管 Rust 模组，
+/// 有移植版但没被选中的 jar 不交给桥。
+pub fn load_with(rules: &Path, only: Option<&[&str]>, java: &jvmbridge::Options) -> Result<(), String> {
+    let mut ids: Vec<&str> = modlist::selected(only)?.iter().map(|m| m.id).collect();
     let mut jars = modjar::Jars::scan(&crate::paths::mods())?;
+    let ported: Vec<&str> = modlist::ALL.iter().map(|m| m.id).collect();
+    let bridged = jvmbridge::load(&mut jars, &ported, java);
+    ids.extend(bridged.iter().map(|m| m.id));
     jars.check(&ids, &[]);
     modjar::install(jars)?;
-    let hooks = modlist::start(only, &sim::hooks::Env { rules_dir: rules.to_path_buf() })?;
+    let env = sim::hooks::Env { rules_dir: rules.to_path_buf() };
+    // 选中的模组后面接兼容桥装的 Java 模组（compat-bridge design.md D2）；流体的展示和试玩视图再另外装测试流体
+    // （mod-fluids design.md D7），平常启动没有
+    let mut extra = bridged;
+    extra.extend_from_slice(crate::fluid_play::test_mods());
+    let hooks = modlist::start_with(only, &extra, &env)?;
     modjar::get().warn_wanted(hooks.jar_resources());
     // 只在启动时调一次；再调（不会发生）就留着第一次的
     let _ = HOOKS.set(Arc::new(hooks));
@@ -97,6 +119,8 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
             }
             Cmd::SpawnAtPlayer { item, count, dy } => spawn_at(p, item, count, dy, lv),
             Cmd::RemoveEffect(e) => p.remove_effect(e),
+            Cmd::AddEffect(e) => p.add_effect(e),
+            Cmd::Freeze(ticks) => p.vitals.frozen = ticks.max(0),
             Cmd::Swing { offhand } => lv.events.push(Ev::Swing { offhand }),
             Cmd::LegacyCarryClear => inv.carry = None,
             Cmd::LegacyCarryPlace => inv.carry_place = inv.carry.is_some(),

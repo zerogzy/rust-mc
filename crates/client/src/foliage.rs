@@ -209,7 +209,7 @@ impl Leaves {
             if let Some(f) = sim::fluid::fluid_of(id) {
                 let h = at.y as f64 + sim::fluid::height(&get, at) as f64;
                 if to.y < h {
-                    if f.lava {
+                    if f.lava() {
                         return false;
                     }
                     l.pos.y = h + 0.01;

@@ -12,6 +12,9 @@ use world::blocks::{Registry, flag, reg};
 use world::branch::{self, Bark};
 use world::visual::{self, BIG, Choice, DETAIL, Entry, ItemLook, Look, Material, NONE, Quad, Visuals, mflag, qflag};
 
+/// 缺失贴图的名字，也能写在 [`bake`] 的 `extra` 里要它的贴图层。
+pub use crate::model::MISSING;
+
 /// 会动的贴图：第 `layer` 层按时间换内容。
 pub struct Animation {
     pub layer: u32,
@@ -587,6 +590,56 @@ fn quarter(img: Rgba, k: u32) -> Rgba {
     Rgba { width: 16, height: h, pixels: px }
 }
 
+/// 模组流体的三张贴图和颜色（mod-fluids design.md D6），名字的写法和 [`bake`] 的 `extra` 一样（原版命名空间不写）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FluidSprites {
+    pub still: String,
+    pub flowing: String,
+    pub overlay: Option<String>,
+    /// 0xRRGGBB。
+    pub tint: Option<u32>,
+}
+
+impl FluidSprites {
+    /// 贴图数组里的名字：静止的、隔玻璃的 `#s`，流动的 `#f0`..`#f3`（[`fluid_part`]）。
+    fn names(&self) -> impl Iterator<Item = String> + '_ {
+        let one = |n: &str| format!("{}#s", model::strip(n));
+        std::iter::once(one(&self.still)).chain(self.overlay.as_deref().map(one)).chain(self.flow_names())
+    }
+
+    fn flow_names(&self) -> impl Iterator<Item = String> + '_ {
+        (0..4).map(|k| format!("{}#f{k}", model::strip(&self.flowing)))
+    }
+}
+
+/// 模组流体贴图的一块：`s` 是整张，每帧就近缩放到 16×16；`f0`..`f3` 是每帧缩放到 32×32 再切的四块。
+fn fluid_part(j: &mut Jar, file: &str, part: &str) -> Result<(Rgba, Value), String> {
+    let img = j.texture(file).map_err(|_| "找不到".to_string())?;
+    let meta = match j.read(&crate::asset_path("textures", file, ".png.mcmeta")) {
+        Ok(b) => parse_json(&b),
+        Err(_) => Value::Null,
+    };
+    let (img, mut meta) = match texture_fits(&img, &meta)? {
+        Some(frame) => stack_frames(img, &meta, frame),
+        None => (img, meta),
+    };
+    let h = meta["animation"]["height"].as_u64().map_or(img.height, |h| h as u32);
+    if let Some(a) = meta.get_mut("animation").and_then(Value::as_object_mut) {
+        a.remove("height"); // 缩放以后帧是正方形的
+    }
+    let quarter_of: Option<u32> = part.strip_prefix('f').and_then(|k| k.parse().ok());
+    let size = if quarter_of.is_some() { 32 } else { 16 };
+    let frames = img.height / h;
+    let mut pixels = Vec::with_capacity((size * size * frames * 4) as usize);
+    for y in 0..size * frames {
+        for x in 0..size {
+            pixels.extend(img.get(x * img.width / size, y / size * h + y % size * h / size));
+        }
+    }
+    let img = Rgba { width: size, height: size * frames, pixels };
+    Ok((if let Some(k) = quarter_of { quarter(img, k) } else { img }, meta))
+}
+
 /// Java `Number.intValue`（Mojang codec 读 json 数字用它）：整数取低 32 位，小数去掉小数部分。
 pub(crate) fn java_int(v: &Value) -> Option<i32> {
     v.as_i64().map(|n| n as i32).or_else(|| v.as_u64().map(|n| n as i32)).or_else(|| v.as_f64().map(|f| f as i64 as i32))
@@ -772,6 +825,18 @@ pub(crate) fn load_textures(jar: &Jar, names: Vec<String>) -> Vec<Packed> {
                     let (w, k) = (img.width, k.parse::<u32>().ok()?);
                     let pixels = (0..w).flat_map(|y| (0..w).map(move |x| (x, y))).flat_map(|(x, y)| img.get(x, k * w + y)).collect();
                     return Some(pack_texture(n, Rgba { width: w, height: w, pixels }, &Value::Null));
+                }
+                // 模组流体的贴图（`#s`、`#f0`..`#f3`）
+                if let Some((file, part)) = n.split_once('#')
+                    && part.starts_with(['s', 'f'])
+                {
+                    return match fluid_part(j, file, part) {
+                        Ok((img, meta)) => Some(pack_texture(n, img, &meta)),
+                        Err(why) => {
+                            world::log::warn(format!("流体的贴图 {}：{why}，用缺失贴图", crate::resource::full(file)));
+                            None
+                        }
+                    };
                 }
                 let (file, part) = n.split_once('#').map_or((n.as_str(), None), |(a, b)| (a, b.parse().ok()));
                 let mut img = match j.texture(file) {
@@ -1025,11 +1090,30 @@ fn sways(b: &world::blocks::Block) -> bool {
 
 /// 烘焙全部方块和物品。`extra`：另外要放进 16×16 数组的贴图（挖掘裂纹），按顺序排在最前面。
 pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
+    bake_with_fluids(jar, extra, &|_| None)
+}
+
+/// 同 [`bake`]，另外给模组流体的画面：按编号（`State::liquid`）给贴图，None = 没登记，写警告、用缺失贴图。
+pub fn bake_with_fluids(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Option<FluidSprites>) -> Result<Baked, Error> {
     let r = reg();
+    let fluids: Vec<Option<FluidSprites>> = (world::blocks::FIRST_MOD as usize..r.fluids.len()).map(|k| fluids(k as u8)).collect();
+    for (d, _) in r.fluids[world::blocks::FIRST_MOD as usize..].iter().zip(&fluids).filter(|(_, f)| f.is_none()) {
+        world::log::warn(format!("流体 {} 没有登记画面，用缺失贴图", d.source));
+    }
+    // 流体的贴图接在后面，不动 `extra` 里写死的层号
+    let mut extra = extra.to_vec();
+    for n in fluids.iter().flatten().flat_map(FluidSprites::names) {
+        if !extra.contains(&n) {
+            extra.push(n);
+        }
+    }
+    let extra = &extra[..];
+    // 模组流体的方块画的是流体面，没有方块状态文件
+    let mod_fluid = |b: &world::blocks::Block| r.state(b.base).liquid >= world::blocks::FIRST_MOD;
     let states: Vec<BlockStates> = r
         .blocks
         .par_iter()
-        .map_init(|| jar.another(), |j, b| block_states(j, b))
+        .map_init(|| jar.another(), |j, b| if mod_fluid(b) { BlockStates { multi: false, parts: Vec::new(), variant_parts: 0 } } else { block_states(j, b) })
         .collect();
     let (items, held): (Vec<Vec<ItemPart>>, Vec<Option<(Vec<ItemPart>, bool)>>) = r
         .items
@@ -1088,10 +1172,33 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
         })
         .collect();
 
-    let mut out = Out::default();
+    let missing = tex[model::MISSING].layer;
+    let fluid_looks: Vec<world::visual::FluidLook> = fluids
+        .iter()
+        .map(|f| {
+            let layer = |n: String| tex.get(&n).map(|t| t.layer);
+            let Some(f) = f else { return world::visual::FluidLook { still: missing, flowing: missing, whole: true, overlay: None, tint: [1.0; 3] } };
+            let one = |n: &str| layer(format!("{}#s", model::strip(n))).unwrap_or(missing);
+            // 四块是同一个文件切的，有就都有，层号连着
+            let flowing = f.flow_names().next().and_then(layer);
+            world::visual::FluidLook {
+                still: one(&f.still),
+                flowing: flowing.unwrap_or(missing),
+                whole: flowing.is_none(),
+                overlay: f.overlay.as_deref().map(one),
+                tint: f.tint.map_or([1.0; 3], |c| linear((c & 0xff) << 16 | c & 0xff00 | c >> 16 & 0xff)),
+            }
+        })
+        .collect();
+
+    // 模组流体的材质排在最前面（着色器按编号直接查，不去重）
+    let mut out = Out { materials: world::visual::fluid_materials(&fluid_looks), ..Default::default() };
     let mut looks = vec![Look::None];
     let mut of_state = vec![0u32; r.states.len()];
     let mut particle = vec![(0u32, WHITE); r.states.len()];
+    for (id, s) in r.states.iter().enumerate().filter(|(_, s)| s.liquid >= world::blocks::FIRST_MOD) {
+        particle[id].0 = fluid_looks[(s.liquid - world::blocks::FIRST_MOD) as usize].still;
+    }
     // 各方块的状态先各自算好样子（`draft_block`，按方块并行），再按方块、状态的顺序登记进输出表（单线程）：
     // 登记的先后和逐个状态边算边登记时一样，四边形、材质、模型的下标都不变。启动时要等它，单线程算要将近一秒。
     let draft_block = |b: &world::blocks::Block, bs: &BlockStates| -> BlockDraft {
@@ -1357,6 +1464,7 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
     let extra = extra.iter().filter_map(|n| tex.get(n).map(|t| (n.clone(), (t.layer, t.scale)))).collect();
     let visuals = Visuals {
         far_water: out.material(Material { base: WATER_LAYER, overlay: u32::MAX, flags: mflag::TINT_BASE | mflag::FAR_WATER | 3 << mflag::CLIMATE, tint: linear(0xe4763f) }),
+        fluids: fluid_looks,
         tints,
         plains,
         quads: out.quads,

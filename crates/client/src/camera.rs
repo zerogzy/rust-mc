@@ -567,6 +567,11 @@ impl Controller {
                     }
                     self.player.live(&solid);
                 }
+                // 身上的效果交出的命令（mod-effects-particles D2）
+                if !self.player.fx_cmds.is_empty() {
+                    let cmds = std::mem::take(&mut self.player.fx_cmds);
+                    crate::hooks::apply(cmds, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
+                }
                 // 沉浸工程：碰到带电的裸线（创造不电）
                 if alive && self.player.mortal() && self.lv.wirenet.touches(&self.player.bbox()) {
                     let body = self.player.bbox();
@@ -1009,6 +1014,7 @@ impl Controller {
         let env = self.mob_env(day);
         // 处理器交出的生物拿走、放回（mod-interaction-events D11），在生物更新之前
         self.mobs.run_level_cmds(&mut self.lv);
+        self.mobs.run_effect_cmds(&crate::interact::Sight(&*w), &env, &mut self.lv);
         self.mobs.tick(&crate::interact::Sight(&*w), &env);
         // 沉浸工程：动物碰到带电的裸线
         if !self.lv.wirenet.is_empty() {
@@ -1166,6 +1172,13 @@ impl Controller {
                 None => false,
             }
         });
+        // 处理器的命令、延后到时间的命令（mod-effects-particles D6、D8）：在下面算爆炸伤生物之前执行，命令引起的爆炸才算得到
+        self.lv.events.append(&mut self.mobs.out.events);
+        crate::hooks::drain(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
+        let due = self.lv.release_later();
+        if !due.is_empty() {
+            crate::hooks::apply(due, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
+        }
         for e in &self.lv.events {
             use sim::level::Event as E;
             match *e {
@@ -1371,6 +1384,8 @@ impl Controller {
     /// 死亡界面点了重生：换一副新身体，等重生点加载好再站过去（PlayerList.respawn）。
     pub fn respawn(&mut self) {
         let at = self.spawn.map_or(DVec3::new(0.5, 150.0, 0.5), |(p, _)| p.as_dvec3() + DVec3::new(0.5, 0.6, 0.5));
+        // 延后给旧身体的命令不给新身体（mod-effects-particles D6）
+        self.lv.forget_player_cmds();
         // 附件只留标了 copyOnDeath 的（design.md D7）
         let mut keep = std::mem::take(&mut self.player.attachments);
         // 重生事件（mod-interaction-events D6）：筛之前留一份旧位置和旧附件，下一刻 life_tick 触发 PlayerClone

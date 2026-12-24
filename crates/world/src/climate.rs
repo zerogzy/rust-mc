@@ -85,3 +85,49 @@ pub fn water(code: u8) -> Option<[f32; 3]> {
         _ => None,
     }
 }
+
+/// 引擎拿来代替群系的五个气候带，和 `sim::mob::kind::locals` 的分法一样（design.md D11）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Band {
+    /// 气温低于 0.15。
+    Cold,
+    /// 不下雨。
+    Dry,
+    /// 气温低于 0.45。
+    Cool,
+    /// 气温低于 0.9。
+    Temperate,
+    Hot,
+}
+
+impl Band {
+    pub const ALL: [Band; 5] = [Band::Cold, Band::Dry, Band::Cool, Band::Temperate, Band::Hot];
+
+    /// 这种气候在高度 `y` 属于哪个带。
+    pub fn of(c: &Climate, y: i32) -> Band {
+        let t = c.at(y);
+        if t < 0.15 {
+            Band::Cold
+        } else if !c.rain {
+            Band::Dry
+        } else if t < 0.45 {
+            Band::Cool
+        } else if t < 0.9 {
+            Band::Temperate
+        } else {
+            Band::Hot
+        }
+    }
+
+    /// 这个带带的群系标签（规格 `entity-types`「自然生成的登记」）。
+    pub fn tags(self) -> &'static [&'static str] {
+        match self {
+            Band::Cold => &["c:is_snowy", "c:is_cold", "c:is_overworld"],
+            _ => &["c:is_overworld"],
+        }
+    }
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+}

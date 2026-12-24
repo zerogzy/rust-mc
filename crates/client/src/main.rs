@@ -10,6 +10,7 @@
 //!   client --start x y z 偏航 俯仰   起始位置和朝向（度，原版 yRot/xRot：偏航 0 = 朝南 +Z，俯仰正 = 往下看）
 //!   client --vsync              垂直同步
 //!   client --bench 10           基准：等视距内全部加载完，原地快速转视角 10 秒（含瞬间 180° 转身），写报告后退出
+//!   client --no-java            不跑没有移植版的 Java 模组 jar（兼容桥）
 //!   client --no-minimap         不画小地图（对比用）
 //!   client --no-occlusion       关掉遮挡剔除（对比用）
 //!   client --ui-test <页面>     直接打开某个菜单页面（title、options、video、keys…；in:pause 这样写是在世界里打开），截图检查用
@@ -34,6 +35,7 @@ mod manual;
 mod survey;
 mod projector;
 mod hooks;
+mod java_mods;
 mod modclient;
 mod modconfig;
 mod screens;
@@ -48,6 +50,7 @@ mod timeline;
 mod stars;
 mod interact;
 mod interaction_play;
+mod bridge_play;
 #[cfg(test)]
 mod testkit;
 #[cfg(test)]
@@ -69,6 +72,8 @@ mod scenario_mousetweaks_config_screen;
 #[cfg(test)]
 mod scenario_mod_events;
 #[cfg(test)]
+mod scenario_mod_worldgen_save;
+#[cfg(test)]
 mod scenario_content_registry;
 #[cfg(test)]
 mod scenario_block_behavior;
@@ -89,6 +94,7 @@ mod scenario_item_actions_use;
 #[cfg(test)]
 mod scenario_ls_spooky_foods;
 mod play_eat;
+mod play_effects;
 #[cfg(test)]
 mod scenario_incontrol_rules;
 #[cfg(test)]
@@ -122,6 +128,11 @@ mod scenario_interaction_events_items;
 #[cfg(test)]
 mod scenario_mod_payloads;
 #[cfg(test)]
+mod scenario_mod_effects;
+#[cfg(test)]
+mod scenario_mod_particles;
+mod particles;
+#[cfg(test)]
 mod scenario_mod_menus;
 #[cfg(test)]
 mod scenario_mod_block_entity;
@@ -137,6 +148,10 @@ mod scenario_mousetweaks_config;
 mod scenario_mod_commands;
 #[cfg(test)]
 mod scenario_carryon_command;
+#[cfg(test)]
+mod scenario_mod_fluids;
+#[cfg(test)]
+mod scenario_mod_recipes;
 mod modkeys;
 mod sound;
 mod inventory;
@@ -168,7 +183,9 @@ mod tint;
 mod things;
 mod blockitem;
 mod be_play;
+mod fluid_play;
 mod action_play;
+mod worldgen_play;
 mod player_model;
 mod parkour;
 mod realcam;
@@ -289,6 +306,8 @@ fn parse_args() -> Args {
             "--world" => a.world = it.next(),
             // 启动时 mods_arg、modconfig 已经读过
             "--mods" | "--config" => drop(it.next()),
+            // 启动时 java_mods::options 已经读过
+            "--no-java" => {}
             "--phys-ships" => a.phys_ships = it.next().and_then(|s| s.parse().ok()),
             "--phys-sea" => a.phys_sea = true,
             "--offscreen" => a.offscreen = true,
@@ -485,14 +504,22 @@ struct App {
     ent_play: Option<entities_view::EntPlay>,
     /// 吃东西试玩（`--ui-test item-be-play:eat`）走到哪一步。
     eat_play: Option<play_eat::EatPlay>,
+    /// 效果和粒子的视图、试玩（`--ui-test effects:show`、`effects-play:*`）走到哪一步。
+    effects_play: Option<play_effects::EffectsPlay>,
     /// 柜台试玩（`--ui-test item-be-play:<open|dig>`，见 `be_play.rs`）走到哪一步。
     be_play: Option<be_play::BePlay>,
+    /// 流体试玩（`--ui-test fluids-play:*`，见 `fluid_play.rs`）走到哪一步。
+    fluid_play: Option<fluid_play::FluidPlay>,
     /// 物品使用试玩（`--ui-test item-actions-play:*`，见 `action_play.rs`）走到哪一步。
     action_play: Option<action_play::ActionPlay>,
+    /// 地物试玩（`--ui-test worldgen:*`，见 `worldgen_play.rs`）走到哪一步。
+    worldgen_play: Option<worldgen_play::WorldgenPlay>,
     /// 交互试玩（`--ui-test interaction-play:*`，mod-interaction-events）走到哪一步。
     inter_play: Option<interaction_play::Play>,
     /// 界面试玩（`--ui-test ui-play:…`）。
     ui_play: Option<ui_play::Play>,
+    /// 兼容桥的测试视图（`--ui-test bridge:show`、`bridge-play:*`，见 `bridge_play.rs`）走到哪一步。
+    bridge_play: Option<bridge_play::BridgePlay>,
     /// 家具的测试场景：过一会儿打开哪个界面。
     home_open: Option<sim::uses::Menu>,
     /// F3：左上角显示帧率。
@@ -1194,17 +1221,28 @@ impl App {
                 m if m.starts_with("entities-play:") => self.entities_play_start(&m["entities-play:".len()..]),
                 // 吃东西试玩（mod-item-blockentity 3.4）
                 "item-be-play:eat" => self.eat_play_start(),
+                // 效果和粒子（mod-effects-particles 5.3）：effects:show、effects-play:<cookie|cake|steak|bowl>
+                "effects:show" => self.effects_play_start("show"),
+                m if m.starts_with("effects-play:") => self.effects_play_start(&m["effects-play:".len()..]),
                 // 柜台试玩（mod-item-blockentity 5.4）：item-be-play:<open|dig>
                 m if m.starts_with("item-be-play:") => self.be_play_start(&m["item-be-play:".len()..]),
+                // 模组流体（mod-fluids 4.3，见 fluid_play.rs）
+                "fluids:show" => self.fluids_show(),
+                m if m.starts_with("fluids-play:") => self.fluid_play_start(&m["fluids-play:".len()..]),
                 // 漏斗和模组菜单试玩（mod-menus 6.1）：mod-menus-play:<hopper|menu>
                 m if m.starts_with("mod-menus-play:") => self.be_play_start(&m["mod-menus-play:".len()..]),
                 // 物品使用试玩（mod-item-actions 7.1）：item-actions-play:<hammer|tooltip>
                 m if m.starts_with("item-actions-play:") => self.action_play_start(&m["item-actions-play:".len()..]),
+                // 地物试玩（mod-worldgen 6.1）：worldgen:<ore|pillar>
+                m if m.starts_with("worldgen:") => self.worldgen_play_start(&m["worldgen:".len()..]),
                 // 交互试玩（mod-interaction-events 10.6）：interaction-play:<carry|hit|toss>
                 m if m.starts_with("interaction-play:") => self.interaction_play_start(&m["interaction-play:".len()..]),
                 // 界面试玩、演示（mod-client-events D9）：试玩在 ui_play.rs 里每帧走，这里只装演示模组
                 "ui-demo" => self.ui_demo_start(),
                 m if m.starts_with("ui-play:") => {}
+                // 兼容桥（compat-bridge）：bridge:show、bridge-play:<trapdoor|path>
+                "bridge:show" => self.bridge_show(),
+                m if m.starts_with("bridge-play:") => self.bridge_play_start(&m["bridge-play:".len()..]),
                 // 指令试玩（mod-config-commands 8.2）：config-commands:<hint|place|clear>
                 m if m.starts_with("config-commands:") => self.interaction_play_start(&m["config-commands:".len()..]),
                 // 全部方块各放一个（每种一格，隔一格），检查形状用。
@@ -1343,13 +1381,17 @@ impl App {
         self.windows_play();
         self.entities_play();
         self.eat_play();
+        self.effects_play();
         self.be_play();
+        self.fluid_play();
         self.action_play();
         self.interaction_play();
+        self.bridge_play();
+        self.worldgen_play();
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.be_play.is_none() && self.action_play.is_none() && self.inter_play.is_none() && self.ui_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.inter_play.is_none() && self.ui_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
             && self.camera.ticks >= if self.args.out.is_some() { 60 } else { 40 }
@@ -1945,8 +1987,8 @@ impl App {
             let snow = world::blocks::reg().block(sim::Blocks::block(&view, c.x, c.y, c.z)).name == "powder_snow";
             let p = &self.camera.player;
             attrs[11][0] = match interact::fluid_at(&view, cam_pos) {
-                Some(f) if f.lava && p.mode != GameMode::Spectator => 2.0,
-                Some(f) if !f.lava => 1.0,
+                Some(f) if f.lava() && p.mode != GameMode::Spectator => 2.0,
+                Some(f) if f.water() => 1.0,
                 _ if snow && p.mode != GameMode::Spectator => 3.0,
                 _ => 0.0,
             };
@@ -4736,10 +4778,14 @@ impl App {
                 if self.win_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.ent_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.eat_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.effects_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.be_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.fluid_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.action_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.inter_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.ui_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.bridge_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.worldgen_play.as_ref().is_some_and(|p| p.errors > 0)
                 {
                     std::process::exit(1);
                 }
@@ -7157,7 +7203,7 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
         let crack: Vec<String> = (0..10).map(|i| format!("block/destroy_stage_{i}")).collect();
         // 层号写死在着色器里（terrain.wgsl 的 WATER_STILL…）：裂纹 0..9，水 10..15，岩浆 16..20，后面是粒子
         let quarters = |n: &str| (0..4).map(|k| format!("block/{n}_flow#{k}")).collect::<Vec<_>>();
-        let extra = [
+        let mut extra = [
             crack.clone(),
             vec!["block/water_still".into()],
             quarters("water"),
@@ -7171,7 +7217,11 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
             iedyn::textures(),
         ]
         .concat();
-        let baked = assets::bake::bake(&jar, &extra)?;
+        // 命令放的粒子（mod-effects-particles D10）
+        let particle_defs = particles::definitions(&mut jar, &hooks::shared());
+        extra.extend(particles::textures(&particle_defs, &extra));
+        let baked = assets::bake::bake_with_fluids(&jar, &extra, &fluid_play::sprites)?;
+        particles::install(particles::Kinds::new(&hooks::shared(), particles::resolve(&particle_defs, &baked.extra)));
         debug_assert!(extra[..21].iter().zip(CRACK_LAYER..).all(|(n, i)| baked.extra.get(n).is_some_and(|e| e.0 == i)));
         let _ = entities::SPRITES.set(baked.extra);
         world::visual::set(baked.visuals);
@@ -7462,8 +7512,12 @@ fn main() {
         win_play: None,
         ent_play: None,
         eat_play: None,
+        bridge_play: None,
+        effects_play: None,
         be_play: None,
+        fluid_play: None,
         action_play: None,
+        worldgen_play: None,
         inter_play: None,
         ui_play: None,
         home_open: None,

@@ -25,12 +25,17 @@ pub use payload::{Payload, deliver_payloads};
 pub use interaction::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, Living, LivingDamagePost, LivingDeath, PlayerClone, TriState, life_events};
 mod ext;
 mod entity;
+mod fluid;
 mod menus;
+mod worldgen;
 /// 模组配置（mod-config-commands）。
 pub mod config;
 /// 模组指令（mod-config-commands）。
 pub mod command;
 mod placement;
+mod data;
+pub use data::DataTypes;
+pub(crate) use data::installed as installed_data;
 
 // ---------------- 模组 ----------------
 
@@ -83,6 +88,8 @@ pub struct Registrar<'e> {
     item_behaviors: Vec<(u16, Box<dyn crate::item_behavior::ItemBehaviour>)>,
     /// 模组注册的方块实体类型，按注册顺序（mod-item-blockentity design.md D4）。
     block_entities: Vec<(Identifier, crate::block_entity::BlockEntityType)>,
+    /// 模组登记的地物类型（mod-worldgen design.md D1，见 `worldgen.rs`）。
+    feature_types: Vec<(Identifier, world::worldgen::FeatureCodec)>,
 }
 
 /// 注册过的方块：完整 id 和编号（原版、老模块先注册，模组注册时编号已经定了，不用延迟解析，design.md D4）。
@@ -109,6 +116,15 @@ impl Registrar<'_> {
         self.seq += 1;
     }
 
+    /// 给方块注册不同名的方块物品 `<模组 id>:<path>`（`DeferredRegister.Items#registerBlockItem(name, block)`）。
+    pub fn block_item_named(&mut self, path: &str, block: BlockKey, props: ItemProps) -> ItemKey {
+        if block == BlockKey::NONE {
+            return ItemKey::NONE;
+        }
+        let Some(id) = self.own_id("物品", path) else { return ItemKey::NONE };
+        self.add_item(id, &props, Some(block.default))
+    }
+
     /// 游戏的规则目录。
     pub fn rules_dir(&self) -> &Path {
         &self.env.rules_dir
@@ -119,7 +135,14 @@ impl Registrar<'_> {
     pub fn block(&mut self, path: &str, props: BlockProps, behavior: impl BlockBehaviour) -> BlockKey {
         let Some(id) = self.own_id("方块", path) else { return BlockKey::NONE };
         let b = self.content.get_or_insert_with(Builder::vanilla);
-        match b.block_lit(id, &props, &mut |s| (crate::behavior::shapes_of(&behavior, s), behavior.get_light_dampening(s), behavior.get_fluid_state(s).bits())) {
+        let light = props.light;
+        let state = &mut |s: &world::blocks::StateView| world::blocks::StateInfo {
+            shapes: crate::behavior::shapes_of(&behavior, s),
+            dampen: behavior.get_light_dampening(s),
+            light: behavior.get_light_emission(s).unwrap_or(light),
+            fluid: behavior.get_fluid_state(s).bits(),
+        };
+        match b.block_with(id, &props, state) {
             Ok(default) => {
                 b.flag_states(default, world::blocks::flag::ANALOG, &mut |s| behavior.has_analog_output_signal(s));
                 let block = b.registry().state(default).block;
@@ -261,7 +284,7 @@ impl Registrar<'_> {
     }
 
     /// `<模组 id>:<path>`；路径不合法时记下错误（带模组 id 和路径）。
-    fn own_id(&mut self, what: &str, path: &str) -> Option<Identifier> {
+    pub(crate) fn own_id(&mut self, what: &str, path: &str) -> Option<Identifier> {
         match Identifier::of(self.mod_id, path) {
             Ok(id) => Some(id),
             Err(e) => {
@@ -274,11 +297,11 @@ impl Registrar<'_> {
 
 impl BlockKey {
     /// 注册失败时返回的键（下标 0 是空气，不会是模组方块）。
-    const NONE: BlockKey = BlockKey { id: Identifier::AIR, block: 0, default: world::AIR };
+    pub const NONE: BlockKey = BlockKey { id: Identifier::AIR, block: 0, default: world::AIR };
 }
 
 impl ItemKey {
-    const NONE: ItemKey = ItemKey { id: Identifier::AIR, item: world::AIR };
+    pub const NONE: ItemKey = ItemKey { id: Identifier::AIR, item: world::AIR };
 }
 /// `Identifier.isValidNamespace`（`world::id`），另外不许空（原版的空命名空间会被当成 `minecraft`，模组不能这样）。
 fn valid_id(id: &str) -> bool {
@@ -331,6 +354,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
         entities: Default::default(),
         item_behaviors: Vec::new(),
         block_entities: Vec::new(),
+        feature_types: Vec::new(),
     };
     world::blocks::during_init(|| {
         // 框架内的遗留处理器排在所有模组前面（模组位置 -1）
@@ -375,6 +399,8 @@ pub struct Built {
     pub item_behaviors: Vec<Option<Box<dyn crate::item_behavior::ItemBehaviour>>>,
     /// 模组的方块实体类型（mod-item-blockentity design.md D4）。
     pub block_entities: crate::block_entity::Table,
+    /// 模组的地物表；没有地物、也没有删掉自带矿时是 None（mod-worldgen design.md D2）。
+    pub worldgen: Option<std::sync::Arc<world::worldgen::Table>>,
 }
 
 /// 和 [`build`] 一样检查、初始化，另外按"原版 → 老模块 → 模组列表的顺序"建好注册表（不装）。数据文件从全局的模组 jar 表读。
@@ -418,7 +444,8 @@ pub fn build_all_in(mods: &[&ModDef], env: &Env, jars: &modjar::Jars) -> Result<
         item_behaviors[i as usize] = Some(f);
     }
     let block_entities = crate::block_entity::Table::build(&r.block_entities, &registry)?;
-    Ok(Built { hooks: r.hooks, registry, behaviors, entities, spawns, item_behaviors, block_entities })
+    let worldgen = worldgen::table(&r.feature_types, &registry, jars);
+    Ok(Built { hooks: r.hooks, registry, behaviors, entities, spawns, item_behaviors, block_entities, worldgen })
 }
 
 impl Built {
@@ -428,11 +455,16 @@ impl Built {
         crate::behavior::install(self.behaviors)?;
         crate::item_behavior::install(self.item_behaviors)?;
         crate::block_entity::install(self.block_entities)?;
+        crate::effect::install(&self.hooks)?;
+        data::install(self.hooks.data_types())?;
         if !self.entities.is_empty() {
             crate::mob::types::install(self.entities)?;
         }
         if let Some(s) = self.spawns {
             crate::mob::types::install_spawns(s)?;
+        }
+        if let Some(t) = self.worldgen {
+            world::worldgen::install(t)?;
         }
         Ok(self.hooks)
     }
@@ -890,6 +922,38 @@ pub enum Cmd {
     LegacyCarryClear,
     /// 把手上搬着的东西放在玩家旁边，下一刻执行；没有空位时掉成物品。玩家命令。
     LegacyCarryPlace,
+    // ---- mod-effects-particles（design.md D4～D9） ----
+    /// 给玩家加效果，带粒子、图标的开关（照 `LivingEntity.addEffect(MobEffectInstance)`）。玩家命令。
+    AddEffect(crate::effect::MobEffectInstance),
+    /// 把玩家的冻结刻数设成这个（照 `Entity.setTicksFrozen`）。玩家命令。
+    Freeze(i32),
+    /// 给编号是这个的生物加效果；不在、死了时什么都不做。世界命令，最迟在下一刻的生物更新之前生效。
+    AddMobEffect { mob: u32, effect: crate::effect::MobEffectInstance },
+    /// 去掉生物身上的这种效果。世界命令，生效的时机同上。
+    RemoveMobEffect { mob: u32, effect: Effect },
+    /// 过 `ticks` 刻再执行 `cmds`（MCreator 模组的 `queueServerWork`，D6）；小于等于 0 是这一刻。不存档。世界命令。
+    After { ticks: i32, cmds: Vec<Cmd> },
+    /// 在这一格生成一只（照 `EntityType.spawn(level, pos, MOB_SUMMONED)`，D7）。世界命令，生效的时机同 `AddMob`。
+    SpawnMob { entity: Identifier, pos: IVec3 },
+    /// 爆炸（照 `Level.explode`，D8）。世界命令。
+    Explode { pos: DVec3, power: f32, interaction: ExplosionInteraction },
+    /// 放粒子（D9），用 `Cmd::send_particles`、`Cmd::add_particle` 建。世界命令。
+    Particles(crate::particle::ParticleCmd),
+}
+
+/// 爆炸怎么对待方块（照 26.3 `Level.ExplosionInteraction`）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExplosionInteraction {
+    /// 不动方块。
+    None,
+    /// 破坏方块，掉落按 1/威力 的概率留下。
+    Block,
+    /// 生物引起的，同 `Block`。
+    Mob,
+    /// 破坏方块，掉落全留。
+    Tnt,
+    /// 只触发机关；现在当成不动方块（见变更的 debt.md）。
+    Trigger,
 }
 
 /// 一只生物的拷贝（`Cmd::AddMob` 用）：`Mob` 不能比较，照 [`Shared`] 的做法包一层、按指针比。
@@ -906,6 +970,7 @@ impl Cmd {
     /// 是玩家命令（要交给持有玩家数据的一方）。
     pub fn for_player(&self) -> bool {
         !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..) | Cmd::SetData { holder: Holder::Level | Holder::BlockEntity(_), .. } | Cmd::PlaySound { .. } | Cmd::RemoveMob(_) | Cmd::AddMob { .. } | Cmd::RemoveBlock(_) | Cmd::SetBlockEntity { .. })
+            && !matches!(self, Cmd::AddMobEffect { .. } | Cmd::RemoveMobEffect { .. } | Cmd::After { .. } | Cmd::SpawnMob { .. } | Cmd::Explode { .. } | Cmd::Particles(_))
     }
 
     /// `SetData` 命令。
@@ -1028,6 +1093,8 @@ pub enum Why {
     Natural,
     /// 刷怪蛋。
     Egg,
+    /// 处理器的命令召唤的（`EntitySpawnReason.MOB_SUMMONED`）。
+    Summoned,
 }
 
 /// 生物出现在世界里之前。能取消：不出现；刷怪蛋不消耗。

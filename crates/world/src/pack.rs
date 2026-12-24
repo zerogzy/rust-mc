@@ -69,6 +69,7 @@ pub(crate) fn append(
                 dampen: r.u8(),
                 flags: r.u32(),
                 fluid: if r.u8() != 0 { WATERLOGGED } else { 0 },
+                liquid: 0,
                 occ: std::array::from_fn(|_| r.u8()),
                 sturdy: r.u32(),
                 special: 0,

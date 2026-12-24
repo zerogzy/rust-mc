@@ -175,7 +175,7 @@ pub struct EntityClass {
     /// 幼体的尺寸倍数和眼高（`getDefaultDimensions` 里 `scale(…).withEyeHeight(…)`）；不写是 0.5、None。
     pub baby_scale: f32,
     pub baby_eye_height: Option<f32>,
-    /// `shouldDropLoot`。本变更不读模组实体的战利品表，登记 true 只写警告（design.md D8）。
+    /// `shouldDropLoot`：真的按 jar 里 `loot_table/entities/` 的表掉，没有表的写警告（mod-recipes-loot design.md D7）。
     pub drop_loot: DropLoot,
     pub sounds: Sounds,
 }
@@ -185,6 +185,16 @@ pub struct EntityClass {
 pub enum DropLoot {
     Always(bool),
     By(std::sync::Arc<dyn Fn() -> bool + Send + Sync>),
+}
+
+impl DropLoot {
+    /// 现在掉不掉。
+    pub(crate) fn now(&self) -> bool {
+        match self {
+            Self::Always(b) => *b,
+            Self::By(f) => f(),
+        }
+    }
 }
 
 impl std::fmt::Debug for DropLoot {
@@ -332,51 +342,8 @@ pub trait BiomeLookup {
     fn entity(&self, id: &str) -> Option<EntityKey>;
 }
 
-/// 引擎拿来代替群系的五个气候带，和 [`super::kind::locals`] 的分法一样（design.md D11）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Band {
-    /// 气温低于 0.15。
-    Cold,
-    /// 不下雨。
-    Dry,
-    /// 气温低于 0.45。
-    Cool,
-    /// 气温低于 0.9。
-    Temperate,
-    Hot,
-}
-
-impl Band {
-    pub const ALL: [Band; 5] = [Band::Cold, Band::Dry, Band::Cool, Band::Temperate, Band::Hot];
-
-    /// 这种气候在高度 `y` 属于哪个带。
-    pub fn of(c: &world::climate::Climate, y: i32) -> Band {
-        let t = c.at(y);
-        if t < 0.15 {
-            Band::Cold
-        } else if !c.rain {
-            Band::Dry
-        } else if t < 0.45 {
-            Band::Cool
-        } else if t < 0.9 {
-            Band::Temperate
-        } else {
-            Band::Hot
-        }
-    }
-
-    /// 这个带带的群系标签（规格 `entity-types`「自然生成的登记」）。
-    pub fn tags(self) -> &'static [&'static str] {
-        match self {
-            Band::Cold => &["c:is_snowy", "c:is_cold", "c:is_overworld"],
-            _ => &["c:is_overworld"],
-        }
-    }
-
-    pub fn index(self) -> usize {
-        self as usize
-    }
-}
+/// 引擎拿来代替群系的五个气候带（定义在 `world::climate`，地形生成也要用）。
+pub use world::climate::Band;
 
 /// 装了群系修改器以后的自然生成名单：五个带各一份"原有名单 + 追加项"（design.md D11）。
 #[derive(Clone, Debug, Default, PartialEq)]
