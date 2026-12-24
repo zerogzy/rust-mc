@@ -110,9 +110,8 @@ fn world_tick_order() {
         c.mobs.set_hooks(hooks);
         // 出生点已经定好，不去找陆地
         c.place(DVec3::new(0.5, 64.0, 0.5), 0.0, 0.0);
-        let mut o = crate::options::Options::default();
-        o.volumes.insert("master".into(), 0.0);
-        let mut fx = crate::fx::Fx::new(crate::sound::Sounds::new(None, &o));
+        // 没有资源索引，也不开声卡
+        let mut fx = crate::fx::Fx::new(crate::sound::Sounds::without_device(None));
         // 0.05 秒正好一刻；6000 = 中午
         c.frame(0.05, 6000.0, &mut Flat::default(), &mut fx);
         assert_eq!(c.ticks, 1, "前提：世界正好走了一刻");
