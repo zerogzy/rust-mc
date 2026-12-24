@@ -323,3 +323,20 @@ pub fn hover_text(s: &Stack, shift: bool) -> Vec<HoverLine> {
     b.append_hover_text(s, &mut t);
     t.lines
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 照 26.3 `UseRemainder.convertIntoRemainder`：没少的不换，用光了手上就是容器，还有剩的容器另放，创造模式不换。
+    #[test]
+    fn remainder_rules() {
+        let (bread, bowl) = (|n| Stack::named("bread", n), Stack::named("bowl", 1));
+        assert!(bread(1).is_some() && bowl.is_some());
+        assert_eq!(remainder(3, bread(3), bowl, false), (bread(3), None));
+        assert_eq!(remainder(3, bread(2), bowl, false), (bread(2), bowl));
+        assert_eq!(remainder(1, None, bowl, false), (bowl, None));
+        assert_eq!(remainder(1, None, bowl, true), (None, None));
+        assert_eq!(remainder(3, bread(2), None, false), (bread(2), None));
+    }
+}
