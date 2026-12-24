@@ -34,6 +34,7 @@ public final class EnumProperty<T extends Enum<T> & StringRepresentable> extends
     }
 
     @SafeVarargs
+    @SuppressWarnings("varargs")
     public static <T extends Enum<T> & StringRepresentable> EnumProperty<T> create(String name, Class<T> clazz, T... values) {
         return create(name, clazz, List.of(values));
     }

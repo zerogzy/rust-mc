@@ -5,6 +5,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.damagesource.DamageType;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
@@ -20,6 +21,7 @@ public class Registries {
     public static final ResourceKey<Registry<CreativeModeTab>> CREATIVE_MODE_TAB = create("creative_mode_tab");
     public static final ResourceKey<Registry<GameEvent>> GAME_EVENT = create("game_event");
     public static final ResourceKey<Registry<DamageType>> DAMAGE_TYPE = create("damage_type");
+    public static final ResourceKey<Registry<EntityType<?>>> ENTITY_TYPE = create("entity_type");
 
     private static <T> ResourceKey<Registry<T>> create(String name) {
         return ResourceKey.createRegistryKey(Identifier.withDefaultNamespace(name));

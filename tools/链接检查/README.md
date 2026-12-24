@@ -45,3 +45,16 @@ java -cp <临时目录> LinkCheckTest
 ```
 
 不用本机文件，每种毛病各弄坏一处，看查不查得出来。
+
+`ShapesTest.java` 测的是桥里的 `VoxelShape`、`Shapes`：合并、相减、旋转、取面，和逐个小格子算的结果比。编的时候要带上编好的桥，跑起来不碰引擎：
+
+```
+javac -encoding UTF-8 -cp <桥的 class 目录> -d <临时目录> ShapesTest.java
+java -cp <桥的 class 目录>;<临时目录> ShapesTest
+```
+
+`BlockShapesTest.java` 拿桥里的方块类（活板门、门、栅栏、栅栏门、楼梯、半砖、墙、铁栏杆、灯笼、锁链、原木、玻璃）和原版 26.3 对照：属性的先后和默认值，每个状态的形状、碰撞、挡光、支撑面。原版数据用仓库里的 `crates/world/data/blocks.bin`，编法同上，跑的时候把它的路径当参数：
+
+```
+java -cp <桥的 class 目录>;<临时目录> BlockShapesTest crates/world/data/blocks.bin
+```

@@ -11,16 +11,22 @@ import net.rmc.Extra;
 /**
  * 三个轴各切若干刀分成的格子，每格实或空。
  *
- * <p>原版按坐标能不能落在 1/8 格上分成几种子类，这里只有一种，坐标一律存小数。
+ * <p>原版是抽象类，按坐标能不能落在 1/8 格上分成几种子类；这里只有 Cells 一种，坐标一律存小数。
  */
-public final class VoxelShape {
+public abstract class VoxelShape {
     /** 每个轴的切割线，从小到大；空形状是三个长度 1 的数组。 */
     final double[][] cuts;
     /** 下标 (x * ny + y) * nz + z。 */
     final boolean[] full;
     private final boolean empty;
 
-    VoxelShape(double[] xs, double[] ys, double[] zs, boolean[] full) {
+    static final class Cells extends VoxelShape {
+        Cells(double[] xs, double[] ys, double[] zs, boolean[] full) {
+            super(xs, ys, zs, full);
+        }
+    }
+
+    private VoxelShape(double[] xs, double[] ys, double[] zs, boolean[] full) {
         this.cuts = new double[][] {xs, ys, zs};
         this.full = full;
         boolean any = false;
@@ -94,7 +100,7 @@ public final class VoxelShape {
     public VoxelShape move(double dx, double dy, double dz) {
         return this.empty
                 ? Shapes.empty()
-                : new VoxelShape(shifted(this.cuts[0], dx), shifted(this.cuts[1], dy), shifted(this.cuts[2], dz), this.full);
+                : new Cells(shifted(this.cuts[0], dx), shifted(this.cuts[1], dy), shifted(this.cuts[2], dz), this.full);
     }
 
     private static double[] shifted(double[] cuts, double by) {
@@ -125,7 +131,7 @@ public final class VoxelShape {
                 }
             }
         }
-        return new VoxelShape(picked(this.cuts[0], xs), picked(this.cuts[1], ys), picked(this.cuts[2], zs), cells);
+        return new Cells(picked(this.cuts[0], xs), picked(this.cuts[1], ys), picked(this.cuts[2], zs), cells);
     }
 
     private static double[] picked(double[] cuts, int[] keep) {
@@ -254,7 +260,7 @@ public final class VoxelShape {
         double[][] cuts = this.cuts.clone();
         cuts[axis] = new double[] {0.0, 1.0};
         boolean[] cells = new boolean[u * v];
-        VoxelShape layout = new VoxelShape(cuts[0], cuts[1], cuts[2], cells);
+        VoxelShape layout = new Cells(cuts[0], cuts[1], cuts[2], cells);
         for (int i = 0; i < u; i++) {
             for (int j = 0; j < v; j++) {
                 int cell = switch (axis) {
@@ -265,7 +271,7 @@ public final class VoxelShape {
                 cells[cell] = this.slabCell(axis, slab, i, j);
             }
         }
-        return new VoxelShape(cuts[0], cuts[1], cuts[2], cells).optimize();
+        return new Cells(cuts[0], cuts[1], cuts[2], cells).optimize();
     }
 
     /** 盖住的区域拆成不重叠的盒子，每 6 个数一个：x1 y1 z1 x2 y2 z2。 */

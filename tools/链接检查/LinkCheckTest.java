@@ -133,6 +133,11 @@ public final class LinkCheckTest {
         Path noTask = compile(null, BLOCK, NAMED, COLOR);
         expect("缺类", 1, "缺类（1）", "--bridge", noTask, "--vanilla", vanilla, "--neoforge", neo, mod);
 
+        // 规格 compat-bridge「链接检查 / 缺了会报」
+        Path richer = compile(null, NAMED, COLOR, TASK, BLOCK.replace("public Block() {}", "public Block() {} public void rmcMissing() {}"));
+        Path caller = compile(richer, "package mod; class Three { static void go(net.minecraft.world.level.block.Block b) { b.rmcMissing(); } }");
+        expect("缺了会报", 1, "rmcMissing", "--bridge", vanilla, "--vanilla", vanilla, "--neoforge", neo, caller);
+
         // 重写了 NeoForge 扩展接口的方法、和原版方法同名不同参数
         Path over = compile(vanilla, "package mod; public class Two extends net.minecraft.world.level.block.Block { public void getPush(int s) {} public void step(String s) {} }");
         expect("NeoForge 的扩展方法", 1, "NeoForge 的 IBlockExtension.getPush", "--bridge", vanilla, "--vanilla", vanilla, "--neoforge", neo, over);
