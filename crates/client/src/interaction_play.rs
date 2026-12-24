@@ -6,6 +6,10 @@
 //! - `hit`：生存模式空手打一只羊一下，打印羊挨打前后的血量和位置。
 //! - `toss`：主手 5 个圆石，按一次丢弃键，等捡起延迟过了往前走，把它捡回来；打印物品栏里的圆石数和地上的掉落物。
 //!
+//! `--ui-test config-commands:<hint|place|clear>`（mod-config-commands 8.2）也走这里，字逐个打进聊天框：
+//! - `hint`：打开聊天栏输入 `/carryon `，留着补全截图。
+//! - `place`、`clear`：照 `carry` 搬起箱子，再发 `/carryon place`（箱子和里面的东西放在身边）、`/carryon clear`（东西没了）。
+//!
 //! 每一步之间等几刻；做完打印结果、截一张图。配 `--out` 时截完退出，出过错（步骤名不认得、没搬起来、羊没掉血、没捡回来）
 //! 退出码是 1。写法照窗户试玩（`main.rs` 的 `windows_play_start`）。
 
@@ -37,13 +41,16 @@ enum What {
     Carry,
     Hit,
     Toss,
+    Hint,
+    Place,
+    Clear,
     /// 步骤名不认得：第一步就截图（退出码 1）。
     Bad,
 }
 
 /// 两步之间等几刻。
 const WAIT: u64 = 10;
-/// 箱子放在哪、放下时对着哪一格的顶面。搬运够得着的距离是 `sim::haul::REACH`（2.5 格，从玩家脚下量到方块中心），
+/// 箱子放在哪、放下时对着哪一格的顶面。搬运够得着的距离是 `sim::haul::Rules::max_distance`（默认 2.5 格，从玩家脚下量到方块中心），
 /// 玩家站在 (0.5, 64, 0.5)，箱子中心离它 2.06 格。
 const CHEST: IVec3 = IVec3::new(0, 64, 2);
 const DOWN_ON: IVec3 = IVec3::new(0, 63, -2);
@@ -69,8 +76,11 @@ impl App {
             "carry" => What::Carry,
             "hit" => What::Hit,
             "toss" => What::Toss,
+            "hint" => What::Hint,
+            "place" => What::Place,
+            "clear" => What::Clear,
             _ => {
-                eprintln!("交互试玩：不认得步骤 {step}（只有 carry、hit、toss）");
+                eprintln!("交互试玩：不认得步骤 {step}（只有 carry、hit、toss、hint、place、clear）");
                 self.inter_play = Some(Play { what: What::Bad, step: 0, last: u64::MAX, next: 0, sheep: None, shot: false, errors: 1 });
                 return;
             }
@@ -119,11 +129,48 @@ impl App {
         }
     }
 
+    /// 按指令键打开聊天栏，把 `text` 逐个字打进去（开头的 `/` 指令键已经打好）；`send` 时按回车发出去。
+    fn type_command(&mut self, text: &str, send: bool) {
+        use winit::keyboard::KeyCode;
+        self.do_act(Act::Command);
+        let Some(g) = self.gui.as_mut() else { return };
+        let c = &self.camera;
+        let names = |b: &str| crate::commands::hints(b, c);
+        for ch in text.chars() {
+            g.chat.key(KeyCode::KeyA, Some(ch.encode_utf8(&mut [0; 4])), false, false, &mut || None, &names);
+        }
+        if send && let crate::gui::chat::Said::Send(line) = g.chat.key(KeyCode::Enter, None, false, false, &mut || None, &names) {
+            self.say_line(&line);
+        }
+    }
+
     fn interaction_play_step(&mut self, p: &mut Play) {
         let r = world::blocks::reg();
         match (p.what, p.step) {
+            // ---- 指令 ----
+            (What::Hint, 0) => {
+                self.type_command("carryon ", false);
+                let h = crate::commands::hints("carryon", &self.camera);
+                println!("交互试玩 /carryon 的补全 {h:?}");
+                if h != ["clear", "debug", "place"] {
+                    eprintln!("交互试玩：/carryon 的补全不对");
+                    p.errors += 1;
+                }
+            }
+            (What::Hint, 1) => self.inter_play_finish(p),
+            (What::Place, 4) => self.type_command("carryon place", true),
+            (What::Clear, 4) => self.type_command("carryon clear", true),
+            (What::Place | What::Clear, 5) => {
+                let chests: Vec<_> = self.camera.lv.entities.iter().filter(|(_, b)| b.items.first().copied().flatten().is_some_and(|s| s.name() == "cobblestone" && s.count == 3)).map(|(q, _)| *q).collect();
+                println!("交互试玩 {:?} 以后手上{}，装着圆石的箱子在 {chests:?}", p.what, if self.camera.inv.carry.is_some() { "还搬着" } else { "空了" });
+                if self.camera.inv.carry.is_some() || chests.len() != (p.what == What::Place) as usize {
+                    eprintln!("交互试玩：指令的结果不对");
+                    p.errors += 1;
+                }
+                self.inter_play_finish(p);
+            }
             // ---- 搬箱子 ----
-            (What::Carry, 0) => {
+            (What::Carry | What::Place | What::Clear, 0) => {
                 let chest = r.default_of("chest").unwrap_or(world::STONE);
                 self.streamer.set_blocks(&[(CHEST.to_array(), chest)]);
                 let mut be = sim::level::BlockEntity::default();
@@ -132,16 +179,16 @@ impl App {
                 be.items[5] = sim::item::Stack::named("iron_sword", 1);
                 self.camera.lv.restore(CHEST, sim::level::Kind::Chest, be);
             }
-            (What::Carry, 1) => {
+            (What::Carry | What::Place | What::Clear, 1) => {
                 look(&mut self.camera, CHEST.as_dvec3() + DVec3::new(0.5, 0.5, 0.0));
                 self.hold_carry_keys(true);
             }
-            (What::Carry, 2) => {
+            (What::Carry | What::Place | What::Clear, 2) => {
                 let c = &mut self.camera;
                 c.act(Act::Use, true);
                 c.act(Act::Use, false);
             }
-            (What::Carry, 3) => {
+            (What::Carry | What::Place | What::Clear, 3) => {
                 self.hold_carry_keys(false);
                 let c = &mut self.camera;
                 if c.inv.carry.is_none() {

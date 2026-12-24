@@ -21,6 +21,8 @@ use crate::{Attachments, BlockId, Hooks, Registrar, Stack};
 pub use glam::{Mat4, Quat, Vec3};
 /// 遗留：Carry On 的逻辑还在引擎里，模组的画法从 [`LocalPlayer::legacy_carry`] 读"现在搬着什么"。逻辑迁成模组以后删。
 pub use sim::haul::Load;
+/// 遗留：搬运的数值，见 `Registrar::legacy_haul_rules`（mod-config-commands design.md D5）。
+pub use sim::haul::Rules as HaulRules;
 pub use sim::mob::Mob;
 
 /// 光照：(天空光, 方块光)，各是等级 / 15（0 到 1）。照原版的 packedLight，模组拿到以后原样传给画图接口。

@@ -683,6 +683,15 @@ impl Level {
         cmds
     }
 
+    /// 给 `f` 一个事件上下文（执行模组指令用，mod-config-commands design.md D8），返回它的结果和交出的命令，命令由调用方执行。
+    pub fn with_ctx<R>(&mut self, view: &dyn View, actor: &crate::hooks::Actor, f: impl FnOnce(&mut crate::hooks::Ctx) -> R) -> (R, Vec<crate::hooks::Cmd>) {
+        let mut ctx = crate::hooks::Ctx::new(view, self.world_info(), &self.census, self.hook_rng, 1).with_data(self.sources(Some(actor)));
+        let out = f(&mut ctx);
+        let (rng, cmds) = ctx.finish();
+        self.hook_rng = rng;
+        (out, cmds)
+    }
+
     pub fn random(&mut self) -> u32 {
         self.rng ^= self.rng << 13;
         self.rng ^= self.rng >> 7;

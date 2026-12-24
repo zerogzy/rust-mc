@@ -9,10 +9,8 @@
 
 use modapi::client::entity::{AgeableMobRenderer, EntityModel, EntityRenderer, EntityRendererContext, EntityRenderersRegistrar, LivingEntityRenderState};
 use modapi::client::model::{BabyModelTransform, CubeListBuilder, LayerDefinition, MeshDefinition, ModelLayerLocation, ModelPart, PartPose, mth_cos};
+use crate::config::Config;
 use modapi::{EntityKey, Identifier, Registrar};
-
-/// `ConfigurationHandler.General.darkostoDefault` 的默认值（配置不读文件，取 jar 里的默认值）。
-const DARKOSTO_DEFAULT: bool = false;
 
 /// `PenguinRenderState.rotationFlipper`：`extractRenderState` 里取实体的 `rotationFlipper`（short）。实体的 `moveFlipper`
 /// 构造时是 false、全 jar 没有别处写它（`aiStep` 还把 `getX()` 和 `zo` 比），所以它永远是 0，照搬：鳍不拍动。
@@ -153,35 +151,38 @@ fn base_default(state: &LivingEntityRenderState) -> Identifier {
 }
 
 /// `getDefault`：配置 `darkostoDefault` 开着时用 `darkosto`，否则 [`base_default`]。
-fn default(state: &LivingEntityRenderState) -> Identifier {
-    if DARKOSTO_DEFAULT { penguin_texture("darkosto") } else { base_default(state) }
+fn default(state: &LivingEntityRenderState, darkosto_default: bool) -> Identifier {
+    if darkosto_default { penguin_texture("darkosto") } else { base_default(state) }
 }
 
 /// `PenguinRenderer.getTextureLocation(PenguinRenderState)`：按名字（`getString().toLowerCase().trim()`）选。
-pub fn get_texture_location(state: &LivingEntityRenderState) -> Identifier {
-    let Some(name) = &state.custom_name else { return default(state) };
+/// `darkosto_default` 是配置 `darkostoDefault`。
+pub fn get_texture_location(state: &LivingEntityRenderState, darkosto_default: bool) -> Identifier {
+    let Some(name) = &state.custom_name else { return default(state, darkosto_default) };
     // Java 的 trim 去掉两头 <= ' ' 的字符
     let name = name.to_lowercase();
     match name.trim_matches(|c: char| c <= ' ') {
         "joshie" | "joshiejack" => penguin_texture("joshie"),
         "darkosto" => penguin_texture("darkosto"),
         "waddles" | "adelie" | "girafi" | "wiiv" => base_default(state),
-        _ => default(state),
+        _ => default(state, darkosto_default),
     }
 }
 
 /// `new PenguinRenderer(context)`：`AgeableMobRenderer`，成体用 [`penguin_layer`]，幼体用 [`penguin_layer_baby`]，影子 0.5。
-pub fn create_renderer(ctx: &mut EntityRendererContext) -> Result<Box<dyn EntityRenderer>, String> {
+fn create_renderer(ctx: &mut EntityRendererContext, cfg: &Config) -> Result<Box<dyn EntityRenderer>, String> {
     let adult = PenguinModel::new(ctx.bake_layer(&penguin_layer())?)?;
     let baby = PenguinModel::new(ctx.bake_layer(&penguin_layer_baby())?)?;
-    Ok(Box::new(AgeableMobRenderer::new(adult, baby, 0.5, textures(), get_texture_location)))
+    let darkosto = cfg.darkosto_default.clone();
+    Ok(Box::new(AgeableMobRenderer::new(adult, baby, 0.5, textures(), move |s| get_texture_location(s, *darkosto.get()))))
 }
 
 // ---------------- ClientHandler ----------------
 
 /// 登记两个层和企鹅的渲染器（`ClientHandler.registerLayerDefinition`、`registerEntityRenders`）。
-pub fn register(r: &mut Registrar, penguin: EntityKey) {
+pub fn register(r: &mut Registrar, penguin: EntityKey, cfg: &Config) {
     r.register_layer_definition(penguin_layer(), PenguinModel::create_body_layer);
     r.register_layer_definition(penguin_layer_baby(), PenguinModel::create_baby_layer);
-    r.register_entity_renderer(penguin, create_renderer);
+    let cfg = cfg.clone();
+    r.register_entity_renderer(penguin, move |ctx: &mut EntityRendererContext| create_renderer(ctx, &cfg));
 }

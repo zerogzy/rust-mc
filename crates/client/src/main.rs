@@ -35,6 +35,8 @@ mod survey;
 mod projector;
 mod hooks;
 mod modclient;
+mod modconfig;
+mod commands;
 mod modworld;
 mod panel;
 mod timeline;
@@ -104,6 +106,16 @@ mod scenario_mod_effects;
 #[cfg(test)]
 mod scenario_mod_particles;
 mod particles;
+#[cfg(test)]
+mod scenario_mod_config;
+#[cfg(test)]
+mod scenario_carryon_config;
+#[cfg(test)]
+mod scenario_mousetweaks_config;
+#[cfg(test)]
+mod scenario_mod_commands;
+#[cfg(test)]
+mod scenario_carryon_command;
 mod modkeys;
 mod sound;
 mod inventory;
@@ -254,8 +266,8 @@ fn parse_args() -> Args {
             "--time" => a.time = it.next().and_then(|s| s.parse().ok()),
             "--preset" => a.preset = it.next(),
             "--world" => a.world = it.next(),
-            // 启动时 mods_arg 已经读过
-            "--mods" => drop(it.next()),
+            // 启动时 mods_arg、modconfig 已经读过
+            "--mods" | "--config" => drop(it.next()),
             "--phys-ships" => a.phys_ships = it.next().and_then(|s| s.parse().ok()),
             "--phys-sea" => a.phys_sea = true,
             "--offscreen" => a.offscreen = true,
@@ -895,8 +907,8 @@ impl App {
                     if let Some((last, done)) = lines.split_last() {
                         done.iter().for_each(|l| self.say_line(l));
                         if let Some(g) = self.gui.as_mut().filter(|_| !last.is_empty()) {
-                            let ess = &self.camera.ess;
-                            g.chat.start(last, &|b| essentials::hints(b, ess));
+                            let c = &self.camera;
+                            g.chat.start(last, &|b| commands::hints(b, c));
                         }
                     }
                 }
@@ -1165,6 +1177,8 @@ impl App {
                 m if m.starts_with("item-actions-play:") => self.action_play_start(&m["item-actions-play:".len()..]),
                 // 交互试玩（mod-interaction-events 10.6）：interaction-play:<carry|hit|toss>
                 m if m.starts_with("interaction-play:") => self.interaction_play_start(&m["interaction-play:".len()..]),
+                // 指令试玩（mod-config-commands 8.2）：config-commands:<hint|place|clear>
+                m if m.starts_with("config-commands:") => self.interaction_play_start(&m["config-commands:".len()..]),
                 // 全部方块各放一个（每种一格，隔一格），检查形状用。
                 "blocks" => {
                     let r = world::blocks::reg();
@@ -5263,8 +5277,8 @@ impl App {
             Act::Inventory => self.open_inventory(),
             Act::Chat | Act::Command => {
                 let Some(g) = self.gui.as_mut() else { return };
-                let ess = &self.camera.ess;
-                g.chat.start(if a == Act::Command { "/" } else { "" }, &|b| essentials::hints(b, ess));
+                let c = &self.camera;
+                g.chat.start(if a == Act::Command { "/" } else { "" }, &|b| commands::hints(b, c));
                 self.camera.release_all();
                 self.set_grab(false);
                 self.update_cursor();
@@ -6072,8 +6086,8 @@ impl App {
         if g.chat.open.is_none() {
             return false;
         }
-        let ess = &self.camera.ess;
-        let names = |b: &str| essentials::hints(b, ess);
+        let c = &self.camera;
+        let names = |b: &str| commands::hints(b, c);
         let said = match event {
             WindowEvent::KeyboardInput { event: k, .. } if k.state == ElementState::Pressed && k.logical_key != winit::keyboard::NamedKey::Process => {
                 let PhysicalKey::Code(code) = k.physical_key else { return true };
@@ -7232,7 +7246,7 @@ fn main() {
             std::process::exit(1);
         }
     };
-    if let Err(e) = hooks::load(&paths::rules(), only.as_deref()) {
+    if let Err(e) = hooks::load(&paths::rules(), only.as_deref()).and_then(|()| modconfig::load()) {
         eprintln!("模组加载失败：{e}");
         std::process::exit(1);
     }

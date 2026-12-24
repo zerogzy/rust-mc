@@ -461,10 +461,14 @@ impl Interact {
             return;
         }
 
+        // Carry On：抱着东西不能挖、不能打（hitWhileCarrying 开着就能）、不能中键
+        let hit = haul::rules(&lv.hooks).hit_while_carrying;
         if inv.carry.is_some() {
-            // Carry On：抱着东西不能挖、不能打、不能中键
-            (self.attack_clicks, self.pick_clicks) = (0, 0);
-            self.stop_destroy();
+            self.pick_clicks = 0;
+            if !hit {
+                self.attack_clicks = 0;
+                self.stop_destroy();
+            }
         }
         let mut instant = false;
         while self.attack_clicks > 0 {
@@ -515,7 +519,7 @@ impl Interact {
         if self.use_down && self.right_click_delay == 0 {
             self.start_use(p, shift, inv, w, lv, b);
         }
-        self.continue_attack(p, inv, w, lv, !instant && self.attack_down && inv.carry.is_none());
+        self.continue_attack(p, inv, w, lv, !instant && self.attack_down && (inv.carry.is_none() || hit));
         // 事件交出的玩家命令（挖、放、左右键里触发的）
         crate::hooks::drain(p, inv, w, lv, &mut self.note);
         if self.miss_time > 0 {
@@ -2099,7 +2103,7 @@ impl Interact {
             inv.carry = Some(Box::new(Load::Beast(Box::new(m))));
         } else {
             let Some(h) = self.hit_block(w) else { return false };
-            if p.pos.distance(h.pos.as_dvec3() + 0.5) > haul::REACH {
+            if p.pos.distance(h.pos.as_dvec3() + 0.5) > haul::rules(&lv.hooks).max_distance {
                 return false;
             }
             let Some((id, inside)) = edit(w, lv, |e| e.lift(h.pos, creative)) else { return false };

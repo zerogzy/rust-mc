@@ -100,6 +100,8 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
             Cmd::AddEffect(e) => p.add_effect(e),
             Cmd::Freeze(ticks) => p.vitals.frozen = ticks.max(0),
             Cmd::Swing { offhand } => lv.events.push(Ev::Swing { offhand }),
+            Cmd::LegacyCarryClear => inv.carry = None,
+            Cmd::LegacyCarryPlace => inv.carry_place = inv.carry.is_some(),
             _ => {}
         }
     }

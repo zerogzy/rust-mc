@@ -25,6 +25,10 @@ pub use payload::{Payload, deliver_payloads};
 pub use interaction::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, Living, LivingDamagePost, LivingDeath, PlayerClone, TriState, life_events};
 mod ext;
 mod entity;
+/// 模组配置（mod-config-commands）。
+pub mod config;
+/// 模组指令（mod-config-commands）。
+pub mod command;
 mod placement;
 
 // ---------------- 模组 ----------------
@@ -874,6 +878,11 @@ pub enum Cmd {
     /// 摆一格并装回方块实体（照 `setBlockAndUpdate` 加 `BlockEntity.loadStatic`，D9）：换成 `state`，给了内容就装回
     /// （开着的人数归零）；`state` 不带方块实体而给了内容时方块照摆、内容丢掉、写一条含位置的警告。不触发放置事件。世界命令。
     SetBlockEntity { pos: IVec3, state: BlockId, entity: Option<std::sync::Arc<crate::level::BlockEntity>> },
+    // ---- mod-config-commands（design.md D9；遗留：Carry On 的逻辑迁成模组以后删） ----
+    /// 手上搬着的东西直接没了。玩家命令。
+    LegacyCarryClear,
+    /// 把手上搬着的东西放在玩家旁边，下一刻执行；没有空位时掉成物品。玩家命令。
+    LegacyCarryPlace,
     // ---- mod-effects-particles（design.md D4～D9） ----
     /// 给玩家加效果，带粒子、图标的开关（照 `LivingEntity.addEffect(MobEffectInstance)`）。玩家命令。
     AddEffect(crate::effect::MobEffectInstance),

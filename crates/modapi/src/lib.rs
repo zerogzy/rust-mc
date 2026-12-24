@@ -55,6 +55,11 @@ pub use sim::hooks::{MobSnap, Payload};
 pub use sim::effect::{EffectCtx, EffectTarget, MobEffect, MobEffectCategory, MobEffectInstance, MobEffectProps};
 pub use sim::hooks::ExplosionInteraction;
 pub use sim::particle::{ParticleCmd, ParticleType};
+// mod-config-commands：配置和指令
+pub use sim::hooks::command::{self, ArgumentType, CommandBuilder, CommandContext, CommandDispatcher, CommandError, CommandSource, PermissionLevel, PlayerRef, Text, argument, literal};
+pub use sim::hooks::config::{ConfigBuilder, ConfigEnum, ConfigNumber, ConfigSetting, ConfigSpec, ConfigType, ConfigValue};
+/// 往日志里写一条警告（`Logger.warn`）。
+pub use world::log::warn;
 // mod-item-actions：物品的使用、吃完、提示文字，方块的旋转镜像（design.md D1、D5、D6、D8）
 pub use sim::item_use::{FinishUse, GRAY, HoverText, ItemUse};
 pub use sim::turn::{Mirror, Rotation};
