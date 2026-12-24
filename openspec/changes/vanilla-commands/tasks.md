@@ -27,10 +27,10 @@
 
 ## 4. 客户端接入
 
-- [ ] 4.1 接口定义：`client/src/vanilla_commands.rs`（宿主、存档、标题）。验证：`cargo check -p client` 通过。
-- [ ] 4.2 派子代理写 client 的 `scenario_vanilla_commands`：「聊天栏执行原版命令」「命令数据随存档保存」「游戏里每刻跑」的 6 个场景。验证：同 2.2。
-- [ ] 4.3 实现：聊天栏、补全、每刻、时间、存档、标题的画面。验证：场景测试全过；`cargo test -p client` 没有新的失败，现有指令测试没有改断言。
-- [ ] 4.4 自查并提交。验证：`git status` 干净。
+- [x] 4.1 接口定义：`client/src/vanilla_commands.rs`（宿主、存档、标题）。验证：`cargo check -p client` 通过。
+- [x] 4.2 派子代理写 client 的 `scenario_vanilla_commands`：「聊天栏执行原版命令」「命令数据随存档保存」「游戏里每刻跑」的 6 个场景。验证：同 2.2。
+- [x] 4.3 实现：聊天栏、补全、每刻、时间、存档、标题的画面。验证：场景测试全过；`cargo test -p client` 没有新的失败，现有指令测试没有改断言。
+- [x] 4.4 自查并提交。验证：`git status` 干净。
 
 ## 5. 测试数据包和视图
 

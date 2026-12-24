@@ -148,6 +148,8 @@ pub struct Controller {
     eff_held: [bool; 2],
     /// 受伤、死亡、重生事件的每刻分发用：上一刻活没活着、刚重生留下的旧玩家（mod-interaction-events design.md D6；不存档）。
     pub life: sim::hooks::Life,
+    /// 原版命令和函数文件（openspec 变更 vanilla-commands）。
+    pub cmd: crate::vanilla_commands::State,
 }
 
 impl Controller {
@@ -213,6 +215,7 @@ impl Controller {
             eff_clicks: Vec::new(),
             eff_held: [false; 2],
             life: Default::default(),
+            cmd: Default::default(),
         }
     }
 
@@ -238,6 +241,12 @@ impl Controller {
         p.old_pos = p.pos;
         (self.ride, self.seat, self.search) = (None, None, None);
         (self.spawned, self.settle) = (y.is_some(), y.is_some());
+    }
+
+    /// 被命令传送了，位置已经改好：下来、起床，不再找落脚的地方。
+    pub fn moved(&mut self) {
+        (self.ride, self.seat, self.sleep, self.search) = (None, None, None, None);
+        (self.spawned, self.settle) = (true, false);
     }
 
     /// 从设置里取和操作有关的。
@@ -398,7 +407,9 @@ impl Controller {
     }
 
     /// 每帧调用：转向、补跑物理 tick、算插值系数。
-    pub fn frame(&mut self, dt: f64, day: f64, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
+    pub fn frame(&mut self, dt: f64, mut day: f64, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
+        // 聊天栏里的命令刚定的时刻，`App` 还没拿走
+        day = self.cmd.clock.map_or(day, |t| t as f64);
         // MouseHandler.turnPlayer
         let ss = self.sensitivity * if self.guns.careful() { 0.24 } else { 0.6 } + 0.2;
         let sens = ss * ss * ss * 8.0;
@@ -534,6 +545,9 @@ impl Controller {
                 crate::hooks::payload_tick(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
                 // 玩家每刻事件，再客户端每刻事件（mod-client-ui）
                 crate::modclient::after_tick(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
+                // 函数文件在世界更新之前（vanilla-commands D7）；命令定的时刻从这一刻起算
+                crate::vanilla_commands::tick(self, w);
+                day = self.cmd.clock.map_or(day, |t| t as f64);
                 crate::backpack::work::tick(&mut self.pack_work, self.ticks, &mut self.player, &mut self.inv, &mut self.lv, &mut fx.world.items);
                 self.warborn.tick(&mut self.player, &self.inv, self.ticks);
                 self.carry_tick(w);
