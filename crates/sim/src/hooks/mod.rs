@@ -25,6 +25,7 @@ pub use payload::{Payload, deliver_payloads};
 pub use interaction::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, Living, LivingDamagePost, LivingDeath, PlayerClone, TriState, life_events};
 mod ext;
 mod entity;
+mod placement;
 
 // ---------------- 模组 ----------------
 
@@ -205,6 +206,16 @@ impl Registrar<'_> {
     /// 出错时同 [`Self::block`]。
     pub fn item_with(&mut self, path: &str, props: ItemProps, behaviour: impl crate::item_behavior::ItemBehaviour) -> ItemKey {
         let key = self.item(path, props);
+        self.behave(key, behaviour)
+    }
+
+    /// 给方块注册带行为的同名方块物品（`BlockItem` 的子类，mod-item-actions design.md D2）。
+    pub fn block_item_with(&mut self, block: BlockKey, props: ItemProps, behaviour: impl crate::item_behavior::ItemBehaviour) -> ItemKey {
+        let key = self.block_item(block, props);
+        self.behave(key, behaviour)
+    }
+
+    fn behave(&mut self, key: ItemKey, behaviour: impl crate::item_behavior::ItemBehaviour) -> ItemKey {
         if key != ItemKey::NONE
             && let Some(i) = self.content.as_ref().and_then(|b| b.registry().item_index_of(key.item))
         {
@@ -976,6 +987,10 @@ pub struct UseItemOn<'a> {
     pub state: BlockId,
     /// 点到的面（朝外的法向）。
     pub face: IVec3,
+    /// 点到的点（世界坐标）；`hit()` 把这几样合成一个 `Hit`。
+    pub point: DVec3,
+    /// 准星在方块里面。
+    pub inside: bool,
     pub actor: &'a Actor<'a>,
     pub cancel: bool,
 }

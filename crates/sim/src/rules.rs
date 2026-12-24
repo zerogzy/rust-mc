@@ -194,7 +194,9 @@ fn from_json(mut j: Value) -> Rules {
     let remain = map(&j["remain"]).iter().filter_map(|(k, v)| Some((r.item(k)?, id(v)?))).collect();
     let axe = map(&j["axe"]).into_iter().map(|(k, v)| (k, (v[0].as_str().unwrap().into(), v[1].as_str().unwrap().into()))).collect();
     let (smelt, campfire) = (cook(&j["smelt"]), cook(&j["campfire"]));
-    let fuel = map(&j["fuel"]).iter().filter_map(|(k, v)| Some((r.item(k)?, num(v)))).collect();
+    let mut fuel: HashMap<BlockId, u16> = map(&j["fuel"]).iter().filter_map(|(k, v)| Some((r.item(k)?, num(v)))).collect();
+    // 模组物品自己带的燃烧刻数（ItemProps::cooking_fuel，mod-item-actions design.md D6）
+    fuel.extend(r.items.iter().filter(|i| i.fuel > 0).map(|i| (i.id, i.fuel)));
     let compost = map(&j["compost"]).iter().filter_map(|(k, v)| Some((r.item(k)?, num(v) as u8))).collect();
     let loot = match j["loot"].take() {
         Value::Object(m) => m.into_iter().collect(),

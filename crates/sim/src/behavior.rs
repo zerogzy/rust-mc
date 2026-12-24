@@ -13,6 +13,7 @@ use glam::{DVec3, IVec3};
 use std::sync::OnceLock;
 use world::BlockId;
 use world::id::Identifier;
+pub use crate::turn::{Mirror, Rotation};
 pub use world::blocks::{Box6, Shapes, StateView};
 
 // ---------------- setBlock 的标志位（26.3 `Block`） ----------------
@@ -276,6 +277,18 @@ pub trait BlockBehaviour: Send + Sync + 'static {
     fn get_fluid_state(&self, s: &StateView) -> FluidState {
         let _ = s;
         FluidState::Empty
+    }
+
+    /// 转过去是哪个状态（`rotate`）。照 26.3 默认返回原状态：有 `facing` 也要自己写（mod-item-actions design.md D8）。
+    fn rotate(&self, state: BlockId, rotation: Rotation) -> BlockId {
+        let _ = rotation;
+        state
+    }
+
+    /// 镜像过去是哪个状态（`mirror`）。照 26.3 默认返回原状态。
+    fn mirror(&self, state: BlockId, mirror: Mirror) -> BlockId {
+        let _ = mirror;
+        state
     }
 }
 

@@ -13,6 +13,7 @@
 
 use crate::inventory::{Inventory, Stack};
 use glam::{DVec3, IVec3};
+use sim::behavior::InteractionResult;
 use sim::collide::{BlockHit, Blocks, pick_block, pick_fluid};
 use sim::haul::{self, Load};
 use sim::level::{Kind, Level, View, kind};
@@ -101,6 +102,13 @@ pub struct Eating {
     food: Food,
     /// 森罗烧烤的串（MultiBiteSkewerItem）：一口一口咬，够 25 刻松手也算吃完。
     pub skewer: bool,
+}
+
+/// 模组物品的行为说开始吃：按它的食物属性吃多久。
+fn eat_mod(s: Option<Stack>, off: bool) -> Option<Eating> {
+    let s = s?;
+    let f = food(s.name())?;
+    Some(Eating { off, id: s.id, left: f.ticks, food: f, skewer: false })
 }
 
 impl Eating {
@@ -712,6 +720,22 @@ impl Interact {
             *inv.hand(e.off) = (tag != 0).then_some(Stack { tag, ..held });
             return;
         }
+        // 带行为的模组物品：finishUsingItem 能在默认结算前后做事、跳过它、换掉返回的物品（mod-item-actions design.md D5）
+        if sim::item_behavior::of(held.id).is_some() {
+            let tavern = &mut self.tavern;
+            let (out, mut cmds) = sim::item_use::finish(p, lv, held, &mut |p, lv, s| tavern.extend(eat_effects(p, inv, w, lv, s, &e.food)));
+            let left = e.food.left.and_then(|n| Stack::named(n, 1));
+            let (hand, extra) = sim::item_use::remainder(held.count, out, left, p.mode == GameMode::Creative);
+            *inv.hand(e.off) = hand;
+            if let Some(s) = extra
+                && let Some(s) = s.with(inv.add(s, false))
+            {
+                lv.events.push(sim::level::Event::Pop { pos: p.pos.floor().as_ivec3(), stack: s });
+            }
+            cmds.extend(sim::item_behavior::finish_using_item(p, held.id, lv));
+            lv.events.extend(cmds.into_iter().map(sim::level::Event::Cmd));
+            return;
+        }
         self.tavern.extend(eat_effects(p, inv, w, lv, &held, &e.food));
         if p.mode != GameMode::Creative {
             // UseRemainder：碗、瓶子、桶
@@ -725,9 +749,6 @@ impl Interact {
                 }
             }
         }
-        // 模组物品的 finishUsingItem（mod-item-blockentity design.md D3）：命令在这一刻结尾的 hooks::drain 里执行
-        let cmds = sim::item_behavior::finish_using_item(p, held.id, lv);
-        lv.events.extend(cmds.into_iter().map(sim::level::Event::Cmd));
     }
 
     fn hit_block(&self, w: &impl EditWorld) -> Option<BlockHit> {
@@ -1065,7 +1086,8 @@ impl Interact {
     }
 
     /// 右键点动物。返回 true = 有反应，不再往下走。
-    fn touch(&mut self, p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, lv: &mut Level, b: &mut Beasts, i: usize) -> bool {
+    #[allow(clippy::too_many_arguments)]
+    fn touch(&mut self, p: &mut Player, shift: bool, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts, i: usize) -> bool {
         // TeapotItem.interactLivingEntity：煮着 / 煮好的茶、装着岩浆的壶往动物身上浇，烫 3 点
         for off in [false, true] {
             let Some(s) = *inv.hand(off) else { continue };
@@ -1080,7 +1102,7 @@ impl Interact {
             }
             let m = &b.mobs.list[i];
             let at = m.pos + DVec3::Y * (m.height() * 0.85 + 0.25);
-            b.mobs.hurt(&Sight(w), i, 3.0, 0, None, 0.0);
+            b.mobs.hurt(&Sight(&*w), i, 3.0, 0, None, 0.0);
             p.sound("block.fire.extinguish", 1.0, 1.0, 0.0);
             lv.puff("lava", at, DVec3::splat(0.33), 10);
             self.events.push(Event::Swing);
@@ -1091,10 +1113,24 @@ impl Interact {
             if off && held.is_none() || held.is_some_and(|s| s.name() == "chicken_cage" && s.tag != 0) {
                 continue;
             }
-            let used = b.mobs.interact(i, held.map(|s| s.name()), &b.env, &|q| at(w, q));
+            let used = b.mobs.interact(i, held.map(|s| s.name()), &b.env, &|q| at(&*w, q));
             if self.settle(p, inv, lv, off, used) {
                 self.events.push(Event::Swing);
                 return true;
+            }
+            // 模组物品的 interactLivingEntity（mod-item-actions design.md D3）
+            let mut now = held;
+            if let Some(x) = edit(w, lv, |e| e.mod_item_interact(&mut now, p, off, shift, &mut b.mobs.list[i])) {
+                *inv.hand(off) = now;
+                if x.result.consumes_action() {
+                    if x.result == InteractionResult::Success {
+                        self.events.push(Event::Swing);
+                    }
+                    if let Some(q) = x.open {
+                        self.events.push(Event::Open(Menu::Chest(q, None)));
+                    }
+                    return true;
+                }
             }
         }
         false
@@ -1473,7 +1509,7 @@ impl Interact {
         // Carry On 以 HIGH 优先级订阅同一事件、搬成了就取消，所以放下、抱起在它之前（搬成了不触发）。
         // 指着动物、展示框这些时 hit_block 是 None，不触发
         if let Some(h) = self.hit_block(w) {
-            let mut ev = sim::hooks::UseItemOn { pos: h.pos, state: at(w, h.pos), face: h.normal, actor: &crate::hooks::actor(p, inv), cancel: false };
+            let mut ev = sim::hooks::UseItemOn { pos: h.pos, state: at(w, h.pos), face: h.normal, point: h.point, inside: h.inside, actor: &crate::hooks::actor(p, inv), cancel: false };
             if crate::hooks::fire::<sim::hooks::UseItemOn>(lv, w, &mut ev) {
                 return;
             }
@@ -1493,7 +1529,7 @@ impl Interact {
         // 右键实体事件（mod-interaction-events D4）：取消了生物不反应，照没点到往下走
         if let Some(i) = self.tick_mob
             && !crate::hooks::entity_interact(lv, &*w, p, inv, &b.mobs.list[i])
-            && self.touch(p, inv, w, lv, b, i)
+            && self.touch(p, shift, inv, w, lv, b, i)
         {
             return;
         }
@@ -1542,6 +1578,8 @@ impl Interact {
             let mut open_pocket = false;
             let mut open_survey = None;
             let mut open_projector = false;
+            // 模组物品的行为（mod-item-actions design.md D2）：问过没有，最后挥不挥手
+            let (mut modded, mut swing) = (false, true);
             // 放置事件在 Edits::place_as 里触发
             let who = crate::hooks::actor(p, inv);
             let did = edit(w, lv, |e| {
@@ -1623,6 +1661,18 @@ impl Interact {
                         placed = Some((pos, e.get(pos)));
                         hand.spend();
                         return Some(Did::Done);
+                    }
+                    // 模组物品的 useOn：Fail 时整次右键结束，Pass 时接着往下（方块物品照常放）
+                    if let Some(x) = e.mod_item_use_on(&u, hand.held, p, off) {
+                        (modded, swing) = (true, x.result != InteractionResult::Consume);
+                        if x.eat {
+                            meal = eat_mod(*hand.held, off);
+                        }
+                        match x.result {
+                            InteractionResult::Success | InteractionResult::Consume => return Some(x.open.map_or(Did::Done, |q| Did::Open(Menu::Chest(q, None)))),
+                            InteractionResult::Fail => return None,
+                            InteractionResult::Pass | InteractionResult::TryEmptyHand => {}
+                        }
                     }
                     if hand.held.is_some() {
                         match e.use_item_on(&u, &mut hand) {
@@ -1709,6 +1759,17 @@ impl Interact {
                         e.lv.sound(at_feet, "grilling.action_success", 0.7, 1.0);
                         return Some(Did::Done);
                     }
+                }
+                // 模组物品的 use：带行为的不再往下按名字找；没有结果时轮到另一只手
+                if let Some(x) = e.mod_item_use(hand.held, p, off, shift) {
+                    (modded, swing) = (true, x.result != InteractionResult::Consume);
+                    if x.eat {
+                        meal = eat_mod(*hand.held, off);
+                    }
+                    if !x.result.consumes_action() {
+                        return Some(Did::Pass);
+                    }
+                    return Some(x.open.map_or(Did::Done, |q| Did::Open(Menu::Chest(q, None))));
                 }
                 // UnfinishedSkewerItem.use：潜行拆开；不潜行时穿满 3 块的变秘制串
                 if s.name() == "unfinished_skewer" {
@@ -1933,6 +1994,10 @@ impl Interact {
                 meal = None;
             }
             if meal.is_some() {
+                if modded {
+                    // 行为开始吃之前对这叠东西的改动要留下
+                    *inv.hand(off) = held;
+                }
                 self.eating = meal;
                 return;
             }
@@ -2008,7 +2073,9 @@ impl Interact {
                     lv.events.push(sim::level::Event::Pop { pos: p.pos.floor().as_ivec3(), stack: s });
                 }
             }
-            self.events.push(Event::Swing);
+            if swing {
+                self.events.push(Event::Swing);
+            }
             if !off && before.is_some() && (placed.is_some() || before != held) {
                 self.events.push(Event::ItemUsed);
             }
