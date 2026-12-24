@@ -452,10 +452,10 @@ pub struct Hooks {
     attachments: Vec<&'static crate::attach::Meta>,
     /// 声明了要从 jar 读资源的模组：(modId, 移植时对照的 jar 版本)，按模组列表的顺序（design.md D9）。
     jar_resources: Vec<(&'static str, &'static str)>,
-    /// 模组 id，按列表里的位置（处理器 panic 时写日志用，openspec 变更 vanilla-parity 的 design.md D1）。
-    mods: Vec<&'static str>,
     /// 按类型存的扩展数据（mod-client-ui D1，见 `ext.rs`）。
     exts: ext::Exts,
+    /// 模组 id，按列表里的位置（处理器 panic 时写日志用，openspec 变更 vanilla-parity 的 design.md D1）。
+    mods: Vec<&'static str>,
 }
 
 /// 派发时放在栈上的守卫（vanilla-parity design.md D1）：记着现在调到哪个模组的处理器。处理器 panic、守卫随着展开被丢掉时

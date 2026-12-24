@@ -51,9 +51,19 @@ impl ModJar {
             }
             s
         };
-        let Some((mod_id, version)) = parse_mods_toml(&toml).into_iter().next() else {
+        let Some((mod_id, mut version)) = parse_mods_toml(&toml).into_iter().next() else {
             return Err(format!("模组 jar {file_name} 的 neoforge.mods.toml 里没有 [[mods]] 的 modId"));
         };
+        // NeoForge 把 `${file.jarVersion}` 换成 MANIFEST.MF 的 Implementation-Version（AppleSkin 就这样写，mod-client-ui）
+        if version == "${file.jarVersion}" {
+            if let Some(v) = zip.by_name("META-INF/MANIFEST.MF").ok().and_then(|e| {
+                let mut s = String::new();
+                e.take(MAX_ENTRY).read_to_string(&mut s).ok()?;
+                manifest_impl_version(&s)
+            }) {
+                version = v;
+            }
+        }
         // 模组 jar 里 assets/minecraft/ 下的文件不读（design.md D9、Non-Goals），有就写一条警告
         let mc = names.partition_point(|n| n.as_str() < "assets/minecraft/");
         if let Some(first) = names.get(mc).filter(|n| n.starts_with("assets/minecraft/")) {
@@ -199,6 +209,11 @@ pub struct DataFile {
     pub bytes: Vec<u8>,
 }
 
+/// MANIFEST.MF 里 `Implementation-Version: ` 的值。
+fn manifest_impl_version(text: &str) -> Option<String> {
+    text.lines().find_map(|l| l.strip_prefix("Implementation-Version:")).map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+}
+
 /// 解析 `neoforge.mods.toml`：`[[mods]]` 表里的 (`modId`, `version`)，按出现顺序。只认 `key="value"` 这种写法
 /// （手写的最小解析，design.md D9）。
 pub fn parse_mods_toml(text: &str) -> Vec<(String, String)> {
@@ -272,6 +287,28 @@ mod tests {
     fn toml_header_with_comment() {
         let t = "[[mods]] #mandatory\nmodId=\"waddles\"\nversion=\"0.15.0\"\n[[dependencies.waddles]] #optional\nmodId=\"neoforge\"\n";
         assert_eq!(parse_mods_toml(t), vec![("waddles".to_string(), "0.15.0".to_string())]);
+    }
+
+    /// `version="${file.jarVersion}"` 换成 MANIFEST.MF 的 Implementation-Version（照 NeoForge）。
+    #[test]
+    fn jar_version_from_manifest() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("rmc-test-modjar-ver-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        {
+            let mut z = zip::ZipWriter::new(File::create(dir.join("v.jar")).unwrap());
+            let opt = zip::write::SimpleFileOptions::default();
+            z.start_file("META-INF/neoforge.mods.toml", opt).unwrap();
+            z.write_all(b"[[mods]]\nmodId=\"rmc_test_ver\"\nversion=\"${file.jarVersion}\"\n").unwrap();
+            z.start_file("META-INF/MANIFEST.MF", opt).unwrap();
+            z.write_all(b"Manifest-Version: 1.0\r\nImplementation-Version: 3.0.10+mc26.3\r\n").unwrap();
+            z.finish().unwrap();
+        }
+        let j = Jars::scan(&dir).unwrap();
+        assert_eq!(j.by_mod("rmc_test_ver").expect("应认出 jar").version, "3.0.10+mc26.3");
+        drop(j);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// 解压后超过 MAX_ENTRY 的条目不读（压缩后只有几十 KB 的一串 0，像解压炸弹），别的条目照读。

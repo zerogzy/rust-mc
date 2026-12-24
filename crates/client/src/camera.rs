@@ -524,7 +524,7 @@ impl Controller {
                     }
                     fx.event(&e);
                 }
-                crate::hooks::player_tick(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
+                crate::modclient::after_tick(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
                 crate::backpack::work::tick(&mut self.pack_work, self.ticks, &mut self.player, &mut self.inv, &mut self.lv, &mut fx.world.items);
                 self.warborn.tick(&mut self.player, &self.inv, self.ticks);
                 if !alive && self.inv.carry.is_some() {

@@ -265,7 +265,7 @@ impl Menu {
             Page::Keys => {
                 let t = tr("controls.keybinds.title");
                 b.text(t, cx, 12.0, WHITE, Align::Center);
-                b.button(Do::ResetAllKeys, "controls.resetAll", cx - 154.0, h - 27.0, 150.0).active = !o.keys.is_empty();
+                b.button(Do::ResetAllKeys, "controls.resetAll", cx - 154.0, h - 27.0, 150.0).active = !o.keys.is_empty() || !o.mod_keys.is_empty();
                 b.button(Do::Back, "gui.done", cx + 4.0, h - 27.0, 150.0);
                 b.begin_list(33.0, 33.0, 340.0, 10.0);
                 let mut y = 35.0;
@@ -302,6 +302,7 @@ impl Menu {
                     b.button(Do::ResetBind(k.act), "controls.reset", cx + 118.0, y, 50.0).active = !o.is_default(k.act);
                     y += 20.0;
                 }
+                y = mod_key_rows(&mut b, g_ref, self.capture_mod, cx, y);
                 b.end_list(y);
             }
             Page::Language => {
@@ -438,3 +439,43 @@ impl Menu {
 
 /// 图标按钮的小图是 15×15。
 pub const ICON: f32 = 15.0;
+
+/// 按键设置页里内置按键后面的模组按键（mod-client-ui D3）：按分类第一次出现的先后分组，分类标题是
+/// `key.category.<命名空间>.<路径>`，分类里面按译名排（`KeyMapping.compareTo`）；返回下一行的 y。
+fn mod_key_rows(b: &mut B, g: &Gui, capture: Option<u16>, cx: f32, mut y: f32) -> f32 {
+    let hooks = g.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
+    let keys = modapi::client::ClientContent::of(&hooks).keys();
+    let (tr, o) = (b.tr, b.o);
+    let mut cats: Vec<&str> = Vec::new();
+    for k in keys {
+        if !cats.contains(&k.category()) {
+            cats.push(k.category());
+        }
+    }
+    for cat in cats {
+        let mut rows: Vec<(String, usize)> = keys.iter().enumerate().filter(|(_, k)| k.category() == cat).map(|(i, k)| (tr(k.name()), i)).collect();
+        rows.sort();
+        let title = tr(&keys[rows[0].1].category_title_key());
+        b.add(Do::None, Kind::Header, title, cx, y + 5.0, 0.0, 9.0);
+        y += 20.0;
+        for (name, i) in rows {
+            let k = &keys[i];
+            b.text(name, cx - 168.0, y + 6.0, WHITE, Align::Left);
+            let bind = crate::modkeys::bind_of(o, k);
+            let mut others: Vec<String> = o.acts(bind).into_iter().map(|a| tr(a.def().name)).collect();
+            if bind != Bind::None {
+                others.extend(keys.iter().filter(|x| !x.same(k) && crate::modkeys::bind_of(o, x) == bind).map(|x| tr(x.name())));
+            }
+            let kind = match (capture == Some(i as u16), others.is_empty()) {
+                (true, _) => Kind::Key(KeyLook::Capturing),
+                (_, false) => Kind::Key(KeyLook::Clash),
+                _ => Kind::Key(KeyLook::Plain),
+            };
+            let tip = (!others.is_empty()).then(|| format(&tr("controls.keybinds.duplicateKeybinds"), &[&others.join(", ")]));
+            b.add(Do::BindMod(i as u16), kind, bind_name(bind, &tr), cx + 38.0, y, 75.0, 20.0).tip = tip;
+            b.button(Do::ResetBindMod(i as u16), "controls.reset", cx + 118.0, y, 50.0).active = bind != crate::modkeys::default_bind(k);
+            y += 20.0;
+        }
+    }
+    y
+}

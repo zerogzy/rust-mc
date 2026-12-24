@@ -34,6 +34,7 @@ $localTests = @(
 $localUnit = @(
     'scenario_mod_resources::'      # client：原版 jar 和 run/mods/ 里的窗户 jar
     'scenario_mcwwindows::'         # client：hooks::load 扫 run/mods/，要窗户 jar 里的语言文件
+    'scenario_appleskin::'          # client：读 run/mods/ 里的 AppleSkin jar
     'scenario_ls_spooky_foods::'    # client：hooks::load 扫 run/mods/，要 Spooky Foods jar 里的模型、贴图和语言文件
     'scenario_mcwfurnitures::'      # client：hooks::load 扫 run/mods/，要家具 jar
     'scenario_waddles::jar_'        # client：Waddles jar 里的企鹅贴图（读 jar 的测试都以 jar_ 开头）
