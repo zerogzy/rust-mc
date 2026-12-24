@@ -81,6 +81,8 @@ pub struct SpriteParticle {
     pub speed_up_when_y_motion_is_blocked: bool,
     pub on_ground: bool,
     stopped_by_collision: bool,
+    /// `pos` 比碰撞箱多挪了多少（[`SpriteParticle::shift`]）。
+    shifted: DVec3,
     pub removed: bool,
     /// 方片边长的一半。
     pub quad_size: f32,
@@ -118,6 +120,7 @@ impl SpriteParticle {
             speed_up_when_y_motion_is_blocked: false,
             on_ground: false,
             stopped_by_collision: false,
+            shifted: DVec3::ZERO,
             removed: false,
             quad_size,
             color: [1.0; 3],
@@ -176,8 +179,14 @@ impl SpriteParticle {
         }
     }
 
+    /// 只挪位置、不挪碰撞箱（构造函数里直接改 `x`、`y`、`z` 的写法）：下一次移动从碰撞箱取位置，挪的这点就没了。
+    pub fn shift(&mut self, by: DVec3) {
+        self.pos += by;
+        self.shifted += by;
+    }
+
     pub fn bbox(&self) -> Aabb {
-        Aabb::at_feet(self.pos, self.size[0] as f64, self.size[1] as f64)
+        Aabb::at_feet(self.pos - self.shifted, self.size[0] as f64, self.size[1] as f64)
     }
 
     /// `Particle.move`：开了碰撞的撞到方块停下。
@@ -190,7 +199,10 @@ impl SpriteParticle {
         if self.has_physics && m != DVec3::ZERO && m.length_squared() < 10_000.0 {
             got = level.collide(&self.bbox(), m);
         }
-        self.pos += got;
+        if got != DVec3::ZERO {
+            // setLocationFromBoundingbox
+            self.pos += got - std::mem::take(&mut self.shifted);
+        }
         if m.y.abs() >= 1.0e-5 && got.y.abs() < 1.0e-5 {
             self.stopped_by_collision = true;
         }

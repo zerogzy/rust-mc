@@ -37,7 +37,8 @@ $localUnit = @(
     'scenario_appleskin::'          # client：读 run/mods/ 里的 AppleSkin jar
     'scenario_ls_spooky_foods::'    # client：hooks::load 扫 run/mods/，要 Spooky Foods jar 里的模型、贴图和语言文件
     'scenario_mcwfurnitures::'      # client：hooks::load 扫 run/mods/，要家具 jar
-    'scenario_waddles::jar_'        # client：Waddles jar 里的企鹅贴图（读 jar 的测试都以 jar_ 开头）
+    'scenario_mod_particles::jar'   # client：原版 jar 里的粒子定义和贴图（读 jar 的测试都以 jar 开头）
+    'scenario_waddles::jar_'       # client：Waddles jar 里的企鹅贴图（读 jar 的测试都以 jar_ 开头）
     'bake::tests::bake_everything'  # assets：原版 jar；找不到时直接返回
     'tests::reads_every_gun'        # geo：本机 CraftSim 资源库里的 pointblank 资源；找不到时直接返回
 )

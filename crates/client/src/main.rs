@@ -94,6 +94,9 @@ mod scenario_interaction_events_items;
 mod scenario_mod_payloads;
 #[cfg(test)]
 mod scenario_mod_effects;
+#[cfg(test)]
+mod scenario_mod_particles;
+mod particles;
 mod modkeys;
 mod sound;
 mod inventory;
@@ -7035,7 +7038,7 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
         let crack: Vec<String> = (0..10).map(|i| format!("block/destroy_stage_{i}")).collect();
         // 层号写死在着色器里（terrain.wgsl 的 WATER_STILL…）：裂纹 0..9，水 10..15，岩浆 16..20，后面是粒子
         let quarters = |n: &str| (0..4).map(|k| format!("block/{n}_flow#{k}")).collect::<Vec<_>>();
-        let extra = [
+        let mut extra = [
             crack.clone(),
             vec!["block/water_still".into()],
             quarters("water"),
@@ -7049,7 +7052,11 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
             iedyn::textures(),
         ]
         .concat();
+        // 命令放的粒子（mod-effects-particles D10）
+        let particle_defs = particles::definitions(&mut jar, &hooks::shared());
+        extra.extend(particles::textures(&particle_defs, &extra));
         let baked = assets::bake::bake(&jar, &extra)?;
+        particles::install(particles::Kinds::new(&hooks::shared(), particles::resolve(&particle_defs, &baked.extra)));
         debug_assert!(extra[..21].iter().zip(CRACK_LAYER..).all(|(n, i)| baked.extra.get(n).is_some_and(|e| e.0 == i)));
         let _ = entities::SPRITES.set(baked.extra);
         world::visual::set(baked.visuals);
