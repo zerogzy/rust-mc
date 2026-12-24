@@ -153,13 +153,13 @@ Non-Goals（收尾时逐条抄进 `debt.md`）：
 
 ### D12 测试模组和试玩
 
-新 crate `mods/testai`，id `rmc_test_ai`，只依赖 `modapi` 和 `waddles`（借它的模型和贴图）。`modlist` 有一份 `HIDDEN` 列表：平时不装，`--mods` 点名才装。注册：
+测试模组写在 `crates/modtest/src/testai.rs`，id `rmc_test_ai`，外观借 Waddles 的模型和贴图。client 加 cargo 特性 `testmods`（和 `mod-worldgen` 的同名、同写法），开了才把它编进去，发布的游戏里没有。注册：
 
 - `stalker`：怪物，血 20、速度 0.25、攻击 3、跟随范围 16；`MeleeAttackGoal(1.0, false)`、`RandomStrollGoal`、`LookAtPlayerGoal(8)`、`RandomLookAroundGoal`；目标 `HurtByTargetGoal`、`NearestAttackableTargetGoal(player)`。
 - `coward`：躲 `stalker`；`brute`：护甲 20、击退抗性 1；`tinker`：自己写的 Goal、字段、附件。
 - 开关类的处理器（取消、改伤害）放在测试文件里。
 
-试玩视图 `--ui-test ai-play:<chase|guard>`（`play_ai.rs`），带 `--mods waddles,rmc_test_ai`：`chase` 生存模式站着，`stalker` 从 10 格外走过来打中玩家，玩家挥剑还手打死它；`guard` 玩家打 `brute`，看护甲减伤和不被击退。失败非 0 退出。
+试玩视图 `--ui-test ai-play:<chase|guard>`（`play_ai.rs`），要用 `testmods` 特性编的 client：`chase` 生存模式站着，`stalker` 从 10 格外走过来打中玩家，玩家挥剑还手打死它；`guard` 玩家打 `brute`，看护甲减伤和不被击退。失败非 0 退出。
 
 ## Risks / Trade-offs
 
@@ -167,7 +167,7 @@ Non-Goals（收尾时逐条抄进 `debt.md`）：
 - [受伤前事件里读方块实体读不到] → 写进接口注释和 `debt.md`；试点用不到。
 - [每刻同步 `bus` 要拷贝物品和附件] → 没人订阅时不建；订阅时每刻几次小拷贝。
 - [`Mob` 变大一个指针] → 收尾跑 `bench_hooks` 对照。
-- [测试模组进了发行的客户端] → 只有命令行点名才装，约两百行；换来的是试玩走真实客户端。
+- [试玩用的客户端多开了一个特性，和发布的不是同一个 exe] → 展示清单和跑分用不带特性的那个跑。
 
 ## 砍线
 

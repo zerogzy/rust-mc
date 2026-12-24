@@ -29,5 +29,5 @@
 - `crates/sim`：新目录 `mob/ai/`（选择器、Goal、上下文）、新文件 `mob/attributes.rs`、`mob/ext.rs`、`hooks/damage.rs`；`mob/mod.rs`、`mob/types.rs`、`hooks/entity.rs`、`hooks/interaction.rs`、`hooks/mod.rs`、`vitals.rs`、`attach.rs` 加必要的几行。
 - `crates/client`：`save.rs`（生物的可选字段）、`modmobs.rs`（渲染状态）、`hooks.rs`、`camera.rs`、`fx.rs`、`interact.rs`（把世界交给受伤判定）；新文件 `play_ai.rs`（试玩视图）。
 - `crates/modapi`：导出；`modapi::client::entity` 的渲染状态多一个放模组数据的字段。
-- `mods/waddles`、`mods/carryon`；新的测试模组 `mods/testai`（id `rmc_test_ai`，只有 `--mods` 点名时才装）；`crates/modlist`。
+- `mods/waddles`、`mods/carryon`；`crates/modtest` 加测试模组 `rmc_test_ai`，client 的 `testmods` 特性开了才编进去。
 - 存档：生物记录多三个可以不写的字段，旧存档照常能读，不升版本。
