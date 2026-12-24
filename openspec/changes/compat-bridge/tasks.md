@@ -48,10 +48,10 @@
 
 ## 5. [帮手] 同名类和链接检查工具
 
-- [ ] 5.1 纯数据的类：`BlockPos`、`Vec3i`、`Vec3`、`Direction`、`Rotation`、`Mirror`、`Identifier`、`ResourceKey`、`Component` 一族、`DyeColor`、`MapColor`、`SoundType`、`SoundEvents`、属性一族、`VoxelShape`、`Shapes`，照 26.3 源码。验证：`javac` 编过；形状的合并和相减有自测。
-- [ ] 5.2 链接检查工具：读 jar 的常量池对照编出来的类，重写的原版方法对照 `reference/原版源码-26.3` 的方法表；缺的逐条列出、非 0 退出。验证：规格「链接检查 / 缺了会报」的测试通过。
-- [ ] 5.3 照 design.md D6 写 `Block`、`BlockBehaviour`、`StateDefinition`、`BlockState`、`Level`、`Player`、`ItemStack`、`Item`、`CreativeModeTab`、`DeferredRegister` 一族和原版方块类的壳。验证：对窗户、活板门、小径三个 jar 跑链接检查退出码 0。
-- [ ] 5.4 其余六个 Macaw jar 引用到的类和成员。验证：链接检查的输出，补不了的列给主会话。
+- [x] 5.1 纯数据的类：`BlockPos`、`Vec3i`、`Vec3`、`Direction`、`Rotation`、`Mirror`、`Identifier`、`ResourceKey`、`Component` 一族、`DyeColor`、`MapColor`、`SoundType`、`SoundEvents`、属性一族、`VoxelShape`、`Shapes`，照 26.3 源码。验证：`javac` 编过；形状的合并和相减有自测。
+- [x] 5.2 链接检查工具：读 jar 的常量池对照编出来的类，重写的原版方法对照 `reference/原版源码-26.3` 的方法表；缺的逐条列出、非 0 退出。验证：规格「链接检查 / 缺了会报」的测试通过。
+- [x] 5.3 照 design.md D6 写 `Block`、`BlockBehaviour`、`StateDefinition`、`BlockState`、`Level`、`Player`、`ItemStack`、`Item`、`CreativeModeTab`、`DeferredRegister` 一族和原版方块类的壳。验证：对窗户、活板门、小径三个 jar 跑链接检查退出码 0。
+- [x] 5.4 其余六个 Macaw jar 引用到的类和成员。验证：链接检查的输出，补不了的列给主会话。
 
 ## 6. 窗户原 jar 对照
 
