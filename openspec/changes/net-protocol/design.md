@@ -196,7 +196,7 @@ finish_configuration ■         ───────▶  出站=游戏，再�
 
 ### D10 保活、超时、断开
 
-照 `ServerCommonPacketListenerImpl`：服务端每 15 秒发一次 `keep_alive`，下一次到点时上一个还没回就以 `disconnect.timeout` 断开；回的编号不对也断开。延迟 `(旧*3 + 这次)/4`。登录 30 秒没完成断开（`multiplayer.disconnect.slow_login`）。30 秒什么都没收到，两端都断开（`ReadTimeoutHandler(30)`）。内存通道没有保活和读超时，登录时限照样有。保活编号不对也报 `disconnect.timeout`，照原版。时间都放在 `Timeouts` 里，测试用短的。
+照 `ServerCommonPacketListenerImpl`：服务端每 15 秒发一次 `keep_alive`，下一次到点时上一个还没回就以 `disconnect.timeout` 断开；回的编号不对也断开。正在切换阶段（发了终结包、对方还没回）时不能发，再过一个周期还没切完才算超时，照 `checkIfClosed`；回到配置阶段时不清掉等着的保活。延迟 `(旧*3 + 这次)/4`。登录 30 秒没完成断开（`multiplayer.disconnect.slow_login`）。30 秒什么都没收到，两端都断开（`ReadTimeoutHandler(30)`）。内存通道没有保活和读超时，登录时限照样有。保活编号不对也报 `disconnect.timeout`，照原版。时间都放在 `Timeouts` 里，测试用短的。
 
 传输层自己的空闲超时（15 秒）更短，断线通常先由它发现；协议的保活查的是"对端的游戏循环卡住了"。
 
