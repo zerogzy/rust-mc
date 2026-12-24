@@ -11,12 +11,12 @@
 
 use crate::level::Kind;
 use crate::place::{Edits, Use, from_yaw};
+use crate::turn::{mirror_state, rotate_state};
 use glam::IVec3;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 use world::blocks::{DIR_NAMES, opposite, reg};
-use world::turn::{mirror_state, rotate_state};
 use world::{AIR, BlockId};
 
 const N: usize = crate::place::N;

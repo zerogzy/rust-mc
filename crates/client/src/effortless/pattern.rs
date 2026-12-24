@@ -4,9 +4,9 @@
 
 use glam::{DVec3, IVec3};
 use serde::{Deserialize, Serialize};
+use sim::turn::{mirror_state, rotate_state};
 use world::BlockId;
 use world::blocks::reg;
-use world::turn::{mirror_state, rotate_state};
 
 /// 一个要做的格子（BlockOperation）：在哪、点击信息（BlockInteraction：点中的面、点在哪——世界坐标）、做什么。
 #[derive(Clone, Copy, Debug, PartialEq)]

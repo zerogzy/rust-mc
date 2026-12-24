@@ -194,7 +194,7 @@ fn right_click(g: &mut Game, pos: IVec3, face: usize, point: DVec3) -> Did {
     let st = g.world.block(pos);
     let fired = {
         let who = Actor { player: &g.player, held: g.held, offhand: g.offhand, armor: g.armor };
-        let mut ev = UseItemOn { pos, state: st, face: modtest::sim::place::vec(face), actor: &who, cancel: false };
+        let mut ev = UseItemOn { pos, state: st, face: modtest::sim::place::vec(face), point: pos.as_dvec3() + point, inside: false, actor: &who, cancel: false };
         let cmds = g.lv.fire::<UseItemOn>(&g.world, &mut ev);
         (ev.cancel, cmds)
     };

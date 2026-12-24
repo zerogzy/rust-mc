@@ -51,5 +51,8 @@ pub use sim::mob::Mob;
 pub use sim::vitals::Cause;
 // mod-interaction-events：世界访问的命令、客户端到服务端的消息（design.md D11、D12）
 pub use sim::hooks::{MobSnap, Payload};
+// mod-item-actions：物品的使用、吃完、提示文字，方块的旋转镜像（design.md D1、D5、D6、D8）
+pub use sim::item_use::{FinishUse, GRAY, HoverText, ItemUse};
+pub use sim::turn::{Mirror, Rotation};
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;
