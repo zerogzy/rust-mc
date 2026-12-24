@@ -113,7 +113,7 @@ Carry On 的在 `crates/client/src/scenario_carryon_hit.rs`（3 个）：
   - 触发玩家事件时总线先拿出来再放回去，处理器里碰不到玩家的 `hurt_in`，不会递归。
   - 处理器给的伤害是 NaN 或无穷时换成最大的有限数，负数当 0；死亡事件给的血量要大于 0 才算活下来，并且不超过上限。
 - **存档**：三个新字段空着不写、缺了当空的。
-- **展示**：等端到端的截图。
+- **展示**：见最后一节的试玩截图。
 
 第 2 组的上下文（`ai/ctx.rs`）和选择器（`ai/selector.rs`）也通读过：
 
@@ -123,3 +123,11 @@ Carry On 的在 `crates/client/src/scenario_carryon_hit.rs`（3 个）：
 第 2 组其余文件（`ai/goals.rs`、`attributes.rs`、`ext.rs`）看完改了一处：
 
 - **坏存档**：模组给的永久修饰符数值是 NaN 或无穷时，存成 JSON 是 `null`，读档时整份存档解析失败。改成不存这样的，加了单元测试 `non_finite_modifiers_are_not_saved`。
+
+合并 origin/main 时的改动看过：掉落改成读 jar 的表以后，仍排在死亡事件之后，取消了死亡就不掉。
+
+## 全量
+
+- 提交 `f82e3fb`（已合进 `007473a`）：CI 运行 51632948604 `success`；本机 `tools/ci/test.ps1 -Local` 全部通过（02:38）。
+- 归档只移动文档，另外改了 `scenario_mod_entity_ai.rs` 文件头里的规格路径，照规矩在归档后的提交上又跑了一次两半，结果写在合并提交的说明里。
+- 照 `docs/冲刺.md`「2026-12-25 当天的做法」，收尾不跑端到端和跑分。
