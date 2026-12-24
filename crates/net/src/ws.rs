@@ -1,0 +1,479 @@
+//! WebSocket：所有通道合在一条 TCP 上，可靠消息切块、各通道轮流，不可靠的插在前面（design.md D5、D12）。
+
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use bytes::{BufMut, Bytes, BytesMut};
+use futures_util::stream::{SplitSink, SplitStream};
+use futures_util::{SinkExt, StreamExt};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::{TcpSocket, TcpStream};
+use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tokio_tungstenite::tungstenite::http::{HeaderMap, StatusCode};
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
+use tokio_tungstenite::tungstenite::{Error, Message as Frame};
+use tokio_tungstenite::{WebSocketStream, accept_hdr_async_with_config, client_async_with_config};
+
+use crate::MAX_UNRELIABLE;
+use crate::addr::{Address, Scheme};
+use crate::cert::{Verifier, server_name};
+use crate::config::{IpRange, WsBind};
+use crate::conn::{CloseReason, ConnectError, TransportKind};
+use crate::frame;
+use crate::handshake::MAX_LEN;
+use crate::limit::{charge, ready};
+use crate::link::{CLOSE_TIMEOUT, Link, add};
+use crate::message::Channel;
+use crate::ping::{PING_EVERY, Rtt, Silence};
+use crate::wire::{BoxFuture, Peer, Wire};
+
+const HANDSHAKE: u8 = 0;
+const DATA: u8 = 1;
+const UNRELIABLE: u8 = 2;
+const PING: u8 = 3;
+const PONG: u8 = 4;
+const BYE: u8 = 5;
+
+const LAST: u8 = 1;
+const COMPRESSED: u8 = 2;
+
+const CHUNK: usize = 16 * 1024;
+
+/// 明文或 TLS 的 TCP。
+trait Io: AsyncRead + AsyncWrite + Send + Unpin {}
+impl<T: AsyncRead + AsyncWrite + Send + Unpin> Io for T {}
+type Socket = WebSocketStream<Box<dyn Io>>;
+
+fn config() -> WebSocketConfig {
+    let max = MAX_LEN.max(CHUNK) + 16;
+    WebSocketConfig::default()
+        .read_buffer_size(16 * 1024)
+        .write_buffer_size(16 * 1024)
+        .max_message_size(Some(max))
+        .max_frame_size(Some(max))
+}
+
+fn describe(e: Error) -> String {
+    match e {
+        Error::Http(r) => format!("服务器回了 HTTP {}", r.status()),
+        e => e.to_string(),
+    }
+}
+
+pub(crate) async fn connect(
+    addr: SocketAddr,
+    address: &Address,
+    verifier: &Arc<Verifier>,
+    send_buffer: Option<u32>,
+) -> Result<Box<dyn Wire>, String> {
+    let s = if addr.is_ipv4() { TcpSocket::new_v4() } else { TcpSocket::new_v6() }.map_err(|e| e.to_string())?;
+    if let Some(n) = send_buffer {
+        let _ = s.set_send_buffer_size(n);
+    }
+    let tcp = s.connect(addr).await.map_err(|e| e.to_string())?;
+    let _ = tcp.set_nodelay(true);
+    let io: Box<dyn Io> = if address.scheme == Scheme::Wss {
+        let name = server_name(&address.host).map_err(|e| e.to_string())?;
+        let tls = tokio_rustls::TlsConnector::from(Arc::new(verifier.tls(&[b"http/1.1"])));
+        Box::new(tls.connect(name, tcp).await.map_err(|e| e.to_string())?)
+    } else {
+        Box::new(tcp)
+    };
+    let (socket, _) =
+        client_async_with_config(address.to_string(), io, Some(config())).await.map_err(describe)?;
+    let peer = Peer { kind: TransportKind::WebSocket, remote: addr, ip: addr.ip().to_canonical() };
+    Ok(Box::new(WsWire { socket, peer, shared: Shared::new() }))
+}
+
+pub(crate) async fn accept(
+    tcp: TcpStream,
+    remote: SocketAddr,
+    tls: Option<tokio_rustls::TlsAcceptor>,
+    bind: &WsBind,
+) -> Result<Box<dyn Wire>, String> {
+    let _ = tcp.set_nodelay(true);
+    let io: Box<dyn Io> = match tls {
+        Some(t) => Box::new(t.accept(tcp).await.map_err(|e| e.to_string())?),
+        None => Box::new(tcp),
+    };
+    let mut ip = remote.ip().to_canonical();
+    #[allow(clippy::result_large_err)] // 类型是库定的
+    let check = |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
+        if req.uri().path() != bind.path {
+            let mut r = ErrorResponse::new(None);
+            *r.status_mut() = StatusCode::NOT_FOUND;
+            return Err(r);
+        }
+        ip = real_ip(ip, req.headers(), &bind.real_ip_header, &bind.trusted_proxies);
+        Ok(resp)
+    };
+    let socket = accept_hdr_async_with_config(io, check, Some(config())).await.map_err(describe)?;
+    Ok(Box::new(WsWire { socket, peer: Peer { kind: TransportKind::WebSocket, remote, ip }, shared: Shared::new() }))
+}
+
+/// 从右往左跳过可信代理，取第一个不可信的。头是客户端能伪造的，右边的才是代理加的。
+fn real_ip(direct: IpAddr, headers: &HeaderMap, name: &str, trusted: &[IpRange]) -> IpAddr {
+    let is_trusted = |ip: IpAddr| trusted.iter().any(|r| r.contains(ip));
+    if !is_trusted(direct) {
+        return direct;
+    }
+    let mut found = direct;
+    let all: Vec<&str> = headers.get_all(name).iter().map(|v| v.to_str().unwrap_or("?")).collect();
+    for part in all.iter().rev().flat_map(|v| v.rsplit(',')) {
+        // 看不懂的就停在它右边那个，不再往左信。
+        let Ok(ip) = part.trim().parse::<IpAddr>() else { break };
+        found = ip.to_canonical();
+        if !is_trusted(found) {
+            break;
+        }
+    }
+    found
+}
+
+struct WsWire {
+    socket: Socket,
+    peer: Peer,
+    shared: Arc<Shared>,
+}
+
+fn frame_of(kind: u8, body: &[u8]) -> Frame {
+    let mut b = BytesMut::with_capacity(1 + body.len());
+    b.put_u8(kind);
+    b.put_slice(body);
+    Frame::Binary(b.freeze())
+}
+
+impl Wire for WsWire {
+    fn peer(&self) -> Peer {
+        self.peer
+    }
+
+    fn send_handshake(&mut self, data: Bytes) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move { self.socket.send(frame_of(HANDSHAKE, &data)).await.map_err(describe) })
+    }
+
+    fn recv_handshake(&mut self) -> BoxFuture<'_, Result<Bytes, String>> {
+        Box::pin(async move {
+            loop {
+                match self.socket.next().await {
+                    Some(Ok(Frame::Binary(mut b))) if b.first() == Some(&HANDSHAKE) => return Ok(b.split_off(1)),
+                    Some(Ok(Frame::Ping(_) | Frame::Pong(_))) => {}
+                    Some(Ok(_)) => return Err("握手数据不对".into()),
+                    Some(Err(e)) => return Err(describe(e)),
+                    None => return Err("对方断开了".into()),
+                }
+            }
+        })
+    }
+
+    fn finish(mut self: Box<Self>) -> BoxFuture<'static, ()> {
+        Box::pin(async move {
+            let _ = tokio::time::timeout(Duration::from_secs(1), async {
+                let _ = self.socket.close(None).await;
+                while let Some(Ok(_)) = self.socket.next().await {}
+            })
+            .await;
+        })
+    }
+
+    fn attach(&mut self, link: &Link) {
+        let s = self.shared.clone();
+        link.set_stats_source(move |st| st.rtt = s.rtt.lock().unwrap().get());
+    }
+
+    fn run(self: Box<Self>, link: Arc<Link>) -> BoxFuture<'static, CloseReason> {
+        Box::pin(run(self.socket, self.shared, link))
+    }
+}
+
+/// 读和写两半共用的。
+struct Shared {
+    /// 收到过多少帧。
+    heard: AtomicU64,
+    /// 读的那半在等上层取消息或等限速，这时听不到对方不算超时。
+    stalled: AtomicBool,
+    /// 要回给对方的 ping；只留最新的，对方猛发也不会攒。
+    pong: Mutex<Option<u64>>,
+    /// ping 里的时间戳从这里起算（微秒），对方原样发回来。
+    start: Instant,
+    rtt: Mutex<Rtt>,
+}
+
+impl Shared {
+    fn new() -> Arc<Shared> {
+        Arc::new(Shared {
+            heard: AtomicU64::new(0),
+            stalled: AtomicBool::new(false),
+            pong: Mutex::default(),
+            start: Instant::now(),
+            rtt: Mutex::default(),
+        })
+    }
+
+    /// 时间戳是对方发回来的，可能是乱写的：比现在还晚的不算。
+    fn pong(&self, stamp: u64) {
+        let now = Instant::now();
+        let sent = self.start.checked_add(Duration::from_micros(stamp));
+        if let Some(rtt) = sent.and_then(|s| now.checked_duration_since(s)) {
+            self.rtt.lock().unwrap().sample(now, rtt);
+        }
+    }
+
+    fn hear(&self) {
+        self.heard.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+async fn run(socket: Socket, shared: Arc<Shared>, link: Arc<Link>) -> CloseReason {
+    let (sink, stream) = socket.split();
+    let idle = link.limits.idle_timeout.max(Duration::from_millis(100));
+    let mut silence = Silence::new(idle, Instant::now());
+    let mut tick = silence.tick();
+    let mut closing = None;
+    let deadline = tokio::time::sleep(Duration::MAX);
+    tokio::pin!(deadline);
+    let (read, write) = (read(stream, &link, &shared), write(sink, &link, &shared, PING_EVERY.min(idle / 3)));
+    tokio::pin!(read, write);
+    let mut write_done = false;
+    loop {
+        tokio::select! {
+            r = &mut read => return match closing {
+                // 我们要关，对方也断了：正常收尾。
+                Some(why) if write_done => CloseReason::Local(why),
+                _ => r,
+            },
+            r = &mut write, if !write_done => match r {
+                // 写不动了；对方可能刚说了再见，等读的那半给原因。
+                Err(None) => write_done = true,
+                Err(Some(why)) => return CloseReason::Protocol(why),
+                Ok(()) => {
+                    // 再见发完了，等对方断，免得 TCP 复位丢掉在途的数据。这一支可能比"要求关闭"先轮到。
+                    write_done = true;
+                    if closing.is_none() {
+                        closing = Some(link.close_requested().await);
+                        deadline.as_mut().reset(tokio::time::Instant::now() + CLOSE_TIMEOUT);
+                    }
+                }
+            },
+            _ = tick.tick() => {
+                if shared.stalled.load(Ordering::Relaxed) {
+                    shared.hear();
+                }
+                if silence.is_dead(shared.heard.load(Ordering::Relaxed), Instant::now()) {
+                    return closing.map_or(CloseReason::TimedOut, CloseReason::Local);
+                }
+            }
+            why = link.close_requested(), if closing.is_none() => {
+                closing = Some(why);
+                deadline.as_mut().reset(tokio::time::Instant::now() + CLOSE_TIMEOUT);
+            }
+            () = &mut deadline, if closing.is_some() => return CloseReason::Local(closing.unwrap_or_default()),
+        }
+    }
+}
+
+/// 正在切块发的一条可靠消息。
+struct Partial {
+    data: Bytes,
+    compressed: bool,
+}
+
+/// `Ok`：要关了，剩下的和再见都写完了；`Err(None)`：写不动了；`Err(Some)`：要发的消息不对。
+async fn write(
+    mut sink: SplitSink<Socket, Frame>,
+    link: &Link,
+    shared: &Shared,
+    ping_every: Duration,
+) -> Result<(), Option<String>> {
+    let mut partial: [Option<Partial>; Channel::UNRELIABLE_INDEX] = std::array::from_fn(|_| None);
+    let mut turn = 0;
+    let mut ping_at = Instant::now();
+    loop {
+        // 限速等在取消息之前：等的时候不可靠队列会丢旧的，取到的是新的。
+        ready(&link.send_bucket).await;
+        let closed = link.out.is_closed();
+        let pong = shared.pong.lock().unwrap().take();
+        let frame = if let Some(n) = pong {
+            frame_of(PONG, &n.to_le_bytes())
+        } else if Instant::now() >= ping_at {
+            ping_at = Instant::now() + ping_every;
+            frame_of(PING, &(shared.start.elapsed().as_micros() as u64).to_le_bytes())
+        } else if let Some(m) = link.out.pop(Channel::UNRELIABLE_INDEX) {
+            let b = m.into_bytes();
+            if b.len() > MAX_UNRELIABLE {
+                add(&link.counters.oversize, 1);
+                continue;
+            }
+            add(&link.counters.messages_sent, 1);
+            frame_of(UNRELIABLE, &b)
+        } else if let Some(f) = next_chunk(link, &mut partial, &mut turn)? {
+            f
+        } else {
+            sink.flush().await.map_err(|_| None)?;
+            if closed {
+                break;
+            }
+            tokio::select! {
+                () = link.out.any.notified() => {}
+                () = tokio::time::sleep_until(ping_at.into()) => {}
+            }
+            continue;
+        };
+        add(&link.counters.bytes_sent, frame.len());
+        charge(&link.send_bucket, frame.len());
+        sink.feed(frame).await.map_err(|_| None)?;
+    }
+    let why = link.close_requested().await;
+    sink.feed(frame_of(BYE, why.as_bytes())).await.map_err(|_| None)?;
+    sink.close().await.map_err(|_| None)
+}
+
+/// 各通道轮流，每次一块。
+fn next_chunk(
+    link: &Link,
+    partial: &mut [Option<Partial>; Channel::UNRELIABLE_INDEX],
+    turn: &mut usize,
+) -> Result<Option<Frame>, String> {
+    for i in 0..partial.len() {
+        let ch = (*turn + i) % partial.len();
+        if partial[ch].is_none()
+            && let Some(m) = link.out.pop(ch)
+        {
+            let (compressed, data) = frame::encode(m, link.limits.compress_over, link.max_send)?;
+            partial[ch] = Some(Partial { data, compressed });
+        }
+        let Some(p) = &mut partial[ch] else { continue };
+        let chunk = p.data.split_to(p.data.len().min(CHUNK));
+        let last = p.data.is_empty();
+        let mut b = BytesMut::with_capacity(3 + chunk.len());
+        b.put_u8(DATA);
+        b.put_u8(ch as u8);
+        b.put_u8(if last { LAST } else { 0 } | if p.compressed { COMPRESSED } else { 0 });
+        b.put_slice(&chunk);
+        if last {
+            partial[ch] = None;
+            add(&link.counters.messages_sent, 1);
+        }
+        *turn = (ch + 1) % partial.len();
+        return Ok(Some(Frame::Binary(b.freeze())));
+    }
+    Ok(None)
+}
+
+async fn read(mut stream: SplitStream<Socket>, link: &Link, shared: &Shared) -> CloseReason {
+    let max = link.limits.max_message;
+    let mut partial: [Vec<u8>; Channel::UNRELIABLE_INDEX] = std::array::from_fn(|_| Vec::new());
+    loop {
+        let mut b = match stream.next().await {
+            Some(Ok(Frame::Binary(b))) => b,
+            Some(Ok(Frame::Ping(_) | Frame::Pong(_))) => {
+                shared.hear();
+                continue;
+            }
+            Some(Ok(Frame::Close(_))) => return CloseReason::Lost("对方断开了".into()),
+            Some(Ok(_)) => return CloseReason::Protocol("收到了文本帧".into()),
+            Some(Err(e @ (Error::Capacity(_) | Error::Protocol(_)))) if !is_reset(&e) => {
+                return CloseReason::Protocol(e.to_string());
+            }
+            Some(Err(e)) => return CloseReason::Lost(e.to_string()),
+            None => return CloseReason::Lost("对方断开了".into()),
+        };
+        shared.hear();
+        add(&link.counters.bytes_received, b.len());
+        charge(&link.recv_bucket, b.len());
+        let result = async {
+            let kind = *b.first().ok_or("空帧")?;
+            let mut body = b.split_off(1);
+            let number = |b: &Bytes| b[..].try_into().map(u64::from_le_bytes).map_err(|_| "ping 的长度不对");
+            match kind {
+                DATA => {
+                    let &[ch, flags] = body.first_chunk::<2>().ok_or("可靠块太短")?;
+                    let chunk = body.split_off(2);
+                    let ch = ch as usize;
+                    let p = partial.get_mut(ch).ok_or_else(|| format!("没有通道 {ch}"))?;
+                    if p.len() + chunk.len() > max {
+                        return Err(format!("一条消息超过上限 {max} 字节"));
+                    }
+                    if flags & LAST == 0 {
+                        p.extend_from_slice(&chunk);
+                        return Ok(None);
+                    }
+                    let whole = if p.is_empty() {
+                        chunk
+                    } else {
+                        p.extend_from_slice(&chunk);
+                        std::mem::take(p).into()
+                    };
+                    let m = frame::decode(flags & COMPRESSED != 0, whole, max)?;
+                    // 上层不取，这里就停着不读，TCP 会让对方也停下。
+                    shared.stalled.store(true, Ordering::Relaxed);
+                    link.inn.push_wait(ch, m.into()).await;
+                }
+                UNRELIABLE if body.len() <= MAX_UNRELIABLE => {
+                    let _ = link.inn.push(Channel::UNRELIABLE_INDEX, body.into());
+                }
+                UNRELIABLE => return Err("不可靠消息太长".to_owned()),
+                PING => {
+                    *shared.pong.lock().unwrap() = Some(number(&body)?);
+                    link.out.any.notify_one();
+                }
+                PONG => shared.pong(number(&body)?),
+                BYE => return Ok(Some(String::from_utf8_lossy(&body).into_owned())),
+                k => return Err(format!("不认识的帧 {k}")),
+            }
+            Ok(None)
+        }
+        .await;
+        match result {
+            Err(why) => return CloseReason::Protocol(why),
+            Ok(Some(why)) => return CloseReason::Remote(why),
+            Ok(None) => {}
+        }
+        if link.recv_bucket.is_some() {
+            shared.stalled.store(true, Ordering::Relaxed);
+            ready(&link.recv_bucket).await;
+        }
+        if shared.stalled.swap(false, Ordering::Relaxed) {
+            shared.hear();
+        }
+    }
+}
+
+/// 对方没打招呼就断了 TCP，`tungstenite` 也算成协议错误。
+fn is_reset(e: &Error) -> bool {
+    use tokio_tungstenite::tungstenite::error::ProtocolError;
+    matches!(e, Error::Protocol(ProtocolError::ResetWithoutClosingHandshake))
+}
+
+/// 名字早点查，配置错了在连之前就报。
+pub(crate) fn check_host(address: &Address) -> Result<(), ConnectError> {
+    server_name(&address.host).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_ip_rules() {
+        let proxies: Vec<IpRange> = ["10.0.0.0/8", "127.0.0.1"].iter().map(|s| s.parse().unwrap()).collect();
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        let run = |direct: &str, values: &[&str]| {
+            let mut h = HeaderMap::new();
+            for v in values {
+                h.append("x-forwarded-for", v.parse().unwrap());
+            }
+            real_ip(ip(direct), &h, "X-Forwarded-For", &proxies).to_string()
+        };
+        assert_eq!(run("8.8.8.8", &["1.1.1.1"]), "8.8.8.8", "不是可信代理，头不算数");
+        assert_eq!(run("10.1.1.1", &[]), "10.1.1.1");
+        assert_eq!(run("10.1.1.1", &["6.6.6.6, 1.1.1.1 , 10.2.2.2"]), "1.1.1.1");
+        assert_eq!(run("10.1.1.1", &["6.6.6.6", "1.1.1.1"]), "1.1.1.1", "头写了两遍，后一个在右边");
+        assert_eq!(run("10.1.1.1", &["10.3.3.3,10.2.2.2"]), "10.3.3.3", "全是可信的取最左边");
+        assert_eq!(run("10.1.1.1", &["1.1.1.1, bad, 10.2.2.2"]), "10.2.2.2", "看不懂的左边不信");
+        assert_eq!(run("127.0.0.1", &["::ffff:9.9.9.9"]), "9.9.9.9");
+    }
+}

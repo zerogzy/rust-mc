@@ -10,6 +10,7 @@ mod climate;
 mod compile;
 mod data;
 mod density;
+pub mod feature;
 mod hash;
 mod interval;
 mod material;

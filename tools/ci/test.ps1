@@ -39,6 +39,8 @@ $localTests = @(
     'scenario_levelgen_surface'  # levelgen：原版 jar 里的地表规则
     'scenario_vanilla_terrain'  # world：原版 jar 里的世界生成数据、颜色图
     'scenario_vanilla_biomes'   # sim：同上
+    'jar_levelgen_placement'    # levelgen：原版 jar 里的地物、放置配置、群系清单
+    'jar_levelgen_features'      # levelgen：同上，加结构模板
     'jar_structure_templates' # structure：原版 jar 和数据包 Katters Structures v2.9.jar（找法见 crates/structure/tests/common/mod.rs）
     'jar_structure_jigsaw'    # structure：同上
 )
