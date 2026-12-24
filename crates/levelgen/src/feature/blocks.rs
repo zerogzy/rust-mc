@@ -408,7 +408,7 @@ macro_rules! known {
 known! {
     air void_air water lava bedrock ice packed_ice blue_ice snow_block snow vine bamboo podzol pale_moss_carpet pale_hanging_moss
     kelp kelp_plant cave_vines cave_vines_plant creaking_heart cocoa bee_nest big_dripleaf big_dripleaf_stem
-    shelf_mushroom barrier
+    shelf_mushroom barrier stone
 }
 
 #[cfg(test)]

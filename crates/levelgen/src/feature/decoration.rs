@@ -167,6 +167,7 @@ impl Decorator {
             let mut wanted: Vec<usize> = possible.iter().filter_map(|b| s.by_biome.get(b)).flatten().copied().collect();
             wanted.sort_unstable();
             wanted.dedup();
+            level.begin_step(step);
             for index in wanted {
                 if let Some(feature) = &s.features[index] {
                     random.set_feature_seed(seed, index as i32, step as i32);
