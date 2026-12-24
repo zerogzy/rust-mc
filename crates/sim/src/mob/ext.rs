@@ -230,7 +230,8 @@ impl Mob {
         SavedExt {
             attachments: e.attachments.save(),
             mod_data: (!data.is_empty()).then_some(data),
-            modifiers: (e.modifiers.iter().filter(|m| m.permanent))
+            // 不是有限数的不存：JSON 里写不出来，会让整份存档读不了
+            modifiers: (e.modifiers.iter().filter(|m| m.permanent && m.modifier.amount.is_finite()))
                 .map(|m| SavedModifier { attribute: m.attribute.id().into(), id: m.modifier.id.to_string(), amount: m.modifier.amount, operation: m.modifier.operation.name().into() })
                 .collect(),
         }
@@ -260,5 +261,21 @@ impl Mob {
                 _ => world::log::warn(format!("读档：生物的属性修饰符 {}（{}，{}）认不得，跳过", m.id, m.attribute, m.operation)),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// NaN、无穷在 JSON 里是 null，存进去整份存档就读不回来了。
+    #[test]
+    fn non_finite_modifiers_are_not_saved() {
+        let mut cow = Mob::default();
+        for (id, amount) in [("t:nan", f64::NAN), ("t:inf", f64::INFINITY), ("t:ok", 2.0)] {
+            cow.add_modifier(Attribute::Armor, AttributeModifier { id: Identifier::parse(id).unwrap(), amount, operation: ModifierOperation::AddValue }, true);
+        }
+        let ids: Vec<String> = cow.save_ext().modifiers.into_iter().map(|m| m.id).collect();
+        assert_eq!(ids, ["t:ok"]);
     }
 }
