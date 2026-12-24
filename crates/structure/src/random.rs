@@ -25,9 +25,8 @@ impl LegacyRandom {
     pub fn next_int(&mut self) -> i32 {
         self.next(32)
     }
-    /// 0..bound。bound 不是正数时原版抛异常；调用方都先保证了，这里当 1 处理，不 panic。
+    /// 0..bound。bound 不是正数时原版抛异常；数据包写的范围大得溢出时会这样，这里当 1 处理。
     pub fn next_int_bound(&mut self, bound: i32) -> i32 {
-        debug_assert!(bound > 0, "bound 必须是正数：{bound}");
         let bound = bound.max(1);
         if bound & (bound - 1) == 0 {
             return ((bound as i64 * self.next(31) as i64) >> 31) as i32;

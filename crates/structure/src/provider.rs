@@ -285,6 +285,28 @@ mod tests {
         assert_eq!(seen, 9 + 2 * 11);
     }
 
+    /// 能通过解析、但范围大得溢出的，原版取数时抛异常；数据包是玩家放的，这里不能崩。
+    #[test]
+    fn overflowing_ranges_do_not_panic() {
+        let (min, max) = (i32::MIN, i32::MAX);
+        for kind in ["uniform", "biased_to_bottom", "very_biased_to_bottom"] {
+            let json = format!(r#"{{"type":"{kind}","min_inclusive":{min},"max_inclusive":{max}}}"#);
+            IntProvider::parse(&serde_json::from_str(&json).unwrap()).unwrap().sample(&mut LegacyRandom::new(1));
+        }
+        for (a, b, plateau) in [(-5, 5, min), (min, max, -1), (min + 1, max, min)] {
+            let json = format!(r#"{{"type":"trapezoid","min":{a},"max":{b},"plateau":{plateau}}}"#);
+            IntProvider::parse(&serde_json::from_str(&json).unwrap()).unwrap().sample(&mut LegacyRandom::new(1));
+        }
+        for json in [
+            format!(r#"{{"type":"trapezoid","min_inclusive":{{"absolute":0}},"max_inclusive":{{"absolute":9}},"plateau":{min}}}"#),
+            format!(r#"{{"type":"biased_to_bottom","min_inclusive":{{"absolute":0}},"max_inclusive":{{"absolute":9}},"inner":{max}}}"#),
+            format!(r#"{{"type":"very_biased_to_bottom","min_inclusive":{{"absolute":0}},"max_inclusive":{{"absolute":9}},"inner":{max}}}"#),
+        ] {
+            let c = WorldGenerationContext { min_y: -64, depth: 384, sea_level: 63 };
+            HeightProvider::parse(&serde_json::from_str(&json).unwrap()).unwrap().sample(&mut LegacyRandom::new(1), c);
+        }
+    }
+
     #[test]
     fn bad_providers_are_errors() {
         for bad in [
