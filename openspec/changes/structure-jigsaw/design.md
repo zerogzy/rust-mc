@@ -55,11 +55,11 @@
 
 ### D4 老数据包
 
-原版读模板时先跑一遍数据修复。这里只做方块改名和改属性，按 `DataVersion` 判断，对照 `DataFixers.java` 里 2566 以后的正式版之间的改动：2679 带水的炼药锅、2680 `grass_path`、3692 `grass`、4294 `creaking_heart` 的 `active`、4541 `chain`。拼图方块的 `final_state` 字符串照 `LegacyBlockRenameFix` 只改 id。之间的快照版改名（2690～2717）不做。核对：Katter's 全部模板读出来的方块和原版跑过数据修复的一致；它的方块实体数据不升级，哈希里只算有没有数据，拼图接口的字段另外逐个比。
+原版读模板时先跑一遍数据修复。这里只做方块改名和改属性，按 `DataVersion` 判断，对照 `DataFixers.java` 里 2566 以后的正式版之间的改动：2679 带水的炼药锅、2680 `grass_path`、3692 `grass`、4294 `creaking_heart` 的 `active`、4541 `chain`。拼图方块的 `final_state` 字符串照 `LegacyBlockRenameFix` 只改 id。4885 以前的床去掉方块实体数据（`RemoveBlockEntityTagFix`）：床后来不是方块实体了，带不带数据决定它在方块清单里排在哪一段，不去掉的话 Katter's 有 151 个模板的次序和原版不同。之间的快照版改名（2690～2717）不做。核对：Katter's 全部模板读出来的方块和原版跑过数据修复的一致；它的方块实体数据不升级，哈希里只算有没有数据，拼图接口的字段另外逐个比。
 
 ### D5 空闲空间
 
-原版用 `VoxelShape` 记空闲空间，每放一片切一刀，形状越切越碎。这里记成"外框加已占的盒子"：目标盒内缩 0.25 以后超出外框、或和任何一个已占的盒子有交叠，就是放不下。两种写法判断的是同一件事，原因：空闲空间一直是外框减去若干整数坐标的盒子，`ONLY_SECOND` 非空等价于目标盒有一部分不在里面。坐标乘 4 用整数比，不碰浮点。外框上下界反过来时（`dimension_padding` 比世界还高）原版得到空形状，什么都放不下，照做。
+原版用 `VoxelShape` 记空闲空间，每放一片切一刀，形状越切越碎。这里记成"外框加已占的盒子"：目标盒内缩 0.25 以后超出外框、或和任何一个已占的盒子有交叠，就是放不下。两种写法判断的是同一件事，原因：空闲空间一直是外框减去若干整数坐标的盒子，`ONLY_SECOND` 非空等价于目标盒有一部分不在里面。坐标都是整数，内缩 0.25 就等于"挨着不算碰"，直接用整数盒子比，不碰浮点。外框上下界反过来时（`dimension_padding` 比世界还高）原版得到空形状，什么都放不下，照做。
 
 ### D6 读一次、旋转算一次
 
@@ -97,11 +97,11 @@
 | `tests/jar_structure_templates.rs` | 官方 jar 和 Katter's 的模板、处理器列表 | 本机清单 |
 | `tests/jar_structure_jigsaw.rs` | 官方 jar 和 Katter's 的结构、选址、真实结构的密度 | 本机清单 |
 
-官方 jar 用 `assets::find_jar` 找（dev-dependency，不进正式依赖）。Katter's 依次找环境变量 `RMC_DATAPACK_DIR`、本 worktree 的 `run/datapacks/`、worktree 旁边的 `jars/`；不放 `run/mods/`，游戏会把那里的 jar 当模组扫。核对文件的 SHA-256 太麻烦，用文件大小加模板个数断言是同一份。找不到就失败。
+官方 jar 用 `assets::find_jar` 找（dev-dependency，不进正式依赖）。Katter's 依次找环境变量 `RMC_DATAPACK_DIR`、本 worktree 的 `run/datapacks/`、worktree 旁边的 `jars/`、主工作区旁边的 `rust-mc-wt/jars/`；不放 `run/mods/`，游戏会把那里的 jar 当模组扫。核对文件的 SHA-256 太麻烦，用文件大小加模板个数断言是同一份。找不到就失败。
 
 ### D11 基准
 
-`src/bin/bench_structure.rs`，需要官方 jar，不进 `cargo test`。项目：读全部模板、加载全部数据、拼一个平原村庄 / 废弃营地 / 试炼密室、取一个村庄的全部方块、一个区块的选址判断、一个区块的密度。每项单线程，几轮取中位数，总共不超过一分钟。对照是现有地形平地一列 63.9 µs（`2026-12-25-mod-worldgen/bench.md`）。
+`examples/bench_structure.rs`（用得到 dev-dependency 里的 `assets` 和测试公用件），需要官方 jar 和 Katter's，不进 `cargo test`。只在收尾前跑一次（2026-12-25 02:10 起的规矩）。项目：读全部模板、加载全部数据、拼一个平原村庄 / 试炼密室 / 远古城市 / 堡垒遗迹、取它们的全部方块、一个区块的选址判断、一个区块的密度。每项单线程，几轮取中位数，总共不超过一分钟。对照是现有地形平地一列 63.9 µs（`2026-12-25-mod-worldgen/bench.md`）。
 
 ## Risks / Trade-offs
 

@@ -2,7 +2,7 @@
 
 ### Requirement: 读结构模板
 
-引擎 SHALL 能读 gzip 压缩的 NBT 结构模板（照 26.3 `StructureTemplate.load`）：尺寸、一个或多个调色板、方块、方块实体数据、实体数据。调色板 SHALL 同时认 26.3 的 `id` / `properties` 和老写法 `Name` / `Properties`。方块实体和实体的数据原样带着，不解释。方块的顺序 SHALL 照原版 `buildInfoList`：整方块、其他方块、带数据的方块三段，每段按 y、x、z 排。
+引擎 SHALL 能读 gzip 压缩的 NBT 结构模板（照 26.3 `StructureTemplate.load`）：尺寸、一个或多个调色板、方块、方块实体数据、实体数据。调色板 SHALL 同时认 26.3 的 `id` / `properties` 和老写法 `Name` / `Properties`。方块实体和实体的数据原样带着，不解释；例外是 `DataVersion` 早于 4885 的模板里床的数据照原版的数据修复去掉。方块的顺序 SHALL 照原版 `buildInfoList`：整方块、其他方块、带数据的方块三段，每段按 y、x、z 排。
 
 #### Scenario: 两种写法读出来一样
 
@@ -23,6 +23,16 @@
 
 - **WHEN** 模板的 `DataVersion` 是 3465，调色板里有 `minecraft:grass`、`minecraft:chain`，拼图方块的 `final_state` 是 `minecraft:grass`
 - **THEN** 读出来是 `minecraft:short_grass`、`minecraft:iron_chain`，`final_state` 是 `minecraft:short_grass`
+
+#### Scenario: 老数据包里的床
+
+- **WHEN** 模板里一张白色的床带 `{id:"minecraft:bed"}`，另有一个不带数据的橡木楼梯，`DataVersion` 分别是 3465 和 5023
+- **THEN** 3465 的床没有数据，和楼梯一起按 y、x、z 排；5023 的床带着数据，排在最后
+
+#### Scenario: 太老的模板
+
+- **WHEN** 数据包里有一个 `DataVersion` 是 2230 的模板
+- **THEN** 照样读得出来，警告里写明这个模板和文件路径
 
 #### Scenario: 方块实体和实体的数据原样带着
 
