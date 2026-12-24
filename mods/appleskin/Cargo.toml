@@ -1,0 +1,12 @@
+[package]
+name = "appleskin"
+version.workspace = true
+edition.workspace = true
+
+# AppleSkin 3.0.10+mc26.3（neoforge）的移植：饥饿条上的饱和度、消耗度，手上食物能恢复多少，食物提示框。只依赖 modapi。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }

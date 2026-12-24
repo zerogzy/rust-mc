@@ -95,6 +95,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc7eb209b1518d6bb87b283c20095f5228ecda460da70b44f0802523dea6da04"
 
 [[package]]
+name = "appleskin"
+version = "0.1.0"
+dependencies = [
+ "modapi",
+ "modtest",
+]
+
+[[package]]
 name = "arbitrary"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -404,6 +412,7 @@ dependencies = [
  "glam",
  "image-webp",
  "jobs",
+ "modapi",
  "modjar",
  "modlist",
  "modtest",
@@ -1633,12 +1642,14 @@ dependencies = [
 name = "modlist"
 version = "0.1.0"
 dependencies = [
+ "appleskin",
  "incontrol",
  "ls_spooky_foods",
  "mcwfurnitures",
  "mcwwindows",
  "modapi",
  "modtest",
+ "mousetweaks",
 ]
 
 [[package]]
@@ -1647,10 +1658,18 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "mcwwindows",
+ "modapi",
  "modjar",
  "sim",
  "world",
  "zip",
+]
+
+[[package]]
+name = "mousetweaks"
+version = "0.1.0"
+dependencies = [
+ "modapi",
 ]
 
 [[package]]

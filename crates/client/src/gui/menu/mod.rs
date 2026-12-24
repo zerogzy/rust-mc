@@ -74,6 +74,9 @@ enum Do {
     Field(Field),
     Bind(Act),
     ResetBind(Act),
+    /// 模组按键（下标是 `ClientContent::keys` 里的位置，mod-client-ui D3）。
+    BindMod(u16),
+    ResetBindMod(u16),
     ResetAllKeys,
     Lang(usize),
     ApplyLang,
@@ -208,6 +211,8 @@ pub struct Menu {
     drag: Option<Drag>,
     /// 等着绑的键。
     capture: Option<Act>,
+    /// 等着绑的模组按键。
+    capture_mod: Option<u16>,
     last_click: Option<(Do, Instant)>,
     opened: Instant,
     pub cmds: Vec<Cmd>,
@@ -263,6 +268,7 @@ impl Menu {
             slider_edit: false,
             drag: None,
             capture: None,
+            capture_mod: None,
             last_click: None,
             opened: Instant::now(),
             cmds: Vec::new(),
@@ -439,7 +445,33 @@ impl Menu {
     }
 
     pub fn capturing(&self) -> bool {
-        self.capture.is_some()
+        self.capture.is_some() || self.capture_mod.is_some()
+    }
+
+    /// 测试用：排好版以后的控件，按画的先后：(id 的 Debug 写法，例如 `Bind(Forward)`、`BindMod(0)`；是不是分类标题；文字)。
+    #[cfg(test)]
+    pub fn test_widgets(&mut self, g: &mut Gui, o: &Options) -> Vec<(String, bool, String)> {
+        self.layout(g, o);
+        self.widgets.iter().map(|w| (format!("{:?}", w.id), matches!(w.kind, Kind::Header), w.label.clone())).collect()
+    }
+
+    /// 测试用：打开某一页（见 [`Page::parse`] 的名字，例如 `keys`）。
+    #[cfg(test)]
+    pub fn test_open(&mut self, g: &mut Gui, o: &Options, page: &str) {
+        self.open(Page::parse(page).expect("页面名"), g, o);
+    }
+
+    /// 测试用：点一下 id 的 Debug 写法是 `id` 的控件，或者在等绑定时按一个键。
+    #[cfg(test)]
+    pub fn test_click(&mut self, g: &mut Gui, o: &mut Options, id: &str) {
+        self.layout(g, o);
+        let d = self.widgets.iter().find(|w| format!("{:?}", w.id) == id).map(|w| w.id).expect("没有这个控件");
+        self.activate(g, o, d, false);
+    }
+
+    #[cfg(test)]
+    pub fn test_key(&mut self, g: &mut Gui, o: &mut Options, code: KeyCode) {
+        self.key(g, o, code, None, false, false, false, &mut || None);
     }
 
     /// 鼠标指针的样子。
@@ -468,6 +500,10 @@ impl Menu {
         self.layout(g, o);
         if let Some(a) = self.capture.take() {
             self.bind(o, a, Bind::Mouse(button));
+            return;
+        }
+        if let Some(i) = self.capture_mod.take() {
+            self.bind_mod(g, o, i, Some(Bind::Mouse(button)));
             return;
         }
         if button != 0 {
@@ -599,6 +635,15 @@ impl Menu {
         self.cmds.push(Cmd::Save);
     }
 
+    /// 改绑第 i 个模组按键；`None` 是恢复默认键。
+    fn bind_mod(&mut self, g: &Gui, o: &mut Options, i: u16, b: Option<Bind>) {
+        let hooks = g.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
+        if let Some(k) = modapi::client::ClientContent::of(&hooks).keys().get(i as usize) {
+            crate::modkeys::set_bind(o, k, b.unwrap_or_else(|| crate::modkeys::default_bind(k)));
+            self.cmds.push(Cmd::Save);
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn key(&mut self, g: &mut Gui, o: &mut Options, code: KeyCode, text: Option<&str>, shift: bool, ctrl: bool, repeat: bool, paste: &mut dyn FnMut() -> Option<String>) {
         self.layout(g, o);
@@ -606,6 +651,13 @@ impl Menu {
             if !repeat {
                 self.capture = None;
                 self.bind(o, a, if code == KeyCode::Escape { Bind::None } else { Bind::Key(code) });
+            }
+            return;
+        }
+        if let Some(i) = self.capture_mod {
+            if !repeat {
+                self.capture_mod = None;
+                self.bind_mod(g, o, i, Some(if code == KeyCode::Escape { Bind::None } else { Bind::Key(code) }));
             }
             return;
         }
@@ -727,6 +779,7 @@ impl Menu {
 
     pub fn back(&mut self) {
         self.capture = None;
+        self.capture_mod = None;
         match self.page() {
             Page::Title => {}
             Page::Pause => self.cmds.push(Cmd::Resume),
@@ -757,8 +810,11 @@ impl Menu {
             }
             Do::Bind(a) => self.capture = Some(a),
             Do::ResetBind(a) => self.bind(o, a, a.def().default),
+            Do::BindMod(i) => self.capture_mod = Some(i),
+            Do::ResetBindMod(i) => self.bind_mod(g, o, i, None),
             Do::ResetAllKeys => {
                 o.keys.clear();
+                crate::modkeys::reset_all(o);
                 self.cmds.push(Cmd::Save);
             }
             Do::Lang(i) => self.lang = i,

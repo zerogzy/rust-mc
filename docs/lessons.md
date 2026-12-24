@@ -209,6 +209,12 @@
 - 原因：这三样在旧版本里多年没变过，就当成了常识，没去查目标版本。26.3 的 `Options.java` 里 `key.forward` 是 26、`key.inventory` 是 8、`key.sneak` 是 225，是 USB HID 的用法码（和 SDL 的扫描码一样），不是 GLFW 的；`MouseHandler.java` 和 `AbstractContainerScreen.java` 里鼠标键是 1 左、2 中、3 右；`KeyMapping.Category` 是一个带 id 的记录，标题的语言键是 `key.category.<命名空间>.<路径>`。
 - 做法：规格、设计里写到"照 26.3 / NeoForge 的 X"而且带具体数值、编号、名字的地方，先在 `reference/原版源码-26.3` 或 `reference/NeoForge-26.3` 里查到再写，越是"一直都是这样"的越要查。查的时候找用到这个值的地方（比如 `Options.java` 里各按键的默认值、界面代码里 `event.button() == 1`），不只看常量名。
 
+## 2026-12-24 截图自测超时：加载超过 3 秒就错过固定在第 60 刻的截图
+
+- 现象：mod-client-ui 端到端跑 `tools\模组接口\窗户截图检查.py`，前两次各有一张截图超时：日志里视距加载完成用了 5.1 秒（平时 0.6 秒），之后客户端一直不截图、不退出，180 秒后被脚本结束。第三次加载 0.65 秒，通过。AppleSkin 的测试视图在 5.4、6.4 也遇到过同样的事。
+- 原因：`main.rs` 里带 `--out` 的测试视图在 `camera.ticks == 60` 且已经加载完的那一刻截图，判的是相等：加载完成时刻数已经过了 60，就再也等不到。机器忙（别的会话在编译、跑测试）时加载会拖过 3 秒。
+- 做法：截图自测超时、日志里加载完成用时超过 3 秒的，是错过了截图，不是本变更把画面弄坏了：等机器空一点重跑一次，不要去改测试或加大超时。要修这个时机（改成"加载完后第 N 刻"）是改客户端代码，走 `fix/` 分支。
+
 ## 2026-12-24 加一个只有物品的模组，release 客户端启动就崩：四边形表顶到了一次性暂存缓冲的上限
 
 - 现象：mod-item-blockentity 加上 `ls_spooky_foods`（14 个物品、没有方块）以后，release 客户端 `--offscreen` 一启动就在 `crates/gfx/src/terrain.rs` 的 `assert!(quad_bytes <= STAGING_PER_FRAME * 2)` 崩掉。单项测试、场景测试都过，因为它们不建 GPU 资源。去掉这个模组（只带 `incontrol,mcwwindows`）不崩。
