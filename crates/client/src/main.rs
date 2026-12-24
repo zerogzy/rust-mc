@@ -17,6 +17,7 @@
 //!   编译时加 `--features tracy` 可以用 Tracy 看函数级耗时。
 
 mod boxes;
+mod shaderpacks;
 mod ships;
 mod cc_hand;
 mod cc_audio;
@@ -265,6 +266,8 @@ struct Args {
     /// 测试、基准：加载完后在相机周围放这么多艘随机船（phys）；phys_sea = 放在相机脚下的水面上，否则从空中落下。
     phys_ships: Option<usize>,
     phys_sea: bool,
+    /// 用 run/shaderpacks/ 里的哪个光影包。
+    shaderpack: Option<String>,
 }
 
 /// `--mods <id,id,…>`：只装这些模组（跑分、测试对照"不装某个模组"用，specs/mod-loading）。要在装模组之前读，
@@ -290,7 +293,7 @@ fn parse_mods(s: &str) -> Result<Vec<&str>, String> {
 }
 
 fn parse_args() -> Args {
-    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, minimap: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, phys_ships: None, phys_sea: false };
+    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, minimap: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, phys_ships: None, phys_sea: false, shaderpack: None };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -318,6 +321,7 @@ fn parse_args() -> Args {
             "--no-java" => {}
             "--phys-ships" => a.phys_ships = it.next().and_then(|s| s.parse().ok()),
             "--phys-sea" => a.phys_sea = true,
+            "--shaderpack" => a.shaderpack = it.next(),
             "--offscreen" => a.offscreen = true,
             "--normal" => a.normal = true,
             "--lod" => a.lod = it.next().and_then(|s| s.parse().ok()).map(|l: u32| l.min(7)),
@@ -2032,7 +2036,86 @@ impl App {
             fov_y: input.camera.fov_y,
             attrs,
         };
+        if self.renderer.as_ref().is_some_and(|r| r.pack_name().is_some()) {
+            let scene = self.pack_scene(&input, &env);
+            if let Some(r) = &mut self.renderer {
+                r.set_pack_scene(scene);
+            }
+        }
         (input, env)
+    }
+
+    /// 光影包这一帧要知道的（shaderpack::values）。
+    fn pack_scene(&self, input: &FrameInput, env: &gfx::Environment) -> gfx::pack::Scene {
+        let (cam, p, a) = (&input.camera, &self.camera.player, &env.attrs);
+        let pos = glam::DVec3::from(env.cam_pos);
+        let pt = self.camera.pt();
+        let eye = p.pos_at(pt as f64) + glam::DVec3::Y * p.eye_height_at(pt) as f64;
+        let light = |v: glam::DVec3| {
+            let (s, b) = self.streamer.light_at(v.x.floor() as i32, v.y.floor() as i32, v.z.floor() as i32);
+            [b as i32, s as i32]
+        };
+        let levels = self.camera.lv.weather.levels(pt);
+        let climate = self.streamer.climate(pos.x.floor() as i32, pos.z.floor() as i32);
+        let screen = self.renderer.as_ref().map_or((16, 9), |r| r.extent());
+        let mut s = gfx::pack::Scene {
+            camera: pos,
+            eye,
+            view: cam.view,
+            fov_y: cam.fov_y,
+            screen: [screen.0, screen.1],
+            far: (self.view * 16) as f32,
+            dt: env.dt,
+            sun_angle: a[8][0],
+            moon_angle: a[8][1],
+            moon_phase: a[8][3] as i32,
+            world_time: env.world_ticks.rem_euclid(24000.0) as i32,
+            world_day: env.world_ticks.div_euclid(24000.0) as i32,
+            rain: levels[0],
+            thunder: levels[1],
+            sky_color: [a[0][0], a[0][1], a[0][2]],
+            fog_color: [a[1][0], a[1][1], a[1][2]],
+            fog_start: a[9][0],
+            fog_end: a[9][1],
+            eye_light: light(eye),
+            light: gfx::pack::LightMap {
+                sky_factor: a[7][0],
+                block_factor: a[7][3],
+                block_tint: [a[5][0], a[5][1], a[5][2]],
+                sky_color: [a[3][0], a[3][1], a[3][2]],
+                ambient: [a[4][0], a[4][1], a[4][2]],
+                ..Default::default()
+            },
+            eye_in: a[11][0] as i32,
+            night_vision: a[11][3].fract() / 0.99,
+            star_angle: a[8][2],
+            star_brightness: a[7][1],
+            sunset: a[6],
+            height: world::WORLD_HEIGHT,
+            logical_height: world::WORLD_HEIGHT,
+            sea_level: 63,
+            cloud_height: a[7][2],
+            temperature: climate.temp,
+            rainfall: if climate.rain { 0.4 } else { 0.0 },
+            precipitation: if !climate.rain { 0 } else if climate.cold(pos.y as i32) { 2 } else { 1 },
+            health: [p.vitals.health / 20.0, 20.0],
+            hunger: p.vitals.food as f32 / 20.0,
+            sneaking: p.crouching,
+            sprinting: p.sprinting,
+            on_ground: p.on_ground,
+            burning: p.vitals.fire > 0,
+            hurt: p.vitals.hurt_time > 0,
+            spectator: p.mode == GameMode::Spectator,
+            elytra: p.elytra,
+            swimming: p.swimming,
+            first_person: self.camera.camera_type == camera::CameraType::FirstPerson,
+            hide_gui: self.hide_gui,
+            body_yaw: p.y_body_rot,
+            brightness: self.options.gamma,
+            ..Default::default()
+        };
+        shaderpacks::clock(&mut s);
+        s
     }
 
     /// 枪：“枪名[,动作…]”，截图检查用。off=副手的枪、with=配件+配件；aim、fire、reload、inspect、walk、third、front、drop。
@@ -6736,6 +6819,15 @@ impl ApplicationHandler for App {
                 for m in &r.post().modules {
                     if let Some(e) = &m.error {
                         eprintln!("光影模块 {} 编译出错：\n{e}", m.file);
+                    }
+                }
+                if let Some(name) = &self.args.shaderpack {
+                    let (w, h) = r.extent();
+                    let done = shaderpacks::load(name, r.gpu_name(), [w, h]).and_then(|s| r.set_pack(Some(s)).map_err(|e| format!("建管线失败：{e}")));
+                    match done {
+                        // 世界还没开始加载，网格从头就照光影包要的做
+                        Ok(()) => world::mesh::set_split(true),
+                        Err(e) => eprintln!("光影包 {name} 用不了：{e}"),
                     }
                 }
                 panel::install_cjk_font(&self.egui_ctx);
