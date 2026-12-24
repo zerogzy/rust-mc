@@ -18,6 +18,7 @@
 - `list` 里的地物放不下时，原版不再放它后面的元素。这里不知道地物放没放成，`parts` 把后面的也给出来，调用方要自己停。
 - 实体的 `Pos`、`UUID`、`block_pos` 和朝向由放置的一方改（`StructureTemplate.placeEntities`），这里只给转好的位置。
 - 箱子的 `LootTableSeed` 由放置的一方写。
+- 模板第一次用到才读，平均一个 2.7 ms（`bench.md`）：放在后台线程，或者进世界前先读好。
 
 ## 和别的代码重复的
 
