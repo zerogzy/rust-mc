@@ -64,6 +64,18 @@ release 客户端 `--offscreen --preset 上次 --config <临时目录>`，7 次�
 - Waddles 打开 `darkostoDefault`：五只企鹅都换成 darkosto 贴图。
 - 目录里生成了 5 个文件：`appleskin-client.toml`、`carryon-client.toml`、`carryon-common.toml`、`MouseTweaks.cfg`、`waddles-local.toml`。
 
+`place` 修好以后重拍：箱子在 (-1, 64, 0)，不再和玩家重叠。
+
+## 全量测试和展示清单（任务 8.3、8.4）
+
+合进 `45b0493`（mod-item-actions）以后，在 `afcca50` 上跑：
+
+- CI：运行 51572016027，release 编译和不读本机文件的测试都通过。
+- 本机：`tools/ci/test.ps1 -Local` 全部通过；`cargo build --release --workspace` 通过。
+- 展示清单 16 个视图都一次通过（退出码 0、有截图），截图逐张看过，没有不对的。画面里悬浮的草块和灰块别的分支也有，和本变更无关。
+- 没有新增要读本机文件的测试，清单不用改。
+- 这个提交以后只改了文档（本节、归档）。
+
 ## 有意和原件不一样的
 
 - `/carryon place` 没有空位时，原件掉一个装着内容的方块物品，这里掉方块和里面的东西各自的掉落物（引擎的物品装不了方块实体的数据）。

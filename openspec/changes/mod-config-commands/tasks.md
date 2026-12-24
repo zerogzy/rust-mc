@@ -61,8 +61,8 @@
 
 - [x] 8.1 主代理自查：场景对照表（每个场景对应哪个测试）、通读 `git diff main...HEAD` 找会崩、会坏存档、看得出来的问题，抽查配置项和注释与 jar 字节码一致，写 `review.md`；没做的写 `debt.md`。验证：对照表没有空格；采纳的问题都改完、单项测试通过。
 - [x] 8.2 端到端测试视图 `--ui-test config-commands`（D10）。验证：release 客户端 `--offscreen --preset 上次 --config <临时目录>` 跑完退出码 0，截图逐张看过，结果写进 `review.md`。
-- [ ] 8.3 合最新的 main，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`，同一个提交。新的读本机文件的测试先加进清单。验证：两半都全绿。
-- [ ] 8.4 端到端：`cargo build --release --workspace`；8.2 的视图和展示清单 16 个视图（`demo\run.ps1`）。验证：都跑完，截图逐张看过。
+- [x] 8.3 合最新的 main，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`，同一个提交。新的读本机文件的测试先加进清单。验证：两半都全绿。
+- [x] 8.4 端到端：`cargo build --release --workspace`；8.2 的视图和展示清单 16 个视图（`demo\run.ps1`）。验证：都跑完，截图逐张看过。
 - [x] 8.5 和 main 对照跑一次性能：`bench_hooks` 四项、客户端 `--bench`，写 `bench.md`。验证：没有哪项慢到 1.5 倍；有就先处理。
 - [ ] 8.6 归档变更，照 `docs/冲刺.md` 拿 `merge.lock` 合回 main、推送、删分支和 worktree。验证：origin/main 含合并提交，`openspec validate --specs --strict` 通过，锁文件已删。
 - [ ] 8.7 写收尾说明：做了什么、测试和性能结果、没做的、要用户定的事（单人玩家的权限等级）。验证：说明发给用户。
