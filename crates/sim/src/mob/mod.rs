@@ -1444,7 +1444,12 @@ impl Mobs {
         let (x, z) = (c.0 * 16 + self.n(16) as i32, c.1 * 16 + self.n(16) as i32);
         let climate = v.climate(x, z);
         let list = kind::locals(&climate, v.roof(x, z));
-        let mut k = self.n(list.iter().map(|l| l.1).sum());
+        // 模组把这个气候带的名单删空了（neoforge:remove_spawns）：不生成
+        let total = list.iter().map(|l| l.1).sum();
+        if total == 0 {
+            return;
+        }
+        let mut k = self.n(total);
         let mut kind = list[0].0;
         for &(n, weight) in list {
             if k < weight {

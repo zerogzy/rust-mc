@@ -6,25 +6,25 @@
 
 ## 1. 准备
 
-- [ ] 1.1 建 worktree，复制不进 git 的运行文件，首次整仓编译。验证：`git status` 干净，输出有 `Finished`。
-- [ ] 1.2 在没改过的 `ore.rs` 上算出基准哈希，写成单元测试常量（规格「不装模组时不变」）。验证：`cargo test -p world --lib ore::` 通过。
+- [x] 1.1 建 worktree，复制不进 git 的运行文件，首次整仓编译。验证：`git status` 干净，输出有 `Finished`。
+- [x] 1.2 在没改过的 `ore.rs` 上算出基准哈希，写成单元测试常量（规格「不装模组时不变」）。验证：`cargo test -p world --lib ore::` 通过。
 
 ## 2. 接口定义
 
-- [ ] 2.1 `Band` 挪到 `world::climate`，sim 原路径重新导出。验证：`cargo check --workspace --all-targets` 通过。
-- [ ] 2.2 `world::worldgen`、`world::generated`、`Terrain::stub`、`Registrar::feature_type`、`modapi` 导出、`modtest::testgen` 的定义，函数体先写 `todo!()`（design.md D1、D6、D8）。验证：同上。
-- [ ] 2.3 同时派三个子代理，各写一个场景测试文件（见开头）。验证：规格每个场景有一个测试或在开头写明的去处，能编译。
+- [x] 2.1 `Band` 挪到 `world::climate`，sim 原路径重新导出。验证：`cargo check --workspace --all-targets` 通过。
+- [x] 2.2 `world::worldgen`、`world::generated`、`Terrain::stub`、`Registrar::feature_type`、`modapi` 导出、`modtest::testgen` 的定义，函数体先写 `todo!()`（design.md D1、D6、D8）。验证：同上。
+- [x] 2.3 同时派三个子代理，各写一个场景测试文件（见开头）。验证：规格每个场景有一个测试或在开头写明的去处，能编译。
 
 ## 3. 地物、放置、矿石
 
-- [ ] 3.1 json 解析（D1）和单元测试：每种 `IntProvider`、`HeightProvider`、`RuleTest`、锚点各一例，写错的各报一次错。验证：`cargo test -p world --lib worldgen` 通过。
-- [ ] 3.2 放置、矿石、自定义地物、`column` 和 `unearth` 接线（D2～D5）。验证：`scenario_mod_worldgen` 里登记、json、修饰器、矿石、确定性的场景全过；1.2 的哈希不变。
-- [ ] 3.3 变异检查（确定性）：把每格的随机数改成按顺序取、把 `late` 去掉，各做一次。验证：各有测试失败，改回后通过。
+- [x] 3.1 json 解析（D1）和单元测试：每种 `IntProvider`、`HeightProvider`、`RuleTest`、锚点各一例，写错的各报一次错。验证：`cargo test -p world --lib worldgen` 通过。
+- [x] 3.2 放置、矿石、自定义地物、`column` 和 `unearth` 接线（D2～D5）。验证：`scenario_mod_worldgen` 里登记、json、修饰器、矿石、确定性的场景全过；1.2 的哈希不变。
+- [ ] 3.3 变异检查（确定性）：把每格的随机数改成按顺序取、把记着的地底方块（`keep`）去掉，各做一次。验证：各有测试失败，改回后通过。
 - [ ] 3.4 自查、提交。验证：`cargo test -p world`、`-p sim`、`-p modtest` 全过。
 
 ## 4. NeoForge 自带的群系修改器
 
-- [ ] 4.1 四种类型、标签、先加后删、自带矿的开关、空名单（D7）。验证：两个 sim 场景文件全过，原有的 `scenario_entity_spawns`、`scenario_waddles_spawn` 全过。
+- [x] 4.1 四种类型、标签、先加后删、自带矿的开关、空名单（D7）。验证：两个 sim 场景文件全过，原有的 `scenario_entity_spawns`、`scenario_waddles_spawn` 全过。
 - [ ] 4.2 Waddles 照 jar 核对：反编译 `PenguinSpawn$PenguinBiomeModifier`，逐条对 `mods/waddles/src/spawn.rs`。验证：结论写进 `review.md`；`jar_waddles` 通过。
 - [ ] 4.3 自查、提交。验证：`cargo test -p sim`、`-p waddles` 全过。
 
@@ -32,7 +32,7 @@
 
 先读 `docs/review-and-testing.md`「审查循环」的稳定性能审查必查项（存档格式）。
 
-- [ ] 5.1 `Generated` 的记录、存取，`Streamer`、`save.rs`、`session.rs` 接线（D6）。验证：`scenario_mod_worldgen_save` 全过，`Generated` 有写进去读回来一样的单元测试。
+- [x] 5.1 `Generated` 的记录、存取，`Streamer`、`save.rs`、`session.rs` 接线（D6）。验证：`scenario_mod_worldgen_save` 全过，`Generated` 有写进去读回来一样的单元测试。
 - [ ] 5.2 变异检查（存档）：读旧存档时不把改过的列算进去、写的时候不写新列，各做一次。验证：各有测试失败，改回后通过。
 - [ ] 5.3 自查、提交。验证：`cargo test -p world`、`-p client` 全过。
 

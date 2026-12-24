@@ -8,6 +8,11 @@
 - 没有群系，用五个气候带（`mod-entities` design.md D11）。
 - 存档只记玩家改过的方块，没改过的区块每次进游戏按种子重新生成。所以"旧区块不动"不是天然成立的，要另外记哪些区块生成过。
 
+- 用户 2026-12-24 晚定了冲刺之后的方向：底层恢复原版 26.3 的地形，真实地球地形移出去做成模组，数据包也要支持。所以这里分两类：
+  - **长期要用的**，格式和语义照 26.3 做准：地物类型的登记、`worldgen/feature/` 和 `placed_feature/` 的读取、`minecraft:ore`、放置修饰器、NeoForge 自带的群系修改器（D1、D7 的先加后删）。
+  - **临时的近似**，只为了在现在的地形上能跑，恢复原版地形时去掉，不多花工夫：群系和群系标签对到五个气候带（D7）、原版高度换到现在的地面深度和更深处的重复（D3）、`remove_features` 对到 `ore.rs` 的行。
+  临时的都在 `Band`、`Depth`、`ore::scatter` 的深层循环、`ore::rows_of` 这几处，不进接口。
+
 ## Goals / Non-Goals
 
 **Goals**：见 proposal.md。
@@ -61,7 +66,7 @@
 
 ### D3 高度
 
-原版的 y 换到引擎：`v ≤ 63` 时 `y = top − (63 − v) / squeeze`，`squeeze = 127 / clamp(top, 1, 127)`；`v > 63` 时 `y = top + (v − 63)`。`top` 是 A 列地面最低处，和 `ore.rs` 用的一样。`above_bottom` 从 −64 起，`below_top` 从 319 起，`relative_to_sea_level` 从 63 起（主世界）。换出来 y < 1 的不放。
+原版的 y 换到引擎：`v ≤ 63` 时 `y = top − (63 − v) / squeeze`，`squeeze = 127 / clamp(top, 1, 127)`；`v > 63` 时 `y = top + (v − 63)`。`top` 是 A 列地面最低处，和 `ore.rs` 用的一样。`above_bottom` 从 −64 起，`below_top` 从 319 起，`relative_to_sea_level` 从 63 起（主世界）。v < −64 的、换出来 y < 1 的不放（没有高度修饰器的在世界最底下 y = 0，自定义地物一般自己查地面高度）。
 
 `minecraft:ore` 另外照 `ore.rs` 的两条规矩：
 
@@ -80,7 +85,7 @@
 
 `WorldGenLevel::block` 读到的是地形本身（`Ground::block_at`，没有矿和植被）加上这一次 `place` 自己写过的格子；这样 A 的地物不管给哪一列算，读到的都一样。写的范围是 A 周围 3×3 列（原版 `ensureCanWrite`），超出的不写、返回 false。读要用到 B 周围 5×5 列的地形，只有装了自定义地物时才去取。
 
-步骤在 `vegetal_decoration` 之前的，在花草和树之前写；这一步和之后的，在树之后写。落在共用石头区段里的先记在 `Column::late` 里，`unearth` 时再放，不重跑模组代码。
+步骤在 `vegetal_decoration` 之前的，在花草之后、树之前写，顶掉那一格的花草；这一步和之后的，在树之后写。落在共用石头区段里的先记在 `Column::mods` 里，`unearth` 时再放，不重跑模组代码。
 
 模组的 `place` panic 时写一条错误日志（地物名、区块），panic 照常往外传，和事件处理器一样。
 

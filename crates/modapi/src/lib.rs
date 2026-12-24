@@ -54,5 +54,7 @@ pub use sim::hooks::{MobSnap, Payload};
 // mod-item-actions：物品的使用、吃完、提示文字，方块的旋转镜像（design.md D1、D5、D6、D8）
 pub use sim::item_use::{FinishUse, GRAY, HoverText, ItemUse};
 pub use sim::turn::{Mirror, Rotation};
+// mod-worldgen：地物类型（`Registrar::feature_type`，design.md D1）
+pub use world::worldgen::{Feature, FeatureCodec, FeatureLookup, RandomSource, WorldGenLevel};
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;
