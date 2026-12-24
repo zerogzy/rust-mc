@@ -238,7 +238,11 @@ pub struct Screen {
     choosing: bool,
     /// 手上拿着开的（工具箱）：快捷栏这一格动不了（ToolboxMenu.setBlockedSlot）。
     pub held: Option<usize>,
+    /// 开着的是模组的菜单（`Menu::Mod`）：格子和界面（mod-menus design.md D3）。
+    mod_menu: Option<Box<modmenu::ModMenu>>,
 }
+
+mod modmenu;
 
 const OUTSIDE: Option<usize> = None;
 
@@ -290,6 +294,7 @@ impl Screen {
             chosen: None,
             choosing: false,
             held: None,
+            mod_menu: None,
         };
         s.layout(gui_size);
         s
@@ -311,6 +316,7 @@ impl Screen {
         if let Menu::Device(p) = menu {
             s.panel = Some(Panel::new(p, block));
         }
+        s.mod_menu = modmenu::ModMenu::of_menu(menu);
         s.load(lv, block);
         s.layout(gui_size);
         s
@@ -322,9 +328,9 @@ impl Screen {
         self.bag = vec![None; 36];
     }
 
-    /// 模组方块实体的箱子界面（mod-item-blockentity design.md D7）：标题的翻译键（类型注册时给的）。不是模组方块实体时是 None。
+    /// 模组方块实体的箱子界面（mod-item-blockentity design.md D7）、模组菜单：标题的翻译键（类型注册时给的）。不是模组方块实体时是 None。
     pub(crate) fn mod_title(&self) -> Option<&'static str> {
-        if !matches!(self.menu, Some(Menu::Chest(..))) {
+        if !matches!(self.menu, Some(Menu::Chest(..) | Menu::Mod(..))) {
             return None;
         }
         sim::block_entity::of_state(reg().default_of(self.block)?).map(|t| t.ty.title)
@@ -339,7 +345,7 @@ impl Screen {
     fn boxes(&self) -> Vec<IVec3> {
         match self.menu {
             Some(Menu::Chest(a, b)) => [Some(a), b].into_iter().flatten().collect(),
-            Some(Menu::Furnace(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Cage(p) | Menu::Device(p)) => vec![p],
+            Some(Menu::Furnace(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Cage(p) | Menu::Device(p) | Menu::Mod(p, _)) => vec![p],
             _ => vec![],
         }
     }
@@ -789,6 +795,12 @@ impl Screen {
     }
 
     fn place(&mut self, gui: (f32, f32)) {
+        if let Some(m) = &self.mod_menu {
+            let (w, h, slots) = m.layout();
+            (self.w, self.h, self.slots) = (w, h, slots);
+            (self.left, self.top) = (((gui.0 - w) / 2.0).floor(), ((gui.1 - h) / 2.0).floor());
+            return;
+        }
         if self.menu.is_some() {
             let (w, h, mut v, [x0, y]) = match &self.panel {
                 Some(p) => p.layout(),
@@ -1026,6 +1038,7 @@ impl Screen {
     fn max_for(&self, r: SlotRef, id: BlockId) -> u8 {
         match r {
             SlotRef::Armor(_) | SlotRef::Curio(_) => 1,
+            SlotRef::Box(k) if let Some(m) = &self.mod_menu => m.max(k, id),
             SlotRef::Box(k) if matches!(self.menu, Some(Menu::Device(_))) => {
                 self.panel.as_ref().and_then(|p| p.slot_max(k)).map_or(max_stack(id), |m| m.min(max_stack(id)))
             }
@@ -1039,6 +1052,7 @@ impl Screen {
             SlotRef::Armor(2) if Some(id) == reg().item("elytra") || sim::backpack::is_backpack(id) => true,
             SlotRef::Armor(k) => crate::warborn::fits_armor(k, id),
             SlotRef::Curio(k) => curio::fits(k, id),
+            SlotRef::Box(k) if let Some(m) = &self.mod_menu => m.may_place(k, id, self.bag.len()),
             SlotRef::Box(k) => match self.menu {
                 Some(Menu::Furnace(_)) => k == 0 || k == 1 && (rules().fuel(id) > 0 || Some(id) == reg().item("bucket")),
                 Some(Menu::Crafter(_)) => self.data[0] >> k & 1 == 0,
@@ -1199,6 +1213,9 @@ impl Screen {
 
     /// InventoryMenu.quickMoveStack 的目标范围（菜单槽号，左闭右开，是否倒序）。
     fn quick_ranges(&self, i: usize, id: BlockId) -> Vec<(usize, usize, bool)> {
+        if let Some(m) = &self.mod_menu {
+            return m.quick_ranges(i, id);
+        }
         if self.menu.is_none() {
             let own = Self::own_ranges(i);
             // 护甲先穿到空着的那个盔甲格（InventoryMenu.quickMoveStack：第 8 − 格子号），能戴的再往饰品栏放（CuriosMenu.quickMoveStack）
@@ -2246,6 +2263,9 @@ impl Screen {
         if let Some(p) = &mut self.panel {
             return p.draw(gui, cv, l, t, (mx, my));
         }
+        if self.mod_menu.is_some() {
+            return self.draw_mod_menu(gui, cv);
+        }
         let furnace = if ["blast_furnace", "smoker"].contains(&self.block) { self.block } else { "furnace" };
         let (tex, title) = match menu {
             Menu::Chest(_, b) => match self.block {
@@ -2264,7 +2284,7 @@ impl Screen {
             Menu::Dispenser(_) => ("dispenser", if self.block == "dropper" { "container.dropper" } else { "container.dispenser" }),
             Menu::Crafter(_) => ("crafter", "container.crafter"),
             Menu::Cage(_) => ("chicken_cage", "farm.gui.chicken_cage"),
-            Menu::Print(_) | Menu::Device(_) | Menu::Computer(_) | Menu::Paint(_) | Menu::Name(_) | Menu::Pack(_) | Menu::Text(_) | Menu::Config(_) | Menu::Cc(..) => return,
+            Menu::Print(_) | Menu::Device(_) | Menu::Computer(_) | Menu::Paint(_) | Menu::Name(_) | Menu::Pack(_) | Menu::Text(_) | Menu::Config(_) | Menu::Cc(..) | Menu::Mod(..) => return,
             Menu::Anvil(_) | Menu::Sign(..) => ("anvil", "container.repair"),
         };
         if let Some(r) = gui.tex(&format!("gui/container/{tex}")) {

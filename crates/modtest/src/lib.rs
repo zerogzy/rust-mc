@@ -38,6 +38,7 @@ pub mod testfood;
 pub use testfood::{clear_tonic_calls, tonic_calls};
 pub use testmod::{COUNTER, Call, SAVES, SCRATCH, calls, clear_calls, counter, saves, scratch, toggle_also_sets};
 pub mod testbe;
+pub mod testmenu;
 
 use glam::{DVec3, IVec3};
 use sim::behavior::Plain;
@@ -109,6 +110,7 @@ fn init_a(r: &mut Registrar) {
     testmod::register(r);
     testfood::register(r);
     testbe::register(r);
+    testmenu::register(r);
 }
 
 fn init_b(r: &mut Registrar) {

@@ -143,7 +143,7 @@ impl BlockCtx<'_, '_> {
     /// `pos` 不是带模组方块实体的方块时什么也不做（写一条警告）。
     pub fn open_container(&mut self, pos: IVec3) {
         if of_state(self.e.get(pos)).is_some() {
-            self.e.open_menu = Some(pos);
+            self.e.open_menu = Some(crate::uses::Menu::Chest(pos, None));
         } else {
             world::log::warn(format!("open_container：({},{},{}) 不是带模组方块实体的方块，不打开", pos.x, pos.y, pos.z));
         }

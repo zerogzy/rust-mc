@@ -20,6 +20,7 @@ pub mod item;
 pub mod item_behavior;
 pub mod level;
 pub mod map;
+pub mod menu;
 pub mod mob;
 pub mod piston;
 pub mod place;

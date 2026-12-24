@@ -51,5 +51,7 @@ pub use sim::mob::Mob;
 pub use sim::vitals::Cause;
 // mod-interaction-events：世界访问的命令、客户端到服务端的消息（design.md D11、D12）
 pub use sim::hooks::{MobSnap, Payload};
+// mod-menus：菜单类型（design.md D1）
+pub use sim::menu::{MenuKey, MenuSlot, MenuType, MenuTypes, MoveTo, QuickMoveFn, SlotAt};
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;

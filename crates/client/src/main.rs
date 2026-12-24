@@ -92,6 +92,8 @@ mod scenario_world_access;
 mod scenario_interaction_events_items;
 #[cfg(test)]
 mod scenario_mod_payloads;
+#[cfg(test)]
+mod scenario_mod_menus;
 mod modkeys;
 mod sound;
 mod inventory;
@@ -5501,7 +5503,8 @@ impl App {
             let s = self.camera.lv.entities.get(&p).and_then(|b| b.sign.as_deref());
             g.sign = Some(gui::sign::SignEdit::new(p, back, id, s));
         } else {
-            g.screen = Some(gui::screen::Screen::block(m, id, &self.camera.lv, g.size, &self.options.recipe_book));
+            let Some(sc) = gui::screen::Screen::try_block(m, id, &self.camera.lv, g.size, &self.options.recipe_book) else { return };
+            g.screen = Some(sc);
             interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| e.view(&m, true));
         }
         self.camera.release_all();

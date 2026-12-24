@@ -441,9 +441,9 @@ impl Edits<'_> {
         if r == InteractionResult::TryEmptyHand && h.hotbar.is_some() {
             r = b.use_without_item(&mut c, id, u.pos, &player, hit);
         }
-        // 行为调了 open_container（Player.openMenu）：打开现有的箱子界面（mod-item-blockentity design.md D7）
-        if let Some(q) = self.open_menu.take() {
-            return Did::Open(crate::uses::Menu::Chest(q, None));
+        // 行为调了 open_container、open_menu（Player.openMenu）
+        if let Some(m) = self.open_menu.take() {
+            return Did::Open(m);
         }
         if r.consumes_action() { Did::Done } else { Did::Pass }
     }

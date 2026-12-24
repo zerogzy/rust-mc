@@ -542,6 +542,8 @@ impl ClientRegistrar for Registrar<'_> {
 pub mod model;
 /// 实体渲染器的登记和渲染状态（mod-entities design.md D9）。
 pub mod entity;
+/// 菜单的界面（mod-menus design.md D3）。
+pub mod menu;
 
 #[cfg(test)]
 mod tests {
