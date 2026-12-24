@@ -1252,7 +1252,7 @@ impl App {
                 // 界面试玩、演示（mod-client-events D9）：试玩在 ui_play.rs 里每帧走，这里只装演示模组
                 "ui-demo" => self.ui_demo_start(),
                 m if m.starts_with("ui-play:") => {}
-                // 兼容桥（compat-bridge）：bridge:show、bridge-play:<trapdoor|path>
+                // 兼容桥（compat-bridge）：bridge:show、bridge-play:<trapdoor|path|eat>
                 "bridge:show" => self.bridge_show(),
                 m if m.starts_with("bridge-play:") => self.bridge_play_start(&m["bridge-play:".len()..]),
                 // 指令试玩（mod-config-commands 8.2）：config-commands:<hint|place|clear>

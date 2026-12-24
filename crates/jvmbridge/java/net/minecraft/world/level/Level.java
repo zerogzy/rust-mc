@@ -5,6 +5,7 @@ import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
+import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.damagesource.DamageSources;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.Block;
@@ -83,7 +84,52 @@ public abstract class Level implements LevelAccessor {
 
     @Override
     public void addParticle(ParticleOptions particle, double x, double y, double z, double xd, double yd, double zd) {
-        Todo.once("Level.addParticle");
+        String id = particleId(particle);
+        if (id != null) {
+            // 数量 0：只放一个，后面三个数当速度
+            Native.particles(id, -1, x, y, z, 0, xd, yd, zd, 1.0);
+        }
+    }
+
+    /** 粒子在引擎里的 id；带参数的、模组自己的还不行，写一条警告、返回 null。 */
+    @Extra
+    protected static String particleId(ParticleOptions particle) {
+        String id = particle.rmcId();
+        if (id == null) {
+            Todo.once("粒子 " + particle.getClass().getName());
+        }
+        return id;
+    }
+
+    public void explode(Entity source, double x, double y, double z, float r, ExplosionInteraction blockInteraction) {
+        Native.explode(x, y, z, r, blockInteraction.ordinal());
+    }
+
+    /** 引擎的爆炸还不会点火。 */
+    public void explode(Entity source, double x, double y, double z, float r, boolean fire, ExplosionInteraction blockInteraction) {
+        if (fire) {
+            Todo.once("会点火的爆炸（按不点火的炸）");
+        }
+        this.explode(source, x, y, z, r, blockInteraction);
+    }
+
+    public enum ExplosionInteraction implements StringRepresentable {
+        NONE("none"),
+        BLOCK("block"),
+        MOB("mob"),
+        TNT("tnt"),
+        TRIGGER("trigger");
+
+        private final String id;
+
+        ExplosionInteraction(String id) {
+            this.id = id;
+        }
+
+        @Override
+        public String getSerializedName() {
+            return this.id;
+        }
     }
 
     public DamageSources damageSources() {

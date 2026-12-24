@@ -6,9 +6,13 @@
 //! - 桥的 Java 那一半在 `java/`：`rmc/bridge/` 是桥本身，`net/` 是自己写的 26.3、NeoForge 同名类。
 //! - 两边只传编号（design.md D1）；Java 调 Rust 的方法都在 `rmc.bridge.Native`（[`native`]）。
 
+mod act;
 mod block;
 mod classes;
+mod config;
 mod context;
+mod event;
+mod item;
 pub mod java_home;
 mod native;
 mod register;
@@ -112,6 +116,11 @@ pub fn load(jars: &mut Jars, ported: &[&str], o: &Options) -> Vec<&'static ModDe
 
 /// 走桥的模组和它 jar 的版本。
 static MODS: Mutex<Vec<(&str, &str)>> = Mutex::new(Vec::new());
+
+/// 是不是第一个装上的：对全部走桥的模组只做一次的事由它登记。
+fn is_first(id: &str) -> bool {
+    MODS.lock().unwrap_or_else(|e| e.into_inner()).first().is_some_and(|m| m.0 == id)
+}
 
 fn version_of(id: &str) -> &'static str {
     MODS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|m| m.0 == id).map_or("", |m| m.1)

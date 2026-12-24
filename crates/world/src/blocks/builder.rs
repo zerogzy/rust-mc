@@ -250,6 +250,8 @@ pub struct ItemProps {
     pub food: Option<FoodProps>,
     /// 吃多少秒（`Consumable.consumeSeconds`），默认 1.6。
     pub consume_seconds: f32,
+    /// 喝的（`ItemUseAnimation.DRINK`）：喝的声音、没有碎屑；默认是吃的。
+    pub drink: bool,
     /// 吃完换成的物品（`usingConvertsTo`），完整 id；所有模组注册完以后解析，解析不到时启动失败。
     pub using_converts_to: Option<Identifier>,
     /// 当燃料烧多少刻（`cooking_fuel`），0 = 不当燃料。
@@ -283,12 +285,14 @@ pub struct ItemFood {
     pub food: FoodProps,
     /// 刻数 = 秒数 × 20 取整（`Consumable.consumeTicks`）。
     pub ticks: u32,
+    /// 喝的。
+    pub drink: bool,
     pub converts_to: Option<BlockId>,
 }
 
 impl Default for ItemProps {
     fn default() -> Self {
-        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, using_converts_to: None, fuel: 0 }
+        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, using_converts_to: None, fuel: 0 }
     }
 }
 
@@ -324,6 +328,12 @@ impl ItemProps {
     /// `Consumable.Builder.consumeSeconds`。
     pub fn consume_seconds(mut self, s: f32) -> Self {
         self.consume_seconds = s;
+        self
+    }
+
+    /// `Consumable.Builder.animation(ItemUseAnimation.DRINK)`：喝的。
+    pub fn drink(mut self) -> Self {
+        self.drink = true;
         self
     }
 
@@ -782,7 +792,7 @@ impl Builder {
             }
         };
         let class = if block.is_some() { "BlockItem" } else { "Item" };
-        let food = props.food.map(|food| ItemFood { food, ticks: (props.consume_seconds * 20.0) as u32, converts_to: None });
+        let food = props.food.map(|food| ItemFood { food, ticks: (props.consume_seconds * 20.0) as u32, drink: props.drink, converts_to: None });
         if let Some(to) = props.using_converts_to {
             self.converts.push((r.items.len(), to));
         }

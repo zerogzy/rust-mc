@@ -264,6 +264,11 @@ impl BlockCtx<'_, '_> {
         self.e.lv.time
     }
 
+    /// 交出一条命令，这一刻里执行（和事件处理器交出的走同一条路，compat-bridge-2 design.md D5）。
+    pub fn cmd(&mut self, c: crate::hooks::Cmd) {
+        self.e.lv.events.push(crate::level::Event::Cmd(c));
+    }
+
     /// 随机数 0..n（26.3 `RandomSource.nextInt(n)`）。
     pub fn random(&mut self, n: i32) -> i32 {
         self.e.lv.int(n)

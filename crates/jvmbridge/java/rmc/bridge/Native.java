@@ -62,7 +62,14 @@ public final class Native {
     static native int[] registerBlock(String path, String chain, int overrides, String[] propNames, String[][] propValues, int[] defaults,
             float[] nums, int[] ints, String[] strings, int[] states, float[][] shapes);
 
-    static native int registerItem(String path, int block, int maxStack, int durability, boolean blockDescription);
+    /**
+     * 返回背包编号，注册不上是 -1。
+     *
+     * @param ints 放下的方块的第一个状态或 -1、堆叠数、耐久、名字用不用方块的、重写了哪些方法、能不能吃、营养、随时能吃、是喝的
+     * @param nums 饱和系数、吃几秒
+     * @param convertsTo 吃完换成的物品的 id，不换是空的
+     */
+    static native int registerItem(String path, int[] ints, float[] nums, String convertsTo);
 
     static native void registerTab(String path, String title, int icon, int[] items);
 
@@ -114,6 +121,80 @@ public final class Native {
     public static native boolean creative();
 
     public static native boolean sneaking();
+
+    // ---- 命令（compat-bridge-2 design.md D8），引擎在回调做完以后按先后执行 ----
+    /** LivingEntity.addEffect。target：-1 是玩家，别的是生物的编号。引擎没有这个效果时返回 false。 */
+    public static native boolean addEffect(int target, String effect, int duration, int amplifier, boolean visible, boolean icon);
+
+    public static native boolean removeEffect(int target, String effect);
+
+    /** 去掉玩家身上全部的效果；本来就没有时返回 false。 */
+    public static native boolean clearEffects();
+
+    /** 玩家身上这种效果的 [剩几刻, 等级]，没有是 null。 */
+    public static native int[] effect(String effect);
+
+    /** 玩家着火几秒。 */
+    public static native void fire(int seconds);
+
+    /** 玩家的冻结刻数。 */
+    public static native void freeze(int ticks);
+
+    /** 扣玩家的血。 */
+    public static native void damage(float amount);
+
+    /** 快捷栏上方的提示。 */
+    public static native void message(String text);
+
+    /** Level.explode。interaction 是 Level.ExplosionInteraction 的序号。 */
+    public static native void explode(double x, double y, double z, float power, int interaction);
+
+    /** ServerLevel.sendParticles。color 是 0xRRGGBB，-1 是没有。 */
+    public static native void particles(
+            String particle, int color, double x, double y, double z, int count, double xDist, double yDist, double zDist, double speed);
+
+    /** EntityType.spawn(level, pos, MOB_SUMMONED)。 */
+    public static native void spawnMob(String type, int x, int y, int z);
+
+    /** 从世界里拿走一只生物。 */
+    public static native void removeMob(int id);
+
+    /** 玩家的 [x, y, z, 血量, 黄心, 饥饿值, 饱和, yaw, pitch, 着火, 冻结, 在地上 0/1]；方块的回调里是 null。 */
+    public static native double[] playerNums();
+
+    // ---- 配置（compat-bridge-2 design.md D4） ----
+    /** 注册时依次重放一份声明：注释、进分类、退分类、一项，最后 configDone。 */
+    public static native void configComment(String text);
+
+    public static native void configPush(String path);
+
+    public static native void configPop();
+
+    /**
+     * 声明一项，返回编号。
+     *
+     * @param kind 见 ModConfigSpec 的常量
+     * @param type 0 布尔、1 整数、2 长整数、3 双精度、4 文字
+     * @param more 范围的两头，或者允许的值
+     * @param checked 有校验函数，引擎用 ModConfigSpec.rmcTest 问
+     */
+    public static native int configValue(int kind, int type, String path, String[] defaults, String[] more, boolean checked);
+
+    /** type 是 ModConfig.Type 的序号。 */
+    static native void configDone(int type, String fileName);
+
+    /** 读完文件以后第 index 项的值，列表是每个元素一段。 */
+    public static native String[] configRead(int index);
+
+    // ---- 物品的 super（compat-bridge-2 design.md D7） ----
+    /** 吃完的默认结算：饥饿值、饱和、数量减 1。不在吃完的回调里时返回 false、什么都不做。 */
+    public static native boolean superFinish();
+
+    /** 开始吃手上的东西，返回值同 Callbacks.use；不在用物品的回调里时是 0。 */
+    public static native int superUseItem();
+
+    /** Success.heldItemTransformedTo：用完以后手上换成它，item 是 -1 时换成空的。 */
+    public static native void transformHeld(int item, int count, int damage);
 
     // ---- super：引擎里原版类的行为（design.md D8） ----
     /** 返回值同 Callbacks.use。withItem 为真是 useItemOn，假是 useWithoutItem。用的是当前这次右键的参数。 */

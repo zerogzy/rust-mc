@@ -18,12 +18,12 @@ public class BlockPlaceContext extends UseOnContext {
     @Extra
     public BlockPlaceContext(
             BlockHitResult hit, BlockPos pos, boolean replaceClicked, float yaw, float pitch, boolean sneaking, ItemStack stack) {
-        super(ServerLevel.INSTANCE, Player.INSTANCE, stack.rmcHand() == 1 ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND, stack, hit);
+        super(ServerLevel.INSTANCE, Player.rmcCurrent(), stack.rmcHand() == 1 ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND, stack, hit);
         this.placePos = pos;
         this.replaceClicked = replaceClicked;
         this.sneaking = sneaking;
-        Player.INSTANCE.setYRot(yaw);
-        Player.INSTANCE.setXRot(pitch);
+        this.getPlayer().setYRot(yaw);
+        this.getPlayer().setXRot(pitch);
     }
 
     @Override

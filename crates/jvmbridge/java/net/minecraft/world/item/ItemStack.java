@@ -45,6 +45,14 @@ public final class ItemStack implements TypedInstance<Item> {
         return this.hand;
     }
 
+    /** 引擎改过手里这一叠以后，把数量和磨损读回来。 */
+    @Extra
+    public void rmcRefresh() {
+        int[] now = Native.held(this.hand);
+        this.count = now[0] < 0 ? 0 : now[1];
+        this.damage = now[2];
+    }
+
     public boolean isEmpty() {
         return this == EMPTY || this.item == Items.AIR || this.count <= 0;
     }
@@ -140,9 +148,7 @@ public final class ItemStack implements TypedInstance<Item> {
         }
         if (this.hand >= 0) {
             Native.hurtHeld(this.hand, amount);
-            int[] left = Native.held(this.hand);
-            this.count = left[0] < 0 ? 0 : left[1];
-            this.damage = left[2];
+            this.rmcRefresh();
         } else {
             this.damage += amount;
             if (this.damage >= this.getMaxDamage()) {
@@ -167,6 +173,10 @@ public final class ItemStack implements TypedInstance<Item> {
             value = this.getMaxDamage();
         } else if (this.isDamageableItem() && type == DataComponents.DAMAGE) {
             value = this.damage;
+        } else if (type == DataComponents.FOOD) {
+            value = this.item.properties.food;
+        } else if (type == DataComponents.CONSUMABLE) {
+            value = this.item.properties.consumable();
         }
         return (T) value;
     }
