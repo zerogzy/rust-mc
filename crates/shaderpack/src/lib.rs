@@ -17,6 +17,7 @@ pub mod pp;
 pub mod programs;
 pub mod props;
 pub mod shader_props;
+pub mod plan;
 pub mod source;
 pub mod translate;
 pub mod uniforms;
