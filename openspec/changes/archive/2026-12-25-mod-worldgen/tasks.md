@@ -46,8 +46,8 @@
 - [x] 7.1 场景对照表写在 `review.md` 开头。验证：条数和规格一样，没有空着的。
 - [x] 7.2 自查一次：测试没被削弱；通读 `git diff origin/main...HEAD` 找会崩、卡死、坏存档、展示时看得出来的问题。这三类返工，其余记 `debt.md`。验证：每条有结论。
 - [x] 7.3 写 `debt.md`（Non-Goals 13 条、实施时记下的、欠着的性能验收）；`docs/总纲/计划.md`「进度」加一行；`modapi` 文档；踩坑单独提交。验证：13 条都在。
-- [ ] 7.4 拿 `merge.lock`，`git merge origin/main`，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`。推之前看 `git log --stat origin/main..HEAD`。验证：两半在同一个提交上全过。
-- [ ] 7.5 端到端：`cargo build --release --workspace`，跑 `worldgen:ore`、`worldgen:pillar`（带 `testmods` 编的）和展示清单 16 个视图（`demo\run.ps1`），逐张看截图。验证：退出码都是 0，画面符合规格，没有个人信息。
+- [x] 7.4 拿 `merge.lock`，`git merge origin/main`，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`。推之前看 `git log --stat origin/main..HEAD`。验证：两半在同一个提交上全过。
+- [ ] 7.5 端到端：`cargo build --release --workspace`，跑 `worldgen:ore`、`worldgen:pillar`（带 `testmods` 编的）和展示清单 16 个视图（`demo\run.ps1`），逐张看截图。验证：退出码都是 0，画面符合规格，没有个人信息。 （两个 worldgen 视图跑过、看过；16 个展示视图没跑，用户 2026-12-25 定了由规划会话在 main 上统一跑，见 debt.md）
 - [x] 7.6 性能记一次：`bench_worldgen`、`bench_hooks` 四项（钉 P 核）、客户端 `--offscreen --bench 10 --preset 上次`，和 main 的记录比，写进 `bench.md`。验证：每项有数字，1.5 倍以上的处理掉。
-- [ ] 7.7 归档，照 `docs/冲刺.md` 合回 main 并推送，删分支、锁、worktree。验证：`git log --first-parent -1 origin/main` 是这次合并。
-- [ ] 7.8 收尾说明：做了什么、砍了什么、`debt.md` 要点、要用户定的事。验证：四样都有。
+- [x] 7.7 归档，照 `docs/冲刺.md` 合回 main 并推送，删分支、锁、worktree。验证：`git log --first-parent -1 origin/main` 是这次合并。
+- [x] 7.8 收尾说明：做了什么、砍了什么、`debt.md` 要点、要用户定的事。验证：四样都有。
