@@ -216,3 +216,9 @@ main 上还没有；`change/mod-client-ui` 分支上有（c43c0ee：`Registrar::
 - Waddles 数值和 jar 字节码抽查（javap 读 0.15.0 的 jar）：`PenguinRegistry` 的 0.4×0.95、追踪 64、眼高 0.9；`AdeliePenguinEntity` 的 Goal 和参数（Float、Panic 1.5、Breed 0.8、AvoidEntity 北极熊 6/1.0/1.2、Tempt 1.0、FollowParent 1.1、Stroll 1.0、LookAtPlayer 6、RandomLookAround）和属性 8.0、0.16；`PenguinModel` 的 8 个零件（贴图偏移、方块、位置、旋转、两处 `mirror`）和 `setupAnim` 的常数（幼体头和喙 y+1.5、z−1.5，1.3324、1.4、6.0、1.2、π、0.6662）；`PenguinRenderer` 的贴图名（adelie、adelie_child 和几个按名字的）和影子 0.5。结论：都对得上。
 
 只改三类（会崩、坏存档、展示看得出）：本次自查没有要改的；顺手修的三处（modjar 表头、模组物品语言键、方块面暂存区）在发现时已经各自提交。
+
+## 14.5 全量测试、14.6 端到端
+
+- 14.4：合进 mod-item-blockentity（ace12be）和 mod-client-ui（b0ce8fd），冲突都是两边并列；`cargo build --workspace --all-targets` 没有 unreachable pattern、non_snake_case 警告。
+- 14.5 CI：`b0ce8fd47c0820c30d7680f0f58138e20612c10a` 的运行 51470580100，success（合 mod-client-ui 之前的 `8d50cc7` 也跑过一次 success）。本机：`pwsh tools/ci/test.ps1 -Local` 全部通过；`jar_waddles` 3 个（1.17 秒）、`jar_waddles_sounds` 1 个（0.17 秒）、`scenario_waddles::jar_` 1 个都实际跑了。合进 mod-item-blockentity 后第一次跑时 `scenario_ls_spooky_foods::模型贴图和名字从jar读` 失败，原因是本 worktree 的 `run/mods/` 里没有 Spooky Foods 的 jar；照 14.5 从 `rust-mc-wt\jars\` 复制进来后通过。
+- 14.6：release（09:18 编）带 `--offscreen --preset 上次` 跑 `mobs`、`carry:beast`、`entities:show`、`entities-play:tab|egg|tempt|hit`，看了全部截图。`mobs` 第一次加载用了 6.2 秒、错过第 60 刻的截图超时（mod-client-ui 记的那条踩坑），重跑一次加载 0.63 秒通过。原有生物和以前一样；6 只企鹅的姿势、成体幼体比例（幼体头大身子小、贴图灰）、走到一半的鳍张开脚一前一后、倒下变红都对；刷怪蛋页第 23 格是企鹅蛋，图标不是缺失贴图，提示"阿德利企鹅刷怪蛋"；用蛋放出 1 只 8 血；拿鳕鱼两只跟到 2.4 格、喂了生出 1 只小企鹅；打一下剩 2 血逃开，打死倒下、掉落物 0 个。截图里没有紫黑格子，没有用户信息。
