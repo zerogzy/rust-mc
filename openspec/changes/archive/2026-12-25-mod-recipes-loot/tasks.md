@@ -55,5 +55,5 @@
 - [x] 7.6 端到端：本机 `cargo build --release --workspace`，跑展示清单 `rust-mc-wt\demo\run.ps1`，逐张看截图。兼容桥已合回的，加拍一张放着安山岩的切石机。验证：退出码 0，截图符合规格。
 - [x] 7.7 和 main 对照跑一次性能（`bench_hooks` 四项、客户端 `--bench`），写进 `bench.md`。验证：没有一项慢到 1.5 倍；有就当场处理。
 - [x] 7.8 踩坑记录，有就单独提交。验证：`lessons.md`、`lessons-summary.md` 都改了，或者没有要记的。
-- [ ] 7.9 归档，`git merge --no-ff` 合回 main，推送，删分支，删 `merge.lock`。验证：`origin/main` 含合并提交。
-- [ ] 7.10 收尾说明：做了什么、砍了什么、要用户定的事。验证：三样都有。
+- [x] 7.9 归档，`git merge --no-ff` 合回 main，推送，删分支，删 `merge.lock`。验证：`origin/main` 含合并提交。
+- [x] 7.10 收尾说明：做了什么、砍了什么、要用户定的事。验证：三样都有。
