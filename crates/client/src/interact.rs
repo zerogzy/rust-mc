@@ -1126,8 +1126,8 @@ impl Interact {
                     if x.result == InteractionResult::Success {
                         self.events.push(Event::Swing);
                     }
-                    if let Some(q) = x.open {
-                        self.events.push(Event::Open(Menu::Chest(q, None)));
+                    if let Some(m) = x.open {
+                        self.events.push(Event::Open(m));
                     }
                     return true;
                 }
@@ -1669,7 +1669,7 @@ impl Interact {
                             meal = eat_mod(*hand.held, off);
                         }
                         match x.result {
-                            InteractionResult::Success | InteractionResult::Consume => return Some(x.open.map_or(Did::Done, |q| Did::Open(Menu::Chest(q, None)))),
+                            InteractionResult::Success | InteractionResult::Consume => return Some(x.open.map_or(Did::Done, Did::Open)),
                             InteractionResult::Fail => return None,
                             InteractionResult::Pass | InteractionResult::TryEmptyHand => {}
                         }
@@ -1769,7 +1769,7 @@ impl Interact {
                     if !x.result.consumes_action() {
                         return Some(Did::Pass);
                     }
-                    return Some(x.open.map_or(Did::Done, |q| Did::Open(Menu::Chest(q, None))));
+                    return Some(x.open.map_or(Did::Done, Did::Open));
                 }
                 // UnfinishedSkewerItem.use：潜行拆开；不潜行时穿满 3 块的变秘制串
                 if s.name() == "unfinished_skewer" {

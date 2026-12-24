@@ -121,8 +121,8 @@ impl<'a> ItemUse<'a> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Used {
     pub result: InteractionResult,
-    /// 行为打开了这一格的容器（`BlockCtx::open_container`）。
-    pub open: Option<IVec3>,
+    /// 行为打开的界面（`BlockCtx::open_container`、`open_menu`）。
+    pub open: Option<crate::uses::Menu>,
     /// 开始吃手上的东西。
     pub eat: bool,
 }
