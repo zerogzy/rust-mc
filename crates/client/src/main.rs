@@ -36,6 +36,7 @@ mod projector;
 mod hooks;
 mod modclient;
 mod modworld;
+mod modblockentity;
 mod panel;
 mod timeline;
 mod stars;
@@ -94,6 +95,10 @@ mod scenario_interaction_events_items;
 mod scenario_mod_payloads;
 #[cfg(test)]
 mod scenario_mod_menus;
+#[cfg(test)]
+mod scenario_mod_block_entity;
+#[cfg(test)]
+mod scenario_mod_block_entity_renderer;
 mod modkeys;
 mod sound;
 mod inventory;
@@ -1578,6 +1583,7 @@ impl App {
                     let pl = &self.camera.player;
                     (s.pos, pl.y_body_rot_o + (pl.y_body_rot - pl.y_body_rot_o) * pt)
                 }), |x, y, z| st.light_at(x, y, z));
+                modblockentity::emit(&mut entities, &self.camera.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 live::thrown(&mut entities, &self.camera.lv, cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 // 沉浸原油 ProjectorItem.ClientRenderHandler：快捷栏 / 副手上的投影仪
                 {

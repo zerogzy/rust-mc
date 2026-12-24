@@ -18,7 +18,8 @@ use sim::hooks::{ModDef, Registrar};
 use sim::item::Stack;
 use sim::menu::{MenuKey, MenuSlot, MenuType, MoveTo};
 use world::BlockId;
-use world::blocks::{BlockProps, ItemProps};
+use sim::capability::ComparatorCtx;
+use world::blocks::{BlockProps, ItemProps, StateView};
 
 /// 界面 `bin` 的贴图。
 pub const BIN_TEXTURE: &str = "minecraft:textures/gui/container/dispenser.png";
@@ -30,6 +31,13 @@ impl BlockBehaviour for Opens {
     fn use_without_item(&self, c: &mut BlockCtx, _state: BlockId, pos: IVec3, _player: &Player, _hit: Hit) -> InteractionResult {
         c.open_menu(pos, self.0);
         InteractionResult::Success
+    }
+    /// 比较器按容器算（没有方块实体的 `lost_menu` 读到 0）。
+    fn has_analog_output_signal(&self, _: &StateView) -> bool {
+        true
+    }
+    fn get_analog_output_signal(&self, c: &ComparatorCtx, _: BlockId, pos: IVec3, _: usize) -> u8 {
+        c.signal_from_container(pos)
     }
 }
 
@@ -68,7 +76,7 @@ pub(crate) fn register(r: &mut Registrar) {
 
     let bin = r.block("bin", BlockProps::of(), Opens(bin_key));
     r.block_item(bin, ItemProps::of());
-    r.block_entity("bin", BlockEntityType::new(vec![bin], 9, "container.rmc_test_a.bin").opened(crate::testbe::note_open).closed(crate::testbe::note_close));
+    r.block_entity("bin", BlockEntityType::new(vec![bin], 9, "container.rmc_test_a.bin").opened(crate::testbe::note_open).closed(crate::testbe::note_close).ticker(crate::testcap::tick_bin).data::<crate::testcap::BinData>().copies_name());
 
     let no_screen = r.block("no_screen", BlockProps::of(), Opens(hidden));
     r.block_item(no_screen, ItemProps::of());

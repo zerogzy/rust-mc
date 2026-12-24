@@ -1599,12 +1599,12 @@ impl Edits<'_> {
         let f = facing_of(id);
         let q = p + vec(f);
         let qid = self.get(q);
-        if let Some(v) = self.analog(qid, q) {
+        if let Some(v) = self.analog(qid, q, world::blocks::opposite(f)) {
             return v;
         }
         if crate::place::conductor(qid) {
             let r = q + vec(f);
-            if let Some(v) = self.analog(self.get(r), r) {
+            if let Some(v) = self.analog(self.get(r), r, world::blocks::opposite(f)) {
                 return v;
             }
         }

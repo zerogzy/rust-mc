@@ -17,6 +17,10 @@ use world::BlockId;
 use world::blocks::Registry;
 use world::id::Identifier;
 
+mod data;
+pub(crate) use data::fit;
+pub use data::{BlockEntityData, Extra, Tag, fresh_extra};
+
 /// 开关回调（`ContainerOpenersCounter.onOpen`、`onClose`）：参数是方块实体所在的格子，方块状态用 `c.get(pos)` 取。
 pub type OpenerFn = fn(&mut BlockCtx, IVec3);
 
@@ -33,12 +37,47 @@ pub struct BlockEntityType {
     pub on_open: Option<OpenerFn>,
     /// 最后一个开着的人关上（`ContainerOpenersCounter.onClose`）。
     pub on_close: Option<OpenerFn>,
+    /// 每刻回调（`EntityBlock.getTicker`，mod-menus design.md D5）。
+    pub ticker: Option<TickerFn>,
+    /// 自己的数据刚建出来时的样子（mod-menus design.md D4）。
+    pub data: Option<fn() -> Extra>,
+    /// 实现了 `Container`：漏斗、投掷器直接存取格子。
+    pub container: bool,
+    /// 挖掉时掉的方块物品带着自定义名字（战利品表里 `copy_components` 带 `custom_name`）。
+    pub copies_name: bool,
 }
 
+/// 每刻回调（`BlockEntityTicker.tick`）：方块实体所在的格子、方块状态。
+pub type TickerFn = fn(&mut BlockCtx, IVec3, BlockId);
+
 impl BlockEntityType {
-    /// 没有开关回调的类型。
+    /// 没有回调、没有自己的数据的容器类型。
     pub fn new(blocks: Vec<BlockKey>, slots: u8, title: &'static str) -> Self {
-        Self { blocks, slots, title, on_open: None, on_close: None }
+        Self { blocks, slots, title, on_open: None, on_close: None, ticker: None, data: None, container: true, copies_name: false }
+    }
+
+    /// 加上每刻回调。
+    pub fn ticker(mut self, f: TickerFn) -> Self {
+        self.ticker = Some(f);
+        self
+    }
+
+    /// 带一份自己的数据 `T`，随存档。
+    pub fn data<T: BlockEntityData + Default + Clone + PartialEq>(mut self) -> Self {
+        self.data = Some(Extra::of::<T>);
+        self
+    }
+
+    /// 不是 `Container`：漏斗碰不到格子，除非登记了物品能力。
+    pub fn not_container(mut self) -> Self {
+        self.container = false;
+        self
+    }
+
+    /// 掉落的方块物品带着自定义名字。
+    pub fn copies_name(mut self) -> Self {
+        self.copies_name = true;
+        self
     }
 
     /// 加上"打开"回调。
@@ -105,6 +144,11 @@ impl Table {
         }
     }
 
+    /// 有没有类型 `id`。
+    pub fn has(&self, id: Identifier) -> bool {
+        self.types.iter().any(|t| t.id == id)
+    }
+
     /// 一种类型也没有。
     pub fn is_empty(&self) -> bool {
         self.types.is_empty()
@@ -130,6 +174,16 @@ pub fn of_state(state: BlockId) -> Option<&'static Registered> {
         return None;
     }
     t.of(world::blocks::reg().state(state).block)
+}
+
+/// 装好的表里有没有类型 `id`（完整 id）。
+pub fn exists(id: &str) -> bool {
+    TABLE.get().is_some_and(|t| t.types.iter().any(|r| r.id.as_str() == id))
+}
+
+/// 方块状态 `state` 的方块实体的每刻回调。
+pub(crate) fn ticker_of(state: BlockId) -> Option<TickerFn> {
+    of_state(state)?.ty.ticker
 }
 
 /// 方块状态 `state` 的方块实体有几格；不带模组方块实体时是 0。

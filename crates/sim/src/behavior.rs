@@ -248,6 +248,19 @@ pub trait BlockBehaviour: Send + Sync + 'static {
         let _ = (c, state, pos);
     }
 
+    /// 比较器读不读这个状态（`hasAnalogOutputSignal`）。注册时每个状态调一次，写进状态表。
+    fn has_analog_output_signal(&self, s: &StateView) -> bool {
+        let _ = s;
+        false
+    }
+
+    /// 比较器读到多少，0..=15（`getAnalogOutputSignal`），`direction` 是从这一格看比较器在哪边。只在
+    /// [`Self::has_analog_output_signal`] 为真时调。
+    fn get_analog_output_signal(&self, c: &crate::capability::ComparatorCtx, state: BlockId, pos: IVec3, direction: usize) -> u8 {
+        let _ = (c, state, pos, direction);
+        0
+    }
+
     /// 轮廓（选中框，`getShape`）。默认是整格。注册时每个状态调一次。
     fn shape(&self, s: &StateView) -> Vec<Box6> {
         let _ = s;

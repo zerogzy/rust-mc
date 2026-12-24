@@ -544,6 +544,8 @@ pub mod model;
 pub mod entity;
 /// 菜单的界面（mod-menus design.md D3）。
 pub mod menu;
+/// 方块实体渲染器（mod-menus design.md D10）。
+pub mod block_entity;
 
 #[cfg(test)]
 mod tests {

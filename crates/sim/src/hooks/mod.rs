@@ -116,6 +116,7 @@ impl Registrar<'_> {
         let b = self.content.get_or_insert_with(Builder::vanilla);
         match b.block_lit(id, &props, &mut |s| (crate::behavior::shapes_of(&behavior, s), behavior.get_light_dampening(s), behavior.get_fluid_state(s).bits())) {
             Ok(default) => {
+                b.flag_states(default, world::blocks::flag::ANALOG, &mut |s| behavior.has_analog_output_signal(s));
                 let block = b.registry().state(default).block;
                 self.behaviors.push((block, Box::new(behavior)));
                 BlockKey { id, block, default }
@@ -336,6 +337,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
             r.errors.push(e);
         }
     }
+    menus::check(&mut r);
     if !r.errors.is_empty() {
         return Err(r.errors.join("\n"));
     }
