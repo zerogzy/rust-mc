@@ -29,6 +29,12 @@ pub fn load(rules: &Path, only: Option<&[&str]>) -> Result<(), String> {
     Ok(())
 }
 
+/// 测试用（`testkit::with_mods`）：子进程里装好模组以后把事件总线放进去，`shared` 取到它（mod-entities design.md D14）。
+#[cfg(test)]
+pub(crate) fn set_for_test(h: Hooks) {
+    let _ = HOOKS.set(Arc::new(h));
+}
+
 /// 建好的事件总线；没调过 `load`（测试、工具）时是空的。进世界时交给 `Level` 和 `Mobs`。
 pub fn shared() -> Arc<Hooks> {
     HOOKS.get().cloned().unwrap_or_else(Hooks::shared_empty)

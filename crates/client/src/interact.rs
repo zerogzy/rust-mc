@@ -1100,7 +1100,7 @@ impl Interact {
     /// 手里是刷怪蛋、能扔的蛋：放出来、扔出去。
     fn release(&mut self, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts, off: bool, hit: Option<BlockHit>) -> bool {
         let Some(s) = *inv.hand(off) else { return false };
-        if let Some(kind) = s.name().strip_suffix("_spawn_egg").and_then(sim::mob::Kind::named) {
+        if let Some(kind) = sim::mob::Kind::of_spawn_egg(s.name()) {
             let Some(h) = hit else { return false };
             // 点在没有碰撞的方块（草）上就放在那一格
             let c = if reg().collision(at(w, h.pos)).is_empty() { h.pos } else { h.pos + h.normal };

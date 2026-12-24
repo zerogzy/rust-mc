@@ -24,6 +24,7 @@ mod payload;
 pub use payload::{Payload, deliver_payloads};
 pub use interaction::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, Living, LivingDamagePost, LivingDeath, PlayerClone, TriState, life_events};
 mod ext;
+mod entity;
 
 // ---------------- 模组 ----------------
 
@@ -70,6 +71,8 @@ pub struct Registrar<'e> {
     behaviors: Vec<(u16, Box<dyn BlockBehaviour>)>,
     /// 注册时出的错，`build` 最后一起报（报错带模组 id）。
     errors: Vec<String>,
+    /// 注册的实体类型（mod-entities，见 `entity.rs`）。
+    entities: entity::Pending,
     /// 模组物品的行为：(物品下标, 行为)（mod-item-blockentity design.md D2）。
     item_behaviors: Vec<(u16, Box<dyn crate::item_behavior::ItemBehaviour>)>,
     /// 模组注册的方块实体类型，按注册顺序（mod-item-blockentity design.md D4）。
@@ -299,7 +302,19 @@ pub fn build(mods: &[&ModDef], env: &Env) -> Result<Hooks, String> {
 /// 检查、初始化，返回初始化完的 [`Registrar`]（事件总线已经排好序）。模组初始化期间 `reg()` 给临时表（design.md D3）。
 fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
     check(mods)?;
-    let mut r = Registrar { hooks: Hooks::empty(), env, module: -1, seq: 0, mod_id: "minecraft", content: None, behaviors: Vec::new(), errors: Vec::new(), item_behaviors: Vec::new(), block_entities: Vec::new() };
+    let mut r = Registrar {
+        hooks: Hooks::empty(),
+        env,
+        module: -1,
+        seq: 0,
+        mod_id: "minecraft",
+        content: None,
+        behaviors: Vec::new(),
+        errors: Vec::new(),
+        entities: Default::default(),
+        item_behaviors: Vec::new(),
+        block_entities: Vec::new(),
+    };
     world::blocks::during_init(|| {
         // 框架内的遗留处理器排在所有模组前面（模组位置 -1）
         legacy::register(&mut r);
@@ -307,6 +322,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
             (r.module, r.seq, r.mod_id) = (i as i32, 0, m.id);
             (m.init)(&mut r);
         }
+        entity::finish(&mut r);
     });
     // 方块实体类型等全部模组注册完再查（类型里的方块可以是别的模组后注册的）
     if !r.block_entities.is_empty() {
@@ -333,18 +349,29 @@ pub struct Built {
     pub registry: Registry,
     /// 按方块下标的行为，原版和老模块的是 None。
     pub behaviors: Vec<Option<Box<dyn BlockBehaviour>>>,
+    /// 模组注册的实体类型，按编号（mod-entities）。
+    pub entities: Vec<crate::mob::types::EntityType>,
+    /// 群系修改器加了生成项以后的自然生成名单；没加是 None（mod-entities design.md D11）。
+    pub spawns: Option<crate::mob::types::SpawnTable>,
     /// 按物品下标的行为，没带行为的是 None（mod-item-blockentity design.md D2）。
     pub item_behaviors: Vec<Option<Box<dyn crate::item_behavior::ItemBehaviour>>>,
     /// 模组的方块实体类型（mod-item-blockentity design.md D4）。
     pub block_entities: crate::block_entity::Table,
 }
 
-/// 和 [`build`] 一样检查、初始化，另外按"原版 → 老模块 → 模组列表的顺序"建好注册表（不装）。
+/// 和 [`build`] 一样检查、初始化，另外按"原版 → 老模块 → 模组列表的顺序"建好注册表（不装）。数据文件从全局的模组 jar 表读。
 pub fn build_all(mods: &[&ModDef], env: &Env) -> Result<Built, String> {
-    let r = run(mods, env)?;
+    build_all_in(mods, env, modjar::get())
+}
+
+/// 同 [`build_all`]，数据文件（方块标签、群系修改器、群系标签）从给定的 jar 表读。
+pub fn build_all_in(mods: &[&ModDef], env: &Env, jars: &modjar::Jars) -> Result<Built, String> {
+    let mut r = run(mods, env)?;
+    let entities = std::mem::take(&mut r.entities.done);
+    let spawns = entity::spawn_table(&r.entities.modifiers, &entities, jars);
     let mut content = world::blocks::during_init(|| r.content.unwrap_or_else(Builder::vanilla));
     // 模组 jar 里的方块标签（design.md D9）：没有时不重建，标签就是原版和老模块的
-    let tags: Vec<world::blocks::TagFile> = modjar::get()
+    let tags: Vec<world::blocks::TagFile> = jars
         .data_files("tags/block")
         .into_iter()
         .filter_map(|f| {
@@ -373,7 +400,7 @@ pub fn build_all(mods: &[&ModDef], env: &Env) -> Result<Built, String> {
         item_behaviors[i as usize] = Some(f);
     }
     let block_entities = crate::block_entity::Table::build(&r.block_entities, &registry)?;
-    Ok(Built { hooks: r.hooks, registry, behaviors, item_behaviors, block_entities })
+    Ok(Built { hooks: r.hooks, registry, behaviors, entities, spawns, item_behaviors, block_entities })
 }
 
 impl Built {
@@ -383,6 +410,12 @@ impl Built {
         crate::behavior::install(self.behaviors)?;
         crate::item_behavior::install(self.item_behaviors)?;
         crate::block_entity::install(self.block_entities)?;
+        if !self.entities.is_empty() {
+            crate::mob::types::install(self.entities)?;
+        }
+        if let Some(s) = self.spawns {
+            crate::mob::types::install_spawns(s)?;
+        }
         Ok(self.hooks)
     }
 }
@@ -736,7 +769,7 @@ impl<'w> Ctx<'w> {
     /// 世界里活着的某种生物几只；None = 全部。
     pub fn count(&self, kind: Option<Kind>) -> usize {
         match kind {
-            Some(k) => self.census.get(k as usize).copied().unwrap_or(0) as usize,
+            Some(k) => self.census.get(k.index()).copied().unwrap_or(0) as usize,
             None => self.census.iter().map(|&n| n as usize).sum(),
         }
     }

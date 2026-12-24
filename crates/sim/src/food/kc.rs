@@ -1231,8 +1231,9 @@ fn mill_recipe(item: BlockId) -> Option<&'static super::Recipe> {
 }
 
 /// 每种牲口拉一圈几刻（millstone_bindable_data.json；没写的 500）。
+#[allow(non_upper_case_globals)]
 fn mill_speed(k: crate::mob::Kind) -> u16 {
-    use crate::mob::Kind::*;
+    use crate::mob::kind::names::*;
     match k {
         Cow | Sheep => 400,
         _ => 500,

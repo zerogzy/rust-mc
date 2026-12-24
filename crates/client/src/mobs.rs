@@ -240,6 +240,8 @@ pub struct Herd {
     pub clock: f32,
     /// 鸡笼界面里的那只鸡：自己的面（和传给显卡的一样）、皮（宽、高、像素）。
     hen: (&'static [u8], (u32, u32, Vec<u8>)),
+    /// 模组生物（mod-entities design.md D10）；没有模组登记时是 None。
+    modded: Option<crate::modmobs::ModMobs>,
 }
 
 /// 顺着读二进制。
@@ -274,7 +276,14 @@ impl<'a> Reader<'a> {
 }
 
 impl Herd {
-    pub fn load() -> (Self, MobModels) {
+    /// 用 `hooks::shared()` 里模组登记的层和渲染器加载（mod-entities design.md D10）。
+    pub fn load_shared() -> (Self, MobModels) {
+        let h = crate::hooks::shared();
+        Self::load(modapi::client::entity::EntityRenderContent::of(&h))
+    }
+
+    /// 读内置模型和图集；`content` 有模组登记的层和渲染器时接在后面（没有时和原来一样）。
+    pub fn load(content: Option<&modapi::client::entity::EntityRenderContent>) -> (Self, MobModels) {
         let mut r = Reader(include_bytes!("../data/mobs.bin"));
         let mut skins = HashMap::new();
         let mut hen: (&'static [u8], [u32; 4]) = (&[], [0; 4]);
@@ -317,7 +326,13 @@ impl Herd {
         let buckets = rigs.iter().map(|_| Default::default()).collect();
         let [x, y, w, h] = hen.1;
         let skin = (y..y + h).flat_map(|y| (x..x + w).map(move |x| (x, y))).flat_map(|(x, y)| img.get(x, y)).collect();
-        (Self { rigs, names, skins, buckets, clock: 0.0, hen: (hen.0, (w, h, skin)) }, MobModels { vertices, skins: gfx::Skin { width: img.width, height: img.height, pixels: img.pixels } })
+        let mut models = MobModels { vertices, skins: gfx::Skin { width: img.width, height: img.height, pixels: img.pixels } };
+        // 模组登记的层和渲染器接在内置的后面（mod-entities design.md D10）
+        // 注册了类型却一个渲染器都没登记的，也要走一遍（给没有渲染器的类型写警告）
+        let empty = modapi::client::entity::EntityRenderContent::default();
+        let modded = (content.is_some() || Kind::all().any(|k| !k.is_builtin()))
+            .then(|| crate::modmobs::ModMobs::load(content.unwrap_or(&empty), &mut models.vertices, &mut models.skins).unwrap_or_else(|e| panic!("加载模组生物模型失败：{e}")));
+        (Self { rigs, names, skins, buckets, clock: 0.0, hen: (hen.0, (w, h, skin)), modded }, models)
     }
 
     /// 这一帧要画的动物。
@@ -353,6 +368,14 @@ impl Herd {
                 }
             }
             let (s, b) = light(pos.x.floor() as i32, (pos.y + m.height() * 0.5).floor() as i32, pos.z.floor() as i32);
+            if !m.kind.is_builtin() {
+                // 模组生物走自己的模型和渲染器（mod-entities design.md D10）
+                if let Some(mm) = &mut self.modded {
+                    let light = if m.glow > 0 { [1.0, 1.0] } else { [s as f32 / 15.0, b as f32 / 15.0] };
+                    total += mm.push(m, rel, place, pt, self.clock, near, light, &mut out.bones);
+                }
+                continue;
+            }
             let look = look(m, night);
             let Some(&model) = self.names.get(look.model) else { continue };
             let rig = &self.rigs[model];
@@ -397,7 +420,16 @@ impl Herd {
                 out.casters.push(MobDraw { count: near.len() as u32, ..draw });
             }
         }
+        if let Some(mm) = &mut self.modded {
+            mm.flush(&mut out);
+        }
         out
+    }
+
+    /// 加载好的模组生物（mod-entities design.md D10）；既没有模组类型、也没有模组登记层和渲染器时是 None。
+    #[allow(dead_code)] // 场景测试用
+    pub(crate) fn modded(&self) -> Option<&crate::modmobs::ModMobs> {
+        self.modded.as_ref()
     }
 
     /// 鸡笼界面里跟着鼠标转的鸡（renderEntityInInventoryFollowsMouse，大小 29）：w×h 像素的图。look = 鼠标在左 / 上多少（atan 过的）。
@@ -546,6 +578,8 @@ fn look(m: &Mob, night: bool) -> Look {
         Kind::Sparrow => ("sparrow", "sparrow".into(), 1.0),
         Kind::Scarecrow => ("scarecrow", "scarecrow".into(), 1.0),
         Kind::Turkey => ("turkey", if baby { "turkey_baby".into() } else { format!("turkey_{}", v % 4 + 1) }, small(0.8, 0.5)),
+        // 模组类型在 frame 里走 modmobs，到不了这里（mod-entities design.md D10）
+        _ => ("", String::new(), 1.0),
     };
     Look { model, skin, scale, extra }
 }
@@ -802,6 +836,8 @@ fn animate(p: &mut Pose, m: &Mob, pt: f32, night: bool, clock: f32) -> f32 {
                 p.hide(B::RFeather);
             }
         }
+        // 模组类型在 frame 里走 modmobs，到不了这里（mod-entities design.md D10）
+        _ => {}
     }
     0.0
 }
@@ -824,7 +860,7 @@ mod tests {
     /// 每种动物、每个花色都有模型和皮肤，脚都在地上。
     #[test]
     fn every_look_exists() {
-        let (mut herd, _) = Herd::load();
+        let (mut herd, _) = Herd::load(None);
         let cam = gfx::Camera { block: Default::default(), frac: Vec3::ZERO, view: Mat4::IDENTITY, fov_y: 1.2 };
         for kind in sim::mob::kind::ALL.into_iter().filter(|k| *k != Kind::Bee) {
             for variant in 0..kind.spec().variants {

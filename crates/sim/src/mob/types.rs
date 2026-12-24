@@ -1,0 +1,498 @@
+//! 模组注册的实体类型（openspec 变更 mod-entities，design.md D2～D6、D11、D12）。
+//!
+//! 名字和语义照原版 26.3 / NeoForge 26.3：
+//!
+//! | 这里 | 照的原件 |
+//! |---|---|
+//! | [`EntityTypeBuilder`] | `EntityType.Builder`（`of`、`sized`、`eyeHeight`、`clientTrackingRange`、`updateInterval`、`canSpawnFarFromPlayer`、`fireImmune`） |
+//! | [`MobCategory`] | `MobCategory` |
+//! | [`EntityClass`] | 继承 `Animal` 的实体类里写的东西：`registerGoals`、`isFood`、`getDefaultDimensions`（幼体）、`shouldDropLoot`、叫声 |
+//! | [`Goal`] | `ai/goal/*Goal` 的构造参数 |
+//! | [`AttributeSupplier`]、[`Attribute`] | `AttributeSupplier.Builder`、`Attributes`；`animal()` 是 `Animal.createAnimalAttributes()` |
+//! | [`SpawnerData`] | `MobSpawnSettings.SpawnerData` |
+//! | [`SpawnPlacementType`]、[`Heightmap`]、[`Operation`] | `SpawnPlacementTypes`、`Heightmap.Types`、`RegisterSpawnPlacementsEvent.Operation` |
+//!
+//! 类型表和方块注册表一样，一个进程装一次（[`install`]），装好以后按种类编号查（编号从 23 起）。
+
+use super::kind::{BUILTIN, Kind, Spec};
+use std::sync::OnceLock;
+use world::{BlockId, Identifier};
+
+// ---------------- 类型本身 ----------------
+
+/// 生物分类（`MobCategory`）。引擎现在只存着。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MobCategory {
+    Monster,
+    Creature,
+    Ambient,
+    Axolotls,
+    UndergroundWaterCreature,
+    WaterCreature,
+    WaterAmbient,
+    Misc,
+}
+
+/// `EntityType.Builder`。除了尺寸，别的登记了存着、引擎不用（design.md Non-Goals 8）。
+#[derive(Clone)]
+pub struct EntityTypeBuilder {
+    pub class: EntityClass,
+    pub category: MobCategory,
+    /// 宽、高；不写是 0.6×1.8（`EntityDimensions.scalable(0.6F, 1.8F)`）。
+    pub size: [f32; 2],
+    /// 眼高；不写是 None（原版是高度的 0.85）。
+    pub eye_height: Option<f32>,
+    pub client_tracking_range: i32,
+    pub update_interval: i32,
+    pub can_spawn_far_from_player: bool,
+    pub fire_immune: bool,
+}
+
+impl EntityTypeBuilder {
+    /// `EntityType.Builder.of(factory, category)`。追踪范围 5、更新间隔 3 照原版 `Builder` 的默认值。
+    pub fn of(class: EntityClass, category: MobCategory) -> Self {
+        Self { class, category, size: [0.6, 1.8], eye_height: None, client_tracking_range: 5, update_interval: 3, can_spawn_far_from_player: false, fire_immune: false }
+    }
+    pub fn sized(mut self, width: f32, height: f32) -> Self {
+        self.size = [width, height];
+        self
+    }
+    pub fn eye_height(mut self, h: f32) -> Self {
+        self.eye_height = Some(h);
+        self
+    }
+    pub fn client_tracking_range(mut self, r: i32) -> Self {
+        self.client_tracking_range = r;
+        self
+    }
+    pub fn update_interval(mut self, n: i32) -> Self {
+        self.update_interval = n;
+        self
+    }
+    pub fn can_spawn_far_from_player(mut self) -> Self {
+        self.can_spawn_far_from_player = true;
+        self
+    }
+    pub fn fire_immune(mut self) -> Self {
+        self.fire_immune = true;
+        self
+    }
+}
+
+/// 注册过的实体类型：全名和种类编号。注册失败时是 [`EntityKey::NONE`]。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EntityKey {
+    pub id: Identifier,
+    pub kind: Kind,
+}
+
+impl EntityKey {
+    /// 注册失败时返回的键（不能用来生成）。
+    pub const NONE: EntityKey = EntityKey { id: Identifier::AIR, kind: Kind::from_index(u16::MAX as usize) };
+}
+
+// ---------------- 实体类 ----------------
+
+/// 只读地看一只生物（带条件的 `PanicGoal` 用）。
+pub struct MobView<'a> {
+    pub(crate) mob: &'a super::Mob,
+}
+
+impl MobView<'_> {
+    pub fn is_baby(&self) -> bool {
+        self.mob.baby()
+    }
+    /// 引擎的生物不会着火，永远是 false（design.md Non-Goals 11）。
+    pub fn is_on_fire(&self) -> bool {
+        false
+    }
+    pub fn health(&self) -> f32 {
+        self.mob.health
+    }
+}
+
+/// 带条件的逃跑：`PanicGoal` 的子类改写的 `canUse`。
+pub type PanicWhen = fn(&MobView) -> bool;
+
+/// 登记的一条 Goal（原版类名和构造参数）。引擎认得的换算成行为的开关（design.md D4），认不得的写警告。
+#[derive(Clone, Copy, Debug)]
+pub enum Goal {
+    /// `FloatGoal`。引擎固定有。
+    Float,
+    /// `PanicGoal(speedModifier)`；`when` 是子类改写的条件（None = 原版的条件）。
+    Panic { speed: f32, when: Option<PanicWhen> },
+    /// `BreedGoal(speedModifier)`。
+    Breed { speed: f32 },
+    /// `AvoidEntityGoal(avoidClass, maxDist, walkSpeedModifier, sprintSpeedModifier)`。换算不了。
+    AvoidEntity { avoid: &'static str, max_dist: f32, walk: f64, sprint: f64 },
+    /// `TemptGoal(speedModifier, items, canScare)`。
+    Tempt { speed: f32, items: &'static [&'static str], can_scare: bool },
+    /// `FollowParentGoal(speedModifier)`。
+    FollowParent { speed: f32 },
+    /// `RandomStrollGoal(speedModifier)`。
+    RandomStroll { speed: f32 },
+    /// `LookAtPlayerGoal(Player.class, lookDistance)`。引擎固定有。
+    LookAtPlayer { distance: f32 },
+    /// `RandomLookAroundGoal`。引擎固定有。
+    RandomLookAround,
+    /// 别的 Goal，只有类名（换算不了，写警告）。
+    Other(&'static str),
+}
+
+impl Goal {
+    /// 原版的类名（警告里用）。
+    pub fn name(&self) -> &'static str {
+        match self {
+            Goal::Float => "FloatGoal",
+            Goal::Panic { .. } => "PanicGoal",
+            Goal::Breed { .. } => "BreedGoal",
+            Goal::AvoidEntity { .. } => "AvoidEntityGoal",
+            Goal::Tempt { .. } => "TemptGoal",
+            Goal::FollowParent { .. } => "FollowParentGoal",
+            Goal::RandomStroll { .. } => "RandomStrollGoal",
+            Goal::LookAtPlayer { .. } => "LookAtPlayerGoal",
+            Goal::RandomLookAround => "RandomLookAroundGoal",
+            Goal::Other(n) => n,
+        }
+    }
+}
+
+/// 叫声：`getAmbientSound`（成体、幼体）、`getHurtSound`、`getDeathSound`，都是 `命名空间:事件名`；空串 = 不出声。
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sounds {
+    pub ambient: &'static str,
+    pub baby_ambient: &'static str,
+    pub hurt: &'static str,
+    pub death: &'static str,
+}
+
+/// 实体类（Java 里继承 `Animal` 的那个类）登记的东西。
+#[derive(Clone, Debug)]
+pub struct EntityClass {
+    pub goals: Vec<(i32, Goal)>,
+    /// `isFood`：物品全名（原版物品写 `minecraft:cod`）。
+    pub food: Vec<&'static str>,
+    /// 幼体的尺寸倍数和眼高（`getDefaultDimensions` 里 `scale(…).withEyeHeight(…)`）；不写是 0.5、None。
+    pub baby_scale: f32,
+    pub baby_eye_height: Option<f32>,
+    /// `shouldDropLoot`。本变更不读模组实体的战利品表，登记 true 只写警告（design.md D8）。
+    pub drop_loot: bool,
+    pub sounds: Sounds,
+}
+
+impl EntityClass {
+    /// 继承 `Animal` 的类，什么都还没写。
+    pub fn animal() -> Self {
+        Self { goals: Vec::new(), food: Vec::new(), baby_scale: 0.5, baby_eye_height: None, drop_loot: true, sounds: Sounds::default() }
+    }
+    /// `goalSelector.addGoal(priority, goal)`。
+    pub fn goal(mut self, priority: i32, g: Goal) -> Self {
+        self.goals.push((priority, g));
+        self
+    }
+    /// `isFood` 认的物品。
+    pub fn food(mut self, items: &[&'static str]) -> Self {
+        self.food.extend_from_slice(items);
+        self
+    }
+    /// 幼体的尺寸：成体尺寸乘 `scale`，眼高 `eye_height`。
+    pub fn baby_dimensions(mut self, scale: f32, eye_height: f32) -> Self {
+        (self.baby_scale, self.baby_eye_height) = (scale, Some(eye_height));
+        self
+    }
+    /// `shouldDropLoot` 的返回值。
+    pub fn should_drop_loot(mut self, drop: bool) -> Self {
+        self.drop_loot = drop;
+        self
+    }
+    pub fn sounds(mut self, s: Sounds) -> Self {
+        self.sounds = s;
+        self
+    }
+}
+
+// ---------------- 属性 ----------------
+
+/// 属性（`Attributes`）。引擎只用最大生命和移动速度（design.md Non-Goals 7）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Attribute {
+    MaxHealth,
+    MovementSpeed,
+    FollowRange,
+    TemptRange,
+    /// 别的属性，只有名字（`minecraft:armor` 之类），登记了不用。
+    Other(&'static str),
+}
+
+/// `AttributeSupplier.Builder`。
+#[derive(Clone, Debug, Default)]
+pub struct AttributeSupplier {
+    pub values: Vec<(Attribute, f64)>,
+}
+
+impl AttributeSupplier {
+    /// `Animal.createAnimalAttributes()`：最大生命 20、移动速度 0.7（`LivingEntity` 的默认值）、跟随范围 16（`Mob`）、引诱范围 10（`Animal`）。
+    pub fn animal() -> Self {
+        Self { values: vec![(Attribute::MaxHealth, 20.0), (Attribute::MovementSpeed, 0.7), (Attribute::FollowRange, 16.0), (Attribute::TemptRange, 10.0)] }
+    }
+    /// `add(attribute, value)`：已经有就改。
+    pub fn add(mut self, a: Attribute, v: f64) -> Self {
+        match self.values.iter_mut().find(|x| x.0 == a) {
+            Some(x) => x.1 = v,
+            None => self.values.push((a, v)),
+        }
+        self
+    }
+    pub fn get(&self, a: Attribute) -> Option<f64> {
+        self.values.iter().find(|x| x.0 == a).map(|x| x.1)
+    }
+}
+
+// ---------------- 自然生成（第 11 组） ----------------
+
+/// 一个生成项（`MobSpawnSettings.SpawnerData`）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpawnerData {
+    pub ty: EntityKey,
+    pub weight: u32,
+    pub min_count: u8,
+    pub max_count: u8,
+}
+
+impl SpawnerData {
+    /// 照 26.3 的 `Weighted.codec(MobSpawnSettings.SpawnerData.CODEC)` 读一项：
+    /// `{"type": 实体类型, "count": IntProvider, "weight": 权重}`。`count` 认整数（`ConstantInt`）、
+    /// `minecraft:constant`（`value`）和 `minecraft:uniform`（`min_inclusive`、`max_inclusive`）。
+    pub fn from_json(v: &serde_json::Value, lookup: &dyn BiomeLookup) -> Result<Self, String> {
+        let id = v.get("type").and_then(|t| t.as_str()).ok_or("生成项没有 type")?;
+        let ty = lookup.entity(id).ok_or_else(|| format!("生成项的实体类型 {id} 没有注册"))?;
+        let weight = v.get("weight").and_then(|n| n.as_u64()).ok_or_else(|| format!("生成项 {id} 没有 weight"))?;
+        let count = v.get("count").ok_or_else(|| format!("生成项 {id} 没有 count"))?;
+        let int = |o: &serde_json::Value, k: &str| o.get(k).and_then(|n| n.as_u64()).ok_or_else(|| format!("生成项 {id} 的 count 没有 {k}"));
+        let (min, max) = match count.as_u64() {
+            Some(n) => (n, n),
+            None => match count.get("type").and_then(|t| t.as_str()) {
+                Some("minecraft:constant") => {
+                    let n = int(count, "value")?;
+                    (n, n)
+                }
+                Some("minecraft:uniform") => (int(count, "min_inclusive")?, int(count, "max_inclusive")?),
+                t => return Err(format!("生成项 {id} 的 count 类型 {t:?} 引擎不认识")),
+            },
+        };
+        if min == 0 || min > max || max > u8::MAX as u64 || weight > u32::MAX as u64 {
+            return Err(format!("生成项 {id} 的一群几只不对：{min}～{max}"));
+        }
+        Ok(Self { ty, weight: weight as u32, min_count: min as u8, max_count: max as u8 })
+    }
+
+    /// 一项或一串（`Codec.either(WeightedList.codec(...), Weighted.codec(...))`）。
+    pub fn list_from_json(v: &serde_json::Value, lookup: &dyn BiomeLookup) -> Result<Vec<Self>, String> {
+        match v.as_array() {
+            Some(a) => a.iter().map(|s| Self::from_json(s, lookup)).collect(),
+            None => Ok(vec![Self::from_json(v, lookup)?]),
+        }
+    }
+}
+
+/// 这个气候带在不在 `HolderSet<Biome>`（`Biome.LIST_CODEC`：`"#标签"`、一个群系名，或一串群系名）里。
+pub fn in_holder_set(lookup: &dyn BiomeLookup, v: &serde_json::Value) -> bool {
+    match v {
+        serde_json::Value::String(s) => lookup.is_in(s),
+        serde_json::Value::Array(a) => a.iter().any(|s| s.as_str().is_some_and(|s| lookup.is_in(s))),
+        _ => false,
+    }
+}
+
+/// 群系修改器问的"这个气候带在不在某个群系标签里"。`tag` 写 `#命名空间:路径`（标签）或 `命名空间:路径`（群系）。
+pub trait BiomeLookup {
+    fn is_in(&self, tag: &str) -> bool;
+    /// 实体类型全名 → 键（原有 23 种写 `minecraft:<名字>`）；没有这个类型是 None。
+    fn entity(&self, id: &str) -> Option<EntityKey>;
+}
+
+/// 引擎拿来代替群系的五个气候带，和 [`super::kind::locals`] 的分法一样（design.md D11）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Band {
+    /// 气温低于 0.15。
+    Cold,
+    /// 不下雨。
+    Dry,
+    /// 气温低于 0.45。
+    Cool,
+    /// 气温低于 0.9。
+    Temperate,
+    Hot,
+}
+
+impl Band {
+    pub const ALL: [Band; 5] = [Band::Cold, Band::Dry, Band::Cool, Band::Temperate, Band::Hot];
+
+    /// 这种气候在高度 `y` 属于哪个带。
+    pub fn of(c: &world::climate::Climate, y: i32) -> Band {
+        let t = c.at(y);
+        if t < 0.15 {
+            Band::Cold
+        } else if !c.rain {
+            Band::Dry
+        } else if t < 0.45 {
+            Band::Cool
+        } else if t < 0.9 {
+            Band::Temperate
+        } else {
+            Band::Hot
+        }
+    }
+
+    /// 这个带带的群系标签（规格 `entity-types`「自然生成的登记」）。
+    pub fn tags(self) -> &'static [&'static str] {
+        match self {
+            Band::Cold => &["c:is_snowy", "c:is_cold", "c:is_overworld"],
+            _ => &["c:is_overworld"],
+        }
+    }
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// 装了群系修改器以后的自然生成名单：五个带各一份"原有名单 + 追加项"（design.md D11）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SpawnTable {
+    pub(crate) lists: [Vec<(Kind, u32)>; 5],
+    pub(crate) added: [Vec<SpawnerData>; 5],
+}
+
+impl SpawnTable {
+    /// 这个带的名单：(种类, 权重)，原有的在前，追加的按修改器文件的顺序排在后面。
+    pub fn list(&self, b: Band) -> &[(Kind, u32)] {
+        &self.lists[b.index()]
+    }
+
+    /// 这个带追加的生成项。
+    pub fn added(&self, b: Band) -> &[SpawnerData] {
+        &self.added[b.index()]
+    }
+
+    /// 模组类型一群几只（取第一个追加它的生成项）；原有种类照旧用 `Spec.herd`，这里是 None。
+    pub fn herd(&self, k: Kind) -> Option<[u8; 2]> {
+        if k.is_builtin() {
+            return None;
+        }
+        self.added.iter().flatten().find(|s| s.ty.kind == k).map(|s| [s.min_count, s.max_count])
+    }
+}
+
+static SPAWNS: OnceLock<SpawnTable> = OnceLock::new();
+
+/// 装上的自然生成名单；没有模组加生成项时是 None（名单就是原有的）。
+pub fn spawns() -> Option<&'static SpawnTable> {
+    SPAWNS.get()
+}
+
+pub(crate) fn install_spawns(t: SpawnTable) -> Result<(), String> {
+    SPAWNS.set(t).map_err(|_| "自然生成名单已经装过了（冻结），不能再装".to_string())
+}
+
+/// 群系修改器类型的解析函数：拿到修改器文件的 json 和一个气候带，回答这个带要加的生成项（`BiomeModifier.modify` 的 `Phase.ADD`）。
+pub type BiomeModifierFn = fn(&serde_json::Value, &dyn BiomeLookup) -> Result<Vec<SpawnerData>, String>;
+
+/// 生成位置规则看得到的东西。
+pub struct SpawnCtx<'a> {
+    /// 脚下那一格的方块。
+    pub below: BlockId,
+    /// 这一格的亮度（天空光、方块光取大的）。
+    pub light: u8,
+    pub(crate) _p: std::marker::PhantomData<&'a ()>,
+}
+
+impl SpawnCtx<'_> {
+    /// 脚下的方块在不在方块标签 `tag`（不带 `#`）里。
+    pub fn below_is(&self, tag: &str) -> bool {
+        world::blocks::reg().tag(self.below, tag)
+    }
+}
+
+/// 生成位置规则（`SpawnPlacements.SpawnPredicate`）。
+pub type SpawnRule = fn(&SpawnCtx) -> bool;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpawnPlacementType {
+    OnGround,
+    InWater,
+    InLava,
+    NoRestrictions,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Heightmap {
+    WorldSurface,
+    MotionBlocking,
+    MotionBlockingNoLeaves,
+    OceanFloor,
+}
+
+/// `RegisterSpawnPlacementsEvent.Operation`；引擎只认 `And`（design.md Non-Goals 16）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Operation {
+    Replace,
+    Or,
+    And,
+}
+
+// ---------------- 类型表 ----------------
+
+/// 装进来的一个模组实体类型。
+pub struct EntityType {
+    pub id: Identifier,
+    pub kind: Kind,
+    /// 换算好的数值表（装表时 `Box::leak`，一个进程只装一次）。
+    pub spec: &'static Spec,
+    pub builder: EntityTypeBuilder,
+    pub attributes: AttributeSupplier,
+    /// 刷怪蛋物品（全名）。
+    pub eggs: Vec<Identifier>,
+    /// 带条件的逃跑：(优先级, 速度, 条件)，按优先级排。
+    pub panics: Vec<(i32, f32, PanicWhen)>,
+    /// 生成位置规则。
+    pub placement: Option<SpawnRule>,
+}
+
+static TABLE: OnceLock<Box<[EntityType]>> = OnceLock::new();
+
+/// 装进来的模组类型有几个；没装是 0。
+pub fn installed_count() -> usize {
+    TABLE.get().map_or(0, |t| t.len())
+}
+
+/// 模组类型（编号 ≥ 23）在表里的那一项；原有种类、没装、编号越界都是 None。
+pub fn get(kind: Kind) -> Option<&'static EntityType> {
+    let i = kind.index().checked_sub(BUILTIN)?;
+    TABLE.get()?.get(i)
+}
+
+/// 全部装进来的模组类型，按编号。
+pub fn all() -> &'static [EntityType] {
+    TABLE.get().map_or(&[], |t| t)
+}
+
+/// 装类型表（冻结）。已经装过时报错，报错里含有"冻结"。
+pub fn install(types: Vec<EntityType>) -> Result<(), String> {
+    for (i, t) in types.iter().enumerate() {
+        if t.kind.index() != BUILTIN + i {
+            return Err(format!("实体类型 {} 的编号是 {}，应该是 {}", t.id, t.kind.index(), BUILTIN + i));
+        }
+    }
+    TABLE.set(types.into_boxed_slice()).map_err(|_| "实体类型表已经装过了（冻结），不能再装".to_string())
+}
+
+/// 类型表装过没有。
+pub fn is_installed() -> bool {
+    TABLE.get().is_some()
+}
+
+/// 刷怪蛋物品全名 → 种类（模组注册的蛋）。
+pub fn of_egg(item: &str) -> Option<Kind> {
+    all().iter().find(|t| t.eggs.iter().any(|e| e.as_str() == item)).map(|t| t.kind)
+}

@@ -11,6 +11,7 @@ appleskin = { path = "../../mods/appleskin" }
 mousetweaks = { path = "../../mods/mousetweaks" }
 ls_spooky_foods = { path = "../../mods/ls_spooky_foods" }
 mcwfurnitures = { path = "../../mods/mcwfurnitures" }
+waddles = { path = "../../mods/waddles" }
 
 [dev-dependencies]
 modtest = { path = "../modtest" }

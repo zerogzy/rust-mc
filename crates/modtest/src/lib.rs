@@ -128,9 +128,20 @@ pub fn install_mods(mods: &[&ModDef]) -> Result<(), String> {
 /// 先有代码碰了注册表）时 panic，信息里写原因。[`Game::new`]、[`block`]、[`stack`]、[`Flat`] 取方块前都会先调它；
 /// 测试里直接用 `world::reg()` 之前要自己先调。
 pub fn install_test_mods() {
+    install_test_mods_with(&[]);
+}
+
+/// 装上 [`TEST_A`]、[`TEST_B`] 再加 `extra`（按这个顺序），一个进程只装一次：第一个调用的说了算，之后再调（含
+/// [`install_test_mods`]）什么也不做（mod-entities design.md D14）。装不上时 panic，信息里写原因。
+pub fn install_test_mods_with(extra: &[&ModDef]) {
     static DONE: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
-    if let Err(e) = DONE.get_or_init(|| install_mods(&[&TEST_A, &TEST_B])) {
-        panic!("装不上测试模组 rmc_test_a、rmc_test_b：{e}");
+    let r = DONE.get_or_init(|| {
+        let mut mods: Vec<&ModDef> = vec![&TEST_A, &TEST_B];
+        mods.extend_from_slice(extra);
+        install_mods(&mods)
+    });
+    if let Err(e) = r {
+        panic!("装不上测试模组 rmc_test_a、rmc_test_b 和给的模组：{e}");
     }
 }
 

@@ -29,6 +29,7 @@
 - 全机 CPU 忙不忙用 `GetSystemTimes` 量，不按进程的 `TotalProcessorTime` 加总（中途退出的进程会把差值减成 0）；两种量法的数差一倍多，阈值不能混用。PowerShell 的 `[math]::Max(0, 3.7)` 得 4，写 `0.0`。
 - 每条 cargo 命令前面都固定加上 e2e.lock 的等锁循环（子代理的命令也带），不靠先看一眼。
 - 改 `modtest`、`testkit` 的结构体前，先在 `crates mods` 里搜它的字面量；每组提交前跑 `cargo test --workspace --no-run`。
+- 一次点名几个 crate 跑 `cargo test` 加 `--no-fail-fast`，否则第一个失败的测试程序之后的都不跑，也不列出来。
 
 ## 设计和审查
 - 一条命令或一个事件写完，就把 design.md 里对应决策的每一句逐条对一遍，尤其是场景里不断言的副作用（连带掉什么、不触发什么）。

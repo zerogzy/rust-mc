@@ -39,7 +39,7 @@ impl Mobs {
         let (kind, spec, pos, baby, tame) = (m.kind, m.kind.spec(), m.pos, m.baby(), m.has(flag::TAME));
         let h = held.unwrap_or("");
         // 刷怪蛋点在同类身上：生一只小的
-        if h.strip_suffix("_spawn_egg") == Some(spec.name) {
+        if Kind::of_spawn_egg(h) == Some(kind) {
             m.set(flag::KEEP, true);
             let (v, c) = (m.variant, m.color);
             self.spawn(kind, pos, true, false);

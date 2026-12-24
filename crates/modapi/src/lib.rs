@@ -31,6 +31,14 @@ pub use sim::vitals::Effect;
 pub use world::blocks::reg;
 pub use world::{AIR, BlockId, id_of};
 pub use sim::vitals::{Food, food};
+
+/// 实体类型（mod-entities design.md D3）：`EntityType.Builder`、属性、实体类（Goal、食物、幼体、掉落、叫声）、自然生成。
+pub use sim::mob::types::{
+    Attribute, AttributeSupplier, BiomeLookup, BiomeModifierFn, EntityClass, EntityKey, EntityTypeBuilder, Goal, Heightmap, MobCategory, MobView, Operation, PanicWhen, Sounds, SpawnCtx, SpawnPlacementType, SpawnRule,
+    SpawnerData, Band, SpawnTable, in_holder_set,
+};
+/// 群系修改器的解析函数拿到的 json（[`BiomeModifierFn`]）。
+pub use serde_json;
 // 物品行为（mod-item-blockentity）
 pub use sim::item_behavior::{ItemBehaviour, ItemCtx};
 pub use world::blocks::FoodProps;

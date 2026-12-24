@@ -528,6 +528,11 @@ impl ClientRegistrar for Registrar<'_> {
     }
 }
 
+/// 模型层定义和烘焙（mod-entities design.md D9）。
+pub mod model;
+/// 实体渲染器的登记和渲染状态（mod-entities design.md D9）。
+pub mod entity;
+
 #[cfg(test)]
 mod tests {
     use super::*;
