@@ -165,7 +165,8 @@ impl Pose {
         self.root * self.head.matrix()
     }
 
-    /// 6 个部位的姿势，给模组看（mod-client-render D5）。
+    /// 6 个部位的姿势，和模组看到的一样（mod-client-render D5；只有测试用）。
+    #[cfg(test)]
     pub fn humanoid(&self) -> modapi::client::render::HumanoidPose {
         Self::parts_to_humanoid([self.head, self.body, self.right_arm, self.left_arm, self.right_leg, self.left_leg])
     }
