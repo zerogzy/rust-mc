@@ -1,0 +1,12 @@
+{
+ "processors": [
+  {
+   "processor_type": "minecraft:protected_blocks",
+   "value": "#t:soil"
+  },
+  {
+   "processor_type": "minecraft:protected_blocks",
+   "value": "minecraft:water"
+  }
+ ]
+}
