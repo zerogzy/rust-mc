@@ -1,0 +1,16 @@
+[package]
+name = "shaderpack"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+naga = { workspace = true, features = ["glsl-in"] }
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+zip.workspace = true
+
+[dev-dependencies]
+# 把翻译出来的 SPIR-V 读回来核对装饰（design.md D10）
+naga = { workspace = true, features = ["spv-in"] }
