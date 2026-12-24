@@ -49,6 +49,7 @@ pub trait Connection: Send + Sync {
 - 游戏线程和网络线程之间只有每个连接的两组队列（`Mutex` 加 `VecDeque`，锁里只做进出队），`try_*` 最多等一次进出队。
 - `Net` 丢掉时关掉全部连接，最多等 0.5 秒。
 - Windows 默认的计时精度是 15.6 毫秒，会让 `quinn` 的重传和发送节奏变粗。`Net` 活着时用 `timeBeginPeriod(1)`，丢掉时还原（Windows 10 2004 起只影响本进程）。
+- 网络线程关掉系统的节能限速（`ThreadPowerThrottling`），优先级提一档。Windows 会把没有前台窗口的进程放到小核低频跑，专用服务器正是这种：实测 500 条 QUIC 连接的往返中位数从 1382 毫秒降到 36 毫秒。
 
 ### D4 背压和关闭
 
