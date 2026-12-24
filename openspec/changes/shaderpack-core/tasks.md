@@ -43,5 +43,5 @@
 - [x] 6.2 `bench.md`：读包、翻译、有缓存时各多久。验证：两个包的数字都有。
 - [x] 6.3 查试点包有没有更新的版本，下 Complementary、BSL 当额外数据。验证：结果写进 `bench.md`、`debt.md`。
 - [x] 6.4 自查：场景对照表、通读 `git diff origin/main...HEAD`、抽查照搬的数值。写 `review.md`、`debt.md`。验证：每条有结论。
-- [ ] 6.5 合 origin/main，推分支跑 CI，本机跑 `cargo test -p shaderpack`。验证：两半在同一个提交上通过。
-- [ ] 6.6 拿 `merge.lock`，归档、合回 main、删分支。验证：main 上有合并提交。
+- [x] 6.5 合 origin/main，推分支跑 CI，本机跑 `cargo test -p shaderpack`。验证：两半在同一个提交上通过。
+- [x] 6.6 拿 `merge.lock`，归档、合回 main、删分支。验证：main 上有合并提交。

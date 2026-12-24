@@ -2,7 +2,7 @@
 
 ## 翻译不了的
 
-- 几何着色器：naga 没有这个阶段，纯 Rust 的路必然翻不了。iterationT 有 4 个程序带它（根、`world1`、`world-1` 的 `gbuffers_terrain`，根的 `gbuffers_skytextured`）。三条路：运行时加载官方 `shaderc.dll`（量过，见 `bench.md`）；给这几个程序手写不带几何着色器的替代；去掉几何阶段、画面缺一点。要用户定。
+- 几何着色器：naga 没有这个阶段，纯 Rust 的路必然翻不了。iterationT 有 4 个程序带它（根、`world1`、`world-1` 的 `gbuffers_terrain`，根的 `gbuffers_skytextured`）。规划会话 2026-12-25 定（用户可以改）：下一步 `shaderpack-pipeline` 里，带几何着色器的程序用运行时从本机官方库加载的 `shaderc` 编，量过的数字见 `bench.md`；几何阶段的改写还没有写。
 - 计算着色器、曲面细分、自定义图像、SSBO：范围外。程序同时有 `.csh` 和 `.fsh` 时只翻光栅那部分，不报不支持。Derivative 有 3 个只有 `.csh` 的程序（三个维度的 `deferred4`）。
 - `frexp`、`textureQueryLod`、`textureQueryLevels`、`interpolateAt*`、进位乘加：报不支持，两个试点包没有用到。
 
