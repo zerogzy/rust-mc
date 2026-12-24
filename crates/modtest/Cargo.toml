@@ -3,7 +3,8 @@ name = "modtest"
 version.workspace = true
 edition.workspace = true
 
-# 模组测试用的辅助（design.md D13）。只给 mods/* 和 client 的测试做 dev-dependency，游戏本身不依赖它。
+# 模组测试用的辅助（design.md D13）。给 mods/* 的测试做 dev-dependency；client 是普通依赖，游戏里只有
+# `--ui-test fluids*` 装其中的测试流体（mod-fluids design.md D7）。
 
 [dependencies]
 sim.workspace = true

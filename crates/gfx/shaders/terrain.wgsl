@@ -62,6 +62,11 @@ const WATER_TINT: vec3<f32> = vec3(0.0497, 0.1812, 0.7758);
 const WATER_STILL: u32 = 10u;
 const WATER_OVERLAY: u32 = 15u;
 const LAVA_STILL: u32 = 16u;
+// 流体面是第几种模组流体（从 1 数；0 = 水或岩浆）：材质表第 N − 1 项是它的静止层（base）、隔玻璃层（overlay）、
+// 流动第一层（flags，bit 30 = 只有一层、不分四块）和颜色，见 world/src/visual.rs 的 FluidLook。
+fn mod_fluid(w0: u32) -> u32 {
+    return ((w0 >> 16u) & 15u) | ((w0 >> 21u) & 0xf0u);
+}
 const MODEL: u32 = 0x800000u;
 const BIG: u32 = 0x80000000u;
 @group(0) @binding(7) var<storage, read> materials: array<Material>;
@@ -503,7 +508,12 @@ fn vs_main(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u32) -
         o.local = vec3<f32>(lp) + k.at;
         o.uv = k.uv;
         o.nrm = vec3<f32>(dir_vec((w0 >> 20u) & 7u));
-        o.tint = climate_tint(3u, origin.xz + vec2<i32>(o.local.xz), WATER_TINT);
+        let own = mod_fluid(w0);
+        if own != 0u {
+            o.tint = materials[own - 1u].tint.rgb;
+        } else {
+            o.tint = climate_tint(3u, origin.xz + vec2<i32>(o.local.xz), WATER_TINT);
+        }
     } else if (w0 & MODEL) != 0u {
         let q = f.y;
         let k = corner * 3u;
@@ -690,11 +700,24 @@ fn fluid_surface(v: VOut) -> Surface {
     let dv = dpdy(v.uv);
     let lava = (w0 & 0x1000u) != 0u;
     var layer = select(WATER_STILL, LAVA_STILL, lava);
+    let own = mod_fluid(w0);
+    if own != 0u {
+        layer = materials[own - 1u].base;
+    }
     if (w0 & 0x4000u) != 0u {
         layer = WATER_OVERLAY;
+        if own != 0u {
+            layer = materials[own - 1u].overlay;
+        }
     } else if dir != 3u && (dir != 2u || (v.info.y >> 24u) != 0u) && (w0 & WIDE) == 0u {
         let q = vec2<u32>(vec2<i32>(floor(v.uv)) & vec2(1));
-        layer += 1u + q.x + q.y * 2u;
+        let part = q.x + q.y * 2u;
+        if own != 0u {
+            let first = materials[own - 1u].flags;
+            layer = (first & 0x3fffffffu) + select(part, 0u, (first & 0x40000000u) != 0u);
+        } else {
+            layer += 1u + part;
+        }
     }
     var s: Surface;
     s.kind = 1.0;
@@ -916,7 +939,8 @@ fn fs_glass(v: VOut) -> GOut {
         s.color = mix(s.color, vec4(deep_water(s.color.rgb, s.color.a, v.tint), 1.0), smoothstep(edge * 0.7, edge * 0.95, bed));
     }
     // 阴影贴图不知道光穿过了水，水底会被太阳照得很亮：按视线在水里走了多远把底盖暗。原版光影不用，光照里已经算过。
-    if frame.climate.w != 0 && (v.info.x & (FLUID | 0x3000u)) == FLUID {
+    // 只有水这样：模组流体的颜色已经盖在底上了
+    if frame.climate.w != 0 && (v.info.x & (FLUID | 0x3000u)) == FLUID && mod_fluid(v.info.x) == 0u {
         let through = length(v.rel) * (v.pos.z / max(behind, 1e-7) - 1.0);
         s.color = mix(s.color, vec4(deep_water(s.color.rgb, s.color.a, v.tint), 1.0), 1.0 - exp(-0.09 * through));
     }

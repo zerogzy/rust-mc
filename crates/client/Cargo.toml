@@ -33,9 +33,8 @@ serde_json.workspace = true
 zip.workspace = true
 png.workspace = true
 rayon.workspace = true
-
-[dev-dependencies]
-# 测试模组 rmc_test_a、rmc_test_b（design.md D13：用到它们的测试在子进程里跑，见 testkit::with_test_mods）
+# 测试模组：测试用 rmc_test_a、rmc_test_b（design.md D13，在子进程里跑，见 testkit::with_test_mods）；游戏里只有
+# `--ui-test fluids*` 装 rmc_test_fluid（mod-fluids design.md D7）
 modtest = { path = "../modtest" }
 
 [target.'cfg(windows)'.dependencies]

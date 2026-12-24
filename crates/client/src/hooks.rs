@@ -22,7 +22,16 @@ pub fn load(rules: &Path, only: Option<&[&str]>) -> Result<(), String> {
     let mut jars = modjar::Jars::scan(&crate::paths::mods())?;
     jars.check(&ids, &[]);
     modjar::install(jars)?;
-    let hooks = modlist::start(only, &sim::hooks::Env { rules_dir: rules.to_path_buf() })?;
+    let env = sim::hooks::Env { rules_dir: rules.to_path_buf() };
+    // 流体的展示和试玩视图另外装测试流体（mod-fluids design.md D7），平常启动没有
+    let test = crate::fluid_play::test_mods();
+    let hooks = if test.is_empty() {
+        modlist::start(only, &env)?
+    } else {
+        let mut mods = modlist::selected(only)?;
+        mods.extend_from_slice(test);
+        sim::hooks::build_all(&mods, &env)?.install()?
+    };
     modjar::get().warn_wanted(hooks.jar_resources());
     // 只在启动时调一次；再调（不会发生）就留着第一次的
     let _ = HOOKS.set(Arc::new(hooks));

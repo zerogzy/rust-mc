@@ -110,6 +110,8 @@ mod scenario_mousetweaks_config;
 mod scenario_mod_commands;
 #[cfg(test)]
 mod scenario_carryon_command;
+#[cfg(test)]
+mod scenario_mod_fluids;
 mod modkeys;
 mod sound;
 mod inventory;
@@ -141,6 +143,7 @@ mod tint;
 mod things;
 mod blockitem;
 mod be_play;
+mod fluid_play;
 mod action_play;
 mod player_model;
 mod parkour;
@@ -455,6 +458,8 @@ struct App {
     eat_play: Option<play_eat::EatPlay>,
     /// 柜台试玩（`--ui-test item-be-play:<open|dig>`，见 `be_play.rs`）走到哪一步。
     be_play: Option<be_play::BePlay>,
+    /// 流体试玩（`--ui-test fluids-play:*`，见 `fluid_play.rs`）走到哪一步。
+    fluid_play: Option<fluid_play::FluidPlay>,
     /// 物品使用试玩（`--ui-test item-actions-play:*`，见 `action_play.rs`）走到哪一步。
     action_play: Option<action_play::ActionPlay>,
     /// 交互试玩（`--ui-test interaction-play:*`，mod-interaction-events）走到哪一步。
@@ -1162,6 +1167,9 @@ impl App {
                 "item-be-play:eat" => self.eat_play_start(),
                 // 柜台试玩（mod-item-blockentity 5.4）：item-be-play:<open|dig>
                 m if m.starts_with("item-be-play:") => self.be_play_start(&m["item-be-play:".len()..]),
+                // 模组流体（mod-fluids 4.3，见 fluid_play.rs）
+                "fluids:show" => self.fluids_show(),
+                m if m.starts_with("fluids-play:") => self.fluid_play_start(&m["fluids-play:".len()..]),
                 // 物品使用试玩（mod-item-actions 7.1）：item-actions-play:<hammer|tooltip>
                 m if m.starts_with("item-actions-play:") => self.action_play_start(&m["item-actions-play:".len()..]),
                 // 交互试玩（mod-interaction-events 10.6）：interaction-play:<carry|hit|toss>
@@ -1305,12 +1313,13 @@ impl App {
         self.entities_play();
         self.eat_play();
         self.be_play();
+        self.fluid_play();
         self.action_play();
         self.interaction_play();
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.be_play.is_none() && self.action_play.is_none() && self.inter_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.inter_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
             && self.camera.ticks >= if self.args.out.is_some() { 60 } else { 40 }
@@ -4651,6 +4660,7 @@ impl App {
                     || self.ent_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.eat_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.be_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.fluid_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.action_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.inter_play.as_ref().is_some_and(|p| p.errors > 0)
                 {
@@ -7074,7 +7084,7 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
             iedyn::textures(),
         ]
         .concat();
-        let baked = assets::bake::bake(&jar, &extra)?;
+        let baked = assets::bake::bake_with_fluids(&jar, &extra, &fluid_play::sprites)?;
         debug_assert!(extra[..21].iter().zip(CRACK_LAYER..).all(|(n, i)| baked.extra.get(n).is_some_and(|e| e.0 == i)));
         let _ = entities::SPRITES.set(baked.extra);
         world::visual::set(baked.visuals);
@@ -7363,6 +7373,7 @@ fn main() {
         ent_play: None,
         eat_play: None,
         be_play: None,
+        fluid_play: None,
         action_play: None,
         inter_play: None,
         home_open: None,

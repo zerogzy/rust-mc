@@ -8,8 +8,9 @@
 //!   word0: x(0..4) y(4..8) z(8..12) 随机偏移 x(12..16) z(16..20) 桶(20..23) 1(23) 偏移 y(24..28)
 //!          有偏移(28) 水平最多 0.125(29) 竖直最多 0.1(30)
 //!   word1: 四边形编号（visual.rs 的 quads）
-//! 水和岩浆的面（当半透明画，fluid_faces）：
-//!   word0: x y z(0..12) 岩浆(12) 背面(13) 隔着玻璃的水(14) 底边抬一点(15) 朝向(20..23) 1(23) 1(31)
+//! 流体的面（当半透明画，fluid_faces）：
+//!   word0: x y z(0..12) 岩浆(12) 背面(13) 隔着玻璃的(14) 底边抬一点(15) 朝向(20..23) 1(23) 1(31)
+//!          模组流体的编号 − 2(16..20 低 4 位、25..29 高 4 位，水和岩浆是 0，见 fluid_kind)
 //!   word1: 西北、西南、东南、东北四角的高度（各 6 位，63 = 整格） 流向(24..32，0 = 静止，其余 = 角度 × 255 / 2π + 1)
 //!   连成片的静止水面合成一张（bit 24）：word1 = x 方向几格 − 1（0..4） z 方向几格 − 1（4..8）
 //! 朝向和切向轴（u × v = 法线，着色器里用同一张表）：
@@ -31,6 +32,21 @@ pub const FLUID_BIT: u32 = 1 << 31;
 pub const WIDE_BIT: u32 = 1 << 24;
 /// 静止水面一个角的高度：8/9 格。
 const STILL: u32 = 56;
+
+/// 流体面的 word0 里记编号的几位。
+fn kind_bits(kind: u8) -> u32 {
+    let k = kind.saturating_sub(blocks::FIRST_MOD - 1) as u32;
+    (k & 15) << 16 | (k >> 4) << 25
+}
+
+/// 流体面（word0 带 [`FLUID_BIT`]）是哪种流体（`State::liquid` 的编号）。
+pub fn fluid_kind(w0: u32) -> u8 {
+    match w0 >> 16 & 15 | (w0 >> 25 & 15) << 4 {
+        0 if w0 & 1 << 12 != 0 => blocks::LAVA,
+        0 => blocks::WATER,
+        k => k as u8 + blocks::FIRST_MOD - 1,
+    }
+}
 
 #[derive(Default)]
 pub struct SectionMesh {
@@ -138,22 +154,22 @@ fn mesh_one(n: &Neighborhood, cx: i32, sy: usize, cz: i32, fine: bool, padded: &
 
 const STEP: [isize; 6] = [1, -1, (P * P) as isize, -((P * P) as isize), P as isize, -(P as isize)];
 
-/// 一格水 / 岩浆的面（原版 FluidRenderer）。
+/// 一格流体的面（原版 FluidRenderer）。
 /// 平的静止水面不直接出，记在 calm 里（1 只有正面，2 两面都要），回头合并。
 fn fluid_faces(padded: &[BlockId], pi: usize, at: [usize; 3], out: &mut Vec<(u64, [f32; 3])>, calm: &mut Vec<u8>) {
-    use crate::blocks::fluid::{LAVA, WATER};
+    use crate::blocks::{LAVA, WATER};
     let r = reg();
     let id = padded[pi];
     let me = r.states[id as usize].fluid;
-    let kind = me & (WATER | LAVA);
+    let kind = r.states[id as usize].liquid;
     let cell = |dx: i32, dy: i32, dz: i32| padded[(pi as isize + dx as isize + dy as isize * (P * P) as isize + dz as isize * P as isize) as usize];
-    let same = |b: BlockId| r.states[b as usize].fluid & kind != 0;
+    let same = |b: BlockId| r.states[b as usize].liquid == kind;
     // 流体高度：上面还是它 = 整格；不是它 = 0，实心 = −1。上面一行越界时当空气。
     let top_edge = pi >= P * P * (P - 1);
     let height = |dx: i32, dz: i32| -> f32 {
         let b = cell(dx, 0, dz);
         let s = &r.states[b as usize];
-        if s.fluid & kind != 0 {
+        if s.liquid == kind {
             if !top_edge && same(cell(dx, 1, dz)) { 1.0 } else { (s.fluid & 15) as f32 / 9.0 }
         } else if s.flag(flag::BLOCKS_MOTION) {
             -1.0
@@ -207,7 +223,7 @@ fn fluid_faces(padded: &[BlockId], pi: usize, at: [usize; 3], out: &mut Vec<(u64
     let bits = h.map(|v| (v * 63.0).round() as u32);
     let w1 = bits[0] | bits[1] << 6 | bits[2] << 12 | bits[3] << 18;
     let [x, y, z] = at;
-    let base = x as u32 | (y as u32) << 4 | (z as u32) << 8 | if kind == LAVA { 1 << 12 } else { 0 } | if down { 1 << 15 } else { 0 } | MODEL_BIT | FLUID_BIT;
+    let base = x as u32 | (y as u32) << 4 | (z as u32) << 8 | if kind == LAVA { 1 << 12 } else { 0 } | if down { 1 << 15 } else { 0 } | MODEL_BIT | FLUID_BIT | kind_bits(kind);
     let mut push = |d: usize, extra: u32, w1: u32, c: [f32; 3]| {
         let w0 = base | extra | (d as u32) << 20;
         out.push((w0 as u64 | (w1 as u64) << 32, [x as f32 + c[0], y as f32 + c[1], z as f32 + c[2]]));
@@ -219,7 +235,7 @@ fn fluid_faces(padded: &[BlockId], pi: usize, at: [usize; 3], out: &mut Vec<(u64
         for (k, d) in [(0, 0usize), (0, 1), (1, 4), (1, 5)] {
             let b = nb[d];
             let s = &r.states[b as usize];
-            if s.fluid != 0 && s.fluid & kind == 0 {
+            if s.fluid != 0 && s.liquid != kind {
                 continue;
             }
             let sign = if d % 2 == 0 { 1.0 } else { -1.0 };
@@ -228,9 +244,9 @@ fn fluid_faces(padded: &[BlockId], pi: usize, at: [usize; 3], out: &mut Vec<(u64
                 f[k] += sign * (mine - n);
             } else if !s.flag(flag::BLOCKS_MOTION) && pi >= P * P {
                 let v = blocks::DIR_VEC[d];
-                let u = r.states[cell(v[0], -1, v[2]) as usize].fluid;
-                if u & kind != 0 {
-                    f[k] += sign * (mine - ((u & 15) as f32 / 9.0 - 8.0 / 9.0));
+                let u = &r.states[cell(v[0], -1, v[2]) as usize];
+                if u.liquid == kind {
+                    f[k] += sign * (mine - ((u.fluid & 15) as f32 / 9.0 - 8.0 / 9.0));
                 }
             }
         }
@@ -254,6 +270,7 @@ fn fluid_faces(padded: &[BlockId], pi: usize, at: [usize; 3], out: &mut Vec<(u64
     if down {
         push(3, 0, w1, [0.5, 0.0, 0.5]);
     }
+    let has_overlay = kind == WATER || kind >= blocks::FIRST_MOD && visuals().fluids[(kind - blocks::FIRST_MOD) as usize].overlay.is_some();
     for (d, a, b) in [(5usize, 0, 3), (4, 2, 1), (1, 1, 0), (0, 3, 2)] {
         if !shown(d) || hidden(nb[d], d ^ 1, h[a].max(h[b])) {
             continue;
@@ -261,7 +278,7 @@ fn fluid_faces(padded: &[BlockId], pi: usize, at: [usize; 3], out: &mut Vec<(u64
         let v = blocks::DIR_VEC[d];
         let c = [0.5 + v[0] as f32 * 0.5, h[a].max(h[b]) * 0.5, 0.5 + v[2] as f32 * 0.5];
         let k = r.block(nb[d]);
-        let overlay = kind == WATER && (k.is("HalfTransparentBlock") || k.is("LeavesBlock"));
+        let overlay = has_overlay && (k.is("HalfTransparentBlock") || k.is("LeavesBlock"));
         push(d, if overlay { 1 << 14 } else { 0 }, w1, c);
         if !overlay {
             push(d, 1 << 13, w1, c);
@@ -345,7 +362,8 @@ pub fn mesh_section(padded: &[BlockId], pos: [i32; 3], far: bool, fine: bool) ->
     let mut cubes: Vec<Option<&[u16; 6]>> = vec![None; 4096];
     // 树叶也当实心的：贴着它的面、埋在它里面的枝干都不画
     let solid: Vec<bool> = padded.iter().map(|&b| r.states[b as usize].flag(flag::SOLID_RENDER) || vis.skip[b as usize] == 4 || far && r.states[b as usize].fluid != 0).collect();
-    let far_water = [vis.far_water; 6];
+    // 远景里每种流体的六面材质，下标是编号
+    let far_fluids: Vec<[u16; 6]> = if far { (0..r.fluids.len()).map(|k| [vis.far_fluid(k as u8); 6]).collect() } else { Vec::new() };
     let mut calm = Vec::new();
     let mut plain_water = true;
     let mut any_cube = false;
@@ -363,7 +381,7 @@ pub fn mesh_section(padded: &[BlockId], pos: [i32; 3], far: bool, fine: bool) ->
                 }
                 if r.states[id as usize].fluid != 0 {
                     if far {
-                        cubes[y << 8 | z << 4 | x] = Some(&far_water);
+                        cubes[y << 8 | z << 4 | x] = Some(&far_fluids[r.states[id as usize].liquid as usize]);
                         any_cube = true;
                         continue;
                     }

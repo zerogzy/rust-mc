@@ -17,22 +17,22 @@
 ## 2. 登记和流动
 
 - [x] 2.1 全部接口的定义（design.md D1、D2、D5、D6），没实现的函数体写 `todo!()`；`modapi` 导出；`crates/modtest/src/testfluid.rs` 放三种测试流体。验证：`cargo check --workspace --all-targets` 通过。
-- [ ] 2.2 同时派子代理写场景测试，各写一个文件：sim `scenario_mod_fluids`（登记、流动、发射器、存档里 sim 能测的）、sim `scenario_mod_fluids_player`（玩家的移动）、client `scenario_mod_fluids`（桶、画面、存档）。验证：规格每个场景有一个测试（「水和岩浆照旧」是 1.3 的），能编译。
+- [x] 2.2 同时派子代理写场景测试，各写一个文件：sim `scenario_mod_fluids`（登记、流动、发射器、存档里 sim 能测的）、sim `scenario_mod_fluids_player`（玩家的移动）、client `scenario_mod_fluids`（桶、画面、存档）。验证：规格每个场景有一个测试（「水和岩浆照旧」是 1.3 的），能编译。
 - [x] 2.3 实现登记和流动。验证：`cargo test -p sim --lib --test fluid_baseline --test scenario_mod_fluids` 里登记和流动的场景全过，原有的流体单元测试全过。
 - [x] 2.4 跑 `cargo test -p world`、`-p sim`、`-p modtest`，提交。验证：全过，`cargo build --workspace` 有 `Finished`。
 
 ## 3. 桶和玩家
 
-- [ ] 3.1 实现桶（`use_bucket`、`scoop`、`pour`、`interact.rs`、轻松建造）。验证：桶的 7 个场景全过。
+- [x] 3.1 实现桶（`use_bucket`、`scoop`、`pour`、`interact.rs`、轻松建造）。验证：桶的 7 个场景全过。
 - [x] 3.2 实现玩家在模组流体里的移动。验证：玩家的 5 个场景和 `fluid_baseline`、原有的玩家单元测试全过。
-- [ ] 3.3 跑 `cargo test -p sim`、`-p client`，提交。验证：全过。
+- [x] 3.3 跑 `cargo test -p sim`、`-p client`，提交。验证：全过。
 
 ## 4. 画面
 
-- [ ] 4.1 网格带上编号，`register_fluid_model`，贴图和材质。验证：画面的 5 个场景和 `cargo test -p world`、`-p assets` 全过。
-- [ ] 4.2 着色器近景、远景。验证：`cargo test -p gfx` 全过（着色器能编译），4.3 的截图里颜色对。
-- [ ] 4.3 视图 `--ui-test fluids:show`（一排：三种流体的源、流开的样子、隔玻璃的、旁边放水和岩浆）和 `fluids-play:<pour|scoop|walk>`（真实输入：拿桶右键倒出来等它流开、空桶舀回来、走进去）。验证：release 客户端 `--offscreen --preset 上次` 各截一张，逐张看过，和规格一致。
-- [ ] 4.4 跑 `cargo test -p client`、`-p modapi`、`-p modtest`，提交。验证：全过。
+- [x] 4.1 网格带上编号，`register_fluid_model`，贴图和材质。验证：画面的 5 个场景和 `cargo test -p world`、`-p assets` 全过。
+- [x] 4.2 着色器近景、远景（远景没截图，材质由 `crates/modtest/tests/fluid_far.rs` 查）。验证：`cargo test -p gfx` 全过（着色器能编译），4.3 的截图里颜色对。
+- [x] 4.3 视图 `--ui-test fluids:show`（一排：三种流体的源、流开的样子、隔玻璃的、旁边放水和岩浆）和 `fluids-play:<pour|scoop|walk>`（真实输入：拿桶右键倒出来等它流开、空桶舀回来、走进去）。验证：release 客户端 `--offscreen --preset 上次` 各截一张，逐张看过，和规格一致。
+- [x] 4.4 跑 `cargo test -p client`、`-p modapi`、`-p modtest`，提交。验证：全过。
 
 ## 5. 收尾
 
