@@ -115,6 +115,56 @@ public final class Native {
 
     public static native boolean sneaking();
 
+    // ---- 命令（compat-bridge-2 design.md D8），引擎在回调做完以后按先后执行 ----
+    /** LivingEntity.addEffect。target：-1 是玩家，别的是生物的编号。引擎没有这个效果时返回 false。 */
+    public static native boolean addEffect(int target, String effect, int duration, int amplifier, boolean visible, boolean icon);
+
+    public static native boolean removeEffect(int target, String effect);
+
+    /** 去掉玩家身上全部的效果；本来就没有时返回 false。 */
+    public static native boolean clearEffects();
+
+    /** 玩家身上这种效果的 [剩几刻, 等级]，没有是 null。 */
+    public static native int[] effect(String effect);
+
+    /** 玩家着火几秒。 */
+    public static native void fire(int seconds);
+
+    /** 玩家的冻结刻数。 */
+    public static native void freeze(int ticks);
+
+    /** 扣玩家的血。 */
+    public static native void damage(float amount);
+
+    /** 快捷栏上方的提示。 */
+    public static native void message(String text);
+
+    /** Level.explode。interaction 是 Level.ExplosionInteraction 的序号。 */
+    public static native void explode(double x, double y, double z, float power, int interaction);
+
+    /** ServerLevel.sendParticles。color 是 0xRRGGBB，-1 是没有。 */
+    public static native void particles(
+            String particle, int color, double x, double y, double z, int count, double xDist, double yDist, double zDist, double speed);
+
+    /** EntityType.spawn(level, pos, MOB_SUMMONED)。 */
+    public static native void spawnMob(String type, int x, int y, int z);
+
+    /** 从世界里拿走一只生物。 */
+    public static native void removeMob(int id);
+
+    /** 玩家的 [x, y, z, 血量, 黄心, 饥饿值, 饱和, yaw, pitch, 着火, 冻结, 在地上 0/1]；方块的回调里是 null。 */
+    public static native double[] playerNums();
+
+    // ---- 物品的 super（compat-bridge-2 design.md D7） ----
+    /** 吃完的默认结算：饥饿值、饱和、数量减 1。不在吃完的回调里时返回 false、什么都不做。 */
+    public static native boolean superFinish();
+
+    /** 开始吃手上的东西，返回值同 Callbacks.use；不在用物品的回调里时是 0。 */
+    public static native int superUseItem();
+
+    /** Success.heldItemTransformedTo：用完以后手上换成它，item 是 -1 时换成空的。 */
+    public static native void transformHeld(int item, int count, int damage);
+
     // ---- super：引擎里原版类的行为（design.md D8） ----
     /** 返回值同 Callbacks.use。withItem 为真是 useItemOn，假是 useWithoutItem。用的是当前这次右键的参数。 */
     public static native int superUse(int state, int x, int y, int z, boolean withItem);

@@ -227,14 +227,29 @@ impl FinishUse<'_, '_> {
         self.player.mode == GameMode::Creative
     }
 
+    /// 直接改手上这一叠。
+    pub fn set_stack(&mut self, s: Slot) {
+        self.stack = s;
+    }
+
     /// 玩家的饥饿值。
     pub fn food_level(&self) -> i32 {
         self.player.vitals.food
     }
 
+    /// 世界走过的刻数（26.3 `getGameTime`）。
+    pub fn game_time(&self) -> u64 {
+        self.lv.time
+    }
+
     /// 随机小数 0..1，取世界的随机数。
     pub fn random_float(&mut self) -> f32 {
         self.lv.float()
+    }
+
+    /// 随机数 0..n，取世界的随机数。
+    pub fn random(&mut self, n: i32) -> i32 {
+        self.lv.int(n)
     }
 
     /// 交出一条命令。

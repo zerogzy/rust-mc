@@ -6,9 +6,11 @@
 //! - 桥的 Java 那一半在 `java/`：`rmc/bridge/` 是桥本身，`net/` 是自己写的 26.3、NeoForge 同名类。
 //! - 两边只传编号（design.md D1）；Java 调 Rust 的方法都在 `rmc.bridge.Native`（[`native`]）。
 
+mod act;
 mod block;
 mod classes;
 mod context;
+mod item;
 pub mod java_home;
 mod native;
 mod register;

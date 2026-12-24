@@ -22,6 +22,7 @@ public class Registries {
     public static final ResourceKey<Registry<GameEvent>> GAME_EVENT = create("game_event");
     public static final ResourceKey<Registry<DamageType>> DAMAGE_TYPE = create("damage_type");
     public static final ResourceKey<Registry<EntityType<?>>> ENTITY_TYPE = create("entity_type");
+    public static final ResourceKey<Registry<net.minecraft.world.effect.MobEffect>> MOB_EFFECT = create("mob_effect");
 
     private static <T> ResourceKey<Registry<T>> create(String name) {
         return ResourceKey.createRegistryKey(Identifier.withDefaultNamespace(name));

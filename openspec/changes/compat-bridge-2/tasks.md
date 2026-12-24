@@ -12,8 +12,8 @@
 
 ## 1. 底子：上下文、线程组、命令
 
-- [ ] 1.1 `context.rs` 加三种上下文（D5），`Native` 的读世界、随机数、手上物品的方法改成对每一种都有结果；`BlockCtx::cmd`；线程组（D9）。验证：`cargo test -p jvmbridge` 原有测试全过。
-- [ ] 1.2 Java 类：`MobEffect` 一族、`FoodProperties`、`Consumable` 一族、`EntityTypes`、`Mob`、`Inventory`、`MinecraftServer`、`TickTask`、`SidedThreadGroups`、fastutil 和 log4j 用到的几个；命令的本地方法（D8）。验证：`javac` 编过，桥这一边的链接检查没有写错的。
+- [x] 1.1 `context.rs` 加三种上下文（D5），`Native` 的读世界、随机数、手上物品的方法改成对每一种都有结果；`BlockCtx::cmd`；线程组（D9）。验证：`cargo test -p jvmbridge` 原有测试全过。
+- [x] 1.2 Java 类：`MobEffect` 一族、`FoodProperties`、`Consumable` 一族、`EntityTypes`、`Mob`、`Inventory`、`MinecraftServer`、`TickTask`、`SidedThreadGroups`、fastutil 和 log4j 用到的几个；命令的本地方法（D8）。验证：`javac` 编过，桥这一边的链接检查没有写错的。
 
 ## 2. 事件
 

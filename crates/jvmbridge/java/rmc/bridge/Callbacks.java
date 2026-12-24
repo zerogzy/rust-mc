@@ -17,7 +17,14 @@ final class Callbacks {
     private Callbacks() {}
 
     private static final ServerLevel LEVEL = ServerLevel.INSTANCE;
-    private static final Player PLAYER = Player.INSTANCE;
+
+    /** 现在的玩家，朝向设成这次的。 */
+    private static Player player(float yaw, float pitch) {
+        Player p = Player.rmcCurrent();
+        p.setYRot(yaw);
+        p.setXRot(pitch);
+        return p;
+    }
 
     /** 0 PASS，1 SUCCESS，2 CONSUME，3 FAIL，4 TRY_WITH_EMPTY_HAND。 */
     private static int code(InteractionResult r) {
@@ -42,22 +49,19 @@ final class Callbacks {
 
     static int use(int state, int x, int y, int z, boolean withItem, int hand, int face, double px, double py, double pz,
             boolean inside, float yaw, float pitch) {
-        PLAYER.setYRot(yaw);
-        PLAYER.setXRot(pitch);
+        Player player = player(yaw, pitch);
         BlockState s = Ids.state(state);
         BlockHitResult hit = hit(x, y, z, face, px, py, pz, inside);
         if (!withItem) {
-            return code(s.useWithoutItem(LEVEL, PLAYER, hit));
+            return code(s.useWithoutItem(LEVEL, player, hit));
         }
         InteractionHand h = hand == 0 ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
-        return code(s.useItemOn(PLAYER.getItemInHand(h), LEVEL, PLAYER, h, hit));
+        return code(s.useItemOn(player.getItemInHand(h), LEVEL, player, h, hit));
     }
 
     /** x y z 是要放进去的格子，cx cy cz 是点到的格子。放不了是 -1。 */
     static int placement(int block, int x, int y, int z, int cx, int cy, int cz, int face, double px, double py, double pz,
             boolean inside, boolean replaceClicked, float yaw, float pitch, boolean sneaking) {
-        PLAYER.setYRot(yaw);
-        PLAYER.setXRot(pitch);
         BlockPlaceContext c = new BlockPlaceContext(
                 hit(cx, cy, cz, face, px, py, pz, inside), new BlockPos(x, y, z), replaceClicked, yaw, pitch, sneaking,
                 new ItemStack(Ids.block(block).asItem()));
@@ -66,10 +70,8 @@ final class Callbacks {
     }
 
     static void placedBy(int state, int x, int y, int z, float yaw, float pitch) {
-        PLAYER.setYRot(yaw);
-        PLAYER.setXRot(pitch);
         BlockState s = Ids.state(state);
-        s.getBlock().setPlacedBy(LEVEL, new BlockPos(x, y, z), s, PLAYER, new ItemStack(s.getBlock().asItem()));
+        s.getBlock().setPlacedBy(LEVEL, new BlockPos(x, y, z), s, player(yaw, pitch), new ItemStack(s.getBlock().asItem()));
     }
 
     static int updateShape(int state, int x, int y, int z, int dir, int neighbor) {
