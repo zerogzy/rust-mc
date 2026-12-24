@@ -60,11 +60,7 @@ impl Mobs {
             match c {
                 Cmd::SpawnMob { entity, pos } => self.summon(v, env, entity, pos),
                 Cmd::AddMobEffect { mob, effect } => {
-                    if let Some(i) = self.find(mob).filter(|&i| self.list[i].alive()) {
-                        let mut m = self.take_shell(i);
-                        self.add_effect(v, &mut m, effect);
-                        self.list[i] = m;
-                    }
+                    self.give_effect(v, mob, effect);
                 }
                 Cmd::RemoveMobEffect { mob, effect } => {
                     if let Some(i) = self.find(mob) {
@@ -88,6 +84,15 @@ impl Mobs {
                 },
                 _ => {}
             }
+        }
+    }
+
+    /// 给一只加效果；没有这只、已经死了的不管。
+    pub(crate) fn give_effect(&mut self, v: &dyn View, mob: u32, effect: MobEffectInstance) {
+        if let Some(i) = self.find(mob).filter(|&i| self.list[i].alive()) {
+            let mut m = self.take_shell(i);
+            self.add_effect(v, &mut m, effect);
+            self.list[i] = m;
         }
     }
 

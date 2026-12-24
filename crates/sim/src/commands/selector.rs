@@ -1,0 +1,520 @@
+//! 目标选择器，照抄原版 26.3 `commands/arguments/selector/{EntitySelectorParser,EntitySelector}`、`options/EntitySelectorOptions`
+//! （design.md D1）。选得到的只有玩家和生物（design.md「Non-Goals」）。
+
+use super::args::{Bounds, KindSet, read_id, read_kind};
+use super::coords::wrap;
+use super::entity::{self, Entity, EntityId};
+use super::function::TagBook;
+use super::source::Source;
+use super::tree::Missing;
+use super::{Commands, Host, err, snbt};
+use crate::Aabb;
+use crate::hooks::command::reader::Reader;
+use crate::hooks::command::{CommandError, PLAYER_NAME, PermissionLevel};
+use crate::player::GameMode;
+use glam::DVec3;
+
+type Res<T> = Result<T, CommandError>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Order {
+    Arbitrary,
+    Nearest,
+    Furthest,
+    Random,
+}
+
+#[derive(Clone, Debug)]
+enum Test {
+    Kind(KindSet, bool),
+    Tag(String, bool),
+    Scores(Vec<(String, Bounds<i32>)>),
+    /// None = 引擎没有的模式。
+    Mode(Option<GameMode>, bool),
+    Team(String, bool),
+}
+
+/// `EntitySelector`
+#[derive(Clone, Debug)]
+pub(crate) struct Selector {
+    limit: usize,
+    entities: bool,
+    /// `@s`
+    current: bool,
+    /// 用了 `@`（要 2 级权限）。
+    at: bool,
+    alive: bool,
+    name: Option<String>,
+    uuid: Option<Option<u32>>,
+    order: Order,
+    distance: Option<Bounds<f64>>,
+    level: Option<Bounds<i32>>,
+    origin: [Option<f64>; 3],
+    delta: [Option<f64>; 3],
+    /// 俯仰、偏航。
+    rot: [Option<Bounds<f32>>; 2],
+    tests: Vec<Test>,
+    names: Vec<(String, bool)>,
+}
+
+/// `InvertableSetOptionState`
+#[derive(Default)]
+struct Once {
+    single: bool,
+    multiple: bool,
+    tags: Vec<String>,
+}
+
+impl Once {
+    fn can(&self, inverted: bool) -> bool {
+        !self.single && (inverted || !self.multiple)
+    }
+    fn mark(&mut self, inverted: bool) {
+        (self.single, self.multiple) = (!inverted, inverted);
+    }
+}
+
+#[derive(Default)]
+struct Used {
+    kind: Once,
+    mode: Once,
+    team: Once,
+    name: Once,
+    limit: bool,
+    sort: bool,
+    scores: bool,
+    advancements: bool,
+}
+
+const PLAYER: &str = "minecraft:player";
+
+/// `EntityArgument.parse`：`single` 只要一个，`players` 只要玩家。
+pub(crate) fn read_target(r: &mut Reader, single: bool, players: bool, tags: &TagBook, missing: &mut Missing) -> Res<Selector> {
+    let s = read(r, tags, missing)?;
+    if s.limit > 1 && single {
+        return Err(r.error_at(0, if players { "argument.player.toomany" } else { "argument.entity.toomany" }, &[]));
+    }
+    if s.entities && players && !s.current {
+        return Err(r.error_at(0, "argument.player.entities", &[]));
+    }
+    Ok(s)
+}
+
+/// `EntitySelectorParser.parse`
+pub(crate) fn read(r: &mut Reader, tags: &TagBook, missing: &mut Missing) -> Res<Selector> {
+    let mut s = Selector {
+        limit: 1,
+        entities: false,
+        current: false,
+        at: false,
+        alive: false,
+        name: None,
+        uuid: None,
+        order: Order::Arbitrary,
+        distance: None,
+        level: None,
+        origin: [None; 3],
+        delta: [None; 3],
+        rot: [None, None],
+        tests: Vec::new(),
+        names: Vec::new(),
+    };
+    if r.peek() != Some('@') {
+        let start = r.cursor;
+        let name = r.read_string()?;
+        if snbt::uuid(&name).is_some() {
+            (s.entities, s.uuid) = (true, Some(entity::parse_mob_uuid(&name)));
+        } else if name.is_empty() || name.chars().count() > 16 {
+            return Err(r.error_at(start, "argument.entity.invalid", &[]));
+        } else {
+            s.name = Some(name);
+        }
+        return Ok(s);
+    }
+    r.cursor += 1;
+    s.at = true;
+    let Some(kind) = r.peek() else { return Err(r.error("argument.entity.selector.missing", &[])) };
+    (s.limit, s.entities, s.order) = match kind {
+        'a' => (usize::MAX, false, Order::Arbitrary),
+        'e' => (usize::MAX, true, Order::Arbitrary),
+        'n' => (1, true, Order::Nearest),
+        'p' => (1, false, Order::Nearest),
+        'r' => (1, false, Order::Random),
+        's' => (1, true, Order::Arbitrary),
+        c => return Err(r.error("argument.entity.selector.unknown", &[&format!("@{c}")])),
+    };
+    r.cursor += 1;
+    (s.current, s.alive) = (kind == 's', matches!(kind, 'e' | 'n'));
+    if r.peek() == Some('[') {
+        r.cursor += 1;
+        s.options(r, tags, missing)?;
+    }
+    Ok(s)
+}
+
+/// `shouldInvertValue`、`isTag`
+fn flag(r: &mut Reader, c: char) -> bool {
+    r.skip_whitespace();
+    let on = r.peek() == Some(c);
+    if on {
+        r.cursor += 1;
+        r.skip_whitespace();
+    }
+    on
+}
+
+impl Selector {
+    /// `parseOptions`
+    fn options(&mut self, r: &mut Reader, tags: &TagBook, missing: &mut Missing) -> Res<()> {
+        let mut used = Used::default();
+        r.skip_whitespace();
+        while r.peek().is_some_and(|c| c != ']') {
+            r.skip_whitespace();
+            let start = r.cursor;
+            let key = r.read_string()?;
+            if let Some(why) = self.refuses(&key, &used) {
+                return Err(r.error_at(start, why, &[&key]));
+            }
+            r.skip_whitespace();
+            if r.peek() != Some('=') {
+                return Err(r.error_at(start, "argument.entity.options.valueless", &[&key]));
+            }
+            r.cursor += 1;
+            r.skip_whitespace();
+            self.option(&key, r, tags, missing, &mut used)?;
+            r.skip_whitespace();
+            match r.peek() {
+                Some(',') => r.cursor += 1,
+                Some(']') | None => break,
+                _ => return Err(r.error("argument.entity.options.unterminated", &[])),
+            }
+        }
+        if r.peek() != Some(']') {
+            return Err(r.error("argument.entity.options.unterminated", &[]));
+        }
+        r.cursor += 1;
+        Ok(())
+    }
+
+    /// `EntitySelectorOptions.get`：这个条件现在能不能写；不能时是报错的键。
+    fn refuses(&self, key: &str, u: &Used) -> Option<&'static str> {
+        let ok = match key {
+            "distance" => self.distance.is_none(),
+            "level" => self.level.is_none(),
+            "x" => self.origin[0].is_none(),
+            "y" => self.origin[1].is_none(),
+            "z" => self.origin[2].is_none(),
+            "dx" => self.delta[0].is_none(),
+            "dy" => self.delta[1].is_none(),
+            "dz" => self.delta[2].is_none(),
+            "x_rotation" => self.rot[0].is_none(),
+            "y_rotation" => self.rot[1].is_none(),
+            "limit" => !self.current && !u.limit,
+            "sort" => !self.current && !u.sort,
+            "name" => !u.name.single,
+            "gamemode" => !u.mode.single,
+            "team" => !u.team.single,
+            "type" => !u.kind.single,
+            "scores" => !u.scores,
+            "advancements" => !u.advancements,
+            "tag" | "nbt" | "predicate" => true,
+            _ => return Some("argument.entity.options.unknown"),
+        };
+        (!ok).then_some("argument.entity.options.inapplicable")
+    }
+
+    fn option(&mut self, key: &str, r: &mut Reader, tags: &TagBook, missing: &mut Missing, u: &mut Used) -> Res<()> {
+        let start = r.cursor;
+        let twice = |r: &Reader| r.error_at(start, "argument.entity.options.inapplicable", &[key]);
+        let double = |r: &mut Reader| r.read_number::<f64>("parsing.double.expected", "parsing.double.invalid");
+        match key {
+            "distance" => {
+                let b = Bounds::<f64>::read(r, "parsing.double.invalid", true)?;
+                if [b.min, b.max].into_iter().flatten().any(|v| v < 0.0) {
+                    return Err(r.error_at(start, "argument.entity.options.distance.negative", &[]));
+                }
+                self.distance = Some(b);
+            }
+            "level" => {
+                let b = Bounds::<i32>::read(r, "parsing.int.invalid", true)?;
+                if [b.min, b.max].into_iter().flatten().any(|v| v < 0) {
+                    return Err(r.error_at(start, "argument.entity.options.level.negative", &[]));
+                }
+                (self.level, self.entities) = (Some(b), false);
+            }
+            "x" => self.origin[0] = Some(double(r)?),
+            "y" => self.origin[1] = Some(double(r)?),
+            "z" => self.origin[2] = Some(double(r)?),
+            "dx" => self.delta[0] = Some(double(r)?),
+            "dy" => self.delta[1] = Some(double(r)?),
+            "dz" => self.delta[2] = Some(double(r)?),
+            "x_rotation" => self.rot[0] = Some(Bounds::<f32>::read(r, "parsing.float.invalid", false)?),
+            "y_rotation" => self.rot[1] = Some(Bounds::<f32>::read(r, "parsing.float.invalid", false)?),
+            "limit" => {
+                let n = r.read_number::<i32>("parsing.int.expected", "parsing.int.invalid")?;
+                if n < 1 {
+                    return Err(r.error_at(start, "argument.entity.options.limit.toosmall", &[]));
+                }
+                (self.limit, u.limit) = (n as usize, true);
+            }
+            "sort" => {
+                let name = r.read_unquoted();
+                self.order = match name.as_str() {
+                    "nearest" => Order::Nearest,
+                    "furthest" => Order::Furthest,
+                    "random" => Order::Random,
+                    "arbitrary" => Order::Arbitrary,
+                    _ => return Err(r.error_at(start, "argument.entity.options.sort.irreversible", &[&name])),
+                };
+                u.sort = true;
+            }
+            "name" => {
+                let not = flag(r, '!');
+                let name = r.read_string()?;
+                if !u.name.can(not) {
+                    return Err(twice(r));
+                }
+                u.name.mark(not);
+                self.names.push((name, not));
+            }
+            "gamemode" => {
+                let not = flag(r, '!');
+                if !u.mode.can(not) {
+                    return Err(twice(r));
+                }
+                let name = r.read_unquoted();
+                let mode = match name.as_str() {
+                    "survival" => Some(GameMode::Survival),
+                    "creative" => Some(GameMode::Creative),
+                    "spectator" => Some(GameMode::Spectator),
+                    "adventure" => None,
+                    _ => return Err(r.error_at(start, "argument.entity.options.mode.invalid", &[&name])),
+                };
+                u.mode.mark(not);
+                self.entities = false;
+                self.tests.push(Test::Mode(mode, not));
+            }
+            "team" => {
+                let not = flag(r, '!');
+                let name = r.read_unquoted();
+                if !u.team.can(not) {
+                    return Err(twice(r));
+                }
+                u.team.mark(not);
+                missing.ignored.push("选择器的 team=".into());
+                self.tests.push(Test::Team(name, not));
+            }
+            "type" => {
+                let not = flag(r, '!');
+                if flag(r, '#') {
+                    let id = read_id(r)?;
+                    if u.kind.single || u.kind.tags.contains(&id) {
+                        return Err(twice(r));
+                    }
+                    u.kind.mark(true);
+                    let set = tags.kinds(&id).unwrap_or_else(|| {
+                        missing.fatal.push(format!("实体标签 #{id}"));
+                        KindSet::default()
+                    });
+                    u.kind.tags.push(id);
+                    self.tests.push(Test::Kind(set, not));
+                } else {
+                    if !u.kind.can(not) {
+                        return Err(twice(r));
+                    }
+                    let id = read_id(r)?;
+                    let set = match read_kind(&id) {
+                        _ if id == PLAYER => {
+                            self.entities &= not;
+                            KindSet { player: true, kinds: Vec::new() }
+                        }
+                        Ok(Some(k)) => KindSet { player: false, kinds: vec![k] },
+                        Ok(None) => {
+                            missing.ignored.push(format!("实体 {id}"));
+                            KindSet::default()
+                        }
+                        Err(()) => return Err(r.error_at(start, "argument.entity.options.type.invalid", &[&id])),
+                    };
+                    u.kind.mark(not);
+                    self.tests.push(Test::Kind(set, not));
+                }
+            }
+            "tag" => {
+                let not = flag(r, '!');
+                self.tests.push(Test::Tag(r.read_unquoted(), not));
+            }
+            "nbt" => {
+                flag(r, '!');
+                snbt::read_compound(r)?;
+                missing.fatal.push("选择器的 nbt=".into());
+            }
+            "scores" => {
+                r.expect('{')?;
+                r.skip_whitespace();
+                let mut list: Vec<(String, Bounds<i32>)> = Vec::new();
+                while r.peek().is_some_and(|c| c != '}') {
+                    r.skip_whitespace();
+                    let name = r.read_unquoted();
+                    r.skip_whitespace();
+                    r.expect('=')?;
+                    r.skip_whitespace();
+                    let b = Bounds::<i32>::read(r, "parsing.int.invalid", true)?;
+                    list.retain(|x| x.0 != name);
+                    list.push((name, b));
+                    r.skip_whitespace();
+                    if r.peek() == Some(',') {
+                        r.cursor += 1;
+                    }
+                }
+                r.expect('}')?;
+                u.scores = true;
+                self.tests.push(Test::Scores(list));
+            }
+            "advancements" => {
+                advancements(r)?;
+                (self.entities, u.advancements) = (false, true);
+                missing.fatal.push("选择器的 advancements=".into());
+            }
+            _ => {
+                flag(r, '!');
+                read_id(r)?;
+                missing.fatal.push("选择器的 predicate=".into());
+            }
+        }
+        Ok(())
+    }
+
+    /// 只能选到一个。
+    pub fn is_single(&self) -> bool {
+        self.limit <= 1
+    }
+
+    /// `findEntities`；`players` 为真时是 `findPlayers`。
+    pub fn find(&self, c: &Commands, host: &mut dyn Host, s: &Source, players: bool) -> Res<Vec<EntityId>> {
+        if self.at && s.level < PermissionLevel::Gamemasters {
+            return Err(err("argument.entity.selector.not_allowed", &[]));
+        }
+        if let Some(n) = &self.name {
+            // PlayerList.getPlayerByName 不分大小写
+            return Ok(if n.eq_ignore_ascii_case(PLAYER_NAME) { vec![EntityId::Player] } else { Vec::new() });
+        }
+        if let Some(id) = self.uuid {
+            return Ok(id.filter(|id| !players && host.mobs().get(*id).is_some()).map(EntityId::Mob).into_iter().collect());
+        }
+        let players = players || !self.entities;
+        let at = DVec3::new(self.origin[0].unwrap_or(s.pos.x), self.origin[1].unwrap_or(s.pos.y), self.origin[2].unwrap_or(s.pos.z));
+        let area = self.area().map(|(min, max)| Aabb { min: min + at, max: max + at });
+        let fits = |host: &dyn Host, e: &Entity| {
+            self.distance.is_none_or(|b| b.has_square(e.pos.distance_squared(at))) && area.as_ref().is_none_or(|a| a.intersects(&e.bbox)) && self.test(c, host, e)
+        };
+        if self.current {
+            let e = s.entity.filter(|e| !players || *e == EntityId::Player).and_then(|e| entity::get(host, e));
+            return Ok(e.filter(|e| fits(host, e)).map(|e| e.id).into_iter().collect());
+        }
+        let stop = if self.order == Order::Arbitrary { self.limit } else { usize::MAX };
+        let mut found: Vec<(EntityId, f64)> = Vec::new();
+        let me = entity::player(host.player());
+        if (!self.alive || host.player().alive()) && fits(host, &me) {
+            found.push((me.id, me.pos.distance_squared(at)));
+        }
+        if !players {
+            for m in &host.mobs().list {
+                if found.len() >= stop {
+                    break;
+                }
+                let e = entity::mob(m);
+                if (!self.alive || m.alive()) && fits(host, &e) {
+                    found.push((e.id, e.pos.distance_squared(at)));
+                }
+            }
+        }
+        match self.order {
+            Order::Arbitrary => {}
+            Order::Nearest => found.sort_by(|a, b| a.1.total_cmp(&b.1)),
+            Order::Furthest => found.sort_by(|a, b| b.1.total_cmp(&a.1)),
+            // Collections.shuffle
+            Order::Random => {
+                for i in (1..found.len()).rev() {
+                    found.swap(i, host.level_mut().int(i as i32 + 1) as usize);
+                }
+            }
+        }
+        found.truncate(self.limit);
+        Ok(found.into_iter().map(|e| e.0).collect())
+    }
+
+    /// `getSelector` 里的 AABB（相对于起点）。
+    fn area(&self) -> Option<(DVec3, DVec3)> {
+        if self.delta.iter().all(Option::is_none) {
+            let r = self.distance?.max?;
+            return Some((DVec3::splat(-r), DVec3::splat(r + 1.0)));
+        }
+        let d = DVec3::from_array(self.delta.map(|d| d.unwrap_or(0.0)));
+        Some((d.min(DVec3::ZERO), d.max(DVec3::ZERO) + 1.0))
+    }
+
+    fn test(&self, c: &Commands, host: &dyn Host, e: &Entity) -> bool {
+        let turned = |b: &Option<Bounds<f32>>, v: f32| {
+            b.as_ref().is_none_or(|b| {
+                let (min, max, v) = (wrap(b.min.unwrap_or(0.0)), wrap(b.max.unwrap_or(359.0)), wrap(v));
+                if min > max { v >= min || v <= max } else { v >= min && v <= max }
+            })
+        };
+        // 引擎没有经验等级，玩家总是 0 级
+        self.level.is_none_or(|b| e.kind.is_none() && b.has(0))
+            && turned(&self.rot[0], e.pitch)
+            && turned(&self.rot[1], e.yaw)
+            && self.names.iter().all(|(n, not)| (entity::display_name(host, e.id) == *n) != *not)
+            && self.tests.iter().all(|t| match t {
+                Test::Kind(set, not) => set.has(e.kind) != *not,
+                Test::Tag(tag, not) => {
+                    let own = c.tags(e.id);
+                    (if tag.is_empty() { own.is_none_or(|t| t.is_empty()) } else { own.is_some_and(|t| t.contains(tag)) }) != *not
+                }
+                Test::Scores(list) => {
+                    let name = e.id.scoreboard_name();
+                    list.iter().all(|(o, b)| c.scoreboard.get(&name, o).is_some_and(|v| b.has(v)))
+                }
+                Test::Mode(mode, not) => e.mode.is_some_and(|m| (Some(m) == *mode) != *not),
+                Test::Team(name, not) => name.is_empty() != *not,
+            })
+    }
+}
+
+/// `advancements={…}` 的写法，只检查。
+fn advancements(r: &mut Reader) -> Res<()> {
+    r.expect('{')?;
+    r.skip_whitespace();
+    while r.peek().is_some_and(|c| c != '}') {
+        r.skip_whitespace();
+        read_id(r)?;
+        r.skip_whitespace();
+        r.expect('=')?;
+        r.skip_whitespace();
+        if r.peek() == Some('{') {
+            r.cursor += 1;
+            r.skip_whitespace();
+            while r.peek().is_some_and(|c| c != '}') {
+                r.skip_whitespace();
+                r.read_unquoted();
+                r.skip_whitespace();
+                r.expect('=')?;
+                r.skip_whitespace();
+                r.read_bool()?;
+                r.skip_whitespace();
+                if r.peek() == Some(',') {
+                    r.cursor += 1;
+                }
+            }
+            r.skip_whitespace();
+            r.expect('}')?;
+        } else {
+            r.read_bool()?;
+        }
+        r.skip_whitespace();
+        if r.peek() == Some(',') {
+            r.cursor += 1;
+        }
+    }
+    r.expect('}')
+}

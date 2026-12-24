@@ -1,0 +1,116 @@
+//! 执行者（`CommandSourceStack`）和结果回调（`CommandResultCallback`），照原版 26.3（design.md D1、D4）。
+
+use super::coords::{self, Anchor};
+use super::entity::{self, Entity, EntityId};
+use super::nbt::Tag;
+use super::path::NbtPath;
+use super::Host;
+use crate::hooks::command::PermissionLevel;
+use glam::DVec3;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+#[derive(Clone)]
+pub(crate) struct Source {
+    pub entity: Option<EntityId>,
+    pub pos: DVec3,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub anchor: Anchor,
+    pub level: PermissionLevel,
+    /// 不显示反馈（`withSuppressedOutput`）。
+    pub silent: bool,
+    pub callbacks: Vec<Callback>,
+}
+
+impl Source {
+    /// 玩家发的命令。
+    pub fn player(host: &dyn Host, level: PermissionLevel) -> Self {
+        let p = host.player();
+        Self { entity: Some(EntityId::Player), pos: p.pos, yaw: p.y_rot, pitch: p.x_rot, anchor: Anchor::Feet, level, silent: false, callbacks: Vec::new() }
+    }
+
+    /// 每刻函数、排期函数的执行者（`ServerFunctionManager.getGameLoopSender`）。
+    pub fn server(host: &dyn Host) -> Self {
+        Self {
+            entity: None,
+            pos: host.spawn_point(),
+            yaw: 0.0,
+            pitch: 0.0,
+            anchor: Anchor::Feet,
+            level: PermissionLevel::Gamemasters,
+            silent: true,
+            callbacks: Vec::new(),
+        }
+    }
+
+    pub fn with(&self, f: impl FnOnce(&mut Self)) -> Self {
+        let mut s = self.clone();
+        f(&mut s);
+        s
+    }
+
+    /// `Anchor.apply(source)`
+    pub fn anchor_pos(&self, host: &dyn Host) -> DVec3 {
+        let eye = if self.anchor == Anchor::Eyes { self.entity.and_then(|e| entity::get(host, e)).map_or(0.0, |e| e.eye) } else { 0.0 };
+        self.pos + DVec3::Y * eye
+    }
+
+    /// `facing(pos)`
+    pub fn facing(&self, host: &dyn Host, to: DVec3) -> Self {
+        let (yaw, pitch) = coords::look(self.anchor_pos(host), to);
+        self.with(|s| (s.yaw, s.pitch) = (yaw, pitch))
+    }
+
+    /// `at`
+    pub fn at(&self, e: &Entity) -> Self {
+        self.with(|s| (s.pos, s.yaw, s.pitch) = (e.pos, e.yaw, e.pitch))
+    }
+
+    /// `getDisplayName`
+    pub fn name(&self, host: &dyn Host) -> String {
+        self.entity.map_or_else(|| "Server".to_string(), |e| entity::display_name(host, e))
+    }
+}
+
+/// `execute store … <类型>`
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Num {
+    Int,
+    Float,
+    Short,
+    Long,
+    Double,
+    Byte,
+}
+
+impl Num {
+    /// Java 的窄化：先变成 int（饱和）再截断。
+    pub fn tag(self, v: f64) -> Tag {
+        match self {
+            Num::Int => Tag::Int(v as i32),
+            Num::Float => Tag::Float(v as f32),
+            Num::Short => Tag::Short(v as i32 as i16),
+            Num::Long => Tag::Long(v as i64),
+            Num::Double => Tag::Double(v),
+            Num::Byte => Tag::Byte(v as i32 as i8),
+        }
+    }
+}
+
+/// 命令、函数有了结果时做什么（`CommandResultCallback`）。原版是闭包，这里写成枚举，由执行队列来做。
+#[derive(Clone)]
+pub(crate) enum Callback {
+    /// `store … score`；`result` 为假时存成败。
+    Score { names: Rc<[String]>, objective: Rc<str>, result: bool },
+    /// `store … storage`
+    Storage { id: Rc<str>, path: Rc<NbtPath>, num: Num, scale: f64, result: bool },
+    /// 记进 `Outcome::results`。
+    Top,
+    /// 几个函数的结果加起来（`FunctionCommand` 的 `Accumulator`）。
+    Sum(Rc<Cell<Option<i32>>>),
+    /// `execute if|unless function`：结果合适时把执行者放进通过的名单。
+    Cond { expected: bool, source: Rc<Source>, out: Rc<RefCell<Vec<Source>>> },
+    /// `commands.function.result` 的反馈。
+    FunctionResult(Rc<str>),
+}

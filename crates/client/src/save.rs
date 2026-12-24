@@ -627,6 +627,9 @@ pub struct WorldData {
     /// FTB Essentials：家、路径点、/back、/fly /god /speed、套件。
     #[serde(default, skip_serializing_if = "crate::essentials::Ess::is_empty")]
     pub ess: crate::essentials::Ess,
+    /// 原版命令的数据：记分板、标签、存储、排期（`vanilla_commands::save`）；没有这一项的旧存档是空的。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commands: Option<serde_json::Value>,
 }
 
 /// 养殖的零碎：牛肚子下面的桶、喂食器、采空了的花（还要多久）、说过的提示。
@@ -907,7 +910,7 @@ impl WorldData {
                 Some(Drop { pos: i.pos.to_array(), delta: i.delta.to_array(), item: pack(Some(i.stack))?, age: i.age, pickup_delay: i.pickup_delay })
             })
             .collect();
-        Self { version: VERSION, name: name.into(), seed, terrain: if earth.is_some() { EARTH } else { FLAT }.into(), earth, bare: Vec::new(), time, player, drops, level, mobs: Some(mobs), hives, ranch, ess: Default::default() }
+        Self { version: VERSION, name: name.into(), seed, terrain: if earth.is_some() { EARTH } else { FLAT }.into(), earth, bare: Vec::new(), time, player, drops, level, mobs: Some(mobs), hives, ranch, ess: Default::default(), commands: None }
     }
 
     /// 说过的提示。
@@ -915,7 +918,8 @@ impl WorldData {
         self.ranch.told.clone()
     }
 
-    pub fn restore_mobs(&self, mobs: &mut sim::mob::Mobs) {
+    /// 放回生物、蜂箱、养殖的零碎。返回存档里每只生物现在的编号；种类没注册、丢掉的是 `u32::MAX`。
+    pub fn restore_mobs(&self, mobs: &mut sim::mob::Mobs) -> Vec<u32> {
         for h in &self.hives {
             mobs.hives.insert(h.pos.into(), h.back());
         }
@@ -924,7 +928,7 @@ impl WorldData {
         mobs.feeders = r.feeders.iter().map(|&p| p.into()).collect();
         let now = mobs.now();
         mobs.spent = r.spent.iter().map(|&(p, t)| (p.into(), now + t)).collect();
-        let Some(list) = &self.mobs else { return };
+        let Some(list) = &self.mobs else { return Vec::new() };
         // 种类名没注册的（模组卸掉了）丢掉，每个名字写一条警告（mod-entities design.md D7）
         let mut gone: Vec<(&str, u32)> = Vec::new();
         for d in list.iter().filter(|d| sim::mob::Kind::named(&d.kind).is_none()) {
@@ -936,8 +940,12 @@ impl WorldData {
         for (name, n) in gone {
             world::log::warn(format!("存档里有 {n} 只种类是 {name} 的生物，这种生物没有注册（模组卸掉了？），丢掉"));
         }
-        let back = list.iter().filter_map(|d| MobData::back(d, mobs.hooks())).collect();
-        mobs.restore(back);
+        let back: Vec<Option<Mob>> = list.iter().map(|d| MobData::back(d, mobs.hooks())).collect();
+        let kept: Vec<bool> = back.iter().map(Option::is_some).collect();
+        let old = mobs.list.len();
+        mobs.restore(back.into_iter().flatten().collect());
+        let mut ids = mobs.list[old..].iter().map(|m| m.id);
+        kept.into_iter().map(|k| if k { ids.next() } else { None }.unwrap_or(u32::MAX)).collect()
     }
 }
 

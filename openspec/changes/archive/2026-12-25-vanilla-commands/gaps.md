@@ -1,0 +1,231 @@
+# Factory Mechanics 1.0.1 的缺口清单
+
+`crates/sim/tests/jar_factory_mechanics.rs` 的输出（2026-12-25）：196 个函数文件全部解析得过，88 个不缺东西，108 个用到了引擎还没有的。
+重新生成：`cargo test -p sim --test jar_factory_mechanics -- --nocapture`。
+
+执行到缺的那一行时：没有的命令、实体、维度和 `nbt=`、`data … entity|block` 报错，那一行不做，函数接着跑下一行；NBT 里多写的键、粒子参数、没有的方块条件只是不起作用。
+
+机器的方块和音效部分能跑；机器的样子（展示实体）和物品加工（掉在地上的物品实体、`item modify`、`loot`）要等后面几步。
+
+## 缺什么（几个函数用到）
+
+- 实体 minecraft:item：48
+- 实体 minecraft:item_display：32
+- 实体的 NBT item：26
+- 实体的 NBT item_display：26
+- 实体的 NBT Rotation：22
+- 实体的 NBT：14
+- 选择器的 nbt=：10
+- 命令 loot：9
+- 方块的 NBT：6
+- 命令 item：5
+- 实体的 NBT Health：4
+- 实体的 NBT Item：4
+- 实体的 NBT PickupDelay：4
+- 命令 advancement：3
+- 方块 minecraft:grindstone：3
+- 实体 minecraft:item_frame：1
+- 容器方块里的物品：1
+- 方块 minecraft:nether_wart：1
+- 粒子 minecraft:item 的参数：1
+- 谓词：1
+
+## 每个函数
+
+- `sfm:block/check`：实体 minecraft:item_frame
+- `sfm:block/create`：不缺
+- `sfm:block/grindstone/power`：方块 minecraft:grindstone
+- `sfm:block/piston`：方块的 NBT
+- `sfm:block/plate/power`：不缺
+- `sfm:block/plate/power/down`：不缺
+- `sfm:block/plate/power/east`：不缺
+- `sfm:block/plate/power/north`：不缺
+- `sfm:block/plate/power/south`：不缺
+- `sfm:block/plate/power/up`：不缺
+- `sfm:block/plate/power/west`：不缺
+- `sfm:block/start/power`：不缺
+- `sfm:chute/action/drop`：实体 minecraft:item、实体的 NBT Health、实体的 NBT Item、实体的 NBT PickupDelay、实体的 NBT、方块的 NBT
+- `sfm:chute/action/lava`：方块的 NBT
+- `sfm:chute/action/start`：不缺
+- `sfm:chute/destroy`：选择器的 nbt=、实体 minecraft:item、命令 loot
+- `sfm:chute/place`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display、方块的 NBT
+- `sfm:chute/tick`：不缺
+- `sfm:chute/tick_1s`：容器方块里的物品
+- `sfm:drill/action/start`：不缺
+- `sfm:drill/destroy`：选择器的 nbt=、实体 minecraft:item、命令 loot
+- `sfm:drill/place`：选择器的 nbt=
+- `sfm:drill/place/down`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:drill/place/east`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:drill/place/north`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:drill/place/south`：实体 minecraft:item_display、实体的 NBT item、实体的 NBT item_display
+- `sfm:drill/place/up`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:drill/place/west`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:drill/tick`：命令 item
+- `sfm:drill/tick_2s`：不缺
+- `sfm:fan/catalyst/freezing`：不缺
+- `sfm:fan/catalyst/haunting`：不缺
+- `sfm:fan/catalyst/none`：不缺
+- `sfm:fan/catalyst/smelting`：不缺
+- `sfm:fan/catalyst/smoking`：不缺
+- `sfm:fan/catalyst/splashing`：不缺
+- `sfm:fan/complete/freezing`：不缺
+- `sfm:fan/complete/haunting`：不缺
+- `sfm:fan/complete/smelting`：不缺
+- `sfm:fan/complete/smoking`：不缺
+- `sfm:fan/complete/splashing`：不缺
+- `sfm:fan/destroy`：选择器的 nbt=、实体 minecraft:item、命令 loot
+- `sfm:fan/direction/freezing/down`：实体 minecraft:item
+- `sfm:fan/direction/freezing/east`：实体 minecraft:item
+- `sfm:fan/direction/freezing/entity/down`：不缺
+- `sfm:fan/direction/freezing/entity/east`：不缺
+- `sfm:fan/direction/freezing/entity/north`：不缺
+- `sfm:fan/direction/freezing/entity/south`：不缺
+- `sfm:fan/direction/freezing/entity/up`：不缺
+- `sfm:fan/direction/freezing/entity/west`：不缺
+- `sfm:fan/direction/freezing/north`：实体 minecraft:item
+- `sfm:fan/direction/freezing/south`：实体 minecraft:item
+- `sfm:fan/direction/freezing/up`：实体 minecraft:item
+- `sfm:fan/direction/freezing/west`：实体 minecraft:item
+- `sfm:fan/direction/haunting/down`：实体 minecraft:item
+- `sfm:fan/direction/haunting/east`：实体 minecraft:item
+- `sfm:fan/direction/haunting/entity/down`：不缺
+- `sfm:fan/direction/haunting/entity/east`：不缺
+- `sfm:fan/direction/haunting/entity/north`：不缺
+- `sfm:fan/direction/haunting/entity/south`：不缺
+- `sfm:fan/direction/haunting/entity/up`：不缺
+- `sfm:fan/direction/haunting/entity/west`：不缺
+- `sfm:fan/direction/haunting/north`：实体 minecraft:item
+- `sfm:fan/direction/haunting/south`：实体 minecraft:item
+- `sfm:fan/direction/haunting/up`：实体 minecraft:item
+- `sfm:fan/direction/haunting/west`：实体 minecraft:item
+- `sfm:fan/direction/motion/down`：实体的 NBT
+- `sfm:fan/direction/motion/east`：实体的 NBT
+- `sfm:fan/direction/motion/north`：实体的 NBT
+- `sfm:fan/direction/motion/south`：实体的 NBT
+- `sfm:fan/direction/motion/up`：实体的 NBT
+- `sfm:fan/direction/motion/west`：实体的 NBT
+- `sfm:fan/direction/none/down`：实体 minecraft:item
+- `sfm:fan/direction/none/east`：实体 minecraft:item
+- `sfm:fan/direction/none/north`：实体 minecraft:item
+- `sfm:fan/direction/none/south`：实体 minecraft:item
+- `sfm:fan/direction/none/up`：实体 minecraft:item
+- `sfm:fan/direction/none/west`：实体 minecraft:item
+- `sfm:fan/direction/smelting/down`：实体 minecraft:item
+- `sfm:fan/direction/smelting/east`：实体 minecraft:item
+- `sfm:fan/direction/smelting/entity/down`：不缺
+- `sfm:fan/direction/smelting/entity/east`：不缺
+- `sfm:fan/direction/smelting/entity/north`：不缺
+- `sfm:fan/direction/smelting/entity/south`：不缺
+- `sfm:fan/direction/smelting/entity/up`：不缺
+- `sfm:fan/direction/smelting/entity/west`：不缺
+- `sfm:fan/direction/smelting/north`：实体 minecraft:item
+- `sfm:fan/direction/smelting/south`：实体 minecraft:item
+- `sfm:fan/direction/smelting/up`：实体 minecraft:item
+- `sfm:fan/direction/smelting/west`：实体 minecraft:item
+- `sfm:fan/direction/smoking/down`：实体 minecraft:item
+- `sfm:fan/direction/smoking/east`：实体 minecraft:item
+- `sfm:fan/direction/smoking/entity/down`：不缺
+- `sfm:fan/direction/smoking/entity/east`：不缺
+- `sfm:fan/direction/smoking/entity/north`：不缺
+- `sfm:fan/direction/smoking/entity/south`：不缺
+- `sfm:fan/direction/smoking/entity/up`：不缺
+- `sfm:fan/direction/smoking/entity/west`：不缺
+- `sfm:fan/direction/smoking/north`：实体 minecraft:item
+- `sfm:fan/direction/smoking/south`：实体 minecraft:item
+- `sfm:fan/direction/smoking/up`：实体 minecraft:item
+- `sfm:fan/direction/smoking/west`：实体 minecraft:item
+- `sfm:fan/direction/splashing/down`：实体 minecraft:item
+- `sfm:fan/direction/splashing/east`：实体 minecraft:item
+- `sfm:fan/direction/splashing/entity/down`：不缺
+- `sfm:fan/direction/splashing/entity/east`：不缺
+- `sfm:fan/direction/splashing/entity/north`：不缺
+- `sfm:fan/direction/splashing/entity/south`：不缺
+- `sfm:fan/direction/splashing/entity/up`：不缺
+- `sfm:fan/direction/splashing/entity/west`：不缺
+- `sfm:fan/direction/splashing/north`：实体 minecraft:item
+- `sfm:fan/direction/splashing/south`：实体 minecraft:item
+- `sfm:fan/direction/splashing/up`：实体 minecraft:item
+- `sfm:fan/direction/splashing/west`：实体 minecraft:item
+- `sfm:fan/place`：选择器的 nbt=
+- `sfm:fan/place/down`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:fan/place/east`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:fan/place/north`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:fan/place/south`：实体 minecraft:item_display、实体的 NBT item、实体的 NBT item_display
+- `sfm:fan/place/up`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:fan/place/west`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:fan/tick`：命令 item
+- `sfm:fan/tick_5t`：谓词
+- `sfm:harvester/action/break/start`：不缺
+- `sfm:harvester/action/break/trace`：命令 loot
+- `sfm:harvester/action/start`：实体 minecraft:item、实体的 NBT Health、实体的 NBT Item、实体的 NBT PickupDelay、命令 loot、方块 minecraft:nether_wart
+- `sfm:harvester/destroy`：选择器的 nbt=、实体 minecraft:item、命令 loot
+- `sfm:harvester/place`：选择器的 nbt=
+- `sfm:harvester/place/down`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:harvester/place/east`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:harvester/place/north`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:harvester/place/south`：实体 minecraft:item_display、实体的 NBT item、实体的 NBT item_display
+- `sfm:harvester/place/up`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:harvester/place/west`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:harvester/tick`：命令 item
+- `sfm:harvester/tick_1s`：不缺
+- `sfm:item/process/calculate_multi_craft`：实体的 NBT
+- `sfm:item/process/check`：实体的 NBT
+- `sfm:item/process/check_count`：不缺
+- `sfm:item/process/match`：不缺
+- `sfm:item/process/next`：不缺
+- `sfm:item/process/prepare_roll`：不缺
+- `sfm:item/process/prepare_spawn`：不缺
+- `sfm:item/process/roll_loop`：不缺
+- `sfm:item/process/skip`：不缺
+- `sfm:item/process/spawn_result`：实体 minecraft:item、实体的 NBT Health、实体的 NBT Item、实体的 NBT PickupDelay、实体的 NBT
+- `sfm:item/process/start`：不缺
+- `sfm:item_frame_placed`：命令 advancement
+- `sfm:load`：命令 advancement
+- `sfm:millstone/action/complete`：实体 minecraft:item、实体的 NBT Health、实体的 NBT Item、实体的 NBT PickupDelay、实体的 NBT
+- `sfm:millstone/collect/attempt`：方块的 NBT、实体 minecraft:item
+- `sfm:millstone/collect/container`：实体的 NBT、方块的 NBT
+- `sfm:millstone/collect/entity`：实体的 NBT、实体 minecraft:item_display
+- `sfm:millstone/collect/success`：不缺
+- `sfm:millstone/destroy`：选择器的 nbt=、实体 minecraft:item、命令 loot
+- `sfm:millstone/particle`：粒子 minecraft:item 的参数
+- `sfm:millstone/place`：方块 minecraft:grindstone、实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:millstone/tick`：方块 minecraft:grindstone、命令 item、实体的 NBT
+- `sfm:millstone/tick_1s`：不缺
+- `sfm:recipes/modify`：不缺
+- `sfm:recipes/register/crushing`：不缺
+- `sfm:recipes/register/freezing`：不缺
+- `sfm:recipes/register/haunting`：不缺
+- `sfm:recipes/register/pressing`：不缺
+- `sfm:recipes/register/smelting`：不缺
+- `sfm:recipes/register/smoking`：不缺
+- `sfm:recipes/register/splashing`：不缺
+- `sfm:recipes/validate/error`：不缺
+- `sfm:recipes/validate/loop`：不缺
+- `sfm:recipes/validate/start`：不缺
+- `sfm:recipes/validate/test`：不缺
+- `sfm:saw/action/break/normal`：不缺
+- `sfm:saw/action/break/silk_touch`：命令 loot
+- `sfm:saw/action/start`：不缺
+- `sfm:saw/action/trace`：不缺
+- `sfm:saw/destroy`：选择器的 nbt=、实体 minecraft:item、命令 loot
+- `sfm:saw/place`：选择器的 nbt=
+- `sfm:saw/place/down`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:saw/place/east`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:saw/place/north`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:saw/place/south`：实体 minecraft:item_display、实体的 NBT item、实体的 NBT item_display
+- `sfm:saw/place/up`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:saw/place/west`：实体 minecraft:item_display、实体的 NBT Rotation、实体的 NBT item、实体的 NBT item_display
+- `sfm:saw/tick`：命令 item
+- `sfm:saw/tick_3s`：不缺
+- `sfm:tick`：实体 minecraft:item_display
+- `sfm:tick/1s`：实体 minecraft:item_display、实体 minecraft:item
+- `sfm:tick/2s`：实体 minecraft:item_display
+- `sfm:tick/3s`：命令 advancement、实体 minecraft:item_display
+- `sfm:tick/5t`：实体 minecraft:item_display
+- `sfm:tick/block`：不缺
+- `sfm:tick/block_1s`：不缺
+- `sfm:tick/block_2s`：不缺
+- `sfm:tick/block_3s`：不缺
+- `sfm:tick/block_5t`：不缺
+- `sfm:tick/item_1s`：不缺
+

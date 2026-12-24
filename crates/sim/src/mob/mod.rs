@@ -237,7 +237,7 @@ impl Mob {
     fn parked(&self) -> bool {
         self.has(flag::SIT | flag::SLEEP | flag::LIE)
     }
-    fn stop(&mut self) {
+    pub(crate) fn stop(&mut self) {
         self.goal = None;
         self.path.clear();
         self.set(flag::RUN, false);

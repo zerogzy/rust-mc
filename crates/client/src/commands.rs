@@ -1,4 +1,5 @@
 //! 聊天栏里 `/` 开头的一行归谁执行，模组指令的执行、补全（openspec 变更 mod-config-commands，design.md D8）。
+//! 次序：写死的、模组的、原版的（openspec 变更 vanilla-commands，引擎在 `sim::commands`）。
 //! 只用玩家控制器和世界，不碰窗口，测试直接调。写死的指令在 `essentials.rs`。
 
 use crate::camera::Controller;
@@ -38,15 +39,20 @@ pub fn say(line: &str, c: &mut Controller, w: &mut impl EditWorld, tr: &dyn Fn(&
     if essentials::COMMANDS.contains(&name) {
         return Reply::Builtin;
     }
-    if !c.lv.hooks.commands().is_some_and(|d| d.roots().contains(&name)) {
+    let feedback = if c.lv.hooks.commands().is_some_and(|d| d.roots().contains(&name)) {
+        run(cmd, c, w)
+    } else if c.cmd.engine.has_command(name, LEVEL) {
+        crate::vanilla_commands::execute(cmd, LEVEL, c, w).feedback
+    } else {
         return Reply::Lines(vec![(tr("command.unknown.command", &[]), RED), (format!("{line}<--[HERE]"), RED)]);
-    }
-    let lines = run(cmd, c, w);
-    let lines = lines.iter().map(|f| match f {
+    };
+    // 命令自己说的话（say、tellraw）在反馈前面
+    let mut lines = std::mem::take(&mut c.cmd.chat);
+    lines.extend(feedback.iter().map(|f| match f {
         Feedback::Success(t) => (t.render(tr), WHITE),
         Feedback::Failure(t) => (t.render(tr), RED),
-    });
-    Reply::Lines(lines.collect())
+    }));
+    Reply::Lines(lines)
 }
 
 /// 执行一行模组指令（不带 `/`），交出的命令当场执行。返回反馈。
@@ -69,11 +75,19 @@ pub fn hints(before: &str, c: &Controller) -> Vec<String> {
     if first.is_some_and(|n| essentials::COMMANDS.contains(&n)) {
         return v;
     }
-    let Some(d) = c.lv.hooks.commands() else { return v };
-    let actor = crate::hooks::actor(&c.player, &c.inv);
-    let source = CommandSource { actor: &actor, name: PLAYER_NAME, level: LEVEL };
     let input = if first.is_some() { format!("{before} ") } else { String::new() };
-    for s in d.suggest(&input, &source) {
+    let mods = c.lv.hooks.commands();
+    let mut more = Vec::new();
+    if let Some(d) = mods {
+        let actor = crate::hooks::actor(&c.player, &c.inv);
+        let source = CommandSource { actor: &actor, name: PLAYER_NAME, level: LEVEL };
+        more = d.suggest(&input, &source);
+    }
+    // 和模组指令重名的归模组
+    if !first.is_some_and(|n| mods.is_some_and(|d| d.roots().contains(&n))) {
+        more.extend(c.cmd.engine.suggest(&input, LEVEL));
+    }
+    for s in more {
         if !v.contains(&s) {
             v.push(s);
         }
@@ -97,10 +111,39 @@ pub fn warn_shadowed(hooks: &Hooks) {
     }
 }
 
-/// 把 `%s` 依次换成参数，`%%` 换成 `%`。
-pub fn fill(mut s: String, args: &[impl AsRef<str>]) -> String {
-    for a in args {
-        s = s.replacen("%s", &a.as_ref().replace('%', "\u{1}"), 1);
+/// 填参数：`%s` 依次换，`%1$s` 换第几个，`%%` 是 `%`；没有那个参数时原样留着（`TranslatableContents.decomposeTemplate`）。
+pub fn fill(s: String, args: &[impl AsRef<str>]) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut next = 0;
+    let mut rest = s.as_str();
+    while let Some(i) = rest.find('%') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i + 1..];
+        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        let nth = rest[..digits].parse::<usize>().ok().filter(|_| rest[digits..].starts_with("$s"));
+        let (arg, len) = if rest.starts_with('%') {
+            (Some("%"), 1)
+        } else if rest.starts_with('s') {
+            next += 1;
+            (args.get(next - 1).map(AsRef::as_ref), 1)
+        } else if let Some(n) = nth {
+            (n.checked_sub(1).and_then(|n| args.get(n)).map(AsRef::as_ref), digits + 2)
+        } else {
+            (None, 0)
+        };
+        out.push_str(arg.unwrap_or("%"));
+        rest = &rest[if arg.is_some() { len } else { 0 }..];
     }
-    s.replace("%%", "%").replace('\u{1}', "%")
+    out + rest
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn fills_in_order_and_by_number() {
+        let f = |s: &str, a: &[&str]| super::fill(s.into(), a);
+        assert_eq!(f("把 %s 给了 %s", &["石头", "100%s"]), "把 石头 给了 100%s");
+        assert_eq!(f("%2$s 返回 %1$s", &["7", "t:f"]), "t:f 返回 7");
+        assert_eq!(f("50%% %s %d 5%", &[]), "50% %s %d 5%");
+    }
 }

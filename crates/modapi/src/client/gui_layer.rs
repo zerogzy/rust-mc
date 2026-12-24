@@ -29,7 +29,7 @@ pub const VANILLA_LAYERS: [&str; 24] = [
     "minecraft:demo_overlay",
     "minecraft:scoreboard_sidebar",
     OVERLAY_MESSAGE,
-    "minecraft:title",
+    TITLE,
     CHAT,
     "minecraft:tab_list",
     "minecraft:subtitle_overlay",
@@ -43,6 +43,7 @@ pub const SELECTED_ITEM_NAME: &str = "minecraft:selected_item_name";
 pub const EFFECTS: &str = "minecraft:effects";
 pub const SLEEP_OVERLAY: &str = "minecraft:sleep_overlay";
 pub const OVERLAY_MESSAGE: &str = "minecraft:overlay_message";
+pub const TITLE: &str = "minecraft:title";
 pub const CHAT: &str = "minecraft:chat";
 
 /// 插在哪里。

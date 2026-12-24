@@ -1,0 +1,346 @@
+## Purpose
+
+原版 26.3 的命令：命令树、`execute`、目标选择器、命令存储、记分板、实体标签，以及作用在引擎已有东西上的命令。函数文件见 `commands-functions`。
+
+## ADDED Requirements
+
+### Requirement: 命令树
+
+照 Brigadier 和 26.3 `Commands`。命令 SHALL 按字面量、参数、重定向、分叉解析；解析不通过时不执行，报错的语言键和位置照原版。每条命令 SHALL 按原版的权限等级限制，权限不够时当作没有这条命令。补全 SHALL 列出下一个词能用的字面量。
+
+#### Scenario: 重定向
+
+- **WHEN** 执行 `tp @s 10 70 10`
+- **THEN** 和 `teleport @s 10 70 10` 一样，玩家到了 (10.5, 70, 10.5)
+
+#### Scenario: 不认识的命令
+
+- **WHEN** 执行 `nosuch 1`
+- **THEN** 报 `command.unknown.command`，位置是 0
+
+#### Scenario: 参数不对
+
+- **WHEN** 执行 `setblock 0 70 0 minecraft:nosuch`
+- **THEN** 报 `argument.block.id.invalid`，位置是 16，世界没有变
+
+#### Scenario: 权限不够
+
+- **WHEN** 用 `All` 等级执行 `setblock 0 70 0 stone`
+- **THEN** 报 `command.unknown.command`
+
+#### Scenario: 补全
+
+- **WHEN** 对 `execute ` 和 `scoreboard players ` 求补全
+- **THEN** 前者含有 `as`、`if`、`run`、`store`，后者含有 `set`、`operation`
+
+### Requirement: execute 改执行者
+
+照 `ExecuteCommand`。`as` SHALL 换执行者、不换位置，`at` SHALL 换位置和朝向，`positioned`、`rotated`、`facing`、`align`、`anchored`、`in` SHALL 改相应的一项；选到几个实体就分叉几次，一个都没有时不执行后面的，也不报错。
+
+#### Scenario: 分叉
+
+- **WHEN** 有 3 头猪，执行 `execute as @e[type=pig] run tag @s add x`
+- **THEN** 3 头猪都有标签 `x`，得到 3 次结果
+
+#### Scenario: as 不换位置
+
+- **WHEN** 猪在 (20.5, 64, 20.5)，玩家在 (0.5, 64, 0.5)，先后执行 `execute as @e[type=pig] run setblock ~ 80 ~ stone` 和 `execute as @e[type=pig] at @s run setblock ~ 81 ~ stone`
+- **THEN** 石头分别在 (0, 80, 0) 和 (20, 81, 20)
+
+#### Scenario: 位置、对齐
+
+- **WHEN** 执行 `execute positioned 5.7 90.2 -3.3 align xz run summon pig ~ ~ ~`
+- **THEN** 猪在 (5, 90.2, -4)
+
+#### Scenario: 朝向和局部坐标
+
+- **WHEN** 执行 `execute positioned 0.0 100.0 0.0 rotated 0 0 run setblock ^ ^ ^3 stone` 和 `execute positioned 0.0 110.0 0.0 facing 10.0 110.0 0.0 run setblock ^ ^ ^3 stone`
+- **THEN** 前一条的石头在 (0, 100, 3)，后一条的在 (3, 110, 0)（误差在一格边界上时按向下取整）
+
+#### Scenario: 一个都没选到
+
+- **WHEN** 没有猪，执行 `execute as @e[type=pig] run say hi`
+- **THEN** 没有反馈，没有结果
+
+### Requirement: execute 条件
+
+`if`、`unless` SHALL 支持 `block`、`blocks`、`entity`、`score`、`data storage`、`function`、`loaded`、`dimension`、`biome`、`items entity <玩家>`。条件在行尾时 SHALL 作为命令执行：通过返回 1（`entity`、`data`、`blocks`、`items` 返回数到的个数），不通过报 `commands.execute.conditional.fail`。`unless` 相反。
+
+#### Scenario: 当场看到上一条命令的改动
+
+- **WHEN** 同一个函数里先 `setblock 0 70 0 gold_block`，再 `execute if block 0 70 0 gold_block run setblock 0 71 0 stone`
+- **THEN** (0, 71, 0) 是石头
+
+#### Scenario: 方块状态和标签
+
+- **WHEN** (0, 70, 0) 是朝北的 `furnace`，依次执行 `execute if block 0 70 0 furnace[facing=north]`、`…furnace[facing=south]`；(0, 71, 0) 是橡木原木，执行 `execute if block 0 71 0 #minecraft:logs`
+- **THEN** 通过、不通过、通过
+
+#### Scenario: 分数
+
+- **WHEN** 假人 `a` 是 5、`b` 是 7，依次执行 `execute if score a t < b t`、`execute if score a t matches 6..`、`execute unless score nobody t matches 0..`
+- **THEN** 通过、不通过、通过
+
+#### Scenario: 行尾计数
+
+- **WHEN** 有 3 头猪，执行 `execute if entity @e[type=pig]` 和 `execute unless entity @e[type=pig]`
+- **THEN** 前者返回 3，反馈 `commands.execute.conditional.pass_count`；后者报 `commands.execute.conditional.fail_count`
+
+#### Scenario: 主手物品
+
+- **WHEN** 玩家主手拿着 3 个钻石，执行 `execute if items entity @s weapon.mainhand diamond`
+- **THEN** 返回 3
+
+### Requirement: execute store
+
+`store result|success` SHALL 在后面的命令得到结果时把返回值或成败写进 `score` 或 `storage`（带类型和倍数）；命令失败时写 0；后面一个都没执行时不写。
+
+#### Scenario: 存进记分板
+
+- **WHEN** 执行 `execute store result score n t run fill 0 70 0 2 70 0 stone`，再执行 `execute store success score s t run setblock 0 70 0 stone`
+- **THEN** `n` 是 3；第二条因为方块没变而失败，`s` 是 0
+
+#### Scenario: 存进命令存储
+
+- **WHEN** `a` 的分数是 7，执行 `execute store result storage x:y v.w double 0.5 run scoreboard players get a t`
+- **THEN** 存储 `x:y` 是 `{v:{w:3.5d}}`
+
+### Requirement: 目标选择器
+
+照 `EntitySelectorParser`、`EntitySelectorOptions`。SHALL 支持 `@s`、`@p`、`@a`、`@r`、`@e`、`@n` 和玩家名，条件 `type`（可以是标签、可以取反）、`tag`、`distance`、`x`、`y`、`z`、`dx`、`dy`、`dz`、`scores`、`limit`、`sort`、`name`、`gamemode`、`level`、`x_rotation`、`y_rotation`。能重复和不能重复的条件照原版；写错时的语言键照原版。选不到时要目标的命令报 `argument.entity.notfound.entity` 或 `argument.entity.notfound.player`。
+
+#### Scenario: 距离、个数、次序
+
+- **WHEN** 猪在离玩家 2、5、9 格处，依次选 `@e[type=pig,distance=..6]`、`@e[type=pig,sort=furthest,limit=1]`、`@n[type=pig]`、`@e[type=pig,distance=4..6]`
+- **THEN** 分别是 2 头、9 格那头、2 格那头、5 格那头
+
+#### Scenario: 标签和取反
+
+- **WHEN** 一头猪有标签 `a`，一头有 `a`、`b`，一头没有；依次选 `@e[type=pig,tag=a,tag=!b]`、`@e[type=pig,tag=]`、`@e[type=!pig,type=!player]`
+- **THEN** 分别是第一头、第三头、没有
+
+#### Scenario: 体积
+
+- **WHEN** 猪站在 (3.5, 64, 3.5) 和 (8.5, 64, 3.5)，选 `@e[type=pig,x=2,y=64,z=2,dx=3,dy=1,dz=3]`
+- **THEN** 只有前一头
+
+#### Scenario: 分数条件
+
+- **WHEN** 玩家的 `t` 是 5，选 `@a[scores={t=3..}]` 和 `@a[scores={t=..4}]`
+- **THEN** 选到玩家；选不到
+
+#### Scenario: 模式
+
+- **WHEN** 玩家是生存模式，选 `@a[gamemode=survival]` 和 `@a[gamemode=!survival]`
+- **THEN** 选到玩家；选不到
+
+#### Scenario: 写错
+
+- **WHEN** 依次用 `@x`、`@e[foo=1]`、`@e[limit=0]`、`@e[type=pig,type=cow]`、`@e[type=pig` 执行 `kill`
+- **THEN** 分别报 `argument.entity.selector.unknown`、`argument.entity.options.unknown`、`argument.entity.options.limit.toosmall`、`argument.entity.options.inapplicable`、`argument.entity.options.unterminated`
+
+### Requirement: 命令存储和 NBT 文字
+
+照 `SnbtGrammar`、`NbtPathArgument`、`DataCommands`。每个存储 SHALL 是一棵独立的 NBT 树；`data get|merge|remove|modify … storage` SHALL 支持 `set`、`merge`、`append`、`prepend`、`insert`，来源 `value`、`from storage`、`string storage`；路径支持键、下标、`[]`、`{…}` 条件。没有改变时报 `commands.data.merge.failed`。
+
+#### Scenario: 数字后缀和转义
+
+- **WHEN** 执行 `data merge storage x:y {a:1b,b:2s,c:3L,d:1.5f,e:2.5,f:true,g:'q"\'',h:[I;1,2],i:0x10}` 后读 `x:y`
+- **THEN** 得到 `{a:1b,b:2s,c:3L,d:1.5f,e:2.5d,f:1b,g:'q"\'',h:[I;1,2],i:16}`
+
+#### Scenario: 路径改写
+
+- **WHEN** 存储是 `{l:[{id:1,n:5},{id:2,n:6}]}`，依次执行 `data modify storage x:y l[{id:2}].n set value 9`、`data modify storage x:y l append value {id:3}`、`data remove storage x:y l[0]`
+- **THEN** 存储是 `{l:[{id:2,n:9},{id:3}]}`
+
+#### Scenario: 从别处取
+
+- **WHEN** 存储 `x:a` 是 `{s:"hello"}`，执行 `data modify storage x:b t set from storage x:a s` 和 `data modify storage x:b u set string storage x:a s 1 3`
+- **THEN** `x:b` 是 `{t:"hello",u:"el"}`
+
+#### Scenario: 读数
+
+- **WHEN** 存储 `x:y` 是 `{v:2.7,l:[1,2,3],s:"abcd"}`，执行 `data get storage x:y v`、`… v 10`、`… l`、`… s`、`… nope`
+- **THEN** 返回 2、27、3、4；最后一条报 `arguments.nbtpath.nothing_found`
+
+#### Scenario: 没有改变
+
+- **WHEN** 存储 `x:y` 是 `{a:1}`，执行 `data modify storage x:y a set value 1`
+- **THEN** 报 `commands.data.merge.failed`
+
+### Requirement: 记分板
+
+照 `ScoreboardCommand`、`Scoreboard`。SHALL 有 `scoreboard objectives add|remove|list|modify|setdisplay` 和 `scoreboard players list|get|set|add|remove|reset|enable|operation`；分数属于名字，不要求有这个玩家；`*` 是所有有分数的。引擎不统计 `dummy`、`trigger` 以外的准则：能建，列为缺，分数不会自己变。侧边栏等显示位置记住但不画，列为缺。
+
+#### Scenario: 建、改、读
+
+- **WHEN** 执行 `scoreboard objectives add t dummy`、`scoreboard players set a t 5`、`scoreboard players add a t 3`、`scoreboard players remove a t 1`、`scoreboard players get a t`
+- **THEN** 最后一条返回 7；再建一次 `t` 报 `commands.scoreboard.objectives.add.duplicate`
+
+#### Scenario: 运算
+
+- **WHEN** `a` 是 -7、`b` 是 2，依次对新的 `a` 执行 `scoreboard players operation a t <运算> b t`，运算是 `/=`、`%=`、`*=`、`<`、`>`、`><`
+- **THEN** `a` 依次是 -4、1、-14、-7、2、2（`><` 后 `b` 是 -7）；除以 0 报 `arguments.operation.div0`
+
+#### Scenario: 没有这个记分项、没有分数
+
+- **WHEN** 执行 `scoreboard players set a nope 1` 和 `scoreboard players get nobody t`
+- **THEN** 分别报 `arguments.objective.notFound`、`commands.scoreboard.players.get.null`
+
+#### Scenario: 实体的分数
+
+- **WHEN** 两头猪，执行 `scoreboard players set @e[type=pig] t 4`，再执行 `execute as @e[type=pig,limit=1] run scoreboard players add @s t 1`
+- **THEN** 一头 5 分、一头 4 分
+
+### Requirement: 实体标签
+
+照 `TagCommand`。`tag <目标> add|remove|list` SHALL 改生物和玩家的标签；`summon` 的 NBT 里有 `Tags` 时 SHALL 带上。
+
+#### Scenario: 加、减、列
+
+- **WHEN** 对玩家执行 `tag @s add a`、再执行一次、`tag @s list`、`tag @s remove a`、再执行一次
+- **THEN** 第一次返回 1，第二次报 `commands.tag.add.failed`，`list` 返回 1，第一次 `remove` 返回 1，第二次报 `commands.tag.remove.failed`
+
+#### Scenario: 召唤时带标签
+
+- **WHEN** 执行 `summon pig ~ ~ ~ {Tags:["m","n"]}`
+- **THEN** 选 `@e[tag=m,tag=n]` 得到这头猪
+
+### Requirement: 改世界的命令
+
+照 26.3 的同名命令。SHALL 有 `setblock`（`replace`、`destroy`、`keep`、`strict`）、`fill`（`replace [条件]`、`destroy`、`keep`、`outline`、`hollow`、`strict`，最多 32768 格）、`summon`、`kill`、`time set|add|query`、`weather`、`random value|roll|reset`。改动 SHALL 当场生效，方块更新照引擎自己放方块那样发生。
+
+#### Scenario: setblock
+
+- **WHEN** 执行 `setblock 0 70 0 oak_log[axis=x]`，再执行一次，再执行 `setblock 0 70 0 stone keep`
+- **THEN** 方块是横着的原木，返回 1；后两条都报 `commands.setblock.failed`
+
+#### Scenario: fill 的几种方式
+
+- **WHEN** 执行 `fill 0 70 0 4 74 4 stone hollow` 和 `fill 0 70 0 4 74 4 glass replace stone`
+- **THEN** 都返回 98（中间本来就是空气，不算改了）；中间 3×3×3 是空气，外壳是玻璃；`fill 0 0 0 40 40 40 stone` 报 `commands.fill.toobig`
+
+#### Scenario: 召唤和杀死
+
+- **WHEN** 执行 `summon cow 3 64 3`、`kill @e[type=cow]`
+- **THEN** 多一头牛，在 (3.5, 64, 3.5)；然后它死了，返回 1
+
+#### Scenario: 时间
+
+- **WHEN** 时刻是 6000，执行 `time set 13000`、`time set noon`、`time add 1d`、`time query time`
+- **THEN** 时刻依次是 13000、30000（走到下一个正午）、54000；最后一条返回 54000
+
+#### Scenario: 天气
+
+- **WHEN** 执行 `weather thunder 10s`，再执行 `weather clear`
+- **THEN** 下雨打雷、还有 200 刻；然后晴
+
+#### Scenario: 随机数
+
+- **WHEN** 执行 `random value 3..5` 100 次，和 `random value 5..5`
+- **THEN** 每次都在 3 到 5 之间，三个数都出现过；最后一条报 `commands.random.error.range_too_small`
+
+### Requirement: 改玩家的命令
+
+SHALL 有 `give`（超过 100 组报错，放不下的掉在脚下）、`clear`（可以带物品条件、个数，个数 0 只数不拿）、`tp`、`teleport`（到坐标、到实体、带朝向、`facing`）、`gamemode`、`effect give|clear`（玩家和生物）。引擎没有冒险模式：`gamemode adventure` 解析得过，列为缺。
+
+#### Scenario: 给和清
+
+- **WHEN** 空物品栏，执行 `give @s stone 70`、`clear @s stone 0`、`clear @s stone 10`、`clear @s dirt`
+- **THEN** 有 70 个石头；返回 70；还剩 60 个；最后一条报 `clear.failed.single`
+
+#### Scenario: 相对传送和朝向
+
+- **WHEN** 玩家在 (0.5, 64, 0.5)，执行 `tp @s ~1 ~2 ~ 90 0`，再执行 `tp @s ~ ~ ~ facing 100.5 66 0.5`
+- **THEN** 在 (1.5, 66, 0.5)、偏航 90；然后偏航是 -90
+
+#### Scenario: 传送生物
+
+- **WHEN** 执行 `tp @e[type=pig] @s`
+- **THEN** 猪在玩家的位置
+
+#### Scenario: 效果
+
+- **WHEN** 执行 `effect give @s speed 10 1 true`、`effect clear @s speed`、`effect clear @s speed`
+- **THEN** 有 200 刻的二级迅捷、不冒粒子；然后没有了；第三条报 `commands.effect.clear.specific.failed`
+
+#### Scenario: 模式
+
+- **WHEN** 玩家是生存模式，执行 `gamemode creative`，再执行一次
+- **THEN** 变成创造模式，返回 1；第二次返回 0
+
+### Requirement: 输出的命令
+
+SHALL 有 `say`、`tellraw`、`title`（`title`、`subtitle`、`actionbar`、`times`、`clear`、`reset`）、`playsound`、`particle`。文字组件 SHALL 支持 `text`、`translate`、`with`、`score`、`selector`、`nbt` 配 `storage`、`extra`、`color`。声音超出能听到的距离时报 `commands.playsound.failed`。
+
+#### Scenario: 文字组件
+
+- **WHEN** 玩家的 `t` 是 5，存储 `x:y` 是 `{n:"z"}`，执行 `tellraw @s ["a",{text:"b",color:"red"},{score:{name:"@s",objective:"t"}},{nbt:"n",storage:"x:y"},{selector:"@s"}]`
+- **THEN** 聊天栏多一行 `ab5"z"Player`（没写 `interpret` 时字符串带引号），返回 1
+
+#### Scenario: say
+
+- **WHEN** 玩家执行 `say hello @s`
+- **THEN** 聊天栏多一行 `[Player] hello Player`
+
+#### Scenario: 标题
+
+- **WHEN** 执行 `title @s times 5 20 5`、`title @s subtitle "s"`、`title @s title {text:"T"}`
+- **THEN** 标题是 `T`、副标题是 `s`，淡入 5 刻、停 20 刻、淡出 5 刻；`title @s clear` 之后没有标题
+
+#### Scenario: 声音和粒子
+
+- **WHEN** 执行 `playsound minecraft:block.anvil.land block @s ~ ~ ~ 1 0.5`、`playsound minecraft:block.anvil.land block @s ~100 ~ ~`、`particle flame ~ ~1 ~ 0.1 0.2 0.3 0.05 10`
+- **THEN** 第一条放出这个声音，音高 0.5；第二条报 `commands.playsound.failed`；第三条放出 10 个 `minecraft:flame`，散布和速度照参数
+
+### Requirement: 引擎没有的内容
+
+原版有、引擎没有的内容 SHALL 解析得过，并在解析结果里列为缺；原版也没有的 SHALL 照原版报错。执行到缺的内容时 SHALL 报错，说明缺什么；`give`、`setblock`、`fill`、`summon` 带的组件和 NBT SHALL 忽略，其余照样执行。
+
+#### Scenario: 列为缺
+
+- **WHEN** 解析 `summon item_display ~ ~ ~ {Tags:["a"]}`、`data get entity @s Pos`、`give @s stone[custom_name="x"]`、`loot spawn ~ ~ ~ loot a:b`、`execute if block ~ ~ ~ chest{Items:[]}`
+- **THEN** 都解析得过，每条都列出缺的东西
+
+#### Scenario: 执行时
+
+- **WHEN** 执行 `give @s stone[custom_name="x"] 2` 和 `data get entity @s Pos`
+- **THEN** 前一条给了 2 个石头；后一条失败，说明里有缺的东西
+
+#### Scenario: 原版也没有
+
+- **WHEN** 解析 `summon minecraft:nosuch`
+- **THEN** 报 `argument.resource.not_found`
+
+### Requirement: 聊天栏执行原版命令
+
+聊天栏里 `/` 开头的一行，SHALL 先找写死的指令，再找模组注册的，最后找原版命令。反馈和报错的显示方式同模组指令。补全 SHALL 含有原版命令。
+
+#### Scenario: 从聊天栏执行
+
+- **WHEN** 玩家在聊天栏发 `/setblock 0 70 0 stone`
+- **THEN** 方块变成石头，聊天栏多一行 `commands.setblock.success` 的文字
+
+#### Scenario: 模组指令优先
+
+- **WHEN** 模组注册了 `/time`，玩家发 `/time`
+- **THEN** 调的是模组的执行函数
+
+#### Scenario: 补全含有原版命令
+
+- **WHEN** 打开聊天栏，对空的指令和 `scoreboard` 之后求补全
+- **THEN** 前者含有 `setblock`，后者含有 `objectives`、`players`
+
+### Requirement: 命令数据随存档保存
+
+记分板、实体标签、命令存储、排期的函数 SHALL 随世界保存，读档后照旧。没有这份数据的旧存档 SHALL 照常打开。
+
+#### Scenario: 存了再读
+
+- **WHEN** 两头猪中第二头有标签 `a`、5 分，存储 `x:y` 是 `{v:1b}`，排了一个 100 刻后的函数；保存后重新打开
+- **THEN** 第二头猪的标签和分数还在、第一头没有，存储不变，函数还在排着
+
+#### Scenario: 旧存档
+
+- **WHEN** 打开没有命令数据的存档
+- **THEN** 正常打开，记分板是空的

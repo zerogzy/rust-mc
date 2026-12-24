@@ -43,6 +43,7 @@ mod stagelines;
 mod ui_play;
 mod uiwire;
 mod commands;
+mod vanilla_commands;
 mod modworld;
 mod modblockentity;
 mod panel;
@@ -152,6 +153,8 @@ mod scenario_mousetweaks_config;
 mod scenario_mod_commands;
 #[cfg(test)]
 mod scenario_carryon_command;
+#[cfg(test)]
+mod scenario_vanilla_commands;
 #[cfg(test)]
 mod scenario_mod_fluids;
 #[cfg(test)]
@@ -1254,6 +1257,8 @@ impl App {
                 m if m.starts_with("bridge-play:") => self.bridge_play_start(&m["bridge-play:".len()..]),
                 // 指令试玩（mod-config-commands 8.2）：config-commands:<hint|place|clear>
                 m if m.starts_with("config-commands:") => self.interaction_play_start(&m["config-commands:".len()..]),
+                // 原版命令（vanilla-commands 5.1）：装上仓库里的测试数据包 testdata/datapacks/rmc_demo，跑完截图
+                "commands:show" => self.commands_show(),
                 // 全部方块各放一个（每种一格，隔一格），检查形状用。
                 "blocks" => {
                     let r = world::blocks::reg();
@@ -1404,7 +1409,7 @@ impl App {
             || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.ui_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
-            && self.camera.ticks >= if self.args.out.is_some() { 60 } else { 40 }
+            && self.camera.ticks >= if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
         {
             self.shot_asked = true;
             self.renderer.as_mut().unwrap().want_shot();
@@ -1553,6 +1558,9 @@ impl App {
         // 遗留：Carry On 的逻辑迁成模组以后删（mod-client-render D7）
         self.camera.interact.carry_key = modkeys::carry_key_down(&self.options, modapi::client::ClientContent::of(&self.camera.lv.hooks));
             self.camera.frame(dt as f64, self.time.ticks, &mut WorldEdit(&mut self.streamer, &self.lod), &mut self.fx);
+        if let Some(t) = self.camera.cmd.clock.take() {
+            self.time.ticks = t as f64;
+        }
         for (p, hide) in self.fx.lids.changes.drain(..) {
             self.streamer.hide([p.x, p.y, p.z], hide);
         }
@@ -1577,6 +1585,11 @@ impl App {
             packs.extend_from_slice(&lv[n..]);
             g.time = self.camera.lv.time;
             gui::NOW.store(g.time, std::sync::atomic::Ordering::Relaxed);
+            self.camera.cmd.words = g.words();
+            for (s, color) in self.camera.cmd.chat.drain(..) {
+                g.chat.add(s, color, self.camera.ticks);
+            }
+            self.camera.cmd.titles.drain(..).for_each(|t| g.titles.apply(t));
         }
         if let (Some(k), Some(g)) = (self.camera.say.take(), self.gui.as_mut()) {
             let mut t = g.tr(k);
@@ -4614,6 +4627,7 @@ impl App {
                     }
                     if !walk && !matches!(g.page, Some(guns::ui::Page::Parts(_))) {
                         g.hud(&mut cv, &self.camera.inv, creative, spectator, self.camera.pt());
+                        g.hud_titles(&mut cv, self.camera.pt());
                     }
                     if !spectator && g.screen.is_none() {
                         effortless::draw::hud(g, &mut cv, &self.camera.eff, self.camera.pt());
@@ -5080,6 +5094,8 @@ impl App {
         self.camera = o.camera;
         if let Some(g) = self.gui.as_mut() {
             g.chat.clear();
+            g.titles = Default::default();
+            self.camera.cmd.words = g.words();
         }
         self.grant_kits();
         self.time.ticks = o.time;

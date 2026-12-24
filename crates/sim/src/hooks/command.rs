@@ -4,7 +4,7 @@
 //! 原版 26.3 `net/minecraft/commands/Commands.java`、`commands/arguments/EntityArgument.java`、`commands/arguments/selector/EntitySelectorParser.java`。
 //! 改动：没有重定向和分叉；选择器不支持条件 `[...]`；单人游戏里选到的玩家就是执行者；位置按字数，不按 UTF-16。
 
-mod reader;
+pub(crate) mod reader;
 
 use super::{Actor, Ctx, Hooks, Registrar};
 use crate::haul::Load;
@@ -94,7 +94,7 @@ impl CommandError {
     }
 
     /// `Commands.finishParsing` 的第二行：出错位置之前最多 10 个字、剩下的、“此处”。
-    fn context(&self) -> Option<Text> {
+    pub(crate) fn context(&self) -> Option<Text> {
         let (line, cursor) = self.at.as_ref()?;
         let chars: Vec<char> = line.chars().collect();
         let cursor = (*cursor).min(chars.len());

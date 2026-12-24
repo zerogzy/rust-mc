@@ -111,8 +111,13 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     camera.lv = lv;
     camera.mobs = sim::mob::Mobs::new(seed as u64);
     camera.mobs.set_hooks(cfg.hooks.clone());
+    // 数据包：世界的 datapacks 目录和模组 jar；不存档的自测世界只有模组的
+    camera.cmd.engine = sim::commands::Commands::new(loaded_or_new.then(|| cfg.root.join(dir).join("datapacks")), &cfg.hooks);
     if let Some(w) = &saved {
-        w.restore_mobs(&mut camera.mobs);
+        let ids = w.restore_mobs(&mut camera.mobs);
+        if let Some(v) = &w.commands {
+            camera.cmd.engine.restore(v, &ids, camera.lv.time);
+        }
         camera.told = w.told();
         camera.ess = w.ess.clone();
     }
@@ -189,6 +194,7 @@ pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, cam
     let mut data = save::WorldData::capture(info.name, info.seed, info.earth, info.time, player, ents, level, &camera.mobs, &camera.told);
     data.bare = info.bare.to_vec();
     data.ess = camera.ess.clone();
+    data.commands = Some(crate::vanilla_commands::save(camera));
     sv.submit(streamer, data);
     if camera.lv.hooks.has::<sim::hooks::LevelSave>() {
         fire_save(streamer, lod, camera);

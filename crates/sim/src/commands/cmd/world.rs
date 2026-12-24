@@ -1,0 +1,230 @@
+//! 改世界的命令：`setblock`、`fill`、`summon`、`kill`、`weather`，照抄原版 26.3 `SetBlockCommand`、`FillCommand`、`SummonCommand`、
+//! `KillCommand`、`WeatherCommand`、`commands/arguments/blocks/BlockInput`。
+
+use super::{Res, loaded_pos, spawnable};
+use crate::commands::args::{BlockArg, BlockTest, Ty};
+use crate::commands::entity::EntityId;
+use crate::commands::exec::{Ctx, Tally, Who};
+use crate::commands::nbt::Tag;
+use crate::commands::source::Source;
+use crate::commands::tree::{Args, Node, arg, lit};
+use crate::commands::err;
+use crate::mob::{Kind, flag};
+use crate::place::{Edits, UPDATE_ORDER, vec, with};
+use crate::player::GameMode;
+use crate::vitals::{Cause, Effect};
+use ::world::{AIR, BlockId};
+use glam::{DVec3, IVec3};
+
+/// `gamerule maxBlockModifications` 的默认值。
+const FILL_LIMIT: i64 = 32768;
+
+pub fn nodes() -> Vec<Node> {
+    let modes = |mut n: Node, list: &[&'static str], f| {
+        for m in list {
+            n = n.then(lit(m).run(f));
+        }
+        n
+    };
+    let fill_modes = ["outline", "hollow", "destroy", "strict"];
+    vec![
+        lit("setblock").then(arg("pos", Ty::BlockPos).then(modes(arg("block", Ty::Block).run(setblock), &["destroy", "keep", "replace", "strict"], setblock))),
+        lit("fill").then(arg("from", Ty::BlockPos).then(arg("to", Ty::BlockPos).then(
+            modes(arg("block", Ty::Block).run(fill), &fill_modes, fill)
+                .then(lit("replace").run(fill).then(modes(arg("filter", Ty::BlockTest).run(fill), &fill_modes, fill)))
+                .then(lit("keep").run(fill)),
+        ))),
+        lit("summon").then(arg("entity", Ty::Kind).run(do_summon).then(arg("pos", Ty::Vec3).run(do_summon).then(arg("nbt", Ty::EntityNbt).run(do_summon)))),
+        lit("kill").run(kill).then(arg("targets", Ty::ENTITIES).run(kill)),
+        lit("weather").then_all(["clear", "rain", "thunder"].map(|k| lit(k).run(weather).then(arg("duration", Ty::Time(1)).run(weather)))),
+    ]
+}
+
+// ---------------- 方块 ----------------
+
+/// `BlockInput.place`：放一格，和原来一样时是 false。`strict`：不看邻居，也不通知邻居。
+fn put(e: &mut Edits, p: IVec3, to: BlockId, props: &[(String, String)], strict: bool) -> bool {
+    let mut id = to;
+    if !strict {
+        // Block.updateFromNeighbourShapes
+        for d in UPDATE_ORDER {
+            let q = p + vec(d);
+            let n = e.get(q);
+            id = e.update_shape(id, p, d, n);
+        }
+        if id == AIR {
+            id = to;
+        }
+        for (k, v) in props {
+            id = with(id, k, v);
+        }
+    }
+    if e.get(p) == id {
+        return false;
+    }
+    if strict { e.put(p, id) } else { e.set(p, id) }
+    true
+}
+
+/// `Level.destroyBlock(pos, true)`
+fn destroy(e: &mut Edits, p: IVec3) -> bool {
+    let id = e.get(p);
+    if id != AIR {
+        e.destroy(p, id, None, true);
+    }
+    id != AIR
+}
+
+/// 引擎有的方块：没有的在执行之前就报错了（`Missing::fatal`）。
+fn state(b: &BlockArg) -> Res<BlockId> {
+    b.state.ok_or_else(|| err("command.failed", &[]))
+}
+
+fn setblock(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let p = loaded_pos(c, s, a.coords("pos")?)?;
+    let b = a.block("block")?;
+    let to = state(b)?;
+    if a.has("keep") && c.host.view().block(p) != AIR {
+        return Err(err("commands.setblock.failed", &[]));
+    }
+    let mut done = false;
+    c.host.edit(&mut |e| {
+        // 碎了以后本来就要空的，不用再放
+        let enough = a.has("destroy") && {
+            destroy(e, p);
+            to == AIR && e.get(p) == AIR
+        };
+        done = enough || put(e, p, to, &b.props, a.has("strict"));
+    });
+    if !done {
+        return Err(err("commands.setblock.failed", &[]));
+    }
+    c.success(s, "commands.setblock.success", &[&p.x.to_string(), &p.y.to_string(), &p.z.to_string()]);
+    Ok(1)
+}
+
+fn fill(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let (p, q) = (loaded_pos(c, s, a.coords("from")?)?, loaded_pos(c, s, a.coords("to")?)?);
+    let b = a.block("block")?;
+    let to = state(b)?;
+    let (min, max) = (p.min(q), p.max(q));
+    let size = (max - min + 1).as_i64vec3();
+    let area = size.x.saturating_mul(size.y).saturating_mul(size.z);
+    if area > FILL_LIMIT {
+        return Err(err("commands.fill.toobig", &[&FILL_LIMIT.to_string(), &area.to_string()]));
+    }
+    let filter: Option<&BlockTest> = a.opt_block_test("filter").map(|t| &**t);
+    let (keep, strict, outline, hollow, smash) = (a.has("keep"), a.has("strict"), a.has("outline"), a.has("hollow"), a.has("destroy"));
+    let mut n = 0;
+    // 一层一层写回世界：一批改动能带动的邻居有个数上限（`Edits` 的 budget）
+    for z in min.z..=max.z {
+        c.host.edit(&mut |e| {
+            for y in min.y..=max.y {
+                for x in min.x..=max.x {
+                    let p = IVec3::new(x, y, z);
+                    let was = e.get(p);
+                    if keep && was != AIR || filter.is_some_and(|f| !f.has(was)) {
+                        continue;
+                    }
+                    let broke = smash && destroy(e, p);
+                    let inner = p.cmpgt(min).all() && p.cmplt(max).all();
+                    let placed = match inner {
+                        true if outline => false,
+                        true if hollow => put(e, p, AIR, &[], strict),
+                        _ => put(e, p, to, &b.props, strict),
+                    };
+                    n += (broke || placed) as i32;
+                }
+            }
+        });
+    }
+    if n == 0 {
+        return Err(err("commands.fill.failed", &[]));
+    }
+    c.success(s, "commands.fill.success", &[&n.to_string()]);
+    Ok(n)
+}
+
+// ---------------- 实体 ----------------
+
+/// `SummonCommand.createEntity`
+pub fn summon(c: &mut Ctx, kind: Kind, pos: DVec3) -> Res<EntityId> {
+    if !spawnable(pos) {
+        return Err(err("commands.summon.invalidPosition", &[]));
+    }
+    let mut id = 0;
+    c.host.with_mobs(&mut |mobs, v| {
+        let p = pos.floor().as_ivec3();
+        id = mobs.spawn(kind, pos, false, v.climate(p.x, p.z).cold(p.y));
+        if let Some(i) = mobs.find(id) {
+            mobs.list[i].set(flag::KEEP, true);
+        }
+    });
+    Ok(EntityId::Mob(id))
+}
+
+fn do_summon(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let pos = a.opt_coords("pos").map_or(s.pos, |p| p.pos(s, c.host));
+    let id = summon(c, a.kind("entity")?, pos)?;
+    if a.opt_tag("nbt").is_some()
+        && let Some(Tag::List(l)) = a.compound("nbt")?.get("Tags")
+    {
+        for t in l {
+            if let Tag::String(t) = t {
+                c.cmds.add_tag(id, t);
+            }
+        }
+    }
+    let name = c.name(id);
+    c.success(s, "commands.summon.success", &[&name]);
+    Ok(1)
+}
+
+fn kill(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let mut tally = Tally::default();
+    for e in c.entities_or_self(s, a, "targets")? {
+        tally.add(Who::Entity(e), 1);
+        match e {
+            EntityId::Player => {
+                let p = c.host.player_mut();
+                // genericKill 不看无敌时间，也不看是什么模式
+                let mode = std::mem::replace(&mut p.mode, GameMode::Survival);
+                p.vitals.cooldown = 0;
+                // 森罗的重金属会顶住一次
+                p.vitals.effects.retain(|e| e.0 != Effect::HeavyMetal);
+                p.hurt(Cause::Void, f32::MAX);
+                p.mode = mode;
+            }
+            EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, v| {
+                let Some(i) = mobs.find(id) else { return };
+                if mobs.list[i].kind == Kind::Scarecrow {
+                    return mobs.hit_crow(i, 0, true, false);
+                }
+                let m = &mut mobs.list[i];
+                m.invul = 0;
+                m.effects.retain(|e| e.effect != Effect::Resistance);
+                mobs.hurt(v, i, f32::MAX, 0, None, 0.0);
+            }),
+        }
+    }
+    tally.send(c, s, None, ["commands.kill.success.single", "commands.kill.success.multiple"], |who, _| vec![who.to_string()])
+}
+
+// ---------------- 天气 ----------------
+
+fn weather(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    // ServerLevel 的 RAIN_DELAY、RAIN_DURATION、THUNDER_DURATION
+    let (what, key, min, max) = if a.has("clear") {
+        (0, "commands.weather.set.clear", 12000, 180_000)
+    } else if a.has("rain") {
+        (1, "commands.weather.set.rain", 12000, 24000)
+    } else {
+        (2, "commands.weather.set.thunder", 3600, 15600)
+    };
+    let given = a.opt_int("duration");
+    let lv = c.host.level_mut();
+    let time = given.unwrap_or_else(|| min + lv.int(max - min + 1));
+    lv.weather.set(what, time);
+    c.success(s, key, &[]);
+    Ok(given.unwrap_or(-1))
+}

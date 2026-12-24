@@ -84,6 +84,7 @@ impl Gui {
                     self.meters_front(cv, p);
                 }
                 (_, OVERLAY_MESSAGE) if !s.no_hotbar => self.hud_message(cv, pt),
+                (_, TITLE) if !s.no_hotbar => self.hud_titles(cv, pt),
                 (_, CHAT) if !s.no_chat => {
                     let mut chat = std::mem::take(&mut self.chat);
                     chat.draw(self, cv, s.ticks, pt);

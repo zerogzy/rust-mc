@@ -1,0 +1,193 @@
+//! 原版命令接到客户端上（openspec 变更 vanilla-commands）：引擎要的宿主、每刻跑函数、存档。
+//! 引擎在 `sim::commands`；聊天栏里一行归谁执行看 `commands.rs`；标题的画面在 `gui/titles.rs`。
+
+use crate::camera::Controller;
+use crate::gui::chat::WHITE;
+use crate::interact::{EditWorld, Sight};
+use glam::{DVec3, IVec3};
+use serde_json::Value;
+use sim::commands::{ARMOR_SLOT, Commands, Host, OFFHAND_SLOT, Outcome, TitleCmd};
+use sim::hooks::command::PermissionLevel;
+use sim::item::{Slot, Stack};
+use sim::level::{Level, View};
+use sim::mob::Mobs;
+use sim::place::Edits;
+use sim::player::Player;
+use std::collections::HashMap;
+use std::sync::Arc;
+use world::BlockId;
+use world::climate::Climate;
+
+/// 命令引擎，和命令要改、但不归玩家控制器管的东西：攒着，由 `App` 每帧取走。
+#[derive(Default)]
+pub struct State {
+    pub engine: Commands,
+    /// 当前语言的文字（`Gui::words`），每帧换成最新的。
+    pub words: Arc<HashMap<String, String>>,
+    /// 聊天栏要多出来的几行（文字、颜色）。
+    pub chat: Vec<(String, u32)>,
+    pub titles: Vec<TitleCmd>,
+    /// 命令定的时刻。
+    pub clock: Option<i64>,
+}
+
+/// 玩家执行一行（不带 `/`）。`say`、`tellraw` 的话留在 [`State::chat`] 里。
+pub fn execute(cmd: &str, level: PermissionLevel, c: &mut Controller, w: &mut impl EditWorld) -> Outcome {
+    with_engine(c, w, |engine, host| engine.execute(host, cmd, level))
+}
+
+/// 每刻一次：`#minecraft:load`、`#minecraft:tick` 和到点的排期。
+pub fn tick(c: &mut Controller, w: &mut impl EditWorld) {
+    with_engine(c, w, |engine, host| engine.tick(host));
+}
+
+fn with_engine<W: EditWorld, R>(c: &mut Controller, w: &mut W, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {
+    // 宿主要借整个控制器，引擎先拿出来
+    let mut engine = std::mem::take(&mut c.cmd.engine);
+    let r = f(&mut engine, &mut Game { c, w: World(w) });
+    c.cmd.engine = engine;
+    r
+}
+
+/// 存进 `world.json` 的命令数据。生物的次序同 `WorldData::capture`：活着的，照 `Mobs::list`。
+pub fn save(c: &Controller) -> Value {
+    let mobs: Vec<u32> = c.mobs.list.iter().filter(|m| m.alive()).map(|m| m.id).collect();
+    c.cmd.engine.save(&mobs, c.lv.time)
+}
+
+/// 语言表里的字填上参数；没有这个键就是键本身。
+fn translate(words: &HashMap<String, String>, key: &str, args: &[String]) -> String {
+    crate::commands::fill(words.get(key).cloned().unwrap_or_else(|| key.to_string()), args)
+}
+
+/// 借着可写的世界，又能当 [`View`] 看。
+struct World<'a, W>(&'a mut W);
+
+impl<W: EditWorld> View for World<'_, W> {
+    fn block(&self, p: IVec3) -> BlockId {
+        Sight(&*self.0).block(p)
+    }
+    fn light(&self, p: IVec3) -> [u8; 2] {
+        Sight(&*self.0).light(p)
+    }
+    fn loaded(&self, cx: i32, cz: i32) -> bool {
+        Sight(&*self.0).loaded(cx, cz)
+    }
+    fn growing(&self, cx: i32, cz: i32) -> u128 {
+        Sight(&*self.0).growing(cx, cz)
+    }
+    fn roof(&self, x: i32, z: i32) -> i32 {
+        Sight(&*self.0).roof(x, z)
+    }
+    fn climate(&self, x: i32, z: i32) -> Climate {
+        Sight(&*self.0).climate(x, z)
+    }
+    fn biomes(&self, x: i32, z: i32) -> Option<u16> {
+        Sight(&*self.0).biomes(x, z)
+    }
+    fn nests(&self, cx: i32, cz: i32) -> Vec<IVec3> {
+        Sight(&*self.0).nests(cx, cz)
+    }
+}
+
+/// 命令看到的这局游戏。
+struct Game<'a, W> {
+    c: &'a mut Controller,
+    w: World<'a, W>,
+}
+
+impl<W: EditWorld> Host for Game<'_, W> {
+    fn level(&self) -> &Level {
+        &self.c.lv
+    }
+    fn level_mut(&mut self) -> &mut Level {
+        &mut self.c.lv
+    }
+    fn view(&self) -> &dyn View {
+        &self.w
+    }
+    fn player(&self) -> &Player {
+        &self.c.player
+    }
+    fn player_mut(&mut self) -> &mut Player {
+        &mut self.c.player
+    }
+    fn mobs(&self) -> &Mobs {
+        &self.c.mobs
+    }
+    fn with_mobs(&mut self, f: &mut dyn FnMut(&mut Mobs, &dyn View)) {
+        f(&mut self.c.mobs, &self.w)
+    }
+    fn edit(&mut self, f: &mut dyn FnMut(&mut Edits)) {
+        crate::interact::edit(self.w.0, &mut self.c.lv, |e| f(e));
+    }
+    fn clock(&self) -> i64 {
+        self.c.lv.clock
+    }
+    fn set_clock(&mut self, t: i64) {
+        (self.c.lv.clock, self.c.cmd.clock) = (t, Some(t));
+    }
+    fn slot(&self, i: usize) -> Slot {
+        let inv = &self.c.inv;
+        match i {
+            OFFHAND_SLOT => inv.offhand,
+            // Inventory::armor 是脚、腿、胸、头
+            ARMOR_SLOT.. => inv.armor[ARMOR_SLOT + 3 - i],
+            _ => inv.items[i],
+        }
+    }
+    fn set_slot(&mut self, i: usize, s: Slot) {
+        let inv = &mut self.c.inv;
+        match i {
+            OFFHAND_SLOT => inv.offhand = s,
+            ARMOR_SLOT.. => inv.armor[ARMOR_SLOT + 3 - i] = s,
+            _ => inv.items[i] = s,
+        }
+    }
+    fn selected(&self) -> usize {
+        self.c.inv.selected
+    }
+    fn give(&mut self, s: Stack) -> u8 {
+        self.c.inv.add(s, false)
+    }
+    fn teleported(&mut self) {
+        self.c.moved();
+    }
+    fn message(&mut self, text: String, color: Option<u32>) {
+        self.c.cmd.chat.push((text, color.map_or(WHITE, |c| 0xFF00_0000 | c)));
+    }
+    fn title(&mut self, t: TitleCmd) {
+        self.c.cmd.titles.push(t);
+    }
+    fn translate(&self, key: &str, args: &[String]) -> String {
+        translate(&self.c.cmd.words, key, args)
+    }
+    fn item_name(&self, id: BlockId) -> String {
+        crate::gui::item_name_in(&self.c.cmd.words, id)
+    }
+    /// 世界重生点同 `/spawn`：原点那一列的地面。
+    fn spawn_point(&self) -> DVec3 {
+        let y = if self.w.loaded(0, 0) { self.w.roof(0, 0) } else { 64 };
+        DVec3::new(0.5, y as f64, 0.5)
+    }
+}
+
+/// `--ui-test commands:show` 在第几刻截图：那时数据包已经跑完，标题还在。
+pub const SHOW_TICKS: u64 = 200;
+
+impl crate::App {
+    /// 装上仓库里的测试数据包，玩家浮在平地上朝前看。数据包自己搭台子、放羊毛、出标题。
+    pub(crate) fn commands_show(&mut self) {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/datapacks");
+        let c = &mut self.camera;
+        c.cmd.engine = Commands::new(Some(dir), &c.lv.hooks);
+        for (id, why) in c.cmd.engine.failed() {
+            eprintln!("测试数据包的函数 {id} 没有载入：{why}");
+        }
+        for (id, what) in c.cmd.engine.gaps() {
+            eprintln!("测试数据包的函数 {id} 用到了还没有的：{}", what.join("、"));
+        }
+        c.player.set_mode(sim::player::GameMode::Creative);
+        c.place(DVec3::new(0.5, 66.0, 0.5), 0.0, 8.0);
+    }
+}

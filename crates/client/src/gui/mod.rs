@@ -19,9 +19,11 @@ pub mod raster;
 pub mod recipe_book;
 pub mod screen;
 pub mod sign;
+pub mod titles;
 pub mod vitals;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use atlas::{Atlas, Rect};
 use canvas::Canvas;
@@ -49,6 +51,14 @@ pub fn lang_key(kind: &str, name: &str) -> String {
     }
 }
 
+/// 物品在语言表里叫什么；没有就是它的短名。
+pub fn item_name_in(lang: &HashMap<String, String>, id: BlockId) -> String {
+    let Some(it) = world::blocks::reg().item_of(id) else { return String::new() };
+    // 模组物品的短名是完整 id，翻译键是 item.<命名空间>.<路径>（26.3 Util.makeDescriptionId，见 lang_key）
+    let k = ["item", "block"].iter().find_map(|k| lang.get(&lang_key(k, it.name)));
+    k.cloned().unwrap_or_else(|| it.name.to_string())
+}
+
 #[cfg(test)]
 mod lang_key_tests {
     #[test]
@@ -68,11 +78,13 @@ pub struct Gui {
     sprites: HashMap<String, Option<Rect>>,
     /// CC 平滑字体画好的字（字、GUI 缩放）。
     pub cc_glyphs: HashMap<(char, u32), Option<crate::home::cc::Glyph>>,
-    lang: HashMap<String, String>,
+    lang: Arc<HashMap<String, String>>,
     /// Hud.toolHighlightTimer 和上一刻手上的物品。
     tool_timer: i32,
     last_tool: Option<(BlockId, u32)>,
     pub message: (String, i32),
+    /// `title` 命令的。
+    pub titles: titles::Titles,
     /// 头一次遇到某件事的提示，一条一条来：(折好的行, 还显示几刻)。
     tips: std::collections::VecDeque<(String, i32)>,
     pub meters: vitals::Meters,
@@ -131,11 +143,12 @@ impl Gui {
             index: index.cloned(),
             sprites: HashMap::new(),
             cc_glyphs: HashMap::new(),
-            lang: HashMap::new(),
+            lang: Default::default(),
             max_scale: 0,
             tool_timer: 0,
             last_tool: None,
             message: (String::new(), 0),
+            titles: Default::default(),
             tips: Default::default(),
             meters: Default::default(),
             death: None,
@@ -166,7 +179,7 @@ impl Gui {
 
     /// 换语言：英文（jar 里）垫底，再盖上选的语言。
     pub fn load_lang(&mut self, code: &str) {
-        self.lang.clear();
+        let mut lang = HashMap::new();
         let en = self.jar.as_mut().and_then(|j| j.read("assets/minecraft/lang/en_us.json").ok());
         let own = (code != "en_us").then(|| self.index.as_ref().and_then(|i| i.read(&format!("minecraft/lang/{code}.json")))).flatten();
         // 26.3 ClientLanguage：先 en_us（原版、各模组 jar），再选的语言（原版、各模组 jar）盖上
@@ -175,33 +188,33 @@ impl Gui {
             if let Some(b) = b
                 && let Ok(m) = serde_json::from_slice::<HashMap<String, String>>(&b)
             {
-                self.lang.extend(m);
+                lang.extend(m);
             }
-            self.lang.extend(assets::resource::mod_lang(modjar::get(), c));
+            lang.extend(assets::resource::mod_lang(modjar::get(), c));
         }
         for &(name, _, _, zh, en) in world::extra::ITEMS.iter().filter(|i| !i.3.is_empty()) {
-            self.lang.insert(format!("item.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
+            lang.insert(format!("item.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
         }
         for &(name, _, zh, en) in world::guns::ITEMS {
-            self.lang.insert(format!("item.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
+            lang.insert(format!("item.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
         }
         for (name, zh, en) in world::farm::NAMES {
-            self.lang.insert(format!("block.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
+            lang.insert(format!("block.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
         }
         for &(name, zh, en) in world::furniture::names() {
             let kind = if world::reg().find(name).is_some() || world::reg().item(name).is_some_and(|i| i < world::blocks::ITEM_BASE) { "block" } else { "item" };
-            self.lang.insert(format!("{kind}.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
+            lang.insert(format!("{kind}.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
         }
         for &(name, zh, en) in world::food::names().iter().chain(world::tech::names()) {
             let kind = if world::reg().find(name).is_some() || world::reg().item(name).is_some_and(|i| i < world::blocks::ITEM_BASE) { "block" } else { "item" };
-            self.lang.insert(format!("{kind}.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
+            lang.insert(format!("{kind}.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
         }
         for &(key, zh, en, _) in world::food::tabs().iter().chain(world::tech::tabs()) {
-            self.lang.insert(key.into(), if code.starts_with("zh") { zh } else { en }.into());
+            lang.insert(key.into(), if code.starts_with("zh") { zh } else { en }.into());
         }
         for (file, what) in [("food_lang.json", "食物模组"), ("furniture_lang.json", "家具"), ("backpack_lang.json", "精妙背包"), ("warborn_lang.json", "WarBorn"), ("tech_lang.json", "科技模组")] {
             let own: HashMap<String, [String; 2]> = serde_json::from_slice(assets::extra(file).unwrap_or(b"{}")).unwrap_or_else(|_| panic!("{what}的文字坏了"));
-            self.lang.extend(own.into_iter().map(|(k, [zh, en])| (k, if code.starts_with("zh") { zh } else { en })));
+            lang.extend(own.into_iter().map(|(k, [zh, en])| (k, if code.starts_with("zh") { zh } else { en })));
         }
         let farm = if code.starts_with("zh") { include_str!("../../data/farm/zh.json") } else { include_str!("../../data/farm/en.json") };
         let guns = if code.starts_with("zh") { include_str!("../../data/guns/zh.json") } else { include_str!("../../data/guns/en.json") };
@@ -209,11 +222,12 @@ impl Gui {
         let eff = if code.starts_with("zh") { include_str!("../../data/effortless/zh.json") } else { include_str!("../../data/effortless/en.json") };
         for t in [jei::lang(code.starts_with("zh")), crate::curio::lang(code.starts_with("zh")), farm, guns, ftb, eff] {
             let own: HashMap<String, String> = serde_json::from_str(t).expect("自带的文字坏了");
-            self.lang.extend(own);
+            lang.extend(own);
         }
         // ParCool 的死亡消息（摩擦烧伤）
         let wall = if code.starts_with("zh") { "%1$s 无法承受因摩擦产生热量所带来的烧伤" } else { "%1$s couldn't bear the burns caused by the frictional heat." };
-        self.lang.insert("death.attack.parcool.wall_slide".into(), wall.into());
+        lang.insert("death.attack.parcool.wall_slide".into(), wall.into());
+        self.lang = Arc::new(lang);
         if let Some(j) = &mut self.jei {
             j.forget_names();
         }
@@ -278,10 +292,12 @@ impl Gui {
     }
 
     pub fn item_name(&self, id: BlockId) -> String {
-        let Some(it) = world::blocks::reg().item_of(id) else { return String::new() };
-        // 模组物品的短名是完整 id，翻译键是 item.<命名空间>.<路径>（26.3 Util.makeDescriptionId，见 lang_key）
-        let k = ["item", "block"].iter().find_map(|k| self.lang.get(&lang_key(k, it.name)));
-        k.cloned().unwrap_or_else(|| it.name.to_string())
+        item_name_in(&self.lang, id)
+    }
+
+    /// 当前语言的全部文字。
+    pub fn words(&self) -> Arc<HashMap<String, String>> {
+        self.lang.clone()
     }
 
     /// 一叠东西显示的名字：起过名的用那个名字（斜体）。
@@ -337,6 +353,7 @@ impl Gui {
         }
         self.last_tool = id;
         self.message.1 = (self.message.1 - 1).max(0);
+        self.titles.tick();
         if let Some(t) = self.tips.front_mut() {
             t.1 -= 1;
             if t.1 <= 0 {

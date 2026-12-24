@@ -6,7 +6,7 @@ use super::{CommandError, Text};
 
 /// 一行和读到第几个字。
 #[derive(Clone)]
-pub(super) struct Reader<'l> {
+pub(crate) struct Reader<'l> {
     pub text: &'l [char],
     pub cursor: usize,
 }
@@ -96,6 +96,19 @@ impl Reader<'_> {
             "false" => Ok(false),
             s => Err(self.error_at(start, "parsing.bool.invalid", &[s])),
         }
+    }
+
+    /// 下一个字必须是 `c`。
+    pub fn expect(&mut self, c: char) -> Result<(), CommandError> {
+        if self.peek() != Some(c) {
+            return Err(self.error("parsing.expected", &[&c.to_string()]));
+        }
+        self.cursor += 1;
+        Ok(())
+    }
+
+    pub fn skip_whitespace(&mut self) {
+        self.take_while(char::is_whitespace);
     }
 
     pub fn rest(&mut self) -> String {
