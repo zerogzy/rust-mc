@@ -68,5 +68,9 @@ pub use world::log::warn;
 // mod-item-actions：物品的使用、吃完、提示文字，方块的旋转镜像（design.md D1、D5、D6、D8）
 pub use sim::item_use::{FinishUse, GRAY, HoverText, ItemUse};
 pub use sim::turn::{Mirror, Rotation};
+// mod-recipes-loot：配方类型、战利品修改器、规则表
+pub use sim::loot::{LootCx, LootModifier};
+pub use sim::recipes::{Recipe, RecipeCx, RecipeHolder, RecipeType};
+pub use sim::rules::{Ids, rules};
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;
