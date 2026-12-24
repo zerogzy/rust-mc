@@ -36,6 +36,9 @@ pub struct Recipe {
     /// building / redstone / equipment / food / blocks / misc。
     pub page: String,
     pub group: String,
+    /// 只归这种炉子（方块短名 `furnace`、`blast_furnace`、`smoker`）的烧炼配方：模组 jar 的（mod-recipes-loot design.md D2）。
+    /// 合成的、原版和老模块烧的是 `None`（按 [`Rules::smelt_in`] 分炉子）。
+    pub station: Option<&'static str>,
 }
 
 pub struct Rules {
@@ -60,6 +63,12 @@ pub struct Rules {
     pub workbench: Vec<Bench>,
     /// 斧头右键：方块名 → (变成, 声音)。
     pub(crate) axe: HashMap<String, (String, String)>,
+    /// 模组 jar 的烧炼配方：（炉子的方块短名，物品）→（产出，刻数）（mod-recipes-loot design.md D2）。
+    jar_cook: HashMap<(&'static str, BlockId), (Stack, u16)>,
+    /// 模组登记的配方类型的配方。
+    pub(crate) custom: crate::recipes::Custom,
+    /// 模组 jar 的战利品表和全局修改器。
+    pub(crate) jar_loot: crate::loot::JarLoot,
 }
 
 /// 工作站的一条配方。
@@ -73,15 +82,23 @@ pub const BAKES: [&str; 5] = ["oven", "freeze", "fry", "microwave", "toast"];
 
 static RULES: LazyLock<Rules> = LazyLock::new(|| build(modjar::get()));
 
-mod jar;
+pub(crate) mod jar;
 
 /// 用模组 jar 表 `jars` 建规则表：原版和老模块的规则，加上 jar 里 `data/<ns>/recipe/` 的 `crafting_shaped`、
-/// `crafting_shapeless` 配方，`data/<ns>/loot_table/blocks/` 的方块战利品表，`data/<ns>/tags/item/` 的物品标签（design.md D9）。
-/// 其他类型的配方、不支持写法的战利品表跳过并写警告。[`rules`] 用全局的 `modjar::get()` 建一次。
+/// `crafting_shapeless`、切石、烧炼、模组登记的类型的配方，`data/<ns>/loot_table/` 的战利品表和 `loot_modifiers/` 的全局修改器，
+/// `data/<ns>/tags/item/` 的物品标签（design.md D9，mod-recipes-loot）。没有机器的类型的配方、不支持写法的战利品表跳过并写警告。[`rules`] 用全局的 `modjar::get()` 建一次。
 pub fn build(jars: &modjar::Jars) -> Rules {
+    build_with(jars, &crate::hooks::installed_data())
+}
+
+/// 同 [`build`]，模组登记的配方类型和战利品修改器用给的 `types`（`Hooks::data_types`），不用全局装上的
+/// （mod-recipes-loot design.md D1）。
+pub fn build_with(jars: &modjar::Jars, types: &crate::hooks::DataTypes) -> Rules {
     let mut j = base();
-    jar::merge(&mut j, jars);
-    from_json(j)
+    let extra = jar::merge(&mut j, jars, types);
+    let mut r = from_json(j);
+    extra.add(&mut r);
+    r
 }
 
 pub fn rules() -> &'static Rules {
@@ -145,20 +162,20 @@ fn from_json(mut j: Value) -> Rules {
     let mut book = Vec::new();
     for v in list(&j["shaped"]) {
         let (w, key) = shape(&v);
-        book.push(Recipe { w, h: key.len() / w, key, out: out(&v[2], &v[3]), cook: 0, page: text(&v[4]), group: text(&v[5]) });
+        book.push(Recipe { w, h: key.len() / w, key, out: out(&v[2], &v[3]), cook: 0, page: text(&v[4]), group: text(&v[5]), station: None });
     }
     for v in list(&j["keep"]) {
         let (w, key) = shape(&v);
-        book.push(Recipe { w, h: key.len() / w, key, out: out(&v[2], &v[3]), cook: 0, page: text(&v[4]), group: text(&v[5]) });
+        book.push(Recipe { w, h: key.len() / w, key, out: out(&v[2], &v[3]), cook: 0, page: text(&v[4]), group: text(&v[5]), station: None });
     }
     for v in list(&j["loose"]) {
-        book.push(Recipe { w: 0, h: 0, key: list(&v[0]).iter().map(ing).collect(), out: out(&v[1], &v[2]), cook: 0, page: text(&v[3]), group: text(&v[4]) });
+        book.push(Recipe { w: 0, h: 0, key: list(&v[0]).iter().map(ing).collect(), out: out(&v[1], &v[2]), cook: 0, page: text(&v[3]), group: text(&v[4]), station: None });
     }
     for v in list(&j["transmute"]) {
-        book.push(Recipe { w: 0, h: 0, key: vec![ing(&v[0]), ing(&v[1])], out: Stack::new(must(&v[2]), 1), cook: 0, page: text(&v[3]), group: text(&v[4]) });
+        book.push(Recipe { w: 0, h: 0, key: vec![ing(&v[0]), ing(&v[1])], out: Stack::new(must(&v[2]), 1), cook: 0, page: text(&v[3]), group: text(&v[4]), station: None });
     }
     for v in list(&j["smelt"]) {
-        book.push(Recipe { w: 0, h: 0, key: vec![ing(&v[0])], out: Stack::new(must(&v[1]), 1), cook: num(&v[2]), page: text(&v[3]), group: text(&v[4]) });
+        book.push(Recipe { w: 0, h: 0, key: vec![ing(&v[0])], out: Stack::new(must(&v[1]), 1), cook: num(&v[2]), page: text(&v[3]), group: text(&v[4]), station: None });
     }
     let (plain, kept) = (list(&j["shaped"]), list(&j["keep"]));
     let shaped = plain
@@ -202,7 +219,7 @@ fn from_json(mut j: Value) -> Rules {
         Value::Object(m) => m.into_iter().collect(),
         _ => unreachable!("rules.json 没有掉落表"),
     };
-    Rules { book, shaped, loose, transmute, smelt, campfire, cut, fuel, compost, remain, tags, loot, bake, slice, combine, workbench, axe }
+    Rules { book, shaped, loose, transmute, smelt, campfire, cut, fuel, compost, remain, tags, loot, bake, slice, combine, workbench, axe, jar_cook: HashMap::new(), custom: Default::default(), jar_loot: Default::default() }
 }
 
 /// 掉落表里要看的东西。
@@ -510,6 +527,25 @@ impl Rules {
         ok.then_some((out, time / 2))
     }
 
+    /// 这种炉子（方块短名）烧它出什么、烧多少刻：先看 [`Self::smelt_in`]，再看模组 jar 里这种炉子的配方，后者一次可以出
+    /// 几个（mod-recipes-loot design.md D2）。
+    pub fn cook_in(&self, furnace: &str, id: BlockId) -> Option<(Stack, u16)> {
+        self.smelt_in(furnace, id).map(|(o, t)| (Stack::new(o, 1), t)).or_else(|| self.jar_cooked(furnace, id))
+    }
+
+    fn jar_cooked(&self, station: &str, id: BlockId) -> Option<(Stack, u16)> {
+        if self.jar_cook.is_empty() {
+            return None;
+        }
+        let station = ["furnace", "blast_furnace", "smoker", "campfire"].into_iter().find(|s| *s == station)?;
+        self.jar_cook.get(&(station, id)).copied()
+    }
+
+    /// 营火上烤它出什么、烤多少刻：先看 [`Self::campfire`]，再看模组 jar 的（mod-recipes-loot design.md D2）。
+    pub fn campfire_cook(&self, id: BlockId) -> Option<(Stack, u16)> {
+        self.campfire(id).map(|(o, t)| (Stack::new(o, 1), t)).or_else(|| self.jar_cooked("campfire", id))
+    }
+
     /// 能当燃料的东西。
     pub fn fuels(&self) -> Vec<BlockId> {
         let mut v: Vec<BlockId> = self.fuel.keys().copied().collect();
@@ -702,7 +738,13 @@ impl Rules {
 
     /// 挖掉这个方块掉什么。
     pub fn drops(&self, c: Loot) -> Vec<Stack> {
-        self.table(reg().block(c.block).name, c)
+        self.block_loot(c, None)
+    }
+
+    /// 同 [`Self::drops`]，方块是被带衰减的爆炸炸掉的，`radius` 是爆炸的威力（26.3 `EXPLOSION_RADIUS`，
+    /// mod-recipes-loot design.md D5）；`None` = 不是。
+    pub fn drops_exploded(&self, c: Loot, radius: Option<f32>) -> Vec<Stack> {
+        self.block_loot(c, radius)
     }
 
     /// 按名字掷一张掉落表（方块的是方块名；屠宰工艺的肉钩、屠宰台、屠宰刀是 butchercraft:meat_hook/skin_cow 这样）。

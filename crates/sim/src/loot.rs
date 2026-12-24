@@ -1,0 +1,1009 @@
+//! 模组 jar 的战利品表和全局战利品修改器（openspec 变更 mod-recipes-loot，design.md D3～D8）。
+//!
+//! 照 26.3 的 `net.minecraft.world.level.storage.loot`（`LootTable`、`LootPool`、`entries`、`functions`、`predicates`、
+//! `providers/number`）和 NeoForge 的 `common/loot`。原版和老模块的方块仍用规则表里的内部写法（`rules.rs`）。
+
+use crate::hooks::{DataTypes, Registrar};
+use crate::item::{Slot, Stack, max_stack};
+use crate::recipes::RecipeCx;
+use crate::rules::{Loot, Rules, jar};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::Arc;
+use world::BlockId;
+use world::blocks::reg;
+use world::log::warn;
+
+// ---------------- 给模组用的 ----------------
+
+/// 全局战利品修改器（NeoForge `LootModifier`）。json 里的 `condition`、`priority` 由框架处理，条件成立才调。
+pub trait LootModifier: Send + Sync + 'static {
+    /// 改掉落的列表（`doApply`），返回改过的。
+    fn apply(&self, loot: Vec<Stack>, cx: &mut LootCx) -> Vec<Stack>;
+}
+
+/// 掷战利品表时的上下文（26.3 `LootContext`）。
+pub struct LootCx<'a> {
+    pub(crate) rules: &'a Rules,
+    pub(crate) table: String,
+    pub(crate) block: Option<BlockId>,
+    /// `None` = 上下文里没有工具（生物的战利品）；`Some(None)` = 空手。
+    pub(crate) tool: Option<Slot>,
+    pub(crate) by_player: bool,
+    pub(crate) radius: Option<f32>,
+    pub(crate) random: &'a mut dyn FnMut() -> f64,
+    /// 正在掷的表，防止绕回来。
+    pub(crate) visiting: Vec<String>,
+}
+
+impl LootCx<'_> {
+    /// 正在掷哪张表的 id，例如 `minecraft:blocks/dirt`（`getQueriedLootTableId`）。
+    pub fn table(&self) -> &str {
+        &self.table
+    }
+
+    /// 挖掉的方块；生物的战利品是 `None`。
+    pub fn block(&self) -> Option<BlockId> {
+        self.block
+    }
+
+    /// 手里的工具。
+    pub fn tool(&self) -> Slot {
+        self.tool.flatten()
+    }
+
+    /// 生物是不是玩家打死的。
+    pub fn killed_by_player(&self) -> bool {
+        self.by_player
+    }
+
+    /// 0..1 的随机数。
+    pub fn random(&mut self) -> f64 {
+        (self.random)()
+    }
+
+    /// 掷另一张表，不过修改器（照 `AddTableLootModifier` 用的 `getRandomItemsRaw`）。没有这张表时是空的。
+    pub fn roll_table(&mut self, id: &str) -> Vec<Stack> {
+        let mut raw = Vec::new();
+        roll_id(&full(id), self, &mut raw);
+        split(raw)
+    }
+}
+
+/// 抹掉类型的修改器解析函数。
+pub(crate) type ModifierParser = Arc<dyn Fn(&Value, &RecipeCx) -> Result<Box<dyn LootModifier>, String> + Send + Sync>;
+
+impl Registrar<'_> {
+    /// 登记修改器的种类 `<模组 id>:<path>`（NeoForge `GLOBAL_LOOT_MODIFIER_SERIALIZERS`）：`data/<命名空间>/loot_modifiers/`
+    /// 下 `type` 是它的 json 交给 `parse`。重名时启动报错。
+    pub fn loot_modifier<M: LootModifier>(&mut self, path: &str, parse: impl Fn(&Value, &RecipeCx) -> Result<M, String> + Send + Sync + 'static) {
+        let Some(id) = self.own_id("战利品修改器", path) else { return };
+        if self.ext::<DataTypes>().modifiers.iter().any(|m| m.0 == id) {
+            self.error(format!("模组 {}：战利品修改器 {id} 登记了两次", self.mod_id()));
+            return;
+        }
+        self.ext::<DataTypes>().modifiers.push((id, Arc::new(move |v, cx| parse(v, cx).map(|m| Box::new(m) as Box<dyn LootModifier>))));
+    }
+}
+
+/// `neoforge:add_table`（`AddTableLootModifier`）。
+struct AddTable(String);
+
+impl LootModifier for AddTable {
+    fn apply(&self, mut loot: Vec<Stack>, cx: &mut LootCx) -> Vec<Stack> {
+        loot.extend(cx.roll_table(&self.0));
+        loot
+    }
+}
+
+// ---------------- 解析好的表 ----------------
+
+/// `LootTable`。空的 = 什么都不掉。
+#[derive(Default)]
+struct Table {
+    pools: Vec<Pool>,
+    modifier: Vec<Func>,
+}
+
+struct Pool {
+    entries: Vec<Entry>,
+    cond: Option<Cond>,
+    modifier: Vec<Func>,
+    rolls: Num,
+}
+
+struct Entry {
+    kind: Kind,
+    cond: Option<Cond>,
+    modifier: Vec<Func>,
+    /// 幸运是 0，`quality` 不起作用。
+    weight: i64,
+}
+
+enum Kind {
+    Empty,
+    Item([BlockId; 1]),
+    /// 物品、`expand`。
+    Tag(Vec<BlockId>, bool),
+    Table(Vec<TableRef>, bool),
+    Alternatives(Vec<Entry>),
+    Sequence(Vec<Entry>),
+    Group(Vec<Entry>),
+}
+
+enum TableRef {
+    Id(String),
+    Inline(Table),
+}
+
+struct Func {
+    kind: FuncKind,
+    cond: Option<Cond>,
+}
+
+enum FuncKind {
+    SetCount(Num, bool),
+    ExplosionDecay,
+    Limit(Option<Num>, Option<Num>),
+    /// `use_input_count`。
+    Smelt(bool),
+    Discard,
+    SetItem(BlockId),
+    Sequence(Vec<Func>),
+    /// `binomial_with_bonus_count`，没有附魔时还掷 `extra` 次。
+    Binomial(i64, f64),
+    /// 没有附魔时数量不变的（`ore_drops`、`uniform_bonus_count`、`enchanted_count_increase`）。
+    Nothing,
+}
+
+enum Cond {
+    Not(Box<Cond>),
+    Any(Vec<Cond>),
+    All(Vec<Cond>),
+    Chance(Num),
+    KilledByPlayer,
+    Block { blocks: Option<Vec<BlockId>>, state: Vec<(String, Match)> },
+    /// 工具是其中之一（物品的短名）；`None` = 谓词什么都没写。
+    Tool(Option<Vec<&'static str>>),
+    Explosion,
+    TableId(String),
+}
+
+/// `StatePropertiesPredicate.ValueMatcher`。
+enum Match {
+    Exact(String),
+    Range(Option<i64>, Option<i64>),
+}
+
+/// 数值提供器。整数的和小数的共用一份，解析时分开认。
+enum Num {
+    Const(f64),
+    /// 小数的 `uniform`；整数的是 [`Num::UniformInt`]（两头都取得到）。
+    Uniform(Box<Num>, Box<Num>),
+    UniformInt(Box<Num>, Box<Num>),
+    Binomial(Box<Num>, Box<Num>),
+    /// `from_float`：去掉小数部分。
+    Trunc(Box<Num>),
+    Add(Vec<Num>),
+    Mul(Vec<Num>),
+    Min(Vec<Num>),
+    Max(Vec<Num>),
+    Sub(Box<Num>, Box<Num>),
+}
+
+/// 坏数据（`rolls` 写成几亿）时最多掷这么多次、一堆最多这么多个：原版会一直算下去，这里不让游戏卡死。
+const MOST: i64 = 10_000;
+
+// ---------------- 掷 ----------------
+
+/// 掷出来、还没拆堆的一堆。
+#[derive(Clone, Copy)]
+struct Pile {
+    id: BlockId,
+    n: i64,
+}
+
+impl Num {
+    fn get(&self, cx: &mut LootCx) -> f64 {
+        match self {
+            Num::Const(v) => *v,
+            Num::Uniform(a, b) => {
+                let (a, b) = (a.get(cx), b.get(cx));
+                if a >= b { a } else { cx.random() * (b - a) + a }
+            }
+            Num::UniformInt(a, b) => {
+                let (a, b) = (a.get(cx), b.get(cx));
+                if a >= b { a } else { (a + (cx.random() * (b - a + 1.0)).floor()).min(b) }
+            }
+            Num::Binomial(n, p) => {
+                let (n, p) = (n.get(cx), p.get(cx));
+                binomial(n as i64, p, cx) as f64
+            }
+            Num::Trunc(v) => v.get(cx).trunc(),
+            Num::Add(l) => l.iter().map(|v| v.get(cx)).sum(),
+            Num::Mul(l) => l.iter().map(|v| v.get(cx)).product(),
+            Num::Min(l) => l.iter().map(|v| v.get(cx)).fold(f64::INFINITY, f64::min),
+            Num::Max(l) => l.iter().map(|v| v.get(cx)).fold(f64::NEG_INFINITY, f64::max),
+            Num::Sub(a, b) => a.get(cx) - b.get(cx),
+        }
+    }
+
+    /// 整数；算出来不在 int 范围里的是 0（`ContextIntProvider.getInt`）。
+    fn int(&self, cx: &mut LootCx) -> i64 {
+        let v = self.get(cx);
+        if (i32::MIN as f64..=i32::MAX as f64).contains(&v) { v as i64 } else { 0 }
+    }
+}
+
+fn binomial(n: i64, p: f64, cx: &mut LootCx) -> i64 {
+    (0..n.min(MOST)).filter(|_| cx.random() < p).count() as i64
+}
+
+impl Cond {
+    fn test(&self, cx: &mut LootCx) -> bool {
+        match self {
+            Cond::Not(c) => !c.test(cx),
+            Cond::Any(l) => l.iter().any(|c| c.test(cx)),
+            Cond::All(l) => l.iter().all(|c| c.test(cx)),
+            Cond::Chance(p) => {
+                let p = p.get(cx);
+                cx.random() < p
+            }
+            Cond::KilledByPlayer => cx.by_player,
+            Cond::Block { blocks, state } => {
+                let Some(b) = cx.block else { return false };
+                let r = reg();
+                blocks.as_ref().is_none_or(|l| l.iter().any(|&x| r.same_block(x, b)))
+                    && state.iter().all(|(k, m)| {
+                        r.get(b, k).is_some_and(|v| match m {
+                            Match::Exact(x) => v == x,
+                            Match::Range(lo, hi) => v.parse::<i64>().is_ok_and(|v| lo.is_none_or(|l| v >= l) && hi.is_none_or(|h| v <= h)),
+                        })
+                    })
+            }
+            Cond::Tool(names) => match cx.tool {
+                None => false,
+                Some(tool) => names.as_ref().is_none_or(|l| tool.is_some_and(|t| l.contains(&t.name()))),
+            },
+            Cond::Explosion => match cx.radius {
+                None => true,
+                Some(r) => cx.random() <= 1.0 / r as f64,
+            },
+            Cond::TableId(id) => cx.table == *id,
+        }
+    }
+}
+
+impl Func {
+    fn apply(&self, p: &mut Pile, cx: &mut LootCx) {
+        if self.cond.as_ref().is_some_and(|c| !c.test(cx)) {
+            return;
+        }
+        match &self.kind {
+            FuncKind::SetCount(n, add) => p.n = (if *add { p.n } else { 0 }) + n.int(cx),
+            FuncKind::ExplosionDecay => {
+                if let Some(r) = cx.radius {
+                    p.n = (0..p.n).filter(|_| cx.random() <= 1.0 / r as f64).count() as i64;
+                }
+            }
+            FuncKind::Limit(lo, hi) => {
+                let lo = lo.as_ref().map(|v| v.int(cx));
+                let hi = hi.as_ref().map(|v| v.int(cx));
+                p.n = p.n.max(lo.unwrap_or(i64::MIN)).min(hi.unwrap_or(i64::MAX));
+            }
+            FuncKind::Smelt(input) => {
+                if p.n > 0
+                    && let Some((out, _)) = cx.rules.cook_in("furnace", p.id)
+                {
+                    let n = if *input { p.n } else { 1 } * out.count as i64;
+                    *p = Pile { id: out.id, n: n.min(max_stack(out.id) as i64) };
+                }
+            }
+            FuncKind::Discard => p.n = 0,
+            FuncKind::SetItem(id) => p.id = *id,
+            FuncKind::Sequence(l) => l.iter().for_each(|f| f.apply(p, cx)),
+            FuncKind::Binomial(extra, chance) => {
+                if cx.tool.is_some() {
+                    p.n += binomial(*extra, *chance, cx);
+                }
+            }
+            FuncKind::Nothing => {}
+        }
+        p.n = p.n.clamp(0, MOST);
+    }
+}
+
+/// 展开出来的一个候选（`LootPoolEntry`）。
+struct Pick<'t> {
+    weight: i64,
+    items: &'t [BlockId],
+    tables: &'t [TableRef],
+    /// 从里到外的函数：条目自己的，再是包着它的组合条目的。
+    funcs: Vec<&'t [Func]>,
+}
+
+impl Entry {
+    /// `LootPoolEntryContainer.expand`：把候选加进 `out`，返回成没成。
+    fn expand<'t>(&'t self, cx: &mut LootCx, out: &mut Vec<Pick<'t>>) -> bool {
+        if self.cond.as_ref().is_some_and(|c| !c.test(cx)) {
+            return false;
+        }
+        let from = out.len();
+        let mut one = |items: &'t [BlockId], tables: &'t [TableRef]| out.push(Pick { weight: self.weight, items, tables, funcs: Vec::new() });
+        let ok = match &self.kind {
+            Kind::Empty => {
+                one(&[], &[]);
+                true
+            }
+            Kind::Item(i) => {
+                one(i, &[]);
+                true
+            }
+            Kind::Tag(l, false) => {
+                one(l, &[]);
+                true
+            }
+            Kind::Tag(l, true) => {
+                l.chunks(1).for_each(|i| one(i, &[]));
+                true
+            }
+            Kind::Table(l, false) => {
+                one(&[], l);
+                true
+            }
+            Kind::Table(l, true) => {
+                l.chunks(1).for_each(|t| one(&[], t));
+                true
+            }
+            Kind::Alternatives(l) => l.iter().any(|e| e.expand(cx, out)),
+            Kind::Sequence(l) => l.iter().all(|e| e.expand(cx, out)),
+            Kind::Group(l) => {
+                l.iter().for_each(|e| {
+                    e.expand(cx, out);
+                });
+                true
+            }
+        };
+        if !self.modifier.is_empty() {
+            out[from..].iter_mut().for_each(|p| p.funcs.push(&self.modifier));
+        }
+        ok
+    }
+}
+
+impl Table {
+    /// `getRandomItemsRaw`。
+    fn roll(&self, cx: &mut LootCx, out: &mut Vec<Pile>) {
+        for pool in &self.pools {
+            if pool.cond.as_ref().is_some_and(|c| !c.test(cx)) {
+                continue;
+            }
+            // bonus_rolls 乘幸运，幸运是 0
+            for _ in 0..pool.rolls.int(cx).min(MOST) {
+                let mut picks = Vec::new();
+                for e in &pool.entries {
+                    e.expand(cx, &mut picks);
+                }
+                picks.retain(|p| p.weight > 0);
+                let total: i64 = picks.iter().map(|p| p.weight).sum();
+                let pick = match &picks[..] {
+                    [] => continue,
+                    [one] => one,
+                    all => {
+                        let mut k = ((cx.random() * total as f64) as i64).min(total - 1);
+                        all.iter().find(|p| {
+                            k -= p.weight;
+                            k < 0
+                        }).expect("k 小于总权重")
+                    }
+                };
+                let mut got: Vec<Pile> = pick.items.iter().map(|&id| Pile { id, n: 1 }).collect();
+                for t in pick.tables {
+                    match t {
+                        TableRef::Id(id) => roll_id(id, cx, &mut got),
+                        TableRef::Inline(t) => t.roll(cx, &mut got),
+                    }
+                }
+                for mut p in got {
+                    for f in pick.funcs.iter().copied().flatten().chain(&pool.modifier).chain(&self.modifier) {
+                        f.apply(&mut p, cx);
+                    }
+                    out.push(p);
+                }
+            }
+        }
+    }
+}
+
+/// 掷 jar 里 id（全名）是 `id` 的表。没有、绕回来时写警告，不掉东西。
+fn roll_id(id: &str, cx: &mut LootCx, out: &mut Vec<Pile>) {
+    let rules = cx.rules;
+    let Some(t) = rules.jar_loot.tables.get(id) else {
+        warn(format!("战利品表 {} 用到的表 {id} 不存在（只找模组 jar 里的）", cx.table));
+        return;
+    };
+    if cx.visiting.iter().any(|v| v == id) {
+        warn(format!("战利品表 {id} 绕回了自己，这一层不掉东西"));
+        return;
+    }
+    cx.visiting.push(id.to_string());
+    t.roll(cx, out);
+    cx.visiting.pop();
+}
+
+/// `LootTable.createStackSplitter`：按最大堆叠数拆开，空的丢掉。
+fn split(l: Vec<Pile>) -> Vec<Stack> {
+    let mut out = Vec::new();
+    for mut p in l {
+        let max = max_stack(p.id).max(1);
+        while p.n > 0 {
+            let n = p.n.min(max as i64);
+            out.push(Stack::new(p.id, n as u8));
+            p.n -= n;
+        }
+    }
+    out
+}
+
+// ---------------- 读 jar ----------------
+
+/// 模组 jar 里的战利品表和修改器。
+#[derive(Default)]
+pub(crate) struct JarLoot {
+    /// 全名（`rmc_test_a:blocks/widget`）→ 表。
+    tables: HashMap<String, Table>,
+    /// 方块名（[`world::blocks::Block::name`]）→ 表的全名。
+    blocks: HashMap<String, String>,
+    /// 按先后排好。
+    modifiers: Vec<Modifier>,
+}
+
+struct Modifier {
+    id: String,
+    priority: i64,
+    cond: Option<Cond>,
+    run: Box<dyn LootModifier>,
+}
+
+/// 补上 `minecraft:`。
+fn full(id: &str) -> String {
+    if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") }
+}
+
+/// 读 `data/<命名空间>/loot_table/`、`loot_modifiers/`。`j` 是规则表的 json（查物品标签）。
+pub(crate) fn load(j: &Value, jars: &modjar::Jars, types: &DataTypes) -> JarLoot {
+    let mut all = JarLoot::default();
+    for f in jars.data_files("loot_table") {
+        let id = format!("{}:{}", f.namespace, f.path);
+        let Some(v) = jar::parse(&f.bytes, &format!("战利品表 {id}"), &f.jar) else { continue };
+        let block = f.path.strip_prefix("blocks/");
+        let table = (Parse { j, block: block.is_some() }).table(&v).unwrap_or_else(|e| {
+            warn(format!("战利品表 {id} 用了不支持的写法 {e}，这张表不掉东西"));
+            Table::default()
+        });
+        if let Some(path) = block {
+            let b = format!("{}:{path}", f.namespace);
+            all.blocks.insert(reg().find(&b).map_or(b, |b| b.name.to_string()), id.clone());
+        }
+        all.tables.insert(id, table);
+    }
+    let cx = RecipeCx::new(j);
+    // 同一个 id 后面的 jar 盖掉前面的（资源包的规矩）
+    let mut mods: HashMap<String, Modifier> = HashMap::new();
+    for f in jars.data_files("loot_modifiers") {
+        let id = format!("{}:{}", f.namespace, f.path);
+        let Some(v) = jar::parse(&f.bytes, &format!("战利品修改器 {id}"), &f.jar) else { continue };
+        let ty = full(v["type"].as_str().unwrap_or(""));
+        let made = if ty == "neoforge:add_table" {
+            v["table"].as_str().map(|t| Box::new(AddTable(full(t))) as Box<dyn LootModifier>).ok_or_else(|| "没有 table".to_string())
+        } else if let Some((_, parse)) = types.modifiers.iter().find(|m| m.0.as_str() == ty) {
+            parse(&v, &cx)
+        } else {
+            warn(format!("战利品修改器 {id} 的种类 {ty} 没有模组登记，跳过"));
+            continue;
+        };
+        let made = made.and_then(|run| {
+            jar::no_conditions(&v)?;
+            let priority = v.get("priority").map_or(Ok(1000), |p| p.as_i64().ok_or(format!("priority {p}")))?;
+            Ok(Modifier { id: id.clone(), priority, cond: Parse { j, block: false }.cond_of(&v)?, run })
+        });
+        match made {
+            Ok(m) => {
+                mods.insert(id, m);
+            }
+            Err(e) => warn(format!("战利品修改器 {id}（{ty}）不加载：{e}")),
+        }
+    }
+    all.modifiers = mods.into_values().collect();
+    all.modifiers.sort_by(|a, b| b.priority.cmp(&a.priority).then_with(|| a.id.cmp(&b.id)));
+    all
+}
+
+/// 解析用的。出错时返回那个不支持的写法。
+struct Parse<'a> {
+    j: &'a Value,
+    /// 方块的表：旧键里只有点名的几种忽略，`random_chance` 不支持（design.md D3）。
+    block: bool,
+}
+
+/// 带种类的对象的种类，补上 `minecraft:`；引用注册表的写法（字符串）不支持。
+fn kind_of(v: &Value) -> Result<String, String> {
+    match v {
+        Value::Object(m) => m.get("type").and_then(Value::as_str).map(full).ok_or_else(|| "（没有 type）".to_string()),
+        Value::String(s) => Err(format!("（引用 {s}）")),
+        _ => Err("（不是对象）".to_string()),
+    }
+}
+
+fn list<'v>(v: &'v Value, key: &str) -> Result<&'v Vec<Value>, String> {
+    v[key].as_array().ok_or_else(|| format!("（{key} 不是列表）"))
+}
+
+/// 可以省略的布尔。
+fn flag(v: &Value, key: &str, default: bool) -> Result<bool, String> {
+    v.get(key).map_or(Ok(default), |b| b.as_bool().ok_or_else(|| format!("（{key} 不是布尔）")))
+}
+
+fn item(v: &Value) -> Result<BlockId, String> {
+    let n = v.as_str().ok_or("（物品 id 不是字符串）")?;
+    reg().item(n).ok_or_else(|| format!("（物品 {n} 不存在）"))
+}
+
+impl Parse<'_> {
+    fn table(&self, v: &Value) -> Result<Table, String> {
+        if !v.is_object() {
+            return Err("（表不是对象）".into());
+        }
+        jar::no_conditions(v)?;
+        self.old_functions(v)?;
+        let pools = if v.get("pools").is_some() { list(v, "pools")?.iter().map(|p| self.pool(p)).collect::<Result<_, _>>()? } else { Vec::new() };
+        Ok(Table { pools, modifier: self.modifier(v)? })
+    }
+
+    fn pool(&self, v: &Value) -> Result<Pool, String> {
+        self.old_functions(v)?;
+        let entries = list(v, "entries")?.iter().map(|e| self.entry(e)).collect::<Result<_, _>>()?;
+        if let Some(b) = v.get("bonus_rolls") {
+            num(b, false)?;
+        }
+        let rolls = num(v.get("rolls").ok_or("（池没有 rolls）")?, true)?;
+        Ok(Pool { entries, cond: self.conditions(v)?, modifier: self.modifier(v)?, rolls })
+    }
+
+    fn entry(&self, v: &Value) -> Result<Entry, String> {
+        let ty = kind_of(v)?;
+        let children = || -> Result<Vec<Entry>, String> {
+            if v.get("children").is_none() {
+                return Ok(Vec::new());
+            }
+            list(v, "children")?.iter().map(|e| self.entry(e)).collect()
+        };
+        let kind = match ty.as_str() {
+            "minecraft:empty" => Kind::Empty,
+            "minecraft:item" => Kind::Item([item(&v["name"])?]),
+            "minecraft:tag" => Kind::Tag(jar::item_ids(self.j, &v["items"])?, flag(v, "expand", false)?),
+            "minecraft:loot_table" => {
+                let one = |t: &Value| match t {
+                    Value::String(s) if s.starts_with('#') => Err(format!("（战利品表的标签 {s}）")),
+                    Value::String(s) => Ok(TableRef::Id(full(s))),
+                    t => self.table(t).map(TableRef::Inline),
+                };
+                let l = match &v["value"] {
+                    Value::Array(l) => l.iter().map(one).collect::<Result<_, _>>()?,
+                    t => vec![one(t)?],
+                };
+                Kind::Table(l, flag(v, "expand", false)?)
+            }
+            "minecraft:alternatives" => Kind::Alternatives(children()?),
+            "minecraft:sequence" => Kind::Sequence(children()?),
+            "minecraft:group" => Kind::Group(children()?),
+            _ => return Err(ty),
+        };
+        self.old_functions(v)?;
+        let weight = v.get("weight").map_or(Ok(1), |w| w.as_i64().ok_or("（weight 不是整数）"))?;
+        Ok(Entry { kind, cond: self.conditions(v)?, modifier: self.modifier(v)?, weight: weight.clamp(0, i32::MAX as i64) })
+    }
+
+    /// `modifier`：一个函数，或者一个列表。
+    fn modifier(&self, v: &Value) -> Result<Vec<Func>, String> {
+        match v.get("modifier") {
+            None => Ok(Vec::new()),
+            Some(Value::Array(l)) => l.iter().map(|f| self.func(f)).collect(),
+            Some(f) => Ok(vec![self.func(f)?]),
+        }
+    }
+
+    fn func(&self, v: &Value) -> Result<Func, String> {
+        // 列表里还能再套列表（SequenceFunction.INLINE_CODEC）
+        if let Value::Array(l) = v {
+            return Ok(Func { kind: FuncKind::Sequence(l.iter().map(|f| self.func(f)).collect::<Result<_, _>>()?), cond: None });
+        }
+        let ty = kind_of(v)?;
+        let kind = match ty.as_str() {
+            "minecraft:set_count" => FuncKind::SetCount(num(&v["count"], true)?, flag(v, "add", false)?),
+            "minecraft:explosion_decay" => FuncKind::ExplosionDecay,
+            "minecraft:limit_count" => {
+                let l = v["limit"].as_object().ok_or("（limit 不是对象）")?;
+                let side = |k: &str| l.get(k).map(|n| num(n, true)).transpose();
+                FuncKind::Limit(side("min")?, side("max")?)
+            }
+            "minecraft:furnace_smelt" => FuncKind::Smelt(flag(v, "use_input_count", true)?),
+            "minecraft:discard" => FuncKind::Discard,
+            "minecraft:set_item" => FuncKind::SetItem(item(&v["item"])?),
+            "minecraft:sequence" => FuncKind::Sequence(list(v, "functions")?.iter().map(|f| self.func(f)).collect::<Result<_, _>>()?),
+            "minecraft:apply_bonus" => match full(v["formula"].as_str().unwrap_or("")).as_str() {
+                "minecraft:ore_drops" | "minecraft:uniform_bonus_count" => FuncKind::Nothing,
+                "minecraft:binomial_with_bonus_count" => {
+                    let p = &v["parameters"];
+                    FuncKind::Binomial(p["extra"].as_i64().ok_or("（apply_bonus 的 extra）")?, p["probability"].as_f64().ok_or("（apply_bonus 的 probability）")?)
+                }
+                f => return Err(format!("（apply_bonus 的 formula {f}）")),
+            },
+            "minecraft:enchanted_count_increase" => FuncKind::Nothing,
+            _ => return Err(ty),
+        };
+        Ok(Func { kind, cond: self.cond_of(v)? })
+    }
+
+    /// 池、条目的条件：新键 `condition`，加上方块表里旧键的 `match_tool`（design.md D3）。
+    fn conditions(&self, v: &Value) -> Result<Option<Cond>, String> {
+        let new = self.cond_of(v)?;
+        let old = self.old_conditions(v)?;
+        Ok(match (new, old.is_empty()) {
+            (new, true) => new,
+            (new, false) => Some(Cond::All(new.into_iter().chain(old).collect())),
+        })
+    }
+
+    fn cond_of(&self, v: &Value) -> Result<Option<Cond>, String> {
+        v.get("condition").map(|c| self.cond(c)).transpose()
+    }
+
+    fn cond(&self, v: &Value) -> Result<Cond, String> {
+        let ty = kind_of(v)?;
+        let terms = || list(v, "terms")?.iter().map(|c| self.cond(c)).collect::<Result<Vec<_>, String>>();
+        Ok(match ty.as_str() {
+            "minecraft:inverted" => Cond::Not(Box::new(self.cond(&v["term"])?)),
+            "minecraft:any_of" => Cond::Any(terms()?),
+            "minecraft:all_of" => Cond::All(terms()?),
+            "minecraft:random_chance" if !self.block => Cond::Chance(num(&v["chance"], false)?),
+            // 引擎没有附魔
+            "minecraft:random_chance_with_enchanted_bonus" => Cond::Chance(Num::Const(v["unenchanted_chance"].as_f64().ok_or("（unenchanted_chance）")?)),
+            "minecraft:table_bonus" => Cond::Chance(Num::Const(list(v, "chances")?.first().and_then(Value::as_f64).ok_or("（table_bonus 的 chances）")?)),
+            "minecraft:killed_by_player" => Cond::KilledByPlayer,
+            "minecraft:survives_explosion" => Cond::Explosion,
+            "minecraft:match_tool" => self.tool(v)?,
+            "minecraft:match_block" => self.block_cond(v)?,
+            "neoforge:loot_table_id" => Cond::TableId(full(v["loot_table_id"].as_str().ok_or("（没有 loot_table_id）")?)),
+            _ => return Err(ty),
+        })
+    }
+
+    /// `match_tool` 的谓词照 `ItemPredicate`：只认 `items`，不认识的键忽略（窗户马赛克玻璃的 `enchantments` 就是这样）。
+    fn tool(&self, v: &Value) -> Result<Cond, String> {
+        let Some(p) = v.get("predicate") else { return Ok(Cond::Tool(None)) };
+        let p = p.as_object().ok_or("（match_tool 的谓词不是对象）")?;
+        if let Some(k) = ["count", "components", "predicates"].into_iter().find(|k| p.contains_key(*k)) {
+            return Err(format!("（match_tool 谓词的 {k}）"));
+        }
+        let names = |l: Vec<BlockId>| l.into_iter().filter_map(|i| reg().item_of(i)).map(|i| i.name).collect();
+        Ok(Cond::Tool(p.get("items").map(|x| jar::item_ids(self.j, x)).transpose()?.map(names)))
+    }
+
+    /// `match_block`（`BlockPredicate`）：`blocks`、`state`。
+    fn block_cond(&self, v: &Value) -> Result<Cond, String> {
+        if let Some(k) = ["nbt", "components", "predicates"].into_iter().find(|k| v.get(*k).is_some()) {
+            return Err(format!("（match_block 的 {k}）"));
+        }
+        let r = reg();
+        let one = |x: &Value| -> Result<Vec<BlockId>, String> {
+            let s = x.as_str().ok_or("（match_block 的 blocks 写法）")?;
+            match s.strip_prefix('#') {
+                Some(t) => {
+                    let t = t.strip_prefix("minecraft:").unwrap_or(t);
+                    let l: Vec<BlockId> = r.blocks.iter().map(|b| b.base).filter(|&b| r.tag(b, t)).collect();
+                    if l.is_empty() { Err(format!("（方块标签 {s} 不存在）")) } else { Ok(l) }
+                }
+                None => r.default_of(s).map(|b| vec![b]).ok_or_else(|| format!("（方块 {s} 不存在）")),
+            }
+        };
+        let blocks = match v.get("blocks") {
+            None => None,
+            Some(Value::Array(l)) => Some(l.iter().map(one).collect::<Result<Vec<_>, _>>()?.concat()),
+            Some(x) => Some(one(x)?),
+        };
+        let mut state = Vec::new();
+        if let Some(s) = v.get("state") {
+            for (k, x) in s.as_object().ok_or("（match_block 的 state 不是对象）")? {
+                let side = |n: &str| x.get(n).map(|v| v.as_str().and_then(|s| s.parse().ok()).ok_or_else(|| format!("（state 的 {k} 的 {n}）"))).transpose();
+                let m = match x {
+                    Value::String(s) => Match::Exact(s.clone()),
+                    Value::Object(_) => Match::Range(side("min")?, side("max")?),
+                    _ => return Err(format!("（state 的 {k} 不是字符串）")),
+                };
+                state.push((k.clone(), m));
+            }
+        }
+        Ok(Cond::Block { blocks, state })
+    }
+
+    /// 旧键 `conditions`（1.21）：26.3 不认，忽略。方块表里 `match_tool` 照旧算、别的没点名的照旧报不支持，等用户定
+    /// （现行规格 mod-resources「方块战利品表」的场景，design.md D3）。
+    fn old_conditions(&self, v: &Value) -> Result<Vec<Cond>, String> {
+        let mut out = Vec::new();
+        if !self.block {
+            return Ok(out);
+        }
+        for c in v.get("conditions").and_then(Value::as_array).into_iter().flatten() {
+            let ty = full(c["condition"].as_str().unwrap_or(""));
+            match ty.as_str() {
+                "minecraft:survives_explosion" | "minecraft:block_state_property" => {}
+                "minecraft:match_tool" => out.push(self.tool(c)?),
+                _ => return Err(ty),
+            }
+        }
+        Ok(out)
+    }
+
+    /// 旧键 `functions`（1.21）：同上，`set_count`、`explosion_decay` 忽略，别的照旧报不支持。
+    fn old_functions(&self, v: &Value) -> Result<(), String> {
+        if !self.block {
+            return Ok(());
+        }
+        for f in v.get("functions").and_then(Value::as_array).into_iter().flatten() {
+            let ty = full(f["function"].as_str().unwrap_or(""));
+            if !matches!(ty.as_str(), "minecraft:set_count" | "minecraft:explosion_decay") {
+                return Err(ty);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// 数值提供器；`int` = 要整数的地方（`ContextIntProvider`），否则是小数的（`ContextFloatProvider`）。
+fn num(v: &Value, int: bool) -> Result<Num, String> {
+    // Codec.INT 对写成小数的数去掉小数部分
+    let cut = |n: f64| if int { n.trunc() } else { n };
+    if let Some(n) = v.as_f64() {
+        return Ok(Num::Const(cut(n)));
+    }
+    let ty = kind_of(v).map_err(|e| format!("（数值 {v}：{e}）"))?;
+    let at = |k: &str, int: bool| v.get(k).ok_or_else(|| format!("（{ty} 没有 {k}）")).and_then(|x| num(x, int)).map(Box::new);
+    let inputs = || -> Result<Vec<Num>, String> {
+        let l = match &v["inputs"] {
+            Value::Array(l) => l.iter().map(|x| num(x, int)).collect::<Result<Vec<_>, _>>()?,
+            Value::Null => Vec::new(),
+            x => vec![num(x, int)?],
+        };
+        if l.is_empty() { Err(format!("（{ty} 没有 inputs）")) } else { Ok(l) }
+    };
+    Ok(match ty.as_str() {
+        "minecraft:constant" => Num::Const(cut(v["value"].as_f64().ok_or("（constant 没有 value）")?)),
+        "minecraft:uniform" if int => Num::UniformInt(at("min", true)?, at("max", true)?),
+        "minecraft:uniform" => Num::Uniform(at("min", false)?, at("max", false)?),
+        "minecraft:binomial" if int => Num::Binomial(at("n", true)?, at("p", false)?),
+        "minecraft:from_float" if int => Num::Trunc(at("input", false)?),
+        "minecraft:from_int" if !int => *at("input", true)?,
+        "minecraft:add" => Num::Add(inputs()?),
+        "minecraft:mul" => Num::Mul(inputs()?),
+        "minecraft:min" => Num::Min(inputs()?),
+        "minecraft:max" => Num::Max(inputs()?),
+        "minecraft:sub" => Num::Sub(at("left", int)?, at("right", int)?),
+        _ => return Err(ty),
+    })
+}
+
+// ---------------- 掉落入口 ----------------
+
+impl JarLoot {
+    fn is_empty(&self) -> bool {
+        self.blocks.is_empty() && self.modifiers.is_empty()
+    }
+
+    /// 依次过修改器（`CommonHooks.modifyLoot`）：条件成立的才调；panic 的记错误，用它之前的列表接着做。
+    fn modify(&self, mut loot: Vec<Stack>, cx: &mut LootCx) -> Vec<Stack> {
+        for m in &self.modifiers {
+            if m.cond.as_ref().is_some_and(|c| !c.test(cx)) {
+                continue;
+            }
+            let before = loot.clone();
+            loot = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| m.run.apply(loot, cx))) {
+                Ok(l) => l,
+                Err(_) => {
+                    cx.visiting.clear();
+                    world::log::error(format!("战利品修改器 {} 处理 {} 时出错，这次跳过它", m.id, cx.table));
+                    before
+                }
+            };
+        }
+        loot.retain(|s| s.count > 0);
+        loot
+    }
+}
+
+impl Rules {
+    /// 挖掉、炸掉方块掉什么：jar 的表，没有时用原有的表，再过修改器（design.md D6、D8）。
+    pub(crate) fn block_loot(&self, c: Loot, radius: Option<f32>) -> Vec<Stack> {
+        let name = reg().block(c.block).name;
+        if self.jar_loot.is_empty() {
+            return self.table(name, c);
+        }
+        let own = self.jar_loot.blocks.get(name);
+        let Loot { block, tool, above, random } = c;
+        let base = if own.is_none() { self.table(name, Loot { block, tool, above, random: &mut *random }) } else { Vec::new() };
+        if own.is_none() && self.jar_loot.modifiers.is_empty() {
+            return base;
+        }
+        let table = own.cloned().unwrap_or_else(|| {
+            let id = reg().block_ident(block);
+            format!("{}:blocks/{}", id.namespace(), id.path())
+        });
+        let mut cx = LootCx { rules: self, table, block: Some(block), tool: Some(tool), by_player: false, radius, random, visiting: Vec::new() };
+        let list = match own {
+            Some(id) => cx.roll_table(id),
+            None => base,
+        };
+        self.jar_loot.modify(list, &mut cx)
+    }
+
+    /// 这个方块的掉落是不是按 jar 的表掷的。
+    pub(crate) fn has_jar_block_loot(&self, block: BlockId) -> bool {
+        self.jar_loot.blocks.contains_key(reg().block(block).name)
+    }
+
+    /// 有没有全局修改器。
+    pub(crate) fn has_loot_modifiers(&self) -> bool {
+        !self.jar_loot.modifiers.is_empty()
+    }
+
+    /// 生物死了掉什么（表 `id`，全名）：`base` 是原有生物已经掷出来的；`None` 时掷 jar 里的表（没有就是空的）。再过修改器。
+    pub(crate) fn mob_loot(&self, id: String, base: Option<Vec<Stack>>, by_player: bool, random: &mut dyn FnMut() -> f64) -> Vec<Stack> {
+        let mut cx = LootCx { rules: self, table: id.clone(), block: None, tool: None, by_player, radius: None, random, visiting: Vec::new() };
+        let list = match base {
+            Some(l) => l,
+            None if self.jar_loot.tables.contains_key(&id) => cx.roll_table(&id),
+            None => Vec::new(),
+        };
+        self.jar_loot.modify(list, &mut cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn parse(v: Value) -> Result<Table, String> {
+        Parse { j: &json!({ "tags": {} }), block: true }.table(&v)
+    }
+
+    /// 掷一次，随机数总是 `r`。
+    fn roll(t: &Table, r: f64) -> Vec<(&'static str, u8)> {
+        let mut random = || r;
+        let mut cx = LootCx { rules: crate::rules::rules(), table: "minecraft:blocks/dirt".into(), block: None, tool: Some(None), by_player: false, radius: None, random: &mut random, visiting: Vec::new() };
+        let mut out = Vec::new();
+        t.roll(&mut cx, &mut out);
+        split(out).iter().map(|s| (s.name(), s.count)).collect()
+    }
+
+    fn dirt(count: Value) -> Value {
+        json!({ "pools": [{ "rolls": 1, "entries": [{ "type": "minecraft:item", "name": "minecraft:dirt", "modifier": { "type": "minecraft:set_count", "count": count } }] }] })
+    }
+
+    #[test]
+    fn number_providers() {
+        for (v, r, want) in [
+            (json!(3), 0.5, 3),
+            // Codec.INT 去掉小数部分
+            (json!(3.9), 0.5, 3),
+            (json!({"type": "minecraft:constant", "value": 5}), 0.5, 5),
+            (json!({"type": "uniform", "min": 2, "max": 4}), 0.0, 2),
+            (json!({"type": "uniform", "min": 2, "max": 4}), 0.999, 4),
+            (json!({"type": "minecraft:binomial", "n": 6, "p": 0.5}), 0.4, 6),
+            (json!({"type": "minecraft:from_float", "input": 2.75}), 0.5, 2),
+            (json!({"type": "minecraft:from_float", "input": {"type": "uniform", "min": 1.0, "max": 4.0}}), 0.5, 2),
+            (json!({"type": "minecraft:from_float", "input": {"type": "from_int", "input": 7}}), 0.5, 7),
+            (json!({"type": "minecraft:add", "inputs": [2, 3]}), 0.5, 5),
+            (json!({"type": "minecraft:mul", "inputs": [2, 3]}), 0.5, 6),
+            (json!({"type": "minecraft:min", "inputs": [2, 3]}), 0.5, 2),
+            (json!({"type": "minecraft:max", "inputs": [2, 3]}), 0.5, 3),
+            (json!({"type": "minecraft:sub", "left": 9, "right": 5}), 0.5, 4),
+        ] {
+            assert_eq!(roll(&parse(dirt(v.clone())).unwrap_or_else(|e| panic!("{v}：{e}")), r), [("dirt", want)], "{v}");
+        }
+        // 负数、0 不掉；超出 int 的是 0（ContextIntProvider.getInt）
+        for v in [json!(0), json!(-3), json!({"type": "minecraft:binomial", "n": 6, "p": 0.4}), json!({"type": "minecraft:mul", "inputs": [2_000_000_000, 2]})] {
+            assert_eq!(roll(&parse(dirt(v.clone())).unwrap(), 0.5), [], "{v}");
+        }
+        for v in [json!("ns:id"), json!({"type": "minecraft:score"}), json!({"type": "minecraft:add", "inputs": []}), json!({"min": 1, "max": 2}), json!(null), json!([1])] {
+            assert!(parse(dirt(v.clone())).is_err(), "{v} 应报错");
+        }
+    }
+
+    /// 坏 json 返回错误或者不掉，不 panic、不卡死。
+    #[test]
+    fn broken_tables() {
+        let item = json!({ "type": "minecraft:item", "name": "minecraft:dirt" });
+        for v in [
+            json!(1),
+            json!([]),
+            json!({ "pools": 3 }),
+            json!({ "pools": [7] }),
+            json!({ "pools": [{ "entries": [item] }] }),
+            json!({ "pools": [{ "rolls": 1 }] }),
+            json!({ "pools": [{ "rolls": 1, "entries": ["x"] }] }),
+            json!({ "pools": [{ "rolls": 1, "entries": [{ "type": "minecraft:item" }] }] }),
+            json!({ "pools": [{ "rolls": 1, "entries": [{ "type": "minecraft:item", "name": "rmc_test_x:nothing" }] }] }),
+            json!({ "pools": [{ "rolls": 1, "entries": [item], "condition": "ns:id" }] }),
+            json!({ "pools": [{ "rolls": 1, "entries": [item], "condition": { "type": "minecraft:any_of" } }] }),
+            json!({ "pools": [{ "rolls": 1, "entries": [item], "modifier": [3] }] }),
+        ] {
+            assert!(parse(v.clone()).is_err(), "{v} 应报错");
+        }
+        let rolls = |n: Value| parse(json!({ "pools": [{ "rolls": n, "entries": [item] }] })).unwrap();
+        assert_eq!(roll(&rolls(json!(-5)), 0.5), []);
+        assert_eq!(roll(&rolls(json!(2_000_000_000)), 0.5).len(), MOST as usize);
+        assert_eq!(roll(&parse(json!({})).unwrap(), 0.5), []);
+        // 权重加起来是 0、随机数取到边上
+        let all = |w: i64| parse(json!({ "pools": [{ "rolls": 1, "entries": [{ "type": "item", "name": "dirt", "weight": w }, { "type": "item", "name": "stone", "weight": w }] }] })).unwrap();
+        assert_eq!(roll(&all(0), 0.5), []);
+        assert_eq!(roll(&all(-4), 0.5), []);
+        assert_eq!(roll(&all(1), 1.0), [("stone", 1)]);
+        assert_eq!(roll(&all(i64::MAX), 0.0), [("dirt", 1)]);
+    }
+
+    /// 旧键：点名的几种忽略，`match_tool` 照旧算，别的报不支持（design.md D3）；新键的 `random_chance` 方块表不支持。
+    #[test]
+    fn old_keys() {
+        let pool = |k: &str, v: Value| {
+            let mut p = json!({ "rolls": 1, "entries": [{ "type": "minecraft:item", "name": "minecraft:dirt" }] });
+            p[k] = v;
+            json!({ "pools": [p] })
+        };
+        for c in ["survives_explosion", "block_state_property"] {
+            assert_eq!(roll(&parse(pool("conditions", json!([{ "condition": format!("minecraft:{c}") }]))).unwrap(), 0.5), [("dirt", 1)]);
+        }
+        let tool = pool("conditions", json!([{ "condition": "minecraft:match_tool", "predicate": { "items": "minecraft:stick" } }]));
+        assert_eq!(roll(&parse(tool).unwrap(), 0.5), []);
+        assert_eq!(parse(pool("conditions", json!([{ "condition": "minecraft:random_chance", "chance": 1.0 }]))).err().as_deref(), Some("minecraft:random_chance"));
+        assert_eq!(parse(pool("condition", json!({ "type": "minecraft:random_chance", "chance": 1.0 }))).err().as_deref(), Some("minecraft:random_chance"));
+        assert_eq!(parse(pool("functions", json!([{ "function": "minecraft:set_potion" }]))).err().as_deref(), Some("minecraft:set_potion"));
+        let other = Parse { j: &json!({ "tags": {} }), block: false };
+        assert_eq!(roll(&other.table(&pool("condition", json!({ "type": "minecraft:random_chance", "chance": 0.3 }))).unwrap(), 0.5), []);
+        assert_eq!(roll(&other.table(&pool("functions", json!([{ "function": "minecraft:set_potion" }]))).unwrap(), 0.5), [("dirt", 1)]);
+    }
+
+    /// 场景没覆盖到的函数、条件、条目。
+    #[test]
+    fn other_kinds() {
+        let one = |entry: Value| parse(json!({ "pools": [{ "rolls": 1, "entries": [entry] }] })).unwrap_or_else(|e| panic!("{entry}：{e}"));
+        let func = |f: Value| one(json!({ "type": "minecraft:item", "name": "minecraft:dirt", "modifier": [{ "type": "minecraft:set_count", "count": 3 }, f] }));
+        let bonus = |formula: &str, p: Value| func(json!({ "type": "minecraft:apply_bonus", "enchantment": "minecraft:fortune", "formula": formula, "parameters": p }));
+        assert_eq!(roll(&func(json!({ "type": "minecraft:discard" })), 0.5), []);
+        assert_eq!(roll(&func(json!({ "type": "minecraft:set_item", "item": "minecraft:stone" })), 0.5), [("stone", 3)]);
+        let add = json!({ "type": "minecraft:set_count", "count": 1, "add": true });
+        assert_eq!(roll(&func(json!({ "type": "minecraft:sequence", "functions": [add, [add]] })), 0.5), [("dirt", 5)]);
+        assert_eq!(roll(&bonus("minecraft:ore_drops", json!({})), 0.9), [("dirt", 3)]);
+        assert_eq!(roll(&bonus("minecraft:uniform_bonus_count", json!({ "bonusMultiplier": 2 })), 0.9), [("dirt", 3)]);
+        // 没有附魔也掷 extra 次
+        assert_eq!(roll(&bonus("minecraft:binomial_with_bonus_count", json!({ "extra": 2, "probability": 0.6 })), 0.5), [("dirt", 5)]);
+        assert_eq!(roll(&bonus("minecraft:binomial_with_bonus_count", json!({ "extra": 2, "probability": 0.6 })), 0.7), [("dirt", 3)]);
+
+        let cond = |c: Value| one(json!({ "type": "minecraft:item", "name": "minecraft:dirt", "condition": c }));
+        let table = cond(json!({ "type": "minecraft:table_bonus", "enchantment": "minecraft:fortune", "chances": [0.2, 1.0] }));
+        assert_eq!((roll(&table, 0.1).len(), roll(&table, 0.3).len()), (1, 0));
+        let looting = cond(json!({ "type": "minecraft:random_chance_with_enchanted_bonus", "enchantment": "minecraft:looting", "unenchanted_chance": 0.2, "enchanted_chance": 1.0 }));
+        assert_eq!((roll(&looting, 0.1).len(), roll(&looting, 0.3).len()), (1, 0));
+        let id = |id: &str| cond(json!({ "type": "neoforge:loot_table_id", "loot_table_id": id }));
+        assert_eq!((roll(&id("minecraft:blocks/dirt"), 0.5).len(), roll(&id("minecraft:blocks/stone"), 0.5).len()), (1, 0));
+
+        assert_eq!(roll(&one(json!({ "type": "minecraft:empty" })), 0.5), []);
+        // expand 为真：每种各算一个候选
+        let tag = |expand: bool| one(json!({ "type": "minecraft:tag", "items": ["minecraft:dirt", "minecraft:stone"], "expand": expand }));
+        assert_eq!(roll(&tag(false), 0.9), [("dirt", 1), ("stone", 1)]);
+        assert_eq!((roll(&tag(true), 0.1), roll(&tag(true), 0.9)), (vec![("dirt", 1)], vec![("stone", 1)]));
+        // 组合条目的函数做在子条目的后面
+        let group = one(json!({ "type": "minecraft:group", "children": [{ "type": "minecraft:item", "name": "minecraft:dirt", "modifier": { "type": "minecraft:set_count", "count": 3 } }], "modifier": { "type": "minecraft:limit_count", "limit": { "max": 2 } } }));
+        assert_eq!(roll(&group, 0.5), [("dirt", 2)]);
+    }
+}

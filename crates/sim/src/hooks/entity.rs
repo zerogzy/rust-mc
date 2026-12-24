@@ -254,6 +254,12 @@ pub(super) fn spawn_table(modifiers: &[(Identifier, BiomeModifierFn)], types: &[
     Some(table)
 }
 
+/// 模组 jar 里有没有这种实体的战利品表（mod-recipes-loot design.md D7）。
+fn has_loot_table(id: &Identifier) -> bool {
+    let name = format!("data/{}/loot_table/entities/{}.json", id.namespace(), id.path());
+    modjar::get().jars.iter().any(|j| j.read(&name).is_some())
+}
+
 /// 所有模组初始化完以后（还在 `during_init` 里）：检查登记、换算成类型表的项放进 `r.entities.done`（design.md D2、D4）。
 /// 出错的写进 `r.errors`。
 pub(super) fn finish(r: &mut Registrar) {
@@ -354,18 +360,20 @@ fn convert(r: &mut Registrar, t: &PendingType, a: &AttributeSupplier) -> Option<
             g => world::log::warn(format!("模组 {}：实体类型 {} 的 {} 引擎换算不了，不起作用", t.mod_id, t.id, g.name())),
         }
     }
-    let warn = format!("模组 {}：实体类型 {} 登记了要掉落，本变更不读模组实体的战利品表，什么都不掉", t.mod_id, t.id);
-    match &class.drop_loot {
-        DropLoot::Always(true) => world::log::warn(warn),
-        DropLoot::Always(false) => {}
-        // 读配置的：这时配置还没加载，加载完再看（mod-config-commands design.md D4）
-        DropLoot::By(f) => {
-            let f = f.clone();
-            r.on_config_dir(move |_| {
-                if f() {
-                    world::log::warn(&*warn);
-                }
-            });
+    if !has_loot_table(&t.id) {
+        let warn = format!("模组 {}：实体类型 {} 登记了要掉落，但模组 jar 里没有它的战利品表 data/{}/loot_table/entities/{}.json，什么都不掉", t.mod_id, t.id, t.id.namespace(), t.id.path());
+        match &class.drop_loot {
+            DropLoot::Always(true) => world::log::warn(warn),
+            DropLoot::Always(false) => {}
+            // 读配置的：这时配置还没加载，加载完再看（mod-config-commands design.md D4）
+            DropLoot::By(f) => {
+                let f = f.clone();
+                r.on_config_dir(move |_| {
+                    if f() {
+                        world::log::warn(&*warn);
+                    }
+                });
+            }
         }
     }
     spec.food = Box::leak(food.into_boxed_slice());

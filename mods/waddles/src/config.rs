@@ -8,7 +8,7 @@ use modapi::{ConfigSpec, ConfigType, ConfigValue, Registrar};
 /// `ConfigurationHandler$General`
 #[derive(Clone)]
 pub struct Config {
-    /// `shouldDropLoot` 返回它。引擎不读模组实体的战利品表，jar 的表也放错了目录，开了也不掉（mod-entities debt）。
+    /// `shouldDropLoot` 返回它。jar 的表放在 `loot_tables/`（复数），26.3 读不到，开了也不掉。
     pub drop_fish: ConfigValue<bool>,
     /// 引擎的生物都不掉经验，改了没有效果（mod-entities design.md Non-Goals 10）。
     pub drop_exp: ConfigValue<bool>,
