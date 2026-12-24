@@ -202,7 +202,10 @@ impl Tiles {
             self.baker.set_edits(Edits { version: self.version, map: streamer.edits().clone() }, &changed);
             for &(cx, cz) in &changed {
                 let keys = streamer.edits().get(&(cx, cz));
-                let (lo, hi) = keys.into_iter().flat_map(|e| e.keys()).fold((256, 0), |(a, b), k| (a.min((k >> 8) as i32), b.max((k >> 8) as i32)));
+                let (lo, hi) = keys.into_iter().flat_map(|e| e.keys()).fold((256, 0), |(a, b), &k| {
+                    let y = world::height::uncell(k).1;
+                    (a.min(y), b.max(y))
+                });
                 self.spoil(cx, cz, lo - 16, hi + 16);
             }
         }

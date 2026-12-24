@@ -497,7 +497,8 @@ impl LevelData {
         }
         for (&(cx, cz), e) in edits {
             for (&k, &id) in e.iter() {
-                lv.adopt(IVec3::new(cx * 16 + (k & 15) as i32, (k >> 8) as i32, cz * 16 + (k >> 4 & 15) as i32), id);
+                let (x, y, z) = world::height::uncell(k);
+                lv.adopt(IVec3::new(cx * 16 + x as i32, y, cz * 16 + z as i32), id);
             }
         }
         // 按存档里的次序排回去，同一刻、同一优先级的先后次序不变。排刻的方块已经没有了（删掉的模组）：这个计划刻丢掉，写一条

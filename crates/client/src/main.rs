@@ -570,11 +570,12 @@ impl App {
     /// 相机上下走远了：光照换一段高度，全部重传。
     fn move_light_window(&mut self) {
         let y = self.camera.player.pos.y as i32;
-        let top = world::WORLD_HEIGHT - gfx::lightvol::HEIGHT as i32;
-        if (112..240).contains(&(y - self.light_window)) || (self.light_window == 0 && y < 112) || (self.light_window == top && y >= top) {
+        let height = self.streamer.height();
+        let (bottom, top) = (height.min_y(), height.end() - gfx::lightvol::HEIGHT as i32);
+        if (112..240).contains(&(y - self.light_window)) || (self.light_window == bottom && y < bottom + 112) || (self.light_window == top && y >= top) {
             return;
         }
-        let w = ((y - 144).div_euclid(64) * 64).clamp(0, top);
+        let w = ((y - 144).div_euclid(64) * 64).clamp(bottom, top);
         if w != self.light_window {
             self.light_window = w;
             self.pending_lights.clear();
@@ -1294,7 +1295,7 @@ impl App {
                     for (i, (n, icon, dx, dz)) in [("家", "home", 12, 8), ("矿洞入口", "mine", -60, 30), ("Farm", "", 40, -35), ("远山", "danger", -800, -1200)].into_iter().enumerate() {
                         self.map.points.list.push(map::waypoints::Point { name: n.into(), pos: [here.x + dx, here.y, here.z + dz], icon: icon.into(), color: map::waypoints::COLORS[i * 2], hidden: false });
                     }
-                    self.map.points.died(self.camera.player.pos + glam::DVec3::new(-20.0, 0.0, -14.0));
+                    self.map.points.died(self.camera.player.pos + glam::DVec3::new(-20.0, 0.0, -14.0), self.streamer.height().min_y());
                     let what = m.split_once(':').map_or("", |m| m.1);
                     if what == "live" {
                         self.live_scene();
@@ -4866,7 +4867,7 @@ impl App {
                 // 船放在相机脚下的水面上，或者相机上方 20 格（落下来）。
                 let p = self.camera.player.pos;
                 let (x, z) = (p.x.floor() as i32, p.z.floor() as i32);
-                let water = (0..world::WORLD_HEIGHT).rev().find(|&y| self.streamer.block(x, y, z).is_some_and(|b| world::reg().state(b).water()));
+                let water = self.streamer.height().ys().rev().find(|&y| self.streamer.block(x, y, z).is_some_and(|b| world::reg().state(b).water()));
                 let y = match water {
                     Some(w) if self.args.phys_sea => w as f64 + 1.0,
                     _ => p.y + 20.0,
@@ -6175,7 +6176,7 @@ impl App {
             self.close_map();
         }
         if self.options.map.deaths {
-            self.map.points.died(self.camera.player.pos);
+            self.map.points.died(self.camera.player.pos, self.streamer.height().min_y());
         }
         if self.gui.as_ref().is_some_and(|g| g.sign.is_some()) {
             self.close_sign();
@@ -7098,10 +7099,14 @@ pub(crate) struct WorldEdit<'a>(pub(crate) &'a mut Streamer, pub(crate) &'a LodS
 
 impl sim::Blocks for WorldEdit<'_> {
     fn block(&self, x: i32, y: i32, z: i32) -> world::BlockId {
-        if !(0..world::WORLD_HEIGHT).contains(&y) {
+        if !self.0.height().contains(y) {
             return world::AIR;
         }
         self.0.block(x, y, z).unwrap_or(world::AIR)
+    }
+
+    fn height(&self) -> world::LevelHeight {
+        self.0.height()
     }
 
     fn column_loaded(&self, x: i32, z: i32) -> bool {
@@ -7153,10 +7158,14 @@ const CRACK_LAYER: u32 = 0;
 
 impl sim::Blocks for WorldView<'_> {
     fn block(&self, x: i32, y: i32, z: i32) -> world::BlockId {
-        if !(0..world::WORLD_HEIGHT).contains(&y) {
+        if !self.0.height().contains(y) {
             return world::AIR;
         }
         self.0.block(x, y, z).unwrap_or(world::AIR)
+    }
+
+    fn height(&self) -> world::LevelHeight {
+        self.0.height()
     }
 
     fn column_loaded(&self, x: i32, z: i32) -> bool {

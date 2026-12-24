@@ -25,6 +25,9 @@ impl View for Dyn<'_> {
     fn loaded(&self, cx: i32, cz: i32) -> bool {
         self.0.loaded(cx, cz)
     }
+    fn height(&self) -> world::LevelHeight {
+        self.0.height()
+    }
     fn growing(&self, cx: i32, cz: i32) -> u128 {
         self.0.growing(cx, cz)
     }

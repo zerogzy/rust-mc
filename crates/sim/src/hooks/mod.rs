@@ -813,6 +813,11 @@ impl<'w> Ctx<'w> {
         self.view.block(p)
     }
 
+    /// 世界从哪一层到哪一层（原版 `LevelHeightAccessor`）。
+    pub fn height(&self) -> ::world::LevelHeight {
+        self.view.height()
+    }
+
     /// 一格的 (天空光, 方块光)。
     pub fn light(&self, p: IVec3) -> [u8; 2] {
         self.view.light(p)

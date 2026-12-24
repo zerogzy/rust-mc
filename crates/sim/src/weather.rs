@@ -5,7 +5,7 @@ use crate::place::{DOWN, Edits, HORIZONTAL, UP, base, facing_of, named, num, vec
 use crate::rules::rules;
 use glam::{DVec3, IVec3};
 use world::blocks::reg;
-use world::{AIR, BlockId, WORLD_HEIGHT};
+use world::{AIR, BlockId};
 
 /// 避雷针能管多远。
 const ROD_RANGE: f64 = 128.0;
@@ -157,7 +157,7 @@ impl Edits<'_> {
 
     fn precipitate(&mut self, at: IVec3) {
         let top = at.with_y(self.world.roof(at.x, at.z));
-        if !(1..WORLD_HEIGHT).contains(&top.y) {
+        if top.y <= self.height.min_y() || top.y >= self.height.end() {
             return;
         }
         let below = top + vec(DOWN);

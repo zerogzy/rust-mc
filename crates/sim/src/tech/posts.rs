@@ -9,7 +9,7 @@
 use crate::place::{DOWN, E, Edits, HORIZONTAL, N, S, Use, W, num, vec, with, withb};
 use glam::IVec3;
 use world::blocks::{DIR_NAMES, flag, reg};
-use world::{AIR, BlockId, WORLD_HEIGHT};
+use world::{AIR, BlockId};
 
 pub fn is_post(id: BlockId) -> bool {
     crate::level::kind(id) == crate::level::Kind::IePost
@@ -34,7 +34,7 @@ impl Edits<'_> {
     pub(crate) fn post_room(&self, p: IVec3) -> bool {
         (1..=3).all(|h| {
             let q = p + IVec3::Y * h;
-            q.y < WORLD_HEIGHT && {
+            q.y < self.height.end() && {
                 let s = self.get(q);
                 s == AIR || reg().state(s).flag(flag::REPLACEABLE)
             }

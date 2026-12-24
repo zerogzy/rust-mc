@@ -320,7 +320,8 @@ impl Baker {
         // 挖开的地方把矿露出来
         let mut open = 0;
         for &k in changes.iter().flat_map(|c| c.keys()) {
-            world::stream::opened([cx * 16 + (k & 15) as i32, (k >> 8) as i32, cz * 16 + (k >> 4 & 15) as i32], |at, m| {
+            let (x, y, z) = world::height::uncell(k);
+            world::stream::opened(self.terrain.height(), [cx * 16 + x as i32, y, cz * 16 + z as i32], |at, m| {
                 if at == (cx, cz) {
                     open |= m;
                 }
@@ -329,7 +330,10 @@ impl Baker {
         let mut col = self.terrain.column(cx, cz, open)?;
         if let Some(c) = changes {
             let m = Arc::make_mut(&mut col);
-            c.iter().for_each(|(&k, &id)| m.set((k & 15) as usize, (k >> 8) as i32, (k >> 4 & 15) as usize, id));
+            for (&k, &id) in c.iter() {
+                let (x, y, z) = world::height::uncell(k);
+                m.set(x, y, z, id);
+            }
         }
         Some(col)
     }
@@ -340,14 +344,16 @@ impl Baker {
         }
         let col = self.edited(e, cx, cz)?;
         let looks = self.looks();
-        let mut top = Box::new([-1i16; 256]);
+        // 整列没东西的停在最低一层下面一格（那里读到基岩，光线到此为止）
+        let floor = col.height.min_y() as i16;
+        let mut top = Box::new([floor - 1; 256]);
         let mut left = 256;
         for (sy, s) in col.sections.iter().enumerate().rev() {
             let Some(s) = s else { continue };
             for y in (0..16).rev() {
                 for (k, t) in top.iter_mut().enumerate() {
-                    if *t < 0 && looks.of[s[idx(k & 15, y, k >> 4)] as usize].kind != looks::EMPTY {
-                        *t = (sy * 16 + y) as i16;
+                    if *t < floor && looks.of[s[idx(k & 15, y, k >> 4)] as usize].kind != looks::EMPTY {
+                        *t = floor + (sy * 16 + y) as i16;
                         left -= 1;
                     }
                 }
@@ -440,14 +446,17 @@ impl Trace<'_> {
         // 先粗看：每 128 格一段，光线最远从哪开始走
         let cell = |v: f64| (v / PATCH as f64).floor() as i32;
         let (px0, px1) = (cell(u0 - 1.0), cell(u0 + span + 1.0));
-        let (pz0, pz1) = (cell(v0 - K * BASE) - 1, cell(v0 + span + K * (world::WORLD_HEIGHT as f64 - BASE)));
+        // 最低一层、最高一层离基准面多远
+        let height = b.terrain.height();
+        let (down, up) = (BASE - height.min_y() as f64, height.end() as f64 - BASE);
+        let (pz0, pz1) = (cell(v0 - K * down) - 1, cell(v0 + span + K * up));
         let mut patches = Vec::new();
         let mut missing = false;
         for pz in pz0..=pz1 {
             for px in px0..=px1 {
                 let p = b.patch(px, pz);
                 missing |= p.is_none();
-                let built = (0..64).filter_map(|i| edits.map.get(&(px * 8 + (i & 7), pz * 8 + (i >> 3)))?.keys().map(|k| (k >> 8) as i32).max()).max();
+                let built = (0..64).filter_map(|i| edits.map.get(&(px * 8 + (i & 7), pz * 8 + (i >> 3)))?.keys().map(|&k| world::height::uncell(k).1).max()).max();
                 patches.push(p.map(|p| (p.max.max(built.unwrap_or(0)), p)));
             }
         }
@@ -463,7 +472,7 @@ impl Trace<'_> {
         let starts: Vec<f64> = (0..pw).map(start).collect();
         let far = starts.iter().copied().fold(v0 + span, f64::max);
         let chunk = |v: f64| (v / 16.0).floor() as i32;
-        let c0 = [chunk(u0 - 60.0), chunk(v0 - K * BASE - 20.0)];
+        let c0 = [chunk(u0 - 60.0), chunk(v0 - K * down - 20.0)];
         let c1 = [chunk(u0 + span + 20.0), chunk(far + 40.0)];
         let cw = [c1[0] - c0[0] + 1, c1[1] - c0[1] + 1];
         let mut rays = [([0.0, 1.0, 0.0], 1.5); 13];
@@ -940,6 +949,7 @@ impl Baker {
         let mut ground = self.terrain.grounds(gx, gz, s, n)?;
         let mut over = world::lod::TopOverrides::new();
         let mut cells: HashMap<usize, (i32, BlockId, i32)> = HashMap::new();
+        let floor = self.terrain.height().min_y();
         if level <= 4 && !e.map.is_empty() {
             let last = SQ as i32 * s - 1;
             let (cx, cz) = (x0 >> 4..=(x0 + last) >> 4, z0 >> 4..=(z0 + last) >> 4);
@@ -947,7 +957,7 @@ impl Baker {
                 for &(x, z, y, id) in self.tops(e, i, j)?.iter() {
                     over.insert((x, z), (y, id));
                     let k = ((z - gz) >> level) as usize * n + ((x - gx) >> level) as usize;
-                    let c = cells.entry(k).or_insert((-1, AIR, 0));
+                    let c = cells.entry(k).or_insert((floor - 1, AIR, 0));
                     c.2 += 1;
                     if y > c.0 {
                         (c.0, c.1) = (y, id);
@@ -959,7 +969,7 @@ impl Baker {
         for (k, (y, id, count)) in cells {
             let g = &mut ground[k];
             // 只有零星几格改过、又没高出来的，看不出来
-            if y < 0 || y <= g.top.max(g.water) && count * 3 < s * s {
+            if y < floor || y <= g.top.max(g.water) && count * 3 < s * s {
                 continue;
             }
             crowns[k] = (0, AIR);
@@ -1036,8 +1046,9 @@ impl Baker {
         let k = K / sf;
         let cast_z = CAST as i32 * 6 / 10 + 1;
         let (sx0, sx1) = ((u0 - CAST as i32 - 4).div_euclid(sq), (u0 + size + 4).div_euclid(sq));
-        let sz0 = (v0 - (k * BASE) as i32 - 5).div_euclid(sq);
-        let sz1 = (v0 + size + (k * (world::WORLD_HEIGHT as f64 - BASE)) as i32 + cast_z).div_euclid(sq);
+        let height = self.terrain.height();
+        let sz0 = (v0 - (k * (BASE - height.min_y() as f64)) as i32 - 5).div_euclid(sq);
+        let sz1 = (v0 + size + (k * (height.end() as f64 - BASE)) as i32 + cast_z).div_euclid(sq);
         let (nx, nz) = ((sx1 - sx0 + 1) as usize, (sz1 - sz0 + 1) as usize);
         let at = |i: usize| (sx0 + (i % nx) as i32, sz0 + (i / nx) as i32);
         let high: Vec<Option<i32>> = (0..nx * nz).map(|i| self.rough(level, at(i).0, at(i).1)).collect();

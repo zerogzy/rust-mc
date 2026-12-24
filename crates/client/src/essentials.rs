@@ -337,7 +337,7 @@ impl crate::App {
                 };
                 let empty = |q: IVec3| sim::collide::solid_boxes(sim::Blocks::block(&w, q.x, q.y, q.z)).is_empty();
                 let mut q = h.pos + IVec3::Y;
-                while !(empty(q + IVec3::Y) && empty(q + IVec3::Y * 2)) && q.y < world::WORLD_HEIGHT as i32 {
+                while !(empty(q + IVec3::Y) && empty(q + IVec3::Y * 2)) && q.y < sim::Blocks::height(&w).end() {
                     q.y += 2;
                 }
                 drop(w);

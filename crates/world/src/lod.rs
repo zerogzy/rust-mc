@@ -198,8 +198,10 @@ pub fn mesh_tile(terrain: &Terrain, level: u32, tx: i32, tz: i32, overrides: &To
 
     let mut out = Vec::new();
     let mut padded = vec![AIR; P * P * P];
-    let sections = SECTIONS_PER_COLUMN as i32 >> vl;
-    for sy in (min_h / (16 * sv) - 1).max(0)..sections.min(max_h / (16 * sv) + 2) {
+    let (world, tall) = (terrain.height(), 16 * sv);
+    let bottom = world.min_y().div_euclid(tall);
+    let end = (world.end() + tall - 1).div_euclid(tall);
+    for sy in (min_h.div_euclid(tall) - 1).max(bottom)..end.min(max_h.div_euclid(tall) + 2) {
         let first = sy * 16 - 1;
         let last = sy * 16 + 16;
         if center(first) > max_h || center(last) <= min_h {
@@ -213,7 +215,7 @@ pub fn mesh_tile(terrain: &Terrain, level: u32, tx: i32, tz: i32, overrides: &To
                 for i in 0..P {
                     let g = &ground[j * P + i];
                     let h = height(g);
-                    let b = if cy < 0 {
+                    let b = if cy * sv < world.min_y() {
                         BEDROCK
                     } else if cyc > h {
                         let c = &crowns[j * P + i];

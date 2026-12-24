@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, LazyLock, RwLock};
 use world::section::Section;
-use world::{Column, SECTIONS_PER_COLUMN};
+use world::Column;
 
 /// 船灯只给这么近的船（格）。
 const LAMP_RANGE: f64 = 160.0;
@@ -29,15 +29,15 @@ static BEDROCK: LazyLock<Arc<Section>> = LazyLock::new(|| Arc::new(Section::fill
 
 impl phys::terrain::Terrain for Cols {
     fn section(&self, s: IVec3) -> Option<Arc<Section>> {
-        if s.y < 0 {
+        let g = self.0.read().unwrap();
+        // 世界高度从列上看；一列都没有时上下界也不知道，等于没加载
+        let h = g.values().next()?.height;
+        if s.y < h.min_section() {
             return Some(BEDROCK.clone());
         }
-        if s.y >= SECTIONS_PER_COLUMN as i32 {
-            return Some(phys::terrain::air());
-        }
-        let g = self.0.read().unwrap();
+        let Some(i) = h.index(s.y) else { return Some(phys::terrain::air()) };
         let c = g.get(&(s.x, s.z))?;
-        Some(c.sections[s.y as usize].clone().unwrap_or_else(phys::terrain::air))
+        Some(c.sections[i].clone().unwrap_or_else(phys::terrain::air))
     }
 }
 

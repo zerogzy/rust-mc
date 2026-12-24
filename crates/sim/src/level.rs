@@ -16,7 +16,7 @@ use world::fast::{Map, Set};
 use std::sync::LazyLock;
 use world::blocks::{fluid, flag, opposite, reg};
 use world::climate::Climate;
-use world::{AIR, BlockId, WORLD_HEIGHT};
+use world::{AIR, BlockId, LevelHeight};
 
 /// 世界里现在是什么。
 pub trait View {
@@ -29,19 +29,24 @@ pub trait View {
     fn loaded(&self, _cx: i32, _cz: i32) -> bool {
         true
     }
-    /// 这一列哪些区段里有会随机长的东西（按位）。
+    /// 世界从哪一层到哪一层。转发别的世界的实现必须一起转发它（vanilla-terrain design.md D3）。
+    fn height(&self) -> LevelHeight {
+        LevelHeight::TALL
+    }
+    /// 这一列哪些区段里有会随机长的东西（按位，第 i 位是从最低的区段往上数第 i 个）。
     fn growing(&self, _cx: i32, _cz: i32) -> u128 {
         0
     }
     /// 从天上往下第一个挡东西的方块（或水面）上面一格的 y。
     fn roof(&self, x: i32, z: i32) -> i32 {
-        (0..WORLD_HEIGHT)
+        self.height()
+            .ys()
             .rev()
             .find(|&y| {
                 let s = reg().state(self.block(IVec3::new(x, y, z)));
                 s.flag(flag::BLOCKS_MOTION) || s.fluid != 0
             })
-            .map_or(0, |y| y + 1)
+            .map_or(self.height().min_y(), |y| y + 1)
     }
     fn climate(&self, _x: i32, _z: i32) -> Climate {
         Climate::PLAINS
@@ -870,6 +875,9 @@ impl Blocks for Edits<'_> {
     fn column_loaded(&self, x: i32, z: i32) -> bool {
         self.world.loaded(x >> 4, z >> 4)
     }
+    fn height(&self) -> LevelHeight {
+        self.height
+    }
 }
 
 impl Edits<'_> {
@@ -1343,7 +1351,7 @@ impl Edits<'_> {
 
     /// 掉得下去就变成实体。
     pub(crate) fn start_falling(&mut self, p: IVec3) {
-        if p.y <= 0 || !self.falls_through(p + vec(DOWN)) {
+        if p.y <= self.height.min_y() || !self.falls_through(p + vec(DOWN)) {
             return;
         }
         let id = self.get(p);
@@ -1547,7 +1555,7 @@ impl Edits<'_> {
                     while left > 0.0 {
                         let p = q.floor().as_ivec3();
                         let id = self.get(p);
-                        if !(0..WORLD_HEIGHT).contains(&p.y) {
+                        if !self.height.contains(p.y) {
                             break;
                         }
                         if id != AIR {

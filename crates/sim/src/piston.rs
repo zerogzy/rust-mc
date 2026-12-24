@@ -5,7 +5,7 @@ use crate::level::{Event, Kind, Moving, kind};
 use crate::place::{DOWN, Edits, UP, base, face, facing_of, is, on, vec, with, withb};
 use glam::{DVec3, IVec3};
 use world::blocks::{Push, opposite, reg};
-use world::{AIR, BlockId, WORLD_HEIGHT};
+use world::{AIR, BlockId, LevelHeight};
 
 const LIMIT: usize = 12;
 
@@ -26,15 +26,15 @@ fn sticks(a: BlockId, b: BlockId) -> bool {
 }
 
 /// PistonBaseBlock.isPushable。
-fn pushable(id: BlockId, p: IVec3, dir: usize, allow_pop: bool, from: usize) -> bool {
-    if !(0..WORLD_HEIGHT).contains(&p.y) {
+fn pushable(h: LevelHeight, id: BlockId, p: IVec3, dir: usize, allow_pop: bool, from: usize) -> bool {
+    if !h.contains(p.y) {
         return false;
     }
     if id == AIR {
         return true;
     }
     let b = reg().block(id);
-    if ["obsidian", "crying_obsidian"].contains(&b.name) || dir == DOWN && p.y == 0 || dir == UP && p.y == WORLD_HEIGHT - 1 {
+    if ["obsidian", "crying_obsidian"].contains(&b.name) || dir == DOWN && p.y == h.min_y() || dir == UP && p.y == h.max_y() {
         return false;
     }
     if kind(id) == Kind::Piston {
@@ -64,7 +64,7 @@ impl Plan {
         let (dir, start) = if extending { (facing, piston + vec(facing)) } else { (opposite(facing), piston + vec(facing) * 2) };
         let mut s = Self { piston, dir, push: Vec::new(), pop: Vec::new() };
         let id = e.get(start);
-        if !pushable(id, start, dir, false, facing) {
+        if !pushable(e.height, id, start, dir, false, facing) {
             if extending && id != AIR && reg().block(id).push == Push::Pop {
                 s.pop.push(start);
                 return Some(s);
@@ -88,7 +88,7 @@ impl Plan {
     fn line(&mut self, e: &Edits, start: IVec3, from: usize) -> bool {
         let id = e.get(start);
         let dir = self.dir;
-        if id == AIR || !pushable(id, start, dir, false, from) || start == self.piston || self.push.contains(&start) {
+        if id == AIR || !pushable(e.height, id, start, dir, false, from) || start == self.piston || self.push.contains(&start) {
             return true;
         }
         // 后面粘着的也一起走
@@ -101,7 +101,7 @@ impl Plan {
             let p = start + vec(opposite(dir)) * n as i32;
             let prev = cur;
             cur = e.get(p);
-            if cur == AIR || !sticks(prev, cur) || !pushable(cur, p, dir, false, opposite(dir)) || p == self.piston {
+            if cur == AIR || !sticks(prev, cur) || !pushable(e.height, cur, p, dir, false, opposite(dir)) || p == self.piston {
                 break;
             }
             n += 1;
@@ -135,7 +135,7 @@ impl Plan {
             if id == AIR {
                 return true;
             }
-            if !pushable(id, p, dir, true, dir) || p == self.piston {
+            if !pushable(e.height, id, p, dir, true, dir) || p == self.piston {
                 return false;
             }
             if reg().block(id).push == Push::Pop {
@@ -200,7 +200,7 @@ impl Edits<'_> {
         let pulled = sticky_piston && {
             let q = p + vec(f) * 2;
             let n = self.get(q);
-            let ok = n != AIR && pushable(n, q, opposite(f), false, f) && (reg().block(n).push == Push::Normal || kind(n) == Kind::Piston);
+            let ok = n != AIR && pushable(self.height, n, q, opposite(f), false, f) && (reg().block(n).push == Push::Normal || kind(n) == Kind::Piston);
             ok && self.move_blocks(p, id, f, false)
         };
         if !pulled {

@@ -73,6 +73,9 @@ impl<W: EditWorld> View for World<'_, W> {
     fn loaded(&self, cx: i32, cz: i32) -> bool {
         Sight(&*self.0).loaded(cx, cz)
     }
+    fn height(&self) -> world::LevelHeight {
+        self.0.height()
+    }
     fn growing(&self, cx: i32, cz: i32) -> u128 {
         Sight(&*self.0).growing(cx, cz)
     }

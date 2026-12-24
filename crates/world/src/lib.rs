@@ -14,6 +14,7 @@ pub mod fast;
 pub mod flora;
 pub mod furniture;
 pub mod generated;
+pub mod height;
 pub mod food;
 pub mod tech;
 mod pack;
@@ -37,7 +38,7 @@ pub mod worldgen;
 pub mod tag;
 
 pub const SECTION: i32 = 16;
-/// 世界高度：0..2048，一列 128 个区段。
+/// 一列最多存 128 个区段。每个世界实际从哪到哪看 [`LevelHeight`]，不要拿这两个常量当世界的边界。
 pub const SECTIONS_PER_COLUMN: usize = 128;
 pub const WORLD_HEIGHT: i32 = SECTION * SECTIONS_PER_COLUMN as i32;
 
@@ -52,6 +53,7 @@ pub const SAND: BlockId = 5;
 pub const BEDROCK: BlockId = 6;
 
 pub use blocks::reg;
+pub use height::LevelHeight;
 pub use id::{IdError, Identifier};
 
 /// 存档用的名字（`命名空间:路径[属性]`，见 [`blocks::Registry::full_id`]），和它的反查。
@@ -71,10 +73,13 @@ pub fn idx(x: usize, y: usize, z: usize) -> usize {
 
 pub type SectionBlocks = Arc<section::Section>;
 
-/// 一列区块（16×2048×16）。
+/// 一列区块（16×世界高度×16）。
 #[derive(Clone)]
 pub struct Column {
+    /// 从最低的区段起；下标和区段 y 的换算见 [`LevelHeight::index`]。超出世界高度的那些总是 None。
     pub sections: [Option<SectionBlocks>; SECTIONS_PER_COLUMN],
+    /// 世界从哪一层到哪一层。
+    pub height: LevelHeight,
     /// 这一列和周围 8 列的地面高度，放矿用（ore.rs）。None = 地下没有矿。
     pub tops: Option<[i16; 9]>,
     /// 模组的地物：挖开地底时接着放（worldgen）。None = 没有模组加地物。
@@ -82,20 +87,23 @@ pub struct Column {
 }
 
 impl Column {
+    /// 0 到 2047 的空列。
     pub fn empty() -> Self {
-        Self { sections: [const { None }; SECTIONS_PER_COLUMN], tops: None, mods: None }
+        Self::with_height(LevelHeight::TALL)
+    }
+
+    pub fn with_height(height: LevelHeight) -> Self {
+        Self { sections: [const { None }; SECTIONS_PER_COLUMN], height, tops: None, mods: None }
     }
 
     /// 列内坐标取方块；y 超出范围：下面当实心（不出底面），上面当空气。
     #[inline]
     pub fn get(&self, x: usize, y: i32, z: usize) -> BlockId {
-        if y < 0 {
+        if y < self.height.min_y() {
             return BEDROCK;
         }
-        if y >= WORLD_HEIGHT {
-            return AIR;
-        }
-        match &self.sections[(y >> 4) as usize] {
+        let Some(i) = self.height.index(y >> 4) else { return AIR };
+        match &self.sections[i] {
             Some(s) => s[idx(x, (y & 15) as usize, z)],
             None => AIR,
         }
@@ -103,10 +111,8 @@ impl Column {
 
     /// 改一个方块（列内坐标）；需要时分配区段。超出高度范围什么也不做。
     pub fn set(&mut self, x: usize, y: i32, z: usize, id: BlockId) {
-        if !(0..WORLD_HEIGHT).contains(&y) {
-            return;
-        }
-        let s = &mut self.sections[(y >> 4) as usize];
+        let Some(i) = self.height.index(y >> 4) else { return };
+        let s = &mut self.sections[i];
         if s.is_none() {
             if id == AIR {
                 return;
@@ -116,18 +122,19 @@ impl Column {
         Arc::make_mut(s.as_mut().unwrap()).set(idx(x, (y & 15) as usize, z), id);
     }
 
-    /// 这一格最高的、远景里看得出来的方块（整格不透明或树叶；花草、栅栏这些不算）。没有返回 -1。
+    /// 这一格最高的、远景里看得出来的方块（整格不透明或树叶；花草、栅栏这些不算）。
+    /// 没有返回最低一层再往下 1 格。
     pub fn top(&self, x: usize, z: usize) -> (i32, BlockId) {
-        for (sy, s) in self.sections.iter().enumerate().rev() {
+        for (i, s) in self.sections.iter().enumerate().rev() {
             let Some(s) = s else { continue };
             for y in (0..16).rev() {
                 let b = s[idx(x, y, z)];
                 if b != AIR && far_visible(b) {
-                    return ((sy * 16 + y) as i32, b);
+                    return (self.height.section_y(i) * 16 + y as i32, b);
                 }
             }
         }
-        (-1, AIR)
+        (self.height.min_y() - 1, AIR)
     }
 }
 

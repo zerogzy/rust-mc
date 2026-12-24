@@ -10,7 +10,8 @@ use crate::blocks::Registry;
 use crate::climate::Band;
 use crate::generated::Generated;
 use crate::terrain_gen::Ground;
-use crate::{AIR, BlockId, Column, WORLD_HEIGHT};
+use crate::height::{cell, uncell};
+use crate::{AIR, BlockId, Column, LevelHeight};
 use glam::IVec3;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -81,6 +82,8 @@ impl RandomSource {
 
 /// 一片列的地面：以 `at` 为中心、边长 2r+1 列。
 pub(crate) struct Grounds<'a> {
+    /// 世界从哪一层到哪一层。
+    pub height: LevelHeight,
     pub at: (i32, i32),
     pub r: i32,
     pub cols: Vec<&'a [Ground; 256]>,
@@ -123,7 +126,7 @@ impl WorldGenLevel<'_> {
     }
     /// 写一格。只能写原点所在的列周围 3×3 列（`ensureCanWrite`），超出范围、超出世界高度不写、返回 false。
     pub fn set_block(&mut self, p: IVec3, id: BlockId) -> bool {
-        let ok = self.near(p.x, p.z) && (0..WORLD_HEIGHT).contains(&p.y);
+        let ok = self.near(p.x, p.z) && self.ground.height.contains(p.y);
         if ok {
             self.over.insert(p, id);
         }
@@ -446,7 +449,7 @@ impl ColumnMods {
                         crate::log::error(format!("地物 {} 在区块 ({}, {}) 放置时 panic", p.id, o.0, o.1));
                         std::panic::resume_unwind(e);
                     }
-                    out.extend(level.over.iter().filter(|(q, _)| (q.x >> 4, q.z >> 4) == c).map(|(q, &id)| (step < VEGETAL, (q.x & 15) as u32 | ((q.z & 15) as u32) << 4 | (q.y as u32) << 8, id)));
+                    out.extend(level.over.iter().filter(|(q, _)| (q.x >> 4, q.z >> 4) == c).map(|(q, &id)| (step < VEGETAL, cell(q.x, q.y, q.z), id)));
                 });
             }
         }
@@ -460,8 +463,11 @@ impl ColumnMods {
 
     /// 这些区段（按位）刚放完矿：把自定义地物写在里面的方块补上。
     pub(crate) fn unbury(&self, col: &mut Column, which: u128) {
-        for &(k, id) in self.late.iter().filter(|c| which >> (c.0 >> 12) & 1 != 0) {
-            col.set((k & 15) as usize, (k >> 8) as i32, (k >> 4 & 15) as usize, id);
+        for &(k, id) in &self.late {
+            let (x, y, z) = uncell(k);
+            if col.height.index(y >> 4).is_some_and(|i| which >> i & 1 != 0) {
+                col.set(x, y, z, id);
+            }
         }
     }
 }

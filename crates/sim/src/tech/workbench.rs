@@ -160,7 +160,7 @@ impl Edits<'_> {
     }
 
     fn desk_free(&self, q: IVec3) -> bool {
-        q.y >= 0 && q.y < world::WORLD_HEIGHT && {
+        self.height.contains(q.y) && {
             let s = self.get(q);
             s == AIR || reg().state(s).flag(flag::REPLACEABLE)
         }

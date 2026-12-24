@@ -928,7 +928,7 @@ impl Player {
             (v.fire, v.frozen, v.air) = (-FIRE_IMMUNE, 0, MAX_AIR);
             return;
         }
-        if self.pos.y < -64.0 {
+        if self.pos.y < w.height().void() {
             self.harm(w, Cause::Void, 4.0);
         }
         // Entity.baseTick：身上的火
@@ -1229,10 +1229,11 @@ impl Player {
             if !w.column_loaded(x, z) {
                 continue;
             }
-            while q.y > 0.0 && !reg().state(w.block(x, (q.y - 1.0).floor() as i32, z)).flag(flag::BLOCKS_MOTION) {
+            let bottom = w.height().min_y() as f64;
+            while q.y > bottom &&!reg().state(w.block(x, (q.y - 1.0).floor() as i32, z)).flag(flag::BLOCKS_MOTION) {
                 q.y -= 1.0;
             }
-            if q.y <= 0.0 {
+            if q.y <= bottom {
                 continue;
             }
             let b = Aabb::at_feet(q, WIDTH, 1.8);

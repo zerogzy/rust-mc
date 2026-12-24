@@ -10,7 +10,7 @@ use crate::collide::Aabb;
 use crate::level::{Level, View};
 use glam::{DVec3, IVec3};
 use world::blocks::{Block, DIR_NAMES, DIR_VEC, Support, flag, opposite, reg};
-use world::{AIR, BlockId, WORLD_HEIGHT};
+use world::{AIR, BlockId, LevelHeight};
 
 pub const E: usize = 0;
 pub const W: usize = 1;
@@ -172,6 +172,8 @@ impl Ctx {
 pub struct Edits<'a> {
     pub world: &'a dyn View,
     pub lv: &'a mut Level,
+    /// `world.height()`，每次读方块都要看，存一份。
+    pub(crate) height: LevelHeight,
     map: world::fast::Map<IVec3, BlockId>,
     order: Vec<IVec3>,
     pub(crate) budget: u32,
@@ -211,6 +213,9 @@ impl View for Edits<'_> {
     }
     fn loaded(&self, cx: i32, cz: i32) -> bool {
         self.world.loaded(cx, cz)
+    }
+    fn height(&self) -> LevelHeight {
+        self.height
     }
     fn roof(&self, x: i32, z: i32) -> i32 {
         self.world.roof(x, z)
@@ -365,7 +370,7 @@ fn growing(b: &Block) -> Option<(&'static str, &'static str, usize)> {
 
 impl<'a> Edits<'a> {
     pub fn new(world: &'a dyn View, lv: &'a mut Level) -> Self {
-        Self { world, lv, map: Default::default(), order: Vec::new(), budget: 200_000, blast: None, quiet: None, placer_shift: false, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None, using: None }
+        Self { world, lv, height: world.height(), map: Default::default(), order: Vec::new(), budget: 200_000, blast: None, quiet: None, placer_shift: false, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None, using: None }
     }
 
     /// 执行事件处理器交出的命令（client 触发的事件用；那些事件在第 1 层）：方块命令当场做，玩家命令放进 `lv.events`。
@@ -468,7 +473,7 @@ impl<'a> Edits<'a> {
     }
 
     pub fn get(&self, p: IVec3) -> BlockId {
-        if !(0..WORLD_HEIGHT).contains(&p.y) {
+        if !self.height.contains(p.y) {
             return AIR;
         }
         if self.map.is_empty() {
@@ -495,7 +500,7 @@ impl<'a> Edits<'a> {
 
     /// 改一格，然后让六个邻居跟着变（Level.setBlock → updateNeighbourShapes）。
     pub fn set(&mut self, p: IVec3, id: BlockId) {
-        if !(0..WORLD_HEIGHT).contains(&p.y) {
+        if !self.height.contains(p.y) {
             return;
         }
         let was = self.get(p);
@@ -1381,13 +1386,13 @@ impl<'a> Edits<'a> {
                 }),
                 "CreakingHeartBlock" | "RotatedPillarBlock" => with(id, "axis", ["x", "y", "z"][axis(c.u.face)]),
                 "DoorBlock" => {
-                    if p.y + 1 >= WORLD_HEIGHT || !self.replaceable(self.get(p + vec(UP)), c) {
+                    if p.y >= self.height.max_y() ||!self.replaceable(self.get(p + vec(UP)), c) {
                         return None;
                     }
                     with(face(id, front), "hinge", self.hinge(c, front))
                 }
                 "SmallDripleafBlock" | "DoublePlantBlock" => {
-                    if p.y + 1 >= WORLD_HEIGHT || !self.replaceable(self.get(p + vec(UP)), c) {
+                    if p.y >= self.height.max_y() ||!self.replaceable(self.get(p + vec(UP)), c) {
                         return None;
                     }
                     face(id, back)
@@ -1666,7 +1671,7 @@ impl<'a> Edits<'a> {
                 return None;
             }
         }
-        if !(0..WORLD_HEIGHT).contains(&c.pos.y) {
+        if !self.height.contains(c.pos.y) {
             return None;
         }
         // ScaffoldingBlockItem：点在脚手架上时沿着方向找到头再放。
@@ -1685,7 +1690,7 @@ impl<'a> Edits<'a> {
                 };
                 let (mut q, mut steps) = (c.pos + vec(d), 0);
                 loop {
-                    if steps >= 7 || !(0..WORLD_HEIGHT).contains(&q.y) {
+                    if steps >= 7 || !self.height.contains(q.y) {
                         return None;
                     }
                     let s = self.get(q);
@@ -1706,7 +1711,7 @@ impl<'a> Edits<'a> {
             let d = if u.shift { u.face } else { DOWN };
             let mut q = u.pos + vec(d);
             loop {
-                if q.y < 0 {
+                if q.y < self.height.min_y() {
                     return None;
                 }
                 let s = self.get(q);

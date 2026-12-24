@@ -292,11 +292,11 @@ impl Planet {
                 });
             }
         }
-        let ground = crate::worldgen::Grounds { at: c, r, cols: plots.iter().map(|p| &p.ground).collect() };
+        let ground = crate::worldgen::Grounds { height: col.height, at: c, r, cols: plots.iter().map(|p| &p.ground).collect() };
         let mut mods = rules.column(c, std::array::from_fn(|i| around[i].as_ref().unwrap().band));
         crate::ore::fill_without(col, c.0, c.1, self.lode(), &tops, which, &mods.no_ore());
         mods.ores(col, c, self.lode(), which, Some(&ground));
-        let (late, now): (Vec<_>, Vec<_>) = mods.customs(&tops, c, self.lode(), &ground).into_iter().partition(|w| buried(&col.sections[(w.1 >> 12) as usize]));
+        let (late, now): (Vec<_>, Vec<_>) = mods.customs(&tops, c, self.lode(), &ground).into_iter().partition(|w| col.height.index(height::uncell(w.1).1 >> 4).is_some_and(|i| buried(&col.sections[i])));
         mods.keep(late.into_iter().map(|(_, k, id)| (k, id)).collect());
         col.mods = Some(Arc::new(mods));
         Some(now)
@@ -324,7 +324,7 @@ impl Planet {
 /// 写自定义地物的方块。两格高的草被顶掉一半，另一半也没了。
 fn put_features<'a>(col: &mut Column, cells: impl Iterator<Item = &'a (bool, u32, BlockId)>) {
     for &(_, k, id) in cells {
-        let (x, y, z) = ((k & 15) as usize, (k >> 8) as i32, (k >> 4 & 15) as usize);
+        let (x, y, z) = height::uncell(k);
         let old = col.get(x, y, z);
         if old != AIR && !reg().state(old).flag(blocks::flag::SOLID_RENDER) {
             for (half, other) in [("lower", y + 1), ("upper", y - 1)] {
@@ -409,6 +409,11 @@ pub mod biome {
 }
 
 impl Terrain {
+    /// 世界从哪一层到哪一层。
+    pub fn height(&self) -> LevelHeight {
+        LevelHeight::TALL
+    }
+
     /// 这一列的生物群系标签（`biome`）；None = 数据还在下载。
     pub fn biomes(&self, x: i32, z: i32) -> Option<u16> {
         use biome::*;

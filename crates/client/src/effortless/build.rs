@@ -9,7 +9,7 @@ use sim::place::{Edits, Use, dir_of};
 use sim::rules::{can_harvest, mine_speed};
 use sim::uses::{Did, Hand};
 use world::blocks::{flag, reg};
-use world::{AIR, BlockId, WORLD_HEIGHT};
+use world::{AIR, BlockId};
 
 use super::pattern::{Op, What};
 
@@ -127,7 +127,7 @@ fn update(op: &Op, state: Option<BlockId>, world: BlockId, who: &Who, hand_item:
     if world == AIR && state == AIR {
         return Res::FailAir;
     }
-    if !(0..WORLD_HEIGHT).contains(&op.pos.y) {
+    if !e.world.height().contains(op.pos.y) {
         return Res::FailHeight;
     }
     let r = reg();

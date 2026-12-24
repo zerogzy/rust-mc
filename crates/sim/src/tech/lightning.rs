@@ -27,7 +27,7 @@ impl Edits<'_> {
     /// getFenceNet：(高度, 网上各格)；不成就是空。
     fn fence_net(&self, top: IVec3) -> (i32, Vec<IVec3>) {
         let (mut height, mut broken, mut last) = (0, false, None);
-        for y in top.y + 2..world::WORLD_HEIGHT - 1 {
+        for y in top.y + 2..self.height.max_y() {
             let p = IVec3::new(top.x, y, top.z);
             if !broken && self.steel_fence(p) {
                 height += 1;

@@ -5,7 +5,7 @@ use glam::IVec3;
 use world::blocks::reg;
 use world::branch::{self, BIG, Branch, QUARTER, YOUNG};
 use world::trees::{self, Kind, STAGES};
-use world::{AIR, BlockId, WORLD_HEIGHT};
+use world::{AIR, BlockId};
 
 /// 树干底长到第几段用什么部位。
 fn root(b: Branch, big: bool, stage: u8) -> Branch {
@@ -77,7 +77,7 @@ impl Edits<'_> {
     fn place_tree(&mut self, o: IVec3, kind: Kind, stage: u8) -> bool {
         let v = trees::variant_at(o);
         let new = trees::shape(kind, stage, v);
-        if o.y < 1 || o.y + new.high + 2 > WORLD_HEIGHT {
+        if o.y <= self.height.min_y() || o.y + new.high + 2 > self.height.end() {
             return false;
         }
         // 上一段还在的格子：可以占，也要收掉
@@ -154,7 +154,7 @@ impl Edits<'_> {
         let red = named(self.get(p), "red_mushroom");
         let h = (self.int(3) + 4) * if self.int(12) == 0 { 2 } else { 1 };
         let ground = if red { "huge_red_mushroom_can_place_on" } else { "huge_brown_mushroom_can_place_on" };
-        if p.y < 1 || p.y + h + 1 > WORLD_HEIGHT || !tag(self.get(p - IVec3::Y), ground) {
+        if p.y <= self.height.min_y() || p.y + h + 1 > self.height.end() ||!tag(self.get(p - IVec3::Y), ground) {
             return false;
         }
         let r = if red { 2 } else { 3 };

@@ -193,7 +193,7 @@ impl Edits<'_> {
     fn spread(&mut self, p: IVec3, id: BlockId, f: Fluid) {
         let q = p + vec(DOWN);
         let below = self.get(q);
-        if q.y >= 0 && self.may_pass(id, q, DOWN, f.kind) {
+        if q.y >= self.height.min_y() && self.may_pass(id, q, DOWN, f.kind) {
             if let Some(n) = self.new_liquid(q, below, f.kind) {
                 if self.gives_way(q, n, DOWN) && holds(below, n) {
                     self.spread_to(q, below, DOWN, n);
@@ -211,7 +211,7 @@ impl Edits<'_> {
 
     fn is_hole(&self, p: IVec3, id: BlockId, kind: u8) -> bool {
         let below = self.get(p + vec(DOWN));
-        p.y > 0 && passes(id, below, DOWN) && (fluid_of(below).is_some_and(|f| f.kind == kind) || holds_any(below))
+        p.y > self.height.min_y() && passes(id, below, DOWN) && (fluid_of(below).is_some_and(|f| f.kind == kind) || holds_any(below))
     }
 
     fn spread_sides(&mut self, p: IVec3, id: BlockId, f: Fluid) {

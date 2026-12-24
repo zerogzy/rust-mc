@@ -5,7 +5,7 @@
 
 use super::{Depth, Grounds, LOW, Modifier, RandomSource, SPAN, Spot, walk};
 use crate::blocks::Registry;
-use crate::{AIR, BlockId, Column, WORLD_HEIGHT, idx, reg};
+use crate::{AIR, BlockId, Column, idx, reg};
 use glam::{DVec3, IVec3};
 use std::sync::Arc;
 
@@ -77,7 +77,7 @@ pub(super) fn scatter(ore: &Ore, placement: &[Modifier], seed: &[u64; 5], top: i
     let base = top - SPAN;
     for k in 0..((base - 1).max(0) + 15) / 16 {
         let low = base - 16 * (k + 1);
-        if !touches(t.which, low, low + 15) {
+        if !t.touches(low, low + 15) {
             continue;
         }
         let [a, b, c, d, e] = *seed;
@@ -93,10 +93,11 @@ pub(super) fn scatter(ore: &Ore, placement: &[Modifier], seed: &[u64; 5], top: i
     }
 }
 
-/// 中心在 lo..=hi 高度的矿脉碰不碰得到这些区段。
-fn touches(which: u128, lo: i32, hi: i32) -> bool {
-    let sec = |y: i32| y.clamp(0, WORLD_HEIGHT - 1) >> 4;
-    (sec(lo - TALL)..=sec(hi + TALL)).any(|s| which >> s & 1 != 0)
+impl Target<'_, '_> {
+    /// 中心在 lo..=hi 高度的矿脉碰不碰得到这些区段。
+    fn touches(&self, lo: i32, hi: i32) -> bool {
+        self.which & self.col.height.mask(lo - TALL, hi + TALL) != 0
+    }
 }
 
 /// `OreFeature.place` 和 `doPlace`。
@@ -105,7 +106,7 @@ fn place(ore: &Ore, at: IVec3, seed: u64, depth: Depth, t: &mut Target) {
     let wide = spread.ceil() as i32 + 5;
     let (x0, z0) = (t.c.0 * 16, t.c.1 * 16);
     let off = |p: i32, lo: i32| p + wide < lo || p - wide > lo + 15;
-    if off(at.x, x0) || off(at.z, z0) || !touches(t.which, at.y, at.y) {
+    if off(at.x, x0) || off(at.z, z0) || !t.touches(at.y, at.y) {
         return;
     }
     let mut r = RandomSource::new(seed);
@@ -134,19 +135,20 @@ fn place(ore: &Ore, at: IVec3, seed: u64, depth: Depth, t: &mut Target) {
             }
         }
     }
-    let reg = reg();
+    let (reg, height) = (reg(), t.col.height);
     // 每格只试一次：换成矿以后不能再拿矿去试
     let mut tested = std::collections::HashSet::new();
     for (c, rad) in balls.into_iter().filter(|b| b.1 > 0.0) {
         let (lo, hi) = ((c - rad).floor().as_ivec3(), (c + rad).floor().as_ivec3());
         for x in lo.x.max(x0)..=hi.x.min(x0 + 15) {
             for z in lo.z.max(z0)..=hi.z.min(z0 + 15) {
-                for y in lo.y.max(0)..=hi.y.min(WORLD_HEIGHT - 1) {
+                for y in lo.y..=hi.y {
                     let p = IVec3::new(x, y, z);
-                    if (p.as_dvec3() + 0.5 - c).length_squared() >= rad * rad || t.which >> (y >> 4) & 1 == 0 || !tested.insert(p) {
+                    let Some(k) = height.index(y >> 4) else { continue };
+                    if (p.as_dvec3() + 0.5 - c).length_squared() >= rad * rad || t.which >> k & 1 == 0 || !tested.insert(p) {
                         continue;
                     }
-                    let Some(s) = &mut t.col.sections[(y >> 4) as usize] else { continue };
+                    let Some(s) = &mut t.col.sections[k] else { continue };
                     let i = idx((x & 15) as usize, (y & 15) as usize, (z & 15) as usize);
                     let mut random = RandomSource::of(&[seed, x as u64, y as u64, z as u64]);
                     let hit = ore.targets.iter().find(|(rule, _)| {

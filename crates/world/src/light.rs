@@ -137,7 +137,8 @@ pub fn light_column(n: &Neighborhood) -> ColumnLight {
     let info: &[Info] = &INFO;
     // 最高的非空区段往上再留一段空气，更高的地方全是露天。
     let top = n.0.iter().flatten().filter_map(|c| c.sections.iter().rposition(|s| s.is_some())).max().map_or(0, |s| s + 1);
-    let top = (top + 1).min(SECTIONS_PER_COLUMN);
+    let height = n.center().height;
+    let top = (top + 1).min(height.sections());
     let low = n.0.iter().flatten().filter_map(|c| c.sections.iter().position(|s| !crate::terrain_gen::buried(s))).min().unwrap_or(0).min(top - 1);
     let h = (top - low) * 16;
     let mut a = Area { ids: vec![AIR; DY * h], h };
@@ -214,5 +215,5 @@ pub fn light_column(n: &Neighborhood) -> ColumnLight {
             }
         }
     }
-    ColumnLight { base: (low * 16) as i32, h: h as i32, data: out }
+    ColumnLight { base: height.section_y(low) * 16, h: h as i32, data: out }
 }
