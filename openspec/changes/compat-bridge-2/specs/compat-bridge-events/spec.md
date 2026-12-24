@@ -36,7 +36,7 @@ NeoForge 的事件 SHALL 照 design.md D2 的表对到引擎的事件，字段�
 #### Scenario: 点击方块和物品
 
 - **WHEN** 玩家左键一个方块、右键一个方块、对空使用手里的木棍
-- **THEN** `LeftClickBlock`、`RightClickBlock`、`RightClickItem` 的监听各被调一次，位置、面、手和手里的物品对得上
+- **THEN** `LeftClickBlock`、`RightClickBlock`、`RightClickItem` 的监听各被调一次，位置、面、手和手里的物品对得上（引擎的左键事件没有面，`LeftClickBlock.getFace()` 是 `null`）
 
 #### Scenario: 点生物和打生物
 
