@@ -52,3 +52,9 @@ java -cp <临时目录> LinkCheckTest
 javac -encoding UTF-8 -cp <桥的 class 目录> -d <临时目录> ShapesTest.java
 java -cp <桥的 class 目录>;<临时目录> ShapesTest
 ```
+
+`BlockShapesTest.java` 拿桥里的方块类（活板门、门、栅栏、栅栏门、楼梯、半砖、墙、铁栏杆、灯笼、锁链、原木、玻璃）和原版 26.3 对照：属性的先后和默认值，每个状态的形状、碰撞、挡光、支撑面。原版数据用仓库里的 `crates/world/data/blocks.bin`，编法同上，跑的时候把它的路径当参数：
+
+```
+java -cp <桥的 class 目录>;<临时目录> BlockShapesTest crates/world/data/blocks.bin
+```
