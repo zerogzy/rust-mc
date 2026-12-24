@@ -451,3 +451,9 @@
 - 现象：net-transport 修"关闭中断线报成超时"，本机场景测试一直过，CI 上失败，QUIC 仍报 `TimedOut`。
 - 原因：空闲超时有两个计时器，自己加的和 `quinn` 自带的，谁先到看机器快慢。只改了自己那条路，本机上恰好总是它先到。
 - 做法：修某个结果前，先搜出所有会产生这个结果的地方（这里是全部 `TimedOut`），逐个改；靠先后碰运气才走到的分支，另写不依赖时间的单元测试。
+
+## 2026-12-25 临时 worktree 借用别的 worktree 的 target，留下了指着已删目录的产物
+
+- 现象：shaderpack-pipeline 要拿改动前的代码算基准，开了一个临时 worktree，`CARGO_TARGET_DIR` 指到正在用的 worktree 的 `target`。用完删掉以后，正在用的 worktree 编译失败：`computer` 的构建脚本找不到路径，路径是临时目录的。
+- 原因：工作区里的 crate 换了目录，cargo 算出来的产物目录名还是一样，两份源码的产物混在一起。构建脚本和 `env!("CARGO_MANIFEST_DIR")` 把编译时的目录写死在里面，cargo 认为不用重编。报错的只是最显眼的一个，别的 crate 也可能悄悄用了旧源码。
+- 做法：临时 worktree 用自己的 `CARGO_TARGET_DIR`。已经混了的，用 `cargo clean -p` 清掉两边都编过的每一个本仓库 crate，再重跑这期间跑过的测试。
