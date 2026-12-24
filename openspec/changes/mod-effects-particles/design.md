@@ -65,13 +65,13 @@ pub trait MobEffect: Send + Sync + 'static {
 
 ### D4 开关放在哪
 
-三元组不动。`Vitals` 加 `flags: Vec<(Effect, EffectFlags)>`，只存不是默认值的。`Player::affect` 是默认开关，会清掉这种效果的记录；`Player::add_effect(EffectInstance)` 带开关。每刻清掉身上已经没有的效果的记录。
+三元组不动。`Vitals` 加 `flags: Vec<(Effect, EffectFlags)>`，只存不是默认值的。`Player::affect` 是默认开关，会清掉这种效果的记录；`Player::add_effect(MobEffectInstance)` 带开关。每刻清掉身上已经没有的效果的记录。
 
-命令：`Cmd::AddEffect(EffectInstance)` 给玩家。原有的 `Cmd::Potion`、`Cmd::RemoveEffect` 不变。
+命令：`Cmd::AddEffect(MobEffectInstance)` 给玩家。原有的 `Cmd::Potion`、`Cmd::RemoveEffect` 不变。
 
 ### D5 生物的效果
 
-`Mob` 加 `effects: Vec<EffectInstance>`。命令 `Cmd::AddMobEffect { mob, effect }`、`Cmd::RemoveMobEffect { mob, effect }`，生物不在或者死了就什么都不做。每刻在 `tick_one` 里走，死了不走，冻住（离玩家太远）的不走。伤害走 `wound`（环境伤害那条路）。
+`Mob` 加 `effects: Vec<MobEffectInstance>`。命令 `Cmd::AddMobEffect { mob, effect }`、`Cmd::RemoveMobEffect { mob, effect }`，生物不在或者死了就什么都不做。每刻在 `tick_one` 里走，死了不走，冻住（离玩家太远）的不走。伤害走 `wound`（环境伤害那条路）。
 
 `run_level_cmds` 只有 `lv`，没有世界，而生成生物要触发生成事件、回调要随机数。所以把它不认识的命令留在 `lv.mob_cmds` 里，新方法 `Mobs::run_effect_cmds(v, env, lv)` 紧跟着取走执行。client 和 `modtest` 各加一行。
 
@@ -104,7 +104,7 @@ sim 这边：`sim::particle` 有 `ParticleType { id, override_limiter }` 的注�
 - `Cmd::send_particles(id, pos, count, dist, speed)`：照 `sendParticles`。`count > 0` 时每个的偏移是正态随机数 × `dist`，速度是正态随机数 × `speed`。
 - `Cmd::add_particle(id, pos, vel)`：照 `Level.addParticle`，就是 `count = 0`、`dist = vel`、`speed = 1`。
 
-客户端这边（`modapi::client::particle`）：`ClientRegistrar::register_particle_provider(id, provider)` 照 `RegisterParticleProvidersEvent.registerSpriteSet`。`ParticleProvider::create_particle(&self, c: &mut ParticleCtx) -> SpriteParticle`；`SpriteParticle` 是普通的结构体（位置、速度、寿命、重力、摩擦、大小、颜色、透明度、是否碰撞、是否全亮、用哪张图），构造函数照 `SingleQuadParticle` 的两个构造函数。还有带默认实现的 `tick` 和 `quad_size`，默认照 `Particle.tick`、`getQuadSize`。
+客户端这边（`modapi::client::particle`）：`ParticleRegistrar::register_particle_provider(id, provider)`（单独一个 trait，不往 `ClientRegistrar` 里加，少碰几个会话共用的文件）照 `RegisterParticleProvidersEvent.registerSpriteSet`。`ParticleProvider::create_particle(&self, c: &mut ParticleCtx) -> SpriteParticle`；`SpriteParticle` 是普通的结构体（位置、速度、寿命、重力、摩擦、大小、颜色、透明度、是否碰撞、是否全亮、用哪张图），构造函数照 `SingleQuadParticle` 的两个构造函数。还有带默认实现的 `tick` 和 `quad_size`，默认照 `Particle.tick`、`getQuadSize`。
 
 模拟和画法放新文件 `crates/client/src/particles.rs`，不动 `entities.rs` 的 `Kind`。画法和现有粒子一样（面向镜头的方片，进同一个顶点列表）。总数上限 16384，满了丢最早的（原版每组也是这个数）。不带 `override_limiter` 的，离镜头超过 32 格不放（`Level.addParticle` 的规则）。
 
