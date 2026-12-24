@@ -878,7 +878,7 @@ impl Player {
         let id = w.block(p.x, p.y, p.z);
         let b = reg().block(id);
         // 脚下有水就接住了（原版落地前会先更新泡在水里的状态）
-        let wet = crate::fluid::fluid_of(self.in_block(w)).is_some_and(|f| !f.lava);
+        let wet = crate::fluid::fluid_of(self.in_block(w)).is_some_and(|f| reg().fluid_def(f.kind).ty.is_water_like);
         if self.may_fly() || wet || !self.alive() {
             return;
         }
@@ -1169,9 +1169,9 @@ impl Player {
     fn tire_moving(&mut self, w: &impl Blocks) {
         let d = self.pos - self.old_pos;
         let flat = d.with_y(0.0).length() as f32;
-        if self.swimming || self.eye_water {
+        if self.swimming || self.eye_in_waterlike() {
             self.tire(0.01 * d.length() as f32);
-        } else if self.water > 0.0 {
+        } else if self.wet() {
             self.tire(0.01 * flat);
         } else if self.on_ground && self.sprinting && !self.on_climbable(w) {
             self.tire(0.1 * flat);

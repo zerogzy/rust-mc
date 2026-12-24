@@ -1,5 +1,5 @@
-//! 会打人的模组生物试玩（`--ui-test ai-play:<chase|guard>`，openspec 变更 mod-entity-ai，design.md D12），要用 `testmods`
-//! 特性编的 client（里面多装测试模组 `rmc_test_ai`）。玩家挥剑走真实输入（`App::bind_event`，绑在攻击上的那个键）。
+//! 会打人的模组生物试玩（`--ui-test ai-play:<chase|guard>`，openspec 变更 mod-entity-ai，design.md D12），另外装测试模组
+//! `rmc_test_ai`（[`test_mods`]）。玩家挥剑走真实输入（`App::bind_event`，绑在攻击上的那个键）。
 //! - `chase`：生存模式站着不动，`stalker` 从 10 格外自己走过来打中玩家；玩家拿铁剑还手，直到它倒下，正倒着时截图；
 //! - `guard`：拿铁剑打三下 `brute`（护甲 20、击退抗性 1），看掉的血被护甲减过、人没被打退，然后截图。
 //!
@@ -7,6 +7,7 @@
 
 use crate::{Act, App, Controller, GameMode};
 use glam::DVec3;
+use sim::hooks::ModDef;
 use sim::mob::Kind;
 
 /// 铁剑打一下 6 点，护甲 20、没有韧性：6 × (1 − clamp(20 − 6 / 2, 4, 20) / 25)（`CombatRules.getDamageAfterAbsorb`）。
@@ -30,6 +31,13 @@ pub(crate) struct AiPlay {
     pub(crate) errors: u32,
 }
 
+/// 命令行是生物试玩时要另外装的模组。
+pub(crate) fn test_mods() -> &'static [&'static ModDef] {
+    static MOBS: [&ModDef; 1] = [&modtest::testai::LOOK_MOD];
+    let mut args = std::env::args().skip_while(|a| a != "--ui-test").skip(1);
+    if args.next().is_some_and(|m| m.starts_with("ai-play:")) { &MOBS } else { &[] }
+}
+
 /// 只转头，不挪位置。
 fn look(c: &mut Controller, target: DVec3) {
     let d = target - (c.player.pos + DVec3::Y * c.player.eye_height_target() as f64);
@@ -48,7 +56,7 @@ impl App {
         let name = if chase { "rmc_test_ai:stalker" } else { "rmc_test_ai:brute" };
         let kind = Kind::named(name);
         if kind.is_none() {
-            eprintln!("生物试玩：没有 {name}（要用 testmods 特性编）");
+            eprintln!("生物试玩：没有 {name}（测试模组没装上）");
             errors += 1;
         }
         let c = &mut self.camera;

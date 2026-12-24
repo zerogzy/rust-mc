@@ -644,7 +644,7 @@ impl Player {
     }
 
     fn in_water(&self) -> bool {
-        self.water > 0.0
+        self.wet()
     }
 
     /// isVisuallyCrawling：趴着且不在水里。

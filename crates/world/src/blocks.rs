@@ -9,7 +9,10 @@ use crate::id::Identifier;
 use std::collections::HashMap;
 
 mod builder;
-pub use builder::{BlockProps, Builder, CreativeTab, FoodProps, ItemFood, ItemProps, ModTab, Property, RegCell, Shapes, SoundType, StateView, TagFile, during_init, install};
+pub use builder::{BlockProps, Builder, CreativeTab, FoodProps, ItemFood, ItemProps, ModTab, Property, RegCell, Shapes, SoundType, StateInfo, StateView, TagFile, during_init, install};
+/// 流体表（mod-fluids design.md D1、D2）。
+mod fluids;
+pub use fluids::{FIRST_MOD, FluidDef, FluidKey, FluidMover, FluidProps, FluidTypeKey, FluidTypeProps, LAVA, MoveFn, NO_FLUID, WATER};
 
 static DATA: &[u8] = include_bytes!("../data/blocks.bin");
 
@@ -145,7 +148,10 @@ pub struct State {
     pub light: u8,
     pub dampen: u8,
     pub flags: u32,
+    /// 量和下落、源这些位；`WATER`、`LAVA` 两位只有真的水和岩浆有。
     pub fluid: u8,
+    /// 哪种流体：[`NO_FLUID`]、[`WATER`]、[`LAVA`]，[`FIRST_MOD`] 起是模组的（查 [`Registry::fluids`]）。
+    pub liquid: u8,
     /// 六个面的遮挡形状编号（0 空，1 整面）。
     pub occ: [u8; 6],
     pub(crate) sturdy: u32,
@@ -247,6 +253,8 @@ pub struct Registry {
     extra: Vec<u16>,
     /// 圆枝干从哪个编号开始（branch.rs）。
     pub branch_base: BlockId,
+    /// 流体，下标是 [`State::liquid`]：空、水、岩浆，后面是模组的。
+    pub fluids: Vec<FluidDef>,
 }
 
 pub(crate) struct In {
@@ -368,6 +376,7 @@ fn load() -> Registry {
                 dampen: r.u8(),
                 flags: r.u32(),
                 fluid: r.u8(),
+                liquid: 0,
                 occ: std::array::from_fn(|_| r.u8()),
                 sturdy: r.u32(),
                 special: r.u16(),
@@ -557,6 +566,13 @@ fn load() -> Registry {
     // 标签名换成完整 id（不带命名空间的是原版的）
     let tags: HashMap<&'static str, u16> = tags.into_iter().map(|(t, i)| (crate::legacy::tag_ident(t).as_str(), i)).collect();
     let short_tags = tags.iter().filter_map(|(&t, &i)| Some((t.strip_prefix("minecraft:")?, i))).collect();
+    for s in &mut states {
+        s.liquid = fluids::kind_of(s.fluid);
+    }
+    let fluids = fluids::vanilla(
+        |n| blocks.iter().find(|b| b.name == n).map(|b| b.base),
+        |n| items.iter().find(|i| i.name == n).map(|i| i.id),
+    );
     Registry {
         blocks,
         states,
@@ -579,6 +595,7 @@ fn load() -> Registry {
         mod_tabs: Vec::new(),
         extra,
         branch_base,
+        fluids,
     }
 }
 

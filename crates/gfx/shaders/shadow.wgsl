@@ -43,8 +43,10 @@ struct Material {
 @group(0) @binding(9) var samp: sampler;
 
 @group(0) @binding(10) var<storage, read> cover: array<u32>;
-// 方块贴图第二张（层号 ≥ 2048）
+// 方块贴图第二、三、四张（层号每过 2048 换下一张）
 @group(0) @binding(11) var tex2: texture_2d_array<f32>;
+@group(0) @binding(13) var tex3: texture_2d_array<f32>;
+@group(0) @binding(14) var tex4: texture_2d_array<f32>;
 
 // 物体（船）的变换，见 terrain.wgsl 的 Body；c.wind.z = 这一帧从第几个起（位模式）。区段元数据第 14 字 = 物体编号 + 1。
 struct Body {
@@ -63,6 +65,12 @@ fn body_at(k: u32) -> Body {
 
 fn small_alpha(uv: vec2<f32>, layer: u32) -> f32 {
     if layer >= 2048u {
+        if layer >= 6144u {
+            return textureSampleLevel(tex4, samp, uv, layer - 6144u, 0.0).a;
+        }
+        if layer >= 4096u {
+            return textureSampleLevel(tex3, samp, uv, layer - 4096u, 0.0).a;
+        }
         return textureSampleLevel(tex2, samp, uv, layer - 2048u, 0.0).a;
     }
     return textureSampleLevel(tex, samp, uv, layer, 0.0).a;

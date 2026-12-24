@@ -3,7 +3,9 @@ name = "modtest"
 version.workspace = true
 edition.workspace = true
 
-# 模组测试用的辅助（design.md D13）。只给 mods/* 和 client 的测试做 dev-dependency，游戏本身不依赖它。
+# 模组测试用的辅助（design.md D13）。给 mods/* 的测试做 dev-dependency；client 是普通依赖，游戏里只有
+# `--ui-test fluids*` 装其中的测试流体（mod-fluids design.md D7）、`--ui-test ai-play:*` 装测试生物（mod-entity-ai design.md D12），和开了 testmods 特性时 `--ui-test worldgen:*`
+# 装测试模组 rmc_test_g（mod-worldgen design.md D8，只给截图用）。
 
 [dependencies]
 sim.workspace = true
@@ -14,7 +16,10 @@ modapi = { path = "../modapi" }
 mcwwindows = { path = "../../mods/mcwwindows" }
 # 测试生物借企鹅的模型和贴图（testai::LOOK_MOD）
 waddles = { path = "../../mods/waddles" }
+# testgen 现场拼测试模组的 jar；场景测试 scenario_mod_resources 查仓库里的 jar 是不是模组 jar
+zip = { workspace = true }
 
 [dev-dependencies]
-# 场景测试 scenario_mod_resources 查仓库里的 jar 是不是模组 jar
-zip = { workspace = true }
+# examples/worldgen_pack 写 json、画测试贴图
+serde_json = { workspace = true }
+png = { workspace = true }

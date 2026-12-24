@@ -7,6 +7,7 @@
 
 use crate::context::Gpu;
 use crate::mem::{Buffer, Image, Location, RangeAlloc, immediate};
+use crate::textures::MAX_PARTS;
 use ash::vk;
 use glam::{IVec3, Mat4, Vec3, Vec4};
 use std::collections::{HashMap, VecDeque};
@@ -448,13 +449,15 @@ impl Terrain {
                 b(20, vk::DescriptorType::STORAGE_BUFFER),
                 b(21, vk::DescriptorType::STORAGE_BUFFER),
                 b(22, vk::DescriptorType::STORAGE_BUFFER),
+                b(23, vk::DescriptorType::SAMPLED_IMAGE),
+                b(24, vk::DescriptorType::SAMPLED_IMAGE),
             ];
             let set_layout = dev.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings), None)?;
             let pool = dev.create_descriptor_pool(
                 &vk::DescriptorPoolCreateInfo::default().max_sets(4).pool_sizes(&[
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::UNIFORM_BUFFER, descriptor_count: 4 },
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: 96 },
-                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 24 },
+                    vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 32 },
                     vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLER, descriptor_count: 4 },
                 ]),
                 None,
@@ -472,9 +475,9 @@ impl Terrain {
                 let f = if glass { part(&glass_faces, MAX_GLASS * 8) } else { sb(&faces) };
                 let m = if glass { part(&glass_metas, MAX_GLASS_DRAWS * META_BYTES) } else { sb(&metas) };
                 let (d, c, v, mt, qd) = (sb(&draws), sb(&counters), sb(&visible), sb(&materials), sb(&quads));
-                let bi = [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: big.view, image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL }];
-                let ti = [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: textures.view, image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL }];
-                let t2 = [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: textures.view2, image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL }];
+                let bi = [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: big.views[0], image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL }];
+                let [ti, t2, t3, t4] =
+                    textures.views.map(|v| [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: v, image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL }]);
                 let si = [vk::DescriptorImageInfo { sampler: textures.sampler, image_view: vk::ImageView::null(), image_layout: vk::ImageLayout::UNDEFINED }];
                 let lv = [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: light.view, image_layout: vk::ImageLayout::GENERAL }];
                 let lo = sb(&light.owner);
@@ -494,6 +497,8 @@ impl Terrain {
                         w(7, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&mt),
                         w(8, vk::DescriptorType::SAMPLED_IMAGE).image_info(&ti),
                         w(18, vk::DescriptorType::SAMPLED_IMAGE).image_info(&t2),
+                        w(23, vk::DescriptorType::SAMPLED_IMAGE).image_info(&t3),
+                        w(24, vk::DescriptorType::SAMPLED_IMAGE).image_info(&t4),
                         w(9, vk::DescriptorType::SAMPLER).image_info(&si),
                         w(10, vk::DescriptorType::SAMPLED_IMAGE).image_info(&lv),
                         w(11, vk::DescriptorType::STORAGE_BUFFER).buffer_info(&lo),
@@ -1045,13 +1050,13 @@ impl Terrain {
         self.slot_high
     }
 
-    /// 方块贴图数组、大图数组、方块贴图第二张（2048 层以后）的视图（实体渲染器画掉落物、粒子、手里的方块用）。
-    pub fn block_textures(&self) -> [vk::ImageView; 3] {
-        [self.textures.view, self.big.view, self.textures.view2]
+    /// 方块贴图数组的四张（每张 2048 层）、大图数组的视图（实体渲染器画掉落物、粒子、手里的方块用）。
+    pub fn block_textures(&self) -> ([vk::ImageView; MAX_PARTS], vk::ImageView) {
+        (self.textures.views, self.big.views[0])
     }
 
     /// 阴影贴图要查镂空：四边形表、材质表、两个贴图数组、采样器。
-    pub fn cutout_sources(&self) -> (&Buffer, &Buffer, [vk::ImageView; 3], vk::Sampler) {
+    pub fn cutout_sources(&self) -> (&Buffer, &Buffer, ([vk::ImageView; MAX_PARTS], vk::ImageView), vk::Sampler) {
         (&self.quads, &self.materials, self.block_textures(), self.textures.sampler)
     }
 

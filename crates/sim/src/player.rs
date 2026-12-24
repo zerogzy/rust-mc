@@ -4,6 +4,7 @@
 //! 坐标和角度沿用原版：yRot 是偏航（度，0 = 朝 +Z），xRot 是俯仰（度，正 = 往下看）。
 
 pub mod parkour;
+mod fluids;
 
 use crate::collide::{self, Aabb, Blocks, Ctx, EPS};
 use glam::{DVec2, DVec3, IVec3};
@@ -176,8 +177,10 @@ pub struct Player {
     /// 眼睛在水里、岩浆里。
     pub eye_water: bool,
     pub eye_lava: bool,
-    /// 上一刻眼睛在水里（原版 wasEyeInWater：游泳、潜水判断用）。
+    /// 上一刻眼睛在水或能游泳的模组流体里（原版 wasEyeInWater：游泳、潜水判断用）。
     under: bool,
+    /// 泡在哪些模组流体里（fluids.rs）。
+    soak: fluids::Soak,
     pub swimming: bool,
     /// 在水里待久了看得更远（0..600）。
     water_vision: i32,
@@ -301,6 +304,7 @@ impl Player {
             eye_water: false,
             eye_lava: false,
             under: false,
+            soak: Default::default(),
             sprung: None,
             riding: false,
             elytra: false,
@@ -356,15 +360,18 @@ impl Player {
 
     /// EntityFluidInteraction.update + Entity.updateFluidInteraction：泡了多深、眼睛在不在里面、被水流推。
     fn update_fluids(&mut self, w: &impl Blocks) {
-        self.under = self.eye_water;
-        let was = self.water > 0.0;
+        self.under = self.eye_swims();
+        let was = self.wet();
         (self.water, self.lava, self.eye_water, self.eye_lava) = (0.0, 0.0, false, false);
+        self.soak = Default::default();
         let b = self.bbox().deflate(0.001);
         let (lo, hi) = (b.min.floor().as_ivec3(), b.max.ceil().as_ivec3() - 1);
         let feet = self.pos.floor().as_ivec3();
         let eye = self.pos.y + self.eye_height_target() as f64;
         let get = |p: IVec3| w.block(p.x, p.y, p.z);
-        let mut push = [(DVec3::ZERO, 0u32); 2];
+        self.soak.set_feet(reg().state(get(feet)).liquid);
+        // 水、岩浆，后面是 soak 里的模组流体
+        let mut push = [(DVec3::ZERO, 0u32); fluids::PUSHES];
         for x in lo.x..=hi.x {
             for y in lo.y..=hi.y {
                 for z in lo.z..=hi.z {
@@ -375,20 +382,33 @@ impl Player {
                         continue;
                     }
                     if x == feet.x && z == feet.z && eye >= y as f64 && eye <= top {
-                        if f.lava { self.eye_lava = true } else { self.eye_water = true }
+                        match f.kind {
+                            world::blocks::WATER => self.eye_water = true,
+                            world::blocks::LAVA => self.eye_lava = true,
+                            k => self.soak.set_eye(k),
+                        }
                     }
-                    let h = if f.lava { &mut self.lava } else { &mut self.water };
-                    *h = h.max(top - self.pos.y);
-                    let k = if *h < 0.4 { *h } else { 1.0 };
+                    let deep = top - self.pos.y;
+                    let (i, h) = if f.water() {
+                        self.water = self.water.max(deep);
+                        (0, self.water)
+                    } else if f.lava() {
+                        self.lava = self.lava.max(deep);
+                        (1, self.lava)
+                    } else {
+                        let Some((i, h)) = self.soak.touch(f.kind, deep) else { continue };
+                        (2 + i, h)
+                    };
+                    let k = if h < 0.4 { h } else { 1.0 };
                     if !self.flying {
-                        let s = &mut push[f.lava as usize];
+                        let s = &mut push[i];
                         s.0 += crate::fluid::flow(&get, p) * k;
                         s.1 += 1;
                     }
                 }
             }
         }
-        if self.water > 0.0 {
+        if self.wet() {
             self.fall_distance = 0.0;
             if !was && !self.first_tick && !self.no_physics() {
                 // doWaterSplashEffect
@@ -403,32 +423,40 @@ impl Player {
         if self.no_physics() {
             return;
         }
-        for ((v, n), scale) in push.into_iter().zip([0.014, 0.007 / 3.0]) {
+        for (i, (v, n)) in push.into_iter().enumerate() {
             if n == 0 || v.length_squared() < 1.0e-5 {
                 continue;
             }
+            let scale = match i {
+                0 => 0.014,
+                1 => 0.007 / 3.0,
+                _ => match self.soak.push_scale(i - 2) {
+                    Some(s) => s,
+                    None => continue,
+                },
+            };
             let mut v = v / n as f64 * scale;
             if self.delta.x.abs() < 0.003 && self.delta.z.abs() < 0.003 && v.length() < 0.0045 {
                 v = v.normalize() * 0.0045;
             }
             self.delta += v;
         }
-        if self.eye_water != self.under {
-            self.sound(if self.eye_water { "ambient.underwater.enter" } else { "ambient.underwater.exit" }, 1.0, 1.0, 0.0);
+        let eye_swims = self.eye_swims();
+        if eye_swims != self.under {
+            self.sound(if eye_swims { "ambient.underwater.enter" } else { "ambient.underwater.exit" }, 1.0, 1.0, 0.0);
         }
         // updateSwimming
-        let in_water = self.water > 0.0;
         self.swimming = !self.flying
             && self.sprinting
-            && in_water
-            && (self.swimming || self.under && crate::fluid::fluid_of(get(feet)).is_some_and(|f| !f.lava));
+            && (self.wet() || self.in_swimmable())
+            && (self.swimming || (self.under || self.eye_in_swimmable()) && self.feet_swims());
         // waterVisionTime
         self.water_vision = (self.water_vision + if self.eye_water { 1 } else { -10 }).clamp(0, 600);
     }
 
     /// 只在浅水里（头在外面）：不能疾跑。
     fn shallow(&self) -> bool {
-        self.water > 0.0 && !self.under
+        (self.wet() || self.in_swimmable()) && !self.under
     }
 
     fn no_physics(&self) -> bool {
@@ -752,7 +780,7 @@ impl Player {
 
     /// 原版 LocalPlayer.isMovingSlowly：潜行或趴着。
     fn moving_slowly(&self) -> bool {
-        self.crouching || self.pose == Pose::Crawling && self.water <= 0.0
+        self.crouching || self.pose == Pose::Crawling && !self.wet() && !self.in_swimmable()
     }
 
     /// 原版 LocalPlayer.aiStep。
@@ -815,7 +843,7 @@ impl Player {
         }
         // shouldStopRunSprinting
         let stop = if self.swimming {
-            self.water <= 0.0 || !self.enough_food() || !has_forward && !self.grounded() && !self.keys.shift
+            !self.wet() && !self.in_swimmable() || !self.enough_food() || !has_forward && !self.grounded() && !self.keys.shift
         } else {
             !self.flying && self.shallow() || !self.enough_food() || !has_forward || self.horizontal_collision && !self.minor_horizontal_collision
         };
@@ -844,13 +872,13 @@ impl Player {
             }
         }
         // LocalPlayer.aiStep → tryToStartFallFlying：空中再按一下空格张开鞘翅
-        if self.keys.jump && !was_jumping && !just_toggled && !self.flying && self.gliding == 0 && self.can_glide() && self.water <= 0.0 && !self.on_climbable(w) && !self.pk_cancel_fall_flying() {
+        if self.keys.jump && !was_jumping && !just_toggled && !self.flying && self.gliding == 0 && self.can_glide() && !self.wet() && !self.on_climbable(w) && !self.pk_cancel_fall_flying() {
             self.gliding = 1;
             self.sprinting = false;
         }
 
         // goDownInWater
-        if self.water > 0.0 && self.keys.shift && !self.flying {
+        if self.wet() && self.keys.shift && !self.flying {
             self.delta.y -= 0.04;
         }
 
@@ -907,12 +935,10 @@ impl Player {
         self.jumping = self.keys.jump;
 
         if self.jumping {
-            const SHALLOW: f64 = 0.4;
-            let (water, lava) = if self.flying { (0.0, 0.0) } else { (self.water, self.lava) };
-            let deep = if lava > 0.0 { lava } else { water };
-            if water > 0.0 && (!self.grounded() || deep > SHALLOW) || lava > 0.0 && (!self.grounded() || lava > SHALLOW) {
+            if self.floats_up() {
                 self.delta.y += 0.04; // jumpInLiquid
-            } else if (self.grounded() || water > 0.0 && deep <= SHALLOW) && self.no_jump_delay == 0 {
+            } else if self.grounded() && self.no_jump_delay == 0 {
+                // 浅水里也要踩着地才跳得起来：没踩地时上面已经往上浮了
                 self.jump_from_ground(w);
                 self.no_jump_delay = 10;
             }
@@ -936,7 +962,7 @@ impl Player {
             let original_y = self.delta.y;
             self.travel_in_air(w, input, opts);
             self.delta.y = original_y * 0.6;
-        } else if (self.water > 0.0 || self.lava > 0.0) && !self.no_physics() {
+        } else if self.travels_in_fluid() && !self.no_physics() {
             self.travel_in_fluid(w, input, opts);
         } else if self.gliding > 0 && self.on_climbable(w) {
             self.gliding = 0;
@@ -1007,10 +1033,27 @@ impl Player {
         self.pk_on_jump();
     }
 
-    /// 原版 LivingEntity.travelInWater / travelInLava。
+    /// LivingEntity.travelInFluid（NeoForge 26.3）：模组流体自己的移动，再水、岩浆；都不是（类型全默认的模组流体）就没有移动。
     fn travel_in_fluid(&mut self, w: &impl Blocks, input: DVec3, opts: &Options) {
         let falling = self.delta.y <= 0.0;
         let old_y = self.pos.y;
+        if !self.move_in_mod_fluid(w, input, opts) && (self.wet() || self.lava > 0.0) {
+            self.travel_in_water_or_lava(w, input, opts, falling);
+        }
+        // jumpOutOfFluid：靠着岸边往上爬
+        if self.horizontal_collision {
+            let b = self.bbox().offset(DVec3::new(self.delta.x, self.delta.y + 0.6 - self.pos.y + old_y, self.delta.z));
+            let (lo, hi) = (b.min.floor().as_ivec3(), b.max.ceil().as_ivec3());
+            let wet = (lo.x..hi.x).any(|x| (lo.y..hi.y).any(|y| (lo.z..hi.z).any(|z| crate::fluid::fluid_of(w.block(x, y, z)).is_some())));
+            if !wet && collide::no_collision(w, &b, self.ctx()) {
+                self.delta.y = 0.3;
+            }
+        }
+    }
+
+    /// 原版 LivingEntity.travelInWater / travelInLava。`falling`：移动之前在往下落。
+    fn travel_in_water_or_lava(&mut self, w: &impl Blocks, input: DVec3, opts: &Options, falling: bool) {
+        let water = self.wet();
         // getFluidFallingAdjustedMovement
         let sink = |s: &Self, y: f64| {
             if s.sprinting {
@@ -1021,10 +1064,10 @@ impl Player {
                 y - GRAVITY / 16.0
             }
         };
-        self.move_relative(if self.water > 0.0 { 0.02 * self.pk_swim_speed() } else { 0.02 }, input);
+        self.move_relative(if water { 0.02 * self.pk_swim_speed() } else { 0.02 }, input);
         self.do_move(w, self.delta, opts);
         let drag = 0.8f32 as f64;
-        if self.water > 0.0 {
+        if water {
             let slow = if self.sprinting { 0.9f32 as f64 } else { drag };
             if self.horizontal_collision && self.on_climbable(w) {
                 self.delta.y = 0.2;
@@ -1039,15 +1082,6 @@ impl Player {
                 self.delta *= 0.5;
             }
             self.delta.y -= GRAVITY / 4.0;
-        }
-        // jumpOutOfFluid：靠着岸边往上爬
-        if self.horizontal_collision {
-            let b = self.bbox().offset(DVec3::new(self.delta.x, self.delta.y + 0.6 - self.pos.y + old_y, self.delta.z));
-            let (lo, hi) = (b.min.floor().as_ivec3(), b.max.ceil().as_ivec3());
-            let wet = (lo.x..hi.x).any(|x| (lo.y..hi.y).any(|y| (lo.z..hi.z).any(|z| crate::fluid::fluid_of(w.block(x, y, z)).is_some())));
-            if !wet && collide::no_collision(w, &b, self.ctx()) {
-                self.delta.y = 0.3;
-            }
         }
     }
 

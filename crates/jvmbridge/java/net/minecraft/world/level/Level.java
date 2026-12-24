@@ -1,0 +1,106 @@
+package net.minecraft.world.level;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.damagesource.DamageSources;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
+import net.rmc.Extra;
+import net.rmc.GameRandom;
+import net.rmc.Todo;
+import rmc.bridge.Ids;
+import rmc.bridge.Native;
+
+/** 没有自己的状态，全部转给引擎。单机里只有这一份世界，按服务端那边算。 */
+public abstract class Level implements LevelAccessor {
+    private final DamageSources damageSources = new DamageSources();
+
+    @Extra
+    protected Level() {}
+
+    @Override
+    public boolean isClientSide() {
+        return false;
+    }
+
+    @Override
+    public BlockState getBlockState(BlockPos pos) {
+        return Ids.state(Native.getBlock(pos.getX(), pos.getY(), pos.getZ()));
+    }
+
+    @Override
+    public FluidState getFluidState(BlockPos pos) {
+        return this.getBlockState(pos).getFluidState();
+    }
+
+    @Override
+    public boolean setBlock(BlockPos pos, BlockState blockState, int updateFlags) {
+        return Native.setBlock(pos.getX(), pos.getY(), pos.getZ(), Ids.id(blockState), updateFlags);
+    }
+
+    /** 连锁更新的层数由引擎自己限。 */
+    @Override
+    public boolean setBlock(BlockPos pos, BlockState blockState, int updateFlags, int updateLimit) {
+        return this.setBlock(pos, blockState, updateFlags);
+    }
+
+    public boolean setBlockAndUpdate(BlockPos pos, BlockState blockState) {
+        return this.setBlock(pos, blockState, Block.UPDATE_ALL);
+    }
+
+    /** 含水的方块拿掉之后留下水。 */
+    @Override
+    public boolean removeBlock(BlockPos pos, boolean movedByPiston) {
+        BlockState left = this.getFluidState(pos).isEmpty() ? Blocks.AIR.defaultBlockState() : this.getFluidState(pos).createLegacyBlock();
+        return this.setBlock(pos, left, Block.UPDATE_ALL | (movedByPiston ? Block.UPDATE_MOVE_BY_PISTON : 0));
+    }
+
+    @Override
+    public boolean destroyBlock(BlockPos pos, boolean dropResources) {
+        return Native.destroyBlock(pos.getX(), pos.getY(), pos.getZ(), dropResources);
+    }
+
+    /** 每次操作只在引擎里算一遍，所以 except 也要听见。 */
+    @Override
+    public void playSound(Entity except, BlockPos pos, SoundEvent sound, SoundSource source, float volume, float pitch) {
+        this.playSound(except, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, sound, source, volume, pitch);
+    }
+
+    public void playSound(Entity except, double x, double y, double z, SoundEvent sound, SoundSource source, float volume, float pitch) {
+        Native.playSound(x, y, z, sound.location().toString(), volume, pitch);
+    }
+
+    @Override
+    public void levelEvent(Entity source, int type, BlockPos pos, int data) {
+        Native.levelEvent(type, pos.getX(), pos.getY(), pos.getZ(), data);
+    }
+
+    @Override
+    public void addParticle(ParticleOptions particle, double x, double y, double z, double xd, double yd, double zd) {
+        Todo.once("Level.addParticle");
+    }
+
+    public DamageSources damageSources() {
+        return this.damageSources;
+    }
+
+    public boolean isRainingAt(BlockPos pos) {
+        return Native.isRainingAt(pos.getX(), pos.getY(), pos.getZ());
+    }
+
+    @Override
+    public long getGameTime() {
+        return Native.gameTime();
+    }
+
+    @Override
+    public RandomSource getRandom() {
+        return GameRandom.INSTANCE;
+    }
+}

@@ -1,41 +1,59 @@
-//! 水和岩浆怎么流（原版 FlowingFluid / WaterFluid / LavaFluid / LiquidBlock），桶、海绵、珊瑚。
+//! 流体怎么流（原版 FlowingFluid / WaterFluid / LavaFluid / LiquidBlock），桶、海绵、珊瑚。
+//!
+//! 流速、每格降几级、看多远找坑、能不能生成新的源按编号查流体表（`world::blocks::FluidDef`，mod-fluids design.md D3），
+//! 模组流体照 NeoForge `BaseFlowingFluid`；只有水和岩浆才有的（岩浆碰水变石头、岩浆往上涨得慢、水灌进含水方块）按编号判断。
 
 use crate::item::{Slot, Stack};
 use crate::level::{Kind, kind};
-use crate::place::{DOWN, Edits, HORIZONTAL, UP, base, on, vec, with, withb};
+use crate::place::{DOWN, Edits, HORIZONTAL, UP, base, on, vec, withb};
 use glam::{DVec3, IVec3};
 use std::collections::{HashSet, VecDeque};
 use std::sync::LazyLock;
-use world::blocks::{fluid, flag, opposite, reg};
+use world::blocks::{FluidDef, LAVA, WATER, fluid, flag, opposite, reg};
 use world::{AIR, BlockId};
 
-/// 一格流体：岩浆还是水、多高（1..8）、是不是往下落的、是不是源头。
+/// 一格流体：哪一种、多高（1..8）、是不是往下落的、是不是源头。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Fluid {
-    pub lava: bool,
+    /// 编号（`State::liquid`）：1 水、2 岩浆，3 起是模组的。
+    pub kind: u8,
     pub amount: u8,
     pub falling: bool,
     pub source: bool,
 }
 
 pub fn fluid_of(id: BlockId) -> Option<Fluid> {
-    let f = reg().state(id).fluid;
-    (f != 0).then(|| Fluid { lava: f & fluid::LAVA != 0, amount: f & 15, falling: f & fluid::FALLING != 0, source: f & fluid::SOURCE != 0 })
+    let s = reg().state(id);
+    let f = s.fluid;
+    (f != 0).then(|| Fluid { kind: s.liquid, amount: f & 15, falling: f & fluid::FALLING != 0, source: f & fluid::SOURCE != 0 })
+}
+
+/// 编号对应的流体。
+fn def(kind: u8) -> &'static FluidDef {
+    reg().fluid_def(kind)
+}
+
+fn drop_off(kind: u8) -> u8 {
+    def(kind).props.level_decrease_per_block as u8
+}
+
+fn delay(kind: u8) -> u64 {
+    def(kind).props.tick_rate as u64
 }
 
 impl Fluid {
-    /// FluidState.createLegacyBlock。
+    pub fn water(&self) -> bool {
+        self.kind == WATER
+    }
+
+    pub fn lava(&self) -> bool {
+        self.kind == LAVA
+    }
+
+    /// FluidState.createLegacyBlock。没有方块的流体是空气。
     fn block(&self) -> BlockId {
         let level = if self.source { 0 } else { 8 - self.amount.min(8) + if self.falling { 8 } else { 0 } };
-        with(base(if self.lava { "lava" } else { "water" }), "level", &level.to_string())
-    }
-
-    fn drop_off(&self) -> u8 {
-        if self.lava { 2 } else { 1 }
-    }
-
-    fn delay(&self) -> u64 {
-        if self.lava { 30 } else { 5 }
+        def(self.kind).state(level as u32).unwrap_or(AIR)
     }
 }
 
@@ -72,19 +90,20 @@ fn holds_any(id: BlockId) -> bool {
 
 fn holds(id: BlockId, f: Fluid) -> bool {
     if waterloggable(id) {
-        return !f.lava && f.source && !on(id, "waterlogged") && !reg().is(id, "type", "double");
+        return f.water() && f.source && !on(id, "waterlogged") && !reg().is(id, "type", "double");
     }
     // 海草、海带本身就是水源
     id == AIR || kind(id) == Kind::Liquid || reg().state(id).fluid == 0
 }
 
 impl Edits<'_> {
-    pub(crate) fn schedule_fluid(&mut self, p: IVec3, f: u8) {
-        self.lv.schedule(p, if f & fluid::LAVA != 0 { 30 } else { 5 }, 0, true);
+    /// 过一个流速再流一步；`kind` 是流体编号。
+    pub(crate) fn schedule_fluid(&mut self, p: IVec3, kind: u8) {
+        self.lv.schedule(p, delay(kind), 0, true);
     }
 
-    fn same_fluid(&self, p: IVec3, lava: bool) -> Option<Fluid> {
-        fluid_of(self.get(p)).filter(|f| f.lava == lava)
+    fn same_fluid(&self, p: IVec3, kind: u8) -> Option<Fluid> {
+        fluid_of(self.get(p)).filter(|f| f.kind == kind)
     }
 
     /// LiquidBlock.shouldSpreadLiquid 的反面：岩浆碰到水变石头。
@@ -104,44 +123,44 @@ impl Edits<'_> {
         self.lv.puff("large_smoke", p.as_dvec3() + DVec3::new(0.5, 1.2, 0.5), DVec3::new(0.5, 0.0, 0.5), 8);
     }
 
-    fn new_liquid(&self, p: IVec3, id: BlockId, lava: bool) -> Option<Fluid> {
+    fn new_liquid(&self, p: IVec3, id: BlockId, kind: u8) -> Option<Fluid> {
         let (mut high, mut sources) = (0, 0);
         for d in HORIZONTAL {
             let n = self.get(p + vec(d));
-            if let Some(f) = fluid_of(n).filter(|f| f.lava == lava)
+            if let Some(f) = fluid_of(n).filter(|f| f.kind == kind)
                 && passes(id, n, d)
             {
                 sources += f.source as u32;
                 high = high.max(f.amount);
             }
         }
-        if sources >= 2 && !lava {
+        if sources >= 2 && def(kind).ty.can_convert_to_source {
             let below = self.get(p + vec(DOWN));
-            if reg().state(below).flag(flag::BLOCKS_MOTION) || fluid_of(below).is_some_and(|f| !f.lava && f.source) {
-                return Some(Fluid { lava, amount: 8, falling: false, source: true });
+            if reg().state(below).flag(flag::BLOCKS_MOTION) || fluid_of(below).is_some_and(|f| f.kind == kind && f.source) {
+                return Some(Fluid { kind, amount: 8, falling: false, source: true });
             }
         }
         let above = self.get(p + vec(UP));
-        if fluid_of(above).is_some_and(|f| f.lava == lava) && passes(id, above, UP) {
-            return Some(Fluid { lava, amount: 8, falling: true, source: false });
+        if fluid_of(above).is_some_and(|f| f.kind == kind) && passes(id, above, UP) {
+            return Some(Fluid { kind, amount: 8, falling: true, source: false });
         }
-        let amount = high.saturating_sub(if lava { 2 } else { 1 });
-        (amount > 0).then_some(Fluid { lava, amount, falling: false, source: false })
+        let amount = high.saturating_sub(drop_off(kind));
+        (amount > 0).then_some(Fluid { kind, amount, falling: false, source: false })
     }
 
     pub(crate) fn tick_fluid(&mut self, p: IVec3) {
         let mut id = self.get(p);
         let Some(mut f) = fluid_of(id) else { return };
         if !f.source {
-            match self.new_liquid(p, id, f.lava) {
+            match self.new_liquid(p, id, f.kind) {
                 None => {
                     self.set(p, AIR);
                     return;
                 }
                 Some(n) if n != f => {
                     // 岩浆往上涨得慢
-                    let mut delay = f.delay();
-                    if f.lava && !f.falling && !n.falling && n.amount > f.amount && self.int(4) != 0 {
+                    let mut delay = delay(f.kind);
+                    if f.lava() && !f.falling && !n.falling && n.amount > f.amount && self.int(4) != 0 {
                         delay *= 4;
                     }
                     f = n;
@@ -156,46 +175,47 @@ impl Edits<'_> {
     }
 
     /// 这一格能不能往 d 方向流过去（不看流过去之后是什么）。
-    fn may_pass(&self, id: BlockId, q: IVec3, d: usize, lava: bool) -> bool {
+    fn may_pass(&self, id: BlockId, q: IVec3, d: usize, kind: u8) -> bool {
         let n = self.get(q);
-        !fluid_of(n).is_some_and(|f| f.lava == lava && f.source) && holds_any(n) && passes(id, n, d)
+        !fluid_of(n).is_some_and(|f| f.kind == kind && f.source) && holds_any(n) && passes(id, n, d)
     }
 
-    /// FluidState.canBeReplacedWith。
+    /// FluidState.canBeReplacedWith：岩浆高到 4/9 时让给水（LavaFluid），别的只让给从上面落下来的另一种
+    /// （WaterFluid、BaseFlowingFluid）。
     fn gives_way(&self, q: IVec3, new: Fluid, d: usize) -> bool {
         match fluid_of(self.get(q)) {
             None => true,
-            Some(f) if f.lava => f.amount as f32 / 9.0 >= 0.444_444_45 && !new.lava,
-            Some(_) => d == DOWN && new.lava,
+            Some(f) if f.lava() => f.amount as f32 / 9.0 >= 0.444_444_45 && new.water(),
+            Some(f) => d == DOWN && new.kind != f.kind,
         }
     }
 
     fn spread(&mut self, p: IVec3, id: BlockId, f: Fluid) {
         let q = p + vec(DOWN);
         let below = self.get(q);
-        if q.y >= 0 && self.may_pass(id, q, DOWN, f.lava) {
-            if let Some(n) = self.new_liquid(q, below, f.lava) {
+        if q.y >= 0 && self.may_pass(id, q, DOWN, f.kind) {
+            if let Some(n) = self.new_liquid(q, below, f.kind) {
                 if self.gives_way(q, n, DOWN) && holds(below, n) {
                     self.spread_to(q, below, DOWN, n);
-                    if HORIZONTAL.iter().filter(|&&d| self.same_fluid(p + vec(d), f.lava).is_some_and(|f| f.source)).count() >= 3 {
+                    if HORIZONTAL.iter().filter(|&&d| self.same_fluid(p + vec(d), f.kind).is_some_and(|f| f.source)).count() >= 3 {
                         self.spread_sides(p, id, f);
                     }
                     return;
                 }
             }
         }
-        if f.source || !self.is_hole(p, id, f.lava) {
+        if f.source || !self.is_hole(p, id, f.kind) {
             self.spread_sides(p, id, f);
         }
     }
 
-    fn is_hole(&self, p: IVec3, id: BlockId, lava: bool) -> bool {
+    fn is_hole(&self, p: IVec3, id: BlockId, kind: u8) -> bool {
         let below = self.get(p + vec(DOWN));
-        p.y > 0 && passes(id, below, DOWN) && (fluid_of(below).is_some_and(|f| f.lava == lava) || holds_any(below))
+        p.y > 0 && passes(id, below, DOWN) && (fluid_of(below).is_some_and(|f| f.kind == kind) || holds_any(below))
     }
 
     fn spread_sides(&mut self, p: IVec3, id: BlockId, f: Fluid) {
-        let left = if f.falling { 7 } else { f.amount.saturating_sub(f.drop_off()) };
+        let left = if f.falling { 7 } else { f.amount.saturating_sub(drop_off(f.kind)) };
         if left == 0 {
             return;
         }
@@ -203,15 +223,15 @@ impl Edits<'_> {
         let (mut best, mut to) = (1000, Vec::new());
         for d in HORIZONTAL {
             let q = p + vec(d);
-            if !self.may_pass(id, q, d, f.lava) {
+            if !self.may_pass(id, q, d, f.kind) {
                 continue;
             }
             let n = self.get(q);
-            let Some(new) = self.new_liquid(q, n, f.lava) else { continue };
+            let Some(new) = self.new_liquid(q, n, f.kind) else { continue };
             if !holds(n, new) {
                 continue;
             }
-            let dist = if self.is_hole(q, n, f.lava) { 0 } else { self.slope(q, n, 1, opposite(d), f.lava) };
+            let dist = if self.is_hole(q, n, f.kind) { 0 } else { self.slope(q, n, 1, opposite(d), f.kind) };
             if dist < best {
                 to.clear();
             }
@@ -229,26 +249,26 @@ impl Edits<'_> {
         }
     }
 
-    fn slope(&self, p: IVec3, id: BlockId, pass: i32, from: usize, lava: bool) -> i32 {
+    fn slope(&self, p: IVec3, id: BlockId, pass: i32, from: usize, kind: u8) -> i32 {
         let mut low = 1000;
         for d in HORIZONTAL {
             let q = p + vec(d);
-            if d == from || !self.may_pass(id, q, d, lava) {
+            if d == from || !self.may_pass(id, q, d, kind) {
                 continue;
             }
             let n = self.get(q);
-            if self.is_hole(q, n, lava) {
+            if self.is_hole(q, n, kind) {
                 return pass;
             }
-            if pass < if lava { 2 } else { 4 } {
-                low = low.min(self.slope(q, n, pass + 1, opposite(d), lava));
+            if pass < def(kind).props.slope_find_distance {
+                low = low.min(self.slope(q, n, pass + 1, opposite(d), kind));
             }
         }
         low
     }
 
     fn spread_to(&mut self, p: IVec3, id: BlockId, d: usize, f: Fluid) {
-        if f.lava && d == DOWN && self.water_at(p) {
+        if f.lava() && d == DOWN && self.water_at(p) {
             if kind(id) == Kind::Liquid {
                 self.set(p, base("stone"));
             }
@@ -260,7 +280,7 @@ impl Edits<'_> {
             return;
         }
         if id != AIR && kind(id) != Kind::Liquid {
-            if f.lava {
+            if f.lava() {
                 self.set(p, AIR);
                 self.fizz(p);
             } else {
@@ -278,17 +298,24 @@ impl Edits<'_> {
             self.lv.sound(p, if kind(id) == Kind::Candle { "block.candle.extinguish" } else { "entity.generic.extinguish_fire" }, 1.0, 1.0);
         }
         self.set(p, s);
-        self.schedule_fluid(p, fluid::WATER);
+        self.schedule_fluid(p, WATER);
     }
 
     // ---------------- 桶 ----------------
 
     /// 从这一格舀起来，返回装满的桶。
+    ///
+    /// 没有登记桶的流体照 26.3 `BucketItem.use`：源先被 `pickupBlock` 拿掉，`getBucket()` 是空的所以没有换成桶、没有声音，返回 None。
     pub(crate) fn scoop(&mut self, p: IVec3) -> Slot {
         let id = self.get(p);
         let (bucket, sound, left) = if kind(id) == Kind::Liquid {
             let f = fluid_of(id).filter(|f| f.source)?;
-            if f.lava { ("lava_bucket", "item.bucket.fill_lava", AIR) } else { ("water_bucket", "item.bucket.fill", AIR) }
+            let d = def(f.kind);
+            let Some(bucket) = d.bucket.and_then(|b| reg().item_of(b)) else {
+                self.set(p, AIR);
+                return None;
+            };
+            (bucket.name, d.ty.sound_fill.unwrap_or(""), AIR)
         } else if waterloggable(id) && on(id, "waterlogged") {
             ("water_bucket", "item.bucket.fill", withb(id, "waterlogged", false))
         } else if reg().block(id).name == "powder_snow" {
@@ -300,7 +327,9 @@ impl Edits<'_> {
         if left != AIR && !self.survives(left, p) {
             self.destroy(p, left, None, true);
         }
-        self.lv.sound(p, sound, 1.0, 1.0);
+        if !sound.is_empty() {
+            self.lv.sound(p, sound, 1.0, 1.0);
+        }
         Stack::named(bucket, 1)
     }
 
@@ -316,10 +345,14 @@ impl Edits<'_> {
             self.lv.sound(p, "item.bucket.empty_powder_snow", 1.0, 1.0);
             return true;
         }
-        let lava = bucket == "lava_bucket";
-        let full = Fluid { lava, amount: 8, falling: false, source: true };
-        let sound = if lava { "item.bucket.empty_lava" } else { "item.bucket.empty" };
-        if !lava && waterloggable(id) && holds(id, full) {
+        // 模组流体的桶查表；其余只有 lava_bucket 是岩浆（和改成查表之前一样）
+        let kind_of = reg().mod_bucket(bucket).unwrap_or(if bucket == "lava_bucket" { LAVA } else { WATER });
+        let full = Fluid { kind: kind_of, amount: 8, falling: false, source: true };
+        if full.block() == AIR {
+            return false; // 没有方块的流体倒不出来
+        }
+        let sound = def(kind_of).ty.sound_empty.unwrap_or("item.bucket.empty");
+        if full.water() && waterloggable(id) && holds(id, full) {
             self.waterlog(p, id);
             self.lv.sound(p, sound, 1.0, 1.0);
             return true;
@@ -394,14 +427,14 @@ impl Edits<'_> {
 /// 自己的高度 0..1（上面还是同一种流体时 = 1）。
 pub fn height(get: &dyn Fn(IVec3) -> BlockId, p: IVec3) -> f32 {
     let Some(f) = fluid_of(get(p)) else { return 0.0 };
-    if fluid_of(get(p + vec(UP))).is_some_and(|a| a.lava == f.lava) { 1.0 } else { f.amount as f32 / 9.0 }
+    if fluid_of(get(p + vec(UP))).is_some_and(|a| a.kind == f.kind) { 1.0 } else { f.amount as f32 / 9.0 }
 }
 
 /// FlowingFluid.getFlow。
 pub fn flow(get: &dyn Fn(IVec3) -> BlockId, p: IVec3) -> DVec3 {
     let Some(me) = fluid_of(get(p)) else { return DVec3::ZERO };
     let own = |f: &Fluid| f.amount as f32 / 9.0;
-    let affects = |id: BlockId| fluid_of(id).is_none_or(|f| f.lava == me.lava);
+    let affects = |id: BlockId| fluid_of(id).is_none_or(|f| f.kind == me.kind);
     let mut v = DVec3::ZERO;
     for d in HORIZONTAL {
         let q = p + vec(d);
@@ -428,13 +461,13 @@ pub fn flow(get: &dyn Fn(IVec3) -> BlockId, p: IVec3) -> DVec3 {
             v += vec(d).as_dvec3() * dist as f64;
         }
     }
-    if me.falling && HORIZONTAL.iter().any(|&d| solid_face(get, p + vec(d), d, me.lava) || solid_face(get, p + vec(d) + vec(UP), d, me.lava)) {
+    if me.falling && HORIZONTAL.iter().any(|&d| solid_face(get, p + vec(d), d, me.kind) || solid_face(get, p + vec(d) + vec(UP), d, me.kind)) {
         v = v.normalize_or_zero() + DVec3::new(0.0, -6.0, 0.0);
     }
     v.normalize_or_zero()
 }
 
-fn solid_face(get: &dyn Fn(IVec3) -> BlockId, q: IVec3, d: usize, lava: bool) -> bool {
+fn solid_face(get: &dyn Fn(IVec3) -> BlockId, q: IVec3, d: usize, same: u8) -> bool {
     let n = get(q);
-    !fluid_of(n).is_some_and(|f| f.lava == lava) && kind(n) != Kind::Ice && reg().state(n).sturdy(opposite(d), world::blocks::Support::Full)
+    !fluid_of(n).is_some_and(|f| f.kind == same) && kind(n) != Kind::Ice && reg().state(n).sturdy(opposite(d), world::blocks::Support::Full)
 }

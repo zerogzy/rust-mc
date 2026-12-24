@@ -384,7 +384,7 @@ pub fn pick_fluid(w: &impl Blocks, from: DVec3, dir: DVec3, range: f64, source: 
     clip(w, from, dir.normalize_or_zero() * range, |p, id| {
         let f = crate::fluid::fluid_of(id).filter(|f| !source || f.source);
         let top = |f: crate::fluid::Fluid| {
-            let same = crate::fluid::fluid_of(w.block(p.x, p.y + 1, p.z)).is_some_and(|a| a.lava == f.lava);
+            let same = crate::fluid::fluid_of(w.block(p.x, p.y + 1, p.z)).is_some_and(|a| a.kind == f.kind);
             &LEVELS[if same { 8 } else { f.amount.clamp(1, 8) as usize - 1 }][..]
         };
         [reg().outline(id), f.map_or(&[], top)]

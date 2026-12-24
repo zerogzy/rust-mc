@@ -215,6 +215,7 @@
 - 原因：docs/冲刺.md 的让路规矩只在开始时读过一次，之后每次开 cargo 都是顺手直接跑，没有把等锁写进命令里。
 - 做法：从那以后，每条 cargo 命令前面都固定加上等锁的循环：`$L='C:\Users\12953\Desktop\rust-mc-wt\e2e.lock'; while ((Test-Path $L) -and ((Get-Content $L -TotalCount 1) -eq '跑分')) { Start-Sleep 15 };`。派给子代理的 cargo 命令也带上这一段。不靠"记得先看一眼"。
 - 补充：mod-config-commands 又犯了一次。20:08 等到跑分锁放开以后，把"看一眼锁"和两条编译命令放在同一批并行发出去，看到结果时编译已经在跑，而另一个会话刚好又拿了新的跑分锁，它那次的客户端数字作废。看锁和开编译不能在同一批里并行发，等锁循环要写在编译那条命令自己里面。
+- 补充：mod-fluids 照上面把等锁循环写进了编译命令，21:09～22:04 还是撞了四场跑分（mod-menus 两场、compat-bridge 两场）。两个原因：编译开始以后别人才写锁，这边不会停；几条排着队的编译在锁放开的那一刻同时开始，正好插在两场跑分中间。中途改脚本时 `Write` 报了"没先读过"，没看到，还告诉对方"已经会自动停了"。做法：锁放开后再等 60 秒确认没有新的跑分；cargo 用 `Start-Process` 起，每 3 秒看一次锁，出现「跑分」就按 PID 停掉自己这条（`taskkill /T`），等锁没了重来（编好的部分还在，不白编）。告诉别人"已经改好"之前先看改的那一步成没成。
 
 ## 2026-12-24 照着场景写的断言太松，箱子放在玩家身上也算"放在旁边"
 
@@ -282,6 +283,24 @@
 - 原因：mod-client-render 的 303312d 把搬起的条件从"潜行"改成"Carry On 的按键 `key.carry.desc` 按着"（D7），这个键只有经 `App::bind_event` 里的 `modkeys::on_input` 才会被标成按着。试玩视图只调了 `Controller::act(Act::Sneak)`，绕开了这条路。mod-client-render 收尾的端到端只跑了自己的视图，先合回的变更的视图没在合并后的代码上重跑。
 - 做法：试玩视图模拟按键时走 `App::bind_event`（窗口收到键盘事件时调的就是它），不直接调 `Controller::act`，这样模组按键和原版按键都和真实键盘一样被处理。改了某个玩家操作前提的变更（按什么键、要满足什么条件），收尾的端到端要把 main 上用到这个操作的别的视图（搬运的 `carry:*`、`interaction-play:*` 等）一起重跑，不只跑自己新加的视图。
 
+## 2026-12-24 照 javap 的输出抄注册表：先后抄反了，抗爆抄成了硬度
+
+- 现象：compat-bridge 让窗户的原 jar 和 Rust 移植版逐项对照，发现移植版有 86 个方块的抗爆不对，346 个方块登记的先后整个是反的。移植时的测试都过，因为没有一条查抗爆和登记的先后。
+- 原因：javap 列 `lambda$static$N` 是从大到小倒着列的，移植时照着这个排列当成登记的先后，真正的先后在 `<clinit>` 里。`strength(float, float)` 的第二个参数在字节码里是另一条指令（`fconst_1`、`fconst_2`），不带 `// float` 注释。抄错的正好全是第二个参数用 `fconst` 的方块（`ldc` 的都对），推测是整理表时漏认了这种指令，用硬度补上了。
+- 做法：抄注册表时，先后看 `<clinit>` 里调 `register` 的顺序；数值按每次调用的参数个数数清楚，`fconst_0/1/2`、`iconst_N`、`bipush` 这类没有注释的常量也要认。有兼容桥以后，移植一个模组先把原 jar 走桥装上，用 `jar_compat_bridge` 那样逐项对照，不只和自己抄的表比。
+
+## 2026-12-24 八个 Macaw jar 一起装，客户端启动就崩：方块贴图超过两张数组
+
+- 现象：每个 jar 单独的测试都过，八个一起放进 `run/mods/`，release 客户端一启动就在 `crates/gfx/src/textures.rs` 的断言退出："贴图超过 4096 层，着色器只认两张"。
+- 原因：一张 Vulkan 贴图数组最多 2048 层，着色器写死了两张。不建 GPU 资源的测试碰不到这个上限（和四边形表撑满暂存缓冲那次是同一类）。
+- 做法：已经改成最多四张、8192 层。模组再多还会顶到，到时候加张数或者改成 bindless。接新的 jar 时，除了单独测，还要把现有的 jar 全放进去起一次 release 客户端。
+
+## 2026-12-24 看到跑分锁放开就开始编译，和下一个跑分撞上
+
+- 现象：compat-bridge 等 `e2e.lock` 的跑分结束后马上编 release，同一分钟里 mod-config-commands 拿了新锁开始跑分，两边重叠了 6 分钟，它的数字要重新判断能不能用。
+- 原因：只在开编前查了一次锁。锁放开的那一刻，别的会话往往也在等着拿它。
+- 做法：锁放开后先等一两分钟再查一次，还空着才开编。已经撞上了就告诉对方是几点到几点。
+
 ## 2026-12-24 试玩视图按"刻数是 5 的倍数"放粒子，机器忙时大半没放出来
 
 - 现象：mod-effects-particles 的 `--ui-test effects:show` 每 5 刻放一轮粒子、第 42 刻截图。第一版截图里一个粒子都没有；改成从加载完数起以后，一次 53 种全在，下一次只剩十几种、退出码 1，代码只改了粒子的位置。
@@ -312,3 +331,27 @@
 - 现象：mod-menus 合回 main 时，把合并、推送、删分支、删 `merge.lock` 写在一次调用里。`git merge --no-ff ... -F -` 报 `could not read file '-'`，合并没做，后面的命令照样执行：推送推的是没变的 main，远端的变更分支和锁都删了，锁马上被下一个会话拿走。本地分支还在，没丢东西；和对方说好以后才补推。
 - 原因：`git commit -F -` 能从标准输入读说明，`git merge -F` 不能。以为开头写了 `set -e` 出错就会停，实际没有停（原因没查）。
 - 做法：合并说明先写进文件再 `-F <文件>`。合并、推送、删分支、删锁分开做，每步看到结果再做下一步；删锁之前先 `git fetch`，确认 `origin/main` 的顶端就是自己的合并提交。
+
+## 2026-12-24 规格写了高炉、烟熏炉的场景，游戏里没有这两种机器
+
+- 现象：mod-recipes-loot 的提案写了"高炉只烧 `minecraft:blasting`、烟熏炉只烧 `minecraft:smoking`"的场景，提交以后写测试的子代理才发现注册表里没有这两种方块，规格、设计、任务都要改，正在写的两份测试也跟着改。
+- 原因：代码里有 `smelt_in("blast_furnace", …)` 这样按名字分炉子的函数，就当成机器也有；`docs/总纲/内容取舍.md` 早就写着熔炉只留一种，写提案时没查。
+- 做法：场景里出现原版方块、物品、机器的，写之前在注册表里查它在不在，再查 `docs/总纲/内容取舍.md`。代码里有它的名字不算数。
+
+## 2026-12-24 机器内存紧，后台的编译在会话空闲时被停掉
+
+- 现象：几个会话同时编译，32 GB 内存只剩 1 GB 多。放在后台的 `cargo test`、排队等锁的循环先后三次被 Claude Code 停掉，说是内存不足，任务本身没有错。
+- 原因：会话空闲（回合结束、只等后台任务）时，内存紧就会停后台命令；会话正在跑前台命令时没有被停过。
+- 做法：编译带 `-j 4`，开始前看空闲内存够不够 5 GB；后台任务跑着的时候用前台的等待循环（每次不超过 10 分钟）守着，不结束回合。被停了先看是不是内存，再从断的地方接着跑。
+
+## 2026-12-25 三个变更同时等着合回，互相的冲突要轮到自己才撞上
+
+- 现象：`compat-bridge`、`mod-worldgen`、`mod-fluids` 都做完了实现、各自和 main 合过、CI 都是绿的，排队等 `merge.lock`。规划会话把三个分支试着合到一起才发现：两两之间有 10 处冲突（client 的 `main.rs`、`hooks.rs`，`modapi/src/lib.rs`，`modtest` 的 `lib.rs` 和 `Cargo.toml`，world 的 `blocks.rs`、`builder.rs`）；另有一处 git 不报冲突：`mod-worldgen` 给 client 加了可选依赖 `modtest`，`mod-fluids` 把 `modtest` 从 dev-dependencies 挪进 dependencies，自动合并后 `[dependencies]` 里有两条 `modtest`，cargo 直接拒绝解析。照原来的走法，第二个、第三个变更要等前一个合回、轮到自己合 main 时才一个一个撞上，每撞一次重跑一遍全量。
+- 原因：每个分支只和 main 合，分支和分支之间没合过；各自的 CI 只证明"我加 main"能过。几个会话都会改的那几个文件（`docs/冲刺.md`「几个会话同时做时的规矩」里列着）正是冲突的地方。
+- 做法：有两个以上的变更同时等着合回时，先做一次不推送的试合并找冲突：`git merge-tree --write-tree --name-only origin/main <分支>` 能不落盘地试算；要编译就在一个空着的 worktree 里 `git switch --detach origin/main` 后依次 `git merge --no-ff` 各分支，解完 `cargo build --release --workspace --locked`。合并顺序定下来以后，排在后面的变更把排在前面的分支顶端先合进自己的分支、解掉冲突，在合并后的树上跑全量；前面的合回以后再 `git merge origin/main`，用 `git diff --stat <跑过全量的提交> HEAD -- crates mods shaders rules tools Cargo.toml Cargo.lock .github` 看代码有没有变。代码没变时能不能不重跑全量，照 CLAUDE.md 是要重跑的；这一次没重跑，是用户 2026-12-25 00:52 只给这次交付的放宽。清单文件（`Cargo.toml`）两边都动过的，合并后跑一次 `cargo metadata --locked`，重复的键只有它报得出来。
+
+## 2026-12-25 编译时没有 JDK 25，编出来的客户端不带兼容桥的 Java 那一半
+
+- 现象：规划会话在一个旧 worktree 里编合并后的 release 客户端，编完才把 `run/java-home.txt` 和两个 jar 复制过去，跑兼容桥的三个视图全部退出码 1，报"没有方块 mcwtrpdoors:…"。日志开头有一行"这些模组 jar 要 Java 25 才能跑，跳过……这份程序编的时候没有 JDK 25，不带兼容桥的 Java 那一半"。
+- 原因：`crates/jvmbridge/build.rs` 在编译时找 JDK 25（环境变量 `RMC_JAVA_HOME`、`JAVA_HOME`，再是 `run/java-home.txt`），找不到只给一条 `cargo:warning`，照样编得过，Java 那一半不编进去；这条警告混在 client 的一片警告里没看见。`run/java-home.txt` 不存在时 build.rs 不盯着它，所以编完再放，cargo 也不会重编 `jvmbridge`。新 worktree 要复制的运行文件，CLAUDE.md 列的是 `run/presets/上次.json`、`run/mods/`、`shaders/vanilla/` 三样，没有它。
+- 做法：要跑兼容桥的 worktree，第一次编译之前就把 `run/java-home.txt` 复制过去（内容是 JDK 25 的目录，现在是 `rust-mc-wt\jdk\jdk-25.0.5.1+2`）。编完才放的，先 `cargo clean -p jvmbridge --release`（debug 的不带 `--release`）再编。兼容桥的视图报"没有方块""没有物品"时，先看日志开头有没有这一行，再去怀疑代码。

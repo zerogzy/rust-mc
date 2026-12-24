@@ -98,10 +98,12 @@ fn penguin_of(built: &Built) -> Kind {
     built.entities.iter().find(|t| t.spec.name == PENGUIN).map(|t| t.kind).expect("启动后注册了企鹅类型")
 }
 
-// waddles / 自然生成 / 寒冷带的名单多了企鹅
+// waddles / 自然生成 / 寒冷带的名单多了企鹅；mod-worldgen / 生成项的群系修改器 / Waddles 的修改器不受影响
 #[test]
 fn cold_band_list_gains_penguin() {
+    let log = world::log::Capture::start();
     let built = boot();
+    assert!(!log.has("add_penguin_spawn"), "不应有关于 Waddles 群系修改器的警告：{:?}", log.lines());
     let k = penguin_of(&built);
     let table = built.spawns.as_ref().expect("有 Waddles jar 时应建出自然生成名单（群系修改器加了企鹅）");
     let mut want: Vec<(Kind, u32)> = builtin_locals(Band::Cold).to_vec();

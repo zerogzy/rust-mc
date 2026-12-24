@@ -1,5 +1,5 @@
 //! 测试模组 `rmc_test_ai`（openspec 变更 mod-entity-ai，design.md D12）：四种生物，只用 `modapi` 的接口写。
-//! 场景测试用 [`crate::install_test_mods_with`] 装它；client 的 `testmods` 特性也装它，给试玩视图用。
+//! 场景测试用 [`crate::install_test_mods_with`] 装它；client 的试玩视图 `--ui-test ai-play:*` 装带外观的 [`LOOK_MOD`]。
 //!
 //! | 类型 | 是什么 |
 //! |---|---|
@@ -15,8 +15,8 @@ use modapi::{
 
 pub static MOD: ModDef = ModDef { id: "rmc_test_ai", deps: &[], init };
 
-/// 同 [`MOD`]，四种生物另外登记了渲染器，外观借 Waddles 企鹅的模型层和贴图（所以要一起装 Waddles）。client 的 `testmods`
-/// 特性装这个。
+/// 同 [`MOD`]，四种生物另外登记了渲染器，外观借 Waddles 企鹅的模型层和贴图（所以要一起装 Waddles）。client 的
+/// 试玩视图装这个。
 pub static LOOK_MOD: ModDef = ModDef { id: "rmc_test_ai", deps: &["waddles"], init: init_with_looks };
 
 fn init_with_looks(r: &mut Registrar) {

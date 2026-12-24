@@ -5,6 +5,9 @@ edition.workspace = true
 
 [features]
 tracy = ["profile/tracy"]
+# 只给截图用：能装测试模组 rmc_test_g（`--ui-test worldgen:*`，mod-worldgen design.md D8）。发布的游戏不开。
+# modtest 本身是普通依赖（mod-fluids design.md D7），这个特性只管 RMC_TEST_JARS 那条路
+testmods = []
 
 [dependencies]
 image-webp = "0.2"
@@ -16,6 +19,7 @@ earth = { path = "../earth" }
 assets.workspace = true
 sim.workspace = true
 modlist = { path = "../modlist" }
+jvmbridge = { path = "../jvmbridge" }
 # 模组的客户端扩展点接口（mod-client-ui D1）：client 实现其中的画图接口、玩家数据、容器界面
 modapi = { path = "../modapi" }
 modjar.workspace = true
@@ -33,9 +37,8 @@ serde_json.workspace = true
 zip.workspace = true
 png.workspace = true
 rayon.workspace = true
-
-[dev-dependencies]
-# 测试模组 rmc_test_a、rmc_test_b（design.md D13：用到它们的测试在子进程里跑，见 testkit::with_test_mods）
+# 测试模组：测试用 rmc_test_a、rmc_test_b（design.md D13，在子进程里跑，见 testkit::with_test_mods）；游戏里只有
+# `--ui-test fluids*` 装 rmc_test_fluid（mod-fluids design.md D7）
 modtest = { path = "../modtest" }
 
 [target.'cfg(windows)'.dependencies]

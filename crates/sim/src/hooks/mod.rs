@@ -27,12 +27,17 @@ pub(crate) mod damage;
 pub use damage::{DamageBus, DeathSource, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingIncomingDamage};
 mod ext;
 mod entity;
+mod fluid;
 mod menus;
+mod worldgen;
 /// 模组配置（mod-config-commands）。
 pub mod config;
 /// 模组指令（mod-config-commands）。
 pub mod command;
 mod placement;
+mod data;
+pub use data::DataTypes;
+pub(crate) use data::installed as installed_data;
 
 // ---------------- 模组 ----------------
 
@@ -85,6 +90,8 @@ pub struct Registrar<'e> {
     item_behaviors: Vec<(u16, Box<dyn crate::item_behavior::ItemBehaviour>)>,
     /// 模组注册的方块实体类型，按注册顺序（mod-item-blockentity design.md D4）。
     block_entities: Vec<(Identifier, crate::block_entity::BlockEntityType)>,
+    /// 模组登记的地物类型（mod-worldgen design.md D1，见 `worldgen.rs`）。
+    feature_types: Vec<(Identifier, world::worldgen::FeatureCodec)>,
 }
 
 /// 注册过的方块：完整 id 和编号（原版、老模块先注册，模组注册时编号已经定了，不用延迟解析，design.md D4）。
@@ -111,6 +118,15 @@ impl Registrar<'_> {
         self.seq += 1;
     }
 
+    /// 给方块注册不同名的方块物品 `<模组 id>:<path>`（`DeferredRegister.Items#registerBlockItem(name, block)`）。
+    pub fn block_item_named(&mut self, path: &str, block: BlockKey, props: ItemProps) -> ItemKey {
+        if block == BlockKey::NONE {
+            return ItemKey::NONE;
+        }
+        let Some(id) = self.own_id("物品", path) else { return ItemKey::NONE };
+        self.add_item(id, &props, Some(block.default))
+    }
+
     /// 游戏的规则目录。
     pub fn rules_dir(&self) -> &Path {
         &self.env.rules_dir
@@ -121,7 +137,14 @@ impl Registrar<'_> {
     pub fn block(&mut self, path: &str, props: BlockProps, behavior: impl BlockBehaviour) -> BlockKey {
         let Some(id) = self.own_id("方块", path) else { return BlockKey::NONE };
         let b = self.content.get_or_insert_with(Builder::vanilla);
-        match b.block_lit(id, &props, &mut |s| (crate::behavior::shapes_of(&behavior, s), behavior.get_light_dampening(s), behavior.get_fluid_state(s).bits())) {
+        let light = props.light;
+        let state = &mut |s: &world::blocks::StateView| world::blocks::StateInfo {
+            shapes: crate::behavior::shapes_of(&behavior, s),
+            dampen: behavior.get_light_dampening(s),
+            light: behavior.get_light_emission(s).unwrap_or(light),
+            fluid: behavior.get_fluid_state(s).bits(),
+        };
+        match b.block_with(id, &props, state) {
             Ok(default) => {
                 b.flag_states(default, world::blocks::flag::ANALOG, &mut |s| behavior.has_analog_output_signal(s));
                 let block = b.registry().state(default).block;
@@ -263,7 +286,7 @@ impl Registrar<'_> {
     }
 
     /// `<模组 id>:<path>`；路径不合法时记下错误（带模组 id 和路径）。
-    fn own_id(&mut self, what: &str, path: &str) -> Option<Identifier> {
+    pub(crate) fn own_id(&mut self, what: &str, path: &str) -> Option<Identifier> {
         match Identifier::of(self.mod_id, path) {
             Ok(id) => Some(id),
             Err(e) => {
@@ -276,11 +299,11 @@ impl Registrar<'_> {
 
 impl BlockKey {
     /// 注册失败时返回的键（下标 0 是空气，不会是模组方块）。
-    const NONE: BlockKey = BlockKey { id: Identifier::AIR, block: 0, default: world::AIR };
+    pub const NONE: BlockKey = BlockKey { id: Identifier::AIR, block: 0, default: world::AIR };
 }
 
 impl ItemKey {
-    const NONE: ItemKey = ItemKey { id: Identifier::AIR, item: world::AIR };
+    pub const NONE: ItemKey = ItemKey { id: Identifier::AIR, item: world::AIR };
 }
 /// `Identifier.isValidNamespace`（`world::id`），另外不许空（原版的空命名空间会被当成 `minecraft`，模组不能这样）。
 fn valid_id(id: &str) -> bool {
@@ -333,6 +356,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
         entities: Default::default(),
         item_behaviors: Vec::new(),
         block_entities: Vec::new(),
+        feature_types: Vec::new(),
     };
     world::blocks::during_init(|| {
         // 框架内的遗留处理器排在所有模组前面（模组位置 -1）
@@ -377,6 +401,8 @@ pub struct Built {
     pub item_behaviors: Vec<Option<Box<dyn crate::item_behavior::ItemBehaviour>>>,
     /// 模组的方块实体类型（mod-item-blockentity design.md D4）。
     pub block_entities: crate::block_entity::Table,
+    /// 模组的地物表；没有地物、也没有删掉自带矿时是 None（mod-worldgen design.md D2）。
+    pub worldgen: Option<std::sync::Arc<world::worldgen::Table>>,
 }
 
 /// 和 [`build`] 一样检查、初始化，另外按"原版 → 老模块 → 模组列表的顺序"建好注册表（不装）。数据文件从全局的模组 jar 表读。
@@ -420,7 +446,8 @@ pub fn build_all_in(mods: &[&ModDef], env: &Env, jars: &modjar::Jars) -> Result<
         item_behaviors[i as usize] = Some(f);
     }
     let block_entities = crate::block_entity::Table::build(&r.block_entities, &registry)?;
-    Ok(Built { hooks: r.hooks, registry, behaviors, entities, spawns, item_behaviors, block_entities })
+    let worldgen = worldgen::table(&r.feature_types, &registry, jars);
+    Ok(Built { hooks: r.hooks, registry, behaviors, entities, spawns, item_behaviors, block_entities, worldgen })
 }
 
 impl Built {
@@ -431,11 +458,15 @@ impl Built {
         crate::item_behavior::install(self.item_behaviors)?;
         crate::block_entity::install(self.block_entities)?;
         crate::effect::install(&self.hooks)?;
+        data::install(self.hooks.data_types())?;
         if !self.entities.is_empty() {
             crate::mob::types::install(self.entities)?;
         }
         if let Some(s) = self.spawns {
             crate::mob::types::install_spawns(s)?;
+        }
+        if let Some(t) = self.worldgen {
+            world::worldgen::install(t)?;
         }
         Ok(self.hooks)
     }

@@ -1231,8 +1231,9 @@ impl Edits<'_> {
             return crate::timber::drops(id, b, luck).into_iter().collect();
         }
         let near: Vec<BlockId> = (-1..=1).map(|d| self.get(p + IVec3::new(0, d, 0))).collect();
+        let radius = self.blast;
         let lv = &mut *self.lv;
-        let mut out = rules().drops(Loot { block: id, tool, above: &|d| near.get((d + 1) as usize).copied().unwrap_or(AIR), random: &mut || lv.float() as f64 });
+        let mut out = rules().drops_exploded(Loot { block: id, tool, above: &|d| near.get((d + 1) as usize).copied().unwrap_or(AIR), random: &mut || lv.float() as f64 }, radius);
         crate::food::fd::extra_drops(id, tool, &mut || lv.float() as f64, &mut out);
         if title != 0 {
             out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title);
@@ -1528,6 +1529,8 @@ impl Edits<'_> {
     /// 带对方块的影响（`Level.ExplosionInteraction`，mod-effects-particles design.md D8）。
     pub fn explode_with(&mut self, c: DVec3, power: f32, loud: f32, interaction: crate::hooks::ExplosionInteraction) {
         use crate::hooks::ExplosionInteraction as I;
+        // 26.3 只有 `DESTROY_WITH_DECAY` 带 `EXPLOSION_RADIUS`（mod-recipes-loot design.md D5）
+        let radius = matches!(interaction, I::Block | I::Mob).then_some(power);
         let r = reg();
         let mut hit: Set<IVec3> = Default::default();
         // 不动方块的不用算打到哪些格
@@ -1577,15 +1580,19 @@ impl Edits<'_> {
                 self.prime(p, id, f);
                 continue;
             }
+            self.blast = radius;
             let mut list = self.drops(p, id, Stack::named("iron_pickaxe", 1));
+            self.blast = None;
             if self.lv.hooks.has::<crate::hooks::BlockDrops>() {
                 let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, actor: None };
                 self.fire::<crate::hooks::BlockDrops>(&mut ev);
                 list = ev.drops;
             }
+            // jar 的表自己写了爆炸条件，不再统一衰减一次
+            let decay = radius.is_some() && !rules().has_jar_block_loot(id);
             for mut s in list {
                 // ApplyExplosionDecay：每个按 1/威力 的概率留下
-                if matches!(interaction, I::Block | I::Mob) {
+                if decay {
                     s.count = (0..s.count).filter(|_| self.float() <= 1.0 / power).count() as _;
                     if s.count == 0 {
                         continue;
@@ -1676,8 +1683,8 @@ impl Edits<'_> {
         if was_lit {
             be.data[0] -= 1;
         }
-        let out = be.items[0].and_then(|s| rules().smelt_in(reg().block(id).name, s.id));
-        let fits = out.filter(|o| be.items[2].is_none_or(|s| s.id == o.0 && s.count < s.max()));
+        let out = be.items[0].and_then(|s| rules().cook_in(reg().block(id).name, s.id));
+        let fits = out.filter(|o| be.items[2].is_none_or(|s| s.id == o.0.id && s.count as u16 + o.0.count as u16 <= s.max() as u16));
         if be.data[0] > 0 || be.items[1].is_some() && be.items[0].is_some() {
             if be.data[0] == 0 && fits.is_some() {
                 let fuel = be.items[1].unwrap();
@@ -1701,7 +1708,7 @@ impl Edits<'_> {
                         }
                         be.items[0] = s.with(s.count - 1);
                         let n = be.items[2].map_or(0, |x| x.count);
-                        be.items[2] = Some(Stack::new(o, n + 1));
+                        be.items[2] = Some(Stack { count: n + o.count, ..o });
                         dirty = true;
                     }
                 }
@@ -1732,7 +1739,7 @@ impl Edits<'_> {
                 if lit {
                     be.data[i] += 1;
                     if be.data[i] >= be.total[i] {
-                        done.push(rules().campfire(s.id).map_or(s, |o| Stack::new(o.0, 1)));
+                        done.push(rules().campfire_cook(s.id).map_or(s, |o| o.0));
                         be.items[i] = None;
                     }
                 } else {

@@ -1961,13 +1961,14 @@ impl Interact {
                         pick_fluid(&*e, from, dir, range, true)
                     }
                     "water_bucket" | "lava_bucket" => hit,
+                    n if world::reg().mod_bucket(n).is_some() => hit,
                     _ => return Some(Did::Pass),
                 };
                 let Some(h) = source else { return Some(Did::Pass) };
                 if s.name() == "teapot" {
                     return Some(if e.teapot_scoop(h.pos, &mut hand) { Did::Done } else { Did::Pass });
                 }
-                if s.name().ends_with("bucket") || s.name() == "glass_bottle" {
+                if s.name().ends_with("bucket") || s.name() == "glass_bottle" || world::reg().mod_bucket(s.name()).is_some() {
                     return Some(if e.use_bucket(h.pos, h.normal, &mut hand) { Did::Done } else { Did::Pass });
                 }
                 let u = Use { pos: h.pos + IVec3::Y, ..make(h) };

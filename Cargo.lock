@@ -420,6 +420,7 @@ dependencies = [
  "glam",
  "image-webp",
  "jobs",
+ "jvmbridge",
  "modapi",
  "modjar",
  "modlist",
@@ -1405,6 +1406,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "jvmbridge"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "jni 0.21.1",
+ "libloading",
+ "modjar",
+ "modlist",
+ "modtest",
+ "serde_json",
+ "sim",
+ "world",
+ "zip",
+]
+
+[[package]]
 name = "kurbo"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1671,6 +1688,8 @@ dependencies = [
  "mcwwindows",
  "modapi",
  "modjar",
+ "png 0.17.16",
+ "serde_json",
  "sim",
  "waddles",
  "world",
