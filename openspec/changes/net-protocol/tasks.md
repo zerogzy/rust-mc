@@ -40,6 +40,6 @@
 - [x] 5.1 `计划.md`「架构」第 6 节加一句（单独提交），`README.md` 加一行。验证：只改这两处。
 - [x] 5.2 `联机拆分清单.md` 核对抽查后留在 `rust-mc-wt\demo\`。验证：抽 5 处对照代码无误。
 - [x] 5.3 自查一次：场景对照表写在 `review.md` 开头；通读 `git diff origin/main...HEAD`，找会崩、卡死、丢数据的。这几类返工，其余记 `debt.md`。验证：对照表条数和规格一样，每条有结论。
-- [ ] 5.4 `git merge origin/main`，推分支跑 CI，本机跑 `cargo test -p protocol -p net -j 6`，这时不拿 `merge.lock`。推之前看 `git log --stat origin/main..HEAD`。验证：两半在同一个提交上全过。
-- [ ] 5.5 拿 `merge.lock`，再合一次 main（代码有变就放锁重跑 5.4），归档，照 `docs/冲刺.md` 合回 main 并推送，删分支、锁、worktree。2026-12-25 22:00 到 2026-12-26 06:36 之间不合。验证：`git log --first-parent -1 origin/main` 是这次合并。
-- [ ] 5.6 收尾说明：性能数字、下一步拆游戏要注意什么、要用户定的事。验证：三样都有。
+- [x] 5.4 `git merge origin/main`，推分支跑 CI，本机跑 `cargo test -p protocol -p net -j 6`，这时不拿 `merge.lock`。推之前看 `git log --stat origin/main..HEAD`。验证：两半在同一个提交上全过。
+- [x] 5.5 拿 `merge.lock`，再合一次 main（代码有变就放锁重跑 5.4），归档，照 `docs/冲刺.md` 合回 main 并推送，删分支、锁、worktree。2026-12-25 22:00 到 2026-12-26 06:36 之间不合。验证：`git log --first-parent -1 origin/main` 是这次合并。
+- [x] 5.6 收尾说明：性能数字、下一步拆游戏要注意什么、要用户定的事。验证：三样都有。
