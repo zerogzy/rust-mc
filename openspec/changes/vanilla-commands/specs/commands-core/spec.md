@@ -146,7 +146,7 @@
 #### Scenario: 数字后缀和转义
 
 - **WHEN** 执行 `data merge storage x:y {a:1b,b:2s,c:3L,d:1.5f,e:2.5,f:true,g:'q"\'',h:[I;1,2],i:0x10}` 后读 `x:y`
-- **THEN** 得到 `{a:1b,b:2s,c:3L,d:1.5f,e:2.5d,f:1b,g:"q\"'",h:[I;1,2],i:16}`
+- **THEN** 得到 `{a:1b,b:2s,c:3L,d:1.5f,e:2.5d,f:1b,g:'q"\'',h:[I;1,2],i:16}`
 
 #### Scenario: 路径改写
 
@@ -218,7 +218,7 @@
 #### Scenario: fill 的几种方式
 
 - **WHEN** 执行 `fill 0 70 0 4 74 4 stone hollow` 和 `fill 0 70 0 4 74 4 glass replace stone`
-- **THEN** 分别返回 125 和 98；中间 3×3×3 是空气，外壳是玻璃；`fill 0 0 0 40 40 40 stone` 报 `commands.fill.toobig`
+- **THEN** 都返回 98（中间本来就是空气，不算改了）；中间 3×3×3 是空气，外壳是玻璃；`fill 0 0 0 40 40 40 stone` 报 `commands.fill.toobig`
 
 #### Scenario: 召唤和杀死
 
@@ -228,7 +228,7 @@
 #### Scenario: 时间
 
 - **WHEN** 时刻是 6000，执行 `time set 13000`、`time set noon`、`time add 1d`、`time query time`
-- **THEN** 时刻依次是 13000、6000、30000；最后一条返回 30000
+- **THEN** 时刻依次是 13000、30000（走到下一个正午）、54000；最后一条返回 54000
 
 #### Scenario: 天气
 
@@ -276,7 +276,7 @@ SHALL 有 `say`、`tellraw`、`title`（`title`、`subtitle`、`actionbar`、`ti
 #### Scenario: 文字组件
 
 - **WHEN** 玩家的 `t` 是 5，存储 `x:y` 是 `{n:"z"}`，执行 `tellraw @s ["a",{text:"b",color:"red"},{score:{name:"@s",objective:"t"}},{nbt:"n",storage:"x:y"},{selector:"@s"}]`
-- **THEN** 聊天栏多一行 `ab5zPlayer`，返回 1
+- **THEN** 聊天栏多一行 `ab5"z"Player`（没写 `interpret` 时字符串带引号），返回 1
 
 #### Scenario: say
 

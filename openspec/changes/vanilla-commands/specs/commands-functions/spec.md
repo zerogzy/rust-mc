@@ -59,7 +59,7 @@ SHALL 先读装着的模组 jar 的 `data/<命名空间>/function/**.mcfunction`
 #### Scenario: 没有这个函数
 
 - **WHEN** 执行 `function t:nope` 和 `function #t:nope`
-- **THEN** 分别报 `arguments.function.unknown`、`arguments.function.tag.unknown`
+- **THEN** 分别报 `arguments.function.unknown`、`commands.function.scheduled.no_functions`（原版的 `getTag` 对没有的标签给空列表）
 
 ### Requirement: return
 
