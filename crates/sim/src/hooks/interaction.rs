@@ -3,7 +3,7 @@
 //! 名字、字段、取消和修改的语义照 NeoForge 26.3：类型名照类名，字段名照 getter 去掉 `get` 改成蛇形。
 //! 订阅还是 `Registrar::on::<E>(优先级, 处理器)`；每个触发点先看 `hooks.has::<E>()`，没人订阅就不建事件。
 
-use super::{Actor, Attachments, Cancel, Cmd};
+use super::{Actor, Attachments, Cancel, Cmd, DeathSource, Living, LivingDamagePost, LivingDeath};
 use crate::item::Stack;
 use crate::level::{Level, View};
 use crate::mob::Mob;
@@ -39,38 +39,6 @@ pub struct BreakSpeed<'a> {
     /// 一开始等于 `original_speed`；游戏用改过的值算进度。
     pub new_speed: f32,
     pub cancel: bool,
-}
-
-/// 玩家真的受了伤、血扣完以后（NeoForge `LivingDamageEvent.Post`）。最迟在受伤后的下一刻结束之前触发；
-/// 一刻里受了几次伤就按先后触发几次。不能取消。这次只对玩家。
-pub struct LivingDamagePost<'a> {
-    pub actor: &'a Actor<'a>,
-    pub source: Cause,
-    /// 实际扣掉的血量。
-    pub new_damage: f32,
-}
-
-/// 死的是谁。
-#[derive(Clone, Copy)]
-pub enum Living<'a> {
-    Player(&'a Actor<'a>),
-    Mob(&'a Mob),
-}
-
-/// 死因。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DeathSource {
-    /// 玩家：最后一次伤害的原因（没有记录时是魔法）。
-    Damage(Cause),
-    /// 生物：是不是玩家杀的。
-    Mob { by_player: bool },
-}
-
-/// 玩家或生物死的时候（NeoForge `LivingDeathEvent`）：生物的在它的掉落事件之前；玩家的最迟在死亡后的下一刻结束之前，
-/// 排在致死那一下的受伤事件之后、重生事件之前。这次不能取消。生物那一侧触发的上下文读不到附件和方块实体。
-pub struct LivingDeath<'a> {
-    pub entity: Living<'a>,
-    pub source: DeathSource,
 }
 
 /// 玩家死后重生（NeoForge `PlayerEvent.Clone`）：新玩家建好、附件按"死后保留"筛过之后，最迟在重生后的第一刻结束之前。
@@ -125,8 +93,6 @@ macro_rules! cancel {
     ($($ty:ty),*) => { $(impl Cancel for $ty { fn cancelled(&self) -> bool { self.cancel } })* };
 }
 cancel!(EntityInteract<'_>, AttackEntity<'_>, BreakSpeed<'_>, ItemToss<'_>);
-impl Cancel for LivingDamagePost<'_> {}
-impl Cancel for LivingDeath<'_> {}
 impl Cancel for PlayerClone<'_> {}
 impl Cancel for ItemEntityPickupPre<'_> {}
 impl Cancel for ItemEntityPickupPost<'_> {}
@@ -156,19 +122,21 @@ impl Life {
 /// 每刻调一次，排在玩家每刻事件之前：`hurts` 是从 `Player::hurts` 取走的这一刻的受伤记录。
 /// 先后是受伤（每条一次）→ 死亡（上一刻活着、这一刻不活着）→ 重生（有 `Life::respawned` 留下的旧玩家）。
 /// 返回交出的命令，由调用方执行（client 的 `hooks::apply`、`modtest::Game::apply`）。没人订阅时不建事件。
-pub fn life_events(lv: &mut Level, view: &dyn View, life: &mut Life, actor: &Actor, hurts: Vec<(Cause, f32)>) -> Vec<Cmd> {
+pub fn life_events(lv: &mut Level, view: &dyn View, life: &mut Life, actor: &Actor, hurts: Vec<(Cause, f32, f32)>) -> Vec<Cmd> {
     let mut cmds = Vec::new();
     // 死因：这一刻最后一次伤害的原因；没有记录（直接把血量改成 0 的路径）用魔法
     let last = hurts.last().map_or(Cause::Magic, |h| h.0);
     if lv.hooks.has::<LivingDamagePost>() {
-        for (source, new_damage) in hurts {
-            cmds.extend(lv.fire::<LivingDamagePost>(view, &mut LivingDamagePost { actor, source, new_damage }));
+        for (source, new_damage, original_damage) in hurts {
+            cmds.extend(lv.fire::<LivingDamagePost>(view, &mut LivingDamagePost { entity: Living::Player(actor), source, original_damage, new_damage }));
         }
     }
     let alive = actor.player.alive();
-    // 上一刻活着、这一刻不活着才算死；刚进世界（None）只记下来，读进一个已经死了的存档不触发
-    if life.was_alive == Some(true) && !alive {
-        cmds.extend(lv.fire::<LivingDeath>(view, &mut LivingDeath { entity: Living::Player(actor), source: DeathSource::Damage(last) }));
+    // 上一刻活着、这一刻不活着才算死；刚进世界（None）只记下来，读进一个已经死了的存档不触发。
+    // 受伤时已经当场触发过的（`Player::hurt_in`）不再触发；走到这里才触发的取消不了
+    if life.was_alive == Some(true) && !alive && !actor.player.death_told {
+        let mut ev = LivingDeath { entity: Living::Player(actor), source: DeathSource::Damage(last), cancel: false, set_health: None };
+        cmds.extend(lv.fire::<LivingDeath>(view, &mut ev));
     }
     life.was_alive = Some(alive);
     if let Some((original_pos, original)) = life.reborn.take() {

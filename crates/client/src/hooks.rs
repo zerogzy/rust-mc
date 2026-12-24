@@ -41,9 +41,10 @@ pub fn load_with(rules: &Path, only: Option<&[&str]>, java: &jvmbridge::Options)
     modjar::install(jars)?;
     let env = sim::hooks::Env { rules_dir: rules.to_path_buf() };
     // 选中的模组后面接兼容桥装的 Java 模组（compat-bridge design.md D2）；流体的展示和试玩视图再另外装测试流体
-    // （mod-fluids design.md D7），平常启动没有
+    // （mod-fluids design.md D7），生物试玩视图装测试生物（mod-entity-ai design.md D12），平常启动没有
     let mut extra = bridged;
     extra.extend_from_slice(crate::fluid_play::test_mods());
+    extra.extend_from_slice(crate::play_ai::test_mods());
     let hooks = modlist::start_with(only, &extra, &env)?;
     modjar::get().warn_wanted(hooks.jar_resources());
     // 只在启动时调一次；再调（不会发生）就留着第一次的
@@ -103,7 +104,7 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
                 }
             }
             Cmd::Damage(d) if d > 0.0 => {
-                p.hurt(sim::vitals::Cause::Magic, d);
+                p.hurt_in(&Sight(&*w), sim::vitals::Cause::Magic, d);
                 settle_death(p, inv, lv);
             }
             Cmd::Fire(secs) if secs > 0 => p.vitals.fire = p.vitals.fire.max(secs.saturating_mul(20)),
@@ -177,6 +178,11 @@ pub fn settle_death(p: &Player, inv: &mut Inventory, lv: &mut Level) {
 
 /// 把 `lv.events` 里的命令取出来执行，别的事件留着、顺序不变。
 pub fn drain(p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
+    // 玩家受伤、死亡事件交出的命令（mod-entity-ai design.md D9）
+    let hurt = p.take_bus_cmds();
+    if !hurt.is_empty() {
+        apply(hurt, p, inv, w, lv, note);
+    }
     // 方块命令执行时引起的事件只会再交出玩家命令（方块命令在 Edits 里就做掉了），所以最多两轮
     while lv.events.iter().any(|e| matches!(e, Ev::Cmd(_))) {
         let mut cmds = Vec::new();
@@ -389,13 +395,17 @@ pub fn attack_entity(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inven
 /// 按受伤 → 死亡 → 重生触发，交出的命令当场执行。重生时 `Controller::respawn` 已经把旧玩家记进 `life`。
 pub fn life_tick(life: &mut sim::hooks::Life, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
     let hurts = std::mem::take(&mut p.hurts);
-    let cmds = {
+    // 受伤时当场触发的事件（受伤前、扣血前、死亡）交出的命令排在前面（mod-entity-ai design.md D9）
+    let mut cmds = p.take_bus_cmds();
+    cmds.extend({
         let who = actor(p, inv);
         sim::hooks::life_events(lv, &Sight(&*w), life, &who, hurts)
-    };
+    });
     if !cmds.is_empty() {
         apply(cmds, p, inv, w, lv, note);
     }
+    // 命令可能换了手上的东西、附件，做完再同步给下一次受伤用
+    p.sync_bus(lv, inv.selected_stack(), inv.offhand, inv.armor);
 }
 
 /// 客户端到服务端的消息送达（design.md D12）：每刻在 [`life_tick`] 之后、[`player_tick`] 之前调，经

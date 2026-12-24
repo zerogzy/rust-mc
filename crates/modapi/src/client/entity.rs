@@ -13,6 +13,7 @@
 
 use super::model::{LayerDefinition, ModelLayerLocation, ModelPart};
 use crate::{Hooks, Identifier, Registrar};
+use sim::mob::Mob;
 use sim::mob::types::EntityKey;
 
 /// 每帧填给模型和渲染器的状态（照 `LivingEntityRenderState`）。角度是度，和原版一样。
@@ -41,6 +42,47 @@ pub struct LivingEntityRenderState {
     pub is_in_water: bool,
     /// 自定义名字（引擎现在没有命名牌，永远是 None）。
     pub custom_name: Option<String>,
+    /// 模组自己的值（对应 `LivingEntityRenderState` 子类加的字段），[`EntityRenderer::extract_render_state`] 里放。
+    pub data: RenderData,
+}
+
+/// 渲染状态里模组自己的值，按类型存、同一种类型只有一个（openspec 变更 mod-entity-ai，design.md D10）。
+#[derive(Clone, Debug, Default)]
+pub struct RenderData(Vec<std::sync::Arc<dyn RenderValue>>);
+
+/// 能放进 [`RenderData`] 的值；满足条件的类型自动实现。
+pub trait RenderValue: std::any::Any + std::fmt::Debug + Send + Sync {
+    #[doc(hidden)]
+    fn as_any(&self) -> &dyn std::any::Any;
+    #[doc(hidden)]
+    fn same(&self, o: &dyn std::any::Any) -> bool;
+}
+
+impl<T: PartialEq + std::fmt::Debug + Send + Sync + 'static> RenderValue for T {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn same(&self, o: &dyn std::any::Any) -> bool {
+        o.downcast_ref::<T>() == Some(self)
+    }
+}
+
+impl RenderData {
+    /// 放一个值，换掉同类型的旧值。
+    pub fn set<T: RenderValue>(&mut self, value: T) {
+        self.0.retain(|v| !(**v).as_any().is::<T>());
+        self.0.push(std::sync::Arc::new(value));
+    }
+    /// 取这种类型的值；没放过是 None。
+    pub fn get<T: 'static>(&self) -> Option<&T> {
+        self.0.iter().find_map(|v| (**v).as_any().downcast_ref())
+    }
+}
+
+impl PartialEq for RenderData {
+    fn eq(&self, o: &Self) -> bool {
+        self.0.len() == o.0.len() && self.0.iter().all(|a| o.0.iter().any(|b| (**a).same((**b).as_any())))
+    }
 }
 
 /// `EntityModel<S>`：一棵零件树和每帧摆姿势。
@@ -55,6 +97,8 @@ pub trait EntityModel: Send + 'static {
 pub trait EntityRenderer: Send + 'static {
     /// 会用到的贴图（`命名空间:textures/….png`），加载时一次读进图集（design.md Non-Goals 14）。
     fn textures(&self) -> Vec<Identifier>;
+    /// 子类重写的 `extractRenderState(entity, state, partialTick)`：引擎填完自己的字段以后调，把实体的字段放进 `state.data`。
+    fn extract_render_state(&mut self, _mob: &Mob, _state: &mut LivingEntityRenderState, _partial_tick: f32) {}
     /// `getTextureLocation(state)`。
     fn get_texture_location(&self, state: &LivingEntityRenderState) -> Identifier;
     /// 这一帧用哪个模型（`AgeableMobRenderer`：幼体给幼体的）。
@@ -66,6 +110,9 @@ pub trait EntityRenderer: Send + 'static {
 /// 选贴图的函数。
 pub type TextureFn = Box<dyn Fn(&LivingEntityRenderState) -> Identifier + Send>;
 
+/// 填渲染状态的函数（`extractRenderState`）。
+pub type ExtractFn = Box<dyn Fn(&Mob, &mut LivingEntityRenderState, f32) + Send>;
+
 /// `AgeableMobRenderer`：成体、幼体各一个模型。
 pub struct AgeableMobRenderer<M: EntityModel> {
     pub adult: M,
@@ -73,18 +120,29 @@ pub struct AgeableMobRenderer<M: EntityModel> {
     pub shadow_radius: f32,
     textures: Vec<Identifier>,
     texture: TextureFn,
+    extract: Option<ExtractFn>,
 }
 
 impl<M: EntityModel> AgeableMobRenderer<M> {
     /// `new AgeableMobRenderer(context, adultModel, babyModel, shadowRadius)`，加上要声明的贴图和 `getTextureLocation`。
     pub fn new(adult: M, baby: M, shadow_radius: f32, textures: Vec<Identifier>, texture: impl Fn(&LivingEntityRenderState) -> Identifier + Send + 'static) -> Self {
-        Self { adult, baby, shadow_radius, textures, texture: Box::new(texture) }
+        Self { adult, baby, shadow_radius, textures, texture: Box::new(texture), extract: None }
+    }
+    /// 子类重写的 `extractRenderState`：把实体的字段放进 `state.data`。
+    pub fn extract(mut self, f: impl Fn(&Mob, &mut LivingEntityRenderState, f32) + Send + 'static) -> Self {
+        self.extract = Some(Box::new(f));
+        self
     }
 }
 
 impl<M: EntityModel> EntityRenderer for AgeableMobRenderer<M> {
     fn textures(&self) -> Vec<Identifier> {
         self.textures.clone()
+    }
+    fn extract_render_state(&mut self, mob: &Mob, state: &mut LivingEntityRenderState, partial_tick: f32) {
+        if let Some(f) = &self.extract {
+            f(mob, state, partial_tick);
+        }
     }
     fn get_texture_location(&self, state: &LivingEntityRenderState) -> Identifier {
         (self.texture)(state)
