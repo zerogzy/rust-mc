@@ -58,6 +58,12 @@ mod scenario_mcwwindows;
 #[cfg(test)]
 mod scenario_item_behavior;
 #[cfg(test)]
+mod scenario_item_actions_eat;
+#[cfg(test)]
+mod scenario_item_actions_pilots;
+#[cfg(test)]
+mod scenario_item_actions_use;
+#[cfg(test)]
 mod scenario_ls_spooky_foods;
 mod play_eat;
 mod play_effects;
@@ -129,6 +135,7 @@ mod tint;
 mod things;
 mod blockitem;
 mod be_play;
+mod action_play;
 mod player_model;
 mod parkour;
 mod realcam;
@@ -444,6 +451,8 @@ struct App {
     effects_play: Option<play_effects::EffectsPlay>,
     /// 柜台试玩（`--ui-test item-be-play:<open|dig>`，见 `be_play.rs`）走到哪一步。
     be_play: Option<be_play::BePlay>,
+    /// 物品使用试玩（`--ui-test item-actions-play:*`，见 `action_play.rs`）走到哪一步。
+    action_play: Option<action_play::ActionPlay>,
     /// 交互试玩（`--ui-test interaction-play:*`，mod-interaction-events）走到哪一步。
     inter_play: Option<interaction_play::Play>,
     /// 家具的测试场景：过一会儿打开哪个界面。
@@ -1152,6 +1161,8 @@ impl App {
                 m if m.starts_with("effects-play:") => self.effects_play_start(&m["effects-play:".len()..]),
                 // 柜台试玩（mod-item-blockentity 5.4）：item-be-play:<open|dig>
                 m if m.starts_with("item-be-play:") => self.be_play_start(&m["item-be-play:".len()..]),
+                // 物品使用试玩（mod-item-actions 7.1）：item-actions-play:<hammer|tooltip>
+                m if m.starts_with("item-actions-play:") => self.action_play_start(&m["item-actions-play:".len()..]),
                 // 交互试玩（mod-interaction-events 10.6）：interaction-play:<carry|hit|toss>
                 m if m.starts_with("interaction-play:") => self.interaction_play_start(&m["interaction-play:".len()..]),
                 // 全部方块各放一个（每种一格，隔一格），检查形状用。
@@ -1292,11 +1303,12 @@ impl App {
         self.eat_play();
         self.effects_play();
         self.be_play();
+        self.action_play();
         self.interaction_play();
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.inter_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.action_play.is_none() && self.inter_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
             && self.camera.ticks >= if self.args.out.is_some() { 60 } else { 40 }
@@ -4638,6 +4650,7 @@ impl App {
                     || self.eat_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.effects_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.be_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.action_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.inter_play.as_ref().is_some_and(|p| p.errors > 0)
                 {
                     std::process::exit(1);
@@ -7354,6 +7367,7 @@ fn main() {
         eat_play: None,
         effects_play: None,
         be_play: None,
+        action_play: None,
         inter_play: None,
         home_open: None,
         jitter_index: 0,

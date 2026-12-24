@@ -20,7 +20,7 @@
 //! 没移植：`hasAnalogOutputSignal` / `getAnalogOutputSignal`（比较器）、`StorageTileEntity` 的物品能力（漏斗）、
 //! 战利品表填箱子、自定义名字（Non-Goals 6、7、8、9）。
 
-use modapi::{BlockBehaviour, BlockCtx, BlockEntityType, BlockId, BlockKey, BlockProps, Box6, Hit, IVec3, Identifier, InteractionResult, PlaceCtx, Player, Property, Registrar, Slot, StateView, reg};
+use modapi::{BlockBehaviour, BlockCtx, BlockEntityType, BlockId, BlockKey, BlockProps, Box6, Hit, IVec3, Identifier, InteractionResult, PlaceCtx, Player, Property, Registrar, Rotation, Slot, StateView, reg};
 
 /// `Direction` 的方向编号到名字（`sim::place` 的编号：东、西、上、下、南、北）。
 const DIR_NAMES: [&str; 6] = ["east", "west", "up", "down", "south", "north"];
@@ -110,6 +110,11 @@ pub fn storage_type(blocks: Vec<BlockKey>) -> BlockEntityType {
 pub struct Counter;
 
 impl BlockBehaviour for Counter {
+    /// `setValue(FACING, rotation.rotate(getValue(FACING)))`；`mirror` 没写，镜像时不变。
+    fn rotate(&self, state: BlockId, rotation: Rotation) -> BlockId {
+        reg().with(state, "facing", rotation.rotate(reg().get(state, "facing").unwrap_or("north")))
+    }
+
     /// `defaultBlockState().setValue(FACING, getHorizontalDirection())`。
     fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
         Some(reg().with(c.default, "facing", DIR_NAMES[c.horizontal_direction()]))
@@ -130,6 +135,10 @@ impl BlockBehaviour for Counter {
 pub struct StorageCounter;
 
 impl BlockBehaviour for StorageCounter {
+    fn rotate(&self, state: BlockId, rotation: Rotation) -> BlockId {
+        Counter.rotate(state, rotation)
+    }
+
     /// 手里是这个方块自己的物品时 `PASS`（照常放置）；否则打开这一格的容器（`openMenu`），`SUCCESS`。
     fn use_item_on(&self, c: &mut BlockCtx, stack: Slot, state: BlockId, pos: IVec3, _player: &Player, _hit: Hit) -> InteractionResult {
         if holding_self(stack, state) {
@@ -152,6 +161,10 @@ impl BlockBehaviour for StorageCounter {
 pub struct CupboardCounter;
 
 impl BlockBehaviour for CupboardCounter {
+    fn rotate(&self, state: BlockId, rotation: Rotation) -> BlockId {
+        Counter.rotate(state, rotation)
+    }
+
     fn use_item_on(&self, c: &mut BlockCtx, stack: Slot, state: BlockId, pos: IVec3, player: &Player, hit: Hit) -> InteractionResult {
         StorageCounter.use_item_on(c, stack, state, pos, player, hit)
     }

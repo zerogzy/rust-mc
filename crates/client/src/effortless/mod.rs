@@ -173,7 +173,7 @@ impl Snapshot {
     }
     /// SnapshotTransform：转、翻、挪。
     pub fn transform(&mut self, t: Transform) {
-        use world::turn::{mirror_state, rotate_state};
+        use sim::turn::{mirror_state, rotate_state};
         let c = DVec3::splat(0.5);
         for (p, id) in &mut self.ids {
             let m = p.as_dvec3() + 0.5;
