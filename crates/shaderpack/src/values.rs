@@ -8,6 +8,49 @@ use glam::{DVec3, Mat4, Vec3, Vec4};
 use std::collections::BTreeMap;
 use std::f32::consts::PI;
 
+/// 光照图的输入，原版的环境属性（LightmapRenderStateExtractor.java）。颜色是 sRGB 数值。
+#[derive(Clone, Copy, Debug)]
+pub struct LightMap {
+    pub sky_factor: f32,
+    /// 1.4 加闪烁
+    pub block_factor: f32,
+    pub block_tint: [f32; 3],
+    pub sky_color: [f32; 3],
+    pub ambient: [f32; 3],
+    pub night_color: [f32; 3],
+}
+
+impl Default for LightMap {
+    fn default() -> Self {
+        LightMap { sky_factor: 1.0, block_factor: 1.4, block_tint: [1.0, 0.85, 0.55], sky_color: [1.0; 3], ambient: [0.0; 3], night_color: [0.6; 3] }
+    }
+}
+
+impl LightMap {
+    /// 16×16 的 RGBA8，横着是方块光、竖着是天空光。照原版 26.3 assets/minecraft/shaders/core/lightmap.fsh，
+    /// 引擎没有的首领战变暗、黑暗效果不算。
+    pub fn texture(&self, night_vision: f32, brightness: f32) -> Vec<u8> {
+        let curve = |l: f32| l / (4.0 - 3.0 * l);
+        let base = Vec3::from(self.ambient).max(Vec3::from(self.night_color) * night_vision);
+        let mut out = Vec::with_capacity(1024);
+        for sky in 0..16 {
+            for block in 0..16 {
+                let (b, s) = (block as f32 / 15.0, sky as f32 / 15.0);
+                let mix = 0.9 * (2.0 * b - 1.0) * (2.0 * b - 1.0);
+                let block_color = Vec3::from(self.block_tint).lerp(Vec3::ONE, mix);
+                let c = base + Vec3::from(self.sky_color) * curve(s) * self.sky_factor + block_color * curve(b) * self.block_factor;
+                let c = c.clamp(Vec3::ZERO, Vec3::ONE);
+                let top = c.max_element();
+                let bright = if top > 0.0 { c * ((1.0 - (1.0 - top).powi(4)) / top) } else { c };
+                let c = c.lerp(bright, brightness).clamp(Vec3::ZERO, Vec3::ONE);
+                out.extend(c.to_array().map(|v| (v * 255.0 + 0.5) as u8));
+                out.push(255);
+            }
+        }
+        out
+    }
+}
+
 /// 引擎给的。默认值是"没有这个信息"时用的。
 #[derive(Clone, Debug)]
 pub struct Scene {
@@ -43,6 +86,12 @@ pub struct Scene {
     /// 0 空气 1 水 2 岩浆 3 细雪
     pub eye_in: i32,
     pub night_vision: f32,
+    pub light: LightMap,
+    /// 度，画星星用
+    pub star_angle: f32,
+    pub star_brightness: f32,
+    /// 晨昏的霞光，alpha 是浓淡
+    pub sunset: [f32; 4],
     pub min_y: i32,
     pub height: i32,
     pub logical_height: i32,
@@ -109,6 +158,10 @@ impl Default for Scene {
             eye_light: [0, 15],
             eye_in: 0,
             night_vision: 0.0,
+            light: LightMap::default(),
+            star_angle: 0.0,
+            star_brightness: 0.0,
+            sunset: [0.0; 4],
             min_y: 0,
             height: 256,
             logical_height: 256,

@@ -25,6 +25,8 @@ pub struct Pass {
     pub program: String,
     /// 读的时候哪些目标读副的那一张
     pub reads: Flipped,
+    /// 这个阶段里前面的程序翻过哪些目标；`texture.<阶段>.<目标>` 给的 PNG 对它们不再顶替
+    pub turned: BTreeSet<u32>,
     /// 次序就是片元输出的次序；`final` 写屏幕，是空的
     pub writes: Vec<Write>,
     /// 跑之前要生成 mipmap 的目标，生成在正在读的那一张上
@@ -168,6 +170,10 @@ pub struct FramePlan {
     pub shadow_swaps: Vec<u32>,
     /// 几何体 → 程序的路径；一个能用的都没有就不在里面
     pub geometry: BTreeMap<Geometry, String>,
+    /// 几何体程序的路径 → 依次写哪几个目标（阴影的是 shadowcolorN）
+    pub buffers: BTreeMap<String, Vec<u32>>,
+    /// shadowcomp 跑完以后哪些 shadowcolorN 读副的那一张
+    pub shadow_read: Flipped,
     /// 绕过了哪些程序、为什么，写日志用
     pub notes: Vec<String>,
 }
@@ -177,12 +183,14 @@ struct Builder<'a> {
     props: &'a ShaderProperties,
     done: &'a BTreeMap<String, Outcome>,
     notes: Vec<String>,
+    /// 正在排的阶段里翻过的；`final` 接着 composite 的
+    turned: BTreeSet<u32>,
 }
 
 /// 屏幕尺寸只影响"一个程序写的几个目标一样大"的检查。
 pub fn plan(pack: &Pack, set: &ProgramSet, translated: &Translated, screen: [u32; 2]) -> Result<FramePlan> {
     let props = &pack.properties;
-    let mut b = Builder { set, props, done: &translated.programs, notes: Vec::new() };
+    let mut b = Builder { set, props, done: &translated.programs, notes: Vec::new(), turned: BTreeSet::new() };
     let mut p = FramePlan::default();
 
     let mut flip = Flipped::new();
@@ -220,7 +228,9 @@ pub fn plan(pack: &Pack, set: &ProgramSet, translated: &Translated, screen: [u32
     shadow_color.extend(p.shadowcomp.iter().flat_map(|x| &x.writes).map(|w| w.target));
     for (g, path) in &p.geometry {
         let buffers = set.programs.values().find(|x| x.path() == *path).map(|x| &x.directives.draw_buffers);
-        (if g.is_shadow() { &mut shadow_color } else { &mut color }).extend(buffers.into_iter().flatten());
+        let buffers = buffers.cloned().unwrap_or_default();
+        (if g.is_shadow() { &mut shadow_color } else { &mut color }).extend(&buffers);
+        p.buffers.insert(path.clone(), buffers);
     }
     let used = [&p.begin, &p.shadowcomp, &p.prepare, &p.deferred, &p.composite].into_iter().flatten().map(|x| &x.program);
     for path in used.chain(p.last.iter().map(|x| &x.program)).chain(p.geometry.values()) {
@@ -261,6 +271,7 @@ pub fn plan(pack: &Pack, set: &ProgramSet, translated: &Translated, screen: [u32
             return crate::err(format!("{} 要写的目标尺寸不一样：{}", pass.program, list.join("、")));
         }
     }
+    p.shadow_read = shadow_flip;
     p.notes = b.notes;
     Ok(p)
 }
@@ -286,6 +297,7 @@ impl Builder<'_> {
                 flip.insert(n);
             }
         };
+        self.turned.clear();
         for (n, on) in self.flips(&format!("{array}_pre")) {
             if on {
                 turn(flip, n);
@@ -304,12 +316,14 @@ impl Builder<'_> {
             for w in &pass.writes {
                 if explicit.get(&w.target).copied().unwrap_or(true) {
                     turn(flip, w.target);
+                    self.turned.insert(w.target);
                 }
             }
             // 写成 true 的再翻一次：本来就要写的等于没翻，和 Iris 一样
             for (n, on) in explicit {
                 if on {
                     turn(flip, n);
+                    self.turned.insert(n);
                 }
             }
             out.push(pass);
@@ -339,6 +353,7 @@ impl Builder<'_> {
         let d = &program.directives;
         Ok(Some(Pass {
             reads: flip.clone(),
+            turned: self.turned.clone(),
             writes: d.draw_buffers.iter().map(|&target| Write { target, alt: !flip.contains(&target) }).collect(),
             mipmaps: d.mipmapped.clone(),
             viewport: self.props.scale.get(name).copied().unwrap_or([1.0, 0.0, 0.0]),

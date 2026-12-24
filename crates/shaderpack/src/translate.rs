@@ -217,7 +217,8 @@ fn family(name: &str) -> Family {
     }
 }
 
-fn texture_stage(name: &str) -> TextureStage {
+/// 程序算在 `texture.<阶段>.…` 的哪个阶段里。
+pub fn texture_stage(name: &str) -> TextureStage {
     match crate::programs::numbered(name).map(|n| n.0) {
         Some("setup") => TextureStage::Setup,
         Some("begin") => TextureStage::Begin,
