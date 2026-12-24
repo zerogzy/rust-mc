@@ -162,6 +162,8 @@ struct Lower<'a> {
     ctx: Ctx,
     /// 函数调用、全局量的初值、结构体成员套了几层
     depth: u32,
+    /// 正在处理的语句、表达式一共套了几层，跨函数累计
+    nest: u32,
     next: u32,
     /// 算过的实参类型，键是语法树里的地址（`unit` 不动，地址不变）
     types: HashMap<*const Expr, Ty>,
@@ -186,6 +188,7 @@ pub fn lower(unit: &Unit, setup: &Setup) -> Res<Module> {
         init: Vec::new(),
         ctx: Ctx::new(Ty::Void),
         depth: 0,
+        nest: 0,
         next: 0,
         types: HashMap::new(),
     };
@@ -220,6 +223,8 @@ pub fn lower(unit: &Unit, setup: &Setup) -> Res<Module> {
 
 /// 函数一个调一个、全局量的初值一个用一个、结构体一层套一层，最多这么多层：都是递归处理的，再深会爆栈。
 const MAX_CHAIN: u32 = 256;
+/// 语句和表达式的层数跨函数加起来的上限。只限每一段的深度不够：256 层函数里各套 2000 层表达式就是 50 万层。
+const MAX_NEST: u32 = 8000;
 
 fn unsupported<T>(pos: Pos, what: impl Into<String>) -> Res<T> {
     Err(Fail { pos: Some(pos), message: what.into(), unsupported: true })
@@ -239,6 +244,17 @@ impl Lower<'_> {
         self.depth += 1;
         let r = f(self);
         self.depth -= 1;
+        r
+    }
+
+    /// 处理一层语句或表达式。
+    fn nested<T>(&mut self, pos: Pos, f: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
+        if self.nest >= MAX_NEST {
+            return fail(pos, "语句和表达式套得太深");
+        }
+        self.nest += 1;
+        let r = f(self);
+        self.nest -= 1;
         r
     }
 
@@ -1108,6 +1124,10 @@ impl Lower<'_> {
     // ───────────────────────── 表达式 ─────────────────────────
 
     fn ex(&mut self, e: &Expr) -> Res<Ex> {
+        self.nested(e.pos, |l| l.ex_inner(e))
+    }
+
+    fn ex_inner(&mut self, e: &Expr) -> Res<Ex> {
         let pos = e.pos;
         Ok(match &e.kind {
             Kind::Int(v) => Ex::int(*v),
@@ -1540,6 +1560,10 @@ impl Lower<'_> {
 
     /// 可以写的地方。下标只算一次。
     fn place(&mut self, e: &Expr) -> Res<Ex> {
+        self.nested(e.pos, |l| l.place_inner(e))
+    }
+
+    fn place_inner(&mut self, e: &Expr) -> Res<Ex> {
         let r = match &e.kind {
             Kind::Index(a, i) => match self.builtin_array(a, i)? {
                 Some(e) => e,
@@ -2228,6 +2252,10 @@ impl Lower<'_> {
     }
 
     fn stmt(&mut self, s: &Stmt) -> Res<()> {
+        self.nested(s.pos, |l| l.stmt_inner(s))
+    }
+
+    fn stmt_inner(&mut self, s: &Stmt) -> Res<()> {
         match &s.kind {
             StmtKind::Empty => {}
             StmtKind::Expr(e) => self.effect(e)?,
@@ -2525,7 +2553,15 @@ mod tests {
     use super::*;
     use crate::include::{Line, Text};
 
+    /// 在和 `translate` 一样大的栈里跑：测试线程默认只有 2 MB。
     fn run(source: &str, stage: Stage) -> Res<Module> {
+        std::thread::scope(|s| {
+            let t = std::thread::Builder::new().stack_size(crate::translate::STACK).spawn_scoped(s, || run_here(source, stage));
+            t.unwrap().join().unwrap()
+        })
+    }
+
+    fn run_here(source: &str, stage: Stage) -> Res<Module> {
         let lines = source.lines().enumerate().map(|(i, l)| Line { text: l.into(), file: "a".into(), line: i as u32 + 1 }).collect();
         let (overridden, custom) = (BTreeSet::new(), BTreeMap::new());
         let setup = Setup { stage, family: Family::Geometry, shadow: false, overridden: &overridden, custom: &custom };
@@ -2548,6 +2584,19 @@ mod tests {
         for c in cases {
             let e = run(&c, Stage::Fragment).err().map(|e| e.message);
             assert_eq!(e.as_deref(), Some("函数调用、初值或结构体套得太深"));
+        }
+    }
+
+    /// 每层函数里再套很深的表达式、语句：总层数也有上限。
+    #[test]
+    fn deep_expressions_inside_long_chains_are_errors() {
+        let sum = " + 1.0".repeat(1900);
+        let f = |body: &dyn Fn(usize) -> String| (1..250).map(|i| format!("float f{i}(float x) {{ {} }}\n", body(i - 1))).collect::<String>();
+        let (open, close) = ("{ ".repeat(200), "} ".repeat(200));
+        for chain in [f(&|i| format!("return f{i}(x){sum};")), f(&|i| format!("float r = 0.0; {open} r = f{i}(x); {close} return r;"))] {
+            let s = format!("float f0(float x) {{ return x; }}\n{chain}void main() {{ gl_FragColor = vec4(f249(1.0)); }}");
+            let e = run(&s, Stage::Fragment).err().map(|e| e.message);
+            assert_eq!(e.as_deref(), Some("语句和表达式套得太深"));
         }
     }
 

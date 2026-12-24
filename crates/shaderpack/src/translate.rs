@@ -138,10 +138,12 @@ pub fn translate(pack: &Pack) -> Translated {
     translate_with(pack, 0)
 }
 
+/// 工作线程的栈。语法树、naga 的前端都是递归的，层数有上限，栈给够（只占地址，用到才占内存）。
+pub(crate) const STACK: usize = 256 << 20;
+
 /// `threads` 是 0 时用全部线程。
 pub fn translate_with(pack: &Pack, threads: usize) -> Translated {
-    // 语法树、naga 的前端都是递归的，层数有上限，栈给够（只占地址，用到才占内存）
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).stack_size(256 << 20).build();
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).stack_size(STACK).build();
     match pool {
         Ok(p) => p.install(|| run(pack)),
         Err(e) => {
@@ -429,5 +431,17 @@ mod tests {
             Outcome::Ok(p) => assert!(p.fragment_glsl.contains("noperspective in vec2")),
             o => panic!("{o:?}"),
         }
+    }
+
+    /// 接近层数上限的合法源码走完全程（解析、naga 的前端、校验、输出都是递归的），不爆栈。
+    #[test]
+    fn deepest_allowed_expression_compiles() {
+        let sum = " + uv.x".repeat(1900);
+        let fsh = format!("#version 130\nin vec2 uv;\nvoid main() {{ gl_FragData[0] = vec4(uv.y{sum}); }}");
+        let vsh = "#version 130\nout vec2 uv;\nvoid main() { gl_Position = ftransform(); uv = gl_Vertex.xy; }";
+        let source = crate::Source::from_files("t", [("composite.vsh", vsh.to_string()), ("composite.fsh", fsh)]);
+        let pack = Pack::load(&source, &BTreeMap::new(), &crate::Env::default()).unwrap();
+        let o = &translate_with(&pack, 1).programs["composite"];
+        assert!(matches!(o, Outcome::Ok(_)), "{o:?}");
     }
 }
