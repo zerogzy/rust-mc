@@ -38,6 +38,7 @@ pub mod testfood;
 pub use testfood::{clear_tonic_calls, tonic_calls};
 pub use testmod::{COUNTER, Call, SAVES, SCRATCH, calls, clear_calls, counter, saves, scratch, toggle_also_sets};
 pub mod testbe;
+pub mod testaction;
 
 use glam::{DVec3, IVec3};
 use sim::behavior::Plain;
@@ -109,6 +110,7 @@ fn init_a(r: &mut Registrar) {
     testmod::register(r);
     testfood::register(r);
     testbe::register(r);
+    testaction::register(r);
 }
 
 fn init_b(r: &mut Registrar) {
@@ -378,7 +380,9 @@ impl Game {
     /// 只触发右键方块事件（client 在两只手之前触发），不走后面的方块反应和物品使用。
     pub fn use_item_on_event(&mut self, p: IVec3, face: IVec3) -> Fired {
         let state = self.world.block(p);
-        self.fire::<UseItemOn>(|actor| UseItemOn { pos: p, state, face, actor, cancel: false })
+        // 点在面的正中间
+        let point = p.as_dvec3() + 0.5 + face.as_dvec3() * 0.5;
+        self.fire::<UseItemOn>(|actor| UseItemOn { pos: p, state, face, point, inside: false, actor, cancel: false })
     }
 
     /// 走完整个右键（design.md D13，照 client 的右键和 26.3 `ServerPlayerGameMode#useItemOn`）：右键方块事件 →
@@ -390,7 +394,7 @@ impl Game {
     pub fn right_click(&mut self, pos: IVec3, face: usize, point: DVec3) -> Fired {
         use sim::uses::{Did, Hand};
         let state = self.world.block(pos);
-        let fired = self.fire::<UseItemOn>(|actor| UseItemOn { pos, state, face: sim::place::vec(face), actor, cancel: false });
+        let fired = self.fire::<UseItemOn>(|actor| UseItemOn { pos, state, face: sim::place::vec(face), point, inside: false, actor, cancel: false });
         if fired.cancelled {
             // client 的 hooks::fire：取消时处理器交出的命令照样执行
             self.apply(fired.cmds.clone());

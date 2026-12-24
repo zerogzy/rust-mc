@@ -218,7 +218,7 @@ impl Edits<'_> {
         if crate::level::kind(id) == crate::level::Kind::Chest && !reg().is(id, "type", "single") {
             return false;
         }
-        let s = world::turn::rotate_state(id, quarter);
+        let s = crate::turn::rotate_state(id, quarter);
         if s == id || !self.survives(s, q) {
             return false;
         }

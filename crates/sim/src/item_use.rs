@@ -1,0 +1,325 @@
+//! 模组物品的使用（openspec 变更 mod-item-actions，design.md D1～D6）：右键方块、对空使用、右键生物、吃完、提示文字时
+//! 物品行为（[`ItemBehaviour`](crate::item_behavior::ItemBehaviour)）拿到的东西，和 client 调的派发函数。
+
+use crate::behavior::{BlockCtx, Hit, InteractionResult};
+use crate::hooks::Cmd;
+use crate::item::{Slot, Stack};
+use crate::item_behavior;
+use crate::level::{Event, Level};
+use crate::mob::Mob;
+use crate::place::{Edits, Use};
+use crate::player::{GameMode, Player};
+use glam::IVec3;
+
+// ---------------- 使用（D1～D4） ----------------
+
+/// `use_on`、`use_item`、`interact_living_entity` 被调用时拿到的玩家和手上这一叠。世界另给（`BlockCtx`）。
+pub struct ItemUse<'a> {
+    player: &'a Player,
+    stack: Slot,
+    offhand: bool,
+    sneaking: bool,
+    transform: Option<Slot>,
+    eat: bool,
+    broken: bool,
+    cmds: Vec<Cmd>,
+}
+
+impl<'a> ItemUse<'a> {
+    /// 测试和派发函数用。
+    pub fn new(player: &'a Player, stack: Slot, offhand: bool, sneaking: bool) -> Self {
+        Self { player, stack, offhand, sneaking, transform: None, eat: false, broken: false, cmds: Vec::new() }
+    }
+
+    /// 使用物品的玩家。
+    pub fn player(&self) -> &'a Player {
+        self.player
+    }
+
+    /// 创造模式（`hasInfiniteMaterials`）。
+    pub fn creative(&self) -> bool {
+        self.player.mode == GameMode::Creative
+    }
+
+    /// 按着潜行（`isSecondaryUseActive`）。
+    pub fn sneaking(&self) -> bool {
+        self.sneaking
+    }
+
+    /// 是副手。
+    pub fn offhand(&self) -> bool {
+        self.offhand
+    }
+
+    /// 手上这一叠现在的样子。
+    pub fn stack(&self) -> Slot {
+        self.stack
+    }
+
+    /// 直接改手上这一格（原版改 `ItemStack` 本身，或者 `setItemInHand`）。
+    pub fn set_stack(&mut self, s: Slot) {
+        self.stack = s;
+    }
+
+    /// `ItemStack.shrink`：减 n 个，创造模式也减。
+    pub fn shrink(&mut self, n: u8) {
+        self.stack = self.stack.and_then(|s| s.with(s.count.saturating_sub(n)));
+    }
+
+    /// `ItemStack.consume`：减 n 个，创造模式不减。
+    pub fn consume(&mut self, n: u8) {
+        if !self.creative() {
+            self.shrink(n);
+        }
+    }
+
+    /// `InteractionResult.Success.heldItemTransformedTo`：用完以后手上换成它。只在返回 `Success`、`Consume` 时生效；
+    /// 创造模式右键方块时不生效。
+    pub fn transform_to(&mut self, s: Slot) {
+        self.transform = Some(s);
+    }
+
+    /// `ItemStack.hurtAndBreak`：掉 n 点耐久，坏掉时这一叠少 1 个、在玩家位置放坏掉的声音。返回坏没坏。
+    /// 没有耐久的物品、创造模式什么都不做。
+    pub fn hurt_and_break(&mut self, n: u16) -> bool {
+        let Some(s) = self.stack.filter(|s| s.durability() > 0 && !self.creative()) else { return false };
+        let damage = s.damage.saturating_add(n);
+        if damage < s.durability() {
+            self.stack = Some(Stack { damage, ..s });
+            return false;
+        }
+        self.stack = Stack { damage: 0, ..s }.with(s.count.saturating_sub(1));
+        self.broken = true;
+        true
+    }
+
+    /// `ItemStack.hurtWithoutBreaking`：掉 n 点耐久，最多损坏到上限减 1。
+    pub fn hurt_without_breaking(&mut self, n: u16) {
+        if let Some(s) = self.stack.filter(|s| s.durability() > 0 && !self.creative()) {
+            self.stack = Some(Stack { damage: s.damage.saturating_add(n).min(s.durability() - 1), ..s });
+        }
+    }
+
+    /// 食物的默认 `Item.use`（`Consumable.startConsuming`）：吃得下就开始吃、返回 `Consume`，吃不下返回 `Fail`；
+    /// 不是食物返回 `Pass`。
+    pub fn start_consuming(&mut self) -> InteractionResult {
+        let Some(f) = self.stack.and_then(|s| crate::vitals::food(s.name())) else { return InteractionResult::Pass };
+        if !self.player.can_eat(f.always) {
+            return InteractionResult::Fail;
+        }
+        self.eat = true;
+        InteractionResult::Consume
+    }
+
+    /// 交出一条命令，和事件处理器交出的走同一条执行路径。
+    pub fn cmd(&mut self, c: Cmd) {
+        self.cmds.push(c);
+    }
+}
+
+/// 派发函数的结果，client 照它收尾。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Used {
+    pub result: InteractionResult,
+    /// 行为打开了这一格的容器（`BlockCtx::open_container`）。
+    pub open: Option<IVec3>,
+    /// 开始吃手上的东西。
+    pub eat: bool,
+}
+
+impl Edits<'_> {
+    /// 右键方块（26.3 `ItemStack.useOn` 加 `performUseItemOn` 对返回值的处理，D2）。物品没带行为是 None。
+    /// `held` 是手上这一格，照结果改好；命令放进 `lv.events`。
+    pub fn mod_item_use_on(&mut self, u: &Use, held: &mut Slot, who: &Player, offhand: bool) -> Option<Used> {
+        let b = item_behavior::of((*held)?.id)?;
+        let hit = Hit { pos: u.pos, face: u.face, point: u.point, inside: u.inside };
+        Some(self.use_mod_item(held, ItemUse::new(who, *held, offhand, u.shift), Way::On, |c, x| b.use_on(c, x, hit)))
+    }
+
+    /// 对空使用（26.3 `ItemStack.use` 加 `ServerPlayerGameMode.useItem`，D2）。
+    pub fn mod_item_use(&mut self, held: &mut Slot, who: &Player, offhand: bool, sneaking: bool) -> Option<Used> {
+        let b = item_behavior::of((*held)?.id)?;
+        Some(self.use_mod_item(held, ItemUse::new(who, *held, offhand, sneaking), Way::Air, |c, x| b.use_item(c, x)))
+    }
+
+    /// 右键生物（26.3 `ItemStack.interactLivingEntity` 加 `Player.interactOn`，D3）。
+    pub fn mod_item_interact(&mut self, held: &mut Slot, who: &Player, offhand: bool, sneaking: bool, target: &mut Mob) -> Option<Used> {
+        let b = item_behavior::of((*held)?.id)?;
+        Some(self.use_mod_item(held, ItemUse::new(who, *held, offhand, sneaking), Way::Mob, |c, x| b.interact_living_entity(c, x, target)))
+    }
+
+    /// 三种用法共用的一段：调行为，照结果改手上这一格，放坏掉的声音，交出命令。
+    fn use_mod_item(&mut self, held: &mut Slot, mut x: ItemUse, way: Way, f: impl FnOnce(&mut BlockCtx, &mut ItemUse) -> InteractionResult) -> Used {
+        let before = *held;
+        let creative = x.creative();
+        // 行为没调 open_container 时，不能把之前别人留下的当成它开的
+        self.open_menu = None;
+        let result = f(&mut BlockCtx { e: self }, &mut x);
+        self.flush();
+        let open = self.open_menu.take();
+        let done = result.consumes_action();
+        *held = match (way, creative) {
+            // Player.interactOn：创造模式给的是拷贝，改动丢掉
+            (Way::Mob, true) => before,
+            // performUseItemOn：创造模式数量还原，换成的物品不算
+            (Way::On, true) => match (before, x.stack) {
+                (Some(b), None) => Some(b),
+                (Some(b), Some(s)) if s.id == b.id => Some(Stack { count: b.count, ..s }),
+                (_, s) => s,
+            },
+            _ => x.transform.take().filter(|_| done && way != Way::Mob).unwrap_or(x.stack),
+        };
+        if x.broken {
+            // LivingEntity.breakItem
+            let pitch = 0.8 + self.lv.float() * 0.4;
+            self.lv.sound_at(x.player.pos, "entity.item.break", 0.8, pitch);
+        }
+        self.lv.events.extend(x.cmds.into_iter().map(Event::Cmd));
+        Used { result, open, eat: x.eat && done }
+    }
+}
+
+/// 哪种用法（对返回值的处理不一样）。
+#[derive(Clone, Copy, PartialEq)]
+enum Way {
+    /// 右键方块。
+    On,
+    /// 对空使用。
+    Air,
+    /// 右键生物。
+    Mob,
+}
+
+// ---------------- 吃完（D5） ----------------
+
+/// 吃的结算（加饥饿值、饱和和食物效果），由调用方给：client 是带老模块效果的那一套，sim 的测试是 `Player::consume`。
+pub type Eat<'a> = dyn FnMut(&mut Player, &mut Level, &Stack) + 'a;
+
+/// `finish_using` 被调用时拿到的东西。
+pub struct FinishUse<'a, 'e> {
+    player: &'a mut Player,
+    lv: &'a mut Level,
+    stack: Slot,
+    eat: &'a mut Eat<'e>,
+    cmds: Vec<Cmd>,
+}
+
+impl FinishUse<'_, '_> {
+    /// 默认结算（`Consumable.onConsume`）：加饥饿值、饱和和食物效果，减 1 个（创造模式不减）。
+    pub fn consume(&mut self) {
+        let Some(s) = self.stack else { return };
+        (self.eat)(self.player, self.lv, &s);
+        if !self.creative() {
+            self.stack = s.with(s.count - 1);
+        }
+    }
+
+    /// 手上这一叠现在的样子。
+    pub fn stack(&self) -> Slot {
+        self.stack
+    }
+
+    pub fn player(&self) -> &Player {
+        self.player
+    }
+
+    pub fn creative(&self) -> bool {
+        self.player.mode == GameMode::Creative
+    }
+
+    /// 玩家的饥饿值。
+    pub fn food_level(&self) -> i32 {
+        self.player.vitals.food
+    }
+
+    /// 随机小数 0..1，取世界的随机数。
+    pub fn random_float(&mut self) -> f32 {
+        self.lv.float()
+    }
+
+    /// 交出一条命令。
+    pub fn cmd(&mut self, c: Cmd) {
+        self.cmds.push(c);
+    }
+}
+
+/// 吃完时调（26.3 `Item.finishUsingItem`）：返回吃完以后手上的物品（还没换成容器）和交出的命令。没带行为的物品做默认结算。
+pub fn finish(player: &mut Player, lv: &mut Level, held: Stack, eat: &mut Eat) -> (Slot, Vec<Cmd>) {
+    let mut f = FinishUse { player, lv, stack: Some(held), eat, cmds: Vec::new() };
+    let out = match item_behavior::of(held.id) {
+        Some(b) => b.finish_using(&mut f),
+        None => {
+            f.consume();
+            f.stack
+        }
+    };
+    (out, f.cmds)
+}
+
+/// `UseRemainder.convertIntoRemainder`：`before` 是吃之前的数量，`out` 是吃完返回的，`left` 是写在物品上的"吃完换成什么"。
+/// 返回（手上的，另外给玩家的）。
+pub fn remainder(before: u8, out: Slot, left: Slot, creative: bool) -> (Slot, Slot) {
+    match out {
+        _ if creative || left.is_none() => (out, None),
+        None => (left, None),
+        Some(s) if s.count >= before => (out, None),
+        Some(_) => (out, left),
+    }
+}
+
+// ---------------- 提示文字（D6） ----------------
+
+/// 提示文字的灰色（`ChatFormatting.GRAY`）。
+pub const GRAY: u32 = 0xFFAA_AAAA;
+
+/// 提示框里的一行。
+#[derive(Clone, Debug, PartialEq)]
+pub struct HoverLine {
+    pub text: HoverString,
+    /// ARGB。
+    pub color: u32,
+}
+
+/// 一行的内容。
+#[derive(Clone, Debug, PartialEq)]
+pub enum HoverString {
+    /// 翻译键和依次填进 `%s` 的参数（`Component.translatable`）。
+    Translatable(String, Vec<String>),
+    /// 现成的文字（`Component.literal`）。
+    Literal(String),
+}
+
+/// `append_hover_text` 往里加行。
+#[derive(Default)]
+pub struct HoverText {
+    lines: Vec<HoverLine>,
+    shift: bool,
+}
+
+impl HoverText {
+    /// 按着 Shift（`hasShiftDown`）。
+    pub fn shift(&self) -> bool {
+        self.shift
+    }
+
+    pub fn translatable(&mut self, key: &str, color: u32) {
+        self.translatable_args(key, &[], color);
+    }
+
+    pub fn translatable_args(&mut self, key: &str, args: &[&str], color: u32) {
+        let args = args.iter().map(|a| a.to_string()).collect();
+        self.lines.push(HoverLine { text: HoverString::Translatable(key.to_string(), args), color });
+    }
+
+    pub fn literal(&mut self, text: &str, color: u32) {
+        self.lines.push(HoverLine { text: HoverString::Literal(text.to_string()), color });
+    }
+}
+
+/// 这一叠的提示文字（26.3 `Item.appendHoverText`）；没带行为是空的。
+pub fn hover_text(s: &Stack, shift: bool) -> Vec<HoverLine> {
+    let Some(b) = item_behavior::of(s.id) else { return Vec::new() };
+    let mut t = HoverText { lines: Vec::new(), shift };
+    b.append_hover_text(s, &mut t);
+    t.lines
+}
