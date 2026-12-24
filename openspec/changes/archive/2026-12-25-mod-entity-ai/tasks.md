@@ -44,7 +44,7 @@
 - [x] 5.1 派两个子代理：`mods/waddles/tests/scenario_waddles_ai.rs`（「Waddles 企鹅接上 Goal 和字段」4 个场景）；client 的 `#[cfg(test)]` 模块 `scenario_carryon_hit`（「Carry On 受伤时放下」3 个场景）。验证：能编译，实现前失败。
 - [x] 5.2 Waddles 实现，数值逐个和字节码对。验证：`cargo test -p waddles` 全过，已有的测试没改断言；提交。
 - [x] 5.3 Carry On 实现。验证：`cargo test -p carryon`、`cargo test -p client --bins carryon` 全过；提交。
-- [ ] 5.4 试玩视图 `--ui-test ai-play:<chase|guard>`（`crates/client/src/play_ai.rs`，走真实输入 `App::bind_event`，失败非 0 退出），只在这两个视图里装测试模组。验证：release 客户端各跑一次，退出码 0；提交。
+- [x] 5.4 试玩视图 `--ui-test ai-play:<chase|guard>`（`crates/client/src/play_ai.rs`，走真实输入 `App::bind_event`，失败非 0 退出），只在这两个视图里装测试模组。验证：release 客户端各跑一次，退出码 0；提交。
 
 ## 6. 收尾
 
