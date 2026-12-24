@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change structure-jigsaw. Update Purpose after archive.
+从官方 jar 和数据包读模板池、结构、结构集，照 26.3 的 `JigsawPlacement` 拼出村庄、试炼密室这类拼图式结构，算出每片放哪些方块、结构放在哪些区块、怎么改周围地形的密度。结果和原版逐项一致，和线程数、先后次序无关。只有算法，还没接进世界生成。
 
 ## Requirements
 

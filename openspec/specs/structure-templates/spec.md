@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change structure-jigsaw. Update Purpose after archive.
+读 26.3 的结构模板（gzip 的 NBT，老数据包的写法和改过名的方块也认），照原版旋转位置和方块状态，跑原版的全部结构处理器。坏文件只写警告，不让程序崩。
 
 ## Requirements
 
