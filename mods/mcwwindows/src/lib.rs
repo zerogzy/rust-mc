@@ -17,7 +17,8 @@ pub fn init(r: &mut Registrar) {
     // 资源和数据从 run/mods/ 里的 jar 读，移植时对照的是 2.4.3
     r.resources_from_jar("2.4.3");
     let mut blocks: HashMap<&str, BlockKey> = HashMap::with_capacity(table::BLOCKS.len());
-    for d in &table::BLOCKS {
+    // 表里的先后和 jar 登记的正好相反（见 table 的说明），倒着走
+    for d in table::BLOCKS.iter().rev() {
         let mut p = BlockProps::of().map_color(d.map_color).sound(d.sound).strength(d.hardness, d.resistance);
         if d.tool {
             p = p.requires_correct_tool_for_drops();
