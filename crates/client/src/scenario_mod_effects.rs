@@ -65,8 +65,8 @@ impl Play {
         c.lv.set_hooks(hooks.clone());
         c.mobs.set_hooks(hooks);
         c.place(DVec3::new(0.5, 64.0, 0.5), 0.0, 0.0);
-        // 没有资源索引，放不出声音
-        let fx = crate::fx::Fx::new(crate::sound::Sounds::new(None, &Default::default()));
+        // 没有资源索引，也不开声卡
+        let fx = crate::fx::Fx::new(crate::sound::Sounds::without_device(None));
         let mut g = Self { c, w: Flat::default(), fx };
         g.ticks(3);
         assert!(g.c.player.on_ground && g.c.player.pos.y == 64.0, "前提：玩家站在地上，实际在 {}", g.c.player.pos);
