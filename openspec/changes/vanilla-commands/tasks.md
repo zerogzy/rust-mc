@@ -12,18 +12,18 @@
 
 ## 2. 命令引擎（能力 `commands-core`，除聊天栏和存档）
 
-- [ ] 2.1 接口定义：`sim/src/commands/`（D1、D2）、`modtest::commandhost`。验证：`cargo check -p modtest` 通过。
-- [ ] 2.2 派子代理写场景测试：`scenario_commands_core.rs`（命令树、`execute` 三条、选择器）、`scenario_commands_data.rs`（存储、记分板、标签、引擎没有的内容）、`scenario_commands_world.rs`（改世界、改玩家、输出）。验证：每个场景一个测试，能编译。
-- [ ] 2.3 导出 `vanilla_ids.txt`（D5）。验证：单元测试检查引擎的原版生物都在清单里。
-- [ ] 2.4 实现 NBT 文字和路径、命令树、参数、选择器、执行队列、各命令，和单元测试。验证：三个场景测试程序全过。
+- [x] 2.1 接口定义：`sim/src/commands/`（D1、D2）、`modtest::commandhost`。验证：`cargo check -p modtest` 通过。
+- [x] 2.2 派子代理写场景测试：`scenario_commands_core.rs`（命令树、`execute` 三条、选择器）、`scenario_commands_data.rs`（存储、记分板、标签、引擎没有的内容）、`scenario_commands_world.rs`（改世界、改玩家、输出）。验证：每个场景一个测试，能编译。
+- [x] 2.3 导出 `vanilla_ids.txt`（D5）。验证：单元测试检查引擎的原版生物都在清单里。
+- [x] 2.4 实现 NBT 文字和路径、命令树、参数、选择器、执行队列、各命令，和单元测试。验证：三个场景测试程序全过。
 
 ## 3. 函数文件（能力 `commands-functions`，除游戏里每刻跑）
 
-- [ ] 3.1 接口定义：`modjar::pack`、`commands::function`（D3、D6）。验证：同 2.1。
-- [ ] 3.2 派子代理写 `scenario_commands_functions.rs`。验证：同 2.2。
-- [ ] 3.3 实现读包、解析、标签、宏、`return`、`schedule`、每刻、缺口清单。验证：场景测试全过。
-- [ ] 3.4 试点测试 `jar_factory_mechanics.rs`，加进 `tools/ci/test.ps1` 的本机清单；清单输出写进本目录的 `gaps.md`。验证：196 个全过；找不到 jar 时测试失败。
-- [ ] 3.5 自查，`cargo test -p sim -p modjar` 没有新的失败，第 2、3 组提交。验证：`git status` 干净。
+- [x] 3.1 接口定义：`modjar::pack`、`commands::function`（D3、D6）。验证：同 2.1。
+- [x] 3.2 派子代理写 `scenario_commands_functions.rs`。验证：同 2.2。
+- [x] 3.3 实现读包、解析、标签、宏、`return`、`schedule`、每刻、缺口清单。验证：场景测试全过。
+- [x] 3.4 试点测试 `jar_factory_mechanics.rs`，加进 `tools/ci/test.ps1` 的本机清单；清单输出写进本目录的 `gaps.md`。验证：196 个全过；找不到 jar 时测试失败。
+- [x] 3.5 自查，`cargo test -p sim -p modjar` 没有新的失败，第 2、3 组提交。验证：`git status` 干净。
 
 ## 4. 客户端接入
 

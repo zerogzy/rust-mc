@@ -1,0 +1,287 @@
+//! 改玩家和实体的命令：`give`、`clear`、`teleport`（`tp`）、`gamemode`、`effect`，照抄原版 26.3 `GiveCommand`、
+//! `ClearInventoryCommands`、`TeleportCommand`、`GameModeCommand`、`EffectCommands`。
+
+use super::{Res, spawnable};
+use crate::commands::args::Ty;
+use crate::commands::coords::{Anchor, Coords, anchored, look, wrap};
+use crate::commands::entity::{self, EntityId};
+use crate::commands::exec::{Ctx, Tally, Who};
+use crate::commands::source::Source;
+use crate::commands::tree::{Args, Node, To, arg, lit};
+use crate::commands::{ALL_SLOTS, err};
+use crate::effect::MobEffectInstance;
+use crate::item::{Stack, max_stack, take};
+use crate::level::Event;
+use crate::player::GameMode;
+use glam::{BVec3, DVec3};
+
+/// `infinite`：引擎的效果没有不会停的，用能写的最长时间（三年多）。
+const FOREVER: i32 = i32::MAX;
+
+pub fn nodes() -> Vec<Node> {
+    let facing = lit("facing")
+        .then(lit("entity").then(arg("facingEntity", Ty::ENTITY).run(tp_pos).then(arg("facingAnchor", Ty::Anchor).run(tp_pos))))
+        .then(arg("facingLocation", Ty::Vec3).run(tp_pos));
+    let amplifier = || arg("amplifier", Ty::Int(0, 255)).run(give_effect).then(arg("hideParticles", Ty::Bool).run(give_effect));
+    vec![
+        lit("give").then(arg("targets", Ty::PLAYERS).then(arg("item", Ty::Item).run(give).then(arg("count", Ty::Int(1, i32::MAX)).run(give)))),
+        lit("clear").run(clear).then(
+            arg("targets", Ty::PLAYERS).run(clear).then(arg("item", Ty::ItemTest).run(clear).then(arg("maxCount", Ty::Int(0, i32::MAX)).run(clear))),
+        ),
+        lit("teleport")
+            .then(arg("location", Ty::Vec3).run(tp_pos))
+            .then(arg("destination", Ty::ENTITY).run(tp_entity))
+            .then(
+                arg("targets", Ty::ENTITIES)
+                    .then(arg("location", Ty::Vec3).run(tp_pos).then(arg("rotation", Ty::Rotation).run(tp_pos)).then(facing))
+                    .then(arg("destination", Ty::ENTITY).run(tp_entity)),
+            ),
+        lit("tp").to(To::Command("teleport")),
+        lit("gamemode").then(arg("gamemode", Ty::GameMode).run(gamemode).then(arg("target", Ty::PLAYERS).run(gamemode))),
+        lit("effect")
+            .then(lit("clear").run(clear_effect).then(arg("targets", Ty::ENTITIES).run(clear_effect).then(arg("effect", Ty::Effect).run(clear_effect))))
+            .then(lit("give").then(arg("targets", Ty::ENTITIES).then(
+                arg("effect", Ty::Effect)
+                    .run(give_effect)
+                    .then(arg("seconds", Ty::Int(1, 1_000_000)).run(give_effect).then(amplifier()))
+                    .then(lit("infinite").run(give_effect).then(amplifier())),
+            ))),
+    ]
+}
+
+// ---------------- 物品 ----------------
+
+fn give(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    c.players(s, a.target("targets")?)?;
+    let item = a.item("item")?;
+    let name = format!("[{}]", c.host.item_name(item));
+    let count = a.opt_int("count").unwrap_or(1);
+    let max = max_stack(item).max(1) as i32;
+    if count > max * 100 {
+        return Err(err("commands.give.failed.toomanyitems", &[&(max * 100).to_string(), &name]));
+    }
+    let mut left = count;
+    while left > 0 {
+        let n = left.min(max);
+        left -= n;
+        let stack = Stack::new(item, n as u8);
+        let rest = c.host.give(stack);
+        let pos = c.host.player().pos;
+        let lv = c.host.level_mut();
+        match stack.with(rest) {
+            None => {
+                let pitch = ((lv.float() - lv.float()) * 0.7 + 1.0) * 2.0;
+                lv.sound_at(pos, "entity.item.pickup", 0.2, pitch);
+            }
+            // 放不下的掉在脚下
+            Some(stack) => lv.events.push(Event::Throw { pos: pos + DVec3::Y * 0.5, vel: DVec3::ZERO, stack }),
+        }
+    }
+    let mut tally = Tally::default();
+    tally.add(Who::Entity(EntityId::Player), 1);
+    let count = count.to_string();
+    tally.send(c, s, None, ["commands.give.success.single", "commands.give.success.multiple"], |who, _| vec![count.clone(), name.clone(), who.to_string()])
+}
+
+/// `Inventory.clearOrCountMatchingItems`
+fn clear(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    c.player_or_self(s, a, "targets")?;
+    let max = a.opt_int("maxCount");
+    let mut n = 0;
+    for i in 0..ALL_SLOTS {
+        let mut slot = c.host.slot(i);
+        let Some(stack) = slot.filter(|x| a.opt_item_test("item").is_none_or(|t| t.has(x))) else { continue };
+        let k = match max {
+            Some(m) if m > 0 => (m - n).min(stack.count as i32),
+            _ => stack.count as i32,
+        };
+        n += k;
+        if max != Some(0) && k > 0 {
+            take(&mut slot, k as u8);
+            c.host.set_slot(i, slot);
+        }
+    }
+    if n == 0 {
+        let who = c.name(EntityId::Player);
+        return Err(err("clear.failed.single", &[&who]));
+    }
+    let mut tally = Tally::default();
+    tally.add(Who::Entity(EntityId::Player), n);
+    let keys = if max == Some(0) {
+        ["commands.clear.test.single", "commands.clear.test.multiple"]
+    } else {
+        ["commands.clear.success.single", "commands.clear.success.multiple"]
+    };
+    tally.send(c, s, None, keys, |who, total| vec![total.to_string(), who.to_string()])
+}
+
+// ---------------- 传送 ----------------
+
+/// `performTeleport`。`keep`：这几个方向写的是相对坐标，速度留着；`rot` 没写时朝向不变。
+fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Option<(f32, f32)>) -> Res<()> {
+    if !spawnable(pos.floor()) {
+        return Err(err("commands.teleport.invalidPosition", &[]));
+    }
+    // 没在滑翔的竖直速度清掉
+    let slow = |v: DVec3, glide: bool| DVec3::select(keep & BVec3::new(true, glide, true), v, DVec3::ZERO);
+    match e {
+        EntityId::Player => {
+            let p = c.host.player_mut();
+            let glide = p.gliding > 0;
+            (p.pos, p.old_pos, p.fall_distance) = (pos, pos, 0.0);
+            p.delta = slow(p.delta, glide);
+            p.on_ground |= !glide;
+            if let Some((yaw, pitch)) = rot {
+                (p.y_rot, p.x_rot) = (wrap(yaw), wrap(pitch).clamp(-90.0, 90.0));
+                (p.y_head_rot, p.y_head_rot_o) = (p.y_rot, p.y_rot);
+            }
+            c.host.teleported();
+        }
+        EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, _| {
+            let Some(i) = mobs.find(id) else { return };
+            let m = &mut mobs.list[i];
+            (m.pos, m.old, m.fall, m.on, m.on_ground) = (pos, pos, 0.0, 0, true);
+            m.vel = slow(m.vel, false);
+            if let Some((yaw, pitch)) = rot {
+                (m.yaw, m.yaw_o, m.head, m.head_o) = (wrap(yaw), wrap(yaw), wrap(yaw), wrap(yaw));
+                (m.pitch, m.pitch_o) = (wrap(pitch).clamp(-90.0, 90.0), wrap(pitch).clamp(-90.0, 90.0));
+            }
+            m.stop();
+        }),
+    }
+    Ok(())
+}
+
+fn tp_pos(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let to = a.coords("location")?;
+    let pos = to.pos(s, c.host);
+    let list = c.entities_or_self(s, a, "targets")?;
+    let rot = a.opt_coords("rotation").map(|r| r.rotation(s));
+    // LookAt.LookAtEntity 没写锚点时看脚
+    let looked = match (a.opt_target("facingEntity"), a.opt_coords("facingLocation")) {
+        (Some(t), _) => Some((c.entity(s, t)?, a.opt_anchor("facingAnchor").unwrap_or(Anchor::Feet))),
+        _ => None,
+    };
+    let point = a.opt_coords("facingLocation").map(|p| p.pos(s, c.host));
+    let keep = match to {
+        Coords::World(v) => BVec3::new(v[0].0, v[1].0, v[2].0),
+        Coords::Local(..) => BVec3::TRUE,
+    };
+    let mut tally = Tally::default();
+    for e in list {
+        move_to(c, e, pos, keep, rot)?;
+        // LookAt.perform：挪过去以后，从来源的锚点那里看
+        let target = looked.and_then(|(t, anchor)| entity::get(c.host, t).map(|t| anchored(&t, anchor))).or(point);
+        if let (Some(target), Some(me)) = (target, entity::get(c.host, e)) {
+            let r = look(anchored(&me, s.anchor), target);
+            move_to(c, e, pos, keep, Some(r))?;
+        }
+        tally.add(Who::Entity(e), 1);
+    }
+    let at = pos.to_array().map(|v| format!("{v:.6}"));
+    let keys = ["commands.teleport.success.location.single", "commands.teleport.success.location.multiple"];
+    tally.send(c, s, None, keys, |who, _| std::iter::once(who.to_string()).chain(at.iter().cloned()).collect())
+}
+
+fn tp_entity(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let list = c.entities_or_self(s, a, "targets")?;
+    let to = c.entity(s, a.target("destination")?)?;
+    let mut tally = Tally::default();
+    for e in list {
+        if let Some(t) = entity::get(c.host, to) {
+            move_to(c, e, t.pos, BVec3::FALSE, Some((t.yaw, t.pitch)))?;
+        }
+        tally.add(Who::Entity(e), 1);
+    }
+    let dest = c.name(to);
+    let keys = ["commands.teleport.success.entity.single", "commands.teleport.success.entity.multiple"];
+    tally.send(c, s, None, keys, |who, _| vec![who.to_string(), dest.clone()])
+}
+
+// ---------------- 模式 ----------------
+
+fn gamemode(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    c.player_or_self(s, a, "target")?;
+    let mode = a.mode("gamemode")?;
+    if c.host.player().mode == mode {
+        return Ok(0);
+    }
+    c.host.player_mut().set_mode(mode);
+    let name = match mode {
+        GameMode::Survival => "gameMode.survival",
+        GameMode::Creative => "gameMode.creative",
+        GameMode::Spectator => "gameMode.spectator",
+    };
+    let name = c.host.translate(name, &[]);
+    if s.entity == Some(EntityId::Player) {
+        c.success(s, "commands.gamemode.success.self", &[&name]);
+    } else {
+        let text = c.host.translate("gameMode.changed", &[name.clone()]);
+        c.host.message(text, None);
+        let who = c.name(EntityId::Player);
+        c.success(s, "commands.gamemode.success.other", &[&who, &name]);
+    }
+    Ok(1)
+}
+
+// ---------------- 效果 ----------------
+
+fn effects_of(c: &Ctx, e: EntityId) -> Vec<MobEffectInstance> {
+    match e {
+        EntityId::Player => c.host.player().vitals.effects.iter().map(|x| MobEffectInstance::new(x.0, x.1, x.2)).collect(),
+        EntityId::Mob(id) => c.host.mobs().get(id).map_or(Vec::new(), |m| m.effects.clone()),
+    }
+}
+
+fn give_effect(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let effect = a.effect("effect")?;
+    // 引擎没有瞬时效果（瞬间治疗、瞬间伤害、饱和），时长都按秒数算
+    let ticks = if a.has("infinite") { FOREVER } else { a.opt_int("seconds").map_or(600, |v| v * 20) };
+    let show = !a.opt_bool("hideParticles").unwrap_or(false);
+    let new = MobEffectInstance::new(effect, ticks, a.opt_int("amplifier").unwrap_or(0) as u8).visible(show).show_icon(show);
+    let mut tally = Tally::default();
+    for e in c.entities(s, a.target("targets")?)? {
+        // LivingEntity.addEffect 返回有没有变
+        let old = effects_of(c, e).into_iter().find(|x| x.effect == effect);
+        let changed = old.is_none_or(|o| new.amplifier > o.amplifier || new.amplifier == o.amplifier && new.duration > o.duration);
+        match e {
+            EntityId::Player => c.host.player_mut().add_effect(new),
+            EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, v| mobs.give_effect(v, id, new)),
+        }
+        tally.add(Who::Entity(e), changed as i32);
+    }
+    let name = c.host.translate(&effect.key(), &[]);
+    let time = if ticks == FOREVER { 0 } else { ticks / 20 }.to_string();
+    let keys = ["commands.effect.give.success.single", "commands.effect.give.success.multiple"];
+    tally.send(c, s, Some("commands.effect.give.failed"), keys, |who, _| vec![name.clone(), who.to_string(), time.clone()])
+}
+
+fn clear_effect(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let only = a.opt_effect("effect");
+    let mut tally = Tally::default();
+    for e in c.entities_or_self(s, a, "targets")? {
+        let gone: Vec<_> = effects_of(c, e).into_iter().map(|x| x.effect).filter(|x| only.is_none_or(|o| o == *x)).collect();
+        tally.add(Who::Entity(e), !gone.is_empty() as i32);
+        for x in gone {
+            match e {
+                EntityId::Player => c.host.player_mut().remove_effect(x),
+                EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, _| {
+                    if let Some(i) = mobs.find(id) {
+                        mobs.list[i].effects.retain(|y| y.effect != x);
+                    }
+                }),
+            }
+        }
+    }
+    match only {
+        Some(e) => {
+            let name = c.host.translate(&e.key(), &[]);
+            let keys = ["commands.effect.clear.specific.success.single", "commands.effect.clear.specific.success.multiple"];
+            tally.send(c, s, Some("commands.effect.clear.specific.failed"), keys, |who, _| vec![name.clone(), who.to_string()])
+        }
+        None => {
+            let keys = ["commands.effect.clear.everything.success.single", "commands.effect.clear.everything.success.multiple"];
+            tally.send(c, s, Some("commands.effect.clear.everything.failed"), keys, |who, _| vec![who.to_string()])
+        }
+    }
+}

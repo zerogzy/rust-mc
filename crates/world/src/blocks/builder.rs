@@ -996,6 +996,11 @@ impl Registry {
         self.short_tags.get(path).copied()
     }
 
+    /// 有没有这个方块标签。
+    pub fn has_tag(&self, tag: &str) -> bool {
+        self.tag_index(tag).is_some()
+    }
+
     /// 名字 → 方块下标。名字可以是短名（原版路径、老模块的旧名字）、完整 id 或别名。
     pub(crate) fn block_index(&self, name: &str) -> Option<u16> {
         self.lookup(name, &self.by_name, |r, s| r.registered_block(s), &self.block_alias)

@@ -9,6 +9,8 @@
 //!   `rmc-test-*` 临时目录建自己的，不装全局。
 //! - 警告都走 `world::log::warn`（测试用 `world::log::Capture` 收）。
 
+pub mod pack;
+
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};

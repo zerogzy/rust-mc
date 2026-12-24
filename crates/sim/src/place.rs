@@ -22,7 +22,7 @@ pub const N: usize = 5;
 pub const MAX_CMDS: u32 = 100_000;
 pub(crate) const HORIZONTAL: [usize; 4] = [N, E, S, W];
 /// 邻居更新的顺序（BlockBehaviour.UPDATE_SHAPE_ORDER）。
-const UPDATE_ORDER: [usize; 6] = [W, E, N, S, DOWN, UP];
+pub(crate) const UPDATE_ORDER: [usize; 6] = [W, E, N, S, DOWN, UP];
 
 pub fn vec(d: usize) -> IVec3 {
     IVec3::from(DIR_VEC[d])

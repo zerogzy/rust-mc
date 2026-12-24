@@ -1,0 +1,235 @@
+//! 原版命令的测试宿主（openspec 变更 vanilla-commands design.md D9）：在 [`Game`] 上加物品栏、聊天栏、标题和一个临时的 `datapacks` 目录。
+//!
+//! 文字不翻译：`translate` 得到 `键`，有参数时是 `键(参数1, 参数2)`。
+
+use crate::{Game, RulesDir, block};
+use glam::{DVec3, IVec3};
+use sim::commands::{ARMOR_SLOT, Commands, EntityId, Host, MAIN_SLOTS, OFFHAND_SLOT, Outcome, TitleCmd};
+use sim::hooks::command::{Feedback, PermissionLevel};
+use sim::item::{Slot, Stack};
+use sim::level::{Level, View};
+use sim::mob::{Kind, Mobs};
+use sim::place::Edits;
+use sim::player::Player;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+use world::BlockId;
+
+/// 一局带命令引擎的游戏。玩家站在 (0.5, 64, 0.5)，生存模式，物品栏是空的；y < 64 是石头。
+pub struct CommandGame {
+    pub commands: Commands,
+    pub host: TestHost,
+    datapacks: PathBuf,
+    _rules: RulesDir,
+}
+
+/// 命令看到的那局游戏。
+pub struct TestHost {
+    pub game: Game,
+    /// 主栏；0 号是手里拿的。盔甲、副手在 [`Game`] 里。
+    pub items: [Slot; MAIN_SLOTS],
+    /// 聊天栏里的话和颜色（`say`、`tellraw`；命令的反馈不在这里，在 [`Outcome::feedback`]）。
+    pub chat: Vec<(String, Option<u32>)>,
+    pub titles: Vec<TitleCmd>,
+}
+
+impl Default for CommandGame {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CommandGame {
+    pub fn new() -> Self {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let datapacks = std::env::temp_dir().join(format!("rmc-test-datapacks-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        std::fs::create_dir_all(&datapacks).expect("建不了临时目录");
+        let rules = RulesDir::new();
+        let game = Game::new(&[], rules.path()).expect("建不了测试世界");
+        let commands = Commands::new(Some(datapacks.clone()), &game.hooks);
+        Self { commands, host: TestHost { game, items: [None; MAIN_SLOTS], chat: Vec::new(), titles: Vec::new() }, datapacks, _rules: rules }
+    }
+
+    /// 玩家以 2 级权限执行一行（不带斜杠）。
+    pub fn run(&mut self, line: &str) -> Outcome {
+        self.run_as(PermissionLevel::Gamemasters, line)
+    }
+
+    pub fn run_as(&mut self, level: PermissionLevel, line: &str) -> Outcome {
+        self.commands.execute(&mut self.host, line, level)
+    }
+
+    /// 执行一行，要成功，得到返回值（多个执行者的加起来）。
+    pub fn ok(&mut self, line: &str) -> i32 {
+        let o = self.run(line);
+        assert!(o.error.is_none(), "{line} 报错：{:?}", o.error);
+        assert!(o.results.iter().any(|r| r.0), "{line} 没有成功：{o:?}");
+        o.results.iter().map(|r| r.1).sum()
+    }
+
+    /// 执行一行，要报错，得到错误的语言键。
+    pub fn fail(&mut self, line: &str) -> String {
+        let o = self.run(line);
+        o.error.unwrap_or_else(|| panic!("{line} 没有报错：{:?}", o.results)).key().unwrap_or("").to_string()
+    }
+
+    /// 执行一行，得到反馈翻译成的字（`键(参数…)`）。
+    pub fn feedback(&mut self, line: &str) -> Vec<String> {
+        let o = self.run(line);
+        o.feedback.iter().map(text).collect()
+    }
+
+    /// 分数；没有是 None。生物用 [`Self::mob_name`] 得到的名字。
+    pub fn score(&self, holder: &str, objective: &str) -> Option<i32> {
+        self.commands.scoreboard.get(holder, objective)
+    }
+
+    /// 命令存储的 SNBT；没有写过是 None。
+    pub fn storage(&self, id: &str) -> Option<String> {
+        self.commands.storage(id).map(|t| t.to_string())
+    }
+
+    /// 放一只生物，得到编号。
+    pub fn mob(&mut self, kind: Kind, pos: DVec3) -> u32 {
+        self.host.game.mobs.spawn(kind, pos, false, false)
+    }
+
+    /// 生物在记分板里的名字。
+    pub fn mob_name(id: u32) -> String {
+        EntityId::Mob(id).scoreboard_name()
+    }
+
+    pub fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
+        View::block(&self.host.game.world, IVec3::new(x, y, z))
+    }
+
+    /// 那一格是不是这种方块（不看属性）。
+    pub fn is(&self, x: i32, y: i32, z: i32, name: &str) -> bool {
+        world::blocks::reg().same_block(self.block(x, y, z), block(name))
+    }
+
+    /// 在数据包 `test` 里写一个文件，路径从包的根目录起（`data/…`）；写完要 [`Self::reload`] 才读。
+    pub fn write(&self, path: &str, content: &str) {
+        self.write_pack("test", path, content);
+    }
+
+    /// 在名字是 `pack` 的数据包里写一个文件；数据包按名字排，后面的盖掉前面的。
+    pub fn write_pack(&self, pack: &str, path: &str, content: &str) {
+        let root = self.datapacks.join(pack);
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap_or(&root)).expect("建不了目录");
+        std::fs::write(root.join("pack.mcmeta"), r#"{"pack":{"description":"","min_format":107,"max_format":107}}"#).expect("写不了 pack.mcmeta");
+        std::fs::write(file, content).expect("写不了文件");
+    }
+
+    /// 写一个函数：`id` 是 `命名空间:路径`。
+    pub fn write_function(&self, id: &str, lines: &str) {
+        let (ns, path) = id.split_once(':').expect("要写命名空间");
+        self.write(&format!("data/{ns}/function/{path}.mcfunction"), lines);
+    }
+
+    pub fn reload(&mut self) {
+        self.commands.reload(&self.host.game.hooks);
+    }
+
+    /// 走 `n` 刻：每刻先跑命令引擎的，再更新世界。
+    pub fn tick(&mut self, n: u32) {
+        for _ in 0..n {
+            self.commands.tick(&mut self.host);
+            self.host.game.tick(1);
+        }
+    }
+
+    /// 放粒子、放声音这些事件，取出来清空。
+    pub fn events(&mut self) -> Vec<sim::level::Event> {
+        std::mem::take(&mut self.host.game.lv.events)
+    }
+}
+
+impl Drop for CommandGame {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.datapacks);
+    }
+}
+
+fn plain(key: &str, args: &[String]) -> String {
+    if args.is_empty() { key.to_string() } else { format!("{key}({})", args.join(", ")) }
+}
+
+/// 一条反馈的字，不翻译。
+pub fn text(f: &Feedback) -> String {
+    let (Feedback::Success(t) | Feedback::Failure(t)) = f;
+    t.render(&plain)
+}
+
+impl Host for TestHost {
+    fn level(&self) -> &Level {
+        &self.game.lv
+    }
+    fn level_mut(&mut self) -> &mut Level {
+        &mut self.game.lv
+    }
+    fn view(&self) -> &dyn View {
+        &self.game.world
+    }
+    fn player(&self) -> &Player {
+        &self.game.player
+    }
+    fn player_mut(&mut self) -> &mut Player {
+        &mut self.game.player
+    }
+    fn mobs(&self) -> &Mobs {
+        &self.game.mobs
+    }
+    fn with_mobs(&mut self, f: &mut dyn FnMut(&mut Mobs, &dyn View)) {
+        f(&mut self.game.mobs, &self.game.world)
+    }
+    fn edit(&mut self, f: &mut dyn FnMut(&mut Edits)) {
+        self.game.edit(|e, _| f(e));
+    }
+    fn clock(&self) -> i64 {
+        self.game.lv.clock
+    }
+    fn set_clock(&mut self, t: i64) {
+        self.game.lv.clock = t;
+    }
+    fn slot(&self, i: usize) -> Slot {
+        match i {
+            OFFHAND_SLOT => self.game.offhand,
+            // Game 的盔甲是脚、腿、胸、头的次序（同 client 的 Inventory::armor）
+            ARMOR_SLOT.. => self.game.armor[ARMOR_SLOT + 3 - i],
+            _ => self.items[i],
+        }
+    }
+    fn set_slot(&mut self, i: usize, s: Slot) {
+        match i {
+            OFFHAND_SLOT => self.game.offhand = s,
+            ARMOR_SLOT.. => self.game.armor[ARMOR_SLOT + 3 - i] = s,
+            _ => self.items[i] = s,
+        }
+        self.game.held = self.items[0];
+    }
+    fn selected(&self) -> usize {
+        0
+    }
+    fn give(&mut self, s: Stack) -> u8 {
+        let left = sim::item::insert(&mut self.items, s);
+        self.game.held = self.items[0];
+        left
+    }
+    fn message(&mut self, text: String, color: Option<u32>) {
+        self.chat.push((text, color));
+    }
+    fn title(&mut self, t: TitleCmd) {
+        self.titles.push(t);
+    }
+    fn translate(&self, key: &str, args: &[String]) -> String {
+        plain(key, args)
+    }
+    fn item_name(&self, id: BlockId) -> String {
+        world::blocks::reg().item_ident(id).map_or(String::new(), |i| i.as_str().to_string())
+    }
+    fn spawn_point(&self) -> DVec3 {
+        DVec3::new(0.5, 64.0, 0.5)
+    }
+}
