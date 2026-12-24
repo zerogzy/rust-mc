@@ -150,7 +150,7 @@
 
 #### Scenario: 约定常量
 
-- **WHEN** 源码里有 `const int colortex3Format = RGBA16F;`（在注释块里）、`const bool colortex3Clear = false;`、`const vec4 colortex1ClearColor = vec4(1.0, 0.5, 0.0, 1.0);`、`const int shadowMapResolution = 4096;`、`const float sunPathRotation = -35.0;`、`const bool composite5MipmapEnabled = true;` 一类的写法
+- **WHEN** 源码里有 `const int colortex3Format = RGBA16F;`（在注释块里）、`const bool colortex3Clear = false;`、`const vec4 colortex1ClearColor = vec4(1.0, 0.5, 0.0, 1.0);`、`const int shadowMapResolution = 4096;`、`const float sunPathRotation = -35.0;`、`const bool colortex5MipmapEnabled = true;` 一类的写法
 - **THEN** 每一项读对；没写的缓冲是 `RGBA`、清空，`noiseTextureResolution` 是 256，`shadowDistance` 是 160
 
 ### Requirement: 编号表
