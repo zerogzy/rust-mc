@@ -489,7 +489,7 @@ impl Edits<'_> {
     fn temperature(&self, q: IVec3) -> i32 {
         let id = self.get(q);
         if let Some(f) = crate::fluid::fluid_of(id) {
-            return if f.lava { 1300 } else { 300 };
+            return reg().fluid_def(f.kind).ty.temperature;
         }
         for r in super::recipe::raw("immersiveengineering:thermoelectric_source") {
             let hit = if let Some(b) = r["singleBlock"].as_str() {

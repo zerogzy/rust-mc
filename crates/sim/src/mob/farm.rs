@@ -287,7 +287,7 @@ impl Mobs {
         let (id, below) = (w.block(c.x, c.y, c.z), w.block(c.x, c.y - 1, c.z));
         let r = reg();
         let name = r.block(id).name;
-        let water = crate::fluid::fluid_of(id).is_some_and(|f| !r.state(id).lava() && f.source);
+        let water = crate::fluid::fluid_of(id).is_some_and(|f| f.water() && f.source);
         let soft = id == AIR
             || water
             || name != "dung_block" && (r.state(id).flag(world::blocks::flag::REPLACEABLE) && r.state(id).fluid == 0 || r.tag(id, "crops") || r.tag(id, "flowers") || r.tag(id, "saplings"))

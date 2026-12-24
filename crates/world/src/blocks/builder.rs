@@ -454,6 +454,8 @@ pub struct Builder {
     shape_index: Option<HashMap<Vec<[u32; 6]>, u16>>,
     /// 还没解析的 `usingConvertsTo`：(物品下标, 换成的物品 id)，[`Builder::finish`] 时解析。
     converts: Vec<(usize, Identifier)>,
+    /// 登记过的流体类型（mod-fluids）。
+    pub(super) fluid_types: Vec<(Identifier, super::fluids::FluidTypeProps)>,
 }
 
 /// 形状按位比较的键（f32 不能直接当键）。
@@ -468,7 +470,11 @@ impl Builder {
             Some(r) => r.clone(),
             None => super::load(),
         };
-        Self { reg, shape_index: None, converts: Vec::new() }
+        Self { reg, shape_index: None, converts: Vec::new(), fluid_types: Vec::new() }
+    }
+
+    pub(super) fn registry_mut(&mut self) -> &mut Registry {
+        &mut self.reg
     }
 
     fn shape(&mut self, s: &[Box6]) -> Result<u16, String> {
@@ -576,7 +582,7 @@ impl Builder {
                 flags |= flag::LAVA_IGNITES;
             }
             let (collision, outline) = (self.shape(collision)?, self.shape(&s.outline)?);
-            states.push(State { block: at, collision, outline, light: props.light, dampen, flags, fluid, occ, sturdy, special: 0 });
+            states.push(State { block: at, collision, outline, light: props.light, dampen, flags, fluid, liquid: super::fluids::kind_of(fluid), occ, sturdy, special: 0 });
         }
         self.reg.states.extend(states);
         let s = props.sound.unwrap_or(SoundType::STONE);

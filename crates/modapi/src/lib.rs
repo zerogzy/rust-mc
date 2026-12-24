@@ -59,5 +59,7 @@ pub use world::log::warn;
 // mod-item-actions：物品的使用、吃完、提示文字，方块的旋转镜像（design.md D1、D5、D6、D8）
 pub use sim::item_use::{FinishUse, GRAY, HoverText, ItemUse};
 pub use sim::turn::{Mirror, Rotation};
+// mod-fluids：流体的登记（design.md D2），画面在 [`client::fluid`]
+pub use world::blocks::{FluidDef, FluidKey, FluidMover, FluidProps, FluidTypeKey, FluidTypeProps};
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;

@@ -571,7 +571,7 @@ impl Edits<'_> {
             return;
         }
         let q = p + vec(f);
-        let is_source = |e: &Self, q: IVec3| crate::fluid::fluid_of(e.get(q)).is_some_and(|x| x.source && !x.lava) || e.water_source_logged(q);
+        let is_source = |e: &Self, q: IVec3| crate::fluid::fluid_of(e.get(q)).is_some_and(|x| x.source && x.water()) || e.water_source_logged(q);
         if !is_source(self, q) {
             return;
         }
@@ -609,11 +609,11 @@ impl Edits<'_> {
             return;
         }
         let Some(&target) = self.lv.fluid_search.get(&p).and_then(|s| s.closed.last()) else { return };
-        let Some(fl) = crate::fluid::fluid_of(self.get(target)).filter(|f| f.source) else {
+        let Some(fl) = crate::fluid::fluid_of(self.get(target)).filter(|f| f.source && (f.water() || f.lava())) else {
             self.lv.fluid_search.get_mut(&p).map(|s| s.closed.pop());
             return;
         };
-        let fs = Fs::new(super::fluid::fluid(if fl.lava { "minecraft:lava" } else { "minecraft:water" }), 1000);
+        let fs = Fs::new(super::fluid::fluid(if fl.lava() { "minecraft:lava" } else { "minecraft:water" }), 1000);
         if self.tank0(p).clone().fill(fs, PUMP_TANK, false) == 1000 && self.tech_ref(p).is_some_and(|t| t.energy >= PUMP_USE) {
             self.tech(p).energy -= PUMP_USE;
             let place_cobble = self.pv(p)[2] == 0;
@@ -636,19 +636,19 @@ impl Edits<'_> {
             }
             let Some(f) = crate::fluid::fluid_of(self.get(next)) else { continue };
             // canConvertToSource：水是，岩浆不是
-            if !f.lava {
+            if !f.lava() {
                 continue;
             }
-            if s.lava.is_some_and(|l| l != f.lava) {
+            if s.lava.is_some_and(|l| l != f.lava()) {
                 continue;
             }
-            s.lava = Some(f.lava);
+            s.lava = Some(f.lava());
             if f.source {
                 s.closed.push(next);
             }
             for d in 0..6 {
                 let q = next + vec(d);
-                if !s.checked.contains(&q) && crate::fluid::fluid_of(self.get(q)).is_some_and(|g| g.lava == f.lava && g.lava) {
+                if !s.checked.contains(&q) && crate::fluid::fluid_of(self.get(q)).is_some_and(|g| g.lava()) {
                     s.open.push_back(q);
                 }
             }
@@ -798,7 +798,7 @@ impl Edits<'_> {
             let fl = self.tank0(p).fluid;
             // fluidMatches：同种流体的源头，从它接着往外找
             let name = super::fluid::fluid_name(fl);
-            if crate::fluid::fluid_of(self.get(q)).is_some_and(|f| f.source && (name == if f.lava { "minecraft:lava" } else { "minecraft:water" })) {
+            if crate::fluid::fluid_of(self.get(q)).is_some_and(|f| f.source && name == reg().fluid_def(f.kind).source.as_str()) {
                 s.temp.push_back(q);
             }
             if self.placer_can_fill(q, fl) {

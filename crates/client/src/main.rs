@@ -1901,8 +1901,8 @@ impl App {
             let snow = world::blocks::reg().block(sim::Blocks::block(&view, c.x, c.y, c.z)).name == "powder_snow";
             let p = &self.camera.player;
             attrs[11][0] = match interact::fluid_at(&view, cam_pos) {
-                Some(f) if f.lava && p.mode != GameMode::Spectator => 2.0,
-                Some(f) if !f.lava => 1.0,
+                Some(f) if f.lava() && p.mode != GameMode::Spectator => 2.0,
+                Some(f) if f.water() => 1.0,
                 _ if snow && p.mode != GameMode::Spectator => 3.0,
                 _ => 0.0,
             };

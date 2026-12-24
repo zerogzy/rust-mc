@@ -375,7 +375,7 @@ impl Edits<'_> {
             if st.lava() && k == Kind::Liquid && self.lava_meets_water(p, id) {
                 return;
             }
-            self.schedule_fluid(p, st.fluid);
+            self.schedule_fluid(p, st.liquid);
         }
         match k {
             Kind::Plain | Kind::Liquid => {}

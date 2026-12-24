@@ -986,6 +986,15 @@ impl Edits<'_> {
                 }
                 ok
             }
+            // 模组流体的桶：不灌进含水方块（只有水能）
+            _ if reg().mod_bucket(name).is_some() => {
+                let q = if kind(self.get(hit)) == Kind::Liquid { hit } else { hit + normal };
+                let ok = self.pour(q, name);
+                if ok {
+                    h.trade(Stack::named("bucket", 1));
+                }
+                ok
+            }
             _ => false,
         };
         self.flush();

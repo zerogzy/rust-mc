@@ -11,20 +11,20 @@
 ## 1. 准备
 
 - [x] 1.1 建 worktree，复制不进 git 的运行文件（`run/presets/上次.json`、`run/mods/`、`shaders/vanilla/`）。验证：三处都在，`git status` 干净。
-- [ ] 1.2 第一次整仓编译：`cargo build --workspace`。验证：输出里有 `Finished`。
-- [ ] 1.3 改流动代码之前，写水和岩浆的对照测试（`crates/sim/tests/fluid_baseline.rs`），用现在的代码算出基准存进仓库。验证：`cargo test -p sim --test fluid_baseline` 通过；基准里水和岩浆都流过坑和台阶。提交。
+- [x] 1.2 第一次整仓编译：`cargo build --workspace`。验证：输出里有 `Finished`。
+- [x] 1.3 改流动代码之前，写水和岩浆的对照测试（`crates/sim/tests/fluid_baseline.rs`），用现在的代码算出基准存进仓库。验证：`cargo test -p sim --test fluid_baseline` 通过；基准里水和岩浆都流过坑和台阶。提交。
 
 ## 2. 登记和流动
 
-- [ ] 2.1 全部接口的定义（design.md D1、D2、D5、D6），没实现的函数体写 `todo!()`；`modapi` 导出；`crates/modtest/src/testfluid.rs` 放三种测试流体。验证：`cargo check --workspace --all-targets` 通过。
+- [x] 2.1 全部接口的定义（design.md D1、D2、D5、D6），没实现的函数体写 `todo!()`；`modapi` 导出；`crates/modtest/src/testfluid.rs` 放三种测试流体。验证：`cargo check --workspace --all-targets` 通过。
 - [ ] 2.2 同时派子代理写场景测试，各写一个文件：sim `scenario_mod_fluids`（登记、流动、发射器、存档里 sim 能测的）、sim `scenario_mod_fluids_player`（玩家的移动）、client `scenario_mod_fluids`（桶、画面、存档）。验证：规格每个场景有一个测试（「水和岩浆照旧」是 1.3 的），能编译。
-- [ ] 2.3 实现登记和流动。验证：`cargo test -p sim --lib --test fluid_baseline --test scenario_mod_fluids` 里登记和流动的场景全过，原有的流体单元测试全过。
-- [ ] 2.4 跑 `cargo test -p world`、`-p sim`、`-p modtest`，提交。验证：全过，`cargo build --workspace` 有 `Finished`。
+- [x] 2.3 实现登记和流动。验证：`cargo test -p sim --lib --test fluid_baseline --test scenario_mod_fluids` 里登记和流动的场景全过，原有的流体单元测试全过。
+- [x] 2.4 跑 `cargo test -p world`、`-p sim`、`-p modtest`，提交。验证：全过，`cargo build --workspace` 有 `Finished`。
 
 ## 3. 桶和玩家
 
 - [ ] 3.1 实现桶（`use_bucket`、`scoop`、`pour`、`interact.rs`、轻松建造）。验证：桶的 7 个场景全过。
-- [ ] 3.2 实现玩家在模组流体里的移动。验证：玩家的 5 个场景和 `fluid_baseline`、原有的玩家单元测试全过。
+- [x] 3.2 实现玩家在模组流体里的移动。验证：玩家的 5 个场景和 `fluid_baseline`、原有的玩家单元测试全过。
 - [ ] 3.3 跑 `cargo test -p sim`、`-p client`，提交。验证：全过。
 
 ## 4. 画面

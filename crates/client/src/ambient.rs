@@ -337,9 +337,10 @@ impl<W: EditWorld> Ctx<'_, W> {
             _ => {}
         }
         // 流体自己
-        let Some(f) = sim::fluid::fluid_of(id) else { return };
+        // 模组流体没有自己的气泡、水声（NeoForge `Fluid.animateTick` 默认什么也不做）
+        let Some(f) = sim::fluid::fluid_of(id).filter(|f| f.water() || f.lava()) else { return };
         let level: u8 = if r.block(id).is("LiquidBlock") { r.get(id, "level").and_then(|v| v.parse().ok()).unwrap_or(0) } else { 0 };
-        if f.lava {
+        if f.lava() {
             if self.get(p + IVec3::Y) == AIR {
                 let (v, pitch) = (0.2 + self.r.f() * 0.2, 0.9 + self.r.f() * 0.15);
                 if self.n(100) == 0 {
@@ -361,7 +362,7 @@ impl<W: EditWorld> Ctx<'_, W> {
             self.out.spark(Kind::Under, at, DVec3::ZERO, [0.4, 0.4, 0.7]);
         }
         if self.n(10) == 0 {
-            self.seep(p - IVec3::Y, f.lava, r.state(id).sturdy(3, Support::Full));
+            self.seep(p - IVec3::Y, f.lava(), r.state(id).sturdy(3, Support::Full));
         }
     }
 
@@ -455,8 +456,8 @@ impl<W: EditWorld> Ctx<'_, W> {
         }
         let Some(root) = (1..11).map(|k| p + IVec3::Y * k).find(|&q| !r.block(self.get(q)).is("PointedDripstoneBlock")) else { return };
         let above = self.get(root + IVec3::Y);
-        let fluid = sim::fluid::fluid_of(above);
-        let lava = fluid.is_some_and(|f| f.lava);
+        let fluid = sim::fluid::fluid_of(above).filter(|f| f.water() || f.lava());
+        let lava = fluid.is_some_and(|f| f.lava());
         if c < 0.02 || fluid.is_some() || r.block(above).name == "mud" {
             let [ox, _, oz] = r.offset(id, p.x, p.z);
             let at = p.as_dvec3() + DVec3::new(0.5 + ox as f64, 0.25, 0.5 + oz as f64);

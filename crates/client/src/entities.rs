@@ -1052,13 +1052,13 @@ impl World {
             let get = |p: IVec3| w.block(p.x, p.y, p.z);
             let wet = sim::fluid::fluid_of(get(cell)).filter(|_| cell.y as f64 + sim::fluid::height(&get, cell) as f64 - it.pos.y > 0.1);
             if let Some(f) = wet {
-                let k = if f.lava { 0.95 } else { 0.99 };
+                let k = if f.lava() { 0.95 } else { 0.99 };
                 it.delta.x *= k;
                 it.delta.z *= k;
                 if it.delta.y < 0.06 {
                     it.delta.y += 5.0e-4;
                 }
-                it.delta += sim::fluid::flow(&get, cell) * if f.lava { 0.007 / 3.0 } else { 0.014 };
+                it.delta += sim::fluid::flow(&get, cell) * if f.lava() { 0.007 / 3.0 } else { 0.014 };
             } else {
                 it.delta.y -= 0.04;
             }
