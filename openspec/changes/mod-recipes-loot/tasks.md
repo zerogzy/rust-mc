@@ -12,7 +12,7 @@
 
 ## 1. 接口定义
 
-- [x] 1.1 `crates/sim/src/recipes.rs`、`loot.rs`、`hooks/data.rs` 写类型和签名（函数体 `todo!()`）：`Recipe`、`RecipeType`、`RecipeHolder`、`RecipeCx`、`LootModifier`、`LootCx`、`DataTypes`，`Registrar` 的 `recipe_type`、`recipe_serializer`、`loot_modifier`，`Rules` 的 `recipes`、`recipe_for`、`recipe_by_id`、`drops_exploded`，`rules::build_with`，`Edits::explode_decay`；`modapi` 导出。验证：`cargo check -p sim -p modapi --all-targets` 通过。和第 2 组一起提交。
+- [x] 1.1 `crates/sim/src/recipes.rs`、`loot.rs`、`hooks/data.rs` 写类型和签名（函数体 `todo!()`）：`Recipe`、`RecipeType`、`RecipeHolder`、`RecipeCx`、`LootModifier`、`LootCx`、`DataTypes`，`Registrar` 的 `recipe_type`、`recipe_serializer`、`loot_modifier`，`Rules` 的 `recipes`、`recipe_for`、`recipe_by_id`、`drops_exploded`，`rules::build_with`（爆炸半径走 `Edits::explode_with`）；`modapi` 导出。验证：`cargo check -p sim -p modapi --all-targets` 通过。和第 2 组一起提交。
 
 ## 2. 配方
 

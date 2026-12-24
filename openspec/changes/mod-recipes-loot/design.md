@@ -97,7 +97,7 @@ rules().recipe_by_id(t, id)   // byKey
 
 ### D5 爆炸半径
 
-`ExplosionCondition`、`ApplyExplosionDecay` 只在有爆炸半径时起作用，概率 `1 / 半径`。原版只有 `DESTROY_WITH_DECAY` 才带半径：`TNT_EXPLOSION_DROP_DECAY` 默认 false，方块和生物的爆炸默认 true。引擎现在的爆炸只有 TNT，不带半径。`Edits` 加 `explode_decay`（带半径的爆炸），给以后的爆炸命令用。
+`ExplosionCondition`、`ApplyExplosionDecay` 只在有爆炸半径时起作用，概率 `1 / 半径`。原版只有 `DESTROY_WITH_DECAY` 才带半径：`TNT_EXPLOSION_DROP_DECAY` 默认 false，方块和生物的爆炸默认 true。引擎的爆炸走 `Edits::explode_with`（mod-effects-particles D8），`ExplosionInteraction` 是 `Block`、`Mob` 的带半径，`Tnt` 不带。那边对 `Block`、`Mob` 炸出来的每堆东西统一按 `1 / 威力` 衰减，因为原有的掉落表没有爆炸条件；按 jar 的表掷的方块由表里的条件决定，不再统一衰减，否则衰减两次。
 
 ### D6 掉落入口
 
