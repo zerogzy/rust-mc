@@ -6,8 +6,17 @@
 pub mod classes;
 pub mod table;
 
-use modapi::{BlockKey, BlockProps, CreativeTab, ItemKey, ItemProps, ModDef, Push, Registrar};
+use modapi::{BlockKey, BlockProps, CreativeTab, GRAY, HoverText, ItemBehaviour, ItemKey, ItemProps, ModDef, Push, Registrar, Stack};
 use std::collections::HashMap;
+
+/// `Hammer`、`Key`、`ToolTip`：三个类都只重写了 `appendHoverText`，加一行灰色的翻译文字。换样式、上锁写在窗户方块里。
+struct ToolTip(&'static str);
+
+impl ItemBehaviour for ToolTip {
+    fn append_hover_text(&self, _: &Stack, t: &mut HoverText) {
+        t.translatable(self.0, GRAY);
+    }
+}
 
 /// 窗户模组。
 pub static MOD: ModDef = ModDef { id: "mcwwindows", deps: &[], init };
@@ -35,7 +44,12 @@ pub fn init(r: &mut Registrar) {
     for &name in &table::ITEMS {
         let key = match blocks.get(name) {
             Some(&b) => r.block_item(b, ItemProps::of()),
-            None => r.item(name, ItemProps::of()),
+            None => match name {
+                "hammer" => r.item_with(name, ItemProps::of(), ToolTip("mcwwindows.hammer.desc")),
+                "key" => r.item_with(name, ItemProps::of(), ToolTip("mcwwindows.key.desc")),
+                "window_base" | "window_half_bar_base" | "window_centre_bar_base" => r.item_with(name, ItemProps::of(), ToolTip("mcwwindows.crafting.desc")),
+                _ => r.item(name, ItemProps::of()),
+            },
         };
         items.insert(name, key);
     }

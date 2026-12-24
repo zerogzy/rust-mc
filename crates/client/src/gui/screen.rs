@@ -2458,8 +2458,17 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         }
         lines[0].1 = 0xFFFF_AA00;
     }
+    // 模组物品的 appendHoverText：名字下面、耐久上面（mod-item-actions design.md D6）
+    for l in sim::item_use::hover_text(s, gui.shift) {
+        use sim::item_use::HoverString::{Literal, Translatable};
+        let text = match l.text {
+            Literal(t) => t,
+            Translatable(k, args) => gui.fill(&k, &args.iter().map(String::as_str).collect::<Vec<_>>()),
+        };
+        lines.push((text, l.color));
+    }
     // 石墨电极的耐久登记成一半（见 sim::tech::arcfurnace），显示照原版的 96000
-    let k = if s.name() == "graphite_electrode" { 2 } else { 1 };
+    let k =if s.name() == "graphite_electrode" { 2 } else { 1 };
     if s.damage > 0 {
         let t = gui.tr("item.durability").replacen("%s", &((s.durability() - s.damage) as u32 * k).to_string(), 1).replacen("%s", &(s.durability() as u32 * k).to_string(), 1);
         lines.push((t, 0xFFFF_FFFF));

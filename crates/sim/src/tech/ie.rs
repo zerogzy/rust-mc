@@ -1031,7 +1031,7 @@ impl Edits<'_> {
             // GasGeneratorTileEntity：HORIZONTAL，能转（线头跟着挪）
             Tk::GasGen => {
                 let ccw = u.shift != (u.face == DOWN);
-                let s = world::turn::rotate_state(id, if ccw { 3 } else { 1 });
+                let s = crate::turn::rotate_state(id, if ccw { 3 } else { 1 });
                 self.set(p, s);
                 self.refresh_offsets(p);
                 true
@@ -1048,7 +1048,7 @@ impl Edits<'_> {
                     return false;
                 }
                 let ccw = u.shift != (u.face == DOWN);
-                let s = world::turn::rotate_state(id, if ccw { 3 } else { 1 });
+                let s = crate::turn::rotate_state(id, if ccw { 3 } else { 1 });
                 if s == id || !self.survives(s, p) {
                     return false;
                 }
