@@ -136,6 +136,9 @@ pub(crate) struct Missing {
     pub ignored: Vec<String>,
 }
 
+/// 一条命令最多接几段（`execute as … as … run …` 每个算一段）。解析是递归的，数据包里一行写几万段会撑爆栈；原版那时是接住 `StackOverflowError`。
+const MAX_STAGES: usize = 256;
+
 /// 命令树（`CommandDispatcher`）。
 pub(crate) struct Tree {
     root: Node,
@@ -196,6 +199,7 @@ impl Tree {
         for c in relevant.filter(|c| level >= c.level) {
             r.cursor = start;
             let (mut stages, mut ignored) = (stages.clone(), ignored.clone());
+            let full = stages.len() >= MAX_STAGES;
             let Some(stage) = stages.last_mut() else { continue };
             let mut missing = Missing::default();
             let read = match &c.ty {
@@ -228,6 +232,10 @@ impl Tree {
             let out = if r.can_read(if c.to.is_none() { 2 } else { 1 }) {
                 r.cursor += 1;
                 if let Some(to) = c.to {
+                    if full {
+                        errors.push(r.error("command.unknown.argument", &[]));
+                        return Out { stages, ignored, end: start, errors };
+                    }
                     (stage.modifier, stage.forks) = (c.modifier, c.forks);
                     stages.push(Stage { args: Args::default(), exec: None, modifier: None, forks: false, missing: None });
                     // brigadier 遇到重定向就只走这一条
@@ -291,5 +299,27 @@ impl Tree {
             }
             self.walk(c.to.map_or(c, |t| self.target(t)), text, r.cursor + 1, level, tags, out);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::snbt;
+    use super::*;
+
+    /// 数据包里写得再长、套得再深都只报错，不会撑爆栈。客户端主线程有 8 MiB（`crates/client/build.rs`），这里只给 2 MiB。
+    #[test]
+    fn long_and_deep_input_is_an_error() {
+        let work = || {
+            let parse = |line: String| super::super::tree().parse(&line, PermissionLevel::Gamemasters, &TagBook::default());
+            let line = |n: usize| format!("execute {}run say a", "as @s ".repeat(n));
+            assert!(parse(line(100)).is_ok());
+            assert!(parse(line(50_000)).is_err());
+            let deep = |n: usize| format!("{}{}", "[".repeat(n), "]".repeat(n));
+            let t = snbt::parse(&deep(500)).expect("500 层能读");
+            assert_eq!(t.to_string().len(), 1000);
+            assert!(snbt::parse(&deep(50_000)).is_err());
+        };
+        std::thread::Builder::new().stack_size(2 << 20).spawn(work).expect("开不了线程").join().expect("撑爆栈或者断言失败");
     }
 }

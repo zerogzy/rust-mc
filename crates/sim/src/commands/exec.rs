@@ -77,9 +77,9 @@ type Sources = Rc<RefCell<Vec<Source>>>;
 #[derive(Clone)]
 enum Task {
     /// 从某个阶段接着做（`BuildContexts`）。
-    Stage { cmd: Rc<Parsed>, at: usize, mods: Mods, original: Rc<Source>, sources: Sources },
+    Stage { cmd: Arc<Parsed>, at: usize, mods: Mods, original: Rc<Source>, sources: Sources },
     /// 执行最后那个阶段，对第 `next` 个执行者（`ExecuteCommand` 加 `ContinuationTask`）。
-    Execute { cmd: Rc<Parsed>, at: usize, mods: Mods, sources: Rc<Vec<Source>>, next: usize },
+    Execute { cmd: Arc<Parsed>, at: usize, mods: Mods, sources: Rc<Vec<Source>>, next: usize },
     /// 函数从第 `next` 行起（`CallFunction` 排进去的各行）。
     Lines { lines: Arc<Vec<Arc<Parsed>>>, next: usize, source: Rc<Source> },
     Call { lines: Arc<Vec<Arc<Parsed>>>, source: Rc<Source>, result: Vec<Callback>, from_parent: bool },
@@ -216,7 +216,7 @@ impl<'a> Ctx<'a> {
     pub fn run_command(&mut self, cmd: Parsed, source: Source) {
         let frame = Rc::new(Frame { depth: 0, result: Vec::new(), discard: 0 });
         let source = Rc::new(source);
-        let first = Task::Stage { cmd: Rc::new(cmd), at: 0, mods: Mods::default(), original: source.clone(), sources: Rc::new(RefCell::new(vec![(*source).clone()])) };
+        let first = Task::Stage { cmd: Arc::new(cmd), at: 0, mods: Mods::default(), original: source.clone(), sources: Rc::new(RefCell::new(vec![(*source).clone()])) };
         self.run_queue(frame, first);
     }
 
@@ -258,7 +258,7 @@ impl<'a> Ctx<'a> {
             Task::Lines { lines, next, source } => {
                 let Some(line) = lines.get(next) else { return };
                 let sources = Rc::new(RefCell::new(vec![(*source).clone()]));
-                q.push(frame, Task::Stage { cmd: Rc::new((**line).clone()), at: 0, mods: Mods::default(), original: source.clone(), sources });
+                q.push(frame, Task::Stage { cmd: line.clone(), at: 0, mods: Mods::default(), original: source.clone(), sources });
                 if next + 1 < lines.len() {
                     q.push(frame, Task::Lines { lines, next: next + 1, source });
                 }
@@ -294,7 +294,7 @@ impl<'a> Ctx<'a> {
 
     /// `BuildContexts.execute`
     #[allow(clippy::too_many_arguments)]
-    fn stage(&mut self, q: &mut Queue, frame: &Rc<Frame>, cmd: Rc<Parsed>, mut at: usize, mut mods: Mods, original: Rc<Source>, sources: Sources) {
+    fn stage(&mut self, q: &mut Queue, frame: &Rc<Frame>, cmd: Arc<Parsed>, mut at: usize, mut mods: Mods, original: Rc<Source>, sources: Sources) {
         let mut now: Vec<Source> = sources.take();
         while let Some(stage) = cmd.stages.get(at).filter(|_| at + 1 < cmd.stages.len()) {
             if let Some(m) = &stage.missing {
@@ -453,7 +453,7 @@ impl<'a> Ctx<'a> {
 
     /// `ExecuteCommand.scheduleFunctionConditionsAndTest`
     #[allow(clippy::too_many_arguments)]
-    fn if_function(&mut self, q: &mut Queue, frame: &Rc<Frame>, cmd: &Rc<Parsed>, at: usize, mods: Mods, original: &Rc<Source>, now: &[Source], expected: bool) -> Res<()> {
+    fn if_function(&mut self, q: &mut Queue, frame: &Rc<Frame>, cmd: &Arc<Parsed>, at: usize, mods: Mods, original: &Rc<Source>, now: &[Source], expected: bool) -> Res<()> {
         let (tag, id) = cmd.stages[at].args.function("name")?;
         let list = self.cmds.lib.find(tag, id)?;
         if list.is_empty() {
