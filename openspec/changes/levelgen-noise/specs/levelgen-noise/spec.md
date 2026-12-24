@@ -67,7 +67,7 @@ crate SHALL 从给定路径的官方 jar 读 `data/minecraft/worldgen/` 下的�
 - **THEN** 每个方块和原版代码用去掉那几项的路由导出的相同
 
 #### Scenario: 地下没有洞
-- **WHEN** 用底层取法生成区块，看初步地表高度（`preliminary_surface_level`）以下的方块
+- **WHEN** 用底层取法生成区块，看初步地表高度（路由的 `chunk_surface_level`，向下取整再减 8，原版地表规则用的也是这条线）以下的方块
 - **THEN** 全是默认方块
 
 #### Scenario: 地表不低于完整取法
