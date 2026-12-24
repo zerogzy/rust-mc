@@ -77,6 +77,13 @@
 - 结果不确定：参与计算的集合只用来查有没有，不遍历 `HashMap`、`HashSet`；浮点的 `pow`、`log`、`sin`、`cos` 用 `libm`；模板和同心环懒加载，读完不变，和先后无关。
 - 数值抽查：`Beardifier` 的 0.8 / 0.4 / 半径 12 / 外扩 24、同心环的 `4 * distance`、`distance * 6`、`distance * 2.5`、搜群系半径 112、频率算法里的 10387320、`expansion hack` 的 16 格，都和 26.3 源码一致，并由逐位对照的数据守着。
 
+## 全量测试
+
+提交 `420450e`（合了 main 的 `a25d3ad`）上两半都通过：
+
+- CI：运行 51643719575，release 编译和测试两个 job 都是 success，其中 `scenario_structure_templates` 14 个、`scenario_structure_jigsaw` 14 个。
+- 本机：只跑本变更新加的，`jar_structure_templates` 2 个、`jar_structure_jigsaw` 7 个；CI 那半的 36 个（单元 8、场景 28）在本机也一起跑过。清单里别的变更的本机测试没有跑：照第四波的规矩，而且本变更没有改到任何现有 crate。
+
 ## 没照规矩做的
 
 - tasks.md 原来按组提交，实际第 1～6 组的代码互相引用、一起写完，合成一个提交 `1f2b6d7`。

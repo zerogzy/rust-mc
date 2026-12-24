@@ -59,6 +59,6 @@
 - [x] 7.2 场景对照表写在 `review.md` 开头。验证：条数和规格一样，没有空着的。
 - [x] 7.3 自查一次：测试没被削弱；通读 `git diff origin/main...HEAD`，找会崩、卡死、结果不确定的；规格里的数值抽查原版源码。这几类返工，其余记 `debt.md`。验证：每条有结论。
 - [x] 7.4 写 `debt.md`；踩坑单独提交。验证：Non-Goals 5 条都在。
-- [ ] 7.5 记一次性能（`bench.md`）；`git merge origin/main`，推分支跑 CI，本机跑两个 `jar_structure_*`，这时不拿 `merge.lock`。推之前看 `git log --stat origin/main..HEAD`。验证：两半在同一个提交上全过，`bench.md` 有数字和现有地形的对照。
-- [ ] 7.6 拿 `merge.lock`，再合一次 main（代码有变就放锁重跑 7.5），归档，照 `docs/冲刺.md` 合回 main 并推送，删分支、锁、worktree。2026-12-25 22:00 到 2026-12-26 06:36 之间不合。验证：`git log --first-parent -1 origin/main` 是这次合并。
-- [ ] 7.7 收尾说明：做了什么、性能数字、`debt.md` 要点、要用户定的事。验证：四样都有。
+- [x] 7.5 记一次性能（`bench.md`）；`git merge origin/main`，推分支跑 CI，本机跑两个 `jar_structure_*`，这时不拿 `merge.lock`。推之前看 `git log --stat origin/main..HEAD`。验证：两半在同一个提交上全过，`bench.md` 有数字和现有地形的对照。
+- [x] 7.6 拿 `merge.lock`，再合一次 main（代码有变就放锁重跑 7.5），归档，照 `docs/冲刺.md` 合回 main 并推送，删分支、锁、worktree。2026-12-25 22:00 到 2026-12-26 06:36 之间不合。验证：`git log --first-parent -1 origin/main` 是这次合并。
+- [x] 7.7 收尾说明：做了什么、性能数字、`debt.md` 要点、要用户定的事。验证：四样都有。
