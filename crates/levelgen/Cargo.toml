@@ -1,0 +1,12 @@
+[package]
+name = "levelgen"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+# float_roundtrip：json 里的 double 要读成最近的那个值，和 Java 一样，差一位噪声就全对不上。
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+zip = { workspace = true }
+
+[dev-dependencies]
+assets = { workspace = true }

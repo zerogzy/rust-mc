@@ -1,0 +1,340 @@
+// 照抄原版 26.3 net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java 的 doFill、buildSurface，和 Aquifer.createDisabled、ChunkGenerator 填群系的次序
+// 改动：没有含水层、洞穴雕刻和矿脉；多一个只算地表上下一段的入口（design.md D6、D7、D9）。
+
+use std::collections::HashMap;
+
+use crate::biome::{self, ChunkBiomes};
+use crate::climate::{MultiNoiseBiomeSource, Target, quantize};
+use crate::data::WorldgenData;
+use crate::material::MaterialSystem;
+use crate::sampler::{Sampler, SamplerContext};
+use crate::settings::NoiseGeneratorSettings;
+use crate::state::RandomState;
+use crate::volume::DensityVolume;
+use crate::{BiomeKey, BlockState, Error};
+
+/// 主世界密度插值格的高度。
+const CELL: i32 = 8;
+/// 只算一段时，预估地表高度上下各多算这么多，要是 [`CELL`] 的倍数。
+const BAND_MARGIN: i32 = 24;
+
+/// 一个区块（或其中一段高度）的方块。
+#[derive(Clone)]
+pub struct Chunk {
+    pub(crate) cx: i32,
+    pub(crate) cz: i32,
+    min_y: i32,
+    height: i32,
+    /// 下标 y + (x + z*16)*height。
+    blocks: Vec<BlockState>,
+    /// 每列最高的非空气方块再往上一格。
+    tops: [i32; 256],
+}
+
+impl Chunk {
+    fn empty(cx: i32, cz: i32, min_y: i32, height: i32) -> Self {
+        Self { cx, cz, min_y, height, blocks: vec![BlockState::AIR; 256 * height as usize], tops: [min_y; 256] }
+    }
+
+    /// 高度范围往上扩到 `high`，新的部分是空气。
+    fn raise(&mut self, high: i32) {
+        let (old, height) = (self.height as usize, high - self.min_y);
+        if height <= self.height {
+            return;
+        }
+        let mut blocks = vec![BlockState::AIR; 256 * height as usize];
+        for (to, from) in blocks.chunks_exact_mut(height as usize).zip(self.blocks.chunks_exact(old)) {
+            to[..old].copy_from_slice(from);
+        }
+        (self.blocks, self.height) = (blocks, height);
+    }
+
+    pub fn min_y(&self) -> i32 {
+        self.min_y
+    }
+
+    pub fn height(&self) -> i32 {
+        self.height
+    }
+
+    fn index(&self, x: usize, y: i32, z: usize) -> Option<usize> {
+        let dy = y - self.min_y;
+        (dy >= 0 && dy < self.height).then(|| dy as usize + (x + z * 16) * self.height as usize)
+    }
+
+    /// x、z 是区块内的 0..16，y 是世界坐标；高度范围以外是空气。
+    #[inline]
+    pub fn get(&self, x: usize, y: i32, z: usize) -> BlockState {
+        self.index(x, y, z).map_or(BlockState::AIR, |i| self.blocks[i])
+    }
+
+    pub(crate) fn top(&self, x: usize, z: usize) -> i32 {
+        self.tops[x + z * 16]
+    }
+
+    /// 高度范围以外的不放，照原版。
+    pub(crate) fn set(&mut self, x: usize, y: i32, z: usize, state: BlockState) {
+        let Some(i) = self.index(x, y, z) else { return };
+        self.blocks[i] = state;
+        let top = self.top(x, z);
+        if !state.is_air() {
+            self.tops[x + z * 16] = top.max(y + 1);
+        } else if y + 1 == top {
+            self.tops[x + z * 16] = (self.min_y..y).rev().find(|&y| !self.get(x, y, z).is_air()).map_or(self.min_y, |y| y + 1);
+        }
+    }
+}
+
+/// 一个区块和周围八个区块的群系。连着生成一片区块时，调用方留着算过的 [`ChunkBiomes`] 拼出来，不用重算。
+pub struct Neighborhood<'a>(
+    /// 下标（dx+1）+（dz+1）*3。
+    pub [&'a ChunkBiomes; 9],
+);
+
+/// 铺地表时按方块位置查群系：这个区块加外面一圈四分之一格。
+pub(crate) struct BiomeView {
+    seed: i64,
+    min: [i32; 3],
+    height: i32,
+    /// 下标 y + (x + z*6)*height。
+    biomes: Vec<BiomeKey>,
+    possible: Vec<BiomeKey>,
+}
+
+impl BiomeView {
+    fn new(seed: i64, around: &Neighborhood) -> Self {
+        let center = around.0[4];
+        let min = [center.min[0] - 1, center.min[1], center.min[2] - 1];
+        let height = center.height;
+        let mut biomes = Vec::with_capacity(36 * height as usize);
+        for z in 0..6 {
+            for x in 0..6 {
+                let (qx, qz) = (min[0] + x, min[2] + z);
+                let chunk = around.0[((x + 3) / 4 + (z + 3) / 4 * 3) as usize];
+                let start = ((qx - chunk.min[0]) + (qz - chunk.min[2]) * 4) * height;
+                biomes.extend_from_slice(&chunk.biomes[start as usize..(start + height) as usize]);
+            }
+        }
+        let mut possible: Vec<BiomeKey> = Vec::new();
+        for b in &biomes {
+            if possible.last() != Some(b) && !possible.contains(b) {
+                possible.push(*b);
+            }
+        }
+        Self { seed, min, height, biomes, possible }
+    }
+
+    /// 方块位置（世界坐标，在这个区块里）的群系。
+    pub fn get(&self, x: i32, y: i32, z: i32) -> BiomeKey {
+        if let [only] = self.possible[..] {
+            return only;
+        }
+        let [qx, qy, qz] = biome::zoom(self.seed, x, y, z);
+        let y = (qy - self.min[1]).clamp(0, self.height - 1);
+        self.biomes[(y + ((qx - self.min[0]) + (qz - self.min[2]) * 6) * self.height) as usize]
+    }
+
+    /// 查得到的全部群系。
+    pub fn possible(&self) -> &[BiomeKey] {
+        &self.possible
+    }
+}
+
+/// 一个种子、一份噪声设置的地形生成器，可以多线程共用。
+pub struct ChunkGenerator {
+    settings: NoiseGeneratorSettings,
+    state: RandomState,
+    source: MultiNoiseBiomeSource,
+    climate: Vec<Sampler>,
+    surface_level: Sampler,
+    final_density: Sampler,
+    material: MaterialSystem,
+    zoom_seed: i64,
+}
+
+impl ChunkGenerator {
+    pub fn new(data: &WorldgenData, settings: NoiseGeneratorSettings, biomes: MultiNoiseBiomeSource, seed: i64) -> Result<Self, Error> {
+        let state = RandomState::new(data, &settings, seed)?;
+        let router = &settings.noise_router;
+        let climate = router.climate().iter().map(|f| state.sampler(f)).collect();
+        let (surface_level, final_density) = (state.sampler(router.chunk_surface_level()), state.sampler(router.final_density()));
+        let mut known = HashMap::new();
+        for (_, key) in biomes.parameters() {
+            if !known.contains_key(key) {
+                known.insert(*key, data.biome(key.name())?);
+            }
+        }
+        let material = MaterialSystem::new(&state, &settings, known)?;
+        Ok(Self { settings, state, source: biomes, climate, surface_level, final_density, material, zoom_seed: biome::zoom_seed(seed) })
+    }
+
+    pub fn state(&self) -> &RandomState {
+        &self.state
+    }
+
+    pub fn settings(&self) -> &NoiseGeneratorSettings {
+        &self.settings
+    }
+
+    /// 单独查一个四分之一格的群系。和 [`Self::chunk_biomes`] 走的浮点路径不同，极少数边界上结果可能不一样，原版也是。
+    pub fn noise_biome(&self, qx: i32, qy: i32, qz: i32) -> BiomeKey {
+        let mut context = SamplerContext::uncached();
+        let mut target = Target::default();
+        for (t, sampler) in target.iter_mut().zip(&self.climate) {
+            *t = quantize(sampler.sample_value(&mut context, qx * 4, qy * 4, qz * 4));
+        }
+        self.source.find(&target, &mut None)
+    }
+
+    pub fn chunk_biomes(&self, cx: i32, cz: i32) -> ChunkBiomes {
+        let min = [cx * 4, self.settings.min_y >> 2, cz * 4];
+        let height = self.settings.height / 4;
+        let volume = DensityVolume::new([4, height, 4], min.map(|v| v * 4), [4; 3]);
+        let mut context = SamplerContext::cached();
+        let size = volume.size();
+        let mut values = vec![0.0; size * 6];
+        for (out, sampler) in values.chunks_exact_mut(size).zip(&self.climate) {
+            sampler.sample_volume(&mut context, out, &volume);
+        }
+        // 次序照原版：从下往上每 4 层一段，段里 x、y、z。并列时取上一次的结果，所以次序有影响。
+        let mut last = None;
+        let mut biomes = vec![BiomeKey::of("minecraft:plains"); size];
+        let mut previous: Option<(Target, BiomeKey)> = None;
+        for section in 0..height / 4 {
+            for x in 0..4 {
+                for y in 0..4 {
+                    for z in 0..4 {
+                        let i = volume.index(x, section * 4 + y, z);
+                        let target: Target = std::array::from_fn(|d| values.get(i + d * size).map_or(0, |v| quantize(*v)));
+                        biomes[i] = match previous {
+                            Some((t, b)) if t == target => b,
+                            _ => self.source.find(&target, &mut last),
+                        };
+                        previous = Some((target, biomes[i]));
+                    }
+                }
+            }
+        }
+        ChunkBiomes { min, height, biomes }
+    }
+
+    /// 方块位置的群系：在四分之一格的群系上加了抖动的边界。
+    pub fn biome(&self, x: i32, y: i32, z: i32) -> BiomeKey {
+        let [qx, qy, qz] = biome::zoom(self.zoom_seed, x, y, z);
+        self.chunk_biomes(qx >> 2, qz >> 2).get(qx, qy, qz)
+    }
+
+    /// 只填石头、水、岩浆、空气。
+    pub fn fill(&self, cx: i32, cz: i32) -> Chunk {
+        self.fill_range(&mut SamplerContext::cached(), cx, cz, self.settings.min_y, self.settings.height)
+    }
+
+    fn fill_range(&self, context: &mut SamplerContext, cx: i32, cz: i32, min_y: i32, height: i32) -> Chunk {
+        let s = &self.settings;
+        let volume = DensityVolume::blocks(16, height, 16, cx * 16, min_y, cz * 16);
+        let mut density = context.acquire(volume.size());
+        self.final_density.sample_volume(context, &mut density, &volume);
+        let mut chunk = Chunk::empty(cx, cz, min_y, height);
+        // 没有含水层时，密度不大于 0 的地方按高度填
+        let empty: Vec<BlockState> = (min_y..min_y + height)
+            .map(|y| match y {
+                _ if y < s.sea_level.min(-54) => BlockState::LAVA,
+                _ if y < s.sea_level => s.default_fluid,
+                _ => BlockState::AIR,
+            })
+            .collect();
+        let columns = chunk.blocks.chunks_exact_mut(height as usize).zip(density.chunks_exact(height as usize));
+        for ((blocks, density), top) in columns.zip(&mut chunk.tops) {
+            for ((block, &d), &empty) in blocks.iter_mut().zip(density).zip(&empty) {
+                *block = if d > 0.0 { s.default_block } else { empty };
+            }
+            *top = min_y + blocks.iter().rposition(|b| !b.is_air()).map_or(0, |i| i as i32 + 1);
+        }
+        context.release(density);
+        chunk
+    }
+
+    /// 填好并铺上地表。
+    pub fn generate(&self, cx: i32, cz: i32) -> Chunk {
+        self.around(cx, cz, |around| self.generate_with(cx, cz, around))
+    }
+
+    /// 同 [`Self::generate`]，群系由调用方给。
+    pub fn generate_with(&self, cx: i32, cz: i32, around: &Neighborhood) -> Chunk {
+        let mut context = SamplerContext::cached();
+        let mut chunk = self.fill_range(&mut context, cx, cz, self.settings.min_y, self.settings.height);
+        self.material.build_surface(&mut chunk, &BiomeView::new(self.zoom_seed, around), &self.surface_level, &mut context);
+        chunk
+    }
+
+    fn around<R>(&self, cx: i32, cz: i32, f: impl FnOnce(&Neighborhood) -> R) -> R {
+        let biomes: [ChunkBiomes; 9] = std::array::from_fn(|i| self.chunk_biomes(cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1));
+        f(&Neighborhood(biomes.each_ref()))
+    }
+
+    /// 铺好地表，但只算地表上下一段，段以下一律当默认方块。给底层取法用：地下是实心的。
+    pub fn generate_band(&self, cx: i32, cz: i32) -> Chunk {
+        self.around(cx, cz, |around| self.generate_band_with(cx, cz, around))
+    }
+
+    /// 同 [`Self::generate_band`]，群系由调用方给。
+    pub fn generate_band_with(&self, cx: i32, cz: i32, around: &Neighborhood) -> Chunk {
+        let s = &self.settings;
+        let biomes = BiomeView::new(self.zoom_seed, around);
+        let mut context = SamplerContext::cached();
+        let mut levels = context.acquire(256);
+        self.surface_level.sample_volume(&mut context, &mut levels, &DensityVolume::blocks(16, 1, 16, cx * 16, 0, cz * 16));
+        let (lowest, highest) = levels.iter().fold((f32::MAX, f32::MIN), |(l, h), &v| (l.min(v), h.max(v)));
+        context.release(levels);
+
+        // 上下界按插值格对齐，采样结果才和整列一样
+        let (world_low, world_high) = (s.min_y, s.min_y + s.height);
+        let align = |y: i32| world_low + (y - world_low).div_euclid(CELL) * CELL;
+        let mut low = align(lowest as i32 - BAND_MARGIN).clamp(world_low, world_high - CELL);
+        let mut high = align((highest as i32).max(s.sea_level) + BAND_MARGIN).clamp(low + CELL, world_high);
+        let mut chunk = loop {
+            let chunk = self.fill_range(&mut context, cx, cz, low, high - low);
+            let rows = |mut ys: std::ops::Range<i32>, ok: fn(BlockState) -> bool| ys.all(|y| (0..256).all(|i| ok(chunk.get(i % 16, y, i / 16))));
+            // 预估的高度没算三维噪声；顶上还有东西、底下还有空的，就再放宽
+            let low_ok = low == world_low || rows(low..low + CELL, BlockState::is_solid);
+            let high_ok = high == world_high || rows(high - CELL..high, BlockState::is_air);
+            if low_ok && high_ok {
+                break chunk;
+            }
+            if !low_ok {
+                low = (low - BAND_MARGIN).max(world_low);
+            }
+            if !high_ok {
+                high = (high + BAND_MARGIN).min(world_high);
+            }
+        };
+        chunk.raise(align(self.material.extension_top(biomes.possible()) + CELL).min(world_high));
+        self.material.build_surface(&mut chunk, &biomes, &self.surface_level, &mut context);
+        chunk
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::density::DensityFunction;
+
+    /// 预估的地表高度比实际高很多时，段往下放宽到底下全是石头为止，段里的方块和整列一样。
+    #[test]
+    fn jar_band_goes_down_to_solid_ground() {
+        let jar = assets::find_jar(None).expect("找不到官方 26.3 jar");
+        let data = WorldgenData::open(&jar).unwrap();
+        let mut settings = data.noise_settings("overworld").unwrap().without_caves().unwrap();
+        settings.noise_router.functions[6] = Arc::new(DensityFunction::Constant(200.0));
+        let g = ChunkGenerator::new(&data, settings, MultiNoiseBiomeSource::overworld(), 0).unwrap();
+        let (whole, band) = (g.generate(0, 0), g.generate_band(0, 0));
+        assert!((0..256).all(|i| band.get(i % 16, band.min_y(), i / 16).is_solid()), "段底 {} 不全是方块", band.min_y());
+        for y in band.min_y()..band.min_y() + band.height() {
+            for i in 0..256 {
+                assert_eq!(band.get(i % 16, y, i / 16), whole.get(i % 16, y, i / 16), "{},{y},{}", i % 16, i / 16);
+            }
+        }
+    }
+}
