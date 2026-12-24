@@ -281,3 +281,9 @@
 - 现象：mod-interaction-events 的 `--ui-test interaction-play:carry` 在它自己的分支上通过，合回 main 以后 mod-client-render 才合回。到了最终的 main（dc00d35）上跑展示清单，这个视图退出码 1，报"潜行空手右键箱子没搬起来"。玩家真实按左 Shift 是搬得起来的。
 - 原因：mod-client-render 的 303312d 把搬起的条件从"潜行"改成"Carry On 的按键 `key.carry.desc` 按着"（D7），这个键只有经 `App::bind_event` 里的 `modkeys::on_input` 才会被标成按着。试玩视图只调了 `Controller::act(Act::Sneak)`，绕开了这条路。mod-client-render 收尾的端到端只跑了自己的视图，先合回的变更的视图没在合并后的代码上重跑。
 - 做法：试玩视图模拟按键时走 `App::bind_event`（窗口收到键盘事件时调的就是它），不直接调 `Controller::act`，这样模组按键和原版按键都和真实键盘一样被处理。改了某个玩家操作前提的变更（按什么键、要满足什么条件），收尾的端到端要把 main 上用到这个操作的别的视图（搬运的 `carry:*`、`interaction-play:*` 等）一起重跑，不只跑自己新加的视图。
+
+## 2026-12-24 合并 main 后没编译就提交、推送，合并提交单独编译不过
+
+- 现象：mod-menus 合并 mod-item-actions，5 个文件的冲突解完就提交并推送（`3081e91`），接着才跑 `cargo check`，报 `item_use.rs` 类型对不上。提交已经推了，只能再补一个提交（`b6e19e3`），`3081e91` 单独编译不过，CI 在它上面也失败。
+- 原因：两个变更各改了一头：mod-menus 把 `Edits::open_menu` 从 `Option<IVec3>` 改成 `Option<Menu>`，mod-item-actions 新写的 `item_use.rs` 还按旧类型用。两处不在同一个文件，git 不报冲突，只有编译才看得出来。
+- 做法：`git merge` 解完冲突先不提交，跑 `cargo check --workspace --all-targets`，过了再提交合并、再推送；要改的一起放进合并提交。冲突按"两边都留"解时，另看属性有没有丢：一串 `#[cfg(test)] mod x;` 两边并起来，接缝处会少一个 `#[cfg(test)]`（同一天合并 mod-config-commands 时遇到）。

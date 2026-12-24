@@ -27,6 +27,7 @@ $localTests = @(
     'jar_coverage'            # mcwwindows：窗户 jar 和原版 jar；ls_spooky_foods：Spooky Foods jar 和原版 jar；mcwfurnitures：家具 jar 和原版 jar
     'scenario_mcwwindows'     # mcwwindows：窗户 jar
     'scenario_mcwfurnitures'  # mcwfurnitures：家具 jar
+    'jar_menu_texture'        # mcwfurnitures：家具 jar 里的界面贴图
     'jar_waddles'             # waddles：run/mods/ 里的 Waddles jar
     'jar_waddles_sounds'      # audio：Waddles jar 里的声音
 )

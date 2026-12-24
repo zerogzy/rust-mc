@@ -43,12 +43,14 @@ pub enum Menu {
     Config(IVec3),
     /// CC 电脑（那格、电脑编号）。
     Cc(IVec3, u32),
+    /// 模组注册的菜单（mod-menus design.md D2）。
+    Mod(IVec3, crate::menu::MenuKey),
 }
 
 impl Menu {
     pub fn pos(&self) -> IVec3 {
         match *self {
-            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Cage(p) | Menu::Print(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Computer(p) | Menu::Paint(p) | Menu::Name(p) | Menu::Pack(p) | Menu::Text(p) | Menu::Config(p) | Menu::Cc(p, _) => p,
+            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Cage(p) | Menu::Print(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Computer(p) | Menu::Paint(p) | Menu::Name(p) | Menu::Pack(p) | Menu::Text(p) | Menu::Config(p) | Menu::Cc(p, _) | Menu::Mod(p, _) => p,
         }
     }
 }
@@ -635,7 +637,7 @@ impl Edits<'_> {
         let id = self.get(p);
         // 模组方块实体的开关回调（mod-item-blockentity design.md D8）；不带方块实体的模组方块下面也是什么都不做
         if kind(id) == Kind::Mod {
-            if let (Menu::Chest(..), Some(t)) = (m, crate::block_entity::of_state(id)) {
+            if let (Menu::Chest(..) | Menu::Mod(..), Some(t)) = (m, crate::block_entity::of_state(id)) {
                 self.mod_view(p, t, open);
             }
             return;

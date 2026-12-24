@@ -148,6 +148,12 @@ impl BlockBehaviour for StorageCounter {
         InteractionResult::Success
     }
 
+    /// `hasAnalogOutputSignal` 返回真。jar 的 `getAnalogOutputSignal` 只有三个参数，盖不住 26.3 四个参数的方法，所以读数是
+    /// 默认的 0（mod-menus design.md D9，照 jar 不修）。
+    fn has_analog_output_signal(&self, _: &StateView) -> bool {
+        true
+    }
+
     fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
         Counter.get_state_for_placement(c)
     }
@@ -167,6 +173,10 @@ impl BlockBehaviour for CupboardCounter {
 
     fn use_item_on(&self, c: &mut BlockCtx, stack: Slot, state: BlockId, pos: IVec3, player: &Player, hit: Hit) -> InteractionResult {
         StorageCounter.use_item_on(c, stack, state, pos, player, hit)
+    }
+
+    fn has_analog_output_signal(&self, s: &StateView) -> bool {
+        StorageCounter.has_analog_output_signal(s)
     }
 
     /// `defaultBlockState().setValue(HINGE, getHinge(ctx)).setValue(FACING, getHorizontalDirection())`。
