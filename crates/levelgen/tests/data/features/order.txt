@@ -1,0 +1,171 @@
+1 lake_lava_underground skip
+1 lake_lava_surface skip
+1 rooted_sulfur_spring skip
+1 sulfur_pool skip
+2 iceberg_packed
+2 iceberg_blue
+2 amethyst_geode skip
+2 large_dripstone skip
+2 forest_rock
+3 fossil_upper skip
+3 fossil_lower skip
+3 monster_room skip
+3 monster_room_deep skip
+4 ice_spike
+4 ice_patch
+4 desert_well
+4 blue_ice
+6 ore_dirt skip
+6 ore_gravel skip
+6 ore_granite_upper skip
+6 ore_granite_lower skip
+6 ore_diorite_upper skip
+6 ore_diorite_lower skip
+6 ore_andesite_upper skip
+6 ore_andesite_lower skip
+6 ore_tuff skip
+6 ore_coal_upper skip
+6 ore_coal_lower skip
+6 ore_iron_upper skip
+6 ore_iron_middle skip
+6 ore_iron_small skip
+6 ore_gold skip
+6 ore_gold_lower skip
+6 ore_redstone skip
+6 ore_redstone_lower skip
+6 ore_diamond skip
+6 ore_diamond_medium skip
+6 ore_diamond_large skip
+6 ore_diamond_buried skip
+6 ore_lapis skip
+6 ore_lapis_buried skip
+6 ore_copper_large skip
+6 ore_copper skip
+6 underwater_magma skip
+6 ore_clay skip
+6 ore_gold_extra skip
+6 disk_grass
+6 disk_sand
+6 disk_clay
+6 disk_gravel
+6 ore_emerald skip
+7 sculk_vein skip
+7 sculk_patch_deep_dark skip
+7 sulfur_spike_cluster skip
+7 sulfur_spike skip
+7 dripstone_cluster skip
+7 pointed_dripstone skip
+7 ore_infested skip
+8 spring_water skip
+8 spring_lava skip
+8 spring_lava_frozen skip
+9 glow_lichen skip
+9 trees_windswept_savanna
+9 bamboo
+9 bamboo_vegetation
+9 trees_sparse_jungle
+9 trees_dappled_forest
+9 brown_mushroom_dappled_forest
+9 patch_red_shrub
+9 trees_badlands
+9 bamboo_light
+9 trees_jungle
+9 patch_tall_grass
+9 trees_savanna
+9 flower_warm
+9 patch_grass_jungle
+9 patch_grass_savanna
+9 pale_garden_vegetation
+9 pale_moss_patch
+9 pale_garden_flowers
+9 flower_pale_garden
+9 dark_forest_vegetation
+9 flower_forest_flowers
+9 trees_flower_forest
+9 flower_flower_forest
+9 forest_flowers
+9 wildflowers_birch_forest
+9 birch_tall
+9 trees_birch
+9 trees_birch_and_oak_leaf_litter
+9 patch_tall_grass_2
+9 lush_caves_ceiling_vegetation skip
+9 cave_vines skip
+9 lush_caves_clay skip
+9 lush_caves_vegetation skip
+9 rooted_azalea_tree skip
+9 spore_blossom skip
+9 classic_vines_cave_feature skip
+9 patch_sunflower
+9 patch_grass_meadow
+9 flower_meadow
+9 trees_meadow
+9 wildflowers_meadow
+9 trees_windswept_forest
+9 patch_large_fern
+9 trees_old_growth_pine_taiga
+9 trees_old_growth_spruce_taiga
+9 trees_taiga
+9 trees_grove
+9 trees_windswept_hills
+9 trees_snowy
+9 trees_mangrove
+9 trees_swamp
+9 flower_swamp
+9 trees_water
+9 patch_bush
+9 trees_plains
+9 flower_plains
+9 patch_grass_plain
+9 flower_cherry
+9 trees_cherry
+9 flower_default
+9 patch_grass_taiga
+9 patch_grass_forest
+9 patch_grass_taiga_2
+9 patch_grass_normal
+9 patch_dead_bush
+9 brown_mushroom_old_growth
+9 red_mushroom_old_growth
+9 patch_waterlily
+9 brown_mushroom_swamp
+9 red_mushroom_swamp
+9 patch_grass_badlands
+9 patch_dry_grass_desert
+9 patch_dead_bush_2
+9 patch_dry_grass_badlands
+9 patch_dead_bush_badlands
+9 brown_mushroom_normal
+9 red_mushroom_normal
+9 patch_sugar_cane_desert
+9 patch_sugar_cane_badlands
+9 patch_leaf_litter
+9 patch_sugar_cane_swamp
+9 mushroom_island_vegetation
+9 brown_mushroom_taiga
+9 red_mushroom_taiga
+9 patch_pumpkin
+9 patch_cactus_desert
+9 patch_cactus_decorated
+9 patch_firefly_bush_swamp
+9 patch_firefly_bush_near_water_swamp
+9 seagrass_swamp
+9 patch_sugar_cane
+9 patch_firefly_bush_near_water
+9 seagrass_river
+9 vines
+9 patch_melon_sparse
+9 patch_melon
+9 patch_berry_common
+9 patch_berry_rare
+9 warm_ocean_vegetation
+9 seagrass_warm
+9 sea_pickle
+9 seagrass_deep_warm
+9 kelp_warm
+9 seagrass_normal
+9 seagrass_deep
+9 seagrass_cold
+9 seagrass_deep_cold
+9 kelp_cold
+10 freeze_top_layer

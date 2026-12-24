@@ -37,6 +37,8 @@ $localTests = @(
     'scenario_levelgen_noise'    # levelgen：原版 jar 里的噪声设置、密度函数
     'scenario_levelgen_biomes'   # levelgen：原版 jar 里的群系和路由
     'scenario_levelgen_surface'  # levelgen：原版 jar 里的地表规则
+    'jar_levelgen_placement'     # levelgen：原版 jar 里的地物、放置配置、群系清单
+    'jar_levelgen_features'      # levelgen：同上，加结构模板
     'jar_structure_templates' # structure：原版 jar 和数据包 Katters Structures v2.9.jar（找法见 crates/structure/tests/common/mod.rs）
     'jar_structure_jigsaw'    # structure：同上
 )
