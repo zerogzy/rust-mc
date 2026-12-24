@@ -401,6 +401,8 @@ pub struct Options {
     pub keys: BTreeMap<Act, Bind>,
     /// 模组按键的绑定，键是按键名字；启动时只留已注册的（mod-client-ui D3，见 `modkeys.rs`）。
     pub mod_keys: BTreeMap<String, Bind>,
+    /// 改过绑定的模组按键带的修饰键：`SHIFT`、`CONTROL`、`ALT`；`mod_keys` 里有、这里没有的不带（mod-client-events D7）。
+    pub mod_key_modifiers: BTreeMap<String, String>,
     /// 标题画面上的大字。
     pub game_title: String,
 }
@@ -448,6 +450,7 @@ impl Default for Options {
             language: "zh_cn".into(),
             keys: BTreeMap::new(),
             mod_keys: BTreeMap::new(),
+            mod_key_modifiers: BTreeMap::new(),
             game_title: "Minecraft".into(),
         }
     }

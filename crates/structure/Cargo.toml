@@ -1,0 +1,17 @@
+[package]
+name = "structure"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+zip.workspace = true
+serde_json.workspace = true
+# 模板是 gzip 的 NBT；zip 已经带着它
+flate2 = "1.1"
+# pow、sin、cos 用纯 Rust 实现，结果不随平台变（design.md D8）
+libm = "0.2"
+
+[dev-dependencies]
+# 找本机的官方 jar（tests/jar_*.rs、bench_structure）
+assets = { path = "../assets" }
+rayon.workspace = true

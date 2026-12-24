@@ -332,6 +332,18 @@
 - 原因：`git commit -F -` 能从标准输入读说明，`git merge -F` 不能。以为开头写了 `set -e` 出错就会停，实际没有停（原因没查）。
 - 做法：合并说明先写进文件再 `-F <文件>`。合并、推送、删分支、删锁分开做，每步看到结果再做下一步；删锁之前先 `git fetch`，确认 `origin/main` 的顶端就是自己的合并提交。
 
+## 2026-12-25 一个测试函数让 rustc 吃掉 51 GB 内存，把别的任务也挤停了
+
+- 现象：mod-client-events 的场景测试 `cargo check --all-targets` 能过，`cargo test` 编译 client 时 rustc 的内存一直涨到 51 GB，整台机器可提交内存只剩 0.5 GB。
+- 原因：测试里照抄的旧画法 `item_name_before` 把 `(alpha << 24) | 0xFF_FFFF` 直接传给 `Font::draw_as`。用 `std::hint::black_box` 挡住这个参数以后回到 1.8 GB。编译器内部为什么会这样没有查。一开始猜是几层循环被展开，没验证就改了测试的写法，白改了一轮。
+- 做法：编译时盯着自己这边 rustc 的内存，超过平时的几倍就停掉它，不等机器耗光。`cargo check` 不生成代码，查不出这种问题。找的时候先按模块、再按函数、再按语句一次去掉一处，每一轮看内存有没有回来，确认了再下结论；没被调用的函数不生成代码，关掉一个测试时，只有它用到的辅助函数也跟着没编。
+
+## 2026-12-25 启动编译前没看 e2e.lock，撞上别的会话跑分
+
+- 现象：mod-client-events 连着跑编译时，有一轮在别的会话写了“跑分”的锁以后才启动，占了约 73 秒 CPU。对方的脚本会等没有编译再量，数字没受影响。
+- 原因：只在开始一组编译前看过一次锁，后面每一轮没有再看。
+- 做法：把“锁是跑分就等”写进启动编译的脚本，每次启动前都查，不靠记得去看。
+
 ## 2026-12-24 规格写了高炉、烟熏炉的场景，游戏里没有这两种机器
 
 - 现象：mod-recipes-loot 的提案写了"高炉只烧 `minecraft:blasting`、烟熏炉只烧 `minecraft:smoking`"的场景，提交以后写测试的子代理才发现注册表里没有这两种方块，规格、设计、任务都要改，正在写的两份测试也跟着改。
@@ -355,3 +367,21 @@
 - 现象：规划会话在一个旧 worktree 里编合并后的 release 客户端，编完才把 `run/java-home.txt` 和两个 jar 复制过去，跑兼容桥的三个视图全部退出码 1，报"没有方块 mcwtrpdoors:…"。日志开头有一行"这些模组 jar 要 Java 25 才能跑，跳过……这份程序编的时候没有 JDK 25，不带兼容桥的 Java 那一半"。
 - 原因：`crates/jvmbridge/build.rs` 在编译时找 JDK 25（环境变量 `RMC_JAVA_HOME`、`JAVA_HOME`，再是 `run/java-home.txt`），找不到只给一条 `cargo:warning`，照样编得过，Java 那一半不编进去；这条警告混在 client 的一片警告里没看见。`run/java-home.txt` 不存在时 build.rs 不盯着它，所以编完再放，cargo 也不会重编 `jvmbridge`。新 worktree 要复制的运行文件，CLAUDE.md 列的是 `run/presets/上次.json`、`run/mods/`、`shaders/vanilla/` 三样，没有它。
 - 做法：要跑兼容桥的 worktree，第一次编译之前就把 `run/java-home.txt` 复制过去（内容是 JDK 25 的目录，现在是 `rust-mc-wt\jdk\jdk-25.0.5.1+2`）。编完才放的，先 `cargo clean -p jvmbridge --release`（debug 的不带 `--release`）再编。兼容桥的视图报"没有方块""没有物品"时，先看日志开头有没有这一行，再去怀疑代码。
+
+## 2026-12-25 测试数据先提交、crate 后提交，中间那个提交整个工作区都读不了
+
+- 现象：structure-jigsaw 把导出的对照数据（`crates/structure/tests/data/`）和 crate 的代码拆成两个提交。前一个检出来跑 `cargo metadata`，报 `failed to load manifest for workspace member ... crates\structure`，别的 crate 也都编不了。推送前发现，重排了提交。
+- 原因：根 `Cargo.toml` 的 `members = ["crates/*", "mods/*"]` 把每个子目录都当成成员，目录在、`Cargo.toml` 不在就报错。
+- 做法：新 crate 的 `Cargo.toml` 要在建这个目录的第一个提交里，数据和代码放一起，或者先提交空 crate。拆完提交后用 `git worktree add --detach <临时目录> <提交>` 逐个检出，跑 `cargo metadata --no-deps --locked`，几秒钟就知道。
+
+## 2026-12-25 给编译加了限时，没编完就去跑测试，跑到的是旧程序
+
+- 现象：`timeout 100 cargo test --no-run` 和直接跑测试 exe 写在一条命令里。机器忙，编译被限时打断，后面照样跑了上一次编出来的 exe，五个测试程序全绿；只有前面夹着一行 `could not compile`。
+- 原因：编译的输出过了 `grep`，退出码丢了，后面的命令不知道没编成。
+- 做法：编译和跑测试写在一起时，先确认输出里有 `Finished`，没有就退出，不跑。看到全绿也先看这一行。
+
+## 2026-12-25 导出对照数据时跑了全部结构集，记下的不是要核对的那个的结果
+
+- 现象：核对"按权重挑结构"时 200 行里有 11 行对不上。查了半天实现，最后发现是导出错了：`ChunkGenerator.createStructures` 会先看这个集里的结构有没有哪个已经在这个区块生成过，测试包里别的结构集先放下了同一个结构，原版就跳过了要核对的集。
+- 原因：导出时把测试包的全部结构集都给了原版，没想到它们会互相影响。
+- 做法：跑原版整段流程导出时，只留要核对的那一样输入。对不上时先读原版那段流程的每个提前返回，看导出的场景有没有走进去，再去改实现。
