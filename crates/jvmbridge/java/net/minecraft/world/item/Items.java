@@ -15,4 +15,5 @@ public class Items {
     public static final Item REDSTONE_TORCH = Ids.item("minecraft:redstone_torch");
     public static final Item SHEARS = Ids.item("minecraft:shears");
     public static final Item WATER_BUCKET = Ids.item("minecraft:water_bucket");
+    public static final Item LAVA_BUCKET = Ids.item("minecraft:lava_bucket");
 }

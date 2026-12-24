@@ -12,9 +12,9 @@ public final class Shapes {
     public static final double EPSILON = 1.0E-7;
 
     private static final VoxelShape EMPTY =
-            new VoxelShape(new double[] {0.0}, new double[] {0.0}, new double[] {0.0}, new boolean[0]);
+            new VoxelShape.Cells(new double[] {0.0},new double[] {0.0}, new double[] {0.0}, new boolean[0]);
     private static final VoxelShape BLOCK =
-            new VoxelShape(new double[] {0.0, 1.0}, new double[] {0.0, 1.0}, new double[] {0.0, 1.0}, new boolean[] {true});
+            new VoxelShape.Cells(new double[] {0.0, 1.0}, new double[] {0.0, 1.0}, new double[] {0.0, 1.0}, new boolean[] {true});
 
     private Shapes() {}
 
@@ -44,7 +44,7 @@ public final class Shapes {
         if (near(minX, 0.0) && near(minY, 0.0) && near(minZ, 0.0) && near(maxX, 1.0) && near(maxY, 1.0) && near(maxZ, 1.0)) {
             return BLOCK;
         }
-        return new VoxelShape(new double[] {minX, maxX}, new double[] {minY, maxY}, new double[] {minZ, maxZ}, new boolean[] {true});
+        return new VoxelShape.Cells(new double[] {minX, maxX}, new double[] {minY, maxY}, new double[] {minZ, maxZ}, new boolean[] {true});
     }
 
     private static boolean near(double a, double b) {
@@ -94,7 +94,7 @@ public final class Shapes {
                 }
             }
         }
-        return new VoxelShape(xs, ys, zs, cells);
+        return new VoxelShape.Cells(xs, ys, zs, cells);
     }
 
     public static boolean joinIsNotEmpty(VoxelShape first, VoxelShape second, BooleanOp op) {

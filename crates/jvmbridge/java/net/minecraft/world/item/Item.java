@@ -58,7 +58,7 @@ public class Item implements ItemLike {
     public void appendHoverText(
             ItemStack itemStack, TooltipContext context, TooltipDisplay display, Consumer<Component> builder, TooltipFlag tooltipFlag) {}
 
-    public final int getDefaultMaxStackSize() {
+    public int getDefaultMaxStackSize() {
         return this.properties.maxStackSize;
     }
 

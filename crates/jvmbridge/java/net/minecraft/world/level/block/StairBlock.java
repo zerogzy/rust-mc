@@ -55,7 +55,7 @@ public class StairBlock extends Block implements SimpleWaterloggedBlock {
         this.baseState = this.defaultBlockState();
     }
 
-    @SuppressWarnings("unchecked")
+    @SuppressWarnings({"unchecked", "rawtypes"})
     private static Map<Direction, VoxelShape>[][] shapes() {
         Map<Direction, VoxelShape>[][] out = new Map[2][3];
         for (Half half : Half.values()) {

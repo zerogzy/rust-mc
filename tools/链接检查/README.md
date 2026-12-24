@@ -45,3 +45,10 @@ java -cp <临时目录> LinkCheckTest
 ```
 
 不用本机文件，每种毛病各弄坏一处，看查不查得出来。
+
+`ShapesTest.java` 测的是桥里的 `VoxelShape`、`Shapes`：合并、相减、旋转、取面，和逐个小格子算的结果比。编的时候要带上编好的桥，跑起来不碰引擎：
+
+```
+javac -encoding UTF-8 -cp <桥的 class 目录> -d <临时目录> ShapesTest.java
+java -cp <桥的 class 目录>;<临时目录> ShapesTest
+```
