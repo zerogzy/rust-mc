@@ -147,7 +147,7 @@ public final class Native {
 }
 ```
 
-`registerBlock` 的参数由 `Commit` 拼，帮手不用管：`nums` = [硬度, 抗爆, 摩擦, 速度, 跳跃, 音量, 音调]；`ints` = [地图颜色, 要对的工具, canOcclude, hasCollision, 随机刻, 岩浆点燃, 手能不能打开]；`strings` = [音色, 活塞反应, 破坏声, 踩声, 放声, 敲声, 打开声, 关上声]；`states` 按引擎的状态顺序（每个属性的默认值挪到第一个）每个 6 个数 [轮廓, 碰撞, 遮挡 在 shapes 里的下标, 挡光或 -1, 发光, 流体 0/1/2]。返回 [方块下标, 第一个状态的编号]，失败是 null。
+`registerBlock` 的参数由 `Commit` 拼，帮手不用管：`nums` = [硬度, 抗爆, 摩擦, 速度, 跳跃, 音量, 音调]；`ints` = [地图颜色, 要对的工具, canOcclude, hasCollision, 随机刻, 岩浆点燃, 手能不能打开]；`strings` = [音色, 活塞反应, 破坏声, 踩声, 放声, 敲声, 打开声, 关上声]；`states` 按引擎的状态顺序（每个属性的默认值挪到第一个）每个 11 个数 [轮廓, 碰撞, 遮挡 在 shapes 里的下标, 挡光或 -1, 发光, 流体 0/1/2, 转 90°、180°、270° 后的状态, 南北翻、东西翻后的状态]（后五个是从这个方块第一个状态数起的偏移，照 Java 的 `rotate`、`mirror` 在注册时算好，引擎旋转、镜像时查表，不进 JVM）。返回 [方块下标, 第一个状态的编号]，失败是 null。
 
 右键以外的回调里 `held` 是 [-1, 0, 0]、`creative` 和 `sneaking` 按能不能拿到玩家给，不抛异常。
 
@@ -183,7 +183,7 @@ public final class Native {
 
 `ModLoading.load(jar, modId, 候选类名[])`：装入候选类，读 `@Mod` 的值，构造，收集。收集到的 Java 对象由 `Commit.prepare` 换成 `registerBlock` 等要的数组（形状在这一步对每个状态算一次，去重），这时还没碰 Rust 的注册表，中途抛什么都只丢掉这一个模组。`ModDef::init` 里再调 `Commit.commit(modId)`，这一步只有本地方法调用，失败的由 `Registrar` 记错误（重名之类，和 Rust 模组一样让启动失败）。
 
-重写了哪些方法由 `Commit` 用反射看：从模组的类往上找到声明这个方法的类，包名不是 `net.minecraft` 开头就算重写。按位记进 `overrides`：1 `useItemOn`、2 `useWithoutItem`、4 `getStateForPlacement`、8 `setPlacedBy`、16 `updateShape`、32 `neighborChanged`、64 `onPlace`、128 `affectNeighborsAfterRemoval`、256 `randomTick`、512 `tick`。重写了别的、引擎还不会调的方法（`playerWillDestroy`、`canSurvive`、`entityInside`、`animateTick`、`rotate`、`mirror`、`getSignal`……）不报错，启动时按模组汇总成一条信息日志。
+重写了哪些方法由 `Commit` 用反射看：从模组的类往上找到声明这个方法的类，包名不是 `net.minecraft` 开头就算重写。按位记进 `overrides`：1 `useItemOn`、2 `useWithoutItem`、4 `getStateForPlacement`、8 `setPlacedBy`、16 `updateShape`、32 `neighborChanged`、64 `onPlace`、128 `affectNeighborsAfterRemoval`、256 `randomTick`、512 `tick`。重写了别的、引擎还不会调的方法（`playerWillDestroy`、`canSurvive`、`entityInside`、`animateTick`、`getSignal`……）不报错，启动时按模组汇总成一条信息日志。
 
 ### D8 原版类的行为和 super
 
