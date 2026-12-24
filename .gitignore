@@ -35,3 +35,4 @@ __pycache__/
 CLAUDE.local.md
 .env
 .env.*
+/tools/结构导出/build/

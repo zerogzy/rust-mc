@@ -16,5 +16,6 @@
 *.ogg binary
 *.mp3 binary
 *.gz binary
+*.nbt binary
 *.jpg binary
 *.tif binary

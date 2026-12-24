@@ -1,0 +1,20 @@
+{
+ "structures": [
+  {
+   "structure": "t:depth",
+   "weight": 1
+  }
+ ],
+ "placement": {
+  "type": "minecraft:random_spread",
+  "spacing": 9,
+  "separation": 2,
+  "salt": 77,
+  "spread_type": "triangular",
+  "locate_offset": [
+   8,
+   0,
+   8
+  ]
+ }
+}
