@@ -27,7 +27,7 @@
 ## Impact
 
 - `crates/shaderpack`：加阶段和目标的规划（纯计算）、地形自己取顶点数据的翻译变体、几何着色器、`shaderc` 的加载。
-- `crates/gfx`：新目录 `src/pack/`，`lib.rs` 的一帧里加一条分支；`terrain.rs` 给每个面加可选的方块编号。
-- `crates/world`：网格化加一个开关，打开时近处的面不合并、带方块编号。
+- `crates/gfx`：新目录 `src/pack/`，`lib.rs` 的一帧里加一条分支；`terrain.rs` 只加取用现有缓冲的接口。
+- `crates/world`：网格化加一个开关，打开时近处的面不合并。
 - `crates/client`：选包、uniform 的值、编号对应、视图 `shaderpack:*`。
 - `gfx` 依赖 `shaderpack`；不加新的外部依赖，除非加载 `shaderc.dll` 要用到。
