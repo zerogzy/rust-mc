@@ -175,6 +175,8 @@ pub struct Edits<'a> {
     map: world::fast::Map<IVec3, BlockId>,
     order: Vec<IVec3>,
     pub(crate) budget: u32,
+    /// 正在被带衰减的爆炸炸：爆炸的威力（mod-recipes-loot design.md D5）。
+    pub(crate) blast: Option<f32>,
     /// 创造模式拆两格的方块：另一半不掉东西。
     pub quiet: Option<u16>,
     /// 放方块的人在潜行（森罗酒馆黑板潜行放不拼大块）。
@@ -363,7 +365,7 @@ fn growing(b: &Block) -> Option<(&'static str, &'static str, usize)> {
 
 impl<'a> Edits<'a> {
     pub fn new(world: &'a dyn View, lv: &'a mut Level) -> Self {
-        Self { world, lv, map: Default::default(), order: Vec::new(), budget: 200_000, quiet: None, placer_shift: false, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None, using: None }
+        Self { world, lv, map: Default::default(), order: Vec::new(), budget: 200_000, blast: None, quiet: None, placer_shift: false, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None, using: None }
     }
 
     /// 执行事件处理器交出的命令（client 触发的事件用；那些事件在第 1 层）：方块命令当场做，玩家命令放进 `lv.events`。

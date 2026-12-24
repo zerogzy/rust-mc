@@ -32,7 +32,7 @@ design.md 里写明不做的：带 Mixin 的 jar、Java 写的渲染器和界面
 | 门 1.1.5 | 300 / 313 | 战利品表的池用了 26.3 的单数 `condition`、条目用 `match_block`，门拆了不掉东西；开关门的 `gameEvent` 不做事 |
 | 桥 3.1.2 | 157 / 158 | 切石机配方 |
 
-切石机配方和战利品表的写法由变更 `mod-recipes-loot` 补（注意门的 jar 用的是 `condition`、`match_block`，不是 `conditions`、`block_state_property`）。
+上表是合进 `mod-recipes-loot` 之前量的。它已经补了切石机配方和战利品表的写法，合进来以后没有逐个 jar 重看：切石机里能不能选到走桥的方块、门和 4 种灯台阶拆了掉不掉东西，要在 main 上看一遍。`*_jar_works` 测试现在仍放过「配方」「战利品表」开头的日志，看过以后该收紧。
 
 六个 jar 里重写了、引擎还不会调的方法（启动时各写一条日志）：桥的 `animateTick`、`getSignal`、`isSignalSource`、`playerWillDestroy`；门、楼梯的 `playerWillDestroy`；栅栏的 `entityInside`；灯的 `animateTick`、`canSurvive`；屋顶的 `useShapeForLightOcclusion`。照字节码看，后果是：灯没有粒子；火把类的灯（`TikiTorch`、`TorchObject`）能放在悬空的地方；插了红石火把的铁轨桥（`Rail_Bridge`）不给红石信号，拆掉不还火把；带刺的栅栏不扎人；生存模式拆车库门的顶段、阳台栏杆时，类里另外掉的物品不掉。
 
@@ -43,5 +43,6 @@ design.md 里写明不做的：带 Mixin 的 jar、Java 写的渲染器和界面
 ## 收尾没做的
 
 - 照冲刺的临时例外，没派审查子代理，没做源码对照的逐条复查；自查记录在 `review.md`。
+- 合进 `mod-config-commands` 以后的代码没有再跑端到端：三个视图（`bridge:show`、`bridge-play:trapdoor`、`bridge-play:path`）最后一次通过是 2026-12-24 20:05，在那之前的代码上；展示清单 16 个视图一次没跑。用户 2026-12-25 00:52 定的：全部合完后由规划会话在 main 上统一跑。
 - 客户端跑分没有能用的数字：当晚显卡升不上频，main 自己也只有 10～20 fps（见 `bench.md`）。显卡正常时要和 main 重量一次，两边放同样的 jar。
 - 装八个 Java 模组时，启动比不装多出来的时间里，只有 JVM 和模组代码的约 1～1.7 秒量清楚了，其余的没拆开；内存峰值也没量准。

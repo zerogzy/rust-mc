@@ -31,6 +31,9 @@ pub mod config;
 /// 模组指令（mod-config-commands）。
 pub mod command;
 mod placement;
+mod data;
+pub use data::DataTypes;
+pub(crate) use data::installed as installed_data;
 
 // ---------------- 模组 ----------------
 
@@ -277,7 +280,7 @@ impl Registrar<'_> {
     }
 
     /// `<模组 id>:<path>`；路径不合法时记下错误（带模组 id 和路径）。
-    fn own_id(&mut self, what: &str, path: &str) -> Option<Identifier> {
+    pub(crate) fn own_id(&mut self, what: &str, path: &str) -> Option<Identifier> {
         match Identifier::of(self.mod_id, path) {
             Ok(id) => Some(id),
             Err(e) => {
@@ -445,6 +448,7 @@ impl Built {
         crate::item_behavior::install(self.item_behaviors)?;
         crate::block_entity::install(self.block_entities)?;
         crate::effect::install(&self.hooks)?;
+        data::install(self.hooks.data_types())?;
         if !self.entities.is_empty() {
             crate::mob::types::install(self.entities)?;
         }

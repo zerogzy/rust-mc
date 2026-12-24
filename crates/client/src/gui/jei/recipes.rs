@@ -182,7 +182,7 @@ static SPECIAL: LazyLock<Vec<(Recipe, Vec<Stack>)>> = LazyLock::new(|| {
             };
             let key: Vec<Ids> = l.iter().map(ids).collect();
             let (w, h) = if key.len() == 9 { (3, 3) } else { (0, 0) };
-            Some((Recipe { w, h, key, out: out[0], cook: 0, page: String::new(), group: String::new() }, out))
+            Some((Recipe { w, h, key, out: out[0], cook: 0, page: String::new(), group: String::new(), station: None }, out))
         })
         .collect()
 });
@@ -242,7 +242,12 @@ fn build() -> Vec<Category> {
     let furnaces = [("smelting", "furnace", 116.0), ("smoking", "smoker", 82.0), ("blasting", "blast_furnace", 82.0)];
     for (uid, block, w) in furnaces {
         let list = r.book.iter().filter(|b| b.cook > 0).filter_map(|b| {
-            let (_, time) = r.smelt_in(block, *b.key[0].first()?)?;
+            // 模组 jar 的只归写明的那种炉子（mod-recipes-loot design.md D2）
+            let time = match b.station {
+                Some(s) if s == block => b.cook,
+                Some(_) => return None,
+                None => r.smelt_in(block, *b.key[0].first()?)?.1,
+            };
             let time = time as u32;
             Some(Entry {
                 slots: vec![slot(1.0, 1.0, Role::In, stacks(&b.key[0])), slot(1.0, 37.0, Role::Show, any_fuel.clone()), slot(w - 21.0, 19.0, Role::Out, vec![b.out])],
@@ -255,9 +260,9 @@ fn build() -> Vec<Category> {
     }
 
     let camp = |&i: &BlockId| {
-        let (o, time) = r.campfire(i)?;
+        let (o, time) = r.campfire_cook(i)?;
         Some(Entry {
-            slots: vec![slot(1.0, 1.0, Role::In, stacks(&[i])), slot(61.0, 9.0, Role::Out, stacks(&[o]))],
+            slots: vec![slot(1.0, 1.0, Role::In, stacks(&[i])), slot(61.0, 9.0, Role::Out, vec![o])],
             parts: vec![Part::Cook(26.0, 7.0, time as u32), Part::Flame(1.0, 20.0, 300), Part::Seconds(time as u32 / 20)],
             shapeless: false,
             nth: 0, place: None,
