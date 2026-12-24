@@ -78,13 +78,85 @@ pub struct Player {
 
 /// 只读的世界（`update_shape` 用，26.3 `LevelReader`）：先看这批还没写回的改动。
 pub struct BlockView<'e> {
-    pub(crate) v: &'e dyn View,
+    pub(crate) v: &'e Edits<'e>,
 }
 
 impl BlockView<'_> {
     pub fn get(&self, p: IVec3) -> BlockId {
         self.v.block(p)
     }
+
+    /// 有没有红石信号（`hasNeighborSignal`）。
+    pub fn has_neighbor_signal(&self, p: IVec3) -> bool {
+        self.v.powered(p)
+    }
+
+    /// 世界走过的刻数（`getGameTime`）。
+    pub fn game_time(&self) -> u64 {
+        self.v.lv.time
+    }
+
+    /// 露天而且在下雨（`isRainingAt`）。
+    pub fn is_raining_at(&self, p: IVec3) -> bool {
+        self.v.raining_at(p)
+    }
+
+    /// 引擎里原版类的 `updateShape`（子类里的 `super.updateShape`，compat-bridge design.md D8）；`ModBlock` 原样返回 `state`。
+    pub fn vanilla_update_shape(&self, state: BlockId, p: IVec3, dir: usize, neighbor: BlockId) -> BlockId {
+        if crate::level::kind(state) == crate::level::Kind::Mod { state } else { self.v.vanilla_shape(state, p, dir, neighbor) }
+    }
+}
+
+// ---------------- 类链是原版类的模组方块（compat-bridge design.md D8） ----------------
+
+/// [`BlockBehaviour::overrides`] 的位：子类重写了哪些方法。
+pub mod over {
+    pub const USE_ITEM_ON: u32 = 1;
+    pub const USE_WITHOUT_ITEM: u32 = 2;
+    pub const PLACEMENT: u32 = 4;
+    pub const PLACED_BY: u32 = 8;
+    pub const UPDATE_SHAPE: u32 = 16;
+    pub const NEIGHBOR_CHANGED: u32 = 32;
+    pub const ON_PLACE: u32 = 64;
+    pub const AFTER_REMOVAL: u32 = 128;
+    pub const RANDOM_TICK: u32 = 256;
+    pub const TICK: u32 = 512;
+}
+
+/// 门、活板门、栅栏门的开关（26.3 `BlockSetType`、`WoodType` 里用到的）。声音名不写 `minecraft:`。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DoorSet {
+    pub open: &'static str,
+    pub close: &'static str,
+    /// `canOpenByHand`。
+    pub by_hand: bool,
+}
+
+/// 按方块下标：类链是原版类（不是 `ModBlock`）的模组方块重写了哪些方法、开关用什么声音。别的方块是 0 和 None。
+static ENGINE: OnceLock<Vec<(u32, Option<DoorSet>)>> = OnceLock::new();
+
+/// `state` 是类链为原版类的模组方块，而且重写了 `bits` 里的方法。`ModBlock` 不在这里（它们一律走 `Kind::Mod` 分支）。
+#[inline]
+pub(crate) fn overridden(state: BlockId, bits: u32) -> bool {
+    any() && engine(state).is_some_and(|e| e.0 & bits != 0)
+}
+
+/// 方块自己带的开关声音和能不能手开；没有的按方块名字算。
+pub(crate) fn door_set(state: BlockId) -> Option<DoorSet> {
+    if any() { engine(state)?.1 } else { None }
+}
+
+fn engine(state: BlockId) -> Option<&'static (u32, Option<DoorSet>)> {
+    ENGINE.get()?.get(world::blocks::reg().state(state).block as usize)
+}
+
+/// 正在右键模组方块的那只手（`mod_use` 期间放在 `Edits::using`）。
+pub(crate) struct Using {
+    u: crate::place::Use,
+    held: Slot,
+    offhand: bool,
+    creative: bool,
+    give: Vec<Stack>,
 }
 
 /// 放置时的信息（26.3 `BlockPlaceContext`）。
@@ -104,6 +176,10 @@ pub struct PlaceCtx<'e> {
     pub view: BlockView<'e>,
     /// `getNearestLookingDirections` 的结果（建的时候按点到的格子能不能替换算好）。
     pub(crate) looking: [usize; 6],
+    /// 点到的格子能被替换，方块就放进那一格（`replacingClickedOnBlock`）。
+    pub replacing_clicked: bool,
+    /// 类链是原版类时，那个类的 `getStateForPlacement`。
+    pub(crate) vanilla: Option<&'e dyn Fn() -> Option<BlockId>>,
 }
 
 impl PlaceCtx<'_> {
@@ -120,6 +196,11 @@ impl PlaceCtx<'_> {
     /// 玩家看的方向，从最近到最远（`getNearestLookingDirections`）。
     pub fn nearest_looking_directions(&self) -> [usize; 6] {
         self.looking
+    }
+
+    /// `super.getStateForPlacement`：引擎里原版类的结果；`ModBlock` 是默认状态。
+    pub fn vanilla(&self) -> Option<BlockId> {
+        self.vanilla.map_or(Some(self.default), |f| f())
     }
 
     /// 点到的点（`getClickLocation`）。
@@ -190,6 +271,105 @@ impl BlockCtx<'_, '_> {
     /// 随机小数 0..1（26.3 `RandomSource.nextFloat()`）。
     pub fn random_float(&mut self) -> f32 {
         self.e.lv.float()
+    }
+
+    /// 有没有红石信号（`hasNeighborSignal`）。
+    pub fn has_neighbor_signal(&self, p: IVec3) -> bool {
+        self.e.powered(p)
+    }
+
+    /// 露天而且在下雨（`isRainingAt`）。
+    pub fn is_raining_at(&self, p: IVec3) -> bool {
+        self.e.raining_at(p)
+    }
+
+    /// 拆掉一格（26.3 `Level.destroyBlock(pos, dropBlock)`）：碎裂的声音和碎屑，`drop` 时按空手掉东西。空气返回 false。
+    pub fn destroy_block(&mut self, p: IVec3, drop: bool) -> bool {
+        let id = self.e.get(p);
+        if id == world::AIR {
+            return false;
+        }
+        self.e.destroy(p, id, None, drop);
+        true
+    }
+
+    /// 方块碎裂的声音和碎屑（26.3 `levelEvent(2001, pos, Block.getId(state))`）。
+    pub fn broke(&mut self, p: IVec3, id: BlockId) {
+        self.e.lv.events.push(crate::level::Event::Broke { pos: p, id });
+    }
+
+    /// 在任意位置播放声音，名字是完整 id 或 `minecraft` 里的路径。
+    pub fn sound_at(&mut self, pos: DVec3, name: &str, volume: f32, pitch: f32) {
+        self.e.lv.sound_at(pos, name, volume, pitch);
+    }
+
+    // ---- 手里的物品（只在右键的两个方法里有，compat-bridge） ----
+
+    /// 正在右键的那只手拿着什么：(是不是副手, 物品)；不在右键里是 None。
+    pub fn held(&self) -> Option<(bool, Slot)> {
+        self.e.using.as_ref().map(|u| (u.offhand, u.held))
+    }
+
+    /// 换掉正在右键的那只手里的物品（`Player.setItemInHand`）。
+    pub fn set_held(&mut self, s: Slot) {
+        if let Some(u) = &mut self.e.using {
+            u.held = s;
+        }
+    }
+
+    /// 工具磨损（`ItemStack.hurtAndBreak`），创造模式不磨。
+    pub fn hurt_held(&mut self, n: u16) {
+        if let Some(u) = &mut self.e.using
+            && !u.creative
+        {
+            u.held = u.held.and_then(|s| s.wear(n));
+        }
+    }
+
+    /// 给玩家东西，放不下的掉在脚下（`Inventory.placeItemBackInInventory`）。
+    pub fn give(&mut self, s: Stack) {
+        if let Some(u) = &mut self.e.using {
+            u.give.push(s);
+        }
+    }
+
+    /// 右键的玩家是不是创造模式。
+    pub fn creative(&self) -> bool {
+        self.e.using.as_ref().is_some_and(|u| u.creative)
+    }
+
+    /// 做这件事的玩家的 (yaw, pitch, 潜行)：右键、放好以后两种方法里有，别的是 None。
+    pub fn player_look(&self) -> Option<(f32, f32, bool)> {
+        self.e.using.as_ref().map(|u| u.u).or(self.e.placer_use).map(|u| (u.yaw, u.pitch, u.shift))
+    }
+
+    // ---- 引擎里原版类的行为：子类里的 `super.xxx`（compat-bridge design.md D8）；`ModBlock` 返回默认值 ----
+
+    /// `super.useWithoutItem`：按当前这次右键走原版类的行为。
+    pub fn vanilla_use(&mut self) -> InteractionResult {
+        let Some(u) = self.e.using.as_ref().map(|u| u.u) else { return InteractionResult::Pass };
+        if crate::level::kind(self.e.get(u.pos)) == crate::level::Kind::Mod {
+            return InteractionResult::Pass;
+        }
+        // 走这条路的原版类（门、活板门、栅栏门）右键都不看手里的物品
+        let mut held = None;
+        let mut h = crate::uses::Hand::new(&mut held, self.creative());
+        match self.e.use_vanilla(&u, &mut h) {
+            crate::uses::Did::Pass => InteractionResult::Pass,
+            _ => InteractionResult::Success,
+        }
+    }
+
+    /// `super.neighborChanged`。
+    pub fn vanilla_neighbor_changed(&mut self, p: IVec3) {
+        if crate::level::kind(self.e.get(p)) != crate::level::Kind::Mod {
+            self.e.vanilla_neighbor(p);
+        }
+    }
+
+    /// `super.updateShape`，见 [`BlockView::vanilla_update_shape`]。
+    pub fn view(&self) -> BlockView<'_> {
+        BlockView { v: &*self.e }
     }
 }
 
@@ -271,6 +451,23 @@ pub trait BlockBehaviour: Send + Sync + 'static {
         None
     }
 
+    /// 发光等级（`getLightEmission`，按状态给的 `lightLevel`）。None = 用 `BlockProps::light`。注册时每个状态调一次。
+    fn get_light_emission(&self, s: &StateView) -> Option<u8> {
+        let _ = s;
+        None
+    }
+
+    /// 只对类链是原版类的方块（`BlockProps::engine_class`）有意义：重写了哪些方法（[`over`] 的位）。没标的走引擎里那个原版类的
+    /// 行为，不调本 trait 的方法。
+    fn overrides(&self) -> u32 {
+        0
+    }
+
+    /// 门、活板门、栅栏门：开关的声音、能不能手开。None = 引擎按方块名字算。
+    fn door_set(&self) -> Option<DoorSet> {
+        None
+    }
+
     /// 这个状态里的流体（`getFluidState`）。注册时每个状态调一次，写进状态表；之后流体的流动、拆掉后留下的水、
     /// 邻居变化时排的流体计划刻都走原版泡水方块的代码（design.md D6）。默认没有。
     fn get_fluid_state(&self, s: &StateView) -> FluidState {
@@ -318,6 +515,14 @@ static BEHAVIORS: OnceLock<Vec<Option<Box<dyn BlockBehaviour>>>> = OnceLock::new
 /// 装行为表，只能一次；`hooks::Built::install` 装好注册表以后调。
 pub(crate) fn install(list: Vec<Option<Box<dyn BlockBehaviour>>>) -> Result<(), String> {
     let some = list.iter().any(Option::is_some);
+    let r = world::blocks::reg();
+    if list.iter().zip(&r.blocks).any(|(b, d)| b.is_some() && !d.is("ModBlock")) {
+        let table = list.iter().zip(&r.blocks).map(|(b, d)| match b {
+            Some(b) if !d.is("ModBlock") => (b.overrides(), b.door_set()),
+            _ => (0, None),
+        });
+        let _ = ENGINE.set(table.collect());
+    }
     BEHAVIORS.set(list).map_err(|_| "方块行为表已经冻结：已经装过一次，不能再装".to_string())?;
     ANY.store(some, std::sync::atomic::Ordering::Relaxed);
     Ok(())
@@ -359,7 +564,12 @@ impl Edits<'_> {
         let Some(b) = of_state(id) else { return Some(id) };
         let u = c.u;
         let looking = c.looking();
+        let me: &Edits = self;
+        let vanilla = || me.vanilla_placement(id, c);
+        let engine = crate::level::kind(id) != crate::level::Kind::Mod;
         let pc = PlaceCtx {
+            vanilla: if engine { Some(&vanilla) } else { None },
+            replacing_clicked: c.replaces_clicked(),
             pos: c.pos,
             hit: Hit { pos: u.pos, face: u.face, point: u.point, inside: u.inside },
             yaw: u.yaw,
@@ -392,7 +602,7 @@ impl Edits<'_> {
         let flags = self.set_flags;
         if !r.same_block(was, id)
             && flags & (UPDATE_NEIGHBORS | UPDATE_MOVE_BY_PISTON) != 0
-            && kind(was) == Kind::Mod
+            && (kind(was) == Kind::Mod || overridden(was, over::AFTER_REMOVAL))
             && let Some(b) = of_state(was)
         {
             b.affect_neighbors_after_removal(&mut BlockCtx { e: self }, was, p);
@@ -402,7 +612,7 @@ impl Edits<'_> {
             return false;
         }
         if flags & UPDATE_SKIP_ON_PLACE == 0
-            && kind(id) == Kind::Mod
+            && (kind(id) == Kind::Mod || overridden(id, over::ON_PLACE))
             && let Some(b) = of_state(id)
         {
             b.on_place(&mut BlockCtx { e: self }, id, p, was);
@@ -435,17 +645,34 @@ impl Edits<'_> {
         let hit = Hit { pos: u.pos, face: u.face, point: u.point, inside: u.inside };
         let player = Player { crouching: u.shift };
         self.open_menu = None;
+        // 类链是原版类的，没重写的那个方法走原版类的行为（compat-bridge design.md D8）
+        let engine = crate::level::kind(id) != crate::level::Kind::Mod;
+        let calls = |bit| !engine || overridden(id, bit);
+        let using = Using { u: *u, held: *h.held, offhand: h.hotbar.is_none(), creative: h.creative, give: Vec::new() };
+        let outer = self.using.replace(using);
         let mut c = BlockCtx { e: self };
-        let mut r = b.use_item_on(&mut c, *h.held, id, u.pos, &player, hit);
+        let mut r = if calls(over::USE_ITEM_ON) { b.use_item_on(&mut c, *h.held, id, u.pos, &player, hit) } else { InteractionResult::TryEmptyHand };
         // 主手才有快捷栏（Hand::hotbar）
         if r == InteractionResult::TryEmptyHand && h.hotbar.is_some() {
-            r = b.use_without_item(&mut c, id, u.pos, &player, hit);
+            r = if calls(over::USE_WITHOUT_ITEM) { b.use_without_item(&mut c, id, u.pos, &player, hit) } else { c.vanilla_use() };
+        }
+        if let Some(done) = std::mem::replace(&mut self.using, outer) {
+            *h.held = done.held;
+            h.give.extend(done.give);
         }
         // 行为调了 open_container（Player.openMenu）：打开现有的箱子界面（mod-item-blockentity design.md D7）
         if let Some(q) = self.open_menu.take() {
             return Did::Open(crate::uses::Menu::Chest(q, None));
         }
         if r.consumes_action() { Did::Done } else { Did::Pass }
+    }
+
+    /// 类链是原版类、重写了 `neighborChanged` 的方块收到邻居变化（原版在哪些时候调，这里就在哪些时候调）。
+    /// 变的是哪一格引擎没有记，`from` 给的是它自己。
+    pub(crate) fn mod_neighbor_changed(&mut self, p: IVec3, id: BlockId) {
+        if let Some(b) = of_state(id) {
+            b.neighbor_changed(&mut BlockCtx { e: self }, id, p, p);
+        }
     }
 
     /// 随机刻的模组分支（注册时标了 `random_ticks` 的才有 RANDOM_TICK，才走到这里）。
