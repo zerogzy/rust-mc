@@ -178,6 +178,14 @@ enum Phase {
 struct KeepAliveState {
     last: Instant,
     pending: Option<i64>,
+    /// 到点时出站正在切换阶段：从那时起算。
+    switching: Option<Instant>,
+}
+
+impl KeepAliveState {
+    fn new() -> KeepAliveState {
+        KeepAliveState { last: Instant::now(), pending: None, switching: None }
+    }
 }
 
 struct Client {
@@ -254,19 +262,18 @@ impl ServerConnectionListener {
             let login = |flow| self.shared.protocols.get(ConnectionProtocol::Login, flow).bind(None);
             connection.setup_inbound_protocol(login(PacketFlow::Serverbound));
             connection.handle().setup_outbound_protocol(login(PacketFlow::Clientbound));
-            let now = Instant::now();
             self.clients.push(Client {
                 connection,
                 phase: Phase::Hello,
-                accepted: now,
-                keep_alive: KeepAliveState { last: now, pending: None },
+                accepted: Instant::now(),
+                keep_alive: KeepAliveState::new(),
                 information: ClientInformation::default(),
             });
         }
         let shared = &mut self.shared;
         self.clients.retain_mut(|c| {
             if let Err(reason) = c.tick(shared, hooks) {
-                c.connection.disconnect(reason);
+                c.connection.fail(reason);
             }
             c.connection.flush();
             let Some(reason) = c.connection.closed().cloned() else { return true };
@@ -372,6 +379,7 @@ impl Client {
                 handle.setup_outbound_protocol(
                     shared.protocols.get(ConnectionProtocol::Configuration, PacketFlow::Clientbound).bind(None),
                 );
+                self.keep_alive = KeepAliveState::new();
                 self.start_configuration(shared, hooks)
             }
             Phase::Configuration(_) => self.on_configuration(r, shared, hooks),
@@ -389,6 +397,7 @@ impl Client {
                 shared.queue.push(Item::Event(Event::Server(event)));
                 Ok(())
             }
+            // 保活接着用原来的：等确认时可能发过一个，回应还在路上
             Phase::WaitingForConfiguration => self.start_configuration(shared, hooks),
         }
     }
@@ -449,7 +458,6 @@ impl Client {
         let data = hooks.server_data(handle.profile().expect("登录时设的"));
         handle.take_finished();
         handle.send(ModdedNetworkQuery)?;
-        self.keep_alive = KeepAliveState { last: Instant::now(), pending: None };
         self.phase = Phase::Configuration(Box::new(Configuration {
             data,
             negotiated: false,
@@ -549,7 +557,7 @@ impl Client {
         self.check_login(&profile, shared, hooks)?;
         self.connection.setup_inbound_protocol(bind(PacketFlow::Serverbound));
         self.phase = Phase::Play;
-        self.keep_alive = KeepAliveState { last: Instant::now(), pending: None };
+        self.keep_alive = KeepAliveState::new();
         shared.players.insert(profile.id, handle.clone());
         let information = self.information.clone();
         let event = ServerEvent::PlayerJoined { connection: handle, profile, information };
@@ -579,13 +587,17 @@ impl Client {
         if self.keep_alive.last.elapsed() < timeouts.keep_alive {
             return Ok(());
         }
-        // 正在切换阶段时不能发，到点还没切完也算超时（`checkIfClosed`）
-        if self.keep_alive.pending.is_some() || handle.outbound_protocol().is_none() {
+        if self.keep_alive.pending.is_some() {
             return timeout();
+        }
+        // 正在切换阶段时不能发，再过一个周期还没切完才算超时（`checkIfClosed`）
+        if handle.outbound_protocol().is_none() {
+            let since = self.keep_alive.switching.get_or_insert_with(Instant::now);
+            return if since.elapsed() >= timeouts.keep_alive { timeout() } else { Ok(()) };
         }
         let id = shared.started.elapsed().as_millis() as i64;
         handle.send(KeepAlive(id))?;
-        self.keep_alive = KeepAliveState { last: Instant::now(), pending: Some(id) };
+        self.keep_alive = KeepAliveState { pending: Some(id), ..KeepAliveState::new() };
         Ok(())
     }
 

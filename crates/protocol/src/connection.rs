@@ -546,6 +546,30 @@ impl Connection {
         self.close_with(reason);
     }
 
+    /// 处理包时出了错。错误只是"发不出去，已经断了"时，真正的原因还没读到，读完剩下的再报。
+    pub(crate) fn fail(&mut self, reason: Component) {
+        if reason != Component::from(SendError::Closed) {
+            return self.disconnect(reason);
+        }
+        while self.closed.is_none() {
+            if let Some(reason) = self.handle.locally_closed() {
+                return self.close_with(reason);
+            }
+            match self.handle.0.net.try_recv() {
+                Ok(Some((ch, m))) => {
+                    if let Err(e) = self.arrive(ch, m) {
+                        self.disconnect(generic(e.0));
+                    }
+                }
+                Ok(None) => self.disconnect(reason.clone()),
+                Err(e) => {
+                    let reason = self.pending_disconnect().unwrap_or_else(|| close_reason(e));
+                    self.close_with(reason);
+                }
+            }
+        }
+    }
+
     pub(crate) fn last_received(&self) -> Instant {
         self.last_received
     }

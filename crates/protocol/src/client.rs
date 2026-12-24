@@ -177,7 +177,7 @@ impl ClientConnection {
             }
             let Some(r) = self.connection.receive() else { break };
             if let Err(reason) = self.handle_packet(r, hooks) {
-                self.connection.disconnect(reason);
+                self.connection.fail(reason);
             }
         }
         let timeouts = &self.options.timeouts;
