@@ -491,6 +491,16 @@ impl Builder {
         self.block_lit(id, props, &mut |s| (shapes(s), None, 0))
     }
 
+    /// 给刚追加的方块（`block` 是它的默认状态）里 `on` 返回真的状态加上标志 `flags`（[`flag`] 里的位）。
+    pub fn flag_states(&mut self, block: BlockId, flags: u32, on: &mut dyn FnMut(&StateView) -> bool) {
+        let b = &self.reg.blocks[self.reg.states[block as usize].block as usize];
+        for index in 0..b.count {
+            if on(&StateView { props: &b.props, index }) {
+                self.reg.states[(b.base + index) as usize].flags |= flags;
+            }
+        }
+    }
+
     /// 同 [`Self::block`]，另外每个状态给出挡光多少（26.3 `getLightDampening`）和流体（26.3 `getFluidState`，写法同
     /// [`State::fluid`]，0 = 没有）。挡光 None 照 26.3 的默认算法：遮挡形状是整格（`isSolidRender`）挡 15，否则轮廓
     /// 不是整格又没有流体（`propagatesSkylightDown`）挡 0，再否则挡 1。

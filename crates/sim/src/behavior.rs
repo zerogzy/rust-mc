@@ -249,6 +249,19 @@ pub trait BlockBehaviour: Send + Sync + 'static {
         let _ = (c, state, pos);
     }
 
+    /// 比较器读不读这个状态（`hasAnalogOutputSignal`）。注册时每个状态调一次，写进状态表。
+    fn has_analog_output_signal(&self, s: &StateView) -> bool {
+        let _ = s;
+        false
+    }
+
+    /// 比较器读到多少，0..=15（`getAnalogOutputSignal`），`direction` 是从这一格看比较器在哪边。只在
+    /// [`Self::has_analog_output_signal`] 为真时调。
+    fn get_analog_output_signal(&self, c: &crate::capability::ComparatorCtx, state: BlockId, pos: IVec3, direction: usize) -> u8 {
+        let _ = (c, state, pos, direction);
+        0
+    }
+
     /// 轮廓（选中框，`getShape`）。默认是整格。注册时每个状态调一次。
     fn shape(&self, s: &StateView) -> Vec<Box6> {
         let _ = s;
@@ -454,9 +467,9 @@ impl Edits<'_> {
         if r == InteractionResult::TryEmptyHand && h.hotbar.is_some() {
             r = b.use_without_item(&mut c, id, u.pos, &player, hit);
         }
-        // 行为调了 open_container（Player.openMenu）：打开现有的箱子界面（mod-item-blockentity design.md D7）
-        if let Some(q) = self.open_menu.take() {
-            return Did::Open(crate::uses::Menu::Chest(q, None));
+        // 行为调了 open_container、open_menu（Player.openMenu）
+        if let Some(m) = self.open_menu.take() {
+            return Did::Open(m);
         }
         if r.consumes_action() { Did::Done } else { Did::Pass }
     }

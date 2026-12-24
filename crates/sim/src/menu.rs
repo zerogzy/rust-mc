@@ -1,0 +1,197 @@
+//! 模组的菜单类型（openspec 变更 mod-menus，design.md D1、D2）。
+//!
+//! 照 26.3 `MenuType`、`AbstractContainerMenu`、`Slot`。有意不照搬的地方：原版每打开一次就造一个菜单对象、两端各存一份再
+//! 同步；这里界面直接读写方块实体，菜单只是一份数据：格子怎么排、收什么、Shift 点击往哪搬。
+//!
+//! 注册用 [`crate::hooks::Registrar::menu_type`]，建好以后从事件总线取（[`MenuTypes::of`]）。
+
+use crate::behavior::BlockCtx;
+use crate::hooks::Hooks;
+use crate::item::Stack;
+use crate::uses::Menu;
+use glam::IVec3;
+use world::Identifier;
+
+/// 玩家物品栏能放进菜单的格子数：0..9 快捷栏，9..36 背包（26.3 `Inventory` 的编号）。
+pub const PLAYER_SLOTS: u8 = 36;
+
+/// 格子指向哪里。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SlotAt {
+    /// 方块实体的第几格。
+    Container(u8),
+    /// 玩家物品栏的第几格：0..9 快捷栏，9..36 背包。
+    Player(u8),
+}
+
+/// 菜单里的一个格子（照 26.3 `Slot`）。位置是 16×16 图标的左上角，相对界面左上角。
+#[derive(Clone, Copy, Debug)]
+pub struct MenuSlot {
+    pub at: SlotAt,
+    pub x: i16,
+    pub y: i16,
+    /// 收不收这样东西（`Slot.mayPlace`）；None = 都收。只对容器格子起作用。
+    pub may_place: Option<fn(&Stack) -> bool>,
+    /// 每格最多几个（`Slot.getMaxStackSize`）；None = 按物品自己的上限。只对容器格子起作用。
+    pub max: Option<u8>,
+}
+
+impl MenuSlot {
+    /// 容器第 `index` 格，画在 (x, y)。
+    pub fn container(index: u8, x: i16, y: i16) -> Self {
+        Self { at: SlotAt::Container(index), x, y, may_place: None, max: None }
+    }
+
+    /// 玩家物品栏第 `index` 格，画在 (x, y)。
+    pub fn player(index: u8, x: i16, y: i16) -> Self {
+        Self { at: SlotAt::Player(index), x, y, may_place: None, max: None }
+    }
+
+    /// 只收 `f` 说行的（`Slot.mayPlace`）。
+    pub fn may_place(mut self, f: fn(&Stack) -> bool) -> Self {
+        self.may_place = Some(f);
+        self
+    }
+
+    /// 每格最多 `n` 个（`Slot.getMaxStackSize`）。
+    pub fn max_stack_size(mut self, n: u8) -> Self {
+        self.max = Some(n);
+        self
+    }
+}
+
+/// 往第 `start` 到 `end - 1` 个格子搬，`reverse` 时从后往前（`AbstractContainerMenu.moveItemStackTo` 的三个参数）。
+/// 数的是菜单里的第几个格子，不是容器的第几格。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MoveTo {
+    pub start: usize,
+    pub end: usize,
+    pub reverse: bool,
+}
+
+impl MoveTo {
+    pub fn new(start: usize, end: usize, reverse: bool) -> Self {
+        Self { start, end, reverse }
+    }
+}
+
+/// Shift 点击的搬法（`AbstractContainerMenu.quickMoveStack`）：点的是菜单里第几个格子、里面是什么，返回依次尝试的几段；
+/// 一段搬动了就不试后面的。
+pub type QuickMoveFn = fn(index: usize, stack: &Stack) -> Vec<MoveTo>;
+
+/// 菜单类型（照 26.3 `MenuType`）。
+#[derive(Clone, Debug)]
+pub struct MenuType {
+    /// 格子，按 `addSlot` 的先后。
+    pub slots: Vec<MenuSlot>,
+    pub quick_move: QuickMoveFn,
+}
+
+impl MenuType {
+    pub fn new(slots: Vec<MenuSlot>, quick_move: QuickMoveFn) -> Self {
+        Self { slots, quick_move }
+    }
+
+    /// 接着排玩家物品栏的 36 格（26.3 `AbstractContainerMenu.addStandardInventorySlots`）：背包三排左上角在 (x, y)，
+    /// 快捷栏在它下面 58 像素。
+    pub fn standard_inventory_slots(mut self, x: i16, y: i16) -> Self {
+        self.slots.extend((0..27).map(|k| MenuSlot::player(9 + k, x + (k % 9) as i16 * 18, y + (k / 9) as i16 * 18)));
+        self.slots.extend((0..9).map(|k| MenuSlot::player(k, x + k as i16 * 18, y + 58)));
+        self
+    }
+}
+
+/// 注册好的菜单类型的句柄。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct MenuKey(pub(crate) u16);
+
+impl MenuKey {
+    /// 注册失败时返回的（启动会失败，不会真用到）。
+    pub(crate) const NONE: MenuKey = MenuKey(u16::MAX);
+}
+
+/// 全部菜单类型，按注册顺序。存在事件总线的扩展槽里。
+#[derive(Debug, Default)]
+pub struct MenuTypes(Vec<(Identifier, MenuType)>);
+
+impl MenuTypes {
+    /// 建好的事件总线里的菜单类型；没有模组注册过时是空表。
+    pub fn of(hooks: &Hooks) -> &MenuTypes {
+        static EMPTY: MenuTypes = MenuTypes(Vec::new());
+        hooks.ext::<MenuTypes>().unwrap_or(&EMPTY)
+    }
+
+    pub fn get(&self, key: MenuKey) -> Option<&MenuType> {
+        self.0.get(key.0 as usize).map(|t| &t.1)
+    }
+
+    /// 完整 id（`ns:path`）。
+    pub fn id(&self, key: MenuKey) -> Option<Identifier> {
+        self.0.get(key.0 as usize).map(|t| t.0)
+    }
+
+    /// 按完整 id 查。
+    pub fn by_name(&self, id: &str) -> Option<MenuKey> {
+        self.0.iter().position(|t| t.0.as_str() == id).map(|i| MenuKey(i as u16))
+    }
+
+    /// 检查并加一种；报错里含有 id。
+    pub(crate) fn add(&mut self, id: Identifier, ty: MenuType) -> Result<MenuKey, String> {
+        if self.by_name(id.as_str()).is_some() {
+            return Err(format!("菜单类型 {id}：这个 id 已经注册过了"));
+        }
+        for s in &ty.slots {
+            if let SlotAt::Player(k) = s.at
+                && k >= PLAYER_SLOTS
+            {
+                return Err(format!("菜单类型 {id}：格子指向玩家物品栏第 {k} 格，只能是 0 到 35"));
+            }
+        }
+        self.0.push((id, ty));
+        Ok(MenuKey(self.0.len() as u16 - 1))
+    }
+}
+
+impl BlockCtx<'_, '_> {
+    /// 让做这件事的玩家打开菜单 `menu`，对着 `pos` 这一格的方块实体（26.3 `Player.openMenu`），在右键处理里调。
+    /// 界面是客户端给这种菜单注册的那个。`pos` 不是带模组方块实体的方块时什么也不做（写一条警告）。
+    pub fn open_menu(&mut self, pos: IVec3, menu: MenuKey) {
+        if crate::block_entity::of_state(self.e.get(pos)).is_some() {
+            self.e.open_menu = Some(Menu::Mod(pos, menu));
+        } else {
+            world::log::warn(format!("open_menu：({},{},{}) 不是带模组方块实体的方块，不打开", pos.x, pos.y, pos.z));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn none(_: usize, _: &Stack) -> Vec<MoveTo> {
+        Vec::new()
+    }
+
+    #[test]
+    fn 玩家物品栏的排法() {
+        let t = MenuType::new(vec![MenuSlot::container(0, 1, 2)], none).standard_inventory_slots(8, 84);
+        assert_eq!(t.slots.len(), 37);
+        let at = |i: usize| (t.slots[i].at, t.slots[i].x, t.slots[i].y);
+        assert_eq!(at(1), (SlotAt::Player(9), 8, 84));
+        assert_eq!(at(27), (SlotAt::Player(35), 152, 120));
+        assert_eq!(at(28), (SlotAt::Player(0), 8, 142));
+        assert_eq!(at(36), (SlotAt::Player(8), 152, 142));
+    }
+
+    #[test]
+    fn 重名和编号超出报错带名字() {
+        let id = |s: &str| Identifier::parse(s).unwrap();
+        let mut t = MenuTypes::default();
+        assert_eq!(t.add(id("a:x"), MenuType::new(vec![], none)), Ok(MenuKey(0)));
+        assert!(t.add(id("a:x"), MenuType::new(vec![], none)).unwrap_err().contains("a:x"));
+        assert!(t.add(id("a:y"), MenuType::new(vec![MenuSlot::player(36, 0, 0)], none)).unwrap_err().contains("a:y"));
+        assert_eq!(t.by_name("a:x"), Some(MenuKey(0)));
+        assert_eq!(t.by_name("a:y"), None);
+        assert!(t.get(MenuKey::NONE).is_none());
+    }
+}

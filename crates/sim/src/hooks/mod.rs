@@ -25,6 +25,7 @@ pub use payload::{Payload, deliver_payloads};
 pub use interaction::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, Living, LivingDamagePost, LivingDeath, PlayerClone, TriState, life_events};
 mod ext;
 mod entity;
+mod menus;
 mod worldgen;
 /// 模组配置（mod-config-commands）。
 pub mod config;
@@ -123,6 +124,7 @@ impl Registrar<'_> {
         let b = self.content.get_or_insert_with(Builder::vanilla);
         match b.block_lit(id, &props, &mut |s| (crate::behavior::shapes_of(&behavior, s), behavior.get_light_dampening(s), behavior.get_fluid_state(s).bits())) {
             Ok(default) => {
+                b.flag_states(default, world::blocks::flag::ANALOG, &mut |s| behavior.has_analog_output_signal(s));
                 let block = b.registry().state(default).block;
                 self.behaviors.push((block, Box::new(behavior)));
                 BlockKey { id, block, default }
@@ -354,6 +356,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
             r.errors.push(e);
         }
     }
+    menus::check(&mut r);
     if !r.errors.is_empty() {
         return Err(r.errors.join("\n"));
     }

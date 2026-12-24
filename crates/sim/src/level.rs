@@ -170,6 +170,8 @@ pub struct BlockEntity {
     pub tech: Option<Box<crate::tech::Tech>>,
     /// 模组挂在方块实体上的数据（design.md D7）；方块实体被移除时一起没了。
     pub attachments: crate::attach::Attachments,
+    /// 模组方块实体自己的数据（mod-menus design.md D4）。
+    pub extra: crate::block_entity::Extra,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -240,11 +242,17 @@ fn ticks(k: Kind) -> bool {
     matches!(k, Kind::Furnace | Kind::Hopper | Kind::Campfire | Kind::Daylight | Kind::Tech | Kind::IeMultiblock) || crate::furniture::ticks(k) || crate::food::ticks(k)
 }
 
+/// 这个方块状态的方块实体每刻要不要动：[`ticks`] 按类判断，模组方块看类型有没有每刻回调（mod-menus design.md D5）。
+fn ticks_at(k: Kind, id: BlockId) -> bool {
+    ticks(k) || k == Kind::Mod && crate::block_entity::ticker_of(id).is_some()
+}
+
 fn fresh(id: BlockId) -> BlockEntity {
     let k = kind(id);
     // 多方块的格子由 mb_prepare 在主方块上开
     let n = if k == Kind::IeMultiblock { 0 } else { slot_count(id) };
-    BlockEntity { items: vec![None; n], home: crate::furniture::fresh(k), ..Default::default() }
+    let extra = if k == Kind::Mod { crate::block_entity::fresh_extra(id) } else { Default::default() };
+    BlockEntity { items: vec![None; n], home: crate::furniture::fresh(k), extra, ..Default::default() }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -744,6 +752,9 @@ impl Level {
         } else if ticks(k) && !(k == Kind::IeMultiblock && reg().is(id, "multiblockslave", "true")) {
             self.tickers.insert(pos);
         }
+        if k == Kind::Mod && ticks_at(k, id) {
+            self.tickers.insert(pos);
+        }
     }
 
     pub fn mark(&mut self, p: IVec3) {
@@ -1027,7 +1038,7 @@ impl Edits<'_> {
     /// 取（没有就新建）这一格的方块实体。
     pub fn entity(&mut self, p: IVec3) -> &mut BlockEntity {
         let id = self.get(p);
-        if ticks(kind(id)) {
+        if ticks_at(kind(id), id) {
             self.lv.tickers.insert(p);
         }
         self.lv.entities.entry(p).or_insert_with(|| fresh(id))
@@ -1056,7 +1067,11 @@ impl Edits<'_> {
 
     /// 这个方块现在敲掉会掉什么。
     pub fn drops(&mut self, p: IVec3, id: BlockId, tool: Slot) -> Vec<Stack> {
-        let title = self.lv.entities.get(&p).map_or(0, |b| b.title);
+        let mut title = self.lv.entities.get(&p).map_or(0, |b| b.title);
+        // 模组方块的名字只在类型写明时抄回物品（mod-menus design.md D6）
+        if title != 0 && kind(id) == Kind::Mod && !crate::block_entity::of_state(id).is_some_and(|t| t.ty.copies_name) {
+            title = 0;
+        }
         if kind(id) == Kind::Shulker {
             // 东西装进物品里，方块实体里清空（不然拆的时候又撒一地）；掉下去的蒸笼没走这里，东西直接撒出来
             let items = self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default();
@@ -1573,9 +1588,19 @@ impl Edits<'_> {
                         self.lv.tickers.remove(&p);
                     }
                 }
+                // 模组方块实体的每刻回调（mod-menus design.md D5）；没有回调的只是不再走刻，方块实体留着
+                Kind::Mod => match crate::block_entity::ticker_of(id) {
+                    Some(f) => f(&mut crate::behavior::BlockCtx { e: self }, p, id),
+                    None => {
+                        self.lv.tickers.remove(&p);
+                    }
+                },
                 _ => {
                     self.lv.tickers.remove(&p);
-                    self.lv.entities.remove(&p);
+                    // 这一轮里前面的模组回调可能刚把这一格换成箱子之类不走刻的方块，它的方块实体要留着
+                    if !has_entity_at(id) {
+                        self.lv.entities.remove(&p);
+                    }
                 }
             }
             self.flush();
