@@ -189,7 +189,7 @@
 #### Scenario: 调试搬着的方块
 
 - **WHEN** 玩家搬着一个箱子，执行 `/carryon debug`
-- **THEN** 反馈有 5 行，开头依次是 `Block: `、`BlockState: `、`NBT: `、`Override Model: `、`Custom Pickup Condition: `，第一行含有 `minecraft:chest`
+- **THEN** 反馈有 3 行，开头依次是 `Block: `、`BlockState: `、`NBT: `，第一行含有 `minecraft:chest`
 
 #### Scenario: 调试时没搬东西
 

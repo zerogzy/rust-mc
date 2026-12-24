@@ -46,7 +46,7 @@ r.on_config_dir(|dir: &Path| { ... });                 // 自己的格式
 
 - `ConfigValue<T>` 是 `Arc` 里的 `OnceLock<T>` 加默认值，`get(&self) -> &T`，能克隆进闭包。每次 `build` 各有一份，不用全局变量，测试之间互不影响；读一次只是一次原子读，界面每帧读没有负担。
 - 构建器方法照 `ModConfigSpec.Builder`：`comment`（可多行）、`push`、`pop`、`define`、`define_in_range`（`i32`、`i64`、`f64`）、`define_in_list`、`define_list`、`define_list_allow_empty`、`define_enum`。名字里带 `.` 的分成多级。
-- 声明错误（重名、空白注释、`push` 或结束时有没用掉的注释、默认值过不了自己的校验、范围反了、`pop` 多了）收在构建器里，注册时变成启动错误，写明模组 id 和配置项。NeoForge 在这些地方抛异常，效果一样是起不来。
+- 声明错误（重名、空白注释、`push` 或结束时有没用掉的注释、默认值过不了自己的校验、范围反了、`pop` 多了）收在构建器里，注册时变成启动错误，写明模组 id 和配置项。NeoForge 在这些地方抛异常，效果一样是起不来（重名是例外：原件后一个盖掉前一个，这里也算错误）。
 - 两个模组登记了同一个文件名：启动失败，报错含文件名和两个模组 id（照 `ConfigTracker` 的 "Detected config file conflict"）。
 
 ### D3 文件的读、改正、写
@@ -96,7 +96,7 @@ toml 解析用 `toml_edit`（只开 `parse`；`Cargo.lock` 里已有这个版本
 - 节点：`literal(name)`、`argument(name, ArgumentType)`，方法 `then`、`requires(Fn(&CommandSource) -> bool)`、`executes(Fn(&mut CommandContext) -> Result<i32, CommandError>)`、`suggests`。同名节点合并照 `CommandNode.addChild`：后来的执行函数盖掉旧的，子节点合并，权限条件保留先注册的。
 - 参数类型：`Bool`、`Integer{min,max}`、`Long`、`Float`、`Double`、`String`（`Word`、`Phrase`、`Greedy`）、`Player`、`Players`。
 - 解析照 `CommandDispatcher.parseNodes`：没权限的节点当作不存在；有同名字面量就只走它，否则试各参数；多条路取读得最远、没有错误的。错误和位置照 `Commands.finishParsing`，文字用原版的语言键。
-- 玩家选择器：名字、`@s`、`@p`、`@a`、`@r`。单人游戏里它们都是执行者。`@e`、`@n` 报"只允许玩家"；带条件 `[...]` 报错说明还不支持；别的名字和 UUID 报"未找到玩家"。执行者的名字固定是 `Player`。
+- 玩家选择器：名字、`@s`、`@p`、`@a`、`@r`。单人游戏里它们都是执行者。`@e`、`@n` 报"只允许玩家"；带条件 `[...]` 报错说明还不支持；别的名字报"未找到玩家"；UUID 照原版报"只允许玩家"。执行者的名字固定是 `Player`。
 - 执行函数拿到 `CommandContext`：取参数、`source`（名字、权限等级、位置）、只读世界 `Ctx`（能交 `Cmd`）、`send_success`、`send_failure`、`legacy_carry`。
 - 执行函数恐慌不接住，和别的处理器一样。
 
@@ -118,7 +118,7 @@ toml 解析用 `toml_edit`（只开 `parse`；`Cargo.lock` 里已有这个版本
 - `clear`：搬着东西时去掉缓慢效果（`Cmd::RemoveEffect`），然后 `Cmd::LegacyCarryClear` 把手上的清掉，东西直接没了（照原件）。
 - `place`：`Cmd::LegacyCarryPlace` 放一个记号，下一刻由 `camera.rs` 用死亡时就近放下的同一个函数放下来（要用到生物表，执行命令的地方拿不到）。同时去掉缓慢效果。
 - `drop_carry` 找不到空位时现在会把东西弄丢。原件 `dropAsItem` 把方块掉成物品；这里改成掉出方块物品和里面的东西，指令和死亡都受益。
-- `debug`：搬着方块时五行（方块、状态、NBT、模型替换、自定义条件），搬着动物时四行。引擎没有 NBT，写内部数据的调试文字；模型替换和自定义条件没有实现，照原件取不到时的写法。同样的文字写进日志。
+- `debug`：搬着方块时三行（方块、状态、NBT），搬着动物时三行（动物、种类、NBT）。引擎没有 NBT，写内部数据的调试文字。原件取到模型替换、自定义条件时才各多一行，取不到不写；这两样没有实现，所以没有这两行。原件还把同样的文字写进日志，引擎的日志只有警告，不写。
 
 ### D10 测试手段
 
