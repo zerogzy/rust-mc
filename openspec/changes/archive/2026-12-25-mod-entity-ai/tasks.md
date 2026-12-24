@@ -52,9 +52,9 @@
 - [x] 6.2 自查一次（冲刺例外第 2 条）：对照表、通读 `git diff origin/main...HEAD`、试点数值和字节码抽查。只改会崩或卡死、坏存档或丢数据、展示看得出的三类，别的记 `debt.md`。验证：每条在 `review.md` 里有结论。
 - [x] 6.3 `debt.md`：design.md 的 Non-Goals 逐条，加上过时的两句规格、欠的性能验收、砍掉的东西。`docs/总纲/计划.md`「进度」的「模组接口」小节末尾加一行，单独提交。验证：13 条 Non-Goals 都找得到。
 - [x] 6.4 合最新的 main（`git merge origin/main`）。验证：`cargo build --workspace` 有 `Finished`，两个能力的场景测试全过。
-- [ ] 6.5 全量测试两半，同一个提交：推分支等 CI（按完整哈希找运行）；本机 `pwsh tools/ci/test.ps1 -Local`。验证：CI 是 success，本机全过。
+- [x] 6.5 全量测试两半，同一个提交：推分支等 CI（按完整哈希找运行）；本机 `pwsh tools/ci/test.ps1 -Local`。验证：CI 是 success，本机全过。
 - [x] 6.6 收尾的端到端不跑（`docs/冲刺.md`「2026-12-25 当天的做法」第 2 条），5.4 的两个视图在那一组里跑一次、看截图；展示清单由规划会话合回后走查。验证：`debt.md` 里写了。
 - [x] 6.7 性能对照不跑（同一条）。验证：`debt.md` 里写了。
 - [x] 6.8 踩坑记录（有才写），单独提交。
-- [ ] 6.9 拿 `merge.lock`；main 有新提交先重做 6.4、6.5；归档；`git switch --detach origin/main`、`git merge --no-ff`、`git push origin HEAD:main`；删本地和远端分支、删锁。验证：`origin/main` 的最新提交是这个合并。
-- [ ] 6.10 收尾说明：做了什么、怎么演示、`debt.md` 要点、要用户定的事。
+- [x] 6.9 拿 `merge.lock`；main 有新提交先重做 6.4、6.5；归档；`git switch --detach origin/main`、`git merge --no-ff`、`git push origin HEAD:main`；删本地和远端分支、删锁。验证：`origin/main` 的最新提交是这个合并。
+- [x] 6.10 收尾说明：做了什么、怎么演示、`debt.md` 要点、要用户定的事。
