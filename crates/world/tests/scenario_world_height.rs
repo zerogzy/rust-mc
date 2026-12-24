@@ -52,7 +52,7 @@ fn overworld_range() {
 /// world-height / 世界高度来自维度类型 / 现有世界的范围
 #[test]
 fn existing_worlds_range() {
-    for (name, h) in [("真实地球和超平坦的常量", LevelHeight::TALL), ("超平坦的地形", Terrain::Flat.height())] {
+    for (name, h) in [("真实地球和超平坦的常量", LevelHeight::TALL), ("超平坦的地形", Terrain::flat().height())] {
         assert_eq!(h.min_y(), 0, "{name}：最低一格");
         assert_eq!(h.max_y(), 2047, "{name}：最高一格");
     }

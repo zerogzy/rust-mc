@@ -149,10 +149,7 @@ pub struct Tiles {
 
 impl Tiles {
     pub fn new(baker: Baker, pools: Arc<jobs::Pools>) -> Self {
-        let edges = match baker.terrain.as_ref() {
-            world::terrain_gen::Terrain::Earth(e) => Some(e.earth.edges()),
-            world::terrain_gen::Terrain::Flat => None,
-        };
+        let edges = baker.terrain.planet().map(|e| e.earth.edges());
         let (tx, rx) = channel();
         Self {
             baker: Arc::new(baker),
@@ -183,10 +180,7 @@ impl Tiles {
 
     /// 一格高是多少米。
     pub fn meters(&self) -> f64 {
-        match self.baker.terrain.as_ref() {
-            world::terrain_gen::Terrain::Earth(e) => e.earth.p.scale,
-            world::terrain_gen::Terrain::Flat => 1.0,
-        }
+        self.baker.terrain.planet().map_or(1.0, |e| e.earth.p.scale)
     }
 
     /// 每帧开头：收改动、收算好的图。`open` = 大地图开着（后台可以多用点力，改动也更快跟上）。

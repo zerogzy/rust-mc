@@ -3911,12 +3911,15 @@ checksum = "d135d17ab770252ad95e9a872d365cf3090e3be864a34ab46f48555993efc904"
 name = "world"
 version = "0.1.0"
 dependencies = [
+ "assets",
  "earth",
  "glam",
  "jobs",
+ "levelgen",
  "modtest",
  "profile",
  "serde_json",
+ "zip",
 ]
 
 [[package]]

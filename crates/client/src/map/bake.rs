@@ -126,12 +126,12 @@ impl Tints {
     fn new(t: &Terrain, size: i32, rx: i32, rz: i32) -> Self {
         let texel = (size / 32).max(128);
         let rgb = |v: u32| [v & 255, v >> 8 & 255, v >> 16 & 255].map(|v| linear(v as f32 / 255.0));
-        match t {
-            Terrain::Flat => {
+        match t.planet() {
+            None => {
                 let p = world::visual::visuals().plains;
                 Self { origin: [0, 0], texel: 1.0, c: vec![[rgb(p[0]), rgb(p[1]), rgb(0xe4763f)]] }
             }
-            Terrain::Earth(e) => {
+            Some(e) => {
                 let origin = [rx * size - 12 * texel, rz * size - 12 * texel];
                 let c = world::tint::area::<TINTS>(&e.earth, origin, texel);
                 Self { origin, texel: texel as f64, c: c.iter().map(|c| std::array::from_fn(|i| std::array::from_fn(|b| linear(c[i * 3 + b] / 255.0)))).collect() }
@@ -506,7 +506,7 @@ impl Trace<'_> {
             }
             if t.missing.get() {
                 // 一次把这块图要的都叫上
-                if let Terrain::Earth(e) = b.terrain.as_ref() {
+                if let Some(e) = b.terrain.planet() {
                     let n = (cw[0].max(16) * 16) as usize;
                     for z in (c0[1] * 16..=c1[1] * 16 + 15).step_by(n) {
                         e.earth.want(c0[0] * 16 - 16, z - 16, 1, n + 32);
@@ -985,7 +985,7 @@ impl Baker {
                 let crown = crowns[j * n + i];
                 let mut c = spot(looks, g, crown, &t);
                 if level == 3 && crown.1 != AIR
-                    && let Terrain::Earth(e) = self.terrain.as_ref()
+                    && let Some(e) = self.terrain.planet()
                 {
                     c.2 = face(&self.grove(world::flora::zone(e.code(x, z)), g.cover == 95), 2, &t);
                 }
@@ -1000,7 +1000,7 @@ impl Baker {
 
     /// 一格比树宽了：按疏密把树叶的颜色掺进去（树之间有影子，掺的是暗一点的）。
     fn wooded(&self, g: &Ground, x: i32, z: i32, tints: &[[f32; 3]; 3], c: [f32; 3]) -> [f32; 3] {
-        let Terrain::Earth(e) = self.terrain.as_ref() else { return c };
+        let Some(e) = self.terrain.planet() else { return c };
         if g.water > g.top || g.cover == 0 || !(g.id == GRASS || g.cover == 95) {
             return c;
         }

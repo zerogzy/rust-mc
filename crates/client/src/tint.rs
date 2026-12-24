@@ -27,12 +27,12 @@ impl ClimateTint {
         let moved = self.center.is_none_or(|c| (c.0 - x).abs().max((c.1 - z).abs()) > world::tint::MOVE);
         if moved && self.job.is_none()
             && let Some(t) = self.terrain.upgrade()
-            && matches!(*t, Terrain::Earth(_))
+            && t.planet().is_some()
         {
             let (tx, rx) = channel();
             (self.job, self.center) = (Some(rx), Some((x, z)));
             std::thread::spawn(move || {
-                if let Terrain::Earth(e) = &*t {
+                if let Some(e) = t.planet() {
                     let (origin, colors) = world::tint::build(&e.earth, x, z);
                     let _ = tx.send(gfx::ClimateMap { origin, colors });
                 }

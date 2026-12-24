@@ -1,10 +1,11 @@
-//! 地形。两种：
+//! 地形的入口 [`Terrain`]，和引擎早先就有的两种生成器（原版的在 vanilla.rs，接口在 generator.rs）：
 //! - 超平坦：y 0 基岩，1..=59 石头，60..=62 泥土，63 草方块（人站在 y = 64 上）。
 //! - 真实地球：高度、地表、河湖海来自 `earth`；往下 3 层泥土（或沙子底下的砂岩……），再往下全是石头，y 0 基岩。
 //!
 //! 地底整块都是石头的区段全世界共用一份，既省内存，网格化和光照也能一眼跳过。
 //! 矿（ore.rs）只放进露得出来的区段；共用的那些等挖到附近再放（`Terrain::unearth`）。
 
+use crate::generator::{ChunkGenerator, DimensionType, GeneratorContext, LevelStem, earth_id, flat_id};
 use crate::trees::{STAGES, hash, shape};
 use crate::*;
 use earth::{Cell, Earth, Surface};
@@ -21,10 +22,15 @@ const FILL: i32 = 3;
 static STONES: LazyLock<SectionBlocks> = LazyLock::new(|| Arc::new(crate::section::Section::filled(STONE)));
 static BOTTOM: LazyLock<SectionBlocks> = LazyLock::new(|| Arc::new(crate::section::Section::from_fn(|i| if i < 256 { BEDROCK } else { STONE })));
 
-/// 这个区段是不是共用的那份实心地底。
+/// 这个区段是不是没有动过的实心地底：共用的那两份，或者生成器标过的（原版的基岩层每一列不一样，不能共用）。
 #[inline]
 pub fn buried(s: &Option<SectionBlocks>) -> bool {
-    s.as_ref().is_some_and(|s| Arc::ptr_eq(s, &STONES) || Arc::ptr_eq(s, &BOTTOM))
+    s.as_ref().is_some_and(|s| Arc::ptr_eq(s, &STONES) || Arc::ptr_eq(s, &BOTTOM) || s.is_buried())
+}
+
+/// 全是石头的那份共用区段。
+pub(crate) fn stones() -> SectionBlocks {
+    STONES.clone()
 }
 
 /// 一格地面：最高的实心方块 y、它是什么、下面垫什么、上面的水面（没有 = −1）。
@@ -97,9 +103,11 @@ fn ground(c: &Cell) -> Ground {
     Ground { top: c.top, id, fill, water: c.water, cover: c.cover, sea: c.sea }
 }
 
-pub enum Terrain {
-    Flat,
-    Earth(Box<Planet>),
+/// 一个世界的地形：从哪个预设来、主世界的维度类型和生成器设置，加上造好的生成器。
+pub struct Terrain {
+    preset: Identifier,
+    stem: LevelStem,
+    generator: Box<dyn ChunkGenerator>,
 }
 
 /// 测试用的地面：不下载地球数据，每一格都是 `ground`，柯本气候代号都是 `code`；其余走真实地球的代码
@@ -211,7 +219,7 @@ impl Planet {
         self.earth.p.lat.to_bits().rotate_left(17) ^ self.earth.p.lon.to_bits()
     }
 
-    fn column(&self, cx: i32, cz: i32, open: u128) -> Option<Column> {
+    fn build_column(&self, cx: i32, cz: i32, open: u128) -> Option<Column> {
         let own = self.plot(cx, cz)?;
         let mut around: [Option<Arc<Plot>>; 9] = Default::default();
         for (i, p) in around.iter_mut().enumerate() {
@@ -310,12 +318,6 @@ impl Planet {
         self.earth.climate_or_sea((x >> 4) as f64 * 16.0 + 8.0, (z >> 4) as f64 * 16.0 + 8.0)
     }
 
-    /// 这一列里天然的蜂巢（树可能在北边那一列）。
-    fn nests(&self, cx: i32, cz: i32) -> Vec<IVec3> {
-        let near = [cz, cz - 1].into_iter().filter_map(|z| self.plot(cx, z));
-        near.flat_map(|p| p.trees.iter().filter_map(|t| t.nest()).collect::<Vec<_>>()).filter(|p| (p.x >> 4, p.z >> 4) == (cx, cz)).collect()
-    }
-
     pub fn cleared(&self, x: i32, z: i32) -> bool {
         self.near_bare(x >> 4, z >> 4)
     }
@@ -408,16 +410,96 @@ pub mod biome {
     pub const WARM_OCEAN: u16 = 256;
 }
 
-impl Terrain {
-    /// 世界从哪一层到哪一层。
-    pub fn height(&self) -> LevelHeight {
-        LevelHeight::TALL
+/// 超平坦。
+struct Flat;
+
+pub(crate) fn flat_factory(c: &GeneratorContext) -> Result<Box<dyn ChunkGenerator>, String> {
+    only_tall(c)?;
+    Ok(Box::new(Flat))
+}
+
+/// 设置是经纬度和比例尺 `{lat, lon, scale}`。
+pub(crate) fn earth_factory(c: &GeneratorContext) -> Result<Box<dyn ChunkGenerator>, String> {
+    only_tall(c)?;
+    let f = |k: &str| c.settings[k].as_f64().ok_or_else(|| format!("真实地球的设置里没有 {k}"));
+    let earth = Earth::new(earth::Params { lat: f("lat")?, lon: f("lon")?, scale: f("scale")? });
+    Ok(Box::new(Planet::new(earth, c.bare.iter().copied().collect(), c.table.clone(), c.generated, None)))
+}
+
+/// 这两种生成器只会生成 0 到 2047 的世界。
+fn only_tall(c: &GeneratorContext) -> Result<(), String> {
+    if c.dimension.height == LevelHeight::TALL { Ok(()) } else { Err(format!("维度类型 {} 的高度不对：这种地形只能是 0 到 2047", c.dimension.id)) }
+}
+
+impl ChunkGenerator for Flat {
+    fn column(&self, _cx: i32, _cz: i32, _open: u128) -> Option<Arc<Column>> {
+        // 每一列都一样，共用一份
+        static TEMPLATE: LazyLock<Arc<Column>> = LazyLock::new(|| Arc::new(build(&vec![FLAT; 256], SURFACE)));
+        Some(TEMPLATE.clone())
     }
 
-    /// 这一列的生物群系标签（`biome`）；None = 数据还在下载。
-    pub fn biomes(&self, x: i32, z: i32) -> Option<u16> {
+    fn grounds(&self, _x0: i32, _z0: i32, _step: i32, n: usize) -> Option<Vec<Ground>> {
+        Some(vec![FLAT; n * n])
+    }
+}
+
+impl ChunkGenerator for Planet {
+    fn column(&self, cx: i32, cz: i32, open: u128) -> Option<Arc<Column>> {
+        Some(Arc::new(self.build_column(cx, cz, open)?))
+    }
+
+    fn grounds(&self, x0: i32, z0: i32, step: i32, n: usize) -> Option<Vec<Ground>> {
+        self.cells(x0, z0, step, n)
+    }
+
+    fn sketch(&self, x0: i32, z0: i32, step: i32, n: usize) -> Option<Vec<Ground>> {
+        if self.stub.is_some() {
+            return self.cells(x0, z0, step, n);
+        }
+        Some(self.earth.sketch(x0, z0, step, n)?.iter().map(ground).collect())
+    }
+
+    fn prefetch(&self, x0: i32, z0: i32, n: usize) {
+        if self.stub.is_none() {
+            self.earth.want(x0, z0, 1, n);
+        }
+    }
+
+    fn climate(&self, cx: i32, cz: i32) -> crate::climate::Climate {
+        crate::climate::Climate::koppen(self.code(cx * 16, cz * 16), self.earth.p.scale)
+    }
+
+    /// 树可能在北边那一列。
+    fn nests(&self, cx: i32, cz: i32) -> Vec<IVec3> {
+        let near = [cz, cz - 1].into_iter().filter_map(|z| self.plot(cx, z));
+        near.flat_map(|p| p.trees.iter().filter_map(|t| t.nest()).collect::<Vec<_>>()).filter(|p| (p.x >> 4, p.z >> 4) == (cx, cz)).collect()
+    }
+
+    fn unearth(&self, col: &mut Column, cx: i32, cz: i32, which: u128) -> u128 {
+        let which = col.sections.iter().enumerate().fold(0, |m, (i, s)| m | (which >> i & 1 & buried(s) as u128) << i);
+        match (col.mods.clone(), col.tops) {
+            // 共用的石头区段离地面至少 3 格，四周没有空气，不用地形（mod-worldgen design.md D4）
+            (Some(m), Some(tops)) => {
+                crate::ore::fill_without(col, cx, cz, self.lode(), &tops, which, &m.no_ore());
+                m.ores(col, (cx, cz), self.lode(), which, None);
+                m.unbury(col, which);
+            }
+            _ => self.ore(col, cx, cz, which),
+        }
+        which
+    }
+
+    fn feature_set(&self) -> crate::generated::Set {
+        self.rules.as_ref().map(|r| r.set()).unwrap_or_default()
+    }
+
+    fn planet(&self) -> Option<&Planet> {
+        Some(self)
+    }
+
+    fn biomes(&self, x: i32, z: i32) -> Option<u16> {
         use biome::*;
-        let Terrain::Earth(e) = self else { return Some(CLAY_PAN) };
+        let e = self;
         let g = *e.cells(x, z, 1, 1)?.first()?;
         let code = if e.stub.is_some() { e.code(x, z) } else { e.earth.climate_or_sea(x as f64, z as f64) };
         let wet = g.water > g.top;
@@ -448,12 +530,68 @@ impl Terrain {
         }
         Some(t)
     }
+}
+
+impl Terrain {
+    pub fn new(preset: Identifier, stem: LevelStem, generator: Box<dyn ChunkGenerator>) -> Self {
+        Self { preset, stem, generator }
+    }
+
+    /// 引擎自带的两种，不经过注册表（测试、地图工具、标题画面用）。
+    fn tall(id: Identifier, settings: serde_json::Value, generator: impl ChunkGenerator + 'static) -> Self {
+        Self::new(id, LevelStem { dimension: DimensionType::tall(), generator: id, settings }, Box::new(generator))
+    }
+
+    /// 超平坦。
+    pub fn flat() -> Self {
+        Self::tall(flat_id(), serde_json::json!({}), Flat)
+    }
+
+    fn planetary(p: Planet) -> Self {
+        let at = p.earth.p;
+        Self::tall(earth_id(), serde_json::json!({ "lat": at.lat, "lon": at.lon, "scale": at.scale }), p)
+    }
+
+    /// 从哪个预设建的。
+    pub fn preset(&self) -> Identifier {
+        self.preset
+    }
+
+    /// 主世界的维度类型、生成器类型和设置。
+    pub fn stem(&self) -> &LevelStem {
+        &self.stem
+    }
+
+    /// 真实地球专有的数据；别的世界没有。
+    pub fn planet(&self) -> Option<&Planet> {
+        self.generator.planet()
+    }
+
+    /// 世界从哪一层到哪一层。
+    pub fn height(&self) -> LevelHeight {
+        self.stem.dimension.height
+    }
+
+    /// 这一列的生物群系标签（`biome`）；None = 数据还在下载。
+    pub fn biomes(&self, x: i32, z: i32) -> Option<u16> {
+        self.generator.biomes(x, z)
+    }
+
+    /// 方块位置的群系；按气候带的世界是 None。
+    pub fn biome(&self, x: i32, y: i32, z: i32) -> Option<levelgen::BiomeKey> {
+        self.generator.biome(x, y, z)
+    }
+
+    /// 群系的气温、颜色、标签；按气候带的世界是 None。
+    pub fn biome_data(&self) -> Option<&Arc<crate::biome::Biomes>> {
+        self.generator.biome_data()
+    }
 
     /// 测试用的平地（[`Stub`]），带给定的地物表和"哪些列已经生成过"。
     pub fn stub(stub: Stub, table: Option<Arc<crate::worldgen::Table>>, generated: &crate::generated::Generated) -> Self {
         // 只用它的参数（矿的种子、比例），不会去下载
         let earth = Earth::new(earth::Params { lat: 30.0, lon: 100.0, scale: 1.0 });
-        Terrain::Earth(Box::new(Planet::new(earth, HashSet::new(), table, generated, Some(stub))))
+        Self::planetary(Planet::new(earth, HashSet::new(), table, generated, Some(stub)))
     }
 
     /// `bare` = 不长自然植被的列。没有模组的地物（地图工具用；世界用 [`Terrain::with_features`]）。
@@ -463,82 +601,48 @@ impl Terrain {
 
     /// 真实地球，带模组的地物表；`generated` = 以前生成过的列，里面只放那时候有的地物。
     pub fn with_features(e: Earth, bare: impl IntoIterator<Item = (i32, i32)>, table: Option<Arc<crate::worldgen::Table>>, generated: &crate::generated::Generated) -> Self {
-        Terrain::Earth(Box::new(Planet::new(e, bare.into_iter().collect(), table, generated, None)))
+        Self::planetary(Planet::new(e, bare.into_iter().collect(), table, generated, None))
     }
 
     /// 现在有哪些模组的地物（记进 `generated.json`）；没有是空的。
     pub fn feature_set(&self) -> crate::generated::Set {
-        match self {
-            Terrain::Flat => Vec::new(),
-            Terrain::Earth(e) => e.rules.as_ref().map(|r| r.set()).unwrap_or_default(),
-        }
+        self.generator.feature_set()
     }
 
     /// n×n 个格子，每格 step 宽，取格子中间那一点。None = 数据还在下载。
     pub fn grounds(&self, x0: i32, z0: i32, step: i32, n: usize) -> Option<Vec<Ground>> {
-        match self {
-            Terrain::Flat => Some(vec![FLAT; n * n]),
-            Terrain::Earth(e) => e.cells(x0, z0, step, n),
-        }
+        self.generator.grounds(x0, z0, step, n)
     }
 
-    /// 叫人先去下这一片完整方块要用的数据（边长 n 格）。
+    /// 叫人先去准备这一片完整方块要用的数据（边长 n 格）。
     pub fn prefetch(&self, x0: i32, z0: i32, n: usize) {
-        if let Terrain::Earth(e) = self
-            && e.stub.is_none()
-        {
-            e.earth.want(x0, z0, 1, n);
-        }
+        self.generator.prefetch(x0, z0, n);
     }
 
-    /// 同上，地图的远处用（earth::Earth::sketch）。
+    /// 同 [`Self::grounds`]，地图的远处用（earth::Earth::sketch）。
     pub fn sketch(&self, x0: i32, z0: i32, step: i32, n: usize) -> Option<Vec<Ground>> {
-        match self {
-            Terrain::Flat => Some(vec![FLAT; n * n]),
-            Terrain::Earth(e) if e.stub.is_some() => e.cells(x0, z0, step, n),
-            Terrain::Earth(e) => Some(e.earth.sketch(x0, z0, step, n)?.iter().map(ground).collect()),
-        }
+        self.generator.sketch(x0, z0, step, n)
     }
 
     /// 这一列（区块坐标）的气候。
     pub fn climate(&self, cx: i32, cz: i32) -> crate::climate::Climate {
-        match self {
-            Terrain::Flat => crate::climate::Climate::PLAINS,
-            Terrain::Earth(e) => crate::climate::Climate::koppen(e.code(cx * 16, cz * 16), e.earth.p.scale),
-        }
+        self.generator.climate(cx, cz)
     }
 
     pub fn nests(&self, cx: i32, cz: i32) -> Vec<IVec3> {
-        match self {
-            Terrain::Flat => Vec::new(),
-            Terrain::Earth(e) => e.nests(cx, cz),
-        }
+        self.generator.nests(cx, cz)
     }
 
-    /// 这些区段（按位）里还是共用纯石头的，把矿放进去。返回实际放了哪些。
+    /// 这些区段（按位）里还没动过的实心地底，把矿放进去。返回实际放了哪些。
     pub fn unearth(&self, col: &mut Column, cx: i32, cz: i32, which: u128) -> u128 {
-        let Terrain::Earth(e) = self else { return 0 };
-        let which = col.sections.iter().enumerate().fold(0, |m, (i, s)| m | (which >> i & 1 & buried(s) as u128) << i);
-        match (col.mods.clone(), col.tops) {
-            // 共用的石头区段离地面至少 3 格，四周没有空气，不用地形（mod-worldgen design.md D4）
-            (Some(m), Some(tops)) => {
-                crate::ore::fill_without(col, cx, cz, e.lode(), &tops, which, &m.no_ore());
-                m.ores(col, (cx, cz), e.lode(), which, None);
-                m.unbury(col, which);
-            }
-            _ => e.ore(col, cx, cz, which),
-        }
-        which
+        self.generator.unearth(col, cx, cz, which)
     }
 
     /// 生成一列。open = 已经挖到附近、要把矿放出来的区段。None = 数据还在下载，过一会儿再来。
     pub fn column(&self, cx: i32, cz: i32, open: u128) -> Option<Arc<Column>> {
-        // 超平坦每一列都一样，共用一份
-        static TEMPLATE: LazyLock<Arc<Column>> = LazyLock::new(|| Arc::new(build(&vec![FLAT; 256], SURFACE)));
-        match self {
-            Terrain::Flat => Some(TEMPLATE.clone()),
-            Terrain::Earth(e) => Some(Arc::new(e.column(cx, cz, open)?)),
-        }
+        let col = self.generator.column(cx, cz, open)?;
+        assert_eq!(col.height, self.height(), "生成器 {} 给的列的高度不是维度类型的高度", self.stem.generator);
+        Some(col)
     }
 }
 

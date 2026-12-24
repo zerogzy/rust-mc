@@ -73,7 +73,7 @@ pub fn terrain_with(e: Option<EarthData>, bare: &[Col], generated: &Generated) -
             let earth = earth::Earth::new(earth::Params { lat: e.lat, lon: e.lon, scale: e.scale });
             Terrain::with_features(earth, bare.iter().copied(), world::worldgen::installed(), generated)
         }
-        None => Terrain::Flat,
+        None => Terrain::flat(),
     })
 }
 

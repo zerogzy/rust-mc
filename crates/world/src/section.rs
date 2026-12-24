@@ -18,12 +18,23 @@ enum Data {
 pub struct Section {
     palette: Vec<BlockId>,
     data: Data,
+    /// 见 [`Self::buried`]。
+    buried: bool,
 }
 
 impl Section {
     /// 整段一种方块。
     pub fn filled(id: BlockId) -> Self {
-        Self { palette: vec![id], data: Data::One }
+        Self { palette: vec![id], data: Data::One, buried: false }
+    }
+
+    /// 标成没有动过的实心地底：光照和网格化一眼跳过（`terrain_gen::buried`）。改了内容标记就没了。
+    pub(crate) fn buried(self) -> Self {
+        Self { buried: true, ..self }
+    }
+
+    pub(crate) fn is_buried(&self) -> bool {
+        self.buried
     }
 
     /// 按格子下标逐个给方块。
@@ -77,6 +88,7 @@ impl Section {
         if self[i] == id {
             return;
         }
+        self.buried = false;
         let k = self.slot(id);
         self.put(i, k);
     }

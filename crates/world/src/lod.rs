@@ -138,7 +138,7 @@ fn forest(e: &Planet, n: usize, ground: &[Ground], crowns: &mut [Crown], cell: u
 /// 地图用：n×n 格每格的树冠顶和树叶（没有 = AIR），同远景一样的算法。
 pub fn canopy(terrain: &Terrain, n: usize, ground: &[Ground], cell: u32, x0: i32, z0: i32, overrides: &TopOverrides) -> Vec<(i32, BlockId)> {
     let mut crowns = vec![Crown::NONE; n * n];
-    if let Terrain::Earth(e) = terrain {
+    if let Some(e) = terrain.planet() {
         forest(e, n, ground, &mut crowns, cell, x0, z0, overrides);
     }
     crowns.iter().map(|c| if c.hi < 0 { (0, AIR) } else { (c.hi, c.leaf) }).collect()
@@ -164,7 +164,7 @@ pub fn mesh_tile(terrain: &Terrain, level: u32, tx: i32, tz: i32, overrides: &To
 
     let mut ground = terrain.grounds(x0 - s, z0 - s, s, P)?;
     let mut crowns = vec![Crown::NONE; P * P];
-    if let Terrain::Earth(e) = terrain {
+    if let Some(e) = terrain.planet() {
         forest(e, P, &ground, &mut crowns, hl, x0 - s, z0 - s, overrides);
     }
     for j in 0..P {
@@ -792,7 +792,7 @@ mod tests {
     #[test]
     fn no_holes_in_flight() {
         let pools = Arc::new(jobs::build_pools(&jobs::Topology { performance: vec![0; 4], efficiency: vec![], detected: false }));
-        let mut lod = LodStreamer::new(Arc::new(Terrain::Flat), 64.0, 4, pools);
+        let mut lod = LodStreamer::new(Arc::new(Terrain::flat()), 64.0, 4, pools);
         let mut gpu: crate::fast::Set<[i32; 4]> = Default::default();
         let mut step = |lod: &mut LodStreamer, x: f64, v: f64| {
             lod.update((x, 0.0), (v, 0.0));
