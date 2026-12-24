@@ -51,6 +51,8 @@ impl App {
         let script = match step {
             "hammer" => vec![Step::Place(LEFT), Step::Place(RIGHT), Step::Hammer, Step::Hammer, Step::Hammer],
             "tooltip" => {
+                // 创造模式的物品栏是另一种布局，用生存模式的
+                self.camera.player.set_mode(GameMode::Survival);
                 self.open_inventory();
                 if let Some(g) = self.gui.as_mut() {
                     // 快捷栏第 2 格的中间
@@ -91,6 +93,16 @@ impl App {
             });
             if t >= done + 40 && !p.shot {
                 p.shot = true;
+                if let Some(g) = self.gui.as_ref()
+                    && let Some(sc) = g.screen.as_ref()
+                {
+                    let under = sc.under(&self.camera.inv, g.mouse.0, g.mouse.1);
+                    println!("物品使用试玩 鼠标停在 {}", under.map_or("空格", |s| s.name()));
+                    if under.is_none_or(|s| s.name() != "mcwwindows:hammer") {
+                        eprintln!("物品使用试玩：鼠标没停在锤子上，截图里不会有提示");
+                        p.errors += 1;
+                    }
+                }
                 println!("物品使用试玩 做完 {} 步，出错 {} 处", p.at, p.errors);
                 self.renderer.as_mut().unwrap().want_shot();
             }
