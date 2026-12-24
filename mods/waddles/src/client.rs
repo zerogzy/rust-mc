@@ -2,19 +2,23 @@
 //!
 //! 照抄 Waddles 0.15.0 com/girafi/waddles/client/ClientHandler.class、client/ClientHelper.class、
 //! client/model/PenguinModel.class、client/renderer/PenguinRenderer.class、client/renderer/PenguinRenderState.class
-//! 改动：渲染状态用引擎固定的 `LivingEntityRenderState`（名字由引擎填，mod-entities design.md D9）；
-//! `rotationFlipper` 是常量 0（实体里 `moveFlipper` 永远是 false，见 design.md D13）；
+//! 改动：渲染状态用引擎固定的 `LivingEntityRenderState`（名字由引擎填，mod-entities design.md D9），`rotationFlipper`
+//! 放在它的 `data` 里（mod-entity-ai design.md D10）；
 //! 贴图要先声明（[`textures`]，mod-entities design.md Non-Goals 14）。
 //! 数值逐个对照 `javap -c -p -constants` 的输出（浮点常量、运算顺序都照字节码）。
 
 use modapi::client::entity::{AgeableMobRenderer, EntityModel, EntityRenderer, EntityRendererContext, EntityRenderersRegistrar, LivingEntityRenderState};
 use modapi::client::model::{BabyModelTransform, CubeListBuilder, LayerDefinition, MeshDefinition, ModelLayerLocation, ModelPart, PartPose, mth_cos};
 use crate::config::Config;
-use modapi::{EntityKey, Identifier, Registrar};
+use crate::entity::Penguin;
+use modapi::{EntityKey, Identifier, Mob, Registrar};
 
-/// `PenguinRenderState.rotationFlipper`：`extractRenderState` 里取实体的 `rotationFlipper`（short）。实体的 `moveFlipper`
-/// 构造时是 false、全 jar 没有别处写它（`aiStep` 还把 `getX()` 和 `zo` 比），所以它永远是 0，照搬：鳍不拍动。
-const ROTATION_FLIPPER: f32 = 0.0;
+/// `PenguinRenderState` 自己加的字段，放在渲染状态的 `data` 里；没放过的（渲染状态不是从企鹅填的）当 0。
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PenguinRenderState {
+    /// `extractRenderState` 里取实体的 `rotationFlipper`。
+    pub rotation_flipper: i16,
+}
 
 // ---------------- ClientHelper ----------------
 
@@ -127,8 +131,9 @@ impl EntityModel for PenguinModel {
         self.part("body").z_rot = mth_cos(pos * 1.3324) * 1.4 * speed / 6.0;
         self.part("feet_right").x_rot = mth_cos(pos * 1.3324) * 1.2 * speed;
         self.part("feet_left").x_rot = mth_cos(pos * 1.3324 + 3.1415927) * 1.2 * speed;
-        self.part("flipper_right").z_rot = 0.08726646 + mth_cos(ROTATION_FLIPPER) * speed;
-        self.part("flipper_left").z_rot = -0.08726646 + mth_cos(ROTATION_FLIPPER + 3.1415927) * speed;
+        let flipper = state.data.get::<PenguinRenderState>().map_or(0, |s| s.rotation_flipper) as f32;
+        self.part("flipper_right").z_rot = 0.08726646 + mth_cos(flipper) * speed;
+        self.part("flipper_left").z_rot = -0.08726646 + mth_cos(flipper + 3.1415927) * speed;
         self.part("tail").y_rot = mth_cos(pos * 0.6662) * 1.4 * 1.4 * speed;
     }
 }
@@ -174,7 +179,14 @@ fn create_renderer(ctx: &mut EntityRendererContext, cfg: &Config) -> Result<Box<
     let adult = PenguinModel::new(ctx.bake_layer(&penguin_layer())?)?;
     let baby = PenguinModel::new(ctx.bake_layer(&penguin_layer_baby())?)?;
     let darkosto = cfg.darkosto_default.clone();
-    Ok(Box::new(AgeableMobRenderer::new(adult, baby, 0.5, textures(), move |s| get_texture_location(s, *darkosto.get()))))
+    Ok(Box::new(AgeableMobRenderer::new(adult, baby, 0.5, textures(), move |s| get_texture_location(s, *darkosto.get())).extract(extract_render_state)))
+}
+
+/// `PenguinRenderer.extractRenderState`：`state.rotationFlipper = entity.rotationFlipper`。
+fn extract_render_state(m: &Mob, state: &mut LivingEntityRenderState, _partial_tick: f32) {
+    if let Some(p) = m.data::<Penguin>() {
+        state.data.set(PenguinRenderState { rotation_flipper: p.rotation_flipper });
+    }
 }
 
 // ---------------- ClientHandler ----------------

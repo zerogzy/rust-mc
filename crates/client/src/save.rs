@@ -737,6 +737,13 @@ struct MobData {
     /// 身上的效果：(效果, 剩几刻, 等级, 有没有粒子, 有没有图标)（mod-effects-particles D12）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     effects: Vec<(String, i32, u8, bool, bool)>,
+    /// 模组挂的附件（id → 值）、模组实体自己的字段、永久的属性修饰符（mod-entity-ai design.md D5）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attachments: Option<serde_json::Map<String, serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mod_data: Option<serde_json::Map<String, serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    modifiers: Vec<sim::mob::ext::SavedModifier>,
 }
 
 impl PlayerData {
@@ -848,7 +855,7 @@ impl PlayerData {
                 let id = block_named(id, "搬运的方块")?;
                 Some(Load::Block { id, inside: inside.as_ref().map(|b| b.back(id, hooks)), hive: hive.as_ref().map(HiveData::back) })
             }
-            CarryData::Beast(d) => MobData::back(d).map(|m| Load::Beast(Box::new(m))),
+            CarryData::Beast(d) => MobData::back(d, hooks).map(|m| Load::Beast(Box::new(m))),
         }).map(Box::new);
         let mut rest = Vec::new();
         for i in &self.loose {
@@ -929,7 +936,8 @@ impl WorldData {
         for (name, n) in gone {
             world::log::warn(format!("存档里有 {n} 只种类是 {name} 的生物，这种生物没有注册（模组卸掉了？），丢掉"));
         }
-        mobs.restore(list.iter().filter_map(MobData::back).collect());
+        let back = list.iter().filter_map(|d| MobData::back(d, mobs.hooks())).collect();
+        mobs.restore(back);
     }
 }
 
@@ -938,10 +946,12 @@ impl MobData {
         let c = &m.care;
         let care = m.kind.farm().then(|| CareData { food: c.food, body: c.body, hunger: c.hunger, starve: c.starve, milk: c.milk, taken: c.taken, egg: c.egg, truffle: c.truffle });
         let effects = m.effects.iter().map(|e| (e.effect.name().into(), e.duration, e.amplifier, e.visible, e.show_icon)).collect();
-        MobData { care, effects, leash: None, on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }
+        let sim::mob::ext::SavedExt { attachments, mod_data, modifiers } = m.save_ext();
+        MobData { attachments, mod_data, modifiers, care, effects, leash: None, on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }
     }
 
-    fn back(d: &MobData) -> Option<Mob> {
+    /// 附件按 `hooks` 里登记的类型认。
+    fn back(d: &MobData, hooks: &sim::hooks::Hooks) -> Option<Mob> {
         use sim::mob::Kind;
         {
             let mut m = Mob::default();
@@ -972,6 +982,7 @@ impl MobData {
             }
             // 同 leash：先放第几只 + 1，Mobs.restore 换成编号
             m.on = d.on.map_or(0, |i| i + 1);
+            m.load_ext(&sim::mob::ext::SavedExt { attachments: d.attachments.clone(), mod_data: d.mod_data.clone(), modifiers: d.modifiers.clone() }, hooks);
             Some(m)
         }
     }
