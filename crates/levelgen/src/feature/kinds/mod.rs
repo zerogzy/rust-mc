@@ -1,5 +1,7 @@
 //! 地物的各种类型。一个类型一个结构体，json 里的 `type` 在 [`parse`] 里对过来。
 
+mod coral;
+mod ice;
 mod mushroom;
 mod plants;
 mod select;
@@ -87,6 +89,12 @@ pub(crate) fn parse<'a>(node: Node<'a>, l: &Loader<'a>) -> Result<Arc<dyn Featur
         "huge_red_mushroom" => Arc::new(mushroom::HugeMushroom::parse(node, l, true)?),
         "tree" => Arc::new(tree::Tree::parse(node, l)?),
         "fallen_tree" => Arc::new(tree::FallenTree::parse(node, l)?),
+        "coral_tree" => Arc::new(coral::CoralTree::parse(node, l)?),
+        "coral_claw" => Arc::new(coral::CoralClaw::parse(node, l)?),
+        "freeze_top_layer" => Arc::new(ice::SnowAndFreeze),
+        "spike" => Arc::new(ice::Spike::parse(node, l)?),
+        "blue_ice" => Arc::new(ice::BlueIce),
+        "iceberg" => Arc::new(ice::Iceberg::parse(node)?),
         "template" => Arc::new(TemplateFeature::parse(node, l)?),
         // 原版有、这一版不做的（design.md 的清单）：读得进来，放的时候什么也不做
         kind if UNDONE.contains(&kind) => {
