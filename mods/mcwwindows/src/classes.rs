@@ -24,7 +24,7 @@
 //! - `Shutter.getOcclusionShape(BlockState, BlockGetter, BlockPos)`（空的遮挡形状）：26.3 是 `getOcclusionShape(BlockState)`，
 //!   不会被调用，遮挡形状仍是轮廓。
 
-use modapi::{BlockBehaviour, BlockCtx, BlockId, BlockKey, BlockProps, BlockView, Box6, DVec3, FluidState, Hit, IVec3, Identifier, InteractionResult, PlaceCtx, Player, Property, Push, Registrar, Slot, StateView, Support, reg};
+use modapi::{BlockBehaviour, BlockCtx, BlockId, BlockKey, BlockProps, BlockView, Box6, DVec3, FluidState, Hit, IVec3, Identifier, InteractionResult, Mirror, PlaceCtx, Player, Property, Push, Registrar, Rotation, Slot, StateView, Support, reg};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// 方块用的是哪个类。
@@ -141,6 +141,16 @@ fn val(s: BlockId, prop: &str) -> &'static str {
 
 fn set(s: BlockId, prop: &str, v: &str) -> BlockId {
     reg().with(s, prop, v)
+}
+
+/// `rotate`：`state.setValue(FACING, rotation.rotate(state.getValue(FACING)))`。
+fn turned(s: BlockId, rotation: Rotation) -> BlockId {
+    set(s, "facing", rotation.rotate(reg().get(s, "facing").unwrap_or("north")))
+}
+
+/// `mirror`：`state.rotate(mirror.getRotation(state.getValue(FACING)))`（只有 `WindowBarred`、`Window`、`CurtainRod` 写了）。
+fn mirrored(s: BlockId, mirror: Mirror) -> BlockId {
+    turned(s, mirror.rotation_of(reg().get(s, "facing").unwrap_or("north")))
 }
 
 fn same(a: BlockId, b: BlockId) -> bool {
@@ -352,6 +362,12 @@ fn window_collision(s: &StateView) -> Vec<Box6> {
 }
 
 impl BlockBehaviour for WindowBarred {
+    fn rotate(&self, state: BlockId, rotation: Rotation) -> BlockId {
+        turned(state, rotation)
+    }
+    fn mirror(&self, state: BlockId, mirror: Mirror) -> BlockId {
+        mirrored(state, mirror)
+    }
     /// `defaultBlockState().setValue(FACING, getHorizontalDirection())`。
     fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
         Some(set(c.default, "facing", looking(c)))
@@ -371,6 +387,12 @@ impl BlockBehaviour for WindowBarred {
 pub struct Window;
 
 impl BlockBehaviour for Window {
+    fn rotate(&self, state: BlockId, rotation: Rotation) -> BlockId {
+        turned(state, rotation)
+    }
+    fn mirror(&self, state: BlockId, mirror: Mirror) -> BlockId {
+        mirrored(state, mirror)
+    }
     /// `WindowBarred.getStateForPlacement` 再 `WindowState`，再设一次朝向。
     fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
         let s = set(c.default, "facing", looking(c));
@@ -558,6 +580,9 @@ static ARROW_SILL: [[&[Box6]; 4]; 4] = [
 ];
 
 impl BlockBehaviour for ArrowSill {
+    fn rotate(&self, state: BlockId, rotation: Rotation) -> BlockId {
+        turned(state, rotation)
+    }
     /// `WindowBase.getStateForPlacement`：分段照 `WindowState`，朝向是玩家朝向逆时针转 90°。
     fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
         Some(set(base_part(&|p| c.view.get(p), c.default, c.pos), "facing", ccw(looking(c))))
@@ -594,6 +619,9 @@ pub struct GothicWindow {
 }
 
 impl BlockBehaviour for GothicWindow {
+    fn rotate(&self, state: BlockId, rotation: Rotation) -> BlockId {
+        turned(state, rotation)
+    }
     /// `WindowBase.getStateForPlacement` 再 `WindowState`，朝向改成玩家朝向的反方向。
     fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
         let get = |p| c.view.get(p);
@@ -676,6 +704,9 @@ impl Blinds {
 }
 
 impl BlockBehaviour for Blinds {
+    fn rotate(&self, state: BlockId, rotation: Rotation) -> BlockId {
+        turned(state, rotation)
+    }
     /// `WindowBase.getStateForPlacement`（分段用的是 `Blinds.WindowState`）再 `WindowState`，朝向改成玩家朝向的反方向。
     fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
         let get = |p| c.view.get(p);
@@ -734,6 +765,9 @@ impl Curtain {
 }
 
 impl BlockBehaviour for Curtain {
+    fn rotate(&self, state: BlockId, rotation: Rotation) -> BlockId {
+        turned(state, rotation)
+    }
     /// `Block.getStateForPlacement`（默认状态），朝向是玩家朝向顺时针转 90°。
     fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
         Some(set(c.default, "facing", cw(looking(c))))
@@ -761,6 +795,12 @@ impl BlockBehaviour for Curtain {
 pub struct CurtainRod;
 
 impl BlockBehaviour for CurtainRod {
+    fn rotate(&self, state: BlockId, rotation: Rotation) -> BlockId {
+        turned(state, rotation)
+    }
+    fn mirror(&self, state: BlockId, mirror: Mirror) -> BlockId {
+        mirrored(state, mirror)
+    }
     /// 朝向是玩家朝向的反方向。
     fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
         Some(set(c.default, "facing", opposite(looking(c))))
@@ -780,6 +820,9 @@ impl Parapet {
 }
 
 impl BlockBehaviour for Parapet {
+    fn rotate(&self, state: BlockId, rotation: Rotation) -> BlockId {
+        turned(state, rotation)
+    }
     /// `part` 看正上方是不是花盆（`Flower.byState`），朝向是玩家朝向顺时针转 90°。
     fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
         let s = set(c.default, "part", flower(c.view.get(c.pos + UP)));
@@ -809,6 +852,9 @@ impl Shutter {
 }
 
 impl BlockBehaviour for Shutter {
+    fn rotate(&self, state: BlockId, rotation: Rotation) -> BlockId {
+        turned(state, rotation)
+    }
     /// `hinge` 照 `getHinge`（按玩家朝向和点的位置），朝向是玩家朝向顺时针转 90°。`updateShape` 只调父类，不覆写。
     fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
         let s = step(looking(c));
@@ -886,6 +932,9 @@ impl BlockBehaviour for MosaicBlock {
 pub struct OneWayGlass;
 
 impl BlockBehaviour for OneWayGlass {
+    fn rotate(&self, state: BlockId, rotation: Rotation) -> BlockId {
+        turned(state, rotation)
+    }
     /// 朝向是玩家朝向逆时针转 90°。
     fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
         Some(set(c.default, "facing", ccw(looking(c))))
@@ -896,6 +945,9 @@ impl BlockBehaviour for OneWayGlass {
 pub struct OneWayPane;
 
 impl BlockBehaviour for OneWayPane {
+    fn rotate(&self, state: BlockId, rotation: Rotation) -> BlockId {
+        turned(state, rotation)
+    }
     /// 朝向就是玩家朝向（盖掉 `OneWayGlass` 的）。
     fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
         Some(set(c.default, "facing", looking(c)))
@@ -917,6 +969,11 @@ fn attaches_to(n: BlockId, side: &str) -> bool {
     !exception && r.state(n).sturdy(face, Support::Full) || b.is("IronBarsBlock") || r.tag(n, "minecraft:walls")
 }
 
+/// 玻璃板每一边的连接挪到 `to` 说的那一边。
+fn moved(state: BlockId, to: impl Fn(&str) -> &'static str) -> BlockId {
+    ["north", "east", "south", "west"].iter().fold(state, |s, side| set(s, to(side), reg().get(state, side).unwrap_or("false")))
+}
+
 /// 原版 `StainedGlassPaneBlock`（→ `IronBarsBlock` → `CrossCollisionBlock(2, 16, 2, 16, 16)`）：`NORTH`、`EAST`、`WEST`、
 /// `SOUTH`、`WATERLOGGED`，默认都是 false。柱子 `column(2, 0, 16)`，每连一边加一条 2 宽的臂；轮廓和碰撞一样。
 pub struct StainedGlassPane;
@@ -932,6 +989,14 @@ impl StainedGlassPane {
 }
 
 impl BlockBehaviour for StainedGlassPane {
+    /// `CrossCollisionBlock.rotate`：四边的连接跟着转。
+    fn rotate(&self, state: BlockId, rotation: Rotation) -> BlockId {
+        moved(state, |side| rotation.rotate(side))
+    }
+    /// `CrossCollisionBlock.mirror`：四边的连接跟着翻。
+    fn mirror(&self, state: BlockId, mirror: Mirror) -> BlockId {
+        moved(state, |side| mirror.mirror(side))
+    }
     /// 26.3 `IronBarsBlock.getStateForPlacement`：四边按 `attachsTo` 连，放在水源里就泡水。
     fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
         let r = reg();

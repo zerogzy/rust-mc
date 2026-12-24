@@ -5,7 +5,7 @@
 //       改过的食物属性和默认的一样（还没有改食物属性的事件），所以 FoodOutline 恒为 NORMAL、不画外框，"默认值"那层就是同一个数；
 //       超过 10 个图标时的 "x<n>" 文字原件缩到 0.75 倍画，画图接口还没有缩放，按原大画在 (x + 1, y + 1)（记 debt）。
 
-use crate::config::{SHOW_FOOD_VALUES_IN_TOOLTIP, SHOW_FOOD_VALUES_IN_TOOLTIP_ALWAYS};
+use crate::config::Config;
 use crate::food::{self, Queried};
 use crate::hud::{FoodType, MOD_ICONS, food_texture};
 use modapi::client::{ClientTooltipComponent, GatherTooltip, GuiGraphics, white};
@@ -14,8 +14,8 @@ use modapi::client::{ClientTooltipComponent, GatherTooltip, GuiGraphics, white};
 const TEXT_COLOR: u32 = 0xFFAA_AAAA;
 
 /// `TooltipOverlayHandler.gatherTooltips`：该显示、是食物、饥饿图标数大于 0 时追加组件。
-pub fn gather(ev: &mut GatherTooltip) {
-    if !should_show_tooltip(ev.shift) {
+pub fn gather(cfg: &Config, ev: &mut GatherTooltip) {
+    if !should_show_tooltip(cfg, ev.shift) {
         return;
     }
     let Some(q) = food::query(Some(ev.stack)) else { return };
@@ -26,8 +26,8 @@ pub fn gather(ev: &mut GatherTooltip) {
 }
 
 /// `shouldShowTooltip`（物品非空、`isFood` 由调用方的 query 判断）：按着 Shift 而且开了提示框显示，或者开了总是显示。
-fn should_show_tooltip(shift: bool) -> bool {
-    (SHOW_FOOD_VALUES_IN_TOOLTIP && shift) || SHOW_FOOD_VALUES_IN_TOOLTIP_ALWAYS
+fn should_show_tooltip(cfg: &Config, shift: bool) -> bool {
+    (*cfg.show_food_values_in_tooltip.get() && shift) || *cfg.show_food_values_in_tooltip_always.get()
 }
 
 /// `FoodTooltip` + `FoodTooltipRenderer`。
@@ -79,11 +79,7 @@ impl ClientTooltipComponent for FoodTooltip {
 
     /// `FoodTooltipRenderer.extractImage`。
     fn render(&self, g: &mut dyn GuiGraphics, x: i32, y: i32) {
-        // 原件画的时候再查一次 shouldShowTooltip（Shift 可能松开了）；画图接口拿不到 Shift，按没按着算
-        // （默认配置"总是显示"为真，结果一样）
-        if !should_show_tooltip(false) {
-            return;
-        }
+        // 原件画的时候再查一次 shouldShowTooltip；这里提示框每帧重新收集，加进去的那一帧已经查过，不再查
         let (default_hunger, modified_hunger) = (self.q.nutrition, self.q.nutrition);
         let rotten = food::is_rotten(&self.q);
         // 第一行：饥饿，从右往左

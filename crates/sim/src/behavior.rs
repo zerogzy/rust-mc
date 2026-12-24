@@ -13,6 +13,7 @@ use glam::{DVec3, IVec3};
 use std::sync::OnceLock;
 use world::BlockId;
 use world::id::Identifier;
+pub use crate::turn::{Mirror, Rotation};
 pub use world::blocks::{Box6, Shapes, StateView};
 
 // ---------------- setBlock 的标志位（26.3 `Block`） ----------------
@@ -248,6 +249,19 @@ pub trait BlockBehaviour: Send + Sync + 'static {
         let _ = (c, state, pos);
     }
 
+    /// 比较器读不读这个状态（`hasAnalogOutputSignal`）。注册时每个状态调一次，写进状态表。
+    fn has_analog_output_signal(&self, s: &StateView) -> bool {
+        let _ = s;
+        false
+    }
+
+    /// 比较器读到多少，0..=15（`getAnalogOutputSignal`），`direction` 是从这一格看比较器在哪边。只在
+    /// [`Self::has_analog_output_signal`] 为真时调。
+    fn get_analog_output_signal(&self, c: &crate::capability::ComparatorCtx, state: BlockId, pos: IVec3, direction: usize) -> u8 {
+        let _ = (c, state, pos, direction);
+        0
+    }
+
     /// 轮廓（选中框，`getShape`）。默认是整格。注册时每个状态调一次。
     fn shape(&self, s: &StateView) -> Vec<Box6> {
         let _ = s;
@@ -276,6 +290,18 @@ pub trait BlockBehaviour: Send + Sync + 'static {
     fn get_fluid_state(&self, s: &StateView) -> FluidState {
         let _ = s;
         FluidState::Empty
+    }
+
+    /// 转过去是哪个状态（`rotate`）。照 26.3 默认返回原状态：有 `facing` 也要自己写（mod-item-actions design.md D8）。
+    fn rotate(&self, state: BlockId, rotation: Rotation) -> BlockId {
+        let _ = rotation;
+        state
+    }
+
+    /// 镜像过去是哪个状态（`mirror`）。照 26.3 默认返回原状态。
+    fn mirror(&self, state: BlockId, mirror: Mirror) -> BlockId {
+        let _ = mirror;
+        state
     }
 }
 
@@ -441,9 +467,9 @@ impl Edits<'_> {
         if r == InteractionResult::TryEmptyHand && h.hotbar.is_some() {
             r = b.use_without_item(&mut c, id, u.pos, &player, hit);
         }
-        // 行为调了 open_container（Player.openMenu）：打开现有的箱子界面（mod-item-blockentity design.md D7）
-        if let Some(q) = self.open_menu.take() {
-            return Did::Open(crate::uses::Menu::Chest(q, None));
+        // 行为调了 open_container、open_menu（Player.openMenu）
+        if let Some(m) = self.open_menu.take() {
+            return Did::Open(m);
         }
         if r.consumes_action() { Did::Done } else { Did::Pass }
     }

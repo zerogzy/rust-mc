@@ -92,6 +92,7 @@ impl Fx {
                 Lv::Lid { pos, open } => self.lids.open(pos, open),
                 Lv::Ring { pos, dir } => self.lids.ring(pos, dir),
                 Lv::Puff { kind, pos, spread, count } => self.world.puff(kind, pos, spread, count),
+                Lv::Particles(c) => self.world.fx.put(&c, p.pos + DVec3::Y * p.eye_height_target() as f64),
                 // SeismicSurveyTileEntity.interact（客户端）：4 格内不是创造就晃（animateHurt 0 / 180，hurtDuration 40、hurtTime 40 + 30×近），烟一圈
                 Lv::Survey { pos, dist } => {
                     if p.mode != sim::player::GameMode::Creative && dist < 4.0 {

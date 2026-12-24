@@ -846,6 +846,11 @@ impl Rules {
         self.jar_loot.modify(list, &mut cx)
     }
 
+    /// 这个方块的掉落是不是按 jar 的表掷的。
+    pub(crate) fn has_jar_block_loot(&self, block: BlockId) -> bool {
+        self.jar_loot.blocks.contains_key(reg().block(block).name)
+    }
+
     /// 有没有全局修改器。
     pub(crate) fn has_loot_modifiers(&self) -> bool {
         !self.jar_loot.modifiers.is_empty()

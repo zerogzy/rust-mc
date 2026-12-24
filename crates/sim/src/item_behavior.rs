@@ -1,13 +1,16 @@
-//! 模组物品的行为（openspec 变更 mod-item-blockentity，design.md D2、D3）。
+//! 模组物品的行为（openspec 变更 mod-item-blockentity，design.md D2、D3；mod-item-actions 补了使用、耐久、提示文字）。
 //!
-//! - [`ItemBehaviour`]：照 26.3 `Item` 的方法，现在只有吃完时调的 [`ItemBehaviour::finish_using_item`]；
-//!   以后加 `use_`、`use_on` 时在这里加带默认实现的方法，已有的模组不用改。
+//! - [`ItemBehaviour`]：照 26.3 `Item` 的方法，都有默认实现。使用时拿到的东西和派发在 [`crate::item_use`]。
 //! - 行为表按物品下标（`Registry::items` 的下标）放，没带行为的是 None；`hooks::Built::install` 装一次就冻结。
-//! - 吃完的结算顺序（D3）：加饥饿值和饱和（`FoodData.eat`）→ 数量减 1、换成 `usingConvertsTo` 的物品（物品栏在 client，
+//! - 吃完的结算顺序：`finish_using`（默认是加饥饿值和饱和、数量减 1）→ 换成 `usingConvertsTo` 的物品（物品栏在 client，
 //!   由 client 做）→ 调 `finish_using_item`，交出的命令和事件处理器的命令走同一条执行路径。
 
+use crate::behavior::{BlockCtx, Hit, InteractionResult};
 use crate::hooks::Cmd;
+use crate::item::{Slot, Stack};
+use crate::item_use::{FinishUse, HoverText, ItemUse};
 use crate::level::Level;
+use crate::mob::Mob;
 use crate::player::{GameMode, Player};
 use crate::vitals::{Effect, Food};
 use glam::DVec3;
@@ -16,10 +19,42 @@ use world::BlockId;
 
 /// 物品行为。方法名、默认行为照 26.3 `Item`。
 pub trait ItemBehaviour: Send + Sync + 'static {
-    /// 照 26.3 `Item.finishUsingItem`：吃完、默认结算（加饥饿值和饱和、减数量、换物品）做完以后调一次。
-    /// 和原版不同：不能在默认结算之前做事，也不能换掉返回的物品（debt.md）。
+    /// 吃完、[`finish_using`](Self::finish_using)（默认结算）和换物品都做完以后调一次。只想在吃完时加点效果的写它就够；
+    /// 要在默认结算之前做事、跳过它、换掉返回的物品的写 `finish_using`。
     fn finish_using_item(&self, c: &mut ItemCtx) {
         let _ = c;
+    }
+
+    // ---- mod-item-actions（design.md D1～D6） ----
+
+    /// 照 26.3 `Item.useOn`：拿着它右键方块，方块自己没有反应时调。默认 `Pass`。
+    /// 方块物品返回 `Pass` 等于调 `super.useOn`，接着照常放方块；不想放的返回 `Fail`。
+    fn use_on(&self, c: &mut BlockCtx, u: &mut ItemUse, hit: Hit) -> InteractionResult {
+        let _ = (c, u, hit);
+        InteractionResult::Pass
+    }
+
+    /// 照 26.3 `Item.use`（`use` 是关键字）：对空使用。默认是食物就开始吃（[`ItemUse::start_consuming`]）。
+    fn use_item(&self, c: &mut BlockCtx, u: &mut ItemUse) -> InteractionResult {
+        let _ = c;
+        u.start_consuming()
+    }
+
+    /// 照 26.3 `Item.interactLivingEntity`：拿着它右键一只生物，生物自己没有反应时调。默认 `Pass`。
+    fn interact_living_entity(&self, c: &mut BlockCtx, u: &mut ItemUse, target: &mut Mob) -> InteractionResult {
+        let _ = (c, u, target);
+        InteractionResult::Pass
+    }
+
+    /// 照 26.3 `Item.finishUsingItem`：吃完时调，返回吃完以后手上的物品。默认做默认结算（[`FinishUse::consume`]）。
+    fn finish_using(&self, f: &mut FinishUse) -> Slot {
+        f.consume();
+        f.stack()
+    }
+
+    /// 照 26.3 `Item.appendHoverText`：提示框里物品名字下面加几行。默认没有。
+    fn append_hover_text(&self, stack: &Stack, t: &mut HoverText) {
+        let _ = (stack, t);
     }
 }
 
@@ -142,6 +177,7 @@ pub fn finish_using_item(p: &Player, item: BlockId, lv: &mut Level) -> Vec<Cmd> 
 pub fn settle(p: &mut Player, item: BlockId, lv: &mut Level) -> Vec<Cmd> {
     let name = crate::item::name(item);
     let Some(f) = crate::vitals::food(name) else { return Vec::new() };
-    p.consume(name, &f);
-    finish_using_item(p, item, lv)
+    let (_, mut cmds) = crate::item_use::finish(p, lv, Stack::new(item, 1), &mut |p, _, s| p.consume(s.name(), &f));
+    cmds.extend(finish_using_item(p, item, lv));
+    cmds
 }

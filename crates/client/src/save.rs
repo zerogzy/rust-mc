@@ -318,6 +318,9 @@ struct Inside {
     /// 模组的附件 `{ "<id>": <JSON> }`（design.md D7），只写注册时给了存档写法的；没有就不写。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     attachments: Option<serde_json::Map<String, serde_json::Value>>,
+    /// 模组方块实体自己的数据（mod-menus design.md D4）；没有、或者是空的就不写。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    extra: Option<sim::block_entity::Tag>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -341,6 +344,7 @@ impl Inside {
             queue: b.home.as_ref().map_or_else(Vec::new, |h| h.queue.iter().map(|&s| pack(Some(s))).collect()),
             tech: b.tech.clone().filter(|t| t.worth()),
             attachments: b.attachments.save(),
+            extra: b.extra.save(),
         }
     }
 
@@ -358,7 +362,11 @@ impl Inside {
             h.queue = self.queue.iter().filter_map(unpack).collect();
             h
         });
-        BlockEntity { home, items, data: self.data, total: self.total, sign, viewers: 0, title: sim::item::title_id(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks) }
+        let mut extra = sim::block_entity::fresh_extra(id);
+        if let Some(m) = &self.extra {
+            extra.load(m);
+        }
+        BlockEntity { home, items, data: self.data, total: self.total, sign, viewers: 0, title: sim::item::title_id(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra }
     }
 }
 
@@ -379,7 +387,7 @@ impl LevelData {
             .iter()
             // 手上工具箱开着时的临时格子不存（东西已经写回物品了）
             .filter(|(p, _)| **p != sim::tech::toolbox::HAND)
-            .filter(|(_, b)| b.sign.is_some() || b.title != 0 || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.home.as_ref().is_some_and(|h| h.worth()) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some())
+            .filter(|(_, b)| b.sign.is_some() || b.title != 0 || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.home.as_ref().is_some_and(|h| h.worth()) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some() || b.extra.save().is_some())
             .map(|(p, b)| Inside::of(*p, b))
             .collect();
         blocks.sort_by_key(|b| b.pos);
@@ -556,6 +564,9 @@ struct VitalsData {
     fall: f64,
     /// (效果, 剩几刻, 等级)
     effects: Vec<(String, i32, u8)>,
+    /// 关了粒子或图标的效果：(效果, 有没有粒子, 有没有图标)（mod-effects-particles D12）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    effect_flags: Vec<(String, bool, bool)>,
     dead: Option<String>,
 }
 
@@ -694,6 +705,9 @@ struct MobData {
     hive: Option<[i32; 3]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     care: Option<CareData>,
+    /// 身上的效果：(效果, 剩几刻, 等级, 有没有粒子, 有没有图标)（mod-effects-particles D12）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    effects: Vec<(String, i32, u8, bool, bool)>,
 }
 
 impl PlayerData {
@@ -736,6 +750,7 @@ impl PlayerData {
                     frozen: v.frozen,
                     fall: p.fall_distance,
                     effects: v.effects.iter().map(|&(e, t, a)| (e.name().into(), t, a)).collect(),
+                    effect_flags: v.flags.iter().filter(|x| v.has(x.0)).map(|(e, f)| (e.name().into(), f.visible, f.show_icon)).collect(),
                     dead: v.dead.clone(),
                 }
             }),
@@ -767,6 +782,7 @@ impl PlayerData {
             fire: d.fire,
             frozen: d.frozen,
             effects: d.effects.iter().filter_map(|(n, t, a)| Some((effect(n)?, *t, *a))).collect(),
+            flags: d.effect_flags.iter().filter_map(|(n, visible, show_icon)| Some((effect(n)?, sim::effect::EffectFlags { visible: *visible, show_icon: *show_icon }))).collect(),
             dead: d.dead.clone(),
             ..Default::default()
         };
@@ -892,7 +908,8 @@ impl MobData {
     fn of(m: &Mob) -> Self {
         let c = &m.care;
         let care = m.kind.farm().then(|| CareData { food: c.food, body: c.body, hunger: c.hunger, starve: c.starve, milk: c.milk, taken: c.taken, egg: c.egg, truffle: c.truffle });
-        MobData { care, leash: None, on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }
+        let effects = m.effects.iter().map(|e| (e.effect.name().into(), e.duration, e.amplifier, e.visible, e.show_icon)).collect();
+        MobData { care, effects, leash: None, on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }
     }
 
     fn back(d: &MobData) -> Option<Mob> {
@@ -908,6 +925,12 @@ impl MobData {
                 TieData::Mob(i) => Tie::Mob(i),
             });
             m.bee.hive = d.hive.map(Into::into);
+            // 这次启动没有的效果跳过
+            m.effects = d
+                .effects
+                .iter()
+                .filter_map(|(n, t, a, visible, icon)| Some(sim::effect::MobEffectInstance::new(sim::vitals::Effect::parse(n)?, *t, *a).visible(*visible).show_icon(*icon)))
+                .collect();
             match &d.care {
                 Some(c) => {
                     let to = &mut m.care;

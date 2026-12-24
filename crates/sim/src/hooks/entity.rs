@@ -12,7 +12,7 @@
 use super::{ItemKey, Registrar};
 use crate::mob::Kind;
 use crate::mob::kind::{BASE, BUILTIN, Spec, Voice};
-use crate::mob::types::{self, Attribute, AttributeSupplier, Band, BiomeLookup, BiomeModifierFn, EntityKey, EntityType, EntityTypeBuilder, Goal, Heightmap, Operation, PanicWhen, SpawnPlacementType, SpawnRule, SpawnTable, SpawnerData};
+use crate::mob::types::{self, Attribute, AttributeSupplier, Band, BiomeLookup, BiomeModifierFn, DropLoot, EntityKey, EntityType,EntityTypeBuilder, Goal, Heightmap, Operation, PanicWhen, SpawnPlacementType, SpawnRule, SpawnTable, SpawnerData};
 use std::collections::HashMap;
 use world::Identifier;
 use world::blocks::{Builder, ItemProps};
@@ -338,8 +338,21 @@ fn convert(r: &mut Registrar, t: &PendingType, a: &AttributeSupplier) -> Option<
             g => world::log::warn(format!("模组 {}：实体类型 {} 的 {} 引擎换算不了，不起作用", t.mod_id, t.id, g.name())),
         }
     }
-    if class.drop_loot && !has_loot_table(&t.id) {
-        world::log::warn(format!("模组 {}：实体类型 {} 登记了要掉落，但模组 jar 里没有它的战利品表 data/{}/loot_table/entities/{}.json，什么都不掉", t.mod_id, t.id, t.id.namespace(), t.id.path()));
+    if !has_loot_table(&t.id) {
+        let warn = format!("模组 {}：实体类型 {} 登记了要掉落，但模组 jar 里没有它的战利品表 data/{}/loot_table/entities/{}.json，什么都不掉", t.mod_id, t.id, t.id.namespace(), t.id.path());
+        match &class.drop_loot {
+            DropLoot::Always(true) => world::log::warn(warn),
+            DropLoot::Always(false) => {}
+            // 读配置的：这时配置还没加载，加载完再看（mod-config-commands design.md D4）
+            DropLoot::By(f) => {
+                let f = f.clone();
+                r.on_config_dir(move |_| {
+                    if f() {
+                        world::log::warn(&*warn);
+                    }
+                });
+            }
+        }
     }
     spec.food = Box::leak(food.into_boxed_slice());
     Some(spec)

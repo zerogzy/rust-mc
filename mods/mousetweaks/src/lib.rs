@@ -2,7 +2,7 @@
 //!
 //! 照抄 Mouse Tweaks 2.31（MouseTweaks-neoforge-mc26.3-2.31.jar）的字节码：
 //! `yalter/mousetweaks/Main`（`onMouseClicked`、`onMouseReleased`、`onMouseDrag`、`onMouseScrolled`、`rmbTweakMaybeClickSlot`、
-//! `findPullSlot`、`findPushSlots`、`areStacksCompatible`）、`neoforge/MouseTweaksNeo`（挂在哪几个事件上）、`Config`（默认值）。
+//! `findPullSlot`、`findPushSlots`、`areStacksCompatible`）、`neoforge/MouseTweaksNeo`（挂在哪几个事件上）、`Config`（[`config`]）。
 //! 改动：`IGuiScreenHandler` 换成 [`ContainerScreen`]，`Slot` 换成界面里的格子编号；`ItemStack` 是可变对象、
 //! 原件拿着同一个对象看它被点格子改掉以后的数量，这里每次重新读 [`ContainerScreen::carried`]；
 //! 原件在界面换了时（`updateScreen`）清掉状态，`ContainerScreen` 没有界面身份，状态留到下次按下时照原件重设。
@@ -41,6 +41,8 @@ const RIGHT: i32 = 1;
 /// 原件 `Main` 的静态字段（除了 `handler`、`openScreen`）。
 #[derive(Default, Debug)]
 pub struct State {
+    /// `config`：读配置目录以前是默认值。
+    cfg: config::Config,
     /// `oldSelectedSlot`
     old: Option<usize>,
     /// `accumulatedScrollDelta`
@@ -62,6 +64,8 @@ fn lock(s: &Shared) -> MutexGuard<'_, State> {
 /// 照 `MouseTweaksNeo`：按下、松开、拖动挂 `Pre`，滚轮挂 `MouseScrolled.Post`。
 pub fn init(r: &mut Registrar) {
     let st: Shared = Arc::default();
+    let s = st.clone();
+    r.on_config_dir(move |dir| lock(&s).cfg = config::Config::load(dir));
     let s = st.clone();
     r.on_mouse_pressed(move |ev, sc| on_mouse_clicked(&mut lock(&s), ev, sc));
     let s = st.clone();
@@ -101,7 +105,7 @@ fn on_mouse_clicked(st: &mut State, ev: &MouseButtonEvent, sc: &mut dyn Containe
             }
         }
         Button::Right => {
-            if carried.is_none() || !config::RMB_TWEAK {
+            if carried.is_none() || !st.cfg.rmb_tweak {
                 return;
             }
             st.rmb = true;
@@ -167,13 +171,13 @@ fn on_mouse_drag(st: &mut State, ev: &MouseButtonEvent, sc: &mut dyn ContainerSc
             let shift = ev.shift;
             match carried {
                 None => {
-                    if !config::LMB_TWEAK_WITHOUT_ITEM || !shift {
+                    if !st.cfg.lmb_tweak_without_item || !shift {
                         return;
                     }
                     sc.click_slot(slot, LEFT, true);
                 }
                 Some(c) => {
-                    if !config::LMB_TWEAK_WITH_ITEM || !compatible(Some(&s), Some(&c)) {
+                    if !st.cfg.lmb_tweak_with_item || !compatible(Some(&s), Some(&c)) {
                         return;
                     }
                     if shift {
@@ -203,7 +207,7 @@ fn on_mouse_drag(st: &mut State, ev: &MouseButtonEvent, sc: &mut dyn ContainerSc
 
 /// `Main.onMouseScrolled`（`MouseScrolled.Post`：界面没用掉这次滚动时才到这里）。
 fn on_mouse_scrolled(st: &mut State, ev: &MouseScrollEvent, sc: &mut dyn ContainerScreen) {
-    if !config::WHEEL_TWEAK {
+    if !st.cfg.wheel_tweak {
         return;
     }
     let Some(slot) = sc.slot_under_mouse(ev.x, ev.y) else { return };
@@ -211,7 +215,7 @@ fn on_mouse_scrolled(st: &mut State, ev: &MouseScrollEvent, sc: &mut dyn Contain
         return;
     }
     let stack = sc.stack(slot);
-    let delta = config::SCROLL_ITEM_SCALING.scale(ev.scroll_y);
+    let delta = st.cfg.scroll_item_scaling.scale(ev.scroll_y);
     if st.scroll != 0.0 && config::java_signum(delta) != config::java_signum(st.scroll) {
         st.scroll = 0.0;
     }
@@ -223,10 +227,10 @@ fn on_mouse_scrolled(st: &mut State, ev: &MouseScrollEvent, sc: &mut dyn Contain
     }
     let mut amount = n.abs();
     let mut push = n < 0;
-    if config::WHEEL_SCROLL_DIRECTION.is_position_aware() && other_inventory_is_above(sc, slot) {
+    if st.cfg.wheel_scroll_direction.is_position_aware() && other_inventory_is_above(sc, slot) {
         push = !push;
     }
-    if config::WHEEL_SCROLL_DIRECTION.is_inverted() {
+    if st.cfg.wheel_scroll_direction.is_inverted() {
         push = !push;
     }
     let Some(stack) = stack else { return };
@@ -306,7 +310,7 @@ fn on_mouse_scrolled(st: &mut State, ev: &MouseScrollEvent, sc: &mut dyn Contain
     let mut space = sc.max_stack_size(slot, &stack) - stack.count as i32;
     amount = amount.min(space);
     while amount > 0 {
-        let Some(p) = find_pull_slot(sc, slot) else { break };
+        let Some(p) = find_pull_slot(sc, slot, st.cfg.wheel_search_order) else { break };
         let ps = sc.stack(p);
         let pc = count(ps);
         if sc.is_crafting_output(p) {
@@ -352,18 +356,20 @@ fn on_mouse_scrolled(st: &mut State, ev: &MouseScrollEvent, sc: &mut dyn Contain
     }
 }
 
-/// `Main.otherInventoryIsAbove`：另一边的格子大多在这一格上面（默认方向用不到，照搬）。
-/// 原件比的是 `Slot.y`；`ContainerScreen` 没有格子的位置，这里一律当不在上面（只影响 `INVENTORY_POSITION_AWARE` 两种设置）。
-fn other_inventory_is_above(_sc: &dyn ContainerScreen, _slot: usize) -> bool {
-    false
+/// `Main.otherInventoryIsAbove`：另一边的格子大多在这一格上面（默认方向用不到）。
+fn other_inventory_is_above(sc: &dyn ContainerScreen, slot: usize) -> bool {
+    let (player, y) = (sc.is_player_inventory(slot), sc.slot_y(slot));
+    let others = (0..sc.slot_count()).filter(|&i| sc.is_player_inventory(i) != player);
+    let (above, below): (Vec<_>, Vec<_>) = others.partition(|&i| sc.slot_y(i) < y);
+    above.len() > below.len()
 }
 
 /// `Main.findPullSlot`：另一边第一格同种、非空的（默认从后往前找）。
-fn find_pull_slot(sc: &dyn ContainerScreen, slot: usize) -> Option<usize> {
+fn find_pull_slot(sc: &dyn ContainerScreen, slot: usize, order: config::WheelSearchOrder) -> Option<usize> {
     let item = sc.stack(slot);
     let not_player = !sc.is_player_inventory(slot);
     let n = sc.slot_count();
-    let order: Box<dyn Iterator<Item = usize>> = match config::WHEEL_SEARCH_ORDER {
+    let order: Box<dyn Iterator<Item = usize>> = match order {
         config::WheelSearchOrder::FirstToLast => Box::new(0..n),
         config::WheelSearchOrder::LastToFirst => Box::new((0..n).rev()),
     };
@@ -442,6 +448,9 @@ mod tests {
         fn slot_under_mouse(&self, _x: f64, _y: f64) -> Option<usize> {
             None
         }
+        fn slot_y(&self, _slot: usize) -> i32 {
+            0
+        }
         fn stack(&self, slot: usize) -> Option<Stack> {
             self.slots[slot]
         }
@@ -506,9 +515,11 @@ mod tests {
     #[test]
     fn pull_slot_last_to_first() {
         let f = fake(vec![st("stone", 1), st("stone", 3), st("stone", 2), None, st("stone", 5), st("dirt", 1)], 2);
-        assert_eq!(find_pull_slot(&f, 0), Some(4));
+        assert_eq!(find_pull_slot(&f, 0, config::WheelSearchOrder::LastToFirst), Some(4));
         // 从另一边拉：找玩家这边
-        assert_eq!(find_pull_slot(&f, 4), Some(1));
+        assert_eq!(find_pull_slot(&f, 4, config::WheelSearchOrder::LastToFirst), Some(1));
+        // WheelSearchOrder=0：从前往后找
+        assert_eq!(find_pull_slot(&f, 0, config::WheelSearchOrder::FirstToLast), Some(2));
     }
 
     /// 手上拿着能叠的东西时滚轮什么也不做。
@@ -525,6 +536,9 @@ mod tests {
             }
             fn slot_under_mouse(&self, _x: f64, _y: f64) -> Option<usize> {
                 Some(0)
+            }
+            fn slot_y(&self, slot: usize) -> i32 {
+                self.0.slot_y(slot)
             }
             fn stack(&self, slot: usize) -> Option<Stack> {
                 self.0.stack(slot)

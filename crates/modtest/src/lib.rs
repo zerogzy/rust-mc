@@ -38,6 +38,13 @@ pub mod testfood;
 pub use testfood::{clear_tonic_calls, tonic_calls};
 pub use testmod::{COUNTER, Call, SAVES, SCRATCH, calls, clear_calls, counter, saves, scratch, toggle_also_sets};
 pub mod testbe;
+pub mod testfx;
+pub use testfx::{FxCall, clear_fx_calls, fx_calls};
+pub mod testmenu;
+pub mod testcap;
+pub mod testconfig;
+pub use testconfig::ConfigDir;
+pub mod testaction;
 
 use glam::{DVec3, IVec3};
 use sim::behavior::Plain;
@@ -109,6 +116,10 @@ fn init_a(r: &mut Registrar) {
     testmod::register(r);
     testfood::register(r);
     testbe::register(r);
+    testfx::register(r);
+    testmenu::register(r);
+    testcap::register(r);
+    testaction::register(r);
 }
 
 fn init_b(r: &mut Registrar) {
@@ -337,6 +348,7 @@ impl Game {
             let env = self.env();
             // 像 client：处理器交出的生物拿走、放回在生物更新之前（mod-interaction-events D11）
             self.mobs.run_level_cmds(&mut self.lv);
+            self.mobs.run_effect_cmds(&self.world, &env, &mut self.lv);
             self.mobs.tick(&self.world, &env);
         }
     }
@@ -378,7 +390,9 @@ impl Game {
     /// 只触发右键方块事件（client 在两只手之前触发），不走后面的方块反应和物品使用。
     pub fn use_item_on_event(&mut self, p: IVec3, face: IVec3) -> Fired {
         let state = self.world.block(p);
-        self.fire::<UseItemOn>(|actor| UseItemOn { pos: p, state, face, actor, cancel: false })
+        // 点在面的正中间
+        let point = p.as_dvec3() + 0.5 + face.as_dvec3() * 0.5;
+        self.fire::<UseItemOn>(|actor| UseItemOn { pos: p, state, face, point, inside: false, actor, cancel: false })
     }
 
     /// 走完整个右键（design.md D13，照 client 的右键和 26.3 `ServerPlayerGameMode#useItemOn`）：右键方块事件 →
@@ -390,7 +404,7 @@ impl Game {
     pub fn right_click(&mut self, pos: IVec3, face: usize, point: DVec3) -> Fired {
         use sim::uses::{Did, Hand};
         let state = self.world.block(pos);
-        let fired = self.fire::<UseItemOn>(|actor| UseItemOn { pos, state, face: sim::place::vec(face), actor, cancel: false });
+        let fired = self.fire::<UseItemOn>(|actor| UseItemOn { pos, state, face: sim::place::vec(face), point, inside: false, actor, cancel: false });
         if fired.cancelled {
             // client 的 hooks::fire：取消时处理器交出的命令照样执行
             self.apply(fired.cmds.clone());
@@ -474,6 +488,8 @@ impl Game {
             self.lv.events.extend(f.cmds.into_iter().map(Ev::Cmd));
             // 生物命令最迟在下一刻的生物更新之前生效；tick 不走生物更新，在这里做掉（mod-interaction-events D11）
             self.mobs.run_level_cmds(&mut self.lv);
+            let env = self.env();
+            self.mobs.run_effect_cmds(&self.world, &env, &mut self.lv);
             let center = self.player.pos.floor().as_ivec3();
             let l = self.lv.tick(&self.world, center, 2);
             self.world.write(l);
@@ -553,6 +569,10 @@ impl Game {
                 // 像 client 的 hooks::apply（mod-interaction-events D10）
                 Cmd::RemoveEffect(e) => self.player.remove_effect(e),
                 Cmd::Swing { offhand } => self.lv.events.push(Ev::Swing { offhand }),
+                // mod-effects-particles D4、D8
+                Cmd::Potion(e, ticks, amp) => self.player.affect(e, ticks, amp),
+                Cmd::AddEffect(e) => self.player.add_effect(e),
+                Cmd::Freeze(n) => self.player.vitals.frozen = n,
                 _ => {}
             }
         }
@@ -565,6 +585,7 @@ impl Game {
     pub fn respawn(&mut self) {
         let mut keep = std::mem::take(&mut self.player.attachments);
         // 重生事件：筛之前留一份旧位置和旧附件，下一刻 tick 触发（mod-interaction-events D6）
+        self.lv.forget_player_cmds();
         self.life.respawned(self.player.pos, keep.clone());
         keep.on_death();
         self.player = Player::new(DVec3::new(0.5, 64.0, 0.5), self.player.mode);

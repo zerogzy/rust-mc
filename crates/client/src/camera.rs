@@ -535,13 +535,11 @@ impl Controller {
                 crate::modclient::after_tick(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
                 crate::backpack::work::tick(&mut self.pack_work, self.ticks, &mut self.player, &mut self.inv, &mut self.lv, &mut fx.world.items);
                 self.warborn.tick(&mut self.player, &self.inv, self.ticks);
-                if !alive && self.inv.carry.is_some() {
-                    self.drop_carry(w);
-                }
-                // Carry On：抱着东西慢（创造也慢）
+                self.carry_tick(w);
+                // Carry On：抱着东西慢（创造也慢，slownessInCreative 能关）
                 (self.player.wings, self.player.god) = (self.ess.fly, self.ess.god);
                 self.player.quick = (1.0 + self.ess.speed as f32 / 100.0).max(0.0);
-                self.player.burden = self.inv.carry.as_ref().map_or(1.0, |l| l.burden());
+                self.player.burden = self.inv.carry.as_ref().map_or(1.0, |l| l.burden_by(&sim::haul::rules(&self.lv.hooks), self.player.mode == GameMode::Creative));
                 self.hands.swing.tick();
                 self.steer();
                 self.sit_tick(&*w);
@@ -567,6 +565,11 @@ impl Controller {
                         (self.player.old_pos, self.player.delta) = (before, DVec3::ZERO);
                     }
                     self.player.live(&solid);
+                }
+                // 身上的效果交出的命令（mod-effects-particles D2）
+                if !self.player.fx_cmds.is_empty() {
+                    let cmds = std::mem::take(&mut self.player.fx_cmds);
+                    crate::hooks::apply(cmds, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
                 }
                 // 沉浸工程：碰到带电的裸线（创造不电）
                 if alive && self.player.mortal() && self.lv.wirenet.touches(&self.player.bbox()) {
@@ -1009,6 +1012,7 @@ impl Controller {
         let env = self.mob_env(day);
         // 处理器交出的生物拿走、放回（mod-interaction-events D11），在生物更新之前
         self.mobs.run_level_cmds(&mut self.lv);
+        self.mobs.run_effect_cmds(&crate::interact::Sight(&*w), &env, &mut self.lv);
         self.mobs.tick(&crate::interact::Sight(&*w), &env);
         // 沉浸工程：动物碰到带电的裸线
         if !self.lv.wirenet.is_empty() {
@@ -1166,6 +1170,13 @@ impl Controller {
                 None => false,
             }
         });
+        // 处理器的命令、延后到时间的命令（mod-effects-particles D6、D8）：在下面算爆炸伤生物之前执行，命令引起的爆炸才算得到
+        self.lv.events.append(&mut self.mobs.out.events);
+        crate::hooks::drain(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
+        let due = self.lv.release_later();
+        if !due.is_empty() {
+            crate::hooks::apply(due, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
+        }
         for e in &self.lv.events {
             use sim::level::Event as E;
             match *e {
@@ -1218,8 +1229,15 @@ impl Controller {
         crate::ieanim::tick(&self.lv, |p| w.block(p.x, p.y, p.z), &mut fx.world, &mut fx.sounds, self.player.pos + DVec3::Y * self.player.eye_height_target() as f64);
     }
 
-    /// 点了床（ServerPlayer.startSleepInBed）。
-    /// 死了：抱着的东西放在最近的空地上（Carry On 的 onDeath）。
+    /// 每刻：死了，或者执行过 `/carryon place`，就把抱着的东西放下。
+    pub(crate) fn carry_tick(&mut self, w: &mut impl crate::interact::EditWorld) {
+        if std::mem::take(&mut self.inv.carry_place) || !self.player.alive() {
+            self.drop_carry(w);
+        }
+    }
+
+    /// 抱着的东西放在最近的空地上（Carry On 的 `PlacementHandler.placeCarried`，死亡和指令都走这里）。
+    /// 没有空地就掉成物品（`dropAsItem`）：方块一个，里面的东西各自掉出来。
     fn drop_carry(&mut self, w: &mut impl crate::interact::EditWorld) {
         use sim::haul::Load;
         let Some(load) = self.inv.carry.take() else { return };
@@ -1234,7 +1252,22 @@ impl Controller {
                 };
                 let mut near: Vec<IVec3> = (-3..=3).flat_map(|x| (-3..=3).flat_map(move |y| (-3..=3).map(move |z| IVec3::new(x, y, z)))).collect();
                 near.sort_by_key(|d| d.length_squared());
-                let Some(q) = near.into_iter().map(|d| c + d).find(|&q| free(q)) else { return };
+                // getDeathPlacementPos：放上去站得住，也不和玩家、生物重叠（isUnobstructed）
+                let bodies: Vec<sim::Aabb> = self.mobs.list.iter().filter(|m| m.alive()).map(|m| m.bbox()).chain([self.player.bbox()]).collect();
+                let clear = |q: IVec3| {
+                    sim::collide::solid_boxes(id).iter().all(|b| {
+                        let at = |i: usize| q.as_dvec3() + DVec3::new(b[i] as f64, b[i + 1] as f64, b[i + 2] as f64);
+                        let part = sim::Aabb { min: at(0), max: at(3) };
+                        !bodies.iter().any(|a| a.intersects(&part))
+                    })
+                };
+                let spots: Vec<IVec3> = near.into_iter().map(|d| c + d).filter(|&q| free(q) && clear(q)).collect();
+                let Some(q) = crate::interact::edit(w, &mut self.lv, |e| spots.into_iter().find(|&q| e.survives(id, q))) else {
+                    let block = world::blocks::reg().item_id(id).map(|i| sim::item::Stack::new(i, 1));
+                    let inside = inside.into_iter().flat_map(|b| b.items).flatten();
+                    self.lv.events.extend(block.into_iter().chain(inside).map(|stack| sim::level::Event::Pop { pos: c, stack }));
+                    return;
+                };
                 crate::interact::edit(w, &mut self.lv, |e| e.set_load(q, id, &inside));
                 match hive {
                     Some(h) => _ = self.mobs.hives.insert(q, h),
@@ -1248,6 +1281,7 @@ impl Controller {
         }
     }
 
+    /// 点了床（ServerPlayer.startSleepInBed）。
     pub fn lie_down(&mut self, head: IVec3, w: &impl Blocks) {
         let get = |p: IVec3| w.block(p.x, p.y, p.z);
         let id = get(head);
@@ -1348,6 +1382,8 @@ impl Controller {
     /// 死亡界面点了重生：换一副新身体，等重生点加载好再站过去（PlayerList.respawn）。
     pub fn respawn(&mut self) {
         let at = self.spawn.map_or(DVec3::new(0.5, 150.0, 0.5), |(p, _)| p.as_dvec3() + DVec3::new(0.5, 0.6, 0.5));
+        // 延后给旧身体的命令不给新身体（mod-effects-particles D6）
+        self.lv.forget_player_cmds();
         // 附件只留标了 copyOnDeath 的（design.md D7）
         let mut keep = std::mem::take(&mut self.player.attachments);
         // 重生事件（mod-interaction-events D6）：筛之前留一份旧位置和旧附件，下一刻 life_tick 触发 PlayerClone

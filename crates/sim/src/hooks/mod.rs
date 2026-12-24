@@ -25,6 +25,12 @@ pub use payload::{Payload, deliver_payloads};
 pub use interaction::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, Living, LivingDamagePost, LivingDeath, PlayerClone, TriState, life_events};
 mod ext;
 mod entity;
+mod menus;
+/// 模组配置（mod-config-commands）。
+pub mod config;
+/// 模组指令（mod-config-commands）。
+pub mod command;
+mod placement;
 mod data;
 pub use data::DataTypes;
 pub(crate) use data::installed as installed_data;
@@ -118,6 +124,7 @@ impl Registrar<'_> {
         let b = self.content.get_or_insert_with(Builder::vanilla);
         match b.block_lit(id, &props, &mut |s| (crate::behavior::shapes_of(&behavior, s), behavior.get_light_dampening(s), behavior.get_fluid_state(s).bits())) {
             Ok(default) => {
+                b.flag_states(default, world::blocks::flag::ANALOG, &mut |s| behavior.has_analog_output_signal(s));
                 let block = b.registry().state(default).block;
                 self.behaviors.push((block, Box::new(behavior)));
                 BlockKey { id, block, default }
@@ -208,6 +215,16 @@ impl Registrar<'_> {
     /// 出错时同 [`Self::block`]。
     pub fn item_with(&mut self, path: &str, props: ItemProps, behaviour: impl crate::item_behavior::ItemBehaviour) -> ItemKey {
         let key = self.item(path, props);
+        self.behave(key, behaviour)
+    }
+
+    /// 给方块注册带行为的同名方块物品（`BlockItem` 的子类，mod-item-actions design.md D2）。
+    pub fn block_item_with(&mut self, block: BlockKey, props: ItemProps, behaviour: impl crate::item_behavior::ItemBehaviour) -> ItemKey {
+        let key = self.block_item(block, props);
+        self.behave(key, behaviour)
+    }
+
+    fn behave(&mut self, key: ItemKey, behaviour: impl crate::item_behavior::ItemBehaviour) -> ItemKey {
         if key != ItemKey::NONE
             && let Some(i) = self.content.as_ref().and_then(|b| b.registry().item_index_of(key.item))
         {
@@ -338,6 +355,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
             r.errors.push(e);
         }
     }
+    menus::check(&mut r);
     if !r.errors.is_empty() {
         return Err(r.errors.join("\n"));
     }
@@ -413,6 +431,7 @@ impl Built {
         crate::behavior::install(self.behaviors)?;
         crate::item_behavior::install(self.item_behaviors)?;
         crate::block_entity::install(self.block_entities)?;
+        crate::effect::install(&self.hooks)?;
         data::install(self.hooks.data_types())?;
         if !self.entities.is_empty() {
             crate::mob::types::install(self.entities)?;
@@ -866,6 +885,43 @@ pub enum Cmd {
     /// 摆一格并装回方块实体（照 `setBlockAndUpdate` 加 `BlockEntity.loadStatic`，D9）：换成 `state`，给了内容就装回
     /// （开着的人数归零）；`state` 不带方块实体而给了内容时方块照摆、内容丢掉、写一条含位置的警告。不触发放置事件。世界命令。
     SetBlockEntity { pos: IVec3, state: BlockId, entity: Option<std::sync::Arc<crate::level::BlockEntity>> },
+    // ---- mod-config-commands（design.md D9；遗留：Carry On 的逻辑迁成模组以后删） ----
+    /// 手上搬着的东西直接没了。玩家命令。
+    LegacyCarryClear,
+    /// 把手上搬着的东西放在玩家旁边，下一刻执行；没有空位时掉成物品。玩家命令。
+    LegacyCarryPlace,
+    // ---- mod-effects-particles（design.md D4～D9） ----
+    /// 给玩家加效果，带粒子、图标的开关（照 `LivingEntity.addEffect(MobEffectInstance)`）。玩家命令。
+    AddEffect(crate::effect::MobEffectInstance),
+    /// 把玩家的冻结刻数设成这个（照 `Entity.setTicksFrozen`）。玩家命令。
+    Freeze(i32),
+    /// 给编号是这个的生物加效果；不在、死了时什么都不做。世界命令，最迟在下一刻的生物更新之前生效。
+    AddMobEffect { mob: u32, effect: crate::effect::MobEffectInstance },
+    /// 去掉生物身上的这种效果。世界命令，生效的时机同上。
+    RemoveMobEffect { mob: u32, effect: Effect },
+    /// 过 `ticks` 刻再执行 `cmds`（MCreator 模组的 `queueServerWork`，D6）；小于等于 0 是这一刻。不存档。世界命令。
+    After { ticks: i32, cmds: Vec<Cmd> },
+    /// 在这一格生成一只（照 `EntityType.spawn(level, pos, MOB_SUMMONED)`，D7）。世界命令，生效的时机同 `AddMob`。
+    SpawnMob { entity: Identifier, pos: IVec3 },
+    /// 爆炸（照 `Level.explode`，D8）。世界命令。
+    Explode { pos: DVec3, power: f32, interaction: ExplosionInteraction },
+    /// 放粒子（D9），用 `Cmd::send_particles`、`Cmd::add_particle` 建。世界命令。
+    Particles(crate::particle::ParticleCmd),
+}
+
+/// 爆炸怎么对待方块（照 26.3 `Level.ExplosionInteraction`）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExplosionInteraction {
+    /// 不动方块。
+    None,
+    /// 破坏方块，掉落按 1/威力 的概率留下。
+    Block,
+    /// 生物引起的，同 `Block`。
+    Mob,
+    /// 破坏方块，掉落全留。
+    Tnt,
+    /// 只触发机关；现在当成不动方块（见变更的 debt.md）。
+    Trigger,
 }
 
 /// 一只生物的拷贝（`Cmd::AddMob` 用）：`Mob` 不能比较，照 [`Shared`] 的做法包一层、按指针比。
@@ -882,6 +938,7 @@ impl Cmd {
     /// 是玩家命令（要交给持有玩家数据的一方）。
     pub fn for_player(&self) -> bool {
         !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..) | Cmd::SetData { holder: Holder::Level | Holder::BlockEntity(_), .. } | Cmd::PlaySound { .. } | Cmd::RemoveMob(_) | Cmd::AddMob { .. } | Cmd::RemoveBlock(_) | Cmd::SetBlockEntity { .. })
+            && !matches!(self, Cmd::AddMobEffect { .. } | Cmd::RemoveMobEffect { .. } | Cmd::After { .. } | Cmd::SpawnMob { .. } | Cmd::Explode { .. } | Cmd::Particles(_))
     }
 
     /// `SetData` 命令。
@@ -980,6 +1037,10 @@ pub struct UseItemOn<'a> {
     pub state: BlockId,
     /// 点到的面（朝外的法向）。
     pub face: IVec3,
+    /// 点到的点（世界坐标）；`hit()` 把这几样合成一个 `Hit`。
+    pub point: DVec3,
+    /// 准星在方块里面。
+    pub inside: bool,
     pub actor: &'a Actor<'a>,
     pub cancel: bool,
 }
@@ -1000,6 +1061,8 @@ pub enum Why {
     Natural,
     /// 刷怪蛋。
     Egg,
+    /// 处理器的命令召唤的（`EntitySpawnReason.MOB_SUMMONED`）。
+    Summoned,
 }
 
 /// 生物出现在世界里之前。能取消：不出现；刷怪蛋不消耗。

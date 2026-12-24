@@ -489,7 +489,7 @@ fn tnt_does_not_decay() {
     }
 }
 
-// mod-loot / 条件 / 爆炸里存活（带半径的爆炸走真实流程 `Edits::explode_decay`，design.md D5）
+// mod-loot / 条件 / 爆炸里存活（带半径的爆炸走真实流程 `Edits::explode_with`，design.md D5）
 #[test]
 fn decaying_explosion_drops_fewer_than_destroyed() {
     setup();
@@ -505,7 +505,7 @@ fn decaying_explosion_drops_fewer_than_destroyed() {
             g.world.set(p, b);
         }
         let mut e = Edits::new(&g.world, &mut g.lv);
-        e.explode_decay(CENTER, 4.0);
+        e.explode_with(CENTER, 4.0, 4.0, sim::hooks::ExplosionInteraction::Block);
         e.flush();
         let changed = e.finish();
         drop(e);

@@ -242,6 +242,8 @@ pub struct ItemProps {
     pub consume_seconds: f32,
     /// 吃完换成的物品（`usingConvertsTo`），完整 id；所有模组注册完以后解析，解析不到时启动失败。
     pub using_converts_to: Option<Identifier>,
+    /// 当燃料烧多少刻（`cooking_fuel`），0 = 不当燃料。
+    pub fuel: u16,
 }
 
 /// 食物数值，照 26.3 `FoodProperties`（`FoodProperties.Builder` 的 `nutrition`、`saturationModifier`、`alwaysEdible`）。
@@ -276,7 +278,7 @@ pub struct ItemFood {
 
 impl Default for ItemProps {
     fn default() -> Self {
-        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, using_converts_to: None }
+        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, using_converts_to: None, fuel: 0 }
     }
 }
 
@@ -318,6 +320,13 @@ impl ItemProps {
     /// `usingConvertsTo`：完整 id（`minecraft:bowl`）。id 写法不对时 panic（模组代码里写死的常量）。
     pub fn using_converts_to(mut self, item: &str) -> Self {
         self.using_converts_to = Some(Identifier::parse(item).unwrap_or_else(|e| panic!("usingConvertsTo 的物品 id “{item}” 不合法：{}", e.0)));
+        self
+    }
+
+    /// `cookingFuel`（数据组件 `COOKING_FUEL` 的 `burnTime`）：在熔炉里烧 `ticks` 刻。26.3 没有 `getBurnTime` 了，
+    /// 当不当燃料只看这个组件（mod-item-actions design.md D6）。
+    pub fn cooking_fuel(mut self, ticks: u16) -> Self {
+        self.fuel = ticks;
         self
     }
 }
@@ -480,6 +489,16 @@ impl Builder {
     /// id 已经有了（方块或别名之外的同名方块）时报错，报错里含有 id。
     pub fn block(&mut self, id: Identifier, props: &BlockProps, shapes: &mut dyn FnMut(&StateView) -> Shapes) -> Result<BlockId, String> {
         self.block_lit(id, props, &mut |s| (shapes(s), None, 0))
+    }
+
+    /// 给刚追加的方块（`block` 是它的默认状态）里 `on` 返回真的状态加上标志 `flags`（[`flag`] 里的位）。
+    pub fn flag_states(&mut self, block: BlockId, flags: u32, on: &mut dyn FnMut(&StateView) -> bool) {
+        let b = &self.reg.blocks[self.reg.states[block as usize].block as usize];
+        for index in 0..b.count {
+            if on(&StateView { props: &b.props, index }) {
+                self.reg.states[(b.base + index) as usize].flags |= flags;
+            }
+        }
     }
 
     /// 同 [`Self::block`]，另外每个状态给出挡光多少（26.3 `getLightDampening`）和流体（26.3 `getFluidState`，写法同
@@ -726,7 +745,7 @@ impl Builder {
         if let Some(to) = props.using_converts_to {
             self.converts.push((r.items.len(), to));
         }
-        r.items.push(Item { name: id.as_str(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food });
+        r.items.push(Item { name: id.as_str(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, fuel: props.fuel });
         r.item_names.insert(id.as_str(), k);
         r.item_ids.insert(id.as_str(), k);
         Ok(inv)

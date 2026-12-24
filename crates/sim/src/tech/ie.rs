@@ -1031,7 +1031,7 @@ impl Edits<'_> {
             // GasGeneratorTileEntity：HORIZONTAL，能转（线头跟着挪）
             Tk::GasGen => {
                 let ccw = u.shift != (u.face == DOWN);
-                let s = world::turn::rotate_state(id, if ccw { 3 } else { 1 });
+                let s = crate::turn::rotate_state(id, if ccw { 3 } else { 1 });
                 self.set(p, s);
                 self.refresh_offsets(p);
                 true
@@ -1048,7 +1048,7 @@ impl Edits<'_> {
                     return false;
                 }
                 let ccw = u.shift != (u.face == DOWN);
-                let s = world::turn::rotate_state(id, if ccw { 3 } else { 1 });
+                let s = crate::turn::rotate_state(id, if ccw { 3 } else { 1 });
                 if s == id || !self.survives(s, p) {
                     return false;
                 }
@@ -1599,12 +1599,12 @@ impl Edits<'_> {
         let f = facing_of(id);
         let q = p + vec(f);
         let qid = self.get(q);
-        if let Some(v) = self.analog(qid, q) {
+        if let Some(v) = self.analog(qid, q, world::blocks::opposite(f)) {
             return v;
         }
         if crate::place::conductor(qid) {
             let r = q + vec(f);
-            if let Some(v) = self.analog(self.get(r), r) {
+            if let Some(v) = self.analog(self.get(r), r, world::blocks::opposite(f)) {
                 return v;
             }
         }

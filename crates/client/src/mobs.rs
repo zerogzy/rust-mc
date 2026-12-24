@@ -371,7 +371,7 @@ impl Herd {
             if !m.kind.is_builtin() {
                 // 模组生物走自己的模型和渲染器（mod-entities design.md D10）
                 if let Some(mm) = &mut self.modded {
-                    let light = if m.glow > 0 { [1.0, 1.0] } else { [s as f32 / 15.0, b as f32 / 15.0] };
+                    let light = if m.glowing() { [1.0, 1.0] } else { [s as f32 / 15.0, b as f32 / 15.0] };
                     total += mm.push(m, rel, place, pt, self.clock, near, light, &mut out.bones);
                 }
                 continue;
@@ -395,8 +395,8 @@ impl Herd {
                 * Mat4::from_scale(Vec3::new(-look.scale, -look.scale, look.scale))
                 * Mat4::from_translation(Vec3::new(0.0, sink - 1.501, 0.0));
             let root = rows(&root);
-            // 发光（森罗酒馆“洞察”）：没有描边，画成全亮的
-            let light = if m.glow > 0 { [1.0, 1.0] } else { [s as f32 / 15.0, b as f32 / 15.0] };
+            // 发光（发光效果、森罗酒馆“洞察”）：没有描边，画成全亮的
+            let light = if m.glowing() { [1.0, 1.0] } else { [s as f32 / 15.0, b as f32 / 15.0] };
             let red = if m.hurt > 0 || m.death > 0 { 0.3 } else { 0.0 };
             let layers = std::iter::once((look.skin.as_str(), [1.0; 3], false)).chain(look.extra.iter().flatten().copied());
             for (skin, c, glow) in layers {
