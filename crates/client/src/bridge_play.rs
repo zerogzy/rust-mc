@@ -144,7 +144,8 @@ impl App {
                     Do::Survival,
                     Do::Use { slot: 3, at: v(3), aim: top, prop: "engraved", value: "true", worn: 1 },
                     Do::Use { slot: 4, at: v(6), aim: top, prop: "flattened", value: "true", worn: 1 },
-                    Do::Dig { slot: 3, at: v(9), aim: top },
+                    // 这种小径只有不到 1/16 格高，要贴着地瞄
+                    Do::Dig { slot: 3, at: v(9), aim: DVec3::new(0.5, 0.03, 0.5) },
                 ];
                 (s, e)
             }
