@@ -203,12 +203,6 @@ impl NoiseBasedChunkGenerator {
                 if s.uniform() == Some(AIR) { None } else { solid(s) }
             };
         }
-        let biomes = self.chunk_biomes(cx, cz);
-        col.biomes = Some(std::array::from_fn(|i| {
-            let (x, z) = (i & 3, i >> 2);
-            let top = col.top(x * 4 + 2, z * 4 + 2).0;
-            biomes.get(cx * 4 + x as i32, top >> 2, cz * 4 + z as i32)
-        }));
         col
     }
 
@@ -385,6 +379,19 @@ mod tests {
             }
         }
         assert!(off <= 2 * n, "{n} 点共差 {off} 格");
+    }
+
+    /// 放开的区段不再算没动过的地底（不然光照和网格会跳过它），方块不变，没点名的不动。
+    #[test]
+    fn opened_sections_are_not_buried() {
+        let mut col = Column::with_height(DimensionType::overworld().height);
+        col.sections[0] = Some(Arc::new(Section::from_fn(|k| if k < 256 { BEDROCK } else { STONE }).buried()));
+        col.sections[1] = Some(stones());
+        col.sections[2] = Some(stones());
+        assert!(col.sections[..3].iter().all(buried), "前提：三段都是没动过的地底");
+        open_sections(&mut col, 0b101);
+        assert_eq!([0, 1, 2].map(|i| buried(&col.sections[i])), [false, true, false]);
+        assert_eq!([-64, -63, -48, -32].map(|y| col.get(5, y, 5)), [BEDROCK, STONE, STONE, STONE]);
     }
 
     /// 最底下的区段标成没有动过的地底，改过就不是了。

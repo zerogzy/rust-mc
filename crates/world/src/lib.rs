@@ -87,8 +87,6 @@ pub struct Column {
     pub tops: Option<[i16; 9]>,
     /// 模组的地物：挖开地底时接着放（worldgen）。None = 没有模组加地物。
     pub mods: Option<Arc<worldgen::ColumnMods>>,
-    /// 地表的群系，4×4 格一个，先 x 后 z。None = 这个世界按气候带，没有群系。
-    pub biomes: Option<[levelgen::BiomeKey; 16]>,
 }
 
 impl Column {
@@ -98,7 +96,7 @@ impl Column {
     }
 
     pub fn with_height(height: LevelHeight) -> Self {
-        Self { sections: [const { None }; SECTIONS_PER_COLUMN], height, tops: None, mods: None, biomes: None }
+        Self { sections: [const { None }; SECTIONS_PER_COLUMN], height, tops: None, mods: None }
     }
 
     /// 列内坐标取方块；y 超出范围：下面当实心（不出底面），上面当空气。
