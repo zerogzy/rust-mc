@@ -62,11 +62,14 @@ uint rmc_light_raw(ivec3 b) {
         uint k = uint((l.y * 20 + l.z) * 20 + l.x);
         return (rmc_pages[(rmc_page - 1u) * 4000u + (k >> 1u)] >> ((k & 1u) * 16u)) & 0xffffu;
     }
-    if (b.y < rmc_frame.cam_block.w) { return 768u; }
+    // 世界底下是虚空：没有方块，光和最低一层那一格一样（同 terrain.wgsl 的 light_raw）
+    bool below = b.y < rmc_frame.cam_block.w;
+    int y = max(b.y, rmc_frame.cam_block.w);
     ivec2 c = ivec2(b.x >> 4, b.z >> 4);
     ivec4 o = rmc_owner[(c.y & 15) * 16 + (c.x & 15)];
-    if (o.x != c.x || o.y != c.y || b.y < o.z || b.y >= o.z + 256) { return 240u; }
-    return texelFetch(usampler3D(rmc_light_vol, rmc_samp), ivec3(b.x & 255, b.y & 255, b.z & 255), 0).r;
+    if (o.x != c.x || o.y != c.y || y < o.z || y >= o.z + 256) { return 240u; }
+    uint v = texelFetch(usampler3D(rmc_light_vol, rmc_samp), ivec3(b.x & 255, y & 255, b.z & 255), 0).r;
+    return below ? (v & 255u) : v;
 }
 uint rmc_coords(uint raw) { return ((raw & 15u) << 4u) | (((raw >> 4u) & 15u) << 20u); }
 bool rmc_dense(uint raw) { return (raw & 512u) != 0u; }

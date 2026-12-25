@@ -106,12 +106,12 @@ impl GeneratorData {
     }
 
     /// 建地形。`bare` = 不长自然植被的列，`generated` = 以前生成过的列（里面只放那时候有的模组地物，mod-worldgen design.md D6）。
-    pub fn terrain(&self, seed: u32, bare: &[Col], generated: &Generated) -> Result<Arc<world::terrain_gen::Terrain>, String> {
+    pub fn terrain(&self, seed: i64, bare: &[Col], generated: &Generated) -> Result<Arc<world::terrain_gen::Terrain>, String> {
         let stem = self.stem()?;
         let preset = Identifier::parse(&self.preset).map_err(|e| format!("存档里的预设 {} 不合法：{}", self.preset, e.0))?;
         let jar = crate::paths::jar();
         let (settings, dimension) = (stem.settings.clone(), stem.dimension);
-        let ctx = GeneratorContext { seed: seed as i64, settings: &settings, dimension: &dimension, jar: jar.as_deref(), bare, generated, table: world::worldgen::installed(), biome_tags: &Default::default() };
+        let ctx = GeneratorContext { seed, settings: &settings, dimension: &dimension, jar: jar.as_deref(), bare, generated, table: world::worldgen::installed(), biome_tags: &Default::default() };
         generator::installed().create(preset, stem, &ctx).map(Arc::new)
     }
 }
@@ -609,7 +609,8 @@ pub struct WorldData {
     /// 显示的名字；老存档没有，用目录名。
     #[serde(default)]
     pub name: String,
-    pub seed: u32,
+    /// 64 位有符号数（26.3 `WorldOptions.seed`）；以前是 0 到 2³²−1，读成同一个数。
+    pub seed: i64,
     terrain: String,
     /// 真实地球的世界写它，其余看 [`Self::origin`]。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -638,6 +639,9 @@ pub struct WorldData {
     /// 原版命令的数据：记分板、标签、存储、排期（`vanilla_commands::save`）；没有这一项的旧存档是空的。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commands: Option<serde_json::Value>,
+    /// 允不允许作弊；旧存档没有这一项，看 [`Self::allows_commands`]。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_commands: Option<bool>,
     /// 世界出生点；没有这一项的世界（别的预设、旧存档）用原点（openspec 变更 vanilla-spawn）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub world_spawn: Option<[i32; 3]>,
@@ -886,7 +890,7 @@ impl PlayerData {
 
 impl WorldData {
     /// 地形先记成超平坦，别的由 [`Self::set_terrain`] 写。
-    pub fn capture(name: &str, seed: u32, time: f64, player: PlayerData, drops: &Drops, level: LevelData, mobs: &sim::mob::Mobs, told: &std::collections::BTreeSet<String>) -> Self {
+    pub fn capture(name: &str, seed: i64, time: f64, player: PlayerData, drops: &Drops, level: LevelData, mobs: &sim::mob::Mobs, told: &std::collections::BTreeSet<String>) -> Self {
         let alive: Vec<&Mob> = mobs.list.iter().filter(|m| m.alive()).collect();
         let tie = |t: Tie| {
             Some(match t {
@@ -922,7 +926,12 @@ impl WorldData {
                 Some(Drop { pos: i.pos.to_array(), delta: i.delta.to_array(), item: pack(Some(i.stack))?, age: i.age, pickup_delay: i.pickup_delay })
             })
             .collect();
-        Self { version: VERSION, name: name.into(), seed, terrain: FLAT.into(), earth: None, generator: None, bare: Vec::new(), time, player, drops, level, mobs: Some(mobs), hives, ranch, ess: Default::default(), commands: None, world_spawn: None }
+        Self { version: VERSION, name: name.into(), seed, terrain: FLAT.into(), earth: None, generator: None, bare: Vec::new(), time, player, drops, level, mobs: Some(mobs), hives, ranch, ess: Default::default(), commands: None, allow_commands: None, world_spawn: None }
+    }
+
+    /// 允不允许作弊。没记的按玩家的游戏模式：创造允许，其余不允许（26.3 `LevelSettings.parse`）。
+    pub fn allows_commands(&self) -> bool {
+        self.allow_commands.unwrap_or(self.player.game_mode() == sim::player::GameMode::Creative)
     }
 
     /// 记下这个世界的地形从哪来：超平坦、真实地球照以前的写法，其余写 `generator`。
@@ -1216,12 +1225,13 @@ impl Save {
 pub struct Info {
     pub dir: String,
     pub name: String,
-    pub seed: u32,
+    pub seed: i64,
     /// 世界预设的 id。
     pub preset: String,
     /// 生成器的设置（“重新创建”用）；超平坦是 None。
     pub settings: Option<serde_json::Value>,
     pub mode: String,
+    pub allow_commands: bool,
     pub played: std::time::SystemTime,
     /// 读不了的原因。
     pub broken: Option<String>,
@@ -1251,9 +1261,9 @@ pub fn list(root: &Path) -> Vec<Info> {
                 let settings = (g.preset != generator::flat_id().as_str()).then(|| g.settings());
                 // 别名换成登记的名字，“重新创建”按它选预设
                 let preset = generator::installed().preset(&g.preset).map_or(g.preset, |p| p.id.as_str().into());
-                Info { name: if w.name.is_empty() { dir.clone() } else { w.name }, dir, seed: w.seed, preset, settings, mode: w.player.mode, played, broken: None }
+                Info { allow_commands: w.allows_commands(), name: if w.name.is_empty() { dir.clone() } else { w.name }, dir, seed: w.seed, preset, settings, mode: w.player.mode, played, broken: None }
             }
-            Err(e) => Info { name: dir.clone(), dir, seed: 0, preset: String::new(), settings: None, mode: String::new(), played, broken: Some(e) },
+            Err(e) => Info { name: dir.clone(), dir, seed: 0, preset: String::new(), settings: None, mode: String::new(), allow_commands: false, played, broken: Some(e) },
         });
     }
     out.sort_by(|a, b| b.played.cmp(&a.played));
@@ -1275,18 +1285,8 @@ pub fn free_dir(root: &Path, name: &str) -> String {
 }
 
 /// 种子框里的字：空 = 随机，数字 = 直接用，其他 = Java 的 String.hashCode（WorldOptions.parseSeed）。
-pub fn seed_of(s: &str) -> u32 {
-    let s = s.trim();
-    if s.is_empty() {
-        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
-        return (t.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) as u32;
-    }
-    match s.parse::<i64>() {
-        // 这里的种子只有 32 位：放得下就原样，放不下把高位折进来
-        Ok(v) if u32::try_from(v).is_ok() || i32::try_from(v).is_ok() => v as u32,
-        Ok(v) => (v ^ (v >> 32)) as u32,
-        Err(_) => s.encode_utf16().fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(c as i32)) as u32,
-    }
+pub fn seed_of(s: &str) -> i64 {
+    world::seed::parse(s).unwrap_or_else(world::seed::random)
 }
 
 /// 世界目录：名字只能是 saves 下面的一层，别的一律不认。
@@ -1947,7 +1947,7 @@ mod tests {
     #[test]
     fn seeds_like_java() {
         assert_eq!(seed_of("12345"), 12345);
-        assert_eq!(seed_of("-1"), u32::MAX);
+        assert_eq!(seed_of("-1"), -1);
         assert_eq!(seed_of("hello"), 99162322);
     }
 

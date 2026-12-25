@@ -1,11 +1,12 @@
 //! 场景测试：世界高度（openspec 变更 vanilla-terrain，specs/world-height/spec.md 的「世界高度来自维度类型」
-//! 「负高度和别的高度一样用」两条需求，一个场景一个测试）。
+//! 「负高度和别的高度一样用」两条需求，一个场景一个测试）；openspec 变更 vanilla-parity-2 把最低高度以下改成读到空气，
+//! 并加了「最低高度以下是虚空」。
 //!
-//! 「命令按世界高度检查」在 crates/sim/tests/scenario_world_height.rs。维度类型还没有时，高度直接用 [`LevelHeight`]。
+//! 「命令按世界高度检查」和「挖穿以后掉下去」在 crates/sim/tests/ 里。维度类型还没有时，高度直接用 [`LevelHeight`]。
 
 use std::sync::Arc;
 use world::light::light_column;
-use world::mesh::{Neighborhood, mesh_column, mesh_section_of};
+use world::mesh::{MODEL_BIT, Neighborhood, mesh_column, mesh_section_of};
 use world::terrain_gen::Terrain;
 use world::{AIR, BEDROCK, BlockId, Column, DIRT, GRASS, LevelHeight, SAND, STONE, id_of, reg};
 
@@ -108,7 +109,7 @@ fn out_of_range_cannot_be_changed() {
         c.set(5, y, 5, STONE);
         assert!(snapshot(&c) == before, "设 y = {y} 以后列变了");
     }
-    assert_eq!(c.get(5, -65, 5), BEDROCK, "最低高度以下读到基岩");
+    assert_eq!(c.get(5, -65, 5), AIR, "最低高度以下读到空气");
     assert_eq!(c.get(5, 320, 5), AIR, "最高高度以上读到空气");
 }
 
@@ -156,4 +157,67 @@ fn mesh_at_negative_height() {
     let one = mesh_section_of(&n, 2, -4, -3, true).expect("区段 −4 要有网格");
     assert_eq!(one.pos[1] * 16, -64, "单独重建的网格原点的 y");
     assert_eq!(one.faces, m.faces, "单独重建的和整列的一样");
+}
+
+// ---------------- 最低高度以下是虚空 ----------------
+
+/// 超平坦世界的一列，没有动过。
+fn flat_column(cx: i32, cz: i32) -> Arc<Column> {
+    Terrain::flat().column(cx, cz, 0).expect("超平坦不用等数据")
+}
+
+/// 没有动过的超平坦地形：(0, 0) 那一列和周围 8 列。
+fn flat_around() -> Neighborhood {
+    Neighborhood([-1, 0, 1].map(|cz| [-1, 0, 1].map(|cx| flat_column(cx, cz))))
+}
+
+/// world-height / 最低高度以下是虚空 / 超平坦的最底下
+#[test]
+fn flat_bottom_is_bedrock_over_void() {
+    let c = flat_column(0, 0);
+    for i in 0..256 {
+        let (x, z) = (i % 16, i / 16);
+        assert_eq!(c.get(x, 0, z), BEDROCK, "({x}, 0, {z}) 是基岩");
+        assert_eq!(c.get(x, -1, z), AIR, "({x}, -1, {z}) 是空气");
+    }
+}
+
+/// world-height / 最低高度以下是虚空 / 朝下的面
+#[test]
+fn bottom_faces_are_drawn() {
+    let meshes = mesh_column(&flat_around(), 0, 0, true);
+    let m = meshes.iter().find(|m| m.pos == [0, 0, 0]).expect("最底下的区段要有网格");
+
+    // word0：x、y、z 各 4 位，然后 宽 − 1、高 − 1 各 4 位，朝向 3 位（3 = −Y）。相邻的面会合并，所以数盖住的格数
+    let down: Vec<u32> = m.faces.iter().map(|f| *f as u32).filter(|w0| w0 & MODEL_BIT == 0 && w0 >> 20 & 7 == 3).collect();
+    assert!(down.iter().all(|w0| w0 >> 4 & 15 == 0), "朝下的面都在 y = 0");
+    let cells: u32 = down.iter().map(|w0| ((w0 >> 12 & 15) + 1) * ((w0 >> 16 & 15) + 1)).sum();
+    assert_eq!(cells, 256, "y = 0 朝下的面盖满整列");
+}
+
+/// world-height / 最低高度以下是虚空 / 洞下面的光
+#[test]
+fn light_below_a_shaft() {
+    const X: usize = 8;
+    const Z: usize = 8;
+    let mut n = flat_around();
+    let mut c = Column::clone(n.center());
+    let (top, _) = c.top(X, Z);
+    let bottom = c.height.min_y();
+    assert!(top > bottom, "前提：地面在最低一层上面");
+    for y in bottom..=top {
+        c.set(X, y, Z, AIR);
+    }
+    assert!(c.height.ys().all(|y| c.get(X, y, Z) == AIR), "前提：竖井从上到下是通的");
+    n.0[1][1] = Arc::new(c);
+
+    let l = light_column(&n);
+    let sky = |x, y, z| l.get(x, y, z) >> 4 & 15;
+    assert_eq!(sky(X, bottom, Z), 15, "井底那格的天空光");
+    assert_eq!(sky(X, bottom - 10, Z), 15, "井底往下 10 格的天空光");
+    for (x, z) in (0..256).map(|i| (i % 16, i / 16)).filter(|&p| p != (X, Z)) {
+        for y in [bottom - 1, bottom - 10] {
+            assert_eq!(sky(x, y, z), 0, "({x}, {y}, {z}) 上面没有挖过，天空光");
+        }
+    }
 }

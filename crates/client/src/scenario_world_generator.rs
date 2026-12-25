@@ -245,7 +245,7 @@ impl Drop for Rig {
 
 /// 用预设 `preset` 的新世界，种子 12345。
 fn new_world(preset: &str, settings: Option<Value>) -> NewWorld {
-    NewWorld { name: WORLD.into(), seed: 12345, creative: true, preset: preset.into(), settings }
+    NewWorld { name: WORLD.into(), seed: 12345, creative: true, allow_commands: true, preset: preset.into(), settings }
 }
 
 /// 真实地球的设置。

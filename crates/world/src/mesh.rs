@@ -147,11 +147,12 @@ pub fn mesh_section_of(n: &Neighborhood, cx: i32, sy: i32, cz: i32, fine: bool) 
 fn mesh_one(n: &Neighborhood, cx: i32, i: usize, cz: i32, fine: bool, padded: &mut [BlockId]) -> Option<SectionMesh> {
     let here = &n.center().sections;
     here[i].as_ref()?;
-    // 四面八方都是实心地底：没有面
+    // 四面八方都是实心地底：没有面。最底下的区段下面是虚空，总有朝下的面
     let deep = crate::terrain_gen::buried;
-    if deep(&here[i])
+    if i > 0
+        && deep(&here[i])
         && here.get(i + 1).is_some_and(deep)
-        && (i == 0 || deep(&here[i - 1]))
+        && deep(&here[i - 1])
         && [(0, 1), (2, 1), (1, 0), (1, 2)].iter().all(|&(z, x)| deep(&n.0[z][x].sections[i]))
     {
         return None;

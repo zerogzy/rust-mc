@@ -121,6 +121,8 @@ pub enum Do {
     Delete,
     Tab(u8),
     GameMode,
+    /// “允许作弊”开关。
+    Cheats,
     MapType,
     /// 预设自己的选项里的按钮（编号由编辑器定，earth-mod D4）。
     Preset(u8),
@@ -204,8 +206,10 @@ impl List {
 
 pub struct NewWorld {
     pub name: String,
-    pub seed: u32,
+    pub seed: i64,
     pub creative: bool,
+    /// 允许作弊（`LevelSettings.allowCommands`）。
+    pub allow_commands: bool,
     /// 世界预设的 id。
     pub preset: String,
     /// 生成器的设置（预设自己的选项填的，earth-mod D4）；None = 用预设里的。
@@ -293,6 +297,8 @@ pub struct Menu {
     /// 选过的预设自己的选项（有编辑器的才有）；换走再换回来，填的还在。
     forms: HashMap<usize, Form>,
     creative: bool,
+    /// “允许作弊”开关；None = 没动过，跟着游戏模式（`WorldCreationUiState.isAllowCommands`）。
+    cheats: Option<bool>,
     tab: u8,
     langs: Vec<(String, String)>,
     lang: usize,
@@ -347,6 +353,7 @@ impl Menu {
             preset: 0,
             forms: HashMap::new(),
             creative: false,
+            cheats: None,
             tab: 0,
             langs: Vec::new(),
             lang: 0,
@@ -417,8 +424,13 @@ impl Menu {
         self.seed = Edit::new("", 32);
         self.preset = 0;
         self.forms.clear();
-        self.creative = false;
+        (self.creative, self.cheats) = (false, None);
         self.open(Page::Create, g, o);
+    }
+
+    /// 新世界允不允许作弊：没动过开关时创造是真，其余是假。
+    fn allow_commands(&self) -> bool {
+        self.cheats.unwrap_or(self.creative)
     }
 
     /// 选的世界预设。
@@ -1025,6 +1037,7 @@ impl Menu {
                     self.name = Edit::new(&w.name, 32);
                     self.seed = Edit::new(&w.seed.to_string(), 32);
                     self.creative = w.mode != "survival";
+                    self.cheats = Some(w.allow_commands);
                     self.preset = world::generator::installed().presets().iter().position(|p| p.id.as_str() == w.preset).unwrap_or(0);
                     let settings = w.settings.clone();
                     self.forms.clear();
@@ -1049,6 +1062,7 @@ impl Menu {
                 self.focus = Some(id);
             }
             Do::GameMode => self.creative = !self.creative,
+            Do::Cheats => self.cheats = Some(!self.allow_commands()),
             Do::MapType => {
                 self.preset = (self.preset + 1) % world::generator::installed().presets().len();
                 self.need_form(g, None);
@@ -1065,7 +1079,7 @@ impl Menu {
                 let name = if typed.is_empty() { g.tr("selectWorld.newWorld") } else { typed };
                 let dir = save::free_dir(root, &name);
                 let settings = self.form().and_then(|f| f.screen.settings());
-                self.cmds.push(Cmd::Open { dir, new: Some(NewWorld { name, seed: save::seed_of(&self.seed.text()), creative: self.creative, preset: self.preset().id.as_str().into(), settings }) });
+                self.cmds.push(Cmd::Open { dir, new: Some(NewWorld { name, seed: save::seed_of(&self.seed.text()), creative: self.creative, allow_commands: self.allow_commands(), preset: self.preset().id.as_str().into(), settings }) });
             }
             Do::SaveName => {
                 if let Some(dir) = chosen {
@@ -1347,7 +1361,7 @@ impl Menu {
         let date = format!("{} ({}/{}/{} {:02}:{:02})", info.dir, t[0], t[1], t[2], t[3], t[4]);
         let (line, c) = match &info.broken {
             Some(e) => (format!("{}：{e}", g.tr("selectWorld.unable_to_load")), 0xFFFF_5555),
-            None => (g.tr(&format!("gameMode.{}", info.mode)), 0xFF80_8080),
+            None => (world_line(info, &|k| g.tr(k)), 0xFF80_8080),
         };
         let old = cv.clip(x, y, x + w - 2.0, y + 36.0);
         g.text(cv, &info.name, cx + 35.0, cy + 1.0, 0xFFFF_FFFF, true);
@@ -1405,6 +1419,12 @@ fn open_folder(p: &Path) {
     if let Err(e) = std::process::Command::new(cmd).arg(p).spawn() {
         eprintln!("打不开文件夹：{e}");
     }
+}
+
+/// 世界列表第三行：游戏模式，允许作弊的后面加上（`LevelSummary.createInfo`）。
+pub(crate) fn world_line(info: &save::Info, tr: &dyn Fn(&str) -> String) -> String {
+    let mode = tr(&format!("gameMode.{}", info.mode));
+    if info.allow_commands { format!("{mode}, {}", tr("selectWorld.commands")) } else { mode }
 }
 
 #[cfg(test)]

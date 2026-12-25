@@ -547,6 +547,11 @@ impl ClientContent {
         })
     }
 
+    /// 这一层是不是用旧方法（[`add_layer`](Self::add_layer)）插的：隐藏界面时不调用。
+    pub fn is_old_layer(&self, id: &str) -> bool {
+        self.order.iter().any(|l| l.id == id && matches!(l.kind, OrderKind::Old))
+    }
+
     /// 有没有用 [`add_layer_at`](Self::add_layer_at) 插的层。
     pub fn has_new_layers(&self) -> bool {
         self.order.iter().any(|l| matches!(l.kind, OrderKind::New(_)))

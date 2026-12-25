@@ -787,9 +787,6 @@ impl Streamer {
         if y >= h.end() {
             return (15, 0); // 世界顶上
         }
-        if y < h.min_y() {
-            return (0, 0);
-        }
         let Some(l) = self.cols.get(&(x >> 4, z >> 4)).and_then(|s| s.light.as_ref()) else { return (15, 0) };
         let v = l.get((x & 15) as usize, y, (z & 15) as usize);
         (((v >> 4) & 15) as u8, (v & 15) as u8)

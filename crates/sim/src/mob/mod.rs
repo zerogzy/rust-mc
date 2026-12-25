@@ -713,7 +713,11 @@ impl Mobs {
             (damage, invul) = d;
         }
         let m = &mut self.list[i];
-        damage = m.resist(if cause.bypasses_armor() { damage } else { m.after_armor(damage) });
+        damage = if cause.bypasses_armor() { damage } else { m.after_armor(damage) };
+        // 虚空不吃抗性提升（bypasses_resistance）
+        if cause != Cause::Void {
+            damage = m.resist(damage);
+        }
         if m.invul > 10 || damage <= 0.0 {
             return false;
         }
@@ -1095,8 +1099,20 @@ impl Mobs {
                 self.send_home(&m);
             }
         }
+        // 掉出世界：活的每刻受 4 点（LivingEntity.onBelowWorld），稻草人不吃一般的伤害，直接没了
         let void = w.height().void();
-        self.list.retain(|m| m.death < 20 && m.pos.y > void && !gone(m));
+        for i in 0..self.list.len() {
+            let m = &mut self.list[i];
+            if m.pos.y >= void || !m.alive() || !w.column_loaded(m.pos.x.floor() as i32, m.pos.z.floor() as i32) {
+                continue;
+            }
+            if m.kind == Kind::Scarecrow {
+                m.death = 20;
+            } else {
+                self.hurt_from(v, i, 4.0, Cause::Void, 0, None, 0.0);
+            }
+        }
+        self.list.retain(|m| m.death < 20 && !gone(m));
     }
 
     fn tick_one(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, d2: f64) {
