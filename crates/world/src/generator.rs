@@ -85,6 +85,12 @@ pub trait ChunkGenerator: Send + Sync {
         None
     }
 
+    /// 出生区块（26.3 `ChunkGenerator.getOrigin`），新建世界时绕着它找世界出生点。
+    /// None = 没有世界出生点，玩家从原点往外找干地（openspec 变更 vanilla-spawn，design.md D1）。
+    fn origin(&self) -> Option<(i32, i32)> {
+        None
+    }
+
     /// 真实地球专有的数据（经纬度、比例尺、卫星地表）；别的生成器没有。
     fn planet(&self) -> Option<&Planet> {
         None
