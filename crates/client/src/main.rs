@@ -843,7 +843,9 @@ impl App {
                 let at = glam::DVec3::new(p.x - 0.6 + k as f64 * 0.6, p.y + 1.0, p.z + 2.5);
                 self.fx.world.spawn_item(at, glam::DVec3::ZERO, Stack::new(world::GRASS, 1 + k * 20), 40);
             }
-            self.fx.world.destroy_particles(glam::IVec3::new(p.x.floor() as i32 + 2, p.y.floor() as i32, p.z.floor() as i32 + 3), world::STONE);
+            if !mode.starts_with("shaderpack:") {
+                self.fx.world.destroy_particles(glam::IVec3::new(p.x.floor() as i32 + 2, p.y.floor() as i32, p.z.floor() as i32 + 3), world::STONE);
+            }
             match mode.as_str() {
                 // AppleSkin：appleskin:hud、appleskin:tooltip（开物品栏，鼠标停在快捷栏第 2 格的面包上）
                 m if m.starts_with("appleskin:") => {

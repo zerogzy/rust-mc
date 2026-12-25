@@ -660,10 +660,12 @@ impl PackRenderer {
             Some(&|cut, wipe, set, draw| swap(if cut { Geometry::TerrainCutout } else { Geometry::TerrainSolid }, if cut { 10 } else { 8 }, wipe, set, draw)),
             |k| mark(2 + k),
         );
-        {
+        // 哪些在 deferred 之前、哪些在之后，照包说的
+        let (after, before): (Vec<Geometry>, Vec<Geometry>) = {
             use Geometry::*;
-            self.draw_entities(dev, cmd, frame, s, terrain, &batches, &[Entities, Block, Particles]);
-        }
+            [Entities, Block, EntitiesTranslucent, BlockTranslucent, Particles, ParticlesTranslucent, DamagedBlock, Line].into_iter().partition(|g| plan.late.contains(g))
+        };
+        self.draw_entities(dev, cmd, frame, s, terrain, &batches, &before);
         mark(5);
 
         // depthtex1、depthtex2：半透明之前、手之前的深度；画面中心的深度也在这时取
@@ -695,8 +697,8 @@ impl PackRenderer {
         {
             use Geometry::*;
             transition(dev, cmd, &[(depth, DEPTH, DEPTH_READ, DEPTH_WRITE)]);
-            // 先后照 26.3 LevelRenderer.executeClassicTransparency：半透明的东西、选中框、裂纹、水、天气，最后是手
-            self.draw_entities(dev, cmd, frame, s, terrain, &batches, &[EntitiesTranslucent, BlockTranslucent, ParticlesTranslucent, Line, DamagedBlock]);
+            // 先后照 26.3 LevelRenderer.executeClassicTransparency
+            self.draw_entities(dev, cmd, frame, s, terrain, &batches, &after);
             terrain.record_glass(dev, cmd, frame, input, Some(&|_, _, set, draw| swap(Geometry::Water, 17, false, set, draw)));
             self.draw_entities(dev, cmd, frame, s, terrain, &batches, &[Weather, HandWater]);
             transition(dev, cmd, &[(depth, DEPTH, DEPTH_WRITE, DEPTH_READ)]);

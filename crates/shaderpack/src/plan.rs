@@ -5,7 +5,7 @@
 //! 每个颜色目标有主、副两张。全屏程序写的是没在读的那一张，写完交换；几何体写正在读的那一张。
 
 use crate::programs::{ProgramSet, Stage, numbered};
-use crate::{BlendMode, BufferDirectives, Error, Extent, Outcome, Pack, Result, ShaderProperties, Translated};
+use crate::{BlendMode, BufferDirectives, Error, Extent, Outcome, Pack, ParticleOrdering, Result, ShaderProperties, Translated};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// 目标的编号 → 正在读的是不是副的那一张，只列副的。
@@ -141,18 +141,12 @@ impl Geometry {
     pub fn is_shadow(self) -> bool {
         self.program().contains("shadow")
     }
-
-    /// 在 `deferred` 之后画（26.3 LevelRenderer.executeClassicTransparency，Iris 在它前面跑 `deferred`）。
-    pub fn after_deferred(self) -> bool {
-        use Geometry::*;
-        matches!(self, Water | BlockTranslucent | EntitiesTranslucent | HandWater | ParticlesTranslucent | Weather | Clouds | Line | DamagedBlock)
-    }
 }
 
 impl FramePlan {
     /// 画这一类几何体时哪些目标是翻过的；读和写用同一份。
     pub fn flips(&self, g: Geometry) -> &Flipped {
-        if g.after_deferred() { &self.translucent } else { &self.opaque }
+        if self.late.contains(&g) { &self.translucent } else { &self.opaque }
     }
 }
 
@@ -170,6 +164,8 @@ pub struct FramePlan {
     /// 几何体读写的那一张：不透明的、半透明的
     pub opaque: Flipped,
     pub translucent: Flipped,
+    /// 在 `deferred` 之后画的几何体
+    pub late: BTreeSet<Geometry>,
     /// 用到的颜色目标
     pub targets: BTreeMap<u32, ColorTarget>,
     /// 用到的 shadowcolorN；边长是阴影图的分辨率
@@ -189,6 +185,23 @@ pub struct FramePlan {
     pub shadow_read: Flipped,
     /// 绕过了哪些程序、为什么，写日志用
     pub notes: Vec<String>,
+}
+
+/// 哪些几何体在 `deferred` 之后画（design.md D11）：实体分不分开看 `separateEntityDraws`，
+/// 粒子看 `particles.ordering`，没写时照 IrisRenderingPipeline 的默认值。
+fn late(props: &ShaderProperties, deferred: bool) -> BTreeSet<Geometry> {
+    use Geometry::*;
+    let mut v = BTreeSet::from([Water, HandWater, Weather, Clouds]);
+    let separate = props.flag("separateEntityDraws", false);
+    if separate {
+        v.extend([EntitiesTranslucent, BlockTranslucent]);
+    }
+    match props.particles.unwrap_or(if deferred && !separate { ParticleOrdering::After } else { ParticleOrdering::Mixed }) {
+        ParticleOrdering::Before => {}
+        ParticleOrdering::Mixed => v.extend([ParticlesTranslucent]),
+        ParticleOrdering::After => v.extend([Particles, ParticlesTranslucent]),
+    }
+    v
 }
 
 struct Builder<'a> {
@@ -228,6 +241,7 @@ pub fn plan(pack: &Pack, set: &ProgramSet, translated: &Translated, screen: [u32
     }
     p.shadow = props.flag("shadow.enabled", true) && p.geometry.contains_key(&Geometry::ShadowSolid);
     p.prepare_first = props.flag("prepareBeforeShadow", false);
+    p.late = late(props, !p.deferred.is_empty());
     let mut shadow_flip = Flipped::new();
     if p.shadow {
         p.shadowcomp = b.stage("shadowcomp", &mut shadow_flip)?;

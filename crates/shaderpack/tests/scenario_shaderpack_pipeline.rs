@@ -285,15 +285,36 @@ fn geometry_follows_the_flips() {
     assert_eq!(p.opaque, Flipped::from([1, 2]));
     // deferred 把 2 翻回主的，把 3 翻到副的
     assert_eq!(p.translucent, Flipped::from([1, 3]));
-    // 选中框、裂纹、半透明的东西都在 deferred 之后画
-    use Geometry::*;
-    for g in Geometry::ALL {
-        let late = [Water, BlockTranslucent, EntitiesTranslucent, HandWater, ParticlesTranslucent, Weather, Clouds, Line, DamagedBlock].contains(&g);
-        assert_eq!(p.flips(g), if late { &p.translucent } else { &p.opaque }, "{g:?}");
-    }
+    assert_eq!(p.flips(Geometry::TerrainSolid), &p.opaque);
+    assert_eq!(p.flips(Geometry::Water), &p.translucent);
     // 几何体画的就是接下来的全屏程序读的
     assert_eq!(p.deferred[0].reads, p.opaque);
     assert_eq!(p.composite[0].reads, p.translucent);
+}
+
+/// 实体、粒子在 deferred 之前还是之后，照包的声明；选中框和裂纹总在之前，包要给它们打光。
+#[test]
+fn packs_choose_what_is_drawn_after_deferred() {
+    use Geometry::*;
+    let late = |props: &str, deferred: bool| {
+        let f = Files::default().program("final", &frag(&[0], &[0], "")).props(props);
+        let p = if deferred { f.program("deferred", &frag(&[1], &[1], "")) } else { f }.plan();
+        for g in Geometry::ALL {
+            assert_eq!(p.flips(g), if p.late.contains(&g) { &p.translucent } else { &p.opaque }, "{g:?}");
+        }
+        for g in [Line, DamagedBlock, Entities, Block, TerrainSolid, TerrainCutout, Hand] {
+            assert!(!p.late.contains(&g), "{g:?}");
+        }
+        assert!([Water, HandWater, Weather].iter().all(|g| p.late.contains(g)));
+        [EntitiesTranslucent, BlockTranslucent, Particles, ParticlesTranslucent].map(|g| p.late.contains(&g))
+    };
+    // 依次是：半透明的实体、半透明的方块实体、粒子、半透明的粒子
+    assert_eq!(late("", true), [false, false, true, true]);
+    assert_eq!(late("", false), [false, false, false, true]);
+    assert_eq!(late("separateEntityDraws = true\n", true), [true, true, false, true]);
+    assert_eq!(late("particles.before.deferred = true\n", true), [false; 4]);
+    assert_eq!(late("particles.ordering = mixed\n", true), [false, false, false, true]);
+    assert_eq!(late("particles.ordering = after\n", false), [false, false, true, true]);
 }
 
 /// `flip.<程序>.<缓冲> = false`：写了也不交换。
