@@ -1192,7 +1192,10 @@ impl Controller {
         self.hear(w);
         // 处理器交出的挥手命令（mod-interaction-events D10）
         crate::hooks::swing_cmds(&self.game.lv, &mut self.hands);
-        fx.level(&mut self.game.lv, &mut self.game.player, &mut self.game.drops, &crate::interact::Sight(&*w));
+        // 先结算（扣血、击退、掉落物），再照事件表放声音和粒子
+        let shows = self.game.settle(&crate::interact::Sight(&*w));
+        let p = &self.game.player;
+        fx.show(shows, p.pos, p.pos + DVec3::Y * p.eye_height_target() as f64);
         self.game.player.rained = self.game.lv.weather.is_raining() && {
             let b = self.game.player.bbox();
             let (x, z) = (self.game.player.pos.x.floor() as i32, self.game.player.pos.z.floor() as i32);

@@ -3,11 +3,13 @@
 //! 本地的那一半（相机、按键、手的动画、待打开的界面）在 `camera::Controller`，它拿着一个 `Game`。
 
 pub mod drops;
+pub mod show;
 pub mod time;
 
 use glam::{DVec3, IVec3};
 use sim::player::{GameMode, Player};
 pub use drops::Drops;
+pub use show::{Particle, Show, Source};
 pub use time::Time;
 
 /// 一刻多少秒。

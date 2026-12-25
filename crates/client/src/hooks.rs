@@ -438,7 +438,7 @@ pub fn pickup_post(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Invento
 }
 
 /// 挥手命令（design.md D10）：`lv.events` 里处理器交出的 `Event::Swing` 让手的挥手动画从头开始（照 `LivingEntity.swing`）。
-/// 不取走事件。camera 每刻在 `fx.level` 取走世界事件之前调。
+/// 不取走事件。camera 每刻在 `Game::settle` 取走世界事件之前调。
 pub fn swing_cmds(lv: &Level, hands: &mut crate::hand::Hands) {
     // 第一人称只有一套挥手动画（hand.rs），主手副手都让它从头开始
     if lv.events.iter().any(|e| matches!(e, Ev::Swing { .. })) {
