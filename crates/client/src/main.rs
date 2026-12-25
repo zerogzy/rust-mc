@@ -167,6 +167,8 @@ mod scenario_mod_recipes;
 mod scenario_game_authority;
 #[cfg(test)]
 mod scenario_game_authority_save;
+#[cfg(test)]
+mod scenario_game_authority_trace;
 mod modkeys;
 mod sound;
 mod inventory;
