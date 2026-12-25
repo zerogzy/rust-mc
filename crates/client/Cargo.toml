@@ -15,7 +15,7 @@ shaderpack.workspace = true
 audio = { path = "../audio" }
 geo = { path = "../geo" }
 world.workspace = true
-earth = { path = "../earth" }
+earth = { path = "../../mods/real_earth/earth" }
 assets.workspace = true
 sim.workspace = true
 # 权威一侧的逻辑，不带图形

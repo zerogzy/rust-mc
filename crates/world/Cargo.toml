@@ -6,7 +6,7 @@ edition.workspace = true
 [dependencies]
 glam.workspace = true
 serde_json.workspace = true
-earth = { path = "../earth" }
+earth = { path = "../../mods/real_earth/earth" }
 jobs.workspace = true
 # 原版主世界的地形（vanilla.rs、biome.rs）
 levelgen = { path = "../levelgen" }

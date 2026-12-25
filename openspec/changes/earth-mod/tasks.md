@@ -1,6 +1,6 @@
 # 任务
 
-每组是一个功能，组内先写场景测试，再写实现和单元测试，单项测试通过后一起提交，接着做下一组。不派审查子代理，任务做完主代理自查一次，写进 `review.md`（`docs/冲刺.md`「临时例外」）。场景测试由子代理照规格和接口写，每个子代理只写一个文件。搬文件的提交和改内容的提交分开，一次搬一块。每组开始前 `git fetch origin`，main 有新合并就 `git merge origin/main`。编译带 `-j 8`；编译、跑测试前看 `e2e.lock` 第一行是不是 `跑分`，看一眼已提交内存。
+每组是一个功能，组内先写场景测试，再写实现和单元测试，单项测试通过后一起提交，接着做下一组。不派审查子代理，任务做完主代理自查一次，写进 `review.md`（`docs/冲刺.md`「临时例外」）。场景测试由子代理照规格和接口写。4.3 和 5.1 的几份都短，由同一个子代理写。搬文件的提交和改内容的提交分开，一次搬一块。每组开始前 `git fetch origin`，main 有新合并就 `git merge origin/main`。编译带 `-j 8`；编译、跑测试前看 `e2e.lock` 第一行是不是 `跑分`，看一眼已提交内存。
 
 `crates/world/src/generator.rs`、`vanilla`、`terrain_gen.rs` 在 `terrain-features` 合回 main 之前不动：第 1、2 组可以先做，第 3 组起要等。
 
@@ -30,7 +30,7 @@
 ## 4. 搬进模组
 
 - [x] 4.1 `crates/world` 里把真实地球拆进自己的文件（只搬动）；模组要用的函数开放出来，`modapi::generator` 重新导出。验证：`terrain_unchanged`、3.1 的哈希。
-- [ ] 4.2 `crates/earth` 搬进 `mods/real_earth`（单独提交，连带改路径）。验证：`cargo check --workspace --all-targets`。
+- [x] 4.2 `crates/earth` 搬进 `mods/real_earth`（单独提交，连带改路径）。验证：`cargo check --workspace --all-targets`。
 - [ ] 4.3 派子代理写场景测试 `mods/real_earth/tests/scenario_earth_mod.rs`（「登记的预设」「逐方块不变」）、`crates/modlist/tests/scenario_earth_mod_deps.rs`（「依赖里没有」）。
 - [ ] 4.4 拆出来的文件搬进模组，由模组登记；`world`、`client` 去掉依赖；替身搬进模组，用它的测试改引用，断言不动。验证：对应场景，`cargo test -p world -p sim -p real_earth`，3.1 的哈希。
 

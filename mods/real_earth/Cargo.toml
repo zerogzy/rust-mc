@@ -7,5 +7,5 @@ edition.workspace = true
 
 [dependencies]
 modapi = { path = "../../crates/modapi" }
-earth = { path = "../../crates/earth" }
+earth = { path = "earth" }
 image-webp = "0.2"
