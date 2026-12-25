@@ -92,12 +92,12 @@ impl GeneratorData {
     }
 
     /// 建地形。
-    pub fn terrain(&self, seed: u32, generated: &Generated) -> Result<Arc<world::terrain_gen::Terrain>, String> {
+    pub fn terrain(&self, seed: i64, generated: &Generated) -> Result<Arc<world::terrain_gen::Terrain>, String> {
         let stem = self.stem()?;
         let preset = Identifier::parse(&self.preset).map_err(|e| format!("存档里的预设 {} 不合法：{}", self.preset, e.0))?;
         let jar = crate::paths::jar();
         let (settings, dimension) = (stem.settings.clone(), stem.dimension);
-        let ctx = GeneratorContext { seed: seed as i64, settings: &settings, dimension: &dimension, jar: jar.as_deref(), bare: &[], generated, table: world::worldgen::installed(), biome_tags: &Default::default() };
+        let ctx = GeneratorContext { seed, settings: &settings, dimension: &dimension, jar: jar.as_deref(), bare: &[], generated, table: world::worldgen::installed(), biome_tags: &Default::default() };
         generator::installed().create(preset, stem, &ctx).map(Arc::new)
     }
 }
@@ -630,7 +630,8 @@ pub struct WorldData {
     /// 显示的名字；老存档没有，用目录名。
     #[serde(default)]
     pub name: String,
-    pub seed: u32,
+    /// 64 位有符号数（26.3 `WorldOptions.seed`）；以前是 0 到 2³²−1，读成同一个数。
+    pub seed: i64,
     terrain: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub earth: Option<EarthData>,
@@ -908,7 +909,7 @@ impl PlayerData {
 }
 
 impl WorldData {
-    pub fn capture(name: &str, seed: u32, earth: Option<EarthData>, time: f64, player: PlayerData, drops: &Drops, level: LevelData, mobs: &sim::mob::Mobs, told: &std::collections::BTreeSet<String>) -> Self {
+    pub fn capture(name: &str, seed: i64, earth: Option<EarthData>, time: f64, player: PlayerData, drops: &Drops, level: LevelData, mobs: &sim::mob::Mobs, told: &std::collections::BTreeSet<String>) -> Self {
         let alive: Vec<&Mob> = mobs.list.iter().filter(|m| m.alive()).collect();
         let tie = |t: Tie| {
             Some(match t {
@@ -1221,7 +1222,7 @@ impl Save {
 pub struct Info {
     pub dir: String,
     pub name: String,
-    pub seed: u32,
+    pub seed: i64,
     pub earth: Option<EarthData>,
     /// 世界预设的 id。
     pub preset: String,
@@ -1274,18 +1275,8 @@ pub fn free_dir(root: &Path, name: &str) -> String {
 }
 
 /// 种子框里的字：空 = 随机，数字 = 直接用，其他 = Java 的 String.hashCode（WorldOptions.parseSeed）。
-pub fn seed_of(s: &str) -> u32 {
-    let s = s.trim();
-    if s.is_empty() {
-        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
-        return (t.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) as u32;
-    }
-    match s.parse::<i64>() {
-        // 这里的种子只有 32 位：放得下就原样，放不下把高位折进来
-        Ok(v) if u32::try_from(v).is_ok() || i32::try_from(v).is_ok() => v as u32,
-        Ok(v) => (v ^ (v >> 32)) as u32,
-        Err(_) => s.encode_utf16().fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(c as i32)) as u32,
-    }
+pub fn seed_of(s: &str) -> i64 {
+    world::seed::parse(s).unwrap_or_else(world::seed::random)
 }
 
 /// 世界目录：名字只能是 saves 下面的一层，别的一律不认。
@@ -1937,7 +1928,7 @@ mod tests {
     #[test]
     fn seeds_like_java() {
         assert_eq!(seed_of("12345"), 12345);
-        assert_eq!(seed_of("-1"), u32::MAX);
+        assert_eq!(seed_of("-1"), -1);
         assert_eq!(seed_of("hello"), 99162322);
     }
 

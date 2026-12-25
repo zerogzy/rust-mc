@@ -74,7 +74,7 @@ struct Read {
     edits: std::collections::HashMap<(i32, i32), std::sync::Arc<world::stream::ColumnEdits>>,
     inv: Inventory,
     lv: Level,
-    seed: u32,
+    seed: i64,
 }
 
 /// 像游戏进世界那样读一个存档：`save::open`，玩家物品栏 restore 进 `Inventory`，`LevelData` restore 进 `Level`。

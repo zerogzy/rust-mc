@@ -202,7 +202,7 @@ impl List {
 
 pub struct NewWorld {
     pub name: String,
-    pub seed: u32,
+    pub seed: i64,
     pub creative: bool,
     /// 允许作弊（`LevelSettings.allowCommands`）。
     pub allow_commands: bool,

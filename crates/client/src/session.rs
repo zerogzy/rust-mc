@@ -21,7 +21,7 @@ pub struct Config<'a> {
     pub pools: Arc<jobs::Pools>,
     pub options: &'a Options,
     /// 没有存档、不是新建时的种子（`--seed`）。
-    pub seed: u32,
+    pub seed: i64,
     /// 没有存档、不是新建时用真实地球（`--earth`）。
     pub earth: Option<(f64, f64)>,
     /// 没有存档、不是新建时用这个世界预设（`--world-preset`）；None 时看 `earth`。
@@ -41,7 +41,7 @@ pub struct Config<'a> {
 pub struct Opened {
     /// None：不读写存档（基准、自测）。
     pub save: Option<save::Save>,
-    pub seed: u32,
+    pub seed: i64,
     pub name: String,
     pub earth: Option<save::EarthData>,
     pub bare: Vec<(i32, i32)>,
@@ -217,7 +217,7 @@ fn run(cmds: Vec<sim::hooks::Cmd>, streamer: &mut Streamer, lod: &LodStreamer, c
 /// 存档里世界的名字、种子这些。
 pub struct Info<'a> {
     pub name: &'a str,
-    pub seed: u32,
+    pub seed: i64,
     pub earth: Option<save::EarthData>,
     pub bare: &'a [(i32, i32)],
 }

@@ -20,7 +20,7 @@ use std::sync::Arc;
 /// 世界的目录名。
 const WORLD: &str = "rmc-test-world";
 /// 世界出生点离原点 80 格的种子（`crates/game/tests/data/vanilla_spawn.txt`）。
-const SEED: u32 = 123456789;
+const SEED: i64 = 123456789;
 const NORMAL: &str = "minecraft:normal";
 
 // ---------------- 辅助 ----------------

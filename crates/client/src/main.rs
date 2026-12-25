@@ -163,6 +163,8 @@ mod scenario_vanilla_commands;
 #[cfg(test)]
 mod scenario_allow_commands;
 #[cfg(test)]
+mod scenario_world_seed;
+#[cfg(test)]
 mod scenario_world_generator;
 #[cfg(test)]
 mod scenario_vanilla_features;
@@ -256,7 +258,7 @@ struct Args {
     bench: Option<f32>,
     out: Option<PathBuf>,
     view: Option<i32>,
-    seed: u32,
+    seed: i64,
     occlusion: bool,
     minimap: bool,
     lod: Option<u32>,
@@ -428,7 +430,7 @@ struct App {
     in_world: bool,
     /// 世界显示的名字和种子。
     world_name: String,
-    seed: u32,
+    seed: i64,
     /// 标题画面、暂停、设置。
     menu: Option<Menu>,
     panorama: std::sync::mpsc::Receiver<gfx::Panorama>,
