@@ -382,7 +382,14 @@ impl Renderer {
 
     /// 在别的线程上建光影包的管线用。
     pub fn pack_builder(&self) -> pack::Builder {
-        pack::Builder { device: self.gpu.device.clone(), terrain: self.terrain.set_layout(), closing: self.closing.clone() }
+        let l = &self.gpu.props.limits;
+        pack::Builder {
+            device: self.gpu.device.clone(),
+            terrain: self.terrain.set_layout(),
+            closing: self.closing.clone(),
+            // 特性没有的显卡（桌面上都有）一个计算着色器也不跑，免得往写不了的格式里写
+            most: if self.gpu.storage_formats { (l.max_compute_work_group_size, l.max_compute_work_group_invocations) } else { ([0; 3], 0) },
+        }
     }
 
     pub fn pack_name(&self) -> Option<&str> {

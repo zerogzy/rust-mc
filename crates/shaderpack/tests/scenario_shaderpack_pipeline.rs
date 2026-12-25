@@ -26,7 +26,8 @@ void main() {
 
 const COMPUTE: &str = "#version 430 compatibility
 layout(local_size_x = 8, local_size_y = 8) in;
-void main() {}
+layout(rgba16f) uniform image2D custom;
+void main() { imageStore(custom, ivec2(0), vec4(1.0)); }
 ";
 
 // ───────────────────────── 造包 ─────────────────────────
@@ -335,9 +336,9 @@ fn explicit_flip_false_does_not_swap() {
     assert_eq!(p.last.as_ref().unwrap().reads, Flipped::from([3]));
 }
 
-/// 只有计算着色器的程序跳过并记下来，其他阶段照跑。
+/// 只有计算着色器、又用到自定义图像的程序跳过并记下来，其他阶段照跑。
 #[test]
-fn compute_only_pass_is_skipped_with_a_note() {
+fn unsupported_compute_only_pass_is_skipped_with_a_note() {
     let rw = frag(&[3], &[3], "");
     let p = Files::default()
         .file("deferred.csh", COMPUTE)

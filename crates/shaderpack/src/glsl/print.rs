@@ -1,6 +1,6 @@
 //! 中间表示 → 规整的 Vulkan GLSL 450，和两个阶段之间的对接。
 
-use super::lower::{Module, SamplerUse, Varying};
+use super::lower::{ImageUse, Module, SamplerUse, Varying};
 use super::parse::{Fail, Res};
 use super::types::*;
 use super::{PUSH, TRANSFORM, VERTEX_INPUTS};
@@ -52,7 +52,7 @@ fn leaves(ty: &Ty, path: &str, key: &str, out: &mut Vec<(String, String, Scalar,
             (0..n).for_each(|i| leaves(t, &format!("{path}[{i}]"), &format!("{key}[{i}]"), out));
         }
         Ty::Struct(s) => s.fields.iter().enumerate().for_each(|(i, f)| leaves(&f.1, &format!("{path}.m{i}"), &format!("{key}.{}", f.0), out)),
-        Ty::Void | Ty::Sampler(_) => {}
+        Ty::Void | Ty::Sampler(_) | Ty::Image(_) => {}
     }
 }
 
@@ -122,6 +122,8 @@ pub struct Target<'a> {
     pub frame: &'a BlockLayout,
     /// 两个阶段合起来的采样器，绑定号是下标的两倍
     pub samplers: &'a [SamplerUse],
+    /// 计算着色器的图像（和 `Module::images` 对应）的格式，绑定号接在采样器后面
+    pub images: &'a [&'static str],
     /// 阴影程序，正向深度
     pub shadow: bool,
     /// 留下的片元输出位置
@@ -131,14 +133,21 @@ pub struct Target<'a> {
     pub raw: bool,
     /// 顶点着色器自己从地形的缓冲取数，不要顶点输入
     pub pull: Option<Pull>,
+    /// 远景的片元着色器：不归这一级画的像素丢掉
+    pub ring: bool,
 }
 
-/// 取数时环境光遮蔽怎么给。
+/// 远景从顶点传给片元的位置和级别，放在哪个位置上。包自己传的从 0 开始排。
+const RING: u32 = 31;
+
+/// 取什么数、环境光遮蔽怎么给。
 #[derive(Clone, Copy)]
 pub struct Pull {
     /// 放在颜色的 alpha 里，不乘进颜色
     pub separate_ao: bool,
     pub ao_level: f32,
+    /// 取的是远景的面
+    pub distant: bool,
 }
 
 struct Printer<'a> {
@@ -326,6 +335,7 @@ impl Printer<'_> {
             ExKind::Const(v) => self.constant(&e.ty, v),
             ExKind::Var(v) => self.m.vars[*v as usize].text.clone(),
             ExKind::Sampler(_) => String::new(),
+            ExKind::Image(i) => image(&self.m.images[*i as usize]),
             // 数组里的一行、结构体里的数组不能整个读，拼一个
             ExKind::Index(..) | ExKind::Field(..) if matches!(e.ty, Ty::Array(..)) => {
                 let v = self.elements(e);
@@ -483,6 +493,11 @@ fn slot(s: &SamplerUse) -> String {
     format!("s_{}_{}", clean.trim_matches('_').replace("__", "_"), s.ty_name())
 }
 
+/// 图像在输出里的名字。
+fn image(i: &ImageUse) -> String {
+    format!("i_{}", i.name)
+}
+
 impl SamplerUse {
     fn ty_name(&self) -> String {
         Ty::Sampler(self.ty).glsl()
@@ -531,6 +546,15 @@ pub fn print(m: &Module, t: &Target) -> String {
         let info = &m.vars[v as usize];
         let (a, b) = p.ty(&info.ty);
         p.line(&format!("{a} {}{b};", info.text));
+    }
+    for v in &m.shared {
+        let info = &m.vars[*v as usize];
+        let (a, b) = p.ty(&info.ty);
+        p.line(&format!("shared {a} {}{b};", info.text));
+    }
+    if m.memory {
+        // naga 的前端没有，内容在中间表示里换，见 translate
+        p.line(&format!("void iris_memory() {{ {}(); }}", if t.shaderc { "memoryBarrier" } else { "barrier" }));
     }
     // 要用函数构造的不能是 const，进 main 时赋值
     let mut late = Vec::new();
@@ -609,6 +633,9 @@ pub fn print(m: &Module, t: &Target) -> String {
         p.indent = 1;
         p.line("}");
     }
+    if t.ring {
+        p.line("if (!rmc_mine(rmc_ring)) { discard; }");
+    }
     if t.stage == Stage::Fragment {
         t.from.iter().for_each(|l| p.line(&l.to));
         if let Some(d) = text(m.depth) {
@@ -618,16 +645,20 @@ pub fn print(m: &Module, t: &Target) -> String {
     }
     late.iter().for_each(|s| p.line(s));
     if t.pull.is_some() {
-        p.line("rmc_fetch();");
+        p.line(if t.pull.is_some_and(|p| p.distant) { "rmc_fetch_distant(iris_push.u_rmc_part);" } else { "rmc_fetch();" });
     }
     m.init.iter().for_each(|s| p.st(s));
     p.line(&format!("{}();", m.main));
-    if geometry {
+    if geometry || t.stage == Stage::Compute {
     } else if t.stage == Stage::Vertex {
         let pos = text(m.position).unwrap_or_else(|| "vec4(0.0)".into());
         p.line(&format!("vec4 p = {pos};"));
         p.line(&if raw { "gl_Position = p;".into() } else { format!("gl_Position = vec4(p.xy, {z}, p.w);") });
         if t.pull.is_some() {
+            if t.pull.is_some_and(|p| p.distant) && !t.shadow {
+                // 两级重叠的那一条，粗的往后让一点，不然会闪
+                p.line("gl_Position.z /= 1.0 + 0.001 * rmc_ring_out.w;");
+            }
             p.line("if (rmc_skip) { gl_Position = vec4(0.0, 0.0, -1.0, 1.0); }");
         }
         for (i, l) in t.to.iter().enumerate() {
@@ -669,6 +700,14 @@ pub fn print(m: &Module, t: &Target) -> String {
             let _ = writeln!(head, "layout(location = {i}) in {ty} in_{n};");
         }
     }
+    if t.stage == Stage::Compute {
+        let [x, y, z] = m.compute.local;
+        let _ = writeln!(head, "layout(local_size_x = {x}, local_size_y = {y}, local_size_z = {z}) in;");
+        for (i, (u, format)) in m.images.iter().zip(t.images).enumerate() {
+            let at = t.samplers.len() * 2 + i;
+            let _ = writeln!(head, "layout({format}, set = {SAMPLER_SET}, binding = {at}) uniform {} {};", Ty::Image(u.kind).glsl(), image(u));
+        }
+    }
     if let Some(s) = &m.primitive {
         let _ = writeln!(head, "layout({}) in;\nlayout({}, max_vertices = {}) out;", s.from, s.to, s.max);
     }
@@ -692,7 +731,7 @@ pub fn print(m: &Module, t: &Target) -> String {
     if !m.transform.is_empty() {
         uniform_block(&mut head, &format!("std140, set = {FRAME_SET}, binding = {TRANSFORM_BINDING}"), "iris_transform", fixed(TRANSFORM));
     }
-    if !m.push.is_empty() || (t.alpha_test.is_some() && m.alpha.is_some()) {
+    if !m.push.is_empty() || (t.alpha_test.is_some() && m.alpha.is_some()) || t.pull.is_some_and(|p| p.distant) {
         uniform_block(&mut head, "push_constant", "iris_push", fixed(PUSH));
     }
     for s in &m.samplers {
@@ -708,7 +747,17 @@ pub fn print(m: &Module, t: &Target) -> String {
             let _ = writeln!(head, "{ty} in_{n};");
         }
         let _ = writeln!(head, "const bool RMC_SEPARATE_AO = {};\nconst float RMC_AO_LEVEL = {:?};", pull.separate_ao, pull.ao_level);
+        head.push_str(include_str!("frame.glsl"));
         head.push_str(include_str!("pull.glsl"));
+        if pull.distant {
+            let _ = writeln!(head, "layout(location = {RING}) out vec4 rmc_ring_out;");
+            head.push_str(include_str!("distant.glsl"));
+        }
+    }
+    if t.ring {
+        let _ = writeln!(head, "layout(location = {RING}) in vec4 rmc_ring;");
+        head.push_str(include_str!("frame.glsl"));
+        head.push_str(include_str!("ring.glsl"));
     }
     head + &p.types + &p.out
 }
