@@ -40,15 +40,11 @@ fn count(c: &world::Column, name: &str) -> usize {
 impl App {
     pub(crate) fn terrain_view_start(&mut self) -> Result<(), String> {
         let Some(test) = self.args.ui_test.clone() else { return Ok(()) };
-        let play = test == "terrain-play:vanilla";
-        let Some(kind) = test.strip_prefix("terrain:").or(play.then_some("plains")) else { return Ok(()) };
+        let Some(kind) = test.strip_prefix("terrain:") else { return Ok(()) };
         if self.args.start.is_some() {
             return Ok(());
         }
-        let (mut at, yaw, pitch) = find(self.streamer.terrain(), kind)?;
-        if play {
-            at.y -= UP; // 试玩要站在地上
-        }
+        let (at, yaw, pitch) = find(self.streamer.terrain(), kind)?;
         println!("原版地形 {kind}：种子 {}，站在 {:.0} {:.0} {:.0}，朝向 {yaw} {pitch}", self.seed, at.x, at.y, at.z);
         self.camera.game.place(at, yaw, pitch);
         Ok(())

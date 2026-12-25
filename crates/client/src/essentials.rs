@@ -116,6 +116,13 @@ impl crate::App {
         }
     }
 
+    /// 去世界出生点；没有世界出生点的去原点，落在地面上。
+    fn to_world_spawn(&mut self) -> bool {
+        let g = &self.camera.game;
+        let (at, y) = (g.home(), g.world_spawn.map(|p| p.y as f64));
+        self.travel(SPAWN, at.x, y, at.z, None)
+    }
+
     /// WarmupCooldownTeleporter.teleport（预热 0 秒）。to = None：落在地面上。
     fn travel(&mut self, kind: usize, x: f64, y: Option<f64>, z: f64, look: Option<(f32, f32)>) -> bool {
         if let Some(t) = self.camera.game.ess.last[kind] {
@@ -197,10 +204,10 @@ impl crate::App {
                 None => self.ftb("ftbessentials.teleport.history_empty", &[], RED),
                 Some(s) => _ = self.go_spot(BACK, &s),
             },
-            "spawn" => _ = self.travel(SPAWN, 0.5, None, 0.5, None),
+            "spawn" => _ = self.to_world_spawn(),
             "playerspawn" => match self.camera.game.spawn {
                 Some((p, yaw)) => _ = self.travel(SPAWN, p.x as f64 + 0.5, Some(p.y as f64 + 0.6), p.z as f64 + 0.5, Some((yaw, 0.0))),
-                None => _ = self.travel(SPAWN, 0.5, None, 0.5, None),
+                None => _ = self.to_world_spawn(),
             },
             "home" => {
                 let n = named("home");

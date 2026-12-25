@@ -191,6 +191,11 @@ impl ChunkGenerator {
         &self.settings
     }
 
+    /// 出生区块：离原点近、气候合适的地方。
+    pub fn origin(&self) -> (i32, i32) {
+        crate::spawn::origin(&self.state, &self.settings.spawn_target)
+    }
+
     /// 地形密度，大于 0 的是石头。给 `surface.rs` 用。
     pub(crate) fn sample_density(&self, context: &mut SamplerContext, output: &mut [f32], volume: &DensityVolume) {
         self.final_density.sample_volume(context, output, volume);
