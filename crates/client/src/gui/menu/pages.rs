@@ -18,7 +18,7 @@ const GRAY: u32 = 0xFFA0_A0A0;
 
 impl B<'_> {
     fn add(&mut self, id: Do, kind: Kind, label: String, x: f32, y: f32, w: f32, h: f32) -> &mut Widget {
-        self.out.push(Widget { id, kind, label, r: [x.floor(), y.floor(), w, h], active: true, tip: None, list: self.list.is_some(), value: 0.0 });
+        self.out.push(Widget { id, kind, label, r: [x.floor(), y.floor(), w, h], active: true, tip: None, list: self.list.is_some(), value: 0.0, aux: String::new() });
         self.out.last_mut().unwrap()
     }
 
@@ -82,6 +82,13 @@ impl B<'_> {
                     }
                     y += list.len().div_ceil(2) as f32 * 25.0;
                 }
+                Row::Pack(ready) => {
+                    // 「光影包」让出右边一块给「选项」（shaderpack-options 的 design.md D4）
+                    self.opt(Opt::ShaderPack, cx - 155.0, y + 2.0, 232.0);
+                    let b = self.add(Do::Open(Page::PackOptions), Kind::Button, "选项…".into(), cx + 82.0, y + 2.0, 73.0, 20.0);
+                    (b.active, b.tip) = (ready.is_ok(), ready.err().map(str::to_string));
+                    y += 25.0;
+                }
                 Row::Buttons(list) => {
                     for (k, &(id, key, active)) in list.iter().enumerate() {
                         let w = if list.len() == 1 { 310.0 } else { 150.0 };
@@ -107,6 +114,18 @@ enum Row<'a> {
     Big(Opt),
     Small(&'a [Opt]),
     Buttons(&'a [(Do, &'static str, bool)]),
+    /// 「光影包」和旁边的「选项」；不能点时是原因。
+    Pack(Result<(), &'static str>),
+}
+
+/// 光影包的「选项」现在能不能点。
+fn pack_ready(o: &Options) -> Result<(), &'static str> {
+    match (crate::shaderpacks::current(), &o.shader_pack) {
+        (Some(p), _) if p.options.defs.is_empty() => Err("这个光影包没有选项。"),
+        (Some(_), _) => Ok(()),
+        (None, Some(_)) => Err("光影包还没读好。"),
+        (None, None) => Err("先选一个光影包。"),
+    }
 }
 
 impl Menu {
@@ -198,7 +217,7 @@ impl Menu {
                 use Opt::*;
                 b.options(&[
                     Row::Buttons(&[(Do::ShaderPanel, "光影设置…", self.in_world)]),
-                    Row::Big(ShaderPack),
+                    Row::Pack(pack_ready(o)),
                     Row::Header("options.video.display.header"),
                     Row::Small(&[FramerateLimit, Vsync, InactivityFps, GuiScale, Fullscreen, Gamma]),
                     Row::Header("options.video.quality.header"),
@@ -212,6 +231,74 @@ impl Menu {
                 {
                     b.tip = Some("进入世界后才能调光影。".into());
                 }
+            }
+            Page::PackOptions => {
+                use shaderpack::menu::{Cell, Control};
+                b.text("光影包选项".into(), cx, 12.0, WHITE, Align::Center);
+                // 页脚要在开始列表之前摆，不然会算成列表里的、跟着滚
+                b.button(Do::Back, "gui.done", cx - 154.0, h - 27.0, 100.0);
+                b.add(Do::PackApply, Kind::Button, "应用".into(), cx - 50.0, h - 27.0, 100.0, 20.0).active = !self.pack_edits.is_empty();
+                b.button(Do::PackCancel, "gui.cancel", cx + 54.0, h - 27.0, 100.0);
+                // 行宽、格子的位置照 Iris ShaderPackOptionList.getRowWidth、ElementRowEntry.extractContent
+                let rw = 400f32.min(w - 12.0);
+                let x0 = (cx - rw / 2.0).floor();
+                b.begin_list(33.0, 33.0, rw, 12.0);
+                let mut y = 37.0;
+                match self.pack_view(o) {
+                    None => {
+                        b.text("没有正在用的光影包。".into(), cx, y + 6.0, GRAY, Align::Center);
+                        y += 24.0;
+                    }
+                    Some((_, view)) => {
+                        // 标题栏：返回、这一屏的名字、重置（HeaderEntry）
+                        if view.back {
+                            b.add(Do::PackBack, Kind::Button, "< 返回".into(), x0, y, 50.0, 16.0);
+                        }
+                        b.text(view.title.clone(), cx, y + 4.0, WHITE, Align::Center);
+                        b.add(Do::PackReset, Kind::Button, "重置".into(), x0 + rw - 45.0, y, 42.0, 16.0).tip = Some("按住 Shift 点：这个光影包的全部选项回到默认值。".into());
+                        y += 24.0;
+                        let n = view.columns as usize;
+                        let cw = (rw - 2.0 * (n as f32 - 1.0) - 3.0) / n as f32;
+                        const WHITE_TEXT: u32 = 0xFFFF_FFFF;
+                        for (k, cell) in view.cells.iter().enumerate() {
+                            let (x, cy) = (x0 + ((cw + 2.0) * (k % n) as f32).floor(), y + (k / n) as f32 * 24.0);
+                            let tip = |label: &str, comment: &Option<String>| comment.as_ref().map(|c| format!("{label}\n{c}"));
+                            let plain = PackLook { name: WHITE_TEXT, value: WHITE_TEXT, min: 0.0, slider: false, knob: -1.0, link: false };
+                            let (label, aux, look, tip) = match cell {
+                                Cell::Empty => continue,
+                                Cell::Link { label, comment, .. } => (label.clone(), String::new(), PackLook { link: true, ..plain }, tip(label, comment)),
+                                Cell::Profile { label, comment } => {
+                                    let look = PackLook { value: if label.is_some() { WHITE_TEXT } else { 0xFFFF_FF55 }, min: -1.0, ..plain };
+                                    ("预设: ".into(), label.clone().unwrap_or_else(|| "自定义".into()), look, tip("预设", comment))
+                                }
+                                Cell::Option(c) => {
+                                    // 改了没应用的名字标成橙色；开关不是默认值时开绿关红；取值是蓝的（Iris 的颜色）
+                                    let name = if c.modified { 0xFFFF_C94A } else { WHITE_TEXT };
+                                    let (aux, look) = match &c.control {
+                                        Control::Bool(on) => {
+                                            let value = match (c.default, on) {
+                                                (true, _) => WHITE_TEXT,
+                                                (_, true) => 0xFF55_FF55,
+                                                (_, false) => 0xFFFF_5555,
+                                            };
+                                            (if *on { "开" } else { "关" }.to_string(), PackLook { name, value, min: 28.0, ..plain })
+                                        }
+                                        Control::List { text } => (text.clone(), PackLook { name, value: 0xFF66_88FF, ..plain }),
+                                        Control::Slider { text, index, count } => {
+                                            let knob = index.map_or(-1.0, |i| i as f32 / (*count as f32 - 1.0).max(1.0));
+                                            (text.clone(), PackLook { name, value: 0xFF66_88FF, min: 35.0, slider: true, knob, ..plain })
+                                        }
+                                    };
+                                    (format!("{}: ", c.label), aux, look, tip(&c.label, &c.comment))
+                                }
+                            };
+                            let wd = b.add(Do::PackCell(k as u16), Kind::Pack(look), label, x, cy, cw.floor(), 20.0);
+                            (wd.aux, wd.tip) = (aux, tip);
+                        }
+                        y += view.rows().count() as f32 * 24.0;
+                    }
+                }
+                b.end_list(y);
             }
             Page::Mods => {
                 b.frame("模组");

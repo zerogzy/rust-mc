@@ -5,6 +5,10 @@
 //!   `test` 是仓库里自己写的小包（`crates/shaderpack/tests/data/测试包`），截图存好以后照 [`check`] 断言像素，不对就以退出码 1 退出。
 //!   另两个从 `run/shaderpacks/` 读。
 //! - `--ui-test shaderpack:switch`：运行中换包：没选 → Derivative → 有语法错误的包 → 测试包 → 关掉，量后台编译时每帧多久。
+//! - `--ui-test shaderpack:options[:apply|cancel]`（openspec shaderpack-options）：测试包复制到临时目录，走真实输入点进选项界面。
+//!   不带场景：界面开着截一张。`apply`：点「上半边反色」、应用、等换上、回到世界截一张，断言换上之前画面照画、换上以后上面变了。
+//!   `cancel`：点了以后取消，断言画面和选项文件都没变。
+//! - `--ui-test shaderpack:<包>:options`：真的包，点进选项界面截一张（不改它的选项）。
 //!
 //! 前面的参数（`--time`、`--start`、`--size` 等）照样能改。
 
@@ -37,6 +41,16 @@ pub(crate) fn prepare(a: &mut Args) {
     match pack {
         "switch" => return,
         "test" => a.shaderpack = Some(TEST_PACK.into()),
+        "options" => {
+            // 选项文件写在包的旁边，不能写进仓库：复制一份出来用
+            let to = options_dir().join("测试包");
+            let _ = std::fs::remove_dir_all(options_dir());
+            if let Err(e) = copy_dir(std::path::Path::new(TEST_PACK), &to) {
+                eprintln!("光影包视图：测试包复制不出来：{e}");
+                std::process::exit(1);
+            }
+            a.shaderpack = Some(to.to_string_lossy().into_owned());
+        }
         "derivative" => a.shaderpack = Some("Derivative".into()),
         "iterationt" => a.shaderpack = Some("iterationT".into()),
         other => a.shaderpack = Some(other.into()),
@@ -47,17 +61,18 @@ pub(crate) fn prepare(a: &mut Args) {
         a.lod.get_or_insert(5);
     }
     // 屋里的在平地上盖一间；测试包要固定的画面，也用平地
-    if scene == "sea" || pack != "test" && !matches!(scene, "indoor" | "dig") {
+    if scene == "sea" || !matches!(pack, "test" | "options") && !matches!(scene, "indoor" | "dig") {
         a.world_preset.get_or_insert(terrain_view::PRESET.into());
     }
 }
 
 /// 截图前等多少刻：这些包把前面的帧累起来降噪，iterationT 开头还有几秒大字。
 pub(crate) fn shot_after(test: Option<&str>) -> Option<u64> {
-    let (pack, _) = split(test?)?;
+    let (pack, scene) = split(test?)?;
     Some(match pack {
+        _ if scene == "options" => u64::MAX,
         "test" => 60,
-        "switch" => u64::MAX,
+        "switch" | "options" => u64::MAX,
         _ => 260,
     })
 }
@@ -103,8 +118,11 @@ impl App {
     pub(crate) fn shader_view_start(&mut self) -> Result<(), String> {
         let Some(test) = self.args.ui_test.clone() else { return Ok(()) };
         let Some((pack, scene)) = split(&test) else { return Ok(()) };
-        if !["day", "night", "water", "indoor", "dig", "far", "sea"].contains(&scene) {
-            return Err(format!("不认得场景 {scene}（只有 day、night、water、indoor、dig、far、sea）"));
+        if pack == "options" {
+            return if ["day", "apply", "cancel"].contains(&scene) { Ok(()) } else { Err(format!("shaderpack:options 后面只能跟 apply、cancel，不认得 {scene}")) };
+        }
+        if !["day", "night", "water", "indoor", "dig", "far", "sea", "options"].contains(&scene) {
+            return Err(format!("不认得场景 {scene}（只有 day、night、water、indoor、dig、far、sea、options）"));
         }
         if (pack, scene) == ("test", "far") && self.args.start.is_none() {
             // 平地上空，看得见近处、远景、天空和它们的交界
@@ -145,7 +163,10 @@ impl App {
         if pack == "test" && matches!(scene, "far" | "sea") {
             return;
         }
-        if pack == "test" {
+        if pack == "options" || scene == "options" {
+            self.options_play = Some(OptionsPlay { step: 0, wait: 40, last: Instant::now(), idle: 0.0, busy: 0.0, old_frames: 0, dropped: 0, waited: 0, errors: 0 });
+        }
+        if matches!(pack, "test" | "options") {
             // 正前方（朝南）3 到 9 格一池水，低头看着池子中间
             let water = block(&["water"]);
             for x in -3..=3 {
@@ -263,6 +284,9 @@ impl App {
         let wrong = match self.args.ui_test.as_deref().and_then(split) {
             Some(("test", "day")) => check(shot),
             Some(("test", scene @ ("far" | "sea"))) => check_far(shot, scene == "sea"),
+            // 取消：和没动过一样；应用：上面三成反过来了，别处不变
+            Some(("options", "cancel")) => check(shot),
+            Some(("options", "apply")) => check_with_sky(shot, [51, 255, 51]),
             _ => return true,
         };
         wrong.iter().for_each(|w| eprintln!("测试包的画面不对：{w}"));
@@ -338,8 +362,200 @@ fn check_far(s: &gfx::Shot, sea: bool) -> Vec<String> {
     out
 }
 
+/// 选项视图用的那份测试包放在哪（一个进程一个，退出时删）。
+fn options_dir() -> PathBuf {
+    std::env::temp_dir().join(format!("rmc-test-{}-pack-options", std::process::id()))
+}
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let to = to.join(e.file_name());
+        if e.file_type()?.is_dir() { copy_dir(&e.path(), &to)? } else { std::fs::copy(e.path(), &to).map(|_| ())? }
+    }
+    Ok(())
+}
+
+/// 选项视图走到哪一步。
+pub(crate) struct OptionsPlay {
+    step: u32,
+    /// 还要等几帧再走下一步
+    wait: u32,
+    last: Instant,
+    /// 点应用以前、后台在编的时候，最长的一帧（毫秒）
+    idle: f32,
+    busy: f32,
+    /// 后台在编的时候画了几帧（用的还是原来那套管线）
+    old_frames: u32,
+    /// 后台在编的时候有几帧掉回了内置的画法
+    dropped: u32,
+    /// 第 0 步等了几帧
+    waited: u32,
+    pub(crate) errors: u32,
+}
+
+impl Drop for OptionsPlay {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(options_dir());
+    }
+}
+
+/// 测试包主屏上「上半边反色」那一格（`screen = <profile> INVERT_TOP …`）。
+const INVERT: u16 = 1;
+
+impl App {
+    /// 每帧调：选项视图走一步。点、按都照窗口事件走。
+    pub(crate) fn options_play_frame(&mut self, el: &winit::event_loop::ActiveEventLoop) {
+        let Some(mut p) = self.options_play.take() else { return };
+        let ms = p.last.elapsed().as_secs_f32() * 1000.0;
+        p.last = Instant::now();
+        let busy = self.packs.busy();
+        match p.step {
+            0 => p.waited += 1,
+            2..=5 => p.idle = p.idle.max(ms),
+            6 if busy => {
+                p.busy = p.busy.max(ms);
+                // 后台在编的时候画面用的还是原来那个包，没有掉回内置的画法
+                if self.renderer.as_ref().is_some_and(|r| r.pack_name().is_some()) {
+                    p.old_frames += 1;
+                } else {
+                    p.dropped += 1;
+                }
+            }
+            _ => {}
+        }
+        if p.wait > 0 {
+            p.wait -= 1;
+        } else if p.step != u32::MAX && !self.shot_asked {
+            match self.options_play_step(el, &p) {
+                Ok(true) => (p.step, p.wait) = (p.step + 1, 12),
+                Ok(false) => {}
+                Err(e) => {
+                    eprintln!("选项视图第 {} 步：{e}", p.step);
+                    p.errors += 1;
+                    p.step = u32::MAX;
+                    self.shot_asked = true;
+                    if let Some(r) = &mut self.renderer {
+                        r.want_shot();
+                    }
+                }
+            }
+        }
+        self.options_play = Some(p);
+    }
+
+    /// 走一步；返回假是这一步还要等。
+    fn options_play_step(&mut self, el: &winit::event_loop::ActiveEventLoop, p: &OptionsPlay) -> Result<bool, String> {
+        use crate::gui::menu::{Do, Page};
+        // 别的包（`shaderpack:<包>:options`）只打开界面截一张
+        let scene = self.args.ui_test.as_deref().and_then(split).map_or("day", |s| if s.0 == "options" { s.1 } else { "day" }).to_string();
+        let file = options_dir().join("测试包.txt");
+        let page = self.menu.as_ref().map(|m| m.page());
+        let loaded = !self.packs.busy() && self.streamer.settled() && self.renderer.as_ref().is_some_and(|r| r.pack_name().is_some());
+        let on = |want: Page| if page == Some(want) { Ok(()) } else { Err(format!("应该在 {want:?}，实际是 {page:?}")) };
+        match p.step {
+            0 => {
+                if !loaded {
+                    // 包用不了（没有这个包、编不过）就别等到超时
+                    return if !self.packs.busy() && p.waited > 600 { Err("光影包没有换上".into()) } else { Ok(false) };
+                }
+                self.pause();
+            }
+            1 => self.click_do(el, Do::Open(Page::Options))?,
+            2 => self.click_do(el, Do::Open(Page::Video))?,
+            3 => self.click_do(el, Do::Open(Page::PackOptions))?,
+            4 => {
+                on(Page::PackOptions)?;
+                if scene == "day" {
+                    // 鼠标还停在刚点过的地方，挪开，提示框别挡着格子
+                    use winit::application::ApplicationHandler;
+                    use winit::event::{DeviceId, WindowEvent};
+                    let position = winit::dpi::PhysicalPosition::new(2.0, 2.0);
+                    self.window_event(el, winit::window::WindowId::dummy(), WindowEvent::CursorMoved { device_id: DeviceId::dummy(), position });
+                    return Ok(true);
+                }
+                self.click_do(el, Do::PackCell(INVERT))?;
+            }
+            5 => match scene.as_str() {
+                "day" => {
+                    self.shot_asked = true;
+                    self.renderer.as_mut().ok_or("没有渲染器")?.want_shot();
+                    // 截了就不往下走了（要了截图以后不再进这里）
+                    return Ok(false);
+                }
+                "apply" => {
+                    if file.exists() || self.packs.busy() {
+                        return Err("还没点应用，选项文件就写了或者包就在重编".into());
+                    }
+                    self.click_do(el, Do::PackApply)?;
+                    if !self.packs.busy() {
+                        return Err("点了应用，包没有开始重编".into());
+                    }
+                }
+                _ => self.click_do(el, Do::PackCancel)?,
+            },
+            6 => {
+                if !loaded {
+                    return Ok(false);
+                }
+                let saved = shaderpack::options::read_config(&file).unwrap_or_default();
+                if scene == "apply" {
+                    println!("选项视图：平时最长一帧 {:.1} 毫秒，重编时画了 {} 帧、最长一帧 {:.1} 毫秒，选项文件 {saved:?}", p.idle, p.old_frames, p.busy);
+                    let limit = (p.idle * SLOWER).max(ALLOWED);
+                    if p.old_frames < 2 {
+                        return Err(format!("重编的时候只画了 {} 帧，画面没有接着画", p.old_frames));
+                    }
+                    if p.dropped > 0 {
+                        return Err(format!("重编的时候有 {} 帧掉回了内置的画法", p.dropped));
+                    }
+                    if p.busy > limit {
+                        return Err(format!("重编时有一帧 {:.1} 毫秒，超过 {limit:.0}", p.busy));
+                    }
+                    if saved.get("INVERT_TOP").map(String::as_str) != Some("true") || saved.len() != 1 {
+                        return Err(format!("选项文件里应该只有 INVERT_TOP=true，实际是 {saved:?}"));
+                    }
+                    on(Page::PackOptions)?;
+                } else {
+                    on(Page::Video)?;
+                    if file.exists() {
+                        return Err(format!("取消以后不该有选项文件，实际是 {saved:?}"));
+                    }
+                    println!("选项视图：取消以后没有选项文件，包没有重编");
+                }
+            }
+            // 一层一层退回世界
+            7 => match page {
+                None => {}
+                Some(Page::Pause) => {
+                    self.click_do(el, Do::Resume)?;
+                    return Ok(false);
+                }
+                Some(_) => {
+                    self.click_do(el, Do::Back)?;
+                    return Ok(false);
+                }
+            },
+            8 => {
+                if self.packs.busy() {
+                    return Err("退出界面的时候包又重编了一次".into());
+                }
+                self.shot_asked = true;
+                self.renderer.as_mut().ok_or("没有渲染器")?.want_shot();
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+}
+
 /// 测试包（`final.fsh`）下面一条的七个色块，和池子、草地、天空。
 fn check(s: &gfx::Shot) -> Vec<String> {
+    check_with_sky(s, [204, 0, 204])
+}
+
+/// `sky`：天空该是什么颜色（开了「上半边反色」是反过来的）。
+fn check_with_sky(s: &gfx::Shot, sky: [u8; 3]) -> Vec<String> {
     let want: [(&str, f32, f32, [u8; 3]); 10] = [
         ("prepare、deferred、composite 依次写的目标", 0.5 / 7.0, 0.95, [255, 128, 64]),
         ("不清除的目标累加", 1.5 / 7.0, 0.95, [255, 0, 0]),
@@ -351,7 +567,7 @@ fn check(s: &gfx::Shot) -> Vec<String> {
         // 池子在正前方，避开正中间的准星
         ("水面", 0.53, 0.55, [0, 0, 204]),
         ("草方块", 0.05, 0.85, [0, 204, 0]),
-        ("天空", 0.5, 0.05, [204, 0, 204]),
+        ("天空", 0.5, 0.05, sky),
     ];
     let mut out = Vec::new();
     for (what, x, y, c) in want {

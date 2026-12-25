@@ -114,7 +114,7 @@ impl App {
         at.map(|i| Do::ModConfig(i as u16)).ok_or("Mouse Tweaks 没有登记设置界面".into())
     }
 
-    fn click_do(&mut self, el: &ActiveEventLoop, id: Do) -> Result<(), String> {
+    pub(crate) fn click_do(&mut self, el: &ActiveEventLoop, id: Do) -> Result<(), String> {
         let (Some(m), Some(g)) = (self.menu.as_mut(), self.gui.as_mut()) else { return Err("菜单没开着".into()) };
         let (x, y) = m.center_of(g, &self.options, id).ok_or_else(|| format!("菜单里没有 {id:?}"))?;
         self.click_at(el, x, y);
