@@ -61,4 +61,4 @@
 ## 9. 收尾
 
 - [x] 9.1 自查，写 `review.md`、`debt.md`、`summary.md`（视图怎么跑、数字、和原版不一样的、要用户定的事、缺的方块清单）。
-- [ ] 9.2 合 origin/main，推分支跑 CI，本机 `pwsh tools/ci/test.ps1 -Local`（新的读本机 jar 的测试登记进清单），两半在同一个提交上通过；归档、合回。
+- [x] 9.2 合 origin/main，推分支跑 CI，本机 `pwsh tools/ci/test.ps1 -Local`（新的读本机 jar 的测试登记进清单），两半在同一个提交上通过；归档、合回。
