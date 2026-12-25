@@ -235,6 +235,18 @@ public class Dump {
             }
         }
     }
+    /** 一行一个方块：id|哈希。沿 z 翻（LEFT_RIGHT）、沿 x 翻（FRONT_BACK）依次把每个状态翻成第几个状态，各占一行。 */
+    static void mirrors() throws Exception {
+        try (PrintWriter w = open(out, "mirror.txt")) {
+            for (Block b : BuiltInRegistries.BLOCK) {
+                List<BlockState> states = b.getStateDefinition().getPossibleStates();
+                Hash h = new Hash();
+                for (net.minecraft.world.level.block.Mirror m : new net.minecraft.world.level.block.Mirror[]{net.minecraft.world.level.block.Mirror.LEFT_RIGHT, net.minecraft.world.level.block.Mirror.FRONT_BACK})
+                    for (BlockState s : states) h.line("" + states.indexOf(s.mirror(m)));
+                w.println(BuiltInRegistries.BLOCK.getKey(b) + "|" + h);
+            }
+        }
+    }
     static <T extends Comparable<T>> int index(BlockState s, Property<T> p) { return p.getPossibleValues().indexOf(s.getValue(p)); }
     static <T extends Comparable<T>> String names(Property<T> p) { return p.getPossibleValues().stream().map(p::getName).collect(Collectors.joining(",")); }
 
@@ -546,6 +558,7 @@ public class Dump {
             load(List.of(vanilla(), dir("test", Path.of(a[0])), dir("katters", zip.getPath("/"))), tmp);
             Predicate<String> test = s -> s.startsWith("t:"), jars = s -> !s.startsWith("t:");
             blocks();
+            mirrors();
             randoms();
             beard();
             try (PrintWriter w = open(out, "pack.txt"); PrintWriter d = open(detail, "pack.txt")) {
