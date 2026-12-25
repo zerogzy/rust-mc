@@ -35,6 +35,8 @@ pub struct TestHost {
     pub world_spawn: Option<(IVec3, f32, f32)>,
     /// `spawnpoint` 定的玩家重生点（强制的）。
     pub respawn: Option<(IVec3, f32, f32)>,
+    /// 命令问结构时用的地形；默认没有。
+    pub terrain: Option<std::sync::Arc<world::terrain_gen::Terrain>>,
 }
 
 impl Default for CommandGame {
@@ -51,7 +53,7 @@ impl CommandGame {
         let rules = RulesDir::new();
         let game = Game::new(&[], rules.path()).expect("建不了测试世界");
         let commands = Commands::new(Some(datapacks.clone()), &game.hooks);
-        Self { commands, host: TestHost { game, items: [None; MAIN_SLOTS], chat: Vec::new(), titles: Vec::new(), world_spawn: None, respawn: None }, datapacks, _rules: rules }
+        Self { commands, host: TestHost { game, items: [None; MAIN_SLOTS], chat: Vec::new(), titles: Vec::new(), world_spawn: None, respawn: None, terrain: None }, datapacks, _rules: rules }
     }
 
     /// 玩家以 2 级权限执行一行（不带斜杠）。
@@ -179,6 +181,9 @@ impl Host for TestHost {
     }
     fn view(&self) -> &dyn View {
         &self.game.world
+    }
+    fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
+        self.terrain.as_deref()
     }
     fn player(&self) -> &Player {
         &self.game.player

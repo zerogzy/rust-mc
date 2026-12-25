@@ -35,7 +35,7 @@ pub fn section<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
 
 /// 原版 26.3 的全部方块（`blocks.txt`）。
 pub fn block_table() -> BlockTable {
-    BlockTable::new(block_lines().into_iter().map(|b| b.def).collect()).unwrap()
+    BlockTable::vanilla().clone()
 }
 
 pub struct BlockLine {
@@ -44,33 +44,17 @@ pub struct BlockLine {
     pub rotation_hash: String,
 }
 
+/// 方块表逐行的内容，解析用 `BlockDef::parse_line`（和 `BlockTable::vanilla()` 同一份）。
 pub fn block_lines() -> Vec<BlockLine> {
-    let flags = |text: &str, n: usize| -> Vec<bool> {
-        if text.len() == 1 {
-            vec![text == "1"; n]
-        } else {
-            assert_eq!(text.len(), n);
-            text.chars().map(|c| c == '1').collect()
-        }
-    };
-    dump("blocks.txt")
+    // 方块表在 src/ 里（非测试代码也要用），别的导出数据在 tests/data/
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/blocks.txt");
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("读不了 {}：{e}", path.display()))
+        .replace('\r', "")
         .lines()
         .map(|line| {
-            let f: Vec<&str> = line.split('|').collect();
-            assert_eq!(f.len(), 6, "{line}");
-            let properties: Vec<(String, Vec<String>)> = f[1]
-                .split(';')
-                .filter(|p| !p.is_empty())
-                .map(|p| {
-                    let (name, values) = p.split_once('=').unwrap();
-                    (name.to_string(), values.split(',').map(String::from).collect())
-                })
-                .collect();
-            let states = properties.iter().map(|p| p.1.len()).product::<usize>();
-            BlockLine {
-                def: BlockDef { id: f[0].into(), properties, default: f[2].parse().unwrap(), collision_full: flags(f[3], states), shape_full: flags(f[4], states) },
-                rotation_hash: f[5].into(),
-            }
+            let (def, rotation_hash) = BlockDef::parse_line(line).unwrap();
+            BlockLine { def, rotation_hash: rotation_hash.into() }
         })
         .collect()
 }

@@ -47,6 +47,11 @@ impl Pack {
         self.files.iter().filter_map(|n| Some((parse(n)?, n.as_str()))).collect()
     }
 
+    /// 包里有没有结构集（`worldgen/structure_set`）。只看文件名，不读文件。
+    pub fn has_structure_sets(&self) -> bool {
+        !self.list("worldgen/structure_set", "json").is_empty()
+    }
+
     pub(crate) fn read(&self, name: &str) -> Result<Vec<u8>, String> {
         let mut out = Vec::new();
         let n = match &self.source {

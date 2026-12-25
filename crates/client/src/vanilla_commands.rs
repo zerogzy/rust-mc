@@ -98,6 +98,9 @@ impl<W: EditWorld> Host for Game<'_, W> {
     fn view(&self) -> &dyn View {
         &self.w
     }
+    fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
+        self.w.0.terrain()
+    }
     fn player(&self) -> &Player {
         &self.c.game.player
     }

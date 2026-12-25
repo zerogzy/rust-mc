@@ -1,0 +1,574 @@
+//! 数据包和模组 jar 里的拼图式结构（openspec 变更 terrain-structures，design.md D2～D5、D7、D9）。
+//!
+//! 原版地形有两层：没结构的（`super` 里原来那一套）和有结构的（这里）。有结构的一层 = 地形的密度加上 `Beardifier`、
+//! 写进结构的方块、再在上面装饰。碰不到结构的区块两层是同一份，直接用没结构那层的。
+//!
+//! 起点照 26.3 `ChunkGenerator.createStructures`，放进区块照 `StructureStart.placeInChunk`。和原版不一样的
+//! （design.md D4）：结构的方块全部先于地物写；`list` 里的地物不放；含水、方块实体的数据不做；引擎没有的方块不写。
+
+use super::NoiseBasedChunkGenerator as Gen;
+use super::cache::Cache;
+use super::decor::{Lists, Write, column_writes};
+use super::known_block;
+use crate::generator::{Baked, Mob, Placed};
+use crate::height::cell;
+use crate::{AIR, BlockId};
+use levelgen::SamplerContext;
+use levelgen::feature::{FeatureChunk, State};
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use structure::placement::{Rings, ring_cache};
+use structure::{
+    Beardifier, BlockPos, BlockTable, BoundingBox, ChunkGeneratorStructureState, ChunkPos, Heightmap, Pack, PiecePart, StructureData, StructurePlacement, StructureStart, Terrain,
+    WorldView,
+};
+
+/// 一个结构的起点管到周围几个区块（原版 `StructureStart` 的引用只记到 8 个区块远，再远的那部分不放）。
+pub(super) const REACH: i32 = 8;
+
+/// 起点按 16×16 个区块一片留着。
+const REGION: i32 = 4;
+
+/// 读好的结构数据和启用的结构集。
+pub(super) struct Loaded {
+    data: StructureData,
+    /// 启用的结构集，照注册表的次序。官方 jar 定义的不启用。
+    sets: Vec<String>,
+    /// 结构 → (生成步骤, 注册表里第几个)：放进区块的先后。
+    rank: HashMap<Arc<str>, (u8, usize)>,
+}
+
+/// 读官方 jar 和 `packs` 里的结构。同一组路径一个进程里只读一次。没有启用的结构集时给 `None`。
+pub(super) fn load(jar: &Path, packs: &[PathBuf]) -> Option<Arc<Loaded>> {
+    if packs.is_empty() {
+        return None;
+    }
+    type Key = (PathBuf, Vec<PathBuf>);
+    static LOADED: Mutex<Option<(Key, Option<Arc<Loaded>>)>> = Mutex::new(None);
+    let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((k, l)) = &*loaded
+        && k.0 == jar
+        && k.1 == packs
+    {
+        return l.clone();
+    }
+    let load = || {
+        let mut opened = Vec::new();
+        for p in packs {
+            match Pack::open(p) {
+                Ok(pack) => opened.push(pack),
+                Err(e) => crate::log::warn(e),
+            }
+        }
+        // 没有一个包带结构集（装的模组多半这样）：官方 jar 的结构数据也不用读
+        if !opened.iter().any(|p| p.has_structure_sets()) {
+            return None;
+        }
+        // 官方 jar 排第一个：包里的池会用到它的模板和处理器
+        match Pack::open(jar) {
+            Ok(pack) => opened.insert(0, pack),
+            Err(e) => {
+                crate::log::warn(format!("{e}，不读结构"));
+                return None;
+            }
+        }
+        Some(StructureData::load(BlockTable::vanilla().clone(), opened))
+    };
+    let Some(data) = load() else {
+        *loaded = Some(((jar.to_owned(), packs.to_owned()), None));
+        return None;
+    };
+    for w in data.warnings() {
+        crate::log::warn_once(format!("结构数据：{w}"));
+    }
+    let sets: Vec<String> = data.structure_set_ids().into_iter().filter(|id| data.structure_set_source(id) != Some(0)).map(String::from).collect();
+    let rank = data.all_structure_ids().into_iter().enumerate().filter_map(|(i, id)| data.structure(id).map(|s| (Arc::from(id), (s.step, i)))).collect();
+    let out = (!sets.is_empty()).then(|| Arc::new(Loaded { data, sets, rank }));
+    *loaded = Some(((jar.to_owned(), packs.to_owned()), out.clone()));
+    out
+}
+
+/// 有结构那一层里，一个碰到结构的区块。
+struct Built {
+    chunk: Arc<FeatureChunk>,
+    mobs: Vec<Mob>,
+}
+
+pub(super) struct Structures {
+    loaded: Arc<Loaded>,
+    rings: Rings,
+    /// 维度的原点，只有 `dimension_origin` 的结构集用；第一次用到时算（要找出生点）。
+    origin: OnceLock<ChunkPos>,
+    /// 每片（16×16 个区块）里的全部起点。
+    regions: Cache<Vec<Arc<StructureStart>>>,
+    built: Cache<Built>,
+    lists: Cache<Lists>,
+    /// 结构的方块状态 → 地形用的方块状态的编号，第一次碰到时查。
+    states: Vec<AtomicU32>,
+    /// 反过来。
+    back: Vec<AtomicU32>,
+    all: Vec<State>,
+    /// 没放的东西：引擎没有的方块（按方块名）、`list` 里的地物（`地物 <名字>`），各多少次。
+    skipped: Mutex<BTreeMap<String, u64>>,
+}
+
+const UNKNOWN: u32 = u32::MAX;
+const SKIP: u32 = u32::MAX - 1;
+
+/// 结构拼接时看到的地形：没有结构的那一层（原版算高度时 `Beardifier` 是空的）。
+struct Land<'a>(&'a Gen);
+
+impl Terrain for Land<'_> {
+    fn first_free_height(&self, x: i32, z: i32, heightmap: Heightmap) -> i32 {
+        let (floor, surface) = self.0.noise.base_heights(&mut SamplerContext::cached(), x, z);
+        match heightmap {
+            Heightmap::OceanFloorWg | Heightmap::OceanFloor => floor,
+            _ => surface,
+        }
+    }
+    fn min_y(&self) -> i32 {
+        self.0.height.min_y()
+    }
+    fn height(&self) -> i32 {
+        self.0.height.height()
+    }
+    fn sea_level(&self) -> i32 {
+        self.0.sea_level
+    }
+    fn biome(&self, quart_x: i32, quart_y: i32, quart_z: i32) -> &str {
+        self.0.noise.noise_biome(quart_x, quart_y, quart_z).name()
+    }
+}
+
+/// 处理器读的世界：正在写的这个区块。区块以外的当作空气（处理器只处理落在这个区块里的方块，读的也是那一格）。
+struct View<'a> {
+    s: &'a Structures,
+    chunk: &'a FeatureChunk,
+    seed: i64,
+}
+
+impl View<'_> {
+    fn inside(&self, x: i32, z: i32) -> bool {
+        [x >> 4, z >> 4] == self.chunk.pos()
+    }
+}
+
+impl WorldView for View<'_> {
+    fn block(&self, pos: BlockPos) -> structure::BlockState {
+        if self.inside(pos.x, pos.z) { self.s.back(self.chunk.get(pos.x, pos.y, pos.z)) } else { self.s.loaded.data.blocks().air() }
+    }
+    fn height(&self, heightmap: Heightmap, x: i32, z: i32) -> i32 {
+        if self.inside(x, z) { self.chunk.surface(heightmap, x, z) } else { self.chunk.band()[0] }
+    }
+    fn seed(&self) -> i64 {
+        self.seed
+    }
+}
+
+/// 命令放结构时处理器读的世界：生成出来的地形（有结构的一层），不看玩家后来的改动。
+struct Whole<'a> {
+    s: &'a Structures,
+    g: &'a Gen,
+}
+
+impl WorldView for Whole<'_> {
+    fn block(&self, pos: BlockPos) -> structure::BlockState {
+        self.s.back(self.s.terrain(self.g, pos.x >> 4, pos.z >> 4).get(pos.x, pos.y, pos.z))
+    }
+    fn height(&self, heightmap: Heightmap, x: i32, z: i32) -> i32 {
+        self.s.terrain(self.g, x >> 4, z >> 4).surface(heightmap, x, z)
+    }
+    fn seed(&self) -> i64 {
+        self.g.seed as i64
+    }
+}
+
+fn nine(cx: i32, cz: i32) -> [(i32, i32); 9] {
+    std::array::from_fn(|i| (cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1))
+}
+
+impl Structures {
+    pub fn new(loaded: Arc<Loaded>) -> Self {
+        let blocks = loaded.data.blocks();
+        let states = (0..blocks.block_count() as u32).map(|b| blocks.state_of(structure::BlockId(b), blocks.state_count(structure::BlockId(b)) - 1).0 + 1).max().unwrap_or(0);
+        let all: Vec<State> = State::all().collect();
+        Self {
+            rings: ring_cache(&loaded.data),
+            origin: OnceLock::new(),
+            regions: Cache::new(1024),
+            built: Cache::new(1024),
+            lists: Cache::new(1024),
+            states: (0..states).map(|_| AtomicU32::new(UNKNOWN)).collect(),
+            back: all.iter().map(|_| AtomicU32::new(UNKNOWN)).collect(),
+            all,
+            skipped: Mutex::new(BTreeMap::new()),
+            loaded,
+        }
+    }
+
+    pub fn data(&self) -> &StructureData {
+        &self.loaded.data
+    }
+
+    /// 启用的结构集，照注册表的次序。
+    pub fn sets(&self) -> &[String] {
+        &self.loaded.sets
+    }
+
+    /// 没放的东西和次数。
+    pub fn skipped(&self) -> Vec<(String, u64)> {
+        self.skipped.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(k, n)| (k.clone(), *n)).collect()
+    }
+
+    fn skip(&self, what: String) {
+        *self.skipped.lock().unwrap_or_else(|e| e.into_inner()).entry(what).or_default() += 1;
+    }
+
+    /// 结构的方块状态 → 地形用的。引擎没有这种方块的给 `None`。
+    fn state(&self, s: structure::BlockState) -> Option<State> {
+        let slot = &self.states[s.0 as usize];
+        let mut known = slot.load(Ordering::Relaxed);
+        if known == UNKNOWN {
+            let text = self.loaded.data.blocks().text(s);
+            let name = text.split_once('[').map_or(&text[..], |(n, _)| n);
+            known = State::by_name(&text).filter(|_| known_block(name)).map_or(SKIP, |st| st.index() as u32);
+            slot.store(known, Ordering::Relaxed);
+        }
+        (known != SKIP).then(|| self.all[known as usize])
+    }
+
+    fn back(&self, s: State) -> structure::BlockState {
+        let slot = &self.back[s.index()];
+        let mut known = slot.load(Ordering::Relaxed);
+        if known == UNKNOWN {
+            let blocks = self.loaded.data.blocks();
+            known = blocks.parse(&s.full_name()).unwrap_or(blocks.air()).0;
+            slot.store(known, Ordering::Relaxed);
+        }
+        structure::BlockState(known)
+    }
+
+    /// 选址的状态。同心环的位置记在 `self.rings` 里，大家共用。
+    pub fn state_for<'a>(&'a self, land: &'a dyn Terrain, g: &Gen) -> ChunkGeneratorStructureState<'a> {
+        let uses_origin = || self.loaded.sets.iter().any(|s| matches!(self.loaded.data.structure_set(s).map(|s| &s.placement), Some(StructurePlacement::DimensionOrigin)));
+        let origin = *self.origin.get_or_init(|| if uses_origin() { ChunkPos::new(g.noise.origin().0, g.noise.origin().1) } else { ChunkPos::new(0, 0) });
+        ChunkGeneratorStructureState::with_rings(&self.loaded.data, land, g.seed as i64, origin, &self.rings)
+    }
+
+    /// 一片里的全部起点，按区块 (z, x)、再按结构集的次序（26.3 `ChunkGenerator.createStructures`）。
+    fn region(&self, g: &Gen, rx: i32, rz: i32) -> Arc<Vec<Arc<StructureStart>>> {
+        self.regions.get(rx, rz, || {
+            profile::zone!("vanilla_structure_starts");
+            let land = Land(g);
+            let state = self.state_for(&land, g);
+            let mut out: Vec<Arc<StructureStart>> = Vec::new();
+            for cz in rz << REGION..(rz + 1) << REGION {
+                for cx in rx << REGION..(rx + 1) << REGION {
+                    let first = out.len();
+                    for set in &self.loaded.sets {
+                        let members = &self.loaded.data.structure_set(set).expect("启用的结构集都在").structures;
+                        // 这个集里的结构已经在这个区块有起点了（别的集放的），整个集跳过
+                        if out[first..].iter().any(|s| members.iter().any(|(m, _)| *m == s.structure)) {
+                            continue;
+                        }
+                        if let Some((_, start)) = state.create_structure(set, ChunkPos::new(cx, cz)) {
+                            out.push(Arc::new(start));
+                        }
+                    }
+                }
+            }
+            out
+        })
+    }
+
+    /// 起点在这个区块的结构。
+    pub fn starts_at(&self, g: &Gen, cx: i32, cz: i32) -> Vec<Arc<StructureStart>> {
+        self.region(g, cx >> REGION, cz >> REGION).iter().filter(|s| (s.chunk.x, s.chunk.z) == (cx, cz)).cloned().collect()
+    }
+
+    /// 区块 `x0..=x1`、`z0..=z1` 里碰得到的结构：包围盒盖到其中某个区块，而且那个区块离起点不超过 [`REACH`]。
+    fn touching(&self, g: &Gen, [x0, z0]: [i32; 2], [x1, z1]: [i32; 2], mut each: impl FnMut(&Arc<StructureStart>)) {
+        for rz in (z0 - REACH) >> REGION..=(z1 + REACH) >> REGION {
+            for rx in (x0 - REACH) >> REGION..=(x1 + REACH) >> REGION {
+                for s in self.region(g, rx, rz).iter() {
+                    let b = &s.bounding_box;
+                    let x = (b.min.x >> 4).max(x0).max(s.chunk.x - REACH) <= (b.max.x >> 4).min(x1).min(s.chunk.x + REACH);
+                    let z = (b.min.z >> 4).max(z0).max(s.chunk.z - REACH) <= (b.max.z >> 4).min(z1).min(s.chunk.z + REACH);
+                    if x && z {
+                        each(s);
+                    }
+                }
+            }
+        }
+    }
+
+    /// 周围 `r` 个区块以内有没有碰到结构的区块。
+    pub fn near(&self, g: &Gen, cx: i32, cz: i32, r: i32) -> bool {
+        let mut any = false;
+        self.touching(g, [cx - r, cz - r], [cx + r, cz + r], |_| any = true);
+        any
+    }
+
+    /// 碰到这个区块的结构，照放的先后：生成步骤、结构在注册表里的次序、起点的区块。
+    pub fn refs(&self, g: &Gen, cx: i32, cz: i32) -> Vec<Arc<StructureStart>> {
+        let mut out = Vec::new();
+        self.touching(g, [cx, cz], [cx, cz], |s| out.push(s.clone()));
+        out.sort_by_key(|s| (self.loaded.rank.get(&s.structure).copied().unwrap_or((u8::MAX, usize::MAX)), s.chunk.x, s.chunk.z));
+        out
+    }
+
+    fn built(&self, g: &Gen, cx: i32, cz: i32) -> Option<Arc<Built>> {
+        let refs = self.refs(g, cx, cz);
+        if refs.is_empty() {
+            return None;
+        }
+        if let Some(b) = self.built.peek(cx, cz) {
+            return Some(b);
+        }
+        // 先把要用的备好，再去占位置（`Cache::get` 说的）
+        let plain = g.bare(cx, cz);
+        let _ready = g.chunk_biomes_many(&nine(cx, cz));
+        Some(self.built.get(cx, cz, || self.build(g, cx, cz, &refs, &plain)))
+    }
+
+    /// 有结构那一层的地形：改过的地形上写进结构的方块（26.3 `StructureStart.placeInChunk`）。
+    fn build(&self, g: &Gen, cx: i32, cz: i32, refs: &[Arc<StructureStart>], plain: &FeatureChunk) -> Built {
+        profile::zone!("vanilla_structure_place");
+        let starts: Vec<&StructureStart> = refs.iter().map(|s| &**s).collect();
+        let beard = Beardifier::for_structures_in_chunk(&starts, ChunkPos::new(cx, cz));
+        let (min_y, height) = (g.height.min_y(), g.height.height());
+        let mut chunk = if beard.affected_box().is_some() {
+            FeatureChunk::from_band(&g.features, &g.band_bearded(cx, cz, &beard), min_y, height).expect("建生成器时查过每种方块都有")
+        } else {
+            plain.clone()
+        };
+        let bounds = BoundingBox::new(cx * 16, min_y + 1, cz * 16, cx * 16 + 15, min_y + height - 1, cz * 16 + 15);
+        let mut mobs = Vec::new();
+        for start in refs {
+            let reference = start.reference_pos();
+            for piece in start.pieces.iter().filter(|p| p.bounding_box.intersects(&bounds)) {
+                let parts = piece.parts(&self.loaded.data, &View { s: self, chunk: &chunk, seed: g.seed as i64 }, reference, Some(bounds));
+                for part in parts {
+                    match part {
+                        PiecePart::Template { blocks, entities, .. } => {
+                            for b in blocks {
+                                match self.state(b.state) {
+                                    Some(state) => chunk.set(&g.features, b.pos.x, b.pos.y, b.pos.z, state),
+                                    None => self.skip(self.loaded.data.blocks().block_name(self.loaded.data.blocks().block_of(b.state)).to_owned()),
+                                }
+                            }
+                            mobs.extend(entities.iter().filter_map(|e| Some(Mob { id: e.nbt.get("id")?.as_str()?.to_owned(), pos: e.pos })));
+                        }
+                        PiecePart::Feature { id, .. } => self.skip(format!("地物 {id}")),
+                    }
+                }
+            }
+        }
+        Built { chunk: Arc::new(chunk), mobs }
+    }
+
+    /// 有结构那一层的地形；碰不到结构的区块就是没结构那层的。
+    pub fn terrain(&self, g: &Gen, cx: i32, cz: i32) -> Arc<FeatureChunk> {
+        self.built(g, cx, cz).map_or_else(|| g.bare(cx, cz), |b| b.chunk.clone())
+    }
+
+    /// 有结构那一层的改动清单；周围一圈都碰不到结构的就是没结构那层的。
+    fn list(&self, g: &Gen, cx: i32, cz: i32) -> Arc<Lists> {
+        if !self.near(g, cx, cz, 1) {
+            return g.decor.list_at(g, cx, cz);
+        }
+        if let Some(l) = self.lists.peek(cx, cz) {
+            return l;
+        }
+        let chunks = nine(cx, cz).map(|(x, z)| self.terrain(g, x, z));
+        let _ready = g.chunk_biomes_many(&nine(cx, cz));
+        self.lists.get(cx, cz, || g.decor.list_on(g, cx, cz, chunks))
+    }
+
+    /// 同 [`super::decor::Decor::writes`]，用有结构那一层的清单。
+    pub fn writes(&self, g: &Gen, c: (i32, i32), grown: impl Fn(i32, i32) -> bool) -> Vec<Write> {
+        column_writes(c, &|x, z| grown(x, z).then(|| self.list(g, x, z)))
+    }
+
+    /// 结构 `id` 在这个区块的起点算不算数：有这个起点，而且这一列不是在没有这个结构集的时候生成的
+    /// （那时候生成的列里没有它，design.md D1、D8）。
+    fn present(&self, g: &Gen, id: &str, c: ChunkPos) -> bool {
+        if !self.starts_at(g, c.x, c.z).iter().any(|s| &*s.structure == id) {
+            return false;
+        }
+        let had = |set: &crate::generated::Set| self.loaded.data.sets_placing(id).iter().any(|p| set.iter().any(|n| n.strip_prefix(super::STRUCTURE_SET) == Some(*p)));
+        g.past.set_of((c.x, c.z)).is_none_or(had)
+    }
+
+    /// 离 `from` 最近的 `wanted` 里的结构：(结构 id, 报的位置)。照 26.3 `ChunkGenerator.findNearestMapStructure`：
+    /// 同心环的逐个比；随机分布的从里往外一圈一圈找（一圈是 `spacing` 个区块，只走边），哪一圈找到了就停，最多 `radius` 圈。
+    pub fn locate(&self, g: &Gen, wanted: &[&str], from: BlockPos, radius: i32) -> Option<(String, BlockPos)> {
+        let data = &self.loaded.data;
+        // 选址方式（一个结构集一个）→ 要找的结构，都照碰到的先后
+        let mut scans: Vec<(&str, Vec<&str>)> = Vec::new();
+        for &w in wanted {
+            for set in data.sets_placing(w).into_iter().filter(|s| self.loaded.sets.iter().any(|e| e == s)) {
+                let i = scans.iter().position(|(s, _)| *s == set).unwrap_or_else(|| {
+                    scans.push((set, Vec::new()));
+                    scans.len() - 1
+                });
+                if !scans[i].1.contains(&w) {
+                    scans[i].1.push(w);
+                }
+            }
+        }
+        let land = Land(g);
+        let state = self.state_for(&land, g);
+        let dist = |p: BlockPos| {
+            let (x, y, z) = ((p.x - from.x) as f64, (p.y - from.y) as f64, (p.z - from.z) as f64);
+            x * x + y * y + z * z
+        };
+        // `getStructureGeneratingAt`
+        let at = |set: &str, ids: &[&str], c: ChunkPos| {
+            let found = ids.iter().find(|id| self.present(g, id, c))?;
+            Some((found.to_string(), data.structure_set(set)?.placement.locate_pos(c)))
+        };
+        let mut nearest: Option<(f64, (String, BlockPos))> = None;
+        let mut closer = |found: (String, BlockPos)| {
+            let d = dist(found.1);
+            if nearest.as_ref().is_none_or(|n| d < n.0) {
+                nearest = Some((d, found));
+            }
+        };
+        let mut spread = Vec::new();
+        for (set, ids) in &scans {
+            match &data.structure_set(set)?.placement {
+                StructurePlacement::ConcentricRings { .. } => {
+                    let mut best: Option<(f64, (String, BlockPos))> = None;
+                    for &c in state.ring_positions(set).unwrap_or(&[]) {
+                        let d = dist(BlockPos::new(c.x * 16 + 8, 32, c.z * 16 + 8));
+                        if best.as_ref().is_none_or(|b| d < b.0)
+                            && let Some(found) = at(set, ids, c)
+                        {
+                            best = Some((d, found));
+                        }
+                    }
+                    if let Some((_, found)) = best {
+                        closer(found);
+                    }
+                }
+                StructurePlacement::RandomSpread { spacing, .. } => spread.push((*set, ids, *spacing)),
+                StructurePlacement::DimensionOrigin => {}
+            }
+        }
+        let origin = ChunkPos::new(from.x >> 4, from.z >> 4);
+        for r in 0..=radius {
+            let mut any = false;
+            for &(set, ids, spacing) in &spread {
+                // `getNearestGeneratedStructure`：这一圈上第一个有结构的格子
+                let ring = (-r..=r).flat_map(|x| (-r..=r).map(move |z| (x, z))).filter(|(x, z)| x.abs() == r || z.abs() == r);
+                let found = ring.filter_map(|(x, z)| at(set, ids, state.potential_structure_chunk(set, ChunkPos::new(origin.x + spacing * x, origin.z + spacing * z))?)).next();
+                if let Some(found) = found {
+                    any = true;
+                    closer(found);
+                }
+            }
+            if any {
+                break;
+            }
+        }
+        nearest.map(|n| n.1)
+    }
+
+    /// 片的各部分 → 要放的方块和实体。引擎没有的方块、`list` 里的地物不放，计数。
+    fn collect(&self, g: &Gen, parts: Vec<PiecePart>, out: &mut Placed) {
+        for part in parts {
+            match part {
+                PiecePart::Template { blocks, entities, .. } => self.collect_template(g, blocks, &entities, out),
+                PiecePart::Feature { id, .. } => self.skip(format!("地物 {id}")),
+            }
+        }
+    }
+
+    fn collect_template(&self, g: &Gen, blocks: Vec<structure::StructureBlockInfo>, entities: &[structure::StructureEntityInfo], out: &mut Placed) {
+        for b in blocks {
+            match self.state(b.state) {
+                Some(state) if g.height.contains(b.pos.y) => out.blocks.push(([b.pos.x, b.pos.y, b.pos.z], g.decor.block(state))),
+                Some(_) => {}
+                None => self.skip(self.loaded.data.blocks().block_name(self.loaded.data.blocks().block_of(b.state)).to_owned()),
+            }
+        }
+        out.mobs.extend(entities.iter().filter_map(|e| Some(Mob { id: e.nbt.get("id")?.as_str()?.to_owned(), pos: e.pos })));
+    }
+
+    fn placed(b: &BoundingBox) -> Placed {
+        Placed { min: [b.min.x, b.min.y, b.min.z], max: [b.max.x, b.max.y, b.max.z], blocks: Vec::new(), mobs: Vec::new() }
+    }
+
+    /// `/place structure`（26.3 `PlaceCommand.placeStructure`）：在 `pos` 所在的区块照世界生成的办法拼一个，不查群系，
+    /// 再照 `placeInChunk` 逐个区块取方块。地形不改（原版也不改）。拼不出来的给 `None`。
+    pub fn place_structure(&self, g: &Gen, id: &str, pos: BlockPos) -> Option<Placed> {
+        let data = &self.loaded.data;
+        let land = Land(g);
+        let start = data.structure(id)?.generate(data, &land, g.seed as i64, ChunkPos::new(pos.x >> 4, pos.z >> 4), &|_| true)?;
+        let (b, view, reference) = (start.bounding_box, Whole { s: self, g }, start.reference_pos());
+        let mut out = Self::placed(&b);
+        let (low, high) = (g.height.min_y(), g.height.min_y() + g.height.height());
+        for cz in b.min.z >> 4..=b.max.z >> 4 {
+            for cx in b.min.x >> 4..=b.max.x >> 4 {
+                let bounds = BoundingBox::new(cx * 16, low, cz * 16, cx * 16 + 15, high, cz * 16 + 15);
+                for piece in start.pieces.iter().filter(|p| p.bounding_box.intersects(&bounds)) {
+                    self.collect(g, piece.parts(data, &view, reference, Some(bounds)), &mut out);
+                }
+            }
+        }
+        Some(out)
+    }
+
+    /// `/place jigsaw`（26.3 `JigsawPlacement.generateJigsaw`）。
+    pub fn place_jigsaw(&self, g: &Gen, pool: &str, target: &str, max_depth: i32, pos: BlockPos) -> Option<Placed> {
+        let data = &self.loaded.data;
+        let land = Land(g);
+        let start = structure::generate_jigsaw(data, &land, g.seed as i64, pool, target, max_depth, pos)?;
+        let mut out = Self::placed(&start.bounding_box);
+        for piece in &start.pieces {
+            self.collect(g, piece.parts(data, &Whole { s: self, g }, pos, None), &mut out);
+        }
+        Some(out)
+    }
+
+    /// `/place template`（26.3 `PlaceCommand.placeTemplate`）。`rotation` 是顺时针转几个 90°。模板不存在、放不了的给 `None`。
+    /// 给的范围是原版查加载用的那个：`pos` 到 `pos` 加上没转的尺寸。
+    pub fn place_template(&self, g: &Gen, id: &str, pos: BlockPos, rotation: u8, integrity: f32, seed: i64) -> Option<Placed> {
+        let data = &self.loaded.data;
+        let rotation = [structure::Rotation::None, structure::Rotation::Clockwise90, structure::Rotation::Clockwise180, structure::Rotation::Counterclockwise90][rotation as usize & 3];
+        let (x, y, z) = structure::template_size(data, id, structure::Rotation::None)?;
+        let t = structure::place_template(data, &Whole { s: self, g }, id, pos, rotation, integrity, seed).filter(|t| t.placed)?;
+        let mut out = Self::placed(&BoundingBox::from_corners(pos, pos.offset(x, y, z)));
+        self.collect_template(g, t.blocks, &t.entities, &mut out);
+        Some(out)
+    }
+
+    /// 这一列有结构和没结构差在哪（design.md D1、D2）。没有差别的给 `None`。
+    pub fn baked(&self, g: &Gen, cx: i32, cz: i32) -> Option<Baked> {
+        // 一列写的是周围一圈的清单（该不该整棵不写要再看一圈），一张清单看的是周围一圈的地形
+        if !self.near(g, cx, cz, 3) {
+            return None;
+        }
+        profile::zone!("vanilla_structure_diff");
+        let (with, without) = (g.decorated_on(cx, cz, 0, Some(self)), g.decorated_on(cx, cz, 0, None));
+        let mut blocks: Vec<(u32, BlockId)> = Vec::new();
+        for (i, (a, b)) in with.sections.iter().zip(&without.sections).enumerate() {
+            let same = match (a, b) {
+                (None, None) => true,
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                _ => false,
+            };
+            if same {
+                continue;
+            }
+            let y0 = g.height.section_y(i) * 16;
+            let at = |s: &Option<crate::SectionBlocks>, k: usize| s.as_ref().map_or(AIR, |s| s[k]);
+            blocks.extend((0..4096usize).filter(|&k| at(a, k) != at(b, k)).map(|k| (cell((k & 15) as i32, y0 + (k >> 8) as i32, (k >> 4 & 15) as i32), at(a, k))));
+        }
+        let mobs = self.built(g, cx, cz).map(|b| b.mobs.clone()).unwrap_or_default();
+        (!blocks.is_empty() || !mobs.is_empty()).then_some(Baked { blocks, mobs })
+    }
+}

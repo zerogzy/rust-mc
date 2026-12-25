@@ -234,10 +234,24 @@ impl Decor {
         })
     }
 
+    /// 一个区块的清单（没结构那一层的）。
+    pub fn list_at(&self, g: &super::NoiseBasedChunkGenerator, cx: i32, cz: i32) -> Arc<Lists> {
+        if let Some(l) = self.lists.peek(cx, cz) {
+            return l;
+        }
+        let need = super::around([(cx, cz)]);
+        let _ready = (g.bare_many(&need), g.chunk_biomes_many(&need));
+        self.lists.get(cx, cz, || self.list(g, cx, cz))
+    }
+
     fn list(&self, g: &super::NoiseBasedChunkGenerator, cx: i32, cz: i32) -> Lists {
+        self.list_on(g, cx, cz, std::array::from_fn(|i| g.bare(cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1)))
+    }
+
+    /// 在给的九个区块（下标 (dx+1) + (dz+1)*3）上装饰 (cx, cz)。
+    pub fn list_on(&self, g: &super::NoiseBasedChunkGenerator, cx: i32, cz: i32, chunks: [Arc<FeatureChunk>; 9]) -> Lists {
         profile::zone!("vanilla_decorate");
         let at = |i: usize| (cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1);
-        let chunks: [Arc<FeatureChunk>; 9] = std::array::from_fn(|i| g.bare(at(i).0, at(i).1));
         let biomes: [Arc<ChunkBiomes>; 9] = std::array::from_fn(|i| g.chunk_biomes(at(i).0, at(i).1));
         let biome = |x: i32, y: i32, z: i32| {
             // 放大以后最多往外查一格，落在九个区块以外的取最近的

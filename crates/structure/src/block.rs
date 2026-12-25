@@ -5,6 +5,7 @@
 
 use crate::geom::{Direction, Rotation};
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
 pub struct BlockId(pub u32);
@@ -26,11 +27,39 @@ pub struct BlockDef {
     pub shape_full: Vec<bool>,
 }
 
+impl BlockDef {
+    /// 读 `blocks.txt` 的一行：`id|属性=值,值;…|默认状态|碰撞整格|外形整格|旋转哈希`。两个标记只有一个字符时全部状态同值。
+    /// 最后一栏（三种旋转的哈希，只有测试用）原样返回。
+    pub fn parse_line(line: &str) -> Result<(BlockDef, &str), String> {
+        let f: Vec<&str> = line.split('|').collect();
+        if f.len() != 6 {
+            return Err(format!("不是 6 栏：{line}"));
+        }
+        let mut properties: Vec<(String, Vec<String>)> = Vec::new();
+        for p in f[1].split(';').filter(|p| !p.is_empty()) {
+            let (name, values) = p.split_once('=').ok_or_else(|| format!("属性没有取值：{line}"))?;
+            properties.push((name.to_string(), values.split(',').map(String::from).collect()));
+        }
+        let states = properties.iter().map(|p| p.1.len()).product::<usize>();
+        let flags = |text: &str| -> Result<Vec<bool>, String> {
+            match text.len() {
+                1 => Ok(vec![text == "1"; states]),
+                n if n == states => Ok(text.chars().map(|c| c == '1').collect()),
+                _ => Err(format!("标记个数对不上 {states} 个状态：{line}")),
+            }
+        };
+        let default = f[2].parse().map_err(|_| format!("默认状态不是数字：{line}"))?;
+        Ok((BlockDef { id: f[0].into(), properties, default, collision_full: flags(f[3])?, shape_full: flags(f[4])? }, f[5]))
+    }
+}
+
+#[derive(Clone)]
 struct Entry {
     def: BlockDef,
     first: u32,
 }
 
+#[derive(Clone)]
 pub struct BlockTable {
     blocks: Vec<Entry>,
     by_id: HashMap<String, BlockId>,
@@ -42,6 +71,17 @@ pub struct BlockTable {
 }
 
 impl BlockTable {
+    /// 原版 26.3 的全部方块（`blocks.txt`，由 `tools/结构导出` 从原版导出）。只解析一次；
+    /// [`StructureData::load`](crate::StructureData::load) 要一份自己的，`BlockTable::vanilla().clone()`。
+    pub fn vanilla() -> &'static BlockTable {
+        static TABLE: OnceLock<BlockTable> = OnceLock::new();
+        TABLE.get_or_init(|| {
+            let lines = include_str!("blocks.txt").lines().map(|l| l.trim_end_matches('\r')).filter(|l| !l.is_empty());
+            let defs = lines.map(|l| BlockDef::parse_line(l).map(|(def, _)| def));
+            defs.collect::<Result<Vec<_>, _>>().and_then(BlockTable::new).expect("blocks.txt 是导出的，不该读不了")
+        })
+    }
+
     pub fn new(defs: Vec<BlockDef>) -> Result<BlockTable, String> {
         let mut t = BlockTable { blocks: Vec::with_capacity(defs.len()), by_id: HashMap::new(), owner: Vec::new(), rotated: Vec::new(), air: BlockState(0) };
         for def in defs {

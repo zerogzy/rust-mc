@@ -37,6 +37,9 @@ pub struct Config<'a> {
     pub hooks: Arc<sim::hooks::Hooks>,
 }
 
+/// 命令行 `--datapack` 给的包：结构另外从这些包读，排在模组 jar 和世界的 `datapacks` 目录后面。开机时登记一次。
+pub static EXTRA_PACKS: std::sync::OnceLock<Vec<std::path::PathBuf>> = std::sync::OnceLock::new();
+
 /// 打开好的世界。
 pub struct Opened {
     /// None：不读写存档（基准、自测）。
@@ -70,7 +73,10 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         _ => save::GeneratorData::of_preset(cfg.preset, cfg.settings.as_ref())?,
     };
     let bare = saved.as_ref().map(|w| w.bare.clone()).unwrap_or_default();
-    let terrain = generator.terrain(seed, &bare, &generated)?;
+    let datapacks = loaded_or_new.then(|| cfg.root.join(dir).join("datapacks"));
+    let mut packs = structure_packs(datapacks.as_deref());
+    packs.extend(EXTRA_PACKS.get().into_iter().flatten().cloned());
+    let terrain = generator.terrain(seed, &bare, &generated, &packs)?;
     // 从现在起新生成的列算现在这组地物；超平坦没有地物，不记（mod-worldgen design.md D6）
     if terrain.stem().generator != world::generator::flat_id() {
         generated.set_current(terrain.feature_set());
@@ -114,7 +120,7 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     camera.game.mobs = sim::mob::Mobs::new(seed as u64);
     camera.game.mobs.set_hooks(cfg.hooks.clone());
     // 数据包：世界的 datapacks 目录和模组 jar；不存档的自测世界只有模组的
-    camera.game.cmd.engine = sim::commands::Commands::new(loaded_or_new.then(|| cfg.root.join(dir).join("datapacks")), &cfg.hooks);
+    camera.game.cmd.engine = sim::commands::Commands::new(datapacks, &cfg.hooks);
     if let Some(w) = &saved {
         let ids = w.restore_mobs(&mut camera.game.mobs);
         if let Some(v) = &w.commands {
@@ -175,9 +181,22 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     Ok(o)
 }
 
+/// 结构从哪些包读，照加载的次序：模组 jar（按文件名），再世界 `datapacks` 目录里的包（按名字；目录要有
+/// `pack.mcmeta`，和命令读数据包的规矩一样）。
+fn structure_packs(datapacks: Option<&std::path::Path>) -> Vec<std::path::PathBuf> {
+    let mut out: Vec<std::path::PathBuf> = modjar::get().jars.iter().map(|j| j.path.clone()).collect();
+    if let Some(rd) = datapacks.and_then(|d| std::fs::read_dir(d).ok()) {
+        let zip = |p: &std::path::Path| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip"));
+        let mut packs: Vec<_> = rd.flatten().map(|e| e.path()).filter(|p| p.join("pack.mcmeta").is_file() || zip(p)).collect();
+        packs.sort();
+        out.extend(packs);
+    }
+    out
+}
+
 /// 新世界的地形建不建得出来。在建存档目录之前问，免得留下空的世界。
 pub fn check_new(n: &NewWorld) -> Result<(), String> {
-    save::GeneratorData::of_preset(&n.preset, n.settings.as_ref())?.terrain(n.seed, &[], &Default::default()).map(|_| ())
+    save::GeneratorData::of_preset(&n.preset, n.settings.as_ref())?.terrain(n.seed, &[], &Default::default(), &[]).map(|_| ())
 }
 
 /// 世界加载事件（design.md D8）：恢复完以后、第一刻之前触发，交出的命令照常执行。

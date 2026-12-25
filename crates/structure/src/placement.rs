@@ -1,7 +1,7 @@
 //! 选址：一个区块是不是某个结构集的起点（`StructurePlacement`、`ChunkGeneratorStructureState`），
 //! 起点上挑哪个结构（`ChunkGenerator.createStructures`）。
 
-use crate::geom::ChunkPos;
+use crate::geom::{BlockPos, ChunkPos};
 use crate::json::*;
 use crate::random::LegacyRandom;
 use crate::registry::{StructureData, Tags};
@@ -138,8 +138,29 @@ impl StructurePlacement {
             StructurePlacement::DimensionOrigin => None,
         }
     }
-    pub(crate) fn exclusion_zone(&self) -> Option<(&str, i32)> {
-        self.common()?.exclusion_zone.as_ref().map(|(s, n)| (s.as_str(), *n))
+    /// 排斥区：(别的结构集, 几个区块以内有它的起点就不放)。
+    pub fn exclusion_zone(&self) -> Option<(&str, i32)> {
+        self.common()?.exclusion_zone()
+    }
+    /// 定位命令报的位置：区块的角加上 `locate_offset`，y 从 0 算（`StructurePlacement.getLocatePos`）。
+    /// `dimension_origin` 没有偏移。
+    pub fn locate_pos(&self, chunk: ChunkPos) -> BlockPos {
+        let [x, y, z] = self.common().map_or([0; 3], |c| c.locate_offset);
+        BlockPos::new(chunk.x << 4, 0, chunk.z << 4).offset(x, y, z)
+    }
+}
+
+impl Spreading {
+    /// 0～1；小于 1 时起点照 `frequency_reduction_method` 的算法再抽一次。
+    pub fn frequency(&self) -> f32 {
+        self.frequency
+    }
+    pub fn salt(&self) -> i32 {
+        self.salt
+    }
+    /// (别的结构集, 几个区块以内有它的起点就不放)。
+    pub fn exclusion_zone(&self) -> Option<(&str, i32)> {
+        self.exclusion_zone.as_ref().map(|(s, n)| (s.as_str(), *n))
     }
 }
 
@@ -148,24 +169,79 @@ pub struct ChunkGeneratorStructureState<'a> {
     data: &'a StructureData,
     terrain: &'a dyn Terrain,
     seed: i64,
+    /// 维度的原点，单位是区块（`getDimensionOrigin`）。
+    origin: ChunkPos,
     /// 每个同心环的结构集一份位置，用到才算（要找群系，慢）。
-    rings: HashMap<&'a str, OnceLock<(Vec<ChunkPos>, HashSet<ChunkPos>)>>,
+    rings: std::borrow::Cow<'a, Rings>,
+}
+
+/// 每个同心环的结构集的全部位置，用到才算。调用方可以自己拿着一份（[`ring_cache`]），给先后建的几个
+/// [`ChunkGeneratorStructureState`] 共用（[`ChunkGeneratorStructureState::with_rings`]）：算一次要在很大一片里找群系。
+pub type Rings = HashMap<String, OnceLock<(Vec<ChunkPos>, HashSet<ChunkPos>)>>;
+
+/// 空的缓存：每个同心环的结构集一个位置。同一份只能给同一个种子、同一份地形用。
+pub fn ring_cache(data: &StructureData) -> Rings {
+    let is_ring = |id: &&str| data.structure_set(id).is_some_and(|s| matches!(s.placement, StructurePlacement::ConcentricRings { .. }));
+    data.structure_set_ids().into_iter().filter(is_ring).map(|id| (id.to_owned(), OnceLock::new())).collect()
 }
 
 impl<'a> ChunkGeneratorStructureState<'a> {
+    /// 原点在区块 (0, 0)（`ChunkGenerator.getOrigin` 的默认值 `ChunkPos.ZERO`）。
     pub fn new(data: &'a StructureData, terrain: &'a dyn Terrain, seed: i64) -> Self {
-        let is_ring = |id: &&str| data.structure_set(id).is_some_and(|s| matches!(s.placement, StructurePlacement::ConcentricRings { .. }));
-        let rings = data.structure_set_ids().into_iter().filter(is_ring).map(|id| (id, OnceLock::new())).collect();
-        ChunkGeneratorStructureState { data, terrain, seed, rings }
+        Self::with_origin(data, terrain, seed, ChunkPos::new(0, 0))
+    }
+
+    /// `origin` 是原版 `ChunkGenerator.getOrigin` 给 `ChunkGeneratorStructureState` 的那个 `ChunkPos`，**单位是区块**：
+    /// 噪声世界设了 `spawn_target` 时是找到的出生点所在的区块（`NoiseBasedChunkGenerator.getOrigin`），否则是 (0, 0)。
+    /// 26.3 里只有 `dimension_origin` 这种选址用它（`DimensionOriginStructurePlacement.isStructureChunk`：区块等于原点）；
+    /// 同心环（`generateRingPositions`）不用，环心总在 (0, 0)。
+    pub fn with_origin(data: &'a StructureData, terrain: &'a dyn Terrain, seed: i64, origin: ChunkPos) -> Self {
+        ChunkGeneratorStructureState { data, terrain, seed, origin, rings: std::borrow::Cow::Owned(ring_cache(data)) }
+    }
+
+    /// 同 [`Self::with_origin`]，同心环的位置记在调用方给的 `rings` 里（[`ring_cache`] 建的，同一个种子、同一份地形）。
+    pub fn with_rings(data: &'a StructureData, terrain: &'a dyn Terrain, seed: i64, origin: ChunkPos, rings: &'a Rings) -> Self {
+        ChunkGeneratorStructureState { data, terrain, seed, origin, rings: std::borrow::Cow::Borrowed(rings) }
+    }
+
+    pub fn origin(&self) -> ChunkPos {
+        self.origin
+    }
+
+    /// 结构集的选址方式；`spacing`、`separation` 在 [`StructurePlacement::RandomSpread`] 里，`locate_offset`、频率、排斥区
+    /// 从 [`StructurePlacement::common`] 读。`/locate` 找到候选区块以后用 [`Self::is_structure_chunk`] 判断频率和排斥区。
+    pub fn placement(&self, set: &str) -> Option<&'a StructurePlacement> {
+        self.data.structure_set(set).map(|s| &s.placement)
+    }
+
+    /// 哪些结构集的条目里有这个结构，注册表次序（见 [`StructureData::sets_placing`]）。
+    pub fn sets_placing(&self, structure: &str) -> Vec<&'a str> {
+        self.data.sets_placing(structure)
+    }
+
+    /// 随机分布的结构集在格子 (`grid_x`, `grid_z`) 里的候选区块；格子的边长是 `spacing` 个区块，区块 x 在第
+    /// `floorDiv(x, spacing)` 格。不是随机分布的 `None`。频率和排斥区没算，要再问 [`Self::is_structure_chunk`]。
+    pub fn spread_chunk(&self, set: &str, grid_x: i32, grid_z: i32) -> Option<ChunkPos> {
+        let StructurePlacement::RandomSpread { common, spacing, separation, triangular } = self.placement(set)? else { return None };
+        Some(spread_chunk(self.seed, common.salt, *spacing, *separation, *triangular, grid_x, grid_z))
+    }
+
+    /// `RandomSpreadStructurePlacement.getPotentialStructureChunk(seed, sourceX, sourceZ)`：区块 `source` 所在的格子里的候选区块。
+    /// 原版 `/locate`（`ChunkGenerator.getNearestGeneratedStructure`）传的就是区块坐标：`起点区块 + spacing * 第几圈`。
+    pub fn potential_structure_chunk(&self, set: &str, source: ChunkPos) -> Option<ChunkPos> {
+        let StructurePlacement::RandomSpread { spacing, .. } = self.placement(set)? else { return None };
+        self.spread_chunk(set, source.x.div_euclid(*spacing), source.z.div_euclid(*spacing))
     }
 
     /// `set` 在这个区块有没有起点。
     pub fn is_structure_chunk(&self, set: &str, chunk: ChunkPos) -> bool {
         let Some(s) = self.data.structure_set(set) else { return false };
         let here = match &s.placement {
-            StructurePlacement::RandomSpread { common, spacing, separation, triangular } => spread_chunk(self.seed, common.salt, *spacing, *separation, *triangular, chunk) == chunk,
+            StructurePlacement::RandomSpread { common, spacing, separation, triangular } => {
+                spread_chunk(self.seed, common.salt, *spacing, *separation, *triangular, chunk.x.div_euclid(*spacing), chunk.z.div_euclid(*spacing)) == chunk
+            }
             StructurePlacement::ConcentricRings { .. } => self.rings(set).is_some_and(|(_, all)| all.contains(&chunk)),
-            StructurePlacement::DimensionOrigin => return chunk == ChunkPos::new(0, 0),
+            StructurePlacement::DimensionOrigin => return chunk == self.origin,
         };
         let common = s.placement.common();
         here && common.is_none_or(|c| c.frequency_allows(self.seed, chunk)) && s.placement.exclusion_zone().is_none_or(|(other, range)| !self.has_chunk_in_range(other, chunk, range))
@@ -224,14 +300,14 @@ impl<'a> ChunkGeneratorStructureState<'a> {
     }
 }
 
-/// `RandomSpreadStructurePlacement.getPotentialStructureChunk`：这个区块所在的格子里，起点在哪个区块。
-fn spread_chunk(seed: i64, salt: i32, spacing: i32, separation: i32, triangular: bool, c: ChunkPos) -> ChunkPos {
-    let (gx, gz) = (c.x.div_euclid(spacing), c.z.div_euclid(spacing));
+/// `RandomSpreadStructurePlacement.getPotentialStructureChunk` 取完 `floorDiv` 以后的部分：格子 (gx, gz) 里，起点在哪个区块。
+fn spread_chunk(seed: i64, salt: i32, spacing: i32, separation: i32, triangular: bool, gx: i32, gz: i32) -> ChunkPos {
     let mut r = LegacyRandom::large_feature_with_salt(seed, gx, gz, salt);
     let limit = spacing - separation;
     let mut next = || if triangular { (r.next_int_bound(limit) + r.next_int_bound(limit)) / 2 } else { r.next_int_bound(limit) };
     let (x, z) = (next(), next());
-    ChunkPos::new(gx * spacing + x, gz * spacing + z)
+    // 调用方可以传任意格子，照 Java 溢出回绕
+    ChunkPos::new(gx.wrapping_mul(spacing).wrapping_add(x), gz.wrapping_mul(spacing).wrapping_add(z))
 }
 
 /// `ChunkGeneratorStructureState.generateRingPositions`。
