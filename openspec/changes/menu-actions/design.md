@@ -88,7 +88,7 @@ pub struct Port<'a> { game: &'a mut Game, world: &'a mut dyn EditWorld, .. }
 
 ### D6 守着
 
-一条读源码的测试：`gui/`、`backpack/`、`home/`、`guns/ui.rs`、`projector.rs`、`kgrack.rs` 里不出现 `&mut Inventory`、`&mut Level`，不对 `game.inv`、`game.lv` 赋值；`main.rs` 里处理界面输入的那些函数同样。`UiAct::Slots` 只出现在 D5 表里的文件。
+一条读源码的测试：`gui/`、`backpack/`、`home/`、`guns/ui.rs`、`projector.rs`、`kgrack.rs` 里不出现 `&mut Inventory`、`&mut Level`，不对 `game.inv`、`game.lv` 赋值；`main.rs` 里处理界面输入的那些函数同样。`UiAct::Slots` 只出现在 D5 表里的文件。合进 `compat-bridge-3` 以后它加的 `check_menu`（每刻问模组菜单还能不能开着）也在名单里：问的那一下由 `Game::menu_still_valid` 做。
 
 ### D7 全局量
 
