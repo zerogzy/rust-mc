@@ -25,8 +25,8 @@
 
 ## 4. 四个包
 
-- [ ] 4.1 视图 `shaderpack:<包>:far`，四个包各一张，逐张看
-- [ ] 4.2 Complementary、BSL 各拍白天、夜里、水边、室内；通病修掉，只是没做的功能记 `debt.md`
+- [x] 4.1 视图 `shaderpack:<包>:far`，四个包各一张，逐张看
+- [x] 4.2 Complementary、BSL 各拍白天、夜里、水边、室内；通病修掉，只是没做的功能记 `debt.md`
 
 ## 5. 收尾
 
