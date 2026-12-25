@@ -15,7 +15,8 @@
 //!   看 `world.json` 里的 `mobs[].kind`，再用 `save::open` 读档、`restore_mobs` 放回一份新的 `Mobs`；临时目录测完删掉（断言失败也删）；
 //! - 期望值一律来自规格。
 
-use crate::interact::{EditWorld, Interact};
+use crate::interact::{EditWorld};
+use crate::testkit::Interact;
 use crate::inventory::{Inventory, Stack};
 use crate::save::{self, LevelData, PlayerData, WorldData};
 use crate::testkit::{Flat, nobody, with_mods};

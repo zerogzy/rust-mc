@@ -4,10 +4,13 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+glam.workspace = true
+libloading = "0.8"
 naga = { workspace = true, features = ["glsl-in"] }
 rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha1 = "0.11"
 sha2 = "0.10"
 zip.workspace = true
 

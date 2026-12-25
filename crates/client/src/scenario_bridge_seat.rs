@@ -12,10 +12,10 @@
 //! - 站的位置在 `sit_tick` 之后、身体走之前看，不然已经往下落了一点；
 //! - "只告诉一次"：起来以后再走几刻，次数不变。
 
-use crate::game::Game;
-use crate::game::vehicle::Vehicles;
 use crate::interact::{EditWorld, Seat};
 use crate::testkit::Flat;
+use ::game::Game;
+use ::game::vehicle::Vehicles;
 use glam::{DVec3, IVec3};
 use sim::player::{GameMode, Keys, Options};
 use sim::vitals::Cause;
@@ -114,7 +114,7 @@ impl Rig {
     fn body(&mut self) {
         let keys = Keys { shift: self.shift, ..Default::default() };
         let alive = self.g.player.alive();
-        self.g.body_tick(&mut self.w, keys, &Options::default(), alive, None, &mut None);
+        self.g.body_tick(&mut self.w, keys, &Options::default(), alive, None);
     }
 
     fn ticks(&mut self, n: u32) {

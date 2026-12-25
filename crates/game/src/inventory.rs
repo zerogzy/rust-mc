@@ -24,7 +24,7 @@ pub struct Inventory {
     pub carry_place: bool,
     /// 森罗烧烤高级厨具架：每个快捷栏格子上次从哪个架子的哪一格拿的。
     pub rack: sim::food::kg::RackMem,
-    /// 玩家死了以后物品栏已经掉出去了（[`crate::hooks::settle_death`]）；重生时清掉。不进存档。
+    /// 玩家死了以后物品栏已经掉出去了（[`crate::bus::settle_death`]）；重生时清掉。不进存档。
     pub death_dropped: bool,
 }
 

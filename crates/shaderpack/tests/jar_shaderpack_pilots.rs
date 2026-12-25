@@ -115,6 +115,13 @@ fn translates(name: &str, unsupported: &[(&str, &str)], broken: &[(&str, &str, &
                 Outcome::Ok(p) => {
                     ok += 1;
                     assert!(!p.vertex.is_empty() && !p.fragment.is_empty(), "{path}");
+                    // 画几何体的程序都另有一份自己取数的顶点着色器
+                    let geometry = ["gbuffers_", "shadow", "dh_"].iter().any(|k| path.rsplit('/').next().unwrap_or("").starts_with(k)) && !path.contains("shadowcomp");
+                    match &p.terrain {
+                        Some(Ok(code)) => assert!(geometry && !code.is_empty(), "{path}"),
+                        Some(Err(e)) => bad.push(format!("{label} {path} 的取数变体：{e}")),
+                        None => assert!(!geometry, "{path} 没有取数变体"),
+                    }
                     if unsupported.contains_key(path.as_str()) {
                         bad.push(format!("{label} {path}：翻得过，名单该去掉它"));
                     }
@@ -185,4 +192,38 @@ fn pilot_uniforms_are_all_in_the_table() {
     }
     assert!(seen > 1000, "只找到 {seen} 处声明，找法不对");
     assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// iterationT 的地形和太阳月亮带几何着色器：有官方 shaderc 时翻得过，没有时算不支持。
+#[test]
+fn geometry_programs_need_the_official_shaderc() {
+    let home = PathBuf::from(std::env::var_os("USERPROFILE").expect("USERPROFILE"));
+    let client = home.join("horizon-tools/minecraft-26.3/versions/26.3/26.3.jar");
+    let cache = std::env::temp_dir().join(format!("rmc-test-shaderc-pilot-{}", std::process::id()));
+    let lib = shaderpack::Shaderc::load(&client, &cache, false).unwrap_or_else(|e| panic!("{e}"));
+    let (pack, _) = load("iterationT");
+    let with = shaderpack::translate_with(&pack, 0, Some(&lib));
+    let without = translate(&pack);
+    for name in ["gbuffers_terrain", "gbuffers_skytextured"] {
+        match &with.programs[name] {
+            Outcome::Ok(p) => {
+                // SPIR-V 的魔数；OpEntryPoint（15）的执行模型 3 是 Geometry
+                let code = p.geometry.as_ref().expect("没有几何着色器");
+                assert_eq!(code[0], 0x0723_0203);
+                let mut at = 5;
+                let mut model = None;
+                while at < code.len() {
+                    if code[at] & 0xffff == 15 {
+                        model = Some(code[at + 1]);
+                    }
+                    at += (code[at] >> 16).max(1) as usize;
+                }
+                assert_eq!(model, Some(3), "{name}");
+            }
+            o => panic!("{name}: {o:?}"),
+        }
+        assert!(matches!(&without.programs[name], Outcome::Unsupported(v) if v[0].contains("几何着色器")), "{name}");
+    }
+    drop(lib);
+    std::fs::remove_dir_all(&cache).unwrap();
 }

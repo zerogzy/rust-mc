@@ -10,7 +10,7 @@ use sim::vitals::Cause;
 use world::BlockId;
 use world::blocks::reg;
 
-use super::Game;
+use crate::Game;
 
 /// 声音归哪一类（SoundSource）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

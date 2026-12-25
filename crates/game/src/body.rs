@@ -4,8 +4,18 @@ use glam::{DVec3, IVec3};
 use sim::collide::Blocks;
 use sim::player::{GameMode, Keys, Player};
 
-use super::{Game, Out, SLEEP_SPEED};
-use crate::interact::EditWorld;
+use crate::{Game, Out, SLEEP_SPEED};
+use crate::access::EditWorld;
+
+/// 坐着的地方：哪件家具、屁股在哪、脸朝哪（None = 随便转）。
+#[derive(Clone, Copy, Debug)]
+pub struct Seat {
+    pub pos: IVec3,
+    pub at: DVec3,
+    pub yaw: Option<f32>,
+    /// 坐的是模组自己管的实体（`Did::Ride`）时它的编号。
+    pub entity: Option<i32>,
+}
 
 impl Game {
     /// 直接放到指定位置（不落地）。
@@ -199,7 +209,7 @@ impl Game {
         self.stand_by(head, out);
         // 草床只能睡一次
         if world::blocks::reg().block(id).name == "straw_bed" {
-            crate::interact::edit(w, &mut self.lv, |e| e.destroy(head, id, None, false));
+            crate::access::edit(w, &mut self.lv, |e| e.destroy(head, id, None, false));
         }
     }
 
@@ -313,13 +323,13 @@ impl Game {
                     })
                 };
                 let spots: Vec<IVec3> = near.into_iter().map(|d| c + d).filter(|&q| free(q) && clear(q)).collect();
-                let Some(q) = crate::interact::edit(w, &mut self.lv, |e| spots.into_iter().find(|&q| e.survives(id, q))) else {
+                let Some(q) = crate::access::edit(w, &mut self.lv, |e| spots.into_iter().find(|&q| e.survives(id, q))) else {
                     let block = world::blocks::reg().item_id(id).map(|i| sim::item::Stack::new(i, 1));
                     let inside = inside.into_iter().flat_map(|b| b.items).flatten();
                     self.lv.events.extend(block.into_iter().chain(inside).map(|stack| sim::level::Event::Pop { pos: c, stack }));
                     return;
                 };
-                crate::interact::edit(w, &mut self.lv, |e| e.set_load(q, id, &inside));
+                crate::access::edit(w, &mut self.lv, |e| e.set_load(q, id, &inside));
                 match hive {
                     Some(h) => _ = self.mobs.hives.insert(q, h),
                     None if sim::level::kind(id) == sim::level::Kind::Beehive => self.mobs.add_hive(q),

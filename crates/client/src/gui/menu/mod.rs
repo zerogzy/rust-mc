@@ -252,6 +252,7 @@ pub struct Menu {
     opened: Instant,
     pub cmds: Vec<Cmd>,
     devices: Vec<String>,
+    packs: Vec<String>,
     /// 视距这类拖动时不马上生效，松手才算。
     pending: Option<Opt>,
 
@@ -309,6 +310,7 @@ impl Menu {
             opened: Instant::now(),
             cmds: Vec::new(),
             devices: Vec::new(),
+            packs: Vec::new(),
             pending: None,
             worlds: Vec::new(),
             selected: None,
@@ -370,6 +372,7 @@ impl Menu {
                 self.name = Edit::new(n, 32);
                 self.focus = Some(Do::Field(Field::Name));
             }
+            Page::Video => self.packs = crate::shaderpacks::list(),
             Page::Sound => self.devices = audio::Audio::devices(),
             Page::Language => {
                 self.langs = g.languages();
@@ -937,7 +940,7 @@ impl Menu {
             Do::ShaderPanel => self.cmds.push(Cmd::ShaderPanel),
             Do::Opt(op) => {
                 let max = super::canvas::gui_scale(0, (g.size.0 * g.scale as f32) as u32, (g.size.1 * g.scale as f32) as u32);
-                o.cycle(op, if shift { -1 } else { 1 }, max, &self.devices);
+                o.cycle(op, if shift { -1 } else { 1 }, max, if op == Opt::ShaderPack { &self.packs } else { &self.devices });
                 self.cmds.push(Cmd::Changed(op));
                 self.cmds.push(Cmd::Save);
             }

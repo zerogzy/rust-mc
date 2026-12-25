@@ -1,28 +1,15 @@
 //! 坐在模组自己管的实体上（compat-bridge-3 design.md D7）：实体在兼容桥的 Java 那边，这里每刻告诉它坐的是哪个，
 //! 再问回来还在不在。
 
-use super::Game;
-use crate::interact::Seat;
+use crate::Game;
+use crate::body::Seat;
 
-/// 管这种实体的一方。
+/// 管这种实体的一方。真的那个连着兼容桥，在 client 的 `java_mods.rs`（这里不依赖 jvmbridge）。
 pub trait Vehicles {
     /// 这一刻开始时玩家坐着哪个；和上一刻不一样的话，原来那个就知道乘客走了。
     fn set_riding(&mut self, entity: Option<i32>);
     /// 实体走完这一刻以后，玩家还坐着哪个。
     fn riding(&self) -> Option<i32>;
-}
-
-/// 兼容桥。
-pub struct Bridge;
-
-impl Vehicles for Bridge {
-    fn set_riding(&mut self, entity: Option<i32>) {
-        jvmbridge::set_riding(entity);
-    }
-
-    fn riding(&self) -> Option<i32> {
-        jvmbridge::riding()
-    }
 }
 
 impl Game {

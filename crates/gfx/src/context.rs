@@ -18,6 +18,7 @@ pub struct Gpu {
     pub swapchain_fn: ash::khr::swapchain::Device,
     /// 一个时间戳刻度是多少纳秒；`None` 表示这个队列不支持时间戳。
     pub timestamp_ns: Option<f64>,
+    pub geometry_shader: bool,
     pub name: String,
     pub driver: String,
 }
@@ -117,7 +118,9 @@ impl Gpu {
                 .host_query_reset(true)
                 .scalar_block_layout(true);
             let mut f13 = vk::PhysicalDeviceVulkan13Features::default().dynamic_rendering(true).synchronization2(true).maintenance4(true);
-            let core = vk::PhysicalDeviceFeatures::default().multi_draw_indirect(true).draw_indirect_first_instance(true).sampler_anisotropy(true).independent_blend(true);
+            // 光影包的几何着色器；有就开
+            let geometry_shader = instance.get_physical_device_features(physical).geometry_shader == vk::TRUE;
+            let core = vk::PhysicalDeviceFeatures::default().geometry_shader(geometry_shader).multi_draw_indirect(true).draw_indirect_first_instance(true).sampler_anisotropy(true).independent_blend(true);
 
             let prio = [1.0f32];
             let qinfo = [vk::DeviceQueueCreateInfo::default().queue_family_index(queue_family).queue_priorities(&prio)];
@@ -145,6 +148,7 @@ impl Gpu {
                 queue_family,
                 swapchain_fn,
                 timestamp_ns,
+                geometry_shader,
                 name,
                 driver,
             })

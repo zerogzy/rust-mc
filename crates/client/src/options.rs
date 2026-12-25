@@ -328,6 +328,7 @@ pub enum Opt {
     Blur,
     Volume(usize),
     SoundDevice,
+    ShaderPack,
     MusicFrequency,
     ToggleSneak,
     ToggleSprint,
@@ -380,6 +381,8 @@ pub struct Options {
     pub blur: i32,
     pub volumes: BTreeMap<String, f32>,
     pub sound_device: Option<String>,
+    /// `run/shaderpacks/` 里的哪个，没有就是关。
+    pub shader_pack: Option<String>,
     /// 0 默认 1 频繁 2 持续。
     pub music_frequency: u8,
     pub toggle_sneak: bool,
@@ -433,6 +436,7 @@ impl Default for Options {
             blur: 5,
             volumes: BTreeMap::new(),
             sound_device: None,
+            shader_pack: None,
             music_frequency: 0,
             toggle_sneak: false,
             toggle_sprint: false,
@@ -678,6 +682,7 @@ impl Options {
     }
 
     /// 点按钮：换到下一个值（dir = −1 上一个）。max_scale = 当前窗口允许的最大界面尺寸。
+    /// `devices`：声音输出设备，或者光影包。
     pub fn cycle(&mut self, o: Opt, dir: i32, max_scale: u32, devices: &[String]) {
         if let Some(b) = self.toggle(o) {
             *b = !*b;
@@ -687,6 +692,10 @@ impl Options {
         match o {
             Opt::GuiScale => self.gui_scale = step(self.gui_scale.min(max_scale) as usize, max_scale as usize + 1) as u32,
             Opt::MusicFrequency => self.music_frequency = step(self.music_frequency.min(2) as usize, 3) as u8,
+            Opt::ShaderPack => {
+                let cur = self.shader_pack.as_ref().and_then(|d| devices.iter().position(|x| x == d)).map_or(0, |i| i + 1);
+                self.shader_pack = step(cur, devices.len() + 1).checked_sub(1).map(|i| devices[i].clone());
+            }
             Opt::SoundDevice => {
                 let cur = self.sound_device.as_ref().and_then(|d| devices.iter().position(|x| x == d)).map_or(0, |i| i + 1);
                 let n = step(cur, devices.len() + 1);
@@ -745,6 +754,7 @@ impl Options {
             Opt::Blur => value("options.accessibility.menu_background_blurriness", self.blur.to_string()),
             Opt::Volume(i) => percent_off(&format!("soundCategory.{}", SOUND_CATEGORIES[i]), self.volume(i)),
             Opt::SoundDevice => value("options.audioDevice", self.sound_device.clone().unwrap_or_else(|| tr("options.audioDevice.default"))),
+            Opt::ShaderPack => value("光影包", self.shader_pack.clone().unwrap_or_else(|| tr("options.off"))),
             Opt::MusicFrequency => {
                 let v = ["options.music_frequency.default", "options.music_frequency.frequent", "options.music_frequency.constant"];
                 value("options.music_frequency", tr(v[self.music_frequency.min(2) as usize]))
@@ -783,6 +793,7 @@ impl Options {
             Opt::InactivityFps if self.inactivity_afk => "options.inactivityFpsLimit.afk.tooltip",
             Opt::InactivityFps => "options.inactivityFpsLimit.minimized.tooltip",
             Opt::LodLevels => "渲染距离以外的低精度地形能看到多远。",
+            Opt::ShaderPack => "放在 run/shaderpacks/ 里的 OptiFine、Iris 光影包。在后台编译，编好了才换上，第一次可能要一分多钟。选了以后内置光影面板的参数不起作用。",
             Opt::Blur => "options.accessibility.menu_background_blurriness.tooltip",
             Opt::MusicFrequency => "options.music_frequency.tooltip",
             Opt::SprintWindow => "options.sprintWindow.tooltip",
