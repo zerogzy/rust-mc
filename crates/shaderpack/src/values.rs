@@ -66,6 +66,8 @@ pub struct Scene {
     pub far: f32,
     /// 远景画到多远，格；没有远景是 0
     pub dh_far: f32,
+    /// 近处有的地方还没加载，远景顶上了：远景的近平面拉到跟前
+    pub dh_close: bool,
     /// 这一帧用了几秒
     pub dt: f32,
     /// 时间线给的角度，度；正午太阳是 0
@@ -143,6 +145,7 @@ impl Default for Scene {
             screen: [1, 1],
             far: 256.0,
             dh_far: 0.0,
+            dh_close: false,
             dt: 0.0,
             sun_angle: 0.0,
             moon_angle: 180.0,
@@ -332,8 +335,9 @@ impl FrameValues {
         let aspect = s.screen[0] as f32 / s.screen[1].max(1) as f32;
         // 原版的远裁剪面是视距的 4 倍
         let projection = perspective(s.fov_y, aspect, 0.05, s.far.max(32.0) * 4.0);
-        let dh_near = (s.far * 0.4).max(1.0);
-        let dh_far = s.dh_far.max(s.far) * 1.5;
+        // DHCompatInternal.getFarPlane；近平面 Iris 向 Distant Horizons 要，这里自己定（shaderpack-distant 的 design.md D5）
+        let dh_near = if s.dh_close { 1.0 } else { (s.far * 0.4).max(1.0) };
+        let dh_far = (s.dh_far.max(s.far) + 512.0) * std::f32::consts::SQRT_2;
         let dh_projection = perspective(s.fov_y, aspect, dh_near, dh_far);
         let sun = turn(s.sun_angle);
         let moon = turn(s.moon_angle);

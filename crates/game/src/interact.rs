@@ -287,6 +287,8 @@ impl Interact {
                 self.stop_destroy();
             }
             Action::PlayerAction { action: PlayerAct::ReleaseUseItem, .. } => self.use_down = false,
+            // 归 `menu` 管
+            Action::PlayerAction { action: PlayerAct::DropItem | PlayerAct::DropAllItems | PlayerAct::SwapItemWithOffhand, .. } | Action::SetCarriedItem { .. } => {}
             Action::Attack { entity } => {
                 if self.point(entity, DVec3::ZERO, lv, b) {
                     self.out.instant = self.attack(p, inv, w, lv, b);
@@ -311,6 +313,8 @@ impl Interact {
                 self.hit = Some(face(pos, IVec3::Y));
                 self.pick_block(p, inv, w, lv, b);
             }
+            // 容器和界面的归 `menu`，[`crate::Game::act`] 先拿走了
+            Action::ContainerClick { .. } | Action::ContainerClose { .. } | Action::ContainerButtonClick { .. } | Action::PlaceRecipe { .. } | Action::RenameItem { .. } | Action::ContainerSlotStateChanged { .. } | Action::SetCreativeModeSlot { .. } | Action::Ui(_) => {}
             Action::PickItemFromEntity { entity } => {
                 if self.point(entity, DVec3::ZERO, lv, b) {
                     self.pick_block(p, inv, w, lv, b);
@@ -2124,6 +2128,10 @@ fn eat_effects(p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, lv: &mut
 impl crate::Game {
     /// 收到玩家的一个动作。任何时候都能调，不用等到一刻的开头。
     pub fn act(&mut self, a: Action, w: &mut impl EditWorld) -> Outcome {
+        if a.is_menu() {
+            self.menu_action(a, w);
+            return Outcome::default();
+        }
         let mut b = Beasts { env: self.mob_env(), mobs: &mut self.mobs, ride: self.ride };
         self.hands_on.act(a, &mut self.player, &mut self.inv, w, &mut self.lv, &mut b)
     }

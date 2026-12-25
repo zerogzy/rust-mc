@@ -155,7 +155,7 @@ impl App {
                 c.act(Act::Use, true);
                 c.act(Act::Use, false);
             }
-            Step::Put(q) => _ = self.shift_click_cobblestone(q),
+            Step::Put(_) => _ = self.shift_click_cobblestone(),
             Step::Close => self.close_screen(),
             Step::Sneak(on) => _ = c.act(Act::Sneak, on),
             Step::Cellar => {

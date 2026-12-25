@@ -4,6 +4,7 @@
 //! 配置目录是临时的，测完自动删，不碰 `run/`。
 
 use crate::gui::Gui;
+use crate::testkit::with_port;
 use crate::gui::modscreen::{ModScreen, MouseIn, dispatch};
 use crate::gui::screen::{Screen, SlotRef};
 use crate::inventory::Inventory;
@@ -73,8 +74,10 @@ fn planks_after_wheel(hooks: &modapi::Hooks) -> u8 {
     let mut inv = Inventory::default();
     let slot = sc.test_slot_of(SlotRef::Box(0)).expect("箱子界面里有第 0 格");
     let (x, y) = sc.test_slot_center(slot);
-    dispatch(ClientContent::of(hooks), &mut sc, &mut g, &mut inv, x, y, false, false, MouseIn::Wheel(-1.0));
-    ModScreen { sc: &mut sc, inv: &mut inv }.stack(slot).map_or(0, |s| s.count)
+    with_port(&mut sc, &mut inv, &mut lv, |sc, port| {
+        dispatch(ClientContent::of(hooks), sc, &mut g, port, x, y, false, MouseIn::Wheel(-1.0));
+        ModScreen { sc, port }.stack(slot).map_or(0, |s| s.count)
+    })
 }
 
 /// mod-screens / Mouse Tweaks 的设置界面 / 控件的位置和文字

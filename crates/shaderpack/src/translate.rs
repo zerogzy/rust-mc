@@ -1,7 +1,7 @@
-//! 把一个包的光栅程序全部翻译成 SPIR-V。
+//! 把一个包的程序全部翻译成 SPIR-V。
 
 use crate::directives::Target;
-use crate::glsl::lower::{Family, Gather, Module, SamplerUse, Setup, lower};
+use crate::glsl::lower::{Family, Gather, Module, SamplerUse, Setup, image_target, lower};
 use crate::glsl::parse::parse;
 use crate::glsl::print::{self, Link, link, print, std140};
 use crate::glsl::types::Scalar;
@@ -115,17 +115,61 @@ pub struct TranslatedProgram {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Outcome {
     Ok(Box<TranslatedProgram>),
-    /// 用到的不支持的功能，例如 `几何着色器`、`计算着色器`、`SSBO`、`自定义图像`
+    /// 用到的不支持的功能，例如 `几何着色器`、`SSBO`、`自定义图像`
     Unsupported(Vec<String>),
     Error(String),
 }
 
+/// 跑多少组（ComputeProgram.getWorkGroups）。
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Groups {
+    /// `workGroups`
+    Fixed([u32; 3]),
+    /// `workGroupsRender`：画面的几倍，按一组多大分
+    Relative([f32; 2]),
+}
+
+/// 计算着色器直接读写的图像。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageBinding {
+    pub target: Target,
+    /// set 1 里的绑定号，接在采样器后面
+    pub binding: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TranslatedCompute {
+    pub code: Vec<u32>,
+    /// 中间产物，查问题用
+    pub glsl: String,
+    /// 一组多大
+    pub local: [u32; 3],
+    pub groups: Groups,
+    pub samplers: Vec<SamplerBinding>,
+    pub images: Vec<ImageBinding>,
+}
+
+impl TranslatedCompute {
+    /// 画面（阴影阶段是阴影图）这么大时跑几组。
+    pub fn dispatch(&self, size: [u32; 2]) -> [u32; 3] {
+        match self.groups {
+            Groups::Fixed(n) => n,
+            Groups::Relative(k) => {
+                let [x, y] = [0, 1].map(|i| ((size[i] as f32 * k[i]).ceil().max(0.0) as u32).div_ceil(self.local[i]));
+                [x, y, 1]
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Translated {
     /// set 0 binding 0
     pub frame: BlockLayout,
-    /// 键是 [`crate::Program::path`]；关掉的程序不在里面
+    /// 有片元着色器的。键是 [`crate::Program::path`]；关掉的程序不在里面
     pub programs: BTreeMap<String, Outcome>,
+    /// 计算着色器。键是程序的路径加后缀，例如 `world0/deferred4_a`；翻不了的是原因
+    pub computes: BTreeMap<String, Result<TranslatedCompute, String>>,
 }
 
 /// 一个阶段处理好的，还没有输出。
@@ -165,16 +209,14 @@ pub fn translate_with(pack: &Pack, threads: usize, shaderc: Option<&Shaderc>) ->
         Ok(p) => p.install(|| run(pack, shaderc)),
         Err(e) => {
             let programs = raster(pack).map(|(_, p)| (p.path(), Outcome::Error(format!("开不了线程：{e}")))).collect();
-            Translated { frame: BlockLayout::default(), programs }
+            Translated { frame: BlockLayout::default(), programs, computes: BTreeMap::new() }
         }
     }
 }
 
-/// 要翻译的程序：没关掉、有片元或者计算着色器。
+/// 要翻译的程序：没关掉、有片元着色器。
 fn raster(pack: &Pack) -> impl Iterator<Item = (&ProgramSet, &Program)> {
-    pack.sets.values().flat_map(|s| {
-        s.programs.values().filter(|p| p.enabled && (p.stages.contains_key(&Stage::Fragment) || !p.compute.is_empty())).map(move |p| (s, p))
-    })
+    pack.sets.values().flat_map(|s| s.programs.values().filter(|p| p.enabled && p.stages.contains_key(&Stage::Fragment)).map(move |p| (s, p)))
 }
 
 fn run(pack: &Pack, shaderc: Option<&Shaderc>) -> Translated {
@@ -186,11 +228,13 @@ fn run(pack: &Pack, shaderc: Option<&Shaderc>) -> Translated {
     let list: Vec<&Program> = raster(pack).map(|p| p.1).collect();
     // 第一遍：处理全部程序，收集用到的每帧 uniform
     let first: Vec<Result<Ready, Outcome>> = list.par_iter().map(|p| guard(|| prepare(pack, p, &custom, shaderc.is_some()))).collect();
+    let computes: Vec<(&ProgramSet, &Program, &String)> =
+        pack.sets.values().flat_map(|s| s.programs.values().filter(|p| p.enabled).flat_map(move |p| p.compute.keys().map(move |k| (s, p, k)))).collect();
+    let modules: Vec<Result<Module, Outcome>> =
+        computes.par_iter().map(|(_, p, k)| guard(|| module(pack, p, Stage::Compute, &p.compute[*k], &custom))).collect();
     let mut members: BTreeMap<&str, &str> = BTreeMap::new();
-    for r in first.iter().flatten() {
-        for m in r.halves() {
-            members.extend(m.frame.iter().map(|(a, b)| (a.as_str(), b.as_str())));
-        }
+    for m in first.iter().flatten().flat_map(|r| r.halves()).chain(modules.iter().flatten()) {
+        members.extend(m.frame.iter().map(|(a, b)| (a.as_str(), b.as_str())));
     }
     let frame = std140(members);
     // 第二遍：按整个包共用的布局输出
@@ -205,7 +249,23 @@ fn run(pack: &Pack, shaderc: Option<&Shaderc>) -> Translated {
             (p.path(), out)
         })
         .collect();
-    Translated { frame, programs }
+    let computes = computes
+        .par_iter()
+        .zip(&modules)
+        .map(|((set, p, k), m)| {
+            let out = match m {
+                Ok(m) => guard(|| finish_compute(set, m, &frame, shaderc)),
+                Err(o) => Err(o.clone()),
+            };
+            let why = |o| match o {
+                Outcome::Unsupported(v) => format!("不支持{}", v.join("、")),
+                Outcome::Error(e) => e,
+                Outcome::Ok(_) => String::new(),
+            };
+            (format!("{}{k}", p.path()), out.map_err(why))
+        })
+        .collect();
+    Translated { frame, programs, computes }
 }
 
 /// 程序里的 bug 或者 naga 的崩溃只坏一个程序。
@@ -245,6 +305,134 @@ pub fn texture_stage(name: &str) -> TextureStage {
     }
 }
 
+/// 一个阶段的源码 → 中间表示。
+fn module(pack: &Pack, p: &Program, stage: Stage, text: &Result<crate::include::Text, crate::Error>, custom: &BTreeMap<String, String>) -> Result<Module, Outcome> {
+    let text = text.as_ref().map_err(|e| Outcome::Error(e.0.clone()))?;
+    let at = texture_stage(&p.name);
+    let mut overridden: BTreeSet<String> = pack.properties.custom_textures.keys().cloned().collect();
+    overridden.extend(pack.properties.textures.iter().filter(|t| t.stage == at).map(|t| t.sampler.clone()));
+    let text = crate::pp::preprocess(text, &pack.defines).map_err(|e| Outcome::Error(e.0))?.text;
+    let family = if stage == Stage::Compute { Family::Fullscreen } else { family(&p.name) };
+    let setup = Setup { stage, family, shadow: is_shadow(&p.name), overridden: &overridden, custom };
+    parse(&text).and_then(|u| lower(&u, &setup)).map_err(|f| {
+        let at = f.pos.and_then(|p| text.lines.get(p as usize)).map(|l| format!("{}:{}: ", l.file, l.line)).unwrap_or_default();
+        if f.unsupported { Outcome::Unsupported(vec![format!("{}（{at}用到）", f.message)]) } else { Outcome::Error(format!("{at}{}", f.message)) }
+    })
+}
+
+/// 颜色目标的格式在着色器里怎么写，是哪种数。和 gfx 的 pack/build.rs 实际建的格式一致，不照包写的：
+/// 两边对不上在 Vulkan 里是未定义行为。
+pub fn image_format(name: &str) -> (&'static str, SamplerKind) {
+    use SamplerKind::*;
+    match name {
+        "R8" => ("r8", Float),
+        "RG8" => ("rg8", Float),
+        "R8_SNORM" => ("r8_snorm", Float),
+        "RG8_SNORM" => ("rg8_snorm", Float),
+        "RGB8_SNORM" | "RGBA8_SNORM" => ("rgba8_snorm", Float),
+        "R16" => ("r16", Float),
+        "RG16" => ("rg16", Float),
+        "RGB16" | "RGBA16" => ("rgba16", Float),
+        "R16_SNORM" => ("r16_snorm", Float),
+        "RG16_SNORM" => ("rg16_snorm", Float),
+        "RGB16_SNORM" | "RGBA16_SNORM" => ("rgba16_snorm", Float),
+        "R16F" => ("r16f", Float),
+        "RG16F" => ("rg16f", Float),
+        "RGB16F" | "RGBA16F" | "RGB9_E5" => ("rgba16f", Float),
+        "R32F" => ("r32f", Float),
+        "RG32F" => ("rg32f", Float),
+        "RGB32F" | "RGBA32F" => ("rgba32f", Float),
+        "R8I" => ("r8i", Int),
+        "RG8I" => ("rg8i", Int),
+        "RGB8I" | "RGBA8I" => ("rgba8i", Int),
+        "R8UI" => ("r8ui", Uint),
+        "RG8UI" => ("rg8ui", Uint),
+        "RGB8UI" | "RGBA8UI" => ("rgba8ui", Uint),
+        "R16I" => ("r16i", Int),
+        "RG16I" => ("rg16i", Int),
+        "RGB16I" | "RGBA16I" => ("rgba16i", Int),
+        "R16UI" => ("r16ui", Uint),
+        "RG16UI" => ("rg16ui", Uint),
+        "RGB16UI" | "RGBA16UI" => ("rgba16ui", Uint),
+        "R32I" => ("r32i", Int),
+        "RG32I" => ("rg32i", Int),
+        "RGB32I" | "RGBA32I" => ("rgba32i", Int),
+        "R32UI" => ("r32ui", Uint),
+        "RG32UI" => ("rg32ui", Uint),
+        "RGB32UI" | "RGBA32UI" => ("rgba32ui", Uint),
+        "RGB10_A2" => ("rgb10_a2", Float),
+        "RGB10_A2UI" => ("rgb10_a2ui", Uint),
+        "R11F_G11F_B10F" => ("r11f_g11f_b10f", Float),
+        _ => ("rgba8", Float),
+    }
+}
+
+fn finish_compute(set: &ProgramSet, m: &Module, frame: &BlockLayout, shaderc: Option<&Shaderc>) -> Result<TranslatedCompute, Outcome> {
+    let mut samplers = m.samplers.clone();
+    samplers.sort();
+    let mut formats = Vec::new();
+    let mut images = Vec::new();
+    for (i, u) in m.images.iter().enumerate() {
+        let Some((shadow, n)) = image_target(&u.name) else { return Err(Outcome::Unsupported(vec![format!("自定义图像 {}", u.name)])) };
+        let name = if shadow { set.directives.shadow.color_buffers.get(n as usize).cloned().unwrap_or_default() } else { set.directives.buffer(n) }.format;
+        let (format, kind) = image_format(&name);
+        if kind != sampler_kind(false, u.kind) {
+            return Err(Outcome::Error(format!("{} 声明的类型和目标的格式 {name} 对不上", u.name)));
+        }
+        formats.push(format);
+        images.push(ImageBinding { target: if shadow { Target::ShadowColor(n) } else { Target::Color(n) }, binding: (samplers.len() * 2 + i) as u32 });
+    }
+    let nothing = BTreeSet::new();
+    let text = |shaderc: bool| {
+        let t = print::Target {
+            stage: Stage::Compute,
+            from: &[],
+            to: &[],
+            shaderc,
+            frame,
+            samplers: &samplers,
+            images: &formats,
+            shadow: false,
+            outputs: &nothing,
+            alpha_test: None,
+            raw: false,
+            pull: None,
+            ring: false,
+        };
+        print(m, &t)
+    };
+    let glsl = text(shaderc.is_some_and(|s| s.every));
+    let own = if shaderc.is_some_and(|s| s.every) { Err(String::new()) } else { compile(&glsl, Stage::Compute, m) };
+    // naga 翻不过的再用官方 shaderc 试
+    let (glsl, code) = match (own, shaderc) {
+        (Ok(code), _) => (glsl, code),
+        (Err(e), None) => return Err(Outcome::Error(format!("翻译出来的 GLSL 编不过：{e}"))),
+        (Err(e), Some(s)) => {
+            let glsl = text(true);
+            let code = s.compile(&glsl, Stage::Compute).map_err(|f| Outcome::Error(format!("翻译出来的 GLSL 编不过：{e}；shaderc：{f}")))?;
+            (glsl, code)
+        }
+    };
+    let c = &m.compute;
+    let groups = c.fixed.map(Groups::Fixed).unwrap_or(Groups::Relative(c.relative.unwrap_or([1.0; 2])));
+    let samplers = samplers.iter().enumerate().map(|(i, s)| sampler_binding(i, s, vec![Stage::Compute])).collect();
+    Ok(TranslatedCompute { code, glsl, local: c.local, groups, samplers, images })
+}
+
+fn sampler_kind(shadow: bool, kind: Scalar) -> SamplerKind {
+    match (shadow, kind) {
+        (true, _) => SamplerKind::Shadow,
+        (_, Scalar::Int) => SamplerKind::Int,
+        (_, Scalar::Uint) => SamplerKind::Uint,
+        _ => SamplerKind::Float,
+    }
+}
+
+/// `i`：两个阶段合起来排第几个。
+fn sampler_binding(i: usize, s: &SamplerUse, stages: Vec<Stage>) -> SamplerBinding {
+    SamplerBinding { name: s.name.clone(), dim: s.ty.dim, array: s.ty.array, kind: sampler_kind(s.ty.shadow, s.ty.kind), binding: i as u32 * 2, stages }
+}
+
 fn prepare(pack: &Pack, p: &Program, custom: &BTreeMap<String, String>, shaderc: bool) -> Result<Ready, Outcome> {
     let mut missing = Vec::new();
     if p.stages.contains_key(&Stage::Geometry) && !shaderc {
@@ -253,28 +441,12 @@ fn prepare(pack: &Pack, p: &Program, custom: &BTreeMap<String, String>, shaderc:
     if p.stages.contains_key(&Stage::TessControl) || p.stages.contains_key(&Stage::TessEval) {
         missing.push("曲面细分着色器".into());
     }
-    if !p.stages.contains_key(&Stage::Fragment) {
-        missing.push("计算着色器".into());
-    }
     if !missing.is_empty() {
         return Err(Outcome::Unsupported(missing));
     }
-    let stage = texture_stage(&p.name);
-    let mut overridden: BTreeSet<String> = pack.properties.custom_textures.keys().cloned().collect();
-    overridden.extend(pack.properties.textures.iter().filter(|t| t.stage == stage).map(|t| t.sampler.clone()));
     let half = |stage: Stage| -> Result<Half, Outcome> {
-        let text = match p.stages.get(&stage) {
-            Some(Ok(t)) => t,
-            Some(Err(e)) => return Err(Outcome::Error(e.0.clone())),
-            None => return Err(Outcome::Error("没有顶点着色器".into())),
-        };
-        let text = crate::pp::preprocess(text, &pack.defines).map_err(|e| Outcome::Error(e.0))?.text;
-        let setup = Setup { stage, family: family(&p.name), shadow: is_shadow(&p.name), overridden: &overridden, custom };
-        let module = parse(&text).and_then(|u| lower(&u, &setup)).map_err(|f| {
-            let at = f.pos.and_then(|p| text.lines.get(p as usize)).map(|l| format!("{}:{}: ", l.file, l.line)).unwrap_or_default();
-            if f.unsupported { Outcome::Unsupported(vec![format!("{}（{at}用到）", f.message)]) } else { Outcome::Error(format!("{at}{}", f.message)) }
-        })?;
-        Ok(Half { module })
+        let Some(text) = p.stages.get(&stage) else { return Err(Outcome::Error("没有顶点着色器".into())) };
+        Ok(Half { module: module(pack, p, stage, text, custom)? })
     };
     let (vertex, fragment) = (half(Stage::Vertex)?, half(Stage::Fragment)?);
     let geometry = if p.stages.contains_key(&Stage::Geometry) { Some(half(Stage::Geometry)?) } else { None };
@@ -307,6 +479,15 @@ fn finish(pack: &Pack, p: &Program, r: &Ready, frame: &BlockLayout, shaderc: Opt
     };
     let kept: BTreeSet<u32> = outputs.iter().map(|o| o.location).collect();
     let raw = r.geometry.is_some();
+    let distant = family(&p.name) == Family::Distant;
+    if distant && raw {
+        return Err(Outcome::Unsupported(vec!["远景程序的几何着色器".into()]));
+    }
+    // 最后一个位置留给分圈用的
+    if distant && r.links.len() > 31 {
+        return Err(Outcome::Error(format!("远景程序的阶段之间传的量要 {} 个位置，最多 31", r.links.len())));
+    }
+    let ring = distant;
     // 开了调试开关时全部阶段都用 shaderc
     let every = shaderc.filter(|s| s.every);
     let text = |m: &Module, stage: Stage, pull: Option<print::Pull>| {
@@ -316,7 +497,7 @@ fn finish(pack: &Pack, p: &Program, r: &Ready, frame: &BlockLayout, shaderc: Opt
             _ => (if raw { &r.emits } else { &r.links }, &[]),
         };
         let shaderc = every.is_some() || stage == Stage::Geometry;
-        print(m, &print::Target { stage, from, to, shaderc, frame, samplers: &r.samplers, shadow, outputs: &kept, alpha_test, raw, pull })
+        print(m, &print::Target { stage, from, to, shaderc, frame, samplers: &r.samplers, images: &[], shadow, outputs: &kept, alpha_test, raw, pull, ring: ring && stage == Stage::Fragment })
     };
     let build = |glsl: &str, stage: Stage, m: &Module| match (stage, every, shaderc) {
         (Stage::Geometry, _, Some(s)) | (_, Some(s), _) => s.compile(glsl, stage),
@@ -339,7 +520,7 @@ fn finish(pack: &Pack, p: &Program, r: &Ready, frame: &BlockLayout, shaderc: Opt
     };
     let terrain = (family(&p.name) != Family::Fullscreen).then(|| {
         let ao_level = pack.sets.get(&p.dir).map_or(1.0, |s| s.directives.ambient_occlusion_level);
-        let pull = print::Pull { separate_ao: pack.properties.flag("separateAo", false), ao_level };
+        let pull = print::Pull { separate_ao: pack.properties.flag("separateAo", false), ao_level, distant };
         build(&text(v, Stage::Vertex, Some(pull)), Stage::Vertex, v)
     });
     let union = |of: &dyn Fn(&Module) -> Vec<String>| r.halves().flat_map(of).collect::<BTreeSet<_>>();
@@ -355,22 +536,9 @@ fn finish(pack: &Pack, p: &Program, r: &Ready, frame: &BlockLayout, shaderc: Opt
             .samplers
             .iter()
             .enumerate()
-            .map(|(i, s)| SamplerBinding {
-                name: s.name.clone(),
-                dim: s.ty.dim,
-                array: s.ty.array,
-                kind: match (s.ty.shadow, s.ty.kind) {
-                    (true, _) => SamplerKind::Shadow,
-                    (_, Scalar::Int) => SamplerKind::Int,
-                    (_, Scalar::Uint) => SamplerKind::Uint,
-                    _ => SamplerKind::Float,
-                },
-                binding: i as u32 * 2,
-                stages: [(Stage::Vertex, Some(v)), (Stage::Geometry, r.geometry.as_ref().map(|g| &g.module)), (Stage::Fragment, Some(f))]
-                    .iter()
-                    .filter(|m| m.1.is_some_and(|m| m.samplers.contains(s)))
-                    .map(|m| m.0)
-                    .collect(),
+            .map(|(i, s)| {
+                let stages = [(Stage::Vertex, Some(v)), (Stage::Geometry, r.geometry.as_ref().map(|g| &g.module)), (Stage::Fragment, Some(f))];
+                sampler_binding(i, s, stages.iter().filter(|m| m.1.is_some_and(|m| m.samplers.contains(s))).map(|m| m.0).collect())
             })
             .collect(),
         inputs: v.inputs.iter().map(|i| VertexInput { name: VERTEX_INPUTS[*i].0.into(), location: *i as u32, ty: VERTEX_INPUTS[*i].1.into() }).collect(),
@@ -384,7 +552,11 @@ fn finish(pack: &Pack, p: &Program, r: &Ready, frame: &BlockLayout, shaderc: Opt
 /// 规整过的 GLSL → SPIR-V 1.3。
 fn compile(glsl: &str, stage: Stage, m: &Module) -> Result<Vec<u32>, String> {
     use naga::front::glsl::{Frontend, Options};
-    let stage = if stage == Stage::Vertex { naga::ShaderStage::Vertex } else { naga::ShaderStage::Fragment };
+    let stage = match stage {
+        Stage::Vertex => naga::ShaderStage::Vertex,
+        Stage::Compute => naga::ShaderStage::Compute,
+        _ => naga::ShaderStage::Fragment,
+    };
     let mut ir = Frontend::default().parse(&Options::from(stage), glsl).map_err(|e| {
         let lines: Vec<String> = e.errors.iter().take(4).map(|e| format!("第 {} 行：{}", e.location(glsl).map_or(0, |l| l.line_number), e.kind)).collect();
         lines.join("；")
@@ -393,7 +565,14 @@ fn compile(glsl: &str, stage: Stage, m: &Module) -> Result<Vec<u32>, String> {
         gather(&mut ir, i, g).ok_or("gather 换不进去")?;
     }
     // noperspective 在 Vulkan 里总是能用的
-    let caps = naga::valid::Capabilities::IMMEDIATES | naga::valid::Capabilities::LINEAR_INTERPOLATION;
+    let mut caps = naga::valid::Capabilities::IMMEDIATES | naga::valid::Capabilities::LINEAR_INTERPOLATION;
+    if stage == naga::ShaderStage::Compute {
+        caps |= naga::valid::Capabilities::STORAGE_TEXTURE_16BIT_NORM_FORMATS;
+        for (_, f) in ir.functions.iter_mut() {
+            let memory = f.name.as_deref() == Some("iris_memory");
+            barriers(&mut f.body, memory);
+        }
+    }
     let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps).validate(&ir).map_err(|e| {
         let mut s = e.to_string();
         let mut c: Option<&dyn std::error::Error> = std::error::Error::source(e.as_inner());
@@ -404,9 +583,39 @@ fn compile(glsl: &str, stage: Stage, m: &Module) -> Result<Vec<u32>, String> {
         s
     })?;
     // 不翻 y、不改深度（translate 自己换算过），不加循环上限
-    let options =
+    let mut options =
         naga::back::spv::Options { lang_version: (1, 3), flags: naga::back::spv::WriterFlags::empty(), force_loop_bounding: false, ..Default::default() };
+    if stage == naga::ShaderStage::Compute {
+        // OpenGL 里读到图像外面是 0，Vulkan 里没有定义；shared 的初值本来就没有定义，不清
+        options.bounds_check_policies.image_load = naga::proc::BoundsCheckPolicy::ReadZeroSkipWrite;
+        options.zero_initialize_workgroup_memory = naga::back::spv::ZeroInitializeWorkgroupMemoryMode::None;
+    }
     naga::back::spv::write_vec(&ir, &info, &options, None).map_err(|e| e.to_string())
+}
+
+/// naga 的 GLSL 前端把 `barrier()` 做成连 subgroup 也算的，要另外的显卡特性，GLSL 里也没有这个意思，去掉。
+/// `memory`：是占 `memoryBarrier()` 位置的，换成只管内存、不等别的线程的。
+fn barriers(b: &mut naga::Block, memory: bool) {
+    use naga::Statement as S;
+    for s in b.iter_mut() {
+        match s {
+            S::ControlBarrier(flags) => {
+                let flags = *flags - naga::Barrier::SUB_GROUP;
+                *s = if memory { S::MemoryBarrier(flags) } else { S::ControlBarrier(flags) };
+            }
+            S::Block(b) => barriers(b, memory),
+            S::If { accept, reject, .. } => {
+                barriers(accept, memory);
+                barriers(reject, memory);
+            }
+            S::Switch { cases, .. } => cases.iter_mut().for_each(|c| barriers(&mut c.body, memory)),
+            S::Loop { body, continuing, .. } => {
+                barriers(body, memory);
+                barriers(continuing, memory);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// naga 的 GLSL 前端没有 textureGather，中间表示里有：把占位的函数换成真的。

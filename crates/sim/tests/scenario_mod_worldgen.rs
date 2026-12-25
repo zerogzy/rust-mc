@@ -7,13 +7,14 @@
 //!
 //! 写法：
 //! - 测试模组是 `modtest::testgen` 的 `rmc_test_g`；每个测试用 [`Pack`] 现场拼 jar，建出地物表（不装全局），
-//!   再用 [`Terrain::stub`] 在平地上生成区块，数方块、逐格比。
+//!   再用 [`stub::terrain`]（真实地球模组的平地替身）生成区块，数方块、逐格比。
 //! - 规格没写区块数、个数的场景，数字由这里定，测试里注明；写了的照规格。
 //! - 并行的测试会互相看到警告，所以按"有一条同时含这些字"查，各测试的文件名不同。
 
 use glam::IVec3;
 use modtest::RulesDir;
 use modtest::testgen::{self, Pack};
+use real_earth::stub::{self, Stub};
 use serde_json::{Value, json};
 use sim::hooks::{Env, ModDef, Registrar};
 use std::collections::{HashMap, HashSet};
@@ -21,7 +22,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use world::climate::Band;
 use world::generated::Generated;
-use world::terrain_gen::{Stub, Terrain};
+use world::terrain_gen::Terrain;
 use world::worldgen::Table;
 use world::{AIR, BlockId, Column, GRASS, STONE};
 
@@ -103,7 +104,7 @@ fn block(name: &str) -> BlockId {
 
 /// 平地：地面 `top`、表层 `id`、气候代号 `code`。
 fn land(top: i32, id: BlockId, code: &'static str, table: Option<Arc<Table>>) -> Terrain {
-    Terrain::stub(Stub::flat(top, id, code), table, &Generated::default())
+    stub::terrain(Stub::flat(top, id, code), table,&Generated::default())
 }
 
 /// 石头地面、`Cfb` 的平地，地物表从 `pack` 来。

@@ -168,13 +168,13 @@ mod saved {
             let l = save::open(&self.root, NAME).unwrap_or_else(|e| panic!("打不开存档：{e}"));
             assert_eq!(l.world.is_none(), new.is_some(), "前提：新世界还没有 world.json，读档时已经有了");
             let root: &Path = &self.root;
-            let cfg = Config { root, view: 2, lod_levels: 1, pools: self.pools.clone(), options: &self.options, seed: 7, earth: None, preset: None, bench: false, eye: 0.0, start: None, time: None, hooks: self.hooks.clone() };
+            let cfg = Config { root, view: 2, lod_levels: 1, pools: self.pools.clone(), options: &self.options, seed: 7, preset: "minecraft:flat", settings: None, bench: false, eye: 0.0, start: None, time: None, hooks: self.hooks.clone() };
             self.o = Some(session::open(&cfg, Some(l), new, NAME).expect("打开世界"));
         }
 
         /// 新建一个世界并打开（超平坦、生存模式）。
         fn create(&mut self) {
-            self.open(Some(&NewWorld { name: NAME.into(), seed: 7, creative: false, earth: None, preset: None }));
+            self.open(Some(&NewWorld { name: NAME.into(), seed: 7, creative: false, preset: "minecraft:flat".into(), settings: None }));
         }
 
         /// 读档打开之前保存过的世界。
@@ -185,7 +185,7 @@ mod saved {
         /// 保存并关闭，等写完。
         fn close(&mut self) {
             let mut o = self.o.take().expect("世界没打开");
-            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, bare: &o.bare });
         }
 
         fn opened(&mut self) -> &mut Opened {

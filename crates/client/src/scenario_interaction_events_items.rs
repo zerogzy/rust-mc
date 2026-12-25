@@ -2,16 +2,16 @@
 //! 「捡起物品事件」「丢出物品事件」，design.md D1、D2、D7、D14）。
 //!
 //! 掉落物用 `testkit::Rig` 的 `items`（`game::Drops`）：放在玩家脚边，每刻直接调 `Drops::tick`。
-//! 丢弃键走 `hooks::drop_held`；界面拖到外面走真的物品栏界面（`gui::screen::Screen`）点出 `Action::Throw`，
-//! 再像 main.rs 那样交给 `hooks::toss`。
+//! 丢弃键走 `hooks::drop_held`；界面拖到外面走真的物品栏界面（`gui::screen::Screen`）点，
+//! 权威一侧（`game::menu`）丢出去。
 //!
 //! cargo 的测试多线程并行跑：处理器要记东西就写进 `thread_local!`，每个测试开头清空。
 
 use crate::gui::Gui;
-use crate::gui::screen::{Action, Screen, Tab};
+use crate::gui::screen::{Screen, Tab};
 use crate::hooks;
 use crate::inventory::Stack;
-use crate::testkit::Rig;
+use crate::testkit::{Flat, Rig};
 use glam::DVec3;
 use sim::hooks::{Env, Hooks, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, ModDef, Prio, Registrar, TriState, build};
 use sim::player::GameMode;
@@ -257,20 +257,25 @@ fn toss_from_screen_outside() {
     }
     let (mx, my) = at.expect("物品栏界面里应能找到放着 5 个圆石的那一格");
     // 左键拿起这一叠
-    s.mouse_down(&mut gui, &mut g.inv, mx, my, 0, false, false);
-    s.mouse_up(&gui, &mut g.inv, mx, my, 0, false);
+    let mut click = |s: &mut Screen, g: &mut Rig, x: f32, y: f32| {
+        let mut world = Flat::default();
+        let mut game = ::game::Game::new(DVec3::ZERO, GameMode::Survival);
+        std::mem::swap(&mut game.inv, &mut g.inv);
+        std::mem::swap(&mut game.lv, &mut g.lv);
+        let mut port = ::game::menu::Port::new(&mut game, &mut world);
+        s.mouse_down(&mut gui, &mut port, x, y, 0, false);
+        s.mouse_up(&gui, &mut port, x, y, 0, false);
+        std::mem::swap(&mut game.inv, &mut g.inv);
+        std::mem::swap(&mut game.lv, &mut g.lv);
+        game.drops.list.iter().map(|d| d.stack).collect::<Vec<Stack>>()
+    };
+    click(&mut s, &mut g, mx, my);
     assert_eq!(g.inv.carried.map(|c| (c.name(), c.count)), Some(("cobblestone", 5)), "左键后手上应拿着 5 个圆石");
     // 在界面外面（左上角）点左键
     let (left, _) = s.bounds();
     assert!(left > 2.0, "前提：界面左边 {left} 外面还有地方点");
-    s.mouse_down(&mut gui, &mut g.inv, 1.0, 1.0, 0, false, false);
-    s.mouse_up(&gui, &mut g.inv, 1.0, 1.0, 0, false);
-    let thrown: Vec<Stack> = s.actions.drain(..).filter_map(|a| if let Action::Throw(st) = a { Some(st) } else { None }).collect();
+    let thrown = click(&mut s, &mut g, 1.0, 1.0);
     assert_eq!(names(&thrown), vec![("cobblestone".to_string(), 5)], "界面外点左键应丢出整叠 5 个圆石");
     assert!(g.inv.carried.is_none(), "丢出后手上应是空的");
-    // 像 main.rs 处理 `Action::Throw` 那样交给 hooks::toss
-    for st in thrown {
-        hooks::toss(&mut g.items, &mut g.lv, &g.w, &g.p, &g.inv, st);
-    }
     assert_eq!(names(&tossed()), vec![("cobblestone".to_string(), 5)], "处理器应收到 1 次，这叠是 5 个圆石");
 }

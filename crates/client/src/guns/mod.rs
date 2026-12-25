@@ -324,16 +324,15 @@ impl Guns {
         if off { &mut self.off } else { &mut self.main }
     }
 
-    /// 要换到快捷栏第几格：先把手里的枪收好。
-    pub fn select(&mut self, inv: &mut Inventory, n: usize) {
+    /// 要换到快捷栏第几格：先把手里的枪收好。现在就能换的返回第几格，由调用方发动作。
+    pub fn select(&mut self, inv: &Inventory, n: usize) -> Option<usize> {
         if inv.carry.is_some() {
-            return; // 抱着东西换不了
+            return None; // 抱着东西换不了
         }
         let now = self.now;
         let same = self.slot == inv.selected && self.main.as_ref().map(|m| m.id) == gun_id(inv.selected_stack());
         let Some(m) = self.main.as_mut().filter(|_| same) else {
-            inv.selected = n;
-            return;
+            return Some(n);
         };
         let leaving = matches!(self.want, Some((Want::Slot(_), _)));
         if n == inv.selected {
@@ -349,9 +348,10 @@ impl Guns {
                 self.want = Some((Want::Slot(n), now));
             } else {
                 // 正在打：直接换走
-                inv.selected = n;
+                return Some(n);
             }
         }
+        None
     }
 
     /// 背上 / 腰上的枪：拔出来、收回去。返回 false = 手里的东西没地方放。

@@ -269,7 +269,7 @@ fn recognizes_program_names_and_numbers() {
     assert_eq!(stages("composite7"), [Stage::Vertex, Stage::Fragment]);
 
     let deferred = &set.programs["deferred4"];
-    assert_eq!(deferred.compute, ["_a"]);
+    assert_eq!(deferred.compute.keys().collect::<Vec<_>>(), ["_a"]);
     assert!(!deferred.stages.contains_key(&Stage::Vertex) && !deferred.stages.contains_key(&Stage::Fragment));
     assert!(set.get("deferred4").is_some());
 

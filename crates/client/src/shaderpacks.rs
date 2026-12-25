@@ -57,7 +57,7 @@ fn shaderc() -> Option<&'static shaderpack::Shaderc> {
 }
 
 /// 读一个包、翻译、排好一帧。`screen` 只用来查"几个目标一样大"。
-fn load(dir: &Path, name: &str, gpu: &str, geometry: bool, screen: [u32; 2]) -> Result<(PackSource, Held), String> {
+fn load(dir: &Path, name: &str, gpu: &str, geometry: bool, screen: [u32; 2], distant: bool) -> Result<(PackSource, Held), String> {
     let start = Instant::now();
     let source = {
         let path = dir.join(name);
@@ -73,7 +73,7 @@ fn load(dir: &Path, name: &str, gpu: &str, geometry: bool, screen: [u32; 2]) -> 
         .filter(|l| !l.trim_start().starts_with('#'))
         .filter_map(|l| l.split_once('=').map(|(k, v)| (k.trim().to_string(), v.trim().to_string())))
         .collect();
-    let env = Env { vendor: gpu.into(), renderer: gpu.trim_start_matches("NVIDIA ").into(), distant_horizons: false, ..Env::default() };
+    let env = Env { vendor: gpu.into(), renderer: gpu.trim_start_matches("NVIDIA ").into(), distant_horizons: distant, ..Env::default() };
     let pack = Pack::load(&source, &changed, &env).map_err(|e| e.0)?;
     let set = pack.dimension("minecraft:overworld").ok_or("包里没有主世界能用的程序")?;
     let (translated, status) = shaderpack::translate_cached(&pack, &cache(), if geometry { shaderc() } else { None });
@@ -184,7 +184,59 @@ fn block_ids(pack: &Pack) -> (BlockIds, usize) {
             _ => {}
         }
     }
+    // 远景的材质：六面一样的方块先登记，草方块底下的泥土才不会算成草
+    let mut dh = vec![0; out.materials.len()];
+    for same in [true, false] {
+        for s in 0..r.states.len() as BlockId {
+            let Look::Cube(c) = v.look(s) else { continue };
+            for faces in c.list.iter().map(|x| x.1).filter(|f| f.iter().all(|m| *m == f[0]) == same) {
+                faces.iter().filter(|m| dh[**m as usize] == 0).copied().collect::<Vec<_>>().into_iter().for_each(|m| dh[m as usize] = distant_material(s));
+            }
+        }
+    }
+    (0..r.fluids.len()).for_each(|k| dh[v.far_fluid(k as u8) as usize] = 12);
+    out.materials.iter_mut().zip(dh).for_each(|(m, d)| *m |= d << 20);
     (out, clashes.len())
+}
+
+/// 方块在远景里算哪种材质，数是 DH_BLOCK_*（Iris StandardMacros.java）。
+/// 分类是 Distant Horizons 做的，源码不在手边，规则凭印象写（shaderpack-distant 的 debt.md）。
+fn distant_material(s: BlockId) -> u32 {
+    let r = world::blocks::reg();
+    let block = r.block(s);
+    let has = |list: &[&str]| list.iter().any(|w| block.name.contains(w));
+    let sound = |list: &[&str]| list.iter().any(|w| block.sounds[0].contains(w));
+    if r.tag(s, "minecraft:leaves") || has(&["leaves", "bamboo", "cactus", "chorus_flower", "mushroom"]) {
+        1
+    } else if block.name == "lava" {
+        6
+    } else if r.state(s).fluid != 0 {
+        12
+    } else if sound(&["wood"]) || has(&["root"]) {
+        3
+    } else if sound(&["metal", "copper"]) {
+        4
+    } else if has(&["grass_block", "grass_slab"]) {
+        13
+    } else if has(&["dirt", "gravel", "mud", "podzol", "mycelium"]) {
+        5
+    } else if sound(&["deepslate"]) || has(&["deepslate"]) {
+        7
+    } else if has(&["snow"]) {
+        8
+    } else if has(&["sand"]) {
+        9
+    } else if has(&["terracotta"]) {
+        10
+    } else if has(&["netherrack", "nether_brick", "nylium", "basalt", "blackstone"]) {
+        11
+    } else if has(&["stone", "ore", "granite", "diorite", "andesite", "tuff", "calcite", "bedrock"]) {
+        2
+    } else if r.state(s).light > 0 {
+        15
+    } else {
+        0
+    }
 }
 
 /// 本机时间：年月日、时分秒、今年第几秒、今年还剩几秒。
@@ -256,6 +308,10 @@ pub struct Loader {
     stopping: Vec<std::thread::JoinHandle<()>>,
     /// 正在用的包的
     pub held: Held,
+    /// 选的是哪个
+    chosen: Option<String>,
+    /// 引擎的远景开没开，包的宏要知道
+    distant: bool,
 }
 
 /// 选了以后等这么久没再改才开始：设置里是一下一下换的，路过的包不编。
@@ -263,7 +319,15 @@ const SETTLE: Duration = Duration::from_millis(600);
 
 impl Loader {
     pub fn choose(&mut self, name: Option<String>) {
+        self.chosen = name.clone();
         self.want = Some((name, Instant::now()));
+    }
+
+    /// 远景开了、关了：正在用的包重编。
+    pub fn set_distant(&mut self, on: bool) {
+        if std::mem::replace(&mut self.distant, on) != on && self.chosen.is_some() {
+            self.choose(self.chosen.clone());
+        }
     }
 
     /// 选了还没换好。
@@ -279,7 +343,7 @@ impl Loader {
                 self.stopping.push(std::thread::spawn(move || old.cancel()));
             }
             match name {
-                Some(name) => self.job = Some(start(name, r)),
+                Some(name) => self.job = Some(start(name, r, self.distant)),
                 None => return r.pack_name().is_some() && switch(r, None),
             }
         }
@@ -333,7 +397,7 @@ fn switch(r: &mut gfx::Renderer, new: Option<(PackSource, gfx::pack::Programs)>)
     changed
 }
 
-fn start(name: String, r: &gfx::Renderer) -> Job {
+fn start(name: String, r: &gfx::Renderer, distant: bool) -> Job {
     let (tx, rx) = channel();
     let stop = Arc::new(AtomicBool::new(false));
     let device = r.pack_builder();
@@ -341,7 +405,7 @@ fn start(name: String, r: &gfx::Renderer) -> Job {
     let (n, s, d) = (name.clone(), stop.clone(), device.clone());
     // 源码是包给的，解析会递归，栈和翻译的线程给得一样大（只占地址）
     let spawned = std::thread::Builder::new().name("光影包".into()).stack_size(256 << 20).spawn(move || {
-        let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(&n, &gpu, geometry, [size.0, size.1], &d, &s)))
+        let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(&n, &gpu, geometry, [size.0, size.1], distant, &d, &s)))
             .unwrap_or_else(|_| Some(Err("读包的代码崩了".into())));
         // 没人收了就自己销毁
         if let Err(SendError(Some(Ok((_, p, _))))) = tx.send(made) {
@@ -355,8 +419,8 @@ fn start(name: String, r: &gfx::Renderer) -> Job {
 }
 
 /// `None` 是中途叫停了。
-fn build(name: &str, gpu: &str, geometry: bool, screen: [u32; 2], device: &gfx::pack::Builder, stop: &AtomicBool) -> Option<Built> {
-    let (source, held) = match load(&dir(), name, gpu, geometry, screen) {
+fn build(name: &str, gpu: &str, geometry: bool, screen: [u32; 2], distant: bool, device: &gfx::pack::Builder, stop: &AtomicBool) -> Option<Built> {
+    let (source, held) = match load(&dir(), name, gpu, geometry, screen, distant) {
         Ok(s) => s,
         Err(e) => return Some(Err(e)),
     };

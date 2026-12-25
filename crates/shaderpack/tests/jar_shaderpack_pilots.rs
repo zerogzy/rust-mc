@@ -134,15 +134,46 @@ fn translates(name: &str, unsupported: &[(&str, &str)], broken: &[(&str, &str, &
         for (path, why) in &unsupported {
             assert!(t.programs.contains_key(*path), "{label} 里没有 {path}（{why}）");
         }
-        println!("{name} {label}：{} 个程序，{ok} 个翻译得过，{:.2} 秒", t.programs.len(), start.elapsed().as_secs_f32());
+        // 开着的计算着色器一个不少，都翻得过
+        let enabled = pack.sets.values().flat_map(|s| s.programs.values()).filter(|p| p.enabled);
+        let want: BTreeSet<String> = enabled.flat_map(|p| p.compute.keys().map(|k| format!("{}{k}", p.path()))).collect();
+        assert_eq!(t.computes.keys().cloned().collect::<BTreeSet<_>>(), want, "{label}");
+        for (path, c) in &t.computes {
+            match c {
+                Ok(c) => assert!(!c.code.is_empty() && !c.images.is_empty(), "{path}"),
+                Err(e) => bad.push(format!("{label} {path}：{e}")),
+            }
+        }
+        println!("{name} {label}：{} 个计算着色器，{} 个程序，{ok} 个翻译得过，{:.2} 秒", t.computes.len(), t.programs.len(), start.elapsed().as_secs_f32());
     }
     assert!(bad.is_empty(), "{name} 有 {} 个：\n{}", bad.len(), bad.join("\n"));
 }
 
 #[test]
 fn derivative_translates() {
-    let compute = "计算着色器";
-    translates("Derivative", &[("world-1/deferred4", compute), ("world0/deferred4", compute), ("world1/deferred4", compute)], &[]);
+    translates("Derivative", &[], &[]);
+}
+
+/// shaderpack-distant / 计算着色器 / Derivative 的 deferred4：默认就开着，规划里有它，日志里没有跳过它。
+/// 反射的滤波（deferred8）要开高光贴图才有，另外打开看一遍。
+#[test]
+fn derivative_runs_its_compute_filters() {
+    let (source, _) = open("Derivative");
+    let on = BTreeMap::from([("SPECULAR_MAP".to_string(), "true".to_string()), ("REFLECTION_FILTER".to_string(), "true".to_string())]);
+    for (changed, want) in [(BTreeMap::new(), vec!["world0/deferred4"]), (on, vec!["world0/deferred4", "world0/deferred8"])] {
+        let pack = Pack::load(&source, &changed, &Env::default()).unwrap();
+        let t = translate(&pack);
+        let set = pack.dimension("minecraft:overworld").unwrap();
+        let p = shaderpack::plan::plan(&pack, set, &t, [1600, 900]).unwrap_or_else(|e| panic!("{e}"));
+        let got: Vec<&str> = p.deferred.iter().flat_map(|x| &x.computes).map(|s| s.as_str()).collect();
+        assert_eq!(got, want);
+        assert!(!p.notes.iter().any(|n| n.contains("计算着色器")), "{:?}", p.notes);
+        // 半个画面，8×8 一组；反射是整个画面，32×32 一组
+        assert_eq!(t.computes["world0/deferred4"].as_ref().unwrap().dispatch([1600, 900]), [100, 57, 1]);
+        if let Some(c) = t.computes.get("world0/deferred8") {
+            assert_eq!(c.as_ref().unwrap().dispatch([1600, 900]), [50, 29, 1]);
+        }
+    }
 }
 
 #[test]
@@ -176,7 +207,7 @@ fn pilot_uniforms_are_all_in_the_table() {
     for name in ["Derivative", "iterationT"] {
         let (pack, _) = load(name);
         let custom: BTreeSet<&str> = pack.properties.custom.iter().map(|c| c.name.as_str()).collect();
-        let texts = pack.sets.values().flat_map(|s| s.programs.values()).flat_map(|p| p.stages.values().flatten());
+        let texts = pack.sets.values().flat_map(|s| s.programs.values()).flat_map(|p| p.stages.values().chain(p.compute.values()).flatten());
         for (ty, n) in texts.flat_map(|t| &t.lines).flat_map(|l| declared(&l.text)) {
             if ["sampler", "isampler", "usampler", "image", "iimage", "uimage"].iter().any(|p| ty.starts_with(p)) || custom.contains(n.as_str()) {
                 continue;
