@@ -146,7 +146,7 @@
 
 ### Requirement: 关于掉落和爆炸的规则起作用
 
-下面的规则 SHALL 照原版 26.3 起作用：`block_drops` 是 `false` 时挖方块不掉东西；`entity_drops` 是 `false` 时展示框、盔甲架被打掉不掉东西；`tnt_explodes` 是 `false` 时 TNT 点不着、方块留着；`block_explosion_drop_decay`、`mob_explosion_drop_decay`、`tnt_explosion_drop_decay` 决定对应来源的爆炸炸掉的方块掉落会不会按威力减少。
+下面的规则 SHALL 照原版 26.3 起作用：`block_drops` 是 `false` 时挖方块、打掉盔甲架（`ArmorStand` 用 `Block.popResource`）不掉东西；`entity_drops` 是 `false` 时展示框和落不下的方块不掉东西；`tnt_explodes` 是 `false` 时 TNT 点不着、方块留着；`block_explosion_drop_decay`、`mob_explosion_drop_decay`、`tnt_explosion_drop_decay` 决定对应来源的爆炸炸掉的方块掉落会不会按威力减少。
 
 #### Scenario: 挖方块不掉东西
 - **WHEN** `block_drops` 是 `false`，生存模式的玩家挖掉一块石头
@@ -362,7 +362,7 @@
 
 #### Scenario: 冲刺
 - **WHEN** 冻结着的世界冲刺 200 刻，等它结束
-- **THEN** 游戏刻正好多了 200，结束后世界还是冻结的，聊天栏有一条 `commands.tick.sprint.report`
+- **THEN** 游戏刻正好多了 201（原版收到命令的那一刻世界已经解冻、照走，但不算在冲刺里），结束后世界还是冻结的，聊天栏有一条 `commands.tick.sprint.report`
 
 #### Scenario: 刻速不存档
 - **WHEN** 把刻速改成 40 并冻结，存档，再读回

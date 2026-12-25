@@ -97,7 +97,7 @@
 
 `WorldData` 多一项 `game_rules: Option<Value>`，由 `sim::gamerules::save(&Level)` 给：`{"game_rules": {id: 值}, "difficulty": "normal", "game_type": "survival"}`。值照原版 `level.dat` 的写法：布尔写 `true`/`false`，整数写数。读的时候不认识的 id、类型不对或超出范围的值写一条警告、用默认值。世界出生点的朝向、玩家重生点的强制和俯仰角各加一个带默认值的字段。
 
-旧存档没有这些项，读成默认值，行为和以前一样。
+旧存档没有这些项，读成默认值，行为和以前一样。规则全是默认值、难度普通、默认游戏模式等于玩家的模式时不写这一项（读出来一样），旧存档读进来再存内容不变。
 
 ### D8 命令
 
