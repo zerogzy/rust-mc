@@ -168,7 +168,7 @@ mod saved {
             let l = save::open(&self.root, NAME).unwrap_or_else(|e| panic!("打不开存档：{e}"));
             assert_eq!(l.world.is_none(), new.is_some(), "前提：新世界还没有 world.json，读档时已经有了");
             let root: &Path = &self.root;
-            let cfg = Config { root, view: 2, lod_levels: 1, pools: self.pools.clone(), options: &self.options, seed: 7, earth: None, preset: None, bench: false, eye: 0.0, start: None, time: None, hooks: self.hooks.clone() };
+            let cfg = Config { root, view: 2, lod_levels: 1, pools: self.pools.clone(), options: &self.options, seed: 7, preset: "minecraft:flat", settings: None, bench: false, eye: 0.0, start: None, time: None, hooks: self.hooks.clone() };
             self.o = Some(session::open(&cfg, Some(l), new, NAME).expect("打开世界"));
         }
 

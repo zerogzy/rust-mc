@@ -283,6 +283,17 @@ struct Args {
     phys_sea: bool,
 }
 
+impl Args {
+    /// 不读存档、也不是新建时的世界预设和它的设置：`--world-preset`，其次 `--earth`，都没有是超平坦。
+    fn world(&self) -> (&str, Option<serde_json::Value>) {
+        match (&self.world_preset, self.earth) {
+            (Some(id), _) => (id, None),
+            (None, Some((lat, lon))) => ("rmc:earth", Some(serde_json::json!({ "lat": lat, "lon": lon, "scale": 5.0 }))),
+            (None, None) => ("minecraft:flat", None),
+        }
+    }
+}
+
 /// `--mods <id,id,…>`：只装这些模组（跑分、测试对照"不装某个模组"用，specs/mod-loading）。要在装模组之前读，
 /// 所以不放进 [`parse_args`]。
 fn mods_arg() -> Option<String> {
@@ -5085,6 +5096,7 @@ impl App {
         }
         self.fx.reset();
         let root = paths::saves();
+        let (preset, settings) = self.args.world();
         let cfg = session::Config {
             root: &root,
             view: self.view,
@@ -5092,8 +5104,8 @@ impl App {
             pools: self.pools.clone(),
             options: &self.options,
             seed: self.args.seed,
-            earth: self.args.earth,
-            preset: self.args.world_preset.as_deref(),
+            preset,
+            settings,
             bench: self.args.bench.is_some(),
             eye: self.args.eye,
             start: self.args.start,

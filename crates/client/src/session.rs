@@ -22,10 +22,10 @@ pub struct Config<'a> {
     pub options: &'a Options,
     /// 没有存档、不是新建时的种子（`--seed`）。
     pub seed: u32,
-    /// 没有存档、不是新建时用真实地球（`--earth`）。
-    pub earth: Option<(f64, f64)>,
-    /// 没有存档、不是新建时用这个世界预设（`--world-preset`）；None 时看 `earth`。
-    pub preset: Option<&'a str>,
+    /// 没有存档、不是新建时用这个世界预设（`--world-preset`、`--earth`）。
+    pub preset: &'a str,
+    /// 上面那个预设的生成器设置；None 用预设里的。
+    pub settings: Option<serde_json::Value>,
     /// 跑分（`--bench`）：旁观模式，镜头放在原点地面上方 `eye` 格。
     pub bench: bool,
     pub eye: f64,
@@ -66,11 +66,10 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         _ => dir.into(),
     };
     // 真实地球的选地；真实地球、超平坦之外的地形
-    let (earth, generator) = match (&saved, new, cfg.preset) {
-        (Some(w), ..) => (w.earth, w.generator.clone()),
-        (_, Some(n), _) => choice(&n.preset, n.settings.as_ref())?,
-        (_, _, Some(id)) => choice(id, None)?,
-        _ => (cfg.earth.map(|(a, o)| save::EarthData::new(a, o)), None),
+    let (earth, generator) = match (&saved, new) {
+        (Some(w), _) => (w.earth, w.generator.clone()),
+        (_, Some(n)) => choice(&n.preset, n.settings.as_ref())?,
+        _ => choice(cfg.preset, cfg.settings.as_ref())?,
     };
     earth::net::cancel();
     let bare = saved.as_ref().map(|w| w.bare.clone()).unwrap_or_default();

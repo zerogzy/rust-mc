@@ -121,6 +121,7 @@ pub struct EarthData {
 }
 
 impl EarthData {
+    #[cfg(test)]
     pub fn new(lat: f64, lon: f64) -> Self {
         Self { lat, lon, scale: 5.0 }
     }

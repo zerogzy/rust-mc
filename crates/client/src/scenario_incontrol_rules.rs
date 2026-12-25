@@ -363,7 +363,7 @@ mod reopen {
     const NAME: &str = "rmc-test-world";
 
     fn config<'a>(root: &'a Path, options: &'a Options, pools: &Arc<jobs::Pools>, hooks: &Arc<Hooks>) -> Config<'a> {
-        Config { root, view: 2, lod_levels: 1, pools: pools.clone(), options, seed: 7, earth: None, preset: None, bench: false, eye: 0.0, start: None, time: None, hooks: hooks.clone() }
+        Config { root, view: 2, lod_levels: 1, pools: pools.clone(), options, seed: 7, preset: "minecraft:flat", settings: None, bench: false, eye: 0.0, start: None, time: None, hooks: hooks.clone() }
     }
 
     struct World {

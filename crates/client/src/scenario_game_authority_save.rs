@@ -28,7 +28,7 @@ fn 旧存档读进来再存不变() {
     let hooks = Arc::new(sim::hooks::build(&[], &sim::hooks::Env { rules_dir: rules.path().to_path_buf() }).unwrap());
     let pools = Arc::new(jobs::build_pools(&jobs::Topology { performance: vec![0, 1], efficiency: Vec::new(), detected: false }));
     let options = Options::default();
-    let cfg = Config { root: &root, view: 2, lod_levels: 1, pools, options: &options, seed: 1, earth: None, preset: None, bench: false, eye: 0.0, start: None, time: None, hooks };
+    let cfg = Config { root: &root, view: 2, lod_levels: 1, pools, options: &options, seed: 1, preset: "minecraft:flat", settings: None, bench: false, eye: 0.0, start: None, time: None, hooks };
     let l = save::open(&root, WORLD).unwrap();
     let mut o = session::open(&cfg, Some(l), None, WORLD).unwrap();
     let drops: Vec<_> = o.camera.game.drops.list.iter().map(|d| (d.pos.to_array(), d.delta.to_array(), d.stack.name(), d.stack.count, d.age, d.pickup_delay)).collect();

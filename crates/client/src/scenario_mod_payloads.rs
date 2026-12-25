@@ -63,7 +63,7 @@ const WORLD_B: &str = "rmc-test-world-b";
 
 /// 打开世界用的设置：视距取小值，其余照游戏里没有命令行参数时的样子。
 fn config<'a>(root: &'a Path, options: &'a Options, pools: &Arc<jobs::Pools>, hooks: &Arc<Hooks>) -> Config<'a> {
-    Config { root, view: 2, lod_levels: 1, pools: pools.clone(), options, seed: 7, earth: None, preset: None, bench: false, eye: 0.0, start: None, time: None, hooks: hooks.clone() }
+    Config { root, view: 2, lod_levels: 1, pools: pools.clone(), options, seed: 7, preset: "minecraft:flat", settings: None, bench: false, eye: 0.0, start: None, time: None, hooks: hooks.clone() }
 }
 
 /// 一个临时存档根目录、这一局的事件总线（各个世界共用）和打开着的世界（可能没打开）。
