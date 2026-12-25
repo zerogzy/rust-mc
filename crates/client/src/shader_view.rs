@@ -1,6 +1,6 @@
 //! 光影包的截图视图（openspec 变更 shaderpack-pipeline，任务 2.6、6.1、7.1），都不读写存档：
 //!
-//! - `--ui-test shaderpack:<test|derivative|iterationt>[:day|night|water|indoor]`：用这个包画一处场景。
+//! - `--ui-test shaderpack:<test|derivative|iterationt>[:day|night|water|indoor|dig]`：用这个包画一处场景；`dig` 是夜里拿着火把挖铁块。
 //!   `test` 是仓库里自己写的小包（`crates/shaderpack/tests/data/测试包`），截图存好以后照 [`check`] 断言像素，不对就以退出码 1 退出。
 //!   另两个从 `run/shaderpacks/` 读。
 //! - `--ui-test shaderpack:switch`：运行中换包：没选 → Derivative → 有语法错误的包 → 测试包 → 关掉，量后台编译时每帧多久。
@@ -32,7 +32,7 @@ pub(crate) fn prepare(a: &mut Args) {
     let Some((pack, scene)) = split(&test) else { return };
     a.minimap = false;
     a.fov.get_or_insert(70.0);
-    a.time.get_or_insert(if scene == "night" { 17000.0 } else { 6000.0 });
+    a.time.get_or_insert(if matches!(scene, "night" | "dig") { 17000.0 } else { 6000.0 });
     match pack {
         "switch" => return,
         "test" => a.shaderpack = Some(TEST_PACK.into()),
@@ -41,7 +41,7 @@ pub(crate) fn prepare(a: &mut Args) {
         other => a.shaderpack = Some(other.into()),
     }
     // 屋里的在平地上盖一间；测试包要固定的画面，也用平地
-    if pack != "test" && scene != "indoor" {
+    if pack != "test" && !matches!(scene, "indoor" | "dig") {
         a.world_preset.get_or_insert(terrain_view::PRESET.into());
     }
 }
@@ -84,8 +84,12 @@ impl Drop for Switch {
     }
 }
 
-fn block(name: &str) -> BlockId {
-    world::blocks::reg().default_of(name).unwrap_or_else(|| panic!("没有方块 {name}"))
+/// 列出来的方块里引擎有的第一个；都没有就是空气。
+fn block(names: &[&str]) -> BlockId {
+    names.iter().find_map(|n| world::blocks::reg().default_of(n)).unwrap_or_else(|| {
+        eprintln!("光影包视图：没有方块 {names:?}");
+        AIR
+    })
 }
 
 impl App {
@@ -93,10 +97,10 @@ impl App {
     pub(crate) fn shader_view_start(&mut self) -> Result<(), String> {
         let Some(test) = self.args.ui_test.clone() else { return Ok(()) };
         let Some((pack, scene)) = split(&test) else { return Ok(()) };
-        if !["day", "night", "water", "indoor"].contains(&scene) {
-            return Err(format!("不认得场景 {scene}（只有 day、night、water、indoor）"));
+        if !["day", "night", "water", "indoor", "dig"].contains(&scene) {
+            return Err(format!("不认得场景 {scene}（只有 day、night、water、indoor、dig）"));
         }
-        if pack == "switch" || pack == "test" || scene == "indoor" || self.args.start.is_some() {
+        if pack == "switch" || pack == "test" || matches!(scene, "indoor" | "dig") || self.args.start.is_some() {
             return Ok(());
         }
         let (at, yaw, pitch) = terrain_view::find(self.streamer.terrain(), if scene == "water" { "coast" } else { "mountain" })?;
@@ -109,7 +113,7 @@ impl App {
     pub(crate) fn shader_view_scene(&mut self) {
         let Some((pack, scene)) = self.args.ui_test.as_deref().and_then(split) else { return };
         self.fx.world.items.clear();
-        self.hide_gui = true;
+        self.hide_gui = scene != "dig";
         let feet = self.camera.player.pos.floor().as_ivec3();
         let mut list: Vec<([i32; 3], BlockId)> = Vec::new();
         if pack == "switch" {
@@ -124,7 +128,7 @@ impl App {
         }
         if pack == "test" {
             // 正前方（朝南）3 到 9 格一池水，低头看着池子中间
-            let water = block("water");
+            let water = block(&["water"]);
             for x in -3..=3 {
                 list.extend((3..=9).map(|z| ((feet + IVec3::new(x, -1, z)).to_array(), water)));
             }
@@ -134,9 +138,21 @@ impl App {
             room(feet, &mut list);
             self.camera.player.y_rot = 20.0;
             self.camera.player.x_rot = 8.0;
+        } else if scene == "dig" {
+            // 空手挖要 500 刻，截图时裂到一半
+            list.push(((feet + IVec3::new(0, 0, 2)).to_array(), block(&["iron_block"])));
+            list.push(((feet + IVec3::new(1, 0, 3)).to_array(), block(&["oak_planks"])));
+            self.camera.player.y_rot = 0.0;
+            self.camera.player.x_rot = 32.0;
+            self.camera.player.set_mode(sim::player::GameMode::Survival);
+            let at = self.camera.inv.selected;
+            self.camera.inv.items[at] = sim::item::Stack::named("torch", 1);
         }
         if !list.is_empty() && !self.streamer.set_blocks(&list) {
             eprintln!("光影包视图：方块没摆上");
+        }
+        if scene == "dig" {
+            self.terrain_key(crate::options::Act::Attack, true);
         }
     }
 
@@ -236,7 +252,7 @@ impl App {
 
 /// 一间 9×9、高 4 的屋子，人站在里面靠北：石砖墙、木地板、南墙有窗，里面有灯笼、箱子、工作台、书架。
 fn room(feet: IVec3, list: &mut Vec<([i32; 3], BlockId)>) {
-    let [brick, planks, glass, lantern, glow] = ["stone_bricks", "oak_planks", "glass", "lantern", "glowstone"].map(block);
+    let [brick, planks, glass, lantern, glow] = [&["stone_bricks"][..], &["oak_planks"], &["glass"], &["lantern"], &["glowstone", "shroomlight", "sea_lantern", "jack_o_lantern"]].map(block);
     let mut put = |x: i32, y: i32, z: i32, b: BlockId| list.push(((feet + IVec3::new(x, y, z)).to_array(), b));
     for x in -4..=4 {
         for z in -2..=7 {
@@ -252,10 +268,10 @@ fn room(feet: IVec3, list: &mut Vec<([i32; 3], BlockId)>) {
             }
         }
     }
-    put(-3, 0, 6, block("crafting_table"));
-    put(-2, 0, 6, block("bookshelf"));
-    put(3, 0, 6, block("bookshelf"));
-    put(3, 0, 5, block("chest"));
+    put(-3, 0, 6, block(&["crafting_table"]));
+    put(-2, 0, 6, block(&["bookshelf"]));
+    put(3, 0, 6, block(&["bookshelf"]));
+    put(3, 0, 5, block(&["chest"]));
     put(3, 1, 6, lantern);
     put(-3, 3, 3, glow);
 }

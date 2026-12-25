@@ -82,7 +82,7 @@ impl App {
     }
 
     /// 按下、松开绑在这个操作上的键，走真实键盘鼠标同一条路。
-    fn terrain_key(&mut self, a: Act, down: bool) {
+    pub(crate) fn terrain_key(&mut self, a: Act, down: bool) {
         self.bind_event(self.options.bind(a), down, false);
     }
 
