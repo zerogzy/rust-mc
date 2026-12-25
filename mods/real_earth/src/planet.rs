@@ -1,19 +1,14 @@
 //! 真实地球的地形：高度、地表、河湖海来自 `earth`；往下 3 层泥土（或沙子底下的砂岩……），再往下全是石头，y 0 基岩。
 //! 上面按卫星地表图和柯本气候长树和花草（[`flora`]）。
 
-use super::{cover, flora, koppen, tint};
-use crate::blocks::flag;
-use crate::climate::{Band, Climate};
-use crate::generated::{Generated, Set};
-use crate::generator::{ChunkGenerator, GeneratorContext, Loading};
-use crate::lod::{Crown, TopOverrides};
-use crate::terrain_gen::{Ground, biome, buried, layered};
-use crate::trees::{Kind, STAGES, hash, hash01, shape};
-use crate::worldgen::bands::{BandFeatures, write_features};
-use crate::worldgen::{Table, VEGETAL};
-use crate::{AIR, BlockId, Column, DIRT, GRASS, LevelHeight, SAND, STONE, branch, reg};
+use crate::stub::Stub;
+use crate::{cover, flora, koppen, tint};
 use earth::{Cell, Earth, Surface};
-use glam::IVec3;
+use modapi::generator::trees::{Kind, STAGES, hash, hash01, shape};
+use modapi::generator::{
+    Band, BandFeatures, ChunkGenerator, Climate, Column, Crown, DIRT, FeatureSet, GRASS, Generated, GeneratorContext, Ground, LevelHeight, Loading, SAND, STONE, Table, TopOverrides, VEGETAL, biome, branch, buried, flag, layered, write_features,
+};
+use modapi::{AIR, BlockId, IVec3, reg};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -50,24 +45,9 @@ fn ground(c: &Cell) -> Ground {
     Ground { top: c.top, id, fill, water: c.water, cover: c.cover, sea: c.sea }
 }
 
-/// 测试用的地面：不下载地球数据，每一格都是 `ground`，柯本气候代号都是 `code`；其余走真实地球的代码
-/// （openspec 变更 mod-worldgen，design.md D8）。
-#[derive(Clone, Copy, Debug)]
-pub struct Stub {
-    pub ground: Ground,
-    pub code: &'static str,
-}
-
-impl Stub {
-    /// 地面在 `top`（最高的实心方块的 y）、表层是 `id`、没有水和植被的平地。
-    pub fn flat(top: i32, id: BlockId, code: &'static str) -> Self {
-        Self { ground: Ground { top, id, fill: STONE, water: -1, cover: 0, sea: false }, code }
-    }
-}
-
 /// 真实地球 + 上面长的东西。
 pub struct Planet {
-    pub earth: Earth,
+    earth: Earth,
     /// 这些列不长自然的树和花草（加入植被以前的老存档里玩家动过的地方）。
     bare: HashSet<(i32, i32)>,
     plots: Mutex<Plots>,
@@ -102,11 +82,14 @@ pub fn factory(c: &GeneratorContext) -> Result<Box<dyn ChunkGenerator>, String> 
     }
     let f = |k: &str| c.settings[k].as_f64().ok_or_else(|| format!("真实地球的设置里没有 {k}"));
     let earth = Earth::new(earth::Params { lat: f("lat")?, lon: f("lon")?, scale: f("scale")? });
-    Ok(Box::new(Planet::new(earth, c.bare.iter().copied().collect(), c.table.clone(), c.generated, None)))
+    // 上一个世界还没开始的下载不要了
+    earth::net::cancel();
+    let (stub, table) = crate::stub::current().map_or((None, c.table.clone()), |(s, t)| (Some(s), t));
+    Ok(Box::new(Planet::new(earth, c.bare.iter().copied().collect(), table, c.generated, stub)))
 }
 
 impl Planet {
-    pub fn new(earth: Earth, bare: HashSet<(i32, i32)>, table: Option<Arc<Table>>, generated: &Generated, stub: Option<Stub>) -> Self {
+    pub(crate) fn new(earth: Earth,bare: HashSet<(i32, i32)>, table: Option<Arc<Table>>, generated: &Generated, stub: Option<Stub>) -> Self {
         // 矿脉的种子：一个地方一套
         let lode = earth.p.lat.to_bits().rotate_left(17) ^ earth.p.lon.to_bits();
         Self { earth, bare, plots: Default::default(), features: BandFeatures::new(table, generated, lode), stub }
@@ -411,7 +394,7 @@ impl ChunkGenerator for Planet {
         self.features.unearth(col, cx, cz, which)
     }
 
-    fn feature_set(&self) -> Set {
+    fn feature_set(&self) -> FeatureSet {
         self.features.set()
     }
 

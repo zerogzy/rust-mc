@@ -185,7 +185,7 @@ mod saved {
         /// 保存并关闭，等写完。
         fn close(&mut self) {
             let mut o = self.o.take().expect("世界没打开");
-            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, bare: &o.bare });
         }
 
         fn opened(&mut self) -> &mut Opened {

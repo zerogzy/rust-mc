@@ -361,7 +361,7 @@ fn open_and_close(root: &Path, name: &str) {
     assert!(l.world.is_some(), "前提：存档里应有 world.json");
     let mut o = session::open(&cfg, Some(l), None, name).expect("打开世界");
     assert!(o.save.is_some(), "前提：这个世界应读写存档");
-    session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+    session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, bare: &o.bare });
     assert!(o.save.is_none(), "session::close 应交还存档句柄（等写盘线程写完、放开世界目录的锁）");
 }
 

@@ -8,7 +8,7 @@
 //! | [`WorldPreset`] | `net.minecraft.world.level.levelgen.presets.WorldPreset`（只有主世界） |
 //! | [`Registry`] | `BuiltInRegistries.CHUNK_GENERATOR`、`Registries.WORLD_PRESET` |
 //!
-//! 引擎自带三个预设：真实地球、超平坦、原版。模组用 `Registrar::chunk_generator`、`world_preset` 加。
+//! 引擎自带两个预设：原版、超平坦。模组用 `Registrar::chunk_generator`、`world_preset` 加，真实地球在 `mods/real_earth`。
 
 use crate::biome::{Biomes, Tags};
 use crate::climate::Climate;
@@ -147,7 +147,7 @@ impl DimensionType {
         Self::new(vanilla("overworld"), -64, 384).expect("原版主世界的高度")
     }
 
-    /// 真实地球和超平坦：0 到 2047。
+    /// 超平坦、真实地球模组用的 `rmc:tall`：0 到 2047。
     pub fn tall() -> Self {
         Self::new(rmc("tall"), LevelHeight::TALL.min_y(), LevelHeight::TALL.height()).expect("现有世界的高度")
     }
@@ -179,7 +179,7 @@ pub struct GeneratorContext<'a> {
     pub dimension: &'a DimensionType,
     /// 原版的官方 jar；本机没有时是 None。
     pub jar: Option<&'a Path>,
-    /// 不长自然植被的列（只有真实地球的老存档有）。
+    /// 不长自然植被的列（加入植被以前的老存档里玩家动过的地方）。
     pub bare: &'a [(i32, i32)],
     /// 哪些列以前生成过，里面只放那时候有的模组地物。
     pub generated: &'a Generated,
@@ -200,10 +200,7 @@ fn rmc(path: &str) -> Identifier {
     Identifier::of("rmc", path).expect("自带的名字")
 }
 
-/// 自带预设的 id。
-pub fn earth_id() -> Identifier {
-    rmc("earth")
-}
+/// 超平坦的 id，预设和生成器都叫它。
 pub fn flat_id() -> Identifier {
     vanilla("flat")
 }
@@ -259,9 +256,8 @@ impl Registry {
             generator_aliases: Default::default(),
             preset_aliases: Default::default(),
             biome_tags: Tags::new(),
-            generators: vec![(earth_id(), crate::real_earth::planet::factory), (flat_id(), crate::terrain_gen::flat_factory), (vanilla("noise"), crate::vanilla::factory)],
+            generators: vec![(flat_id(), crate::terrain_gen::flat_factory), (vanilla("noise"), crate::vanilla::factory)],
             presets: vec![
-                preset(earth_id(), "真实地球", tall, earth_id(), json!({ "lat": 30.9, "lon": 103.6, "scale": 5.0 })),
                 preset(flat_id(), "generator.minecraft.flat", tall, flat_id(), json!({})),
                 // 形状照 data/minecraft/worldgen/world_preset/normal.json 的主世界
                 preset(

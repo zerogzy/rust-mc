@@ -1,10 +1,9 @@
 //! 真实地球远景和地图上的树冠。
 
-use super::flora;
-use super::planet::Planet;
-use crate::lod::{Crown, TopOverrides, is_leaf};
-use crate::terrain_gen::Ground;
-use crate::{AIR, BlockId, GRASS, reg, trees};
+use crate::flora;
+use crate::planet::Planet;
+use modapi::generator::{Crown, GRASS, Ground, TopOverrides, is_leaf, trees};
+use modapi::{AIR, BlockId, reg};
 use std::collections::HashMap;
 
 fn log_of(k: trees::Kind) -> BlockId {

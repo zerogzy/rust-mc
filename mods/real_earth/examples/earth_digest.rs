@@ -1,6 +1,8 @@
 //! 真实地球搬家前后的对照（openspec 变更 earth-mod，任务 3.1）：用本机缓存的地球数据，给几个地方的列、远景、气候算哈希。
-//! 缓存里没有的数据会去下载。跑法：`cargo run -p world --example earth_digest`，两次的输出应一样。
+//! 缓存里没有的数据会去下载。跑法：`cargo run -p real_earth --example earth_digest`，两次的输出应一样。
 
+use modapi::generator::{DimensionType, GeneratorContext, LevelStem};
+use modapi::serde_json;
 use std::time::{Duration, Instant};
 use world::STONE;
 use world::lod::{LodMesh, TopOverrides, mesh_tile};
@@ -45,7 +47,10 @@ fn meshes(h: &mut Hash, list: &[LodMesh]) {
 
 fn earth(lat: f64, lon: f64) -> Terrain {
     // 几列记成“不长自然植被的”，这条路也要一样
-    Terrain::earth(earth::Earth::new(earth::Params { lat, lon, scale: 5.0 }), [(1, 0), (2, 5)])
+    let stem = LevelStem { dimension: DimensionType::tall(), generator: real_earth::id(), settings: serde_json::json!({ "lat": lat, "lon": lon, "scale": 5.0 }) };
+    let ctx = GeneratorContext { seed: 0, settings: &stem.settings, dimension: &stem.dimension, jar: None, bare: &[(1, 0), (2, 5)], generated: &Default::default(), table: None, biome_tags: &Default::default() };
+    let g = real_earth::planet::factory(&ctx).expect("设置是对的");
+    Terrain::new(real_earth::id(), stem.clone(), g)
 }
 
 fn main() {

@@ -1,8 +1,8 @@
 //! 真实地球按气候取的草、树叶颜色，和烘焙贴图时用的取法（`assets::grass_color`）逐个相同（openspec 变更 earth-mod，design.md D7）。
 
 use assets::{Rgba, grass_color};
-use world::real_earth::koppen::{KOPPEN, vegetation};
-use world::real_earth::tint::plants;
+use real_earth::koppen::{KOPPEN, vegetation};
+use real_earth::tint::plants;
 
 #[test]
 fn koppen_plants_match_the_colormap() {

@@ -161,7 +161,7 @@ fn save_level(lv: &Level, at: Option<(IVec3, world::BlockId)>, root: &Path, name
         put(&mut edits, p, b);
     }
     let p = Player::new(DVec3::new(0.5, 65.0, 0.5), GameMode::Survival);
-    let world = WorldData::capture("rmc-test", 7, None, 0.0, PlayerData::capture(&p, &Inventory::default()), &crate::game::Drops::new(), LevelData::capture(lv, None), &sim::mob::Mobs::new(7), &Default::default());
+    let world = WorldData::capture("rmc-test", 7, 0.0, PlayerData::capture(&p, &Inventory::default()), &crate::game::Drops::new(), LevelData::capture(lv, None), &sim::mob::Mobs::new(7), &Default::default());
     testkit::write(root, name, &edits, world).unwrap_or_else(|e| panic!("保存失败：{e}"));
 }
 

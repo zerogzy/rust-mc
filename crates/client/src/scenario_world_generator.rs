@@ -4,7 +4,7 @@
 //! 约定：
 //! - 界面走真实的 `Menu`：鼠标移到控件中间按下、松开，再看它交给 main 的 `Cmd::Open`；
 //! - 打开、关闭世界走 `session::check_new` → `save::open` → `session::open` / `session::close`，和游戏里同一条路；
-//! - 真实地球用 `save::stub_for_test` 换成地面 y = 100 的石头平地，不下载数据；
+//! - 装着真实地球模组（`testkit::real_earth`，只管本线程），地形换成地面 y = 100 的石头平地，不下载数据；
 //! - 存档都在系统临时目录的 `rmc-test-*` 里，由 [`Rig`] 丢掉时（断言失败也算）删掉；
 //! - 用到 `minecraft:normal` 地形的测试要读官方 jar，名字以 `jar_` 开头，找不到 jar 就失败。
 
@@ -12,16 +12,16 @@ use crate::gui::Gui;
 use crate::gui::menu::{Cmd, Menu, NewWorld};
 use crate::inventory::Inventory;
 use crate::options::Options;
-use crate::save::{self, EarthData, LevelData, testkit};
+use crate::save::{self, LevelData, testkit};
 use crate::session::{self, Config, Info, Opened};
 use glam::IVec3;
+use real_earth::stub::Stub;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use world::terrain_gen::Stub;
 use world::{BlockId, Column};
 
 type Col = (i32, i32);
@@ -115,7 +115,7 @@ struct Rig {
 impl Rig {
     fn new(tag: &str) -> Self {
         // 本线程之后打开的真实地球都不联网
-        save::stub_for_test(Stub::flat(EARTH_TOP, world::STONE, "Cfb"), None);
+        testkit::real_earth(Stub::flat(EARTH_TOP, world::STONE, "Cfb"), None);
         let topo = jobs::Topology { performance: vec![0, 1, 2], efficiency: Vec::new(), detected: false };
         Self {
             o: None,
@@ -168,7 +168,7 @@ impl Rig {
     /// 保存关闭（等写盘线程写完）。
     fn close(&mut self) {
         let mut o = self.o.take().expect("世界没打开");
-        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, bare: &o.bare });
     }
 
     fn opened(&self) -> &Opened {
@@ -244,8 +244,13 @@ impl Drop for Rig {
 }
 
 /// 用预设 `preset` 的新世界，种子 12345。
-fn new_world(preset: &str, earth: Option<EarthData>) -> NewWorld {
-    NewWorld { name: WORLD.into(), seed: 12345, creative: true, preset: preset.into(), settings: earth.and_then(|e| serde_json::to_value(e).ok()) }
+fn new_world(preset: &str, settings: Option<Value>) -> NewWorld {
+    NewWorld { name: WORLD.into(), seed: 12345, creative: true, preset: preset.into(), settings }
+}
+
+/// 真实地球的设置。
+fn place() -> Value {
+    json!({ "lat": 46.5, "lon": 8.0, "scale": 5.0 })
 }
 
 /// 改动前的 `world.json`：超平坦，种子 7。先确认里面没有新字段、地形名是改动前的写法。
@@ -262,9 +267,10 @@ fn old_json() -> Value {
 /// world-generator / 新建世界时选预设 / 轮换
 #[test]
 fn map_type_cycles_presets() {
+    testkit::real_earth(Stub::flat(EARTH_TOP, world::STONE, "Cfb"), None);
     let mut ui = Ui::new();
-    assert_eq!(ui.chosen(), "rmc:earth", "默认应是真实地球");
-    for want in ["minecraft:flat", "minecraft:normal", "rmc:earth"] {
+    assert_eq!(ui.chosen(), "minecraft:flat", "默认的预设");
+    for want in ["minecraft:normal", "real_earth:earth", "minecraft:flat"] {
         ui.click("MapType");
         assert_eq!(ui.chosen(), want, "按一次地图类型以后选中的预设");
     }
@@ -276,11 +282,10 @@ fn jar_create_with_chosen_preset() {
     need_jar();
     let mut ui = Ui::new();
     ui.click("MapType");
-    ui.click("MapType");
     ui.click("Field(Seed)");
     ui.m.ime("12345");
     let new = ui.create();
-    assert_eq!(new.preset, "minecraft:normal","前提：按两次选中 minecraft:normal");
+    assert_eq!(new.preset, "minecraft:normal", "前提：选中的是 minecraft:normal");
     assert_eq!(new.seed, 12345, "种子应是填的那个");
 
     let mut g = Rig::new("generator-chosen");
@@ -329,9 +334,8 @@ fn jar_normal_world_survives_reopen() {
 #[test]
 fn old_saves_open_as_before() {
     // 选地数据（没有是超平坦）、改动前的地形名、应当是哪个预设、没改过的一格地面
-    let place = json!({ "lat": 46.5, "lon": 8.0, "scale": 5.0 });
     let worlds = [
-        (Some(place), "earth-2", "rmc:earth", (EARTH_TOP, "minecraft:stone")),
+        (Some(place()), "earth-2", "real_earth:earth",(EARTH_TOP, "minecraft:stone")),
         (None, "flat-1", "minecraft:flat", (63, "minecraft:grass_block")),
     ];
     // 改过的方块：两种地形上原来都不是它们
@@ -357,8 +361,8 @@ fn old_saves_open_as_before() {
 
         g.reopen();
         assert_eq!(g.preset(), preset, "{terrain}：应当作这种世界打开");
-        assert_eq!(g.opened().terrain.stem().generator.as_str() == "rmc:earth", earth.is_some(), "{terrain}：是不是真实地球");
-        assert_eq!(g.opened().earth, earth.is_some().then(|| EarthData::new(46.5, 8.0)), "{terrain}：选地");
+        assert_eq!(g.opened().terrain.stem().generator.as_str(), preset, "{terrain}：生成器和预设同名");
+        assert_eq!(g.opened().terrain.stem().settings, earth.clone().unwrap_or(json!({})), "{terrain}：选地");
         assert_eq!(g.opened().seed, 7, "{terrain}：种子");
         assert_eq!(g.height(), (0, 2048), "{terrain}：最低高度和总高");
         g.load((-1, 1), &[(0, 0), (-2, 2)]);
@@ -378,15 +382,15 @@ fn old_saves_open_as_before() {
 /// world-generator / 存档记生成器（design.md D10：真实地球和超平坦的存档不写 `generator`，和改动前一样）
 #[test]
 fn earth_and_flat_saves_have_no_generator() {
-    for (preset, earth, terrain) in [("rmc:earth", Some(EarthData::new(46.5, 8.0)), "earth-2"), ("minecraft:flat", None, "flat-1")] {
+    for (preset, earth, terrain) in [("real_earth:earth", Some(place()), "earth-2"), ("minecraft:flat", None, "flat-1")] {
         let mut g = Rig::new("generator-none");
-        g.create(&new_world(preset, earth));
+        g.create(&new_world(preset, earth.clone()));
         assert_eq!(g.preset(), preset, "前提：打开的是选的预设");
         g.close();
         let v = g.saved();
         assert!(v.get("generator").is_none(), "{preset} 的存档里不该有 generator：{}", v["generator"]);
         assert_eq!(v["terrain"], terrain, "{preset} 的存档的地形名应和改动前一样");
-        assert_eq!(v.get("earth").is_some(), earth.is_some(), "{preset} 的存档有没有选地数据");
+        assert_eq!(v.get("earth"), earth.as_ref(), "{preset} 的存档的选地数据");
     }
 }
 

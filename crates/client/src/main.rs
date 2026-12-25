@@ -502,8 +502,6 @@ struct App {
     pending_lights: VecDeque<gfx::LightColumn>,
     /// 显卡上的光照从哪个高度起（往上 256 格）。
     light_window: i32,
-    /// 这个世界的真实地球选地；None = 超平坦。
-    earth: Option<save::EarthData>,
     stats: FrameStats,
     turn_acc: (f64, f64, f64, f64, u32, u32),
     last_frame: Option<Instant>,
@@ -5158,7 +5156,7 @@ impl App {
     fn save_world(&mut self) {
         let Some(sv) = self.save.as_mut() else { return };
         self.last_save = Instant::now();
-        let info = session::Info { name: &self.world_name, seed: self.seed, earth: self.earth, bare: &self.bare };
+        let info = session::Info { name: &self.world_name, seed: self.seed, bare: &self.bare };
         session::save(sv, &mut self.streamer, &self.lod, &mut self.camera, info);
     }
 
@@ -5226,7 +5224,7 @@ impl App {
         };
         let o = session::open(&cfg, loaded, new.as_ref(), dir)?;
         let sv = o.save;
-        (self.seed, self.world_name, self.earth, self.bare) = (o.seed, o.name, o.earth, o.bare);
+        (self.seed, self.world_name, self.bare) = (o.seed, o.name, o.bare);
         self.tint = tint::ClimateTint::new(&o.terrain);
         (self.streamer, self.lod) = (o.streamer, o.lod);
         // 面板上的倍速换世界不变
@@ -5275,7 +5273,7 @@ impl App {
         if !self.in_world {
             return;
         }
-        let info = session::Info { name: &self.world_name, seed: self.seed, earth: self.earth, bare: &self.bare };
+        let info = session::Info { name: &self.world_name, seed: self.seed, bare: &self.bare };
         session::close(&mut self.save, &mut self.streamer, &self.lod, &mut self.camera, info);
     }
 
@@ -5285,8 +5283,8 @@ impl App {
         self.map.reset(None);
         self.end_session();
         let old = (
-            std::mem::replace(&mut self.streamer, Streamer::new(save::terrain(None, &[]), self.view, self.pools.clone())),
-            std::mem::replace(&mut self.lod, LodStreamer::new(save::terrain(None, &[]), ((self.view - 1) * 16) as f32, self.lod_levels, self.pools.clone())),
+            std::mem::replace(&mut self.streamer, Streamer::new(Arc::new(world::terrain_gen::Terrain::flat()), self.view, self.pools.clone())),
+            std::mem::replace(&mut self.lod, LodStreamer::new(Arc::new(world::terrain_gen::Terrain::flat()), ((self.view - 1) * 16) as f32, self.lod_levels, self.pools.clone())),
             std::mem::take(&mut self.pending_meshes),
             std::mem::take(&mut self.pending_lights),
         );
@@ -7613,8 +7611,8 @@ fn main() {
     if !direct || !automated {
         load_panorama(asset_index.clone(), ptx);
     }
-    let streamer = Streamer::new(save::terrain(None, &[]), view, pools.clone());
-    let lod = LodStreamer::new(save::terrain(None, &[]), ((view - 1) * 16) as f32, lod_levels, pools.clone());
+    let streamer = Streamer::new(Arc::new(world::terrain_gen::Terrain::flat()), view, pools.clone());
+    let lod = LodStreamer::new(Arc::new(world::terrain_gen::Terrain::flat()), ((view - 1) * 16) as f32, lod_levels, pools.clone());
     let fx = fx::Fx::new(sound::Sounds::new(asset_index, &options));
     let occlusion = args.occlusion;
     let bench = args.bench.is_some();
@@ -7677,7 +7675,6 @@ fn main() {
         last_col: (i32::MIN, 0),
         pending_lights: VecDeque::new(),
         light_window: 0,
-        earth: None,
         stats: FrameStats::with_capacity(if bench { 200_000 } else { 0 }),
         turn_acc: (0.0, 0.0, 0.0, 0.0, 0, 0),
         last_frame: None,

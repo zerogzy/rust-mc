@@ -8,8 +8,8 @@ use modapi::client::ClientContent;
 use modapi::serde_json::json;
 use modapi::{Env, Identifier, build};
 
-/// 真实地球的生成器。搬成模组以后换成 `real_earth:earth`。
-const EARTH: &str = "rmc:earth";
+/// 真实地球的生成器。
+const EARTH: &str = "real_earth:earth";
 
 /// earth-mod / 地图的数据来源 / 经纬度
 #[test]

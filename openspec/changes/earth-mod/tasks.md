@@ -31,14 +31,14 @@
 
 - [x] 4.1 `crates/world` 里把真实地球拆进自己的文件（只搬动）；模组要用的函数开放出来，`modapi::generator` 重新导出。验证：`terrain_unchanged`、3.1 的哈希。
 - [x] 4.2 `crates/earth` 搬进 `mods/real_earth`（单独提交，连带改路径）。验证：`cargo check --workspace --all-targets`。
-- [ ] 4.3 派子代理写场景测试 `mods/real_earth/tests/scenario_earth_mod.rs`（「登记的预设」「逐方块不变」）、`crates/modlist/tests/scenario_earth_mod_deps.rs`（「依赖里没有」）。
-- [ ] 4.4 拆出来的文件搬进模组，由模组登记；`world`、`client` 去掉依赖；替身搬进模组，用它的测试改引用，断言不动。验证：对应场景，`cargo test -p world -p sim -p real_earth`，3.1 的哈希。
+- [x] 4.3 派子代理写场景测试 `mods/real_earth/tests/scenario_earth_mod.rs`（「登记的预设」「逐方块不变」）、`crates/modlist/tests/scenario_earth_mod_deps.rs`（「依赖里没有」）。
+- [x] 4.4 拆出来的文件搬进模组，由模组登记；`world`、`client` 去掉依赖；替身搬进模组，用它的测试改引用，断言不动。验证：对应场景，`cargo test -p world -p sim -p real_earth`，3.1 的哈希。
 
 ## 5. 别名、默认预设、老世界
 
-- [ ] 5.1 别名的接口。派子代理写：`crates/sim/tests/scenario_world_generator.rs` 加「别名」四个场景；`crates/client/src/scenario_earth_mod.rs` 加「老世界」两个场景、「不装也能玩」。
-- [ ] 5.2 实现：别名、`real_earth:earth`、存档的读写、缺模组的提示。断言了旧 id 的测试（design.md D9）在同一个提交里按新规格改。验证：`scenario_world_generator` 三份、`scenario_earth_mod` 全部通过。
-- [ ] 5.3 `Config` 写明预设；`--earth` 换成预设加设置；出图工具经注册表。验证：`cargo test -p client`。
+- [x] 5.1 别名的接口。派子代理写：`crates/sim/tests/scenario_world_generator.rs` 加「别名」四个场景；`crates/client/src/scenario_earth_mod.rs` 加「老世界」两个场景、「不装也能玩」。
+- [x] 5.2 实现：别名、`real_earth:earth`、存档的读写、缺模组的提示。断言了旧 id 的测试（design.md D9）在同一个提交里按新规格改。验证：`scenario_world_generator` 三份、`scenario_earth_mod` 全部通过。
+- [x] 5.3 `Config` 写明预设；`--earth` 换成预设加设置；出图工具经注册表。验证：`cargo test -p client`。
 - [ ] 5.4 变异检查：去掉别名的解析、把缺模组的检查去掉、写回时不认旧写法，各自有测试失败。验证：写进 `review.md`。
 - [ ] 5.5 换默认预设和自带的次序，单独一个提交，断言了旧默认值的测试一起按新规格改。先看 `git log --first-parent origin/main` 有没有“合并 change/vanilla-spawn”，有了合进来再换；没有就先做 6.1、6.2，最后再换。验证：三份 `scenario_world_generator`。
 

@@ -4,11 +4,8 @@
 //! 地底整块都是石头的区段全世界共用一份，既省内存，网格化和光照也能一眼跳过。
 //! 矿（ore.rs）只放进露得出来的区段；共用的那些等挖到附近再放（`Terrain::unearth`）。
 
-use crate::generator::{ChunkGenerator, DimensionType, GeneratorContext, LevelStem, Loading, earth_id, flat_id};
-use crate::real_earth::planet::Planet;
-pub use crate::real_earth::planet::Stub;
+use crate::generator::{ChunkGenerator, DimensionType, GeneratorContext, LevelStem, Loading, flat_id};
 use crate::*;
-use earth::Earth;
 use glam::IVec3;
 use std::sync::LazyLock;
 
@@ -121,19 +118,9 @@ impl Terrain {
         Self { preset, stem, generator }
     }
 
-    /// 不经过注册表（测试、地图工具、标题画面用）。
-    fn tall(id: Identifier, settings: serde_json::Value, generator: impl ChunkGenerator + 'static) -> Self {
-        Self::new(id, LevelStem { dimension: DimensionType::tall(), generator: id, settings }, Box::new(generator))
-    }
-
-    /// 超平坦。
+    /// 超平坦，不经过注册表（测试、地图工具、标题画面用）。
     pub fn flat() -> Self {
-        Self::tall(flat_id(), serde_json::json!({}), Flat)
-    }
-
-    fn planetary(p: Planet) -> Self {
-        let at = p.earth.p;
-        Self::tall(earth_id(), serde_json::json!({ "lat": at.lat, "lon": at.lon, "scale": at.scale }), p)
+        Self::new(flat_id(), LevelStem { dimension: DimensionType::tall(), generator: flat_id(), settings: serde_json::json!({}) }, Box::new(Flat))
     }
 
     /// 从哪个预设建的。
@@ -169,23 +156,6 @@ impl Terrain {
     /// 群系的气温、颜色、标签；按气候带的世界是 None。
     pub fn biome_data(&self) -> Option<&Arc<crate::biome::Biomes>> {
         self.generator.biome_data()
-    }
-
-    /// 测试用的平地（[`Stub`]），带给定的地物表和"哪些列已经生成过"。
-    pub fn stub(stub: Stub, table: Option<Arc<crate::worldgen::Table>>, generated: &crate::generated::Generated) -> Self {
-        // 只用它的参数（矿的种子、比例），不会去下载
-        let earth = Earth::new(earth::Params { lat: 30.0, lon: 100.0, scale: 1.0 });
-        Self::planetary(Planet::new(earth, Default::default(), table, generated, Some(stub)))
-    }
-
-    /// `bare` = 不长自然植被的列。没有模组的地物（地图工具用；世界用 [`Terrain::with_features`]）。
-    pub fn earth(e: Earth, bare: impl IntoIterator<Item = (i32, i32)>) -> Self {
-        Self::with_features(e, bare, None, &Default::default())
-    }
-
-    /// 真实地球，带模组的地物表；`generated` = 以前生成过的列，里面只放那时候有的地物。
-    pub fn with_features(e: Earth, bare: impl IntoIterator<Item = (i32, i32)>, table: Option<Arc<crate::worldgen::Table>>, generated: &crate::generated::Generated) -> Self {
-        Self::planetary(Planet::new(e, bare.into_iter().collect(), table, generated, None))
     }
 
     /// 现在有哪些模组的地物（记进 `generated.json`）；没有是空的。

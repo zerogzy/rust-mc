@@ -16,8 +16,8 @@ use sim::hooks::{Env, build};
 use std::sync::Arc;
 use world::Identifier;
 
-/// 真实地球的生成器。搬成模组以后换成 `real_earth:earth`。
-const EARTH: &str = "rmc:earth";
+/// 真实地球的生成器。
+const EARTH: &str = "real_earth:earth";
 const NORMAL: &str = "minecraft:normal";
 /// 真实地球用到的数据。
 const CREDITS: [&str; 4] = ["Mapterhorn", "ESA WorldCover", "AWS Terrain Tiles", "Natural Earth"];

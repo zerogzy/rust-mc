@@ -34,7 +34,7 @@ fn 旧存档读进来再存不变() {
     let drops: Vec<_> = o.camera.game.drops.list.iter().map(|d| (d.pos.to_array(), d.delta.to_array(), d.stack.name(), d.stack.count, d.age, d.pickup_delay)).collect();
     assert_eq!(drops, [([1.25, 64.0, 5.5], [0.1, 0.2, 0.0], "dirt", 3, 0, 10), ([-4.0, 65.5, 5.5], [0.0; 3], "diamond", 1, 1234, 40)]);
     assert_eq!(o.camera.game.time.now(), 13000.375);
-    session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+    session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, bare: &o.bare });
 
     let after = read();
     let (a, b) = (before.as_object().unwrap(), after.as_object().unwrap());

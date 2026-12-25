@@ -1,8 +1,8 @@
 //! 真实地球的草、树叶、水的颜色：草木按柯本气候从原版颜色图取，海水按纬度，气候带之间慢慢过渡。
 
-use super::koppen;
-use crate::visual::visuals;
+use crate::koppen;
 use earth::Earth;
+use modapi::generator::visuals;
 
 /// 原版平原的水色。
 const WATER: [f32; 3] = [0x3f as f32, 0x76 as f32, 0xe4 as f32];

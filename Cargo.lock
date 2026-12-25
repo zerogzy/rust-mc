@@ -495,7 +495,6 @@ dependencies = [
  "assets",
  "audio",
  "computer",
- "earth",
  "egui",
  "egui-winit",
  "game",
@@ -512,6 +511,7 @@ dependencies = [
  "png 0.17.16",
  "profile",
  "rayon",
+ "real_earth",
  "serde",
  "serde_json",
  "shaderpack",
@@ -2954,9 +2954,12 @@ dependencies = [
 name = "real_earth"
 version = "0.1.0"
 dependencies = [
+ "assets",
  "earth",
  "image-webp",
  "modapi",
+ "sim",
+ "world",
 ]
 
 [[package]]
@@ -3256,6 +3259,7 @@ dependencies = [
  "incontrol",
  "modjar",
  "modtest",
+ "real_earth",
  "serde",
  "serde_json",
  "toml_edit",
@@ -4591,12 +4595,12 @@ name = "world"
 version = "0.1.0"
 dependencies = [
  "assets",
- "earth",
  "glam",
  "jobs",
  "levelgen",
  "modtest",
  "profile",
+ "real_earth",
  "serde_json",
  "zip",
 ]

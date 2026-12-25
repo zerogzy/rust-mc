@@ -1,7 +1,7 @@
 //! 柯本气候代号 → 气温、草木颜色、水色。
 
-use crate::climate::Climate;
 pub use earth::KOPPEN;
+use modapi::generator::Climate;
 
 /// 柯本气候代号 → 气温。海拔按真实的 0.65 ℃ / 100 米算，scale = 一格多少米。
 pub fn climate(code: &str, scale: f64) -> Climate {

@@ -79,7 +79,7 @@ mod tests {
     fn finds_places_and_numbers() {
         let mods = modlist::selected(Some(&["real_earth"])).unwrap();
         let hooks = sim::hooks::build(&mods, &Default::default()).unwrap();
-        let earth = modapi::client::ClientContent::of(&hooks).map_sources().create(world::generator::earth_id(), &serde_json::json!({}));
+        let earth = modapi::client::ClientContent::of(&hooks).map_sources().create(world::Identifier::parse("real_earth:earth").unwrap(), &serde_json::json!({}));
         let earth = earth.as_deref();
         let places = earth.expect("真实地球有数据来源").places();
         let first = |q: &str| match search(q, &[], earth, 8).first() {

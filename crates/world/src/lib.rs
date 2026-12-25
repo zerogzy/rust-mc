@@ -27,7 +27,6 @@ pub mod log;
 pub mod lod;
 pub mod mesh;
 pub mod ore;
-pub mod real_earth;
 pub mod section;
 pub mod terrain_gen;
 pub mod tint;
