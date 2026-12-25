@@ -7,6 +7,7 @@ pub mod cc_jobs;
 pub mod cmd;
 pub mod curio;
 pub mod drops;
+pub mod interact;
 pub mod inventory;
 pub mod pack_work;
 pub mod show;
