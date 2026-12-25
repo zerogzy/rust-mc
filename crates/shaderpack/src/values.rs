@@ -641,6 +641,30 @@ mod tests {
         }
     }
 
+    /// 场景：太阳的位置。相机歪着看，转回世界方向以后正午的太阳在正上方。
+    #[test]
+    fn the_noon_sun_is_overhead() {
+        let mut f = FrameValues::new(&PackDirectives::new(), CustomUniforms::default());
+        let view = Mat4::from_rotation_x(0.6) * Mat4::from_rotation_y(1.1);
+        f.step(&Scene { sun_angle: 0.0, moon_angle: 180.0, view, ..Default::default() });
+        let Some(Value::Vec3(sun)) = f.get("sunPosition") else { panic!("没有 sunPosition") };
+        let world = view.inverse().transform_vector3(sun.into());
+        assert!(close(world, Vec3::new(0.0, 100.0, 0.0), 0.01), "{world}");
+        assert_eq!(f.get("shadowLightPosition"), f.get("sunPosition"));
+    }
+
+    /// 场景：上一帧的矩阵。
+    #[test]
+    fn previous_values_are_last_frames() {
+        let mut f = FrameValues::new(&PackDirectives::new(), CustomUniforms::default());
+        f.step(&Scene { camera: DVec3::new(10.25, 70.0, -3.0), view: Mat4::from_rotation_y(0.3), ..Default::default() });
+        let first = (f.get("gbufferModelView"), f.get("cameraPosition"));
+        f.step(&Scene { camera: DVec3::new(11.0, 71.5, -3.0), view: Mat4::from_rotation_y(0.9), ..Default::default() });
+        assert!(first.0.is_some() && first.1.is_some());
+        assert_ne!((f.get("gbufferModelView"), f.get("cameraPosition")), first, "前提：相机动了");
+        assert_eq!((f.get("gbufferPreviousModelView"), f.get("previousCameraPosition")), first);
+    }
+
     #[test]
     fn camera_shift_keeps_the_difference() {
         let mut f = FrameValues::new(&PackDirectives::new(), CustomUniforms::default());
