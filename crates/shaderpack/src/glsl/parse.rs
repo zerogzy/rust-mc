@@ -54,8 +54,8 @@ pub fn lex(text: &Text) -> Res<Vec<(Tok, Pos)>> {
             let Some(c) = rest.chars().next() else { break };
             let digit_next = rest[c.len_utf8()..].starts_with(|c: char| c.is_ascii_digit());
             let n;
-            if c.is_alphabetic() || c == '_' {
-                n = rest.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(rest.len());
+            if c.is_ascii_alphabetic() || c == '_' {
+                n = rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(rest.len());
                 out.push((Tok::Ident(rest[..n].into()), pos));
             } else if c.is_ascii_digit() || (c == '.' && digit_next) {
                 let (t, len) = number(rest).ok_or_else(|| Fail { pos: Some(pos), message: format!("数写错了：{}", head(rest)), unsupported: false })?;
@@ -1032,6 +1032,10 @@ mod tests {
         assert_eq!(one("4294967295"), Tok::Int(-1));
         assert_eq!(one("010"), Tok::Int(8));
         assert!(lex(&Text::new("a", "1.0abc")).is_err());
+        // 名字只能是 ASCII；第二个字符以后也一样
+        for bad in ["没写完", "a没"] {
+            assert!(lex(&Text::new("a", bad)).unwrap_err().message.contains("不认识的字符 '没'"));
+        }
     }
 
     #[test]
