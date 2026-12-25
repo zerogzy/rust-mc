@@ -5,9 +5,24 @@ uniform sampler2D colortex5;
 uniform sampler2D depthtex0;
 uniform sampler2D shadowtex1;
 uniform int worldTime;
+uniform sampler2D dhDepthTex0;
+uniform sampler2D dhDepthTex1;
+uniform mat4 dhProjectionInverse;
+uniform int dhRenderDistance;
+uniform float far;
 in vec2 uv;
 void main() {
     vec3 c = texture2D(colortex0, uv).rgb;
+    // 远景的像素：用深度还原的距离不在视距附近和远景距离之间就涂红，水面以下的深度没有更远涂黄
+    bool land = distance(c, vec3(0.8, 0.4, 0.0)) < 0.02;
+    bool sea = distance(c, vec3(0.0, 0.8, 0.8)) < 0.02;
+    if (land || sea) {
+        float z = texture2D(dhDepthTex0, uv).r;
+        vec4 p = dhProjectionInverse * vec4(vec3(uv, z) * 2.0 - 1.0, 1.0);
+        float d = length(p.xyz / p.w);
+        if (d < far * 0.5 || d > float(dhRenderDistance) * 1.2) { c = vec3(1.0, 0.0, 0.0); }
+        else if (sea && texture2D(dhDepthTex1, uv).r < z) { c = vec3(1.0, 1.0, 0.0); }
+    }
     // 最下面一条（画面高的十分之一）是六个色块，从左到右
     if (uv.y < 0.1) {
         int i = int(uv.x * 6.0);

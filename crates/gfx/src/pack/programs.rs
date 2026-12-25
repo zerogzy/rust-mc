@@ -144,11 +144,11 @@ fn recipes(source: &PackSource, layouts: [vk::DescriptorSetLayout; 3]) -> (Vec<(
     for (&g, path) in &plan.geometry {
         use Geometry::*;
         // 天空在后面；还没接的几何体不建管线
-        if matches!(g, SkyBasic | SkyTextured | Clouds | Basic | DhTerrain | DhWater | DhShadow) || g.is_shadow() && !plan.shadow {
+        if matches!(g, SkyBasic | SkyTextured | Clouds | Basic) || g.is_shadow() && !plan.shadow {
             continue;
         }
-        let pulled = matches!(g, TerrainSolid | TerrainCutout | Water | ShadowSolid | ShadowCutout | ShadowWater);
-        let water = matches!(g, Water | ShadowWater);
+        let pulled = matches!(g, TerrainSolid | TerrainCutout | Water | ShadowSolid | ShadowCutout | ShadowWater | DhTerrain | DhWater | DhShadow);
+        let water = matches!(g, Water | ShadowWater | DhWater);
         let blended = water || matches!(g, BlockTranslucent | EntitiesTranslucent | HandWater | ParticlesTranslucent | Weather | Line);
         let program = compiled(&source.translated, path);
         let vertices = match &program.terrain {
@@ -170,7 +170,7 @@ fn recipes(source: &PackSource, layouts: [vk::DescriptorSetLayout; 3]) -> (Vec<(
         };
         let alpha = match g {
             // 参考值取负数，"大于"总成立
-            TerrainSolid | ShadowSolid => -1.0,
+            TerrainSolid | ShadowSolid | DhTerrain | DhWater | DhShadow => -1.0,
             TerrainCutout | ShadowCutout => 0.5,
             Water | ShadowWater => 0.0001,
             _ => 0.1,

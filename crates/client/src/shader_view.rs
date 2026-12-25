@@ -1,6 +1,7 @@
 //! 光影包的截图视图（openspec 变更 shaderpack-pipeline，任务 2.6、6.1、7.1），都不读写存档：
 //!
-//! - `--ui-test shaderpack:<test|derivative|iterationt>[:day|night|water|indoor|dig]`：用这个包画一处场景；`dig` 是夜里拿着火把挖铁块。
+//! - `--ui-test shaderpack:<test|derivative|iterationt>[:day|night|water|indoor|dig|far|sea]`：用这个包画一处场景；`dig` 是夜里拿着火把挖铁块，
+//!   `far`、`sea` 看视距外的山和海（视距 8，远景开着）。
 //!   `test` 是仓库里自己写的小包（`crates/shaderpack/tests/data/测试包`），截图存好以后照 [`check`] 断言像素，不对就以退出码 1 退出。
 //!   另两个从 `run/shaderpacks/` 读。
 //! - `--ui-test shaderpack:switch`：运行中换包：没选 → Derivative → 有语法错误的包 → 测试包 → 关掉，量后台编译时每帧多久。
@@ -40,8 +41,13 @@ pub(crate) fn prepare(a: &mut Args) {
         "iterationt" => a.shaderpack = Some("iterationT".into()),
         other => a.shaderpack = Some(other.into()),
     }
+    // 视距小一点，画面里远景才多
+    if matches!(scene, "far" | "sea") {
+        a.view.get_or_insert(8);
+        a.lod.get_or_insert(5);
+    }
     // 屋里的在平地上盖一间；测试包要固定的画面，也用平地
-    if pack != "test" && !matches!(scene, "indoor" | "dig") {
+    if scene == "sea" || pack != "test" && !matches!(scene, "indoor" | "dig") {
         a.world_preset.get_or_insert(terrain_view::PRESET.into());
     }
 }
@@ -97,13 +103,23 @@ impl App {
     pub(crate) fn shader_view_start(&mut self) -> Result<(), String> {
         let Some(test) = self.args.ui_test.clone() else { return Ok(()) };
         let Some((pack, scene)) = split(&test) else { return Ok(()) };
-        if !["day", "night", "water", "indoor", "dig"].contains(&scene) {
-            return Err(format!("不认得场景 {scene}（只有 day、night、water、indoor、dig）"));
+        if !["day", "night", "water", "indoor", "dig", "far", "sea"].contains(&scene) {
+            return Err(format!("不认得场景 {scene}（只有 day、night、water、indoor、dig、far、sea）"));
         }
-        if pack == "switch" || pack == "test" || matches!(scene, "indoor" | "dig") || self.args.start.is_some() {
+        if (pack, scene) == ("test", "far") && self.args.start.is_none() {
+            // 平地上空，看得见近处、远景、天空和它们的交界
+            let mut at = self.camera.game.player.pos;
+            let g = self.streamer.terrain().grounds(at.x.floor() as i32, at.z.floor() as i32, 4, 1).ok_or("地面还没算好")?[0];
+            at.y = g.top.max(g.water) as f64 + 25.0;
+            self.camera.game.place(at, 0.0, 12.0);
             return Ok(());
         }
-        let (at, yaw, pitch) = terrain_view::find(self.streamer.terrain(), if scene == "water" { "coast" } else { "mountain" })?;
+        if pack == "switch" || pack == "test" && scene != "sea" || matches!(scene, "indoor" | "dig") || self.args.start.is_some() {
+            return Ok(());
+        }
+        let (at, yaw, pitch) = terrain_view::find(self.streamer.terrain(), if matches!(scene, "water" | "sea") { "coast" } else { "mountain" })?;
+        // 看海要背着岸，站高一点
+        let (at, yaw, pitch) = if scene == "sea" { (at + glam::DVec3::Y * 40.0, yaw + 180.0, 14.0) } else { (at, yaw, pitch) };
         println!("光影包视图 {scene}：站在 {:.0} {:.0} {:.0}，朝向 {yaw} {pitch}", at.x, at.y, at.z);
         self.camera.game.place(at, yaw, pitch);
         Ok(())
@@ -124,6 +140,9 @@ impl App {
             let made = std::fs::create_dir_all(&shaders).and_then(|()| std::fs::write(shaders.join("final.vsh"), vertex)).and_then(|()| std::fs::write(shaders.join("final.fsh"), fragment));
             let errors = made.inspect_err(|e| eprintln!("写不了坏包：{e}")).is_err() as u32;
             self.shader_switch = Some(Switch { step: Step::Idle, since: self.camera.game.ticks, last: Instant::now(), idle: 0.0, busy: 0.0, broken, shot: false, errors });
+            return;
+        }
+        if pack == "test" && matches!(scene, "far" | "sea") {
             return;
         }
         if pack == "test" {
@@ -238,10 +257,11 @@ impl App {
 
     /// 截图存好以后调：测试包的画面对不对。不对的逐条打印，返回假。
     pub(crate) fn shader_view_ok(&self, shot: &gfx::Shot) -> bool {
-        if self.args.ui_test.as_deref().and_then(split) != Some(("test", "day")) {
-            return true;
-        }
-        let wrong = check(shot);
+        let wrong = match self.args.ui_test.as_deref().and_then(split) {
+            Some(("test", "day")) => check(shot),
+            Some(("test", scene @ ("far" | "sea"))) => check_far(shot, scene == "sea"),
+            _ => return true,
+        };
         wrong.iter().for_each(|w| eprintln!("测试包的画面不对：{w}"));
         if wrong.is_empty() {
             println!("测试包的画面断言通过");
@@ -274,6 +294,45 @@ fn room(feet: IVec3, list: &mut Vec<([i32; 3], BlockId)>) {
     put(3, 0, 5, block(&["chest"]));
     put(3, 1, 6, lantern);
     put(-3, 3, 3, glow);
+}
+
+/// 远景的画面：只看下面一条色块以上的。平地（`far`）还要没有缝：一列里从上往下碰到地面以后不再有天空。
+fn check_far(s: &gfx::Shot, sea: bool) -> Vec<String> {
+    let (w, h) = (s.width as usize, s.height as usize);
+    let rows = h * 89 / 100;
+    let is = |x: usize, y: usize, c: [u8; 3]| s.rgb[(y * w + x) * 3..][..3].iter().zip(c).all(|(a, b)| a.abs_diff(b) <= 3);
+    let count = |c| (0..rows).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| is(x, y, c)).count();
+    let (land, water, sky) = ([204, 102, 0], [0, 204, 204], [204, 0, 204]);
+    let all = w * rows;
+    let mut out = Vec::new();
+    let mut least = |what: &str, c, n: usize| {
+        let got = count(c);
+        println!("测试包 {what}：{got} 个像素，占 {:.2}%", got as f32 * 100.0 / all as f32);
+        if got < n {
+            out.push(format!("{what} 只有 {got} 个像素，至少要 {n}"));
+        }
+    };
+    least("天空", sky, all / 10);
+    if sea {
+        least("远处的水", water, all / 50);
+        least("近处的水", [0, 0, 204], all / 50);
+    } else {
+        least("远处的地", land, all / 50);
+        least("近处的草", [0, 204, 0], all / 10);
+    }
+    for (what, c) in [("还原的距离不对", [255, 0, 0]), ("画水前后的深度一样", [255, 255, 0])] {
+        let n = count(c);
+        if n > 0 {
+            out.push(format!("{n} 个远景像素{what}"));
+        }
+    }
+    if !sea {
+        let holes: Vec<_> = (0..w).flat_map(|x| (1..rows).filter(move |&y| is(x, y, sky) && !is(x, y - 1, sky)).map(move |y| (x, y))).collect();
+        if !holes.is_empty() {
+            out.push(format!("地面里露出天空的缝，{} 处，头一处 {:?}", holes.len(), holes[0]));
+        }
+    }
+    out
 }
 
 /// 测试包（`final.fsh`）下面一条的六个色块，和池子、草地、天空。
