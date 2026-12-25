@@ -72,7 +72,7 @@
 |---|---|---|
 | `cover(…, overrides)` | 远景和地图细的几级的树冠 | `terrain-features` 已经加了 `cover`；真实地球要按砍掉的树一棵棵去掉，所以把玩家改过的地表也传进去，"改过就没树"那一步挪到原版生成器里 |
 | `climate_tint(origin, texel, size)` | 草、树叶、水的颜色图 | `tint::area` |
-| `forest(x, z, ground)` | 地图粗的几级：这里的树林多密、有哪几种树（要读气候和地表，数据在生成器手里，所以不放进 `MapSource`） | `flora::zone`、`density`、`species` |
+| `forests()`、`forest(x, z, ground)` | 地图粗的几级：一共有哪几种树林、各长什么树；这一格是哪种、多密（要读气候和地表，数据在生成器手里，所以不放进 `MapSource`）。给了的，粗的几级按疏密掺颜色；没给的照 `cover` 画 | `flora::zone`、`density`、`species` |
 | `loading()` | 脚下没生成时的提示：断没断网、还有几个文件 | `earth::net` |
 | `spawn_angle()` | 新世界的出生朝向 | `session.rs` 里写死的朝西 |
 
@@ -86,6 +86,7 @@
 
 ### D8 留在底层的
 
+- `worldgen::bands::BandFeatures`：没有群系、按气候带分地物的生成器放自带的矿和模组地物的入口（新加）。规则表里面的东西不开放，模组只调它。
 - `ore.rs`：引擎自带的矿。只有真实地球放它，但 `mod-worldgen` 的 `remove_features` 靠它的行号认自带的矿，搬走要先给"生成器自带的地物"设计接口。记 `debt.md`。
 - `climate::Band`、`Climate`：生物、天气、模组地物都用，原版世界也归到这五个带。
 - `trees.rs`、`branch.rs`：枝干方块和树形，树苗长大用。
