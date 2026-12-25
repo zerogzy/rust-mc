@@ -75,6 +75,17 @@ impl ChunkBiomes {
         let y = (qy - self.min[1]).clamp(0, self.height - 1);
         self.biomes[(y + (x + z * 4) * self.height) as usize]
     }
+
+    /// 这个区块里有的群系，不重复，按第一次出现的先后。
+    pub fn distinct(&self) -> Vec<BiomeKey> {
+        let mut out: Vec<BiomeKey> = Vec::new();
+        for b in &self.biomes {
+            if out.last() != Some(b) && !out.contains(b) {
+                out.push(*b);
+            }
+        }
+        out
+    }
 }
 
 /// 群系放大到方块用的种子。

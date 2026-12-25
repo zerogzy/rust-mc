@@ -30,6 +30,8 @@ pub trait WorldGenLevel {
     fn block_light(&self, _pos: BlockPos) -> i32 {
         0
     }
+    /// 接下来放的是第几个装饰步骤的地物。
+    fn begin_step(&mut self, _step: usize) {}
 }
 
 /// 放地物时到处传的东西：世界和读进来的数据。

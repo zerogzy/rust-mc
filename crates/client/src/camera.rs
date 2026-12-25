@@ -483,7 +483,7 @@ impl Controller {
         let clock = (day.rem_euclid(24000.0) / 24000.0) as f32;
         let clock = (clock - 0.25).rem_euclid(1.0);
         let clock = clock + ((0.5 - (clock * std::f32::consts::PI).cos() / 2.0) - clock) / 3.0;
-        let to = [crate::things::compass(self.game.player.pos, self.game.player.y_rot, crate::things::SPAWN), clock];
+        let to = [crate::things::compass(self.game.player.pos, self.game.player.y_rot, self.game.home()), clock];
         for (n, (to, drag)) in self.needle.iter_mut().zip(to.into_iter().zip([0.8, 0.9])) {
             let d = (to - n.0 + 0.5).rem_euclid(1.0) - 0.5;
             n.1 = (n.1 + d * 0.1) * drag;

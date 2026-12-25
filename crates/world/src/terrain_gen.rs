@@ -7,6 +7,7 @@
 
 use crate::generator::{ChunkGenerator, DimensionType, GeneratorContext, LevelStem, earth_id, flat_id};
 use crate::trees::{STAGES, hash, shape};
+use crate::worldgen::VEGETAL;
 use crate::*;
 use earth::{Cell, Earth, Surface};
 use glam::IVec3;
@@ -249,7 +250,7 @@ impl Planet {
         if !self.bare.contains(&(cx, cz)) {
             grow_plants(&mut col, &own, cx, cz);
         }
-        put_features(&mut col, wrote.iter().filter(|w| w.0));
+        put_features(&mut col, wrote.iter().filter(|w| w.0 < VEGETAL));
         // 各列看到的树都按同一个顺序放，交叠的地方才会一致
         let mut trees: Vec<flora::Tree> = around.iter().flatten().flat_map(|p| p.trees.iter().copied()).filter(|t| {
             let r = flora::REACH;
@@ -282,7 +283,7 @@ impl Planet {
         if !self.bare.contains(&(cx, cz)) {
             pepper_tree(&mut col, &own, cx, cz);
         }
-        put_features(&mut col, wrote.iter().filter(|w| !w.0));
+        put_features(&mut col, wrote.iter().filter(|w| w.0 >= VEGETAL));
         Some(col)
     }
 
@@ -293,8 +294,8 @@ impl Planet {
     }
 
     /// 装了带地物的模组时：放引擎的矿（去掉模组删的）、模组的矿，跑自定义地物。返回自定义地物写在露着的区段里的方块
-    /// （在草木之前吗, 列内下标, 方块），花草和树放好以后由 [`put_features`] 写；落在共用石头区段里的记在 `Column::mods` 里。
-    fn features(&self, rules: &Arc<crate::worldgen::Rules>, col: &mut Column, around: &[Option<Arc<Plot>>; 9], c: (i32, i32), which: u128) -> Option<Vec<(bool, u32, BlockId)>> {
+    /// （步骤, 列内下标, 方块），花草和树放好以后由 [`put_features`] 写；落在共用石头区段里的记在 `Column::mods` 里。
+    fn features(&self, rules: &Arc<crate::worldgen::Rules>, col: &mut Column, around: &[Option<Arc<Plot>>; 9], c: (i32, i32), which: u128) -> Option<Vec<(u8, u32, BlockId)>> {
         let tops = col.tops?;
         let r = rules.reach();
         let mut plots = Vec::new();
@@ -306,7 +307,7 @@ impl Planet {
                 });
             }
         }
-        let ground = crate::worldgen::Grounds { height: col.height, at: c, r, cols: plots.iter().map(|p| &p.ground).collect() };
+        let ground = crate::worldgen::Grounds { height: col.height, at: c, r, cols: plots.iter().map(|p| &p.ground).collect(), blocks: None };
         let mut mods = rules.column(c, std::array::from_fn(|i| crate::worldgen::Zone::Band(around[i].as_ref().unwrap().band)));
         crate::ore::fill_without(col, c.0, c.1, self.lode(), &tops, which, &mods.no_ore());
         mods.ores(col, c, self.lode(), which, Some(&ground));
@@ -330,7 +331,7 @@ impl Planet {
 }
 
 /// 写自定义地物的方块。两格高的草被顶掉一半，另一半也没了。
-pub(crate) fn put_features<'a>(col: &mut Column, cells: impl Iterator<Item = &'a (bool, u32, BlockId)>) {
+fn put_features<'a>(col: &mut Column, cells: impl Iterator<Item = &'a (u8, u32, BlockId)>) {
     for &(_, k, id) in cells {
         let (x, y, z) = height::uncell(k);
         let old = col.get(x, y, z);
@@ -588,6 +589,11 @@ impl Terrain {
         self.generator.biome(x, y, z)
     }
 
+    /// 见 [`ChunkGenerator::origin`]。
+    pub fn origin(&self) -> Option<(i32, i32)> {
+        self.generator.origin()
+    }
+
     /// 见 [`ChunkGenerator::surface_biomes`]。
     pub fn surface_biomes(&self, x0: i32, z0: i32, step: i32, nx: usize, nz: usize) -> Option<Vec<levelgen::BiomeKey>> {
         self.generator.surface_biomes(x0, z0, step, nx, nz)
@@ -623,6 +629,11 @@ impl Terrain {
     /// n×n 个格子，每格 step 宽，取格子中间那一点。None = 数据还在下载。
     pub fn grounds(&self, x0: i32, z0: i32, step: i32, n: usize) -> Option<Vec<Ground>> {
         self.generator.grounds(x0, z0, step, n)
+    }
+
+    /// 见 [`ChunkGenerator::cover`]。
+    pub fn cover(&self, x0: i32, z0: i32, step: i32, n: usize, ground: &mut [Ground]) -> Option<Vec<crate::lod::Crown>> {
+        self.generator.cover(x0, z0, step, n, ground)
     }
 
     /// 叫人先去准备这一片完整方块要用的数据（边长 n 格）。

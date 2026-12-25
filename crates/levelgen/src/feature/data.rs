@@ -152,17 +152,14 @@ impl FeatureData {
     /// 从官方 jar（或者同样结构的 zip）读。
     pub fn open(jar: &Path) -> Result<Self, Error> {
         let fail = |e: &dyn std::fmt::Display| Error(format!("读不了 {}：{e}", jar.display()));
-        let file = std::fs::File::open(jar).map_err(|e| fail(&e))?;
-        let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file)).map_err(|e| fail(&e))?;
+        // 要一千多个小文件，先整个读进内存：一个个在磁盘上跳着读慢得多
+        let jar_bytes = std::fs::read(jar).map_err(|e| fail(&e))?;
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(jar_bytes)).map_err(|e| fail(&e))?;
+        let names: Vec<String> = zip.file_names().filter(|n| is_wanted(n)).map(str::to_owned).collect();
         let mut read = |name: &str| -> Result<Vec<u8>, Error> {
             let mut bytes = Vec::new();
             zip.by_name(name).map_err(|e| fail(&e))?.read_to_end(&mut bytes).map_err(|e| fail(&e))?;
             Ok(bytes)
-        };
-        let names: Vec<String> = {
-            let file = std::fs::File::open(jar).map_err(|e| fail(&e))?;
-            let zip = zip::ZipArchive::new(std::io::BufReader::new(file)).map_err(|e| fail(&e))?;
-            zip.file_names().filter(|n| is_wanted(n)).map(str::to_owned).collect()
         };
         if names.is_empty() {
             return Err(fail(&"里面没有地物数据"));

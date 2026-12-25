@@ -10,7 +10,7 @@ use crate::gui::{Gui, canvas::Canvas};
 use crate::guns::data::gun_of;
 use crate::inventory::Inventory;
 pub use ::game::curio::*;
-use crate::things::{Maps, SPAWN};
+use crate::things::Maps;
 
 /// 格子的名字（贴图、文字都用它）。
 pub fn name(k: usize) -> &'static str {
@@ -153,8 +153,9 @@ pub fn worn(out: &mut Verts, body: &Mat4, gear: &Gear, light: [f32; 2]) {
     }
 }
 
-/// 戴着的地图、指南针、时钟直接显示在左上角。
-pub fn hud(g: &mut Gui, cv: &mut Canvas, inv: &Inventory, now: f64, lv: &sim::level::Level, maps: &mut Maps, p: &sim::player::Player, top: f32) {
+/// 戴着的地图、指南针、时钟直接显示在左上角。`game` 不含地图的贴图。
+pub fn hud(g: &mut Gui, cv: &mut Canvas, game: &::game::Game, maps: &mut Maps, top: f32) {
+    let (inv, now, lv, p, home) = (&game.inv, game.time.now(), &game.lv, &game.player, game.home());
     let mut y = top;
     for k in CHARM {
         let Some(s) = inv.curios.slots[k].filter(|_| !inv.curios.hidden[k]) else { continue };
@@ -175,7 +176,7 @@ pub fn hud(g: &mut Gui, cv: &mut Canvas, inv: &Inventory, now: f64, lv: &sim::le
         }
         let t = if s.name() == "compass" {
             let d = ((p.y_rot + 22.5).rem_euclid(360.0) / 45.0) as usize % 8;
-            let far = glam::DVec2::new(p.pos.x - SPAWN.x, p.pos.z - SPAWN.z).length();
+            let far = glam::DVec2::new(p.pos.x - home.x, p.pos.z - home.z).length();
             let dirs = g.tr("curios.dirs");
             g.tr("curios.home").replacen("%s", dirs.split(',').nth(d).unwrap_or(""), 1).replacen("%s", &format!("{far:.0}"), 1)
         } else {

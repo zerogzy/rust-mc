@@ -43,6 +43,10 @@ pub struct Game {
     pub settle: bool,
     /// 从什么时候开始找能落脚的陆地。
     pub search: Option<std::time::Instant>,
+    /// 世界出生点（26.3 `LevelData.getRespawnData`）。None = 这种世界没有，用原点。
+    pub world_spawn: Option<IVec3>,
+    /// 正在世界出生点周围找落脚的地方。
+    pub seek: Option<crate::spawn::Search>,
     /// 点了重生，等重生点那一列加载好。
     pub respawning: bool,
     /// 重生点：床头、朝向。
@@ -103,6 +107,8 @@ impl Game {
             spawned: false,
             settle: false,
             search: None,
+            world_spawn: None,
+            seek: None,
             respawning: false,
             spawn: None,
             sleep: None,

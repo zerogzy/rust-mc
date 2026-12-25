@@ -49,17 +49,44 @@ pub enum LodEvent {
 /// 玩家改过的地表：(x, z) → (最高方块 y, 方块)。远景在这一格取样时用它代替地形公式。
 pub type TopOverrides = HashMap<(i32, i32), (i32, BlockId)>;
 
-/// 远景里一格上方的树冠：叶子从 lo 到 hi；下面是树干（AIR = 空着）。
-#[derive(Clone, Copy)]
-struct Crown {
-    lo: i32,
-    hi: i32,
-    leaf: BlockId,
-    trunk: BlockId,
+/// 远景里一格上方的树冠：叶子从 lo 到 hi；下面是树干（AIR = 空着）。`leaf` 是 AIR 就是没有树冠。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Crown {
+    pub lo: i32,
+    pub hi: i32,
+    pub leaf: BlockId,
+    pub trunk: BlockId,
 }
 
 impl Crown {
-    const NONE: Crown = Crown { lo: 0, hi: -1, leaf: AIR, trunk: AIR };
+    /// 最高处比任何世界都低：和地面的高度取最大值时不起作用。
+    pub const NONE: Crown = Crown { lo: 0, hi: i32::MIN, leaf: AIR, trunk: AIR };
+
+    pub fn is_none(&self) -> bool {
+        self.leaf == AIR
+    }
+}
+
+/// n×n 格上的树冠，cell = 一格宽 2^cell。生成器自己会给的用它的，真实地球按植被长。
+fn crowns(terrain: &Terrain, n: usize, ground: &mut [Ground], cell: u32, x0: i32, z0: i32, overrides: &TopOverrides) -> Vec<Crown> {
+    let s = 1i32 << cell;
+    if let Some(mut crowns) = terrain.cover(x0, z0, s, n, ground) {
+        // 玩家改过、现在最高的不是树叶：原来的树没了
+        if !overrides.is_empty() {
+            for (k, c) in crowns.iter_mut().enumerate() {
+                let at = (x0 + (k % n) as i32 * s + s / 2, z0 + (k / n) as i32 * s + s / 2);
+                if overrides.get(&at).is_some_and(|o| !is_leaf(o.1)) {
+                    *c = Crown::NONE;
+                }
+            }
+        }
+        return crowns;
+    }
+    let mut crowns = vec![Crown::NONE; n * n];
+    if let Some(e) = terrain.planet() {
+        forest(e, n, ground, &mut crowns, cell, x0, z0, overrides);
+    }
+    crowns
 }
 
 /// n×n 格上的树，cell = 一格宽 2^cell。前三级（1、2、4 格）和近处是同一棵树（按坐标算，位置、种类都一样）；再远的一格比一棵树还宽，按疏密铺树冠。
@@ -96,12 +123,12 @@ fn forest(e: &Planet, n: usize, ground: &[Ground], crowns: &mut [Crown], cell: u
                     }
                     let c = &mut crowns[(pz >> cell) as usize * n + (px >> cell) as usize];
                     let (lo, hi) = (t.y + lo as i32, t.y + hi as i32);
-                    *c = if c.hi < 0 { Crown { lo, hi, leaf, trunk: c.trunk } } else { Crown { lo: c.lo.min(lo), hi: c.hi.max(hi), ..*c } };
+                    *c = if c.is_none() { Crown { lo, hi, leaf, trunk: c.trunk } } else { Crown { lo: c.lo.min(lo), hi: c.hi.max(hi), ..*c } };
                 }
                 if cell <= 1 && (0..span).contains(&(x - x0)) && (0..span).contains(&(z - z0)) {
                     let c = &mut crowns[at(z, z0) * n + at(x, x0)];
                     c.trunk = log_of(t.kind);
-                    if c.hi < 0 {
+                    if c.is_none() {
                         (c.lo, c.hi, c.leaf) = (t.y + shape.low, t.y + shape.high, leaf);
                     }
                 }
@@ -109,7 +136,7 @@ fn forest(e: &Planet, n: usize, ground: &[Ground], crowns: &mut [Crown], cell: u
         }
         if cell == 2 {
             // 一公里外看不见树冠底下：一直填到地面，少画树冠底和被盖住的地
-            crowns.iter_mut().zip(ground).filter(|(c, _)| c.hi >= 0).for_each(|(c, g)| c.lo = g.top + 1);
+            crowns.iter_mut().zip(ground).filter(|(c, _)| !c.is_none()).for_each(|(c, g)| c.lo = g.top + 1);
         }
         return;
     }
@@ -135,16 +162,12 @@ fn forest(e: &Planet, n: usize, ground: &[Ground], crowns: &mut [Crown], cell: u
     }
 }
 
-/// 地图用：n×n 格每格的树冠顶和树叶（没有 = AIR），同远景一样的算法。
-pub fn canopy(terrain: &Terrain, n: usize, ground: &[Ground], cell: u32, x0: i32, z0: i32, overrides: &TopOverrides) -> Vec<(i32, BlockId)> {
-    let mut crowns = vec![Crown::NONE; n * n];
-    if let Some(e) = terrain.planet() {
-        forest(e, n, ground, &mut crowns, cell, x0, z0, overrides);
-    }
-    crowns.iter().map(|c| if c.hi < 0 { (0, AIR) } else { (c.hi, c.leaf) }).collect()
+/// 地图用：n×n 格每格的树冠顶和树叶（没有 = AIR），同远景一样的算法；盖着雪、结了冰的地面在 `ground` 里换掉。
+pub fn canopy(terrain: &Terrain, n: usize, ground: &mut [Ground], cell: u32, x0: i32, z0: i32, overrides: &TopOverrides) -> Vec<(i32, BlockId)> {
+    crowns(terrain, n, ground, cell, x0, z0, overrides).iter().map(|c| if c.is_none() { (0, AIR) } else { (c.hi, c.leaf) }).collect()
 }
 
-fn is_leaf(id: BlockId) -> bool {
+pub(crate) fn is_leaf(id: BlockId) -> bool {
     crate::visual::visuals().skip[id as usize] == 4
 }
 
@@ -163,10 +186,7 @@ pub fn mesh_tile(terrain: &Terrain, level: u32, tx: i32, tz: i32, overrides: &To
     let z0 = tz * 16 * s;
 
     let mut ground = terrain.grounds(x0 - s, z0 - s, s, P)?;
-    let mut crowns = vec![Crown::NONE; P * P];
-    if let Some(e) = terrain.planet() {
-        forest(e, P, &ground, &mut crowns, hl, x0 - s, z0 - s, overrides);
-    }
+    let mut crowns = crowns(terrain, P, &mut ground, hl, x0 - s, z0 - s, overrides);
     for j in 0..P {
         for i in 0..P {
             let wx = x0 + (i as i32 - 1) * s + s / 2;
@@ -176,7 +196,7 @@ pub fn mesh_tile(terrain: &Terrain, level: u32, tx: i32, tz: i32, overrides: &To
                 if is_leaf(id) {
                     // 树冠：地面还是原来的，上面盖几格叶子（自然长的树已经有了）
                     let c = &mut crowns[j * P + i];
-                    if c.hi < 0 && h > g.top {
+                    if c.is_none() && h > g.top {
                         *c = Crown { lo: (h - 3).max(g.top + 1), hi: h, leaf: id, trunk: AIR };
                     }
                     continue;

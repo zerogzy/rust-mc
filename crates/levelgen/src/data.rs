@@ -45,10 +45,10 @@ pub(crate) fn full_name(name: &str) -> String {
 impl WorldgenData {
     pub fn open(jar: &Path) -> Result<Self, Error> {
         let fail = |e: &dyn std::fmt::Display| Error(format!("读不了 {}：{e}", jar.display()));
-        let file = std::fs::File::open(jar).map_err(|e| fail(&e))?;
-        let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file)).map_err(|e| fail(&e))?;
+        // 先整个读进内存，只打开要的条目：在磁盘上一个个跳着读慢得多
+        let jar_bytes = std::fs::read(jar).map_err(|e| fail(&e))?;
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(jar_bytes)).map_err(|e| fail(&e))?;
         let mut files = Vec::new();
-        // 只打开要的条目：每打开一个都要在 jar 里跳一次，全开一遍要两秒
         let wanted = |path: &str| path.ends_with(".json") && FOLDERS.iter().any(|f| path.starts_with(f));
         let names: Vec<String> = zip.file_names().filter(|n| n.strip_prefix(ROOT).is_some_and(wanted)).map(str::to_owned).collect();
         for name in names {
@@ -103,7 +103,21 @@ impl WorldgenData {
         }
         let router = node.field("noise_router")?;
         let functions = NoiseRouter::NAMES.iter().map(|n| loader.parse_function(router.field(n)?)).collect::<Result<Vec<_>, _>>()?;
+        let mut spawn_target = Vec::new();
+        for point in node.field("spawn_target")?.list()? {
+            let mut parameters = Vec::new();
+            for (name, range) in point.value.as_object().ok_or_else(|| point.wrong("对象"))? {
+                // 单独一个数是两头一样的范围
+                let range = match range.as_array().map(|r| &r[..]) {
+                    Some([min, max]) => [node.with(min).float()?, node.with(max).float()?],
+                    _ => [node.with(range).float()?; 2],
+                };
+                parameters.push((loader.function(name, node.path)?, range.map(crate::climate::quantize)));
+            }
+            spawn_target.push(crate::SpawnTargetPoint { parameters });
+        }
         Ok(NoiseGeneratorSettings {
+            spawn_target,
             min_y,
             height,
             sea_level: node.field("sea_level")?.int()?,
