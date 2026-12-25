@@ -50,8 +50,8 @@ pub(crate) fn check(t: &Tag, missing: &mut Missing) -> Result<(), String> {
         Tag::Compound(c) => {
             let text = |k: &str| c.get(k).is_some_and(|v| v.as_str().is_some());
             if text("nbt") {
-                if !text("storage") {
-                    missing.ignored.push("文字组件里实体、方块的 nbt".into());
+                if !["storage", "entity", "block"].iter().any(|k| text(k)) {
+                    return Err(format!("nbt 组件要有 storage、entity 或 block：{t}"));
                 }
             } else if c.contains_key("object") || c.contains_key("keybind") {
                 missing.ignored.push("文字组件的 keybind、object".into());
@@ -143,7 +143,7 @@ fn content(c: &mut Ctx, s: &Source, m: &Compound, out: &mut (String, Option<u32>
     }
     if let Some(sel) = text("selector") {
         let found = parse_selector(sel)?.find(c.cmds, c.host, s, false)?;
-        let names: Vec<String> = found.into_iter().map(|e| entity::display_name(c.host, e)).collect();
+        let names: Vec<String> = found.into_iter().map(|e| entity::display_name(c.cmds, c.host, e)).collect();
         return Ok(names.join(&separator(c, s, m, depth)?));
     }
     if let Some(score) = m.get("score").and_then(Tag::as_compound) {
@@ -159,9 +159,26 @@ fn content(c: &mut Ctx, s: &Source, m: &Compound, out: &mut (String, Option<u32>
         };
         return Ok(c.cmds.scoreboard.get(&name, get("objective")).map_or(String::new(), |v| v.to_string()));
     }
-    if let (Some(path), Some(id)) = (text("nbt"), text("storage")) {
-        let id = super::full_id(id);
-        let Some(found) = c.cmds.storage.get(&id).and_then(|root| NbtPath::parse(path).ok()?.get(root).ok()) else { return Ok(String::new()) };
+    if let Some(path) = text("nbt") {
+        // 来源（`StorageDataSource`、`EntityDataSource`、`BlockDataSource`）：每个来源一份 NBT，路径在每份里各取
+        let roots: Vec<Tag> = if let Some(id) = text("storage") {
+            c.cmds.storage.get(&super::full_id(id)).cloned().into_iter().collect()
+        } else if let Some(sel) = text("entity") {
+            let found = parse_selector(sel)?.find(c.cmds, c.host, s, false)?;
+            found.into_iter().filter_map(|e| super::entity_nbt::for_test(c.cmds, c.host, e)).map(Tag::Compound).collect()
+        } else if let Some(pos) = text("block") {
+            let chars: Vec<char> = pos.chars().collect();
+            let p = super::coords::read(&mut Reader { text: &chars, cursor: 0 }, true, false)?.block(s, c.host);
+            let mut got = None;
+            if c.host.view().loaded(p.x >> 4, p.z >> 4) {
+                c.host.edit(&mut |e| got = super::block_nbt::save(e, p));
+            }
+            got.map(Tag::Compound).into_iter().collect()
+        } else {
+            Vec::new()
+        };
+        let Ok(path) = NbtPath::parse(path) else { return Ok(String::new()) };
+        let found: Vec<Tag> = roots.iter().filter_map(|root| path.get(root).ok()).flatten().collect();
         let mut parts = Vec::new();
         for t in found {
             if m.get("interpret").is_some_and(|v| v.as_f64() == Some(1.0)) {

@@ -6,7 +6,7 @@ use crate::gui::chat::WHITE;
 use crate::interact::{EditWorld, Sight};
 use glam::{DVec3, IVec3};
 use serde_json::Value;
-use sim::commands::{ARMOR_SLOT, Commands, Host, OFFHAND_SLOT, Outcome, TitleCmd};
+use sim::commands::{ARMOR_SLOT, Commands, Host, ItemView, OFFHAND_SLOT, Outcome, TitleCmd};
 use sim::hooks::command::PermissionLevel;
 use sim::item::{Slot, Stack};
 use sim::level::{Level, View};
@@ -38,7 +38,16 @@ fn with_engine<W: EditWorld, R>(c: &mut Controller, w: &mut W, f: impl FnOnce(&m
 /// 存进 `world.json` 的命令数据。生物的次序同 `WorldData::capture`：活着的，照 `Mobs::list`。
 pub fn save(c: &Controller) -> Value {
     let mobs: Vec<u32> = c.game.mobs.list.iter().filter(|m| m.alive()).map(|m| m.id).collect();
-    c.game.cmd.engine.save(&mobs, c.game.lv.time)
+    c.game.cmd.engine.save(&mobs, &saved_drops(&c.game.drops), c.game.lv.time)
+}
+
+/// 会存进存档的掉落物的编号，次序同 `WorldData::capture`、`WorldData::restore_drops`。
+pub fn saved_drops(drops: &game::drops::Drops) -> Vec<u32> {
+    drops.list.iter().filter(|i| i.picked.is_none() && crate::save::pack(Some(i.stack)).is_some()).map(|i| i.id).collect()
+}
+
+fn view(i: &game::drops::ItemEntity) -> ItemView {
+    ItemView { id: i.id, pos: i.pos, vel: i.delta, stack: i.stack, age: i.age, pickup_delay: i.pickup_delay, on_ground: i.on_ground }
 }
 
 /// 语言表里的字填上参数；没有这个键就是键本身。
@@ -168,6 +177,31 @@ impl<W: EditWorld> Host for Game<'_, W> {
         }
         let y = if self.w.loaded(0, 0) { self.w.roof(0, 0) } else { 64 };
         DVec3::new(0.5, y as f64, 0.5)
+    }
+    /// 正飞向玩家的（捡起来的动画）不算。
+    fn items(&self) -> Vec<ItemView> {
+        self.c.game.drops.list.iter().filter(|i| i.picked.is_none()).map(view).collect()
+    }
+    fn set_item(&mut self, v: &ItemView) {
+        let Some(i) = self.c.game.drops.list.iter_mut().find(|i| i.id == v.id) else { return };
+        if i.pos != v.pos {
+            // 挪了地方：不从旧位置滑过去
+            (i.old, i.old_y) = (v.pos, v.pos.y);
+        }
+        (i.pos, i.delta, i.stack, i.age, i.pickup_delay, i.on_ground) = (v.pos, v.vel, v.stack, v.age, v.pickup_delay, v.on_ground);
+    }
+    fn add_item(&mut self, v: ItemView) -> Option<u32> {
+        let drops = &mut self.c.game.drops;
+        drops.spawn_item(v.pos, v.vel, v.stack, v.pickup_delay);
+        let i = drops.list.last_mut()?;
+        i.age = v.age;
+        Some(i.id)
+    }
+    fn remove_item(&mut self, id: u32) {
+        self.c.game.drops.list.retain(|i| i.id != id);
+    }
+    fn riding(&self) -> Option<u32> {
+        self.c.game.ride
     }
     fn set_world_spawn(&mut self, pos: IVec3, yaw: f32, pitch: f32) {
         (self.c.game.world_spawn, self.c.game.world_spawn_angle) = (Some(pos), [yaw, pitch]);

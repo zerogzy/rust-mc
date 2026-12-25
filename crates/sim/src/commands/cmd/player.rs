@@ -137,6 +137,20 @@ fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Option<(f32, 
             }
             c.host.teleported();
         }
+        EntityId::Item(id) => {
+            if let Some(mut v) = c.host.item(id) {
+                (v.pos, v.vel) = (pos, slow(v.vel, false));
+                c.host.set_item(&v);
+            }
+        }
+        EntityId::Thing(id) => {
+            if let Some(t) = c.cmds.thing_mut(id) {
+                t.pos = pos;
+                if let Some((yaw, pitch)) = rot {
+                    (t.yaw, t.pitch) = (wrap(yaw), wrap(pitch).clamp(-90.0, 90.0));
+                }
+            }
+        }
         EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, _| {
             let Some(i) = mobs.find(id) else { return };
             let m = &mut mobs.list[i];
@@ -171,8 +185,8 @@ fn tp_pos(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     for e in list {
         move_to(c, e, pos, keep, rot)?;
         // LookAt.perform：挪过去以后，从来源的锚点那里看
-        let target = looked.and_then(|(t, anchor)| entity::get(c.host, t).map(|t| anchored(&t, anchor))).or(point);
-        if let (Some(target), Some(me)) = (target, entity::get(c.host, e)) {
+        let target = looked.and_then(|(t, anchor)| entity::get(c.cmds, c.host, t).map(|t| anchored(&t, anchor))).or(point);
+        if let (Some(target), Some(me)) = (target, entity::get(c.cmds, c.host, e)) {
             let r = look(anchored(&me, s.anchor), target);
             move_to(c, e, pos, keep, Some(r))?;
         }
@@ -188,7 +202,7 @@ fn tp_entity(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let to = c.entity(s, a.target("destination")?)?;
     let mut tally = Tally::default();
     for e in list {
-        if let Some(t) = entity::get(c.host, to) {
+        if let Some(t) = entity::get(c.cmds, c.host, to) {
             move_to(c, e, t.pos, BVec3::FALSE, Some((t.yaw, t.pitch)))?;
         }
         tally.add(Who::Entity(e), 1);
@@ -230,6 +244,7 @@ fn effects_of(c: &Ctx, e: EntityId) -> Vec<MobEffectInstance> {
     match e {
         EntityId::Player => c.host.player().vitals.effects.iter().map(|x| MobEffectInstance::new(x.0, x.1, x.2)).collect(),
         EntityId::Mob(id) => c.host.mobs().get(id).map_or(Vec::new(), |m| m.effects.clone()),
+        EntityId::Item(_) | EntityId::Thing(_) => Vec::new(),
     }
 }
 
@@ -241,12 +256,17 @@ fn give_effect(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let new = MobEffectInstance::new(effect, ticks, a.opt_int("amplifier").unwrap_or(0) as u8).visible(show).show_icon(show);
     let mut tally = Tally::default();
     for e in c.entities(s, a.target("targets")?)? {
+        // 不是活物的不算（`instanceof LivingEntity`）
+        if matches!(e, EntityId::Item(_) | EntityId::Thing(_)) {
+            continue;
+        }
         // LivingEntity.addEffect 返回有没有变
         let old = effects_of(c, e).into_iter().find(|x| x.effect == effect);
         let changed = old.is_none_or(|o| new.amplifier > o.amplifier || new.amplifier == o.amplifier && new.duration > o.duration);
         match e {
             EntityId::Player => c.host.player_mut().add_effect(new),
             EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, v| mobs.give_effect(v, id, new)),
+            EntityId::Item(_) | EntityId::Thing(_) => {}
         }
         tally.add(Who::Entity(e), changed as i32);
     }
@@ -270,6 +290,7 @@ fn clear_effect(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
                         mobs.list[i].effects.retain(|y| y.effect != x);
                     }
                 }),
+                EntityId::Item(_) | EntityId::Thing(_) => {}
             }
         }
     }
