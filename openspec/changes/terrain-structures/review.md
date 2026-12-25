@@ -14,6 +14,8 @@
 4. **会话配置加字段要动十几个测试**：`--datapack` 改成进程内登记一次（`session::EXTRA_PACKS`），不改 `session::Config` 的形状。
 5. **design.md 和实现对不上的五处**（方块状态怎么转、生物在哪一层分、命令怎么拿到地形、`/locate` 一环里怎么取、起点缓存）：照实现改了。
 
+6. **合 main 的 `streamer-split` 时搬了位置**：上面和下面说的 `stream.rs` 里的 `generate`、`bake`、`open_at`、`spawned` 现在在 `chunks.rs` 的 `ChunkStore` 里。结构挖开邻居、放了矿时，照新的分工往 `out` 里发一条不带格子的 `Change::Blocks`，光照和网格那边才拿得到邻居的新数据。这一条没有单独的测试。
+
 ## 变异检查
 
 十二处，各自被测试抓到：去掉 `existingStart`、去掉群系筛选、不加 Beardifier、后写的不盖先写的、引擎没有的方块照写、并改动时不看生成记录、已有的改动被盖掉、远景一律用没结构的列、远景不看去没去过、`/locate` 不看生成记录、`/place` 不查加载、拼接深度不限范围。
