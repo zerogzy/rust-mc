@@ -16,10 +16,13 @@ mod event;
 mod item;
 pub mod java_home;
 mod menu;
+mod mob;
 mod native;
 mod register;
+mod render;
 mod seat;
 mod select;
+mod spawn;
 mod vm;
 
 use modjar::Jars;
@@ -28,6 +31,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 pub use menu::show_menu;
+pub use mob::{flush_dropped, wrapped_goal};
 pub use seat::{riding, set_riding};
 pub use vm::Info;
 
@@ -48,6 +52,11 @@ static UPCALLS: AtomicU64 = AtomicU64::new(0);
 /// 游戏里 Rust 回调 Java 的次数（注册阶段的不算）。测试用它确认热路径不进 JVM。
 pub fn upcalls() -> u64 {
     UPCALLS.load(Ordering::Relaxed)
+}
+
+/// 全名是 `id` 的生物是不是走桥装上的（试玩视图用它确认看的是 jar 的生物，不是移植版）。
+pub fn bridged_mob(id: &str) -> bool {
+    mob::index_of(id).is_some()
 }
 
 /// JVM 启动了没有。

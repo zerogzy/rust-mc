@@ -19,6 +19,7 @@ import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemUseAnimation;
+import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.item.component.Consumable;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
@@ -285,7 +286,8 @@ final class Commit {
     }
 
     /** 注册到引擎里；这一步只有本地方法调用。 */
-    void commit() {
+    /** 顺序照原版的注册表：方块、实体类型、物品，再是其余的。 */
+    void commit(Runnable entityTypes) {
         Map<Block, Integer> bases = new IdentityHashMap<>();
         for (Def d : this.blocks) {
             int[] at = Native.registerBlock(
@@ -295,6 +297,7 @@ final class Commit {
                 bases.put(d.block, at[1]);
             }
         }
+        entityTypes.run();
         this.items.forEach((path, item) -> {
             int base = -1;
             if (item instanceof BlockItem b) {
@@ -313,7 +316,16 @@ final class Commit {
                     food.nutrition(), flag(food.canAlwaysEat()), flag(eat != null && eat.animation() == ItemUseAnimation.DRINK)};
             float[] nums = {modifier(food), eat == null ? 0.0F : eat.consumeSeconds()};
             // Item.toString 是完整 id
-            int id = Native.registerItem(path, ints, nums, p.convertsTo == null ? "" : p.convertsTo.toString());
+            int id;
+            if (item instanceof SpawnEggItem egg) {
+                if (egg.rmcType() == null) {
+                    Native.log(2, "刷怪蛋 " + path + " 没有用 Item.Properties.spawnEgg 说放出哪种生物，不注册");
+                    return;
+                }
+                id = Native.registerSpawnEgg(path, ints, nums, egg.rmcType().builtInRegistryHolder().key().identifier().toString());
+            } else {
+                id = Native.registerItem(path, ints, nums, p.convertsTo == null ? "" : p.convertsTo.toString());
+            }
             if (id >= 0) {
                 Ids.bindItem(item, id);
             }

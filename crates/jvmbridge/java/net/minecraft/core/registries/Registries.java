@@ -32,6 +32,7 @@ public class Registries {
     public static final ResourceKey<Registry<MenuType<?>>> MENU = create("menu");
     public static final ResourceKey<Registry<Potion>> POTION = create("potion");
     public static final ResourceKey<Registry<LootTable>> LOOT_TABLE = create("loot_table");
+    public static final ResourceKey<Registry<net.minecraft.world.level.biome.Biome>> BIOME = create("worldgen/biome");
 
     private static <T> ResourceKey<Registry<T>> create(String name) {
         return ResourceKey.createRegistryKey(Identifier.withDefaultNamespace(name));

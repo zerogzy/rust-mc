@@ -111,7 +111,12 @@ pub fn methods() -> Vec<NativeMethod> {
     all.extend(crate::be::methods());
     all.extend(crate::menu::methods());
     all.extend(crate::seat::methods());
+    all.extend(crate::mob::methods());
+    all.extend(crate::spawn::methods());
+    all.extend(crate::render::methods());
     all.extend([
+        method("registerSpawnEgg", "(Ljava/lang/String;[I[FLjava/lang/String;)I", register_spawn_egg as *mut c_void),
+        method("tabAccept", "(Ljava/lang/String;[I)V", tab_accept as *mut c_void),
         method("registerBlockEntity", "(Ljava/lang/String;Ljava/lang/String;IZZ[I)V", register_block_entity as *mut c_void),
         method("registerMenu", "(Ljava/lang/String;)V", register_menu as *mut c_void),
         method("log", "(ILjava/lang/String;)V", log as *mut c_void),
@@ -359,9 +364,20 @@ extern "system" fn register_block<'a>(
 
 extern "system" fn register_item<'a>(mut env: Env<'a>, _: Class<'a>, path: JString<'a>, all: JIntArray<'a>, nums: JFloatArray<'a>, converts_to: JString<'a>) -> jint {
     guard_or(&mut env, -1, |env| {
-        let d = register::ItemDef { path: text(env, &path)?, ints: ints(env, &all)?, nums: floats(env, &nums)?, converts_to: text(env, &converts_to)? };
+        let d = register::ItemDef { path: text(env, &path)?, ints: ints(env, &all)?, nums: floats(env, &nums)?, converts_to: text(env, &converts_to)?, egg: None };
         register::item(d)
     })
+}
+
+extern "system" fn register_spawn_egg<'a>(mut env: Env<'a>, _: Class<'a>, path: JString<'a>, all: JIntArray<'a>, nums: JFloatArray<'a>, ty: JString<'a>) -> jint {
+    guard_or(&mut env, -1, |env| {
+        let d = register::ItemDef { path: text(env, &path)?, ints: ints(env, &all)?, nums: floats(env, &nums)?, converts_to: String::new(), egg: Some(text(env, &ty)?) };
+        register::item(d)
+    })
+}
+
+extern "system" fn tab_accept<'a>(mut env: Env<'a>, _: Class<'a>, tab: JString<'a>, items: JIntArray<'a>) {
+    guard(&mut env, |env| register::tab_accept(&text(env, &tab)?, &ints(env, &items)?))
 }
 
 extern "system" fn register_tab<'a>(mut env: Env<'a>, _: Class<'a>, path: JString<'a>, title: JString<'a>, icon: jint, items: JIntArray<'a>) {
@@ -447,7 +463,14 @@ fn edit_or(what: &str, f: impl FnOnce(&mut sim::behavior::BlockCtx), cmds: impl 
 }
 
 extern "system" fn get_block<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint) -> jint {
-    guard(&mut env, |_| context::with(|w| w.get(IVec3::new(x, y, z)).map(|s| s as jint)))
+    guard(&mut env, |_| {
+        let p = IVec3::new(x, y, z);
+        // 生物的回调（Goal、落脚点打分、生成位置规则）里读它看得见的世界（compat-bridge-4 design.md D4）
+        match crate::mob::block(p) {
+            Some(s) => Ok(s as jint),
+            None => context::with(|w| w.get(p).map(|s| s as jint)),
+        }
+    })
 }
 
 extern "system" fn set_block<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint, id: jint, flags: jint) -> jboolean {
@@ -545,7 +568,7 @@ extern "system" fn game_time<'a>(mut env: Env<'a>, _: Class<'a>) -> jlong {
 }
 
 /// 只读的回调里动不了世界的随机数，另用一个（xorshift，0..1 的 32 位）。
-fn spare_random() -> u32 {
+pub(crate) fn spare_random() -> u32 {
     static SEED: AtomicU64 = AtomicU64::new(0x9E37_79B9_7F4A_7C15);
     let mut s = SEED.load(Ordering::Relaxed);
     s ^= s << 13;
@@ -560,12 +583,18 @@ extern "system" fn next_int<'a>(mut env: Env<'a>, _: Class<'a>, bound: jint) -> 
         if bound <= 0 {
             return Err(format!("nextInt 的上限要大于 0，给的是 {bound}"));
         }
+        if let Some(n) = crate::mob::random_int(bound) {
+            return Ok(n);
+        }
         context::with(|mut w| Ok(w.random(bound).unwrap_or_else(|| (spare_random() as u64 * bound as u64 >> 32) as jint)))
     })
 }
 
 extern "system" fn next_float<'a>(mut env: Env<'a>, _: Class<'a>) -> jfloat {
-    guard(&mut env, |_| context::with(|mut w| Ok(w.random_float().unwrap_or_else(|| (spare_random() >> 8) as f32 / (1 << 24) as f32))))
+    guard(&mut env, |_| match crate::mob::random_float() {
+        Some(f) => Ok(f),
+        None => context::with(|mut w| Ok(w.random_float().unwrap_or_else(|| (spare_random() >> 8) as f32 / (1 << 24) as f32))),
+    })
 }
 
 // ---------------- 玩家 ----------------

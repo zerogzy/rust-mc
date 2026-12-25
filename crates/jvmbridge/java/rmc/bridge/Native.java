@@ -273,4 +273,68 @@ public final class Native {
     public static native void superTick(int state, int x, int y, int z);
 
     public static native void superRandomTick(int state, int x, int y, int z);
+
+    // ---- 走桥的生物（compat-bridge-4）----
+
+    /** 引擎里现在有的全部物品的编号。 */
+    public static native int[] itemIds();
+
+    /**
+     * 注册一种生物。
+     *
+     * @param category MobCategory 的名字
+     * @param nums 宽、高、眼高、跟踪范围、更新间隔、离玩家远也生成、幼年的倍数（0 是没重写）、幼年的眼高
+     * @param goalInts 每条 5 个：选择器（0 行为、1 目标）、优先级、方式（0 引擎的、1 包着引擎的、2 全在 Java）、重写了哪些方法、标志位
+     * @param goalTexts 每条 3 个：引擎那条的种类名、类名、文字参数
+     * @param goalNums 每条 4 个数
+     * @param food isFood 说是的物品
+     * @param sounds 平时、幼年平时、受伤、死亡；没有是空串
+     * @param overrides 位：aiStep 1、getWalkTargetValue 2、shouldDropLoot 4、addAdditionalSaveData 8、readAdditionalSaveData 16
+     * @return 这种生物在桥这边的下标；没注册上是 -1
+     */
+    static native int registerMob(String path, String category, float[] nums, String[] attrNames, double[] attrValues, int[] goalInts,
+            String[] goalTexts, double[] goalNums, String[] food, String[] sounds, int overrides);
+
+    /** 刷怪蛋：ints、nums 同 registerItem；type 是放出的生物的完整 id。 */
+    static native int registerSpawnEgg(String path, int[] ints, float[] nums, String type);
+
+    /** 往引擎已有的物品页里加物品。 */
+    static native void tabAccept(String tab, int[] items);
+
+    /** operation：0 AND、1 OR、2 REPLACE。 */
+    static native void registerSpawnPlacement(int mob, String placement, String heightmap, int operation);
+
+    /** 群系修改器类型：引擎读到这个 type 的 json 时回调 BiomeModifiers.apply。 */
+    static native void registerBiomeModifier(String path);
+
+    static native void registerLayer(String model, String layer);
+
+    static native void registerRenderer(String type);
+
+    /** 正在算的群系在不在这个标签（带 #）或是不是这个群系；不在群系修改器的回调里是 false。 */
+    public static native boolean biomeIsIn(String tagOrId);
+
+    /** 包着引擎那条的 Goal：引擎那条的同名方法。不在这种回调里是 false。 */
+    public static native boolean mobSuperGoal(int method);
+
+    /** 引擎的落脚点打分：0 Animal、1 Monster。不在落脚点打分的回调里是 0。 */
+    public static native float mobSuperWalk(int kind);
+
+    // 下面几个只在生物的回调（Goal、aiStep）里有用，别处什么都不做、返回 false
+    public static native boolean mobMoveTo(double x, double y, double z, double speed);
+
+    public static native void mobStop();
+
+    public static native boolean mobNavDone();
+
+    public static native void mobSpeed(double speed);
+
+    public static native void mobLookAt(double x, double y, double z);
+
+    public static native void mobJump();
+
+    public static native boolean mobHasTarget();
+
+    /** 天空光 × 16 + 方块光；不在生物的回调里是 0。 */
+    public static native int mobLight(int x, int y, int z);
 }

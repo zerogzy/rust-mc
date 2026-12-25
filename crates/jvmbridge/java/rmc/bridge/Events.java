@@ -110,7 +110,11 @@ public final class Events {
     /** 启动阶段触发的，都在模组总线上。 */
     private static final Set<Class<?>> STARTUP = new HashSet<>(Set.of(
             RegisterCapabilitiesEvent.class, RegisterPayloadHandlersEvent.class, ModConfigEvent.Loading.class, RegisterMenuScreensEvent.class,
-            EntityRenderersEvent.RegisterRenderers.class, FMLCommonSetupEvent.class, FMLClientSetupEvent.class, FMLLoadCompleteEvent.class));
+            EntityRenderersEvent.RegisterRenderers.class, FMLCommonSetupEvent.class, FMLClientSetupEvent.class, FMLLoadCompleteEvent.class,
+            // 走桥的生物（compat-bridge-4）：模组提交内容时对它发，见 ModLoading.commit
+            EntityRenderersEvent.RegisterLayerDefinitions.class, net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent.class,
+            net.neoforged.neoforge.event.entity.RegisterSpawnPlacementsEvent.class,
+            net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent.class));
 
     /** 模组 → 它在哪些（事件，优先级）上有监听，数字见 {@link #key}。 */
     private static final Map<String, Set<Integer>> WANTED = new HashMap<>();

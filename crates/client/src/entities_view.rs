@@ -81,7 +81,8 @@ impl App {
         c.game.drops.list.clear();
         let give: &[(&str, u8)] = match mode {
             "tab" | "egg" => &[("waddles:adelie_penguin_spawn_egg", 2)],
-            "tempt" => &[("cod", 8)],
+            // follow：只到跟过来为止（`bridge-play:penguin-tempt`，见 bridge_penguin.rs）
+            "tempt" | "follow" => &[("cod", 8)],
             "hit" => &[("iron_sword", 1)],
             _ => {
                 eprintln!("企鹅试玩：不认得步骤 {mode}（只有 tab、egg、tempt、hit）");
@@ -177,20 +178,23 @@ impl App {
                 self.entities_finish(p);
             }
             // 两只企鹅在 7 格外，玩家拿着鳕鱼站着等它们过来
-            ("tempt", 0) => {
+            ("tempt" | "follow", 0) => {
                 aim(&mut self.camera, ground, ground + DVec3::new(0.0, 0.0, 7.0));
                 for x in [-1.0, 1.0] {
                     p.ids.push(self.camera.game.mobs.spawn(k, ground + DVec3::new(x, 0.0, 7.0), false, false));
                 }
                 (p.step, p.next) = (1, t + 200);
             }
-            ("tempt", 1) => {
+            ("tempt" | "follow", 1) => {
                 let me = self.camera.game.player.pos;
                 let d: Vec<f64> = p.ids.iter().filter_map(|&id| self.penguin(id)).map(|q| q.0.distance(me)).collect();
                 p.note.push(format!("拿着鳕鱼等 200 刻后两只企鹅离玩家 {:?} 格", d.iter().map(|x| format!("{x:.1}")).collect::<Vec<_>>()));
                 if d.len() != 2 || d.iter().any(|&x| x > 3.5) {
                     eprintln!("企鹅试玩：企鹅没跟过来");
                     p.errors += 1;
+                }
+                if p.mode == "follow" {
+                    return self.entities_finish(p);
                 }
                 (p.step, p.next) = (2, t);
             }

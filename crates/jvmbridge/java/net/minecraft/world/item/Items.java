@@ -13,6 +13,9 @@ public class Items {
     public static final Item BOWL = Ids.item("minecraft:bowl");
     public static final Item BUCKET = Ids.item("minecraft:bucket");
     public static final Item COBBLESTONE = Ids.item("minecraft:cobblestone");
+    public static final Item COD = Ids.item("minecraft:cod");
+    public static final Item SALMON = Ids.item("minecraft:salmon");
+    public static final Item WHEAT = Ids.item("minecraft:wheat");
     public static final Item DIAMOND = Ids.item("minecraft:diamond");
     public static final Item GOLD_INGOT = Ids.item("minecraft:gold_ingot");
     public static final Item STICK = Ids.item("minecraft:stick");

@@ -22,6 +22,67 @@ public abstract class LivingEntity extends Entity {
         super(type, level);
     }
 
+    // ---- 走桥的生物（compat-bridge-4）：下面这些由模组的子类重写，桥在注册时或回调里调 ----
+
+    public static net.minecraft.world.entity.ai.attributes.AttributeSupplier.Builder createLivingAttributes() {
+        // 和引擎的 `AttributeSupplier::mob()` 列的一样，只有这两个；原版另有击退抗性、护甲等十几个，引擎里没写的就是默认值，
+        // 这里也不列，登记出来的属性表才和引擎自己的起点逐项相同
+        return net.minecraft.world.entity.ai.attributes.AttributeSupplier.builder()
+                .add(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH)
+                .add(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
+    }
+
+    public boolean isBaby() {
+        return false;
+    }
+
+    public float getAgeScale() {
+        return this.isBaby() ? 0.5F : 1.0F;
+    }
+
+    protected EntityDimensions getDefaultDimensions(Pose pose) {
+        return this.getType().getDimensions().scale(this.getAgeScale());
+    }
+
+    /** 引擎自己走物理和 AI，这里什么都不做；模组重写的每刻调一次。 */
+    public void aiStep() {}
+
+    protected net.minecraft.sounds.SoundEvent getHurtSound(net.minecraft.world.damagesource.DamageSource source) {
+        return null;
+    }
+
+    protected net.minecraft.sounds.SoundEvent getDeathSound() {
+        return null;
+    }
+
+    protected boolean shouldDropLoot(net.minecraft.server.level.ServerLevel level) {
+        return !this.isBaby();
+    }
+
+    protected int getBaseExperienceReward(net.minecraft.server.level.ServerLevel level) {
+        return 0;
+    }
+
+    @Extra
+    public final EntityDimensions rmcDimensions() {
+        return this.getDefaultDimensions(Pose.STANDING);
+    }
+
+    @Extra
+    public final net.minecraft.sounds.SoundEvent rmcHurtSound() {
+        return this.getHurtSound(net.minecraft.world.damagesource.DamageSources.rmcOf("generic"));
+    }
+
+    @Extra
+    public final net.minecraft.sounds.SoundEvent rmcDeathSound() {
+        return this.getDeathSound();
+    }
+
+    @Extra
+    public final boolean rmcShouldDropLoot() {
+        return this.shouldDropLoot(net.minecraft.server.level.ServerLevel.INSTANCE);
+    }
+
     public ItemStack getItemInHand(InteractionHand hand) {
         return ItemStack.EMPTY;
     }

@@ -37,6 +37,7 @@ public class Blocks {
     public static final Block RED_SANDSTONE = block("red_sandstone");
     public static final Block TERRACOTTA = block("terracotta");
 
+    public static final Block GRASS_BLOCK = block("grass_block");
     public static final Block DIRT = block("dirt");
     public static final Block GRAVEL = block("gravel");
     public static final Block SAND = block("sand");
