@@ -56,6 +56,10 @@ impl Game {
         if !self.spawned && let Some(s) = &mut self.seek {
             let Some(at) = s.run(w) else { return false };
             (self.player.pos, self.player.old_pos) = (at, at);
+            // 朝向用世界出生点的（`setworldspawn` 给的，默认 0、0）
+            let [yaw, pitch] = self.world_spawn_angle;
+            let p = &mut self.player;
+            (p.y_rot, p.x_rot, p.y_body_rot, p.y_body_rot_o) = (yaw, pitch, yaw, yaw);
             (self.spawned, self.seek) = (true, None);
         }
         if !self.spawned {
