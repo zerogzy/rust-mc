@@ -1,40 +1,64 @@
-//! 数相邻区块各自装饰再叠起来（terrain-features design.md D1）以后，树和邻居的树撞上多少。只数，不改世界。
+//! 数区块边界上的树：各区块各自装饰、叠的时候把被前面邻居的树冠盖住的整棵去掉（openspec 变更 feature-borders）以后，
+//! 去掉了多少、留下的里还有没有长在邻居树冠底下的。只数，不改世界。
 //!
 //! `cargo run --release -p world --bin count_overlap -- <官方 jar 的路径>`
 //!
 //! 口径：
-//! - 一棵树 = 同一个区块的清单里 26 邻相连的一团原木，高 3 格以上。同一区块里挨着的两棵、2×2 的大树算一棵；矮的（丛林灌木、倒木）另数。
-//! - 只数树干底在 32×32 个区块以内的；树干底 = 这团原木最低一层的第一格。
-//! - 叠的次序和谁留下照 D1，两格高的植物整株写那条不管（和树没有关系）。
+//! - 一棵树 = 装饰时一次放置的树、倒木、巨型蘑菇（`Region::plants`），树干底那一格最后是它自己写的才算。
+//!   "高的" = 它写的原木上下跨 3 格以上（和 terrain-flight-frames 那次数的"树"差不多是同一批）。
+//! - 只数树干底在 32×32 个区块以内的。
+//! - "去掉了" 看游戏生成的列，只认别的清单解释不了的格子（见 `count` 里的说明）；写了和没写的证据都有或都没有的算"看不出"，不进后面几栏。
+//!   "照规则该去掉" 是这里照 design.md D3 另算的一遍，两边对不上的单列出来。
+//! - 上方 = 树干底这一列、比树干底高、48 格以内；只看挡 `OCEAN_FLOOR` 高度图的方块。
 
-use levelgen::feature::{Decorator, FeatureChunk, FeatureData, Region};
+use levelgen::feature::{BlockPos, Change, Decorator, FeatureChunk, FeatureData, Region};
 use levelgen::{BiomeKey, ChunkGenerator, MultiNoiseBiomeSource, WorldgenData};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
-use world::blocks::flag;
+use world::terrain_gen::Terrain;
 use world::vanilla::block_for;
-use world::{AIR, BlockId, reg};
+use world::{Column, reg};
 
 const SEEDS: [i64; 3] = [12345, 0, 2024];
 const BIOMES: [&str; 3] = ["forest", "jungle", "taiga"];
 /// 一片的边长（区块）。
 const SIDE: i32 = 32;
+/// 清单次序排在一个区块前面的四个邻居，和排在后面的四个。
+const BEFORE: [(i32, i32); 4] = [(-1, -1), (0, -1), (1, -1), (-1, 0)];
+const AFTER: [(i32, i32); 4] = [(1, 0), (-1, 1), (0, 1), (1, 1)];
 
-type Pos = (i32, i32, i32);
 type Chunk = (i32, i32);
 
-struct Cell {
-    pos: Pos,
-    block: BlockId,
-    step: u8,
+/// 一个区块装饰出来的清单。
+struct Listing {
+    changes: Vec<Change>,
+    plants: Vec<BlockPos>,
+    /// 每一列（世界 x、z）挡高度图的格子：(y, 哪棵树写的)，从低到高。
+    cover: HashMap<(i32, i32), Vec<(i32, u16)>>,
 }
 
-fn is_log(id: BlockId) -> bool {
-    reg().tag(id, "logs")
+impl Listing {
+    fn change(&self, x: i32, y: i32, z: i32) -> Option<&Change> {
+        self.changes.binary_search_by_key(&(x, z, y), |c| (c.pos.x, c.pos.z, c.pos.y)).ok().map(|i| &self.changes[i])
+    }
 }
 
-fn is_leaves(id: BlockId) -> bool {
-    reg().tag(id, "leaves")
+/// 原版主世界，和游戏里一样建。
+fn normal(jar: &std::path::Path, seed: i64) -> Terrain {
+    use world::generator::{GeneratorContext, Registry};
+    let r = Registry::builtin();
+    let p = r.preset("minecraft:normal").unwrap().clone();
+    let c = GeneratorContext {
+        seed: seed as u64 as _,
+        settings: &p.overworld.settings,
+        dimension: &p.overworld.dimension,
+        jar: Some(jar),
+        bare: &[],
+        generated: &Default::default(),
+        table: None,
+        biome_tags: &r.biome_tags,
+    };
+    r.create(p.id, p.overworld.clone(), &c).expect("建不了原版世界")
 }
 
 fn main() {
@@ -48,7 +72,9 @@ fn main() {
     }
     let decorator = Decorator::new(features, &all).unwrap();
     let data = WorldgenData::open(&jar).unwrap();
-    println!("种子 | 群系（占这片的几成） | 中心区块 | 树 | 矮的 | 被挡的原木格 | 涉及的树 | 其中挡它的是原木/别的 | 树干底上方有邻居树叶原木的树 | 其中自己的树干顶掉了邻居的树叶 | 对照：上方有同一区块别的树的 | 离区块边界 0..7 格各几棵 | 全部树离边界 0..7 格各几棵");
+    println!(
+        "种子 | 群系（占这片的几成） | 中心区块 | 树（其中高的） | 去掉了（高的） | 照规则该去掉 | 两边对不上，看不出在不在的 |留下的里上方有前面邻居的 | 留下的里上方有后面邻居的（高的） | 去掉的里挡它的树自己也被去掉的 |留下的高树被截掉的原木格 / 涉及的树 | 去掉的离区块边界 0..7 格各几棵"
+    );
     let jobs: Vec<(i64, &str)> = SEEDS.iter().flat_map(|&s| BIOMES.map(|b| (s, b))).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|s| {
@@ -57,7 +83,7 @@ fn main() {
                 while let Some(&(seed, biome)) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
                     let settings = data.noise_settings("overworld").unwrap().without_caves().unwrap();
                     let g = ChunkGenerator::new(&data, settings, MultiNoiseBiomeSource::overworld(), seed).unwrap();
-                    println!("{}", count(&decorator, &g, seed, biome));
+                    println!("{}", count(&decorator, &g, &normal(&jar, seed), seed, biome));
                 }
             });
         }
@@ -83,13 +109,14 @@ fn find(g: &ChunkGenerator, biome: BiomeKey) -> (Chunk, f64) {
     best
 }
 
-fn count(decorator: &Decorator, g: &ChunkGenerator, seed: i64, name: &str) -> String {
+fn count(decorator: &Decorator, g: &ChunkGenerator, game: &Terrain, seed: i64, name: &str) -> String {
     let ((x0, z0), part) = find(g, BiomeKey::of(&format!("minecraft:{name}")));
     let inside = |(cx, cz): Chunk| (x0..x0 + SIDE).contains(&cx) && (z0..z0 + SIDE).contains(&cz);
     let square = |out: i32| (z0 - out..z0 + SIDE + out).flat_map(move |z| (x0 - out..x0 + SIDE + out).map(move |x| (x, z)));
-    let bare: HashMap<Chunk, _> = square(2).map(|(x, z)| ((x, z), (Arc::new(FeatureChunk::new(decorator.data(), &g.generate(x, z)).unwrap()), g.chunk_biomes(x, z)))).collect();
-    let mut cells: Vec<(Chunk, Cell)> = Vec::new();
-    for (cx, cz) in square(1) {
+    // 清单要到片外两圈：片里的树要看邻居的清单，邻居的树去没去掉又要看它的邻居的
+    let bare: HashMap<Chunk, _> = square(3).map(|(x, z)| ((x, z), (Arc::new(FeatureChunk::new(decorator.data(), &g.generate(x, z)).unwrap()), g.chunk_biomes(x, z)))).collect();
+    let mut lists: HashMap<Chunk, Listing> = HashMap::new();
+    for (cx, cz) in square(2) {
         let at = |i: usize| &bare[&(cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1)];
         let biome = |x: i32, y: i32, z: i32| {
             let (x, z) = (x.clamp(cx * 4 - 4, cx * 4 + 7), z.clamp(cz * 4 - 4, cz * 4 + 7));
@@ -97,82 +124,103 @@ fn count(decorator: &Decorator, g: &ChunkGenerator, seed: i64, name: &str) -> St
         };
         let mut region = Region::new(decorator.data(), std::array::from_fn(|i| at(i).0.clone()), seed, 63, &biome);
         decorator.decorate(&mut region, cx, cz, (0..9).flat_map(|i| at(i).1.distinct()));
-        cells.extend(region.changes_by_step().iter().map(|c| ((cx, cz), Cell { pos: (c.pos.x, c.pos.y, c.pos.z), block: block_for(&c.state.full_name()), step: c.step })));
-    }
-
-    // 每张清单自己的树：相连的原木
-    let mut trees: Vec<(Chunk, Vec<Pos>)> = Vec::new();
-    let mut tree_of: HashMap<(Chunk, Pos), usize> = HashMap::new();
-    let mut low = 0;
-    let mut logs: HashMap<Chunk, HashSet<Pos>> = HashMap::new();
-    for (c, cell) in cells.iter().filter(|(_, c)| is_log(c.block)) {
-        logs.entry(*c).or_default().insert(cell.pos);
-    }
-    for (c, mut left) in logs {
-        while let Some(&start) = left.iter().next() {
-            left.remove(&start);
-            let (mut group, mut i) = (vec![start], 0);
-            while i < group.len() {
-                let (x, y, z) = group[i];
-                for k in 0..27 {
-                    let q = (x + k % 3 - 1, y + k / 3 % 3 - 1, z + k / 9 - 1);
-                    if left.remove(&q) {
-                        group.push(q);
-                    }
-                }
-                i += 1;
-            }
-            group.sort_by_key(|p| (p.1, p.0, p.2));
-            let tall = group.last().unwrap().1 - group[0].1 >= 2;
-            let here = inside((group[0].0 >> 4, group[0].2 >> 4));
-            low += (here && !tall) as usize;
-            if tall {
-                if here {
-                    tree_of.extend(group.iter().map(|&p| ((c, p), trees.len())));
-                }
-                trees.push((c, group));
-            }
+        let changes = region.changes_by_step();
+        let mut cover: HashMap<(i32, i32), Vec<(i32, u16)>> = HashMap::new();
+        for c in changes.iter().filter(|c| decorator.data().blocks_motion(c.state)) {
+            cover.entry((c.pos.x, c.pos.z)).or_default().push((c.pos.y, c.plant));
         }
+        lists.insert((cx, cz), Listing { changes, plants: region.plants().to_vec(), cover });
     }
 
-    // 照 D1 叠：先按步骤，再按清单所属区块的 (z, x)
-    cells.sort_by_key(|(c, cell)| (cell.step, c.1, c.0)); // 稳定排序
-    let mut done: HashMap<Pos, (Chunk, BlockId)> = HashMap::new();
-    let (mut blocked, mut by_log, mut hit, mut pierced) = (0, 0, HashSet::new(), HashSet::new());
-    for (c, cell) in &cells {
-        let old = done.get(&cell.pos).copied();
-        let soft = |id: BlockId| reg().state(id).flag(flag::REPLACEABLE);
-        if let Some((from, old)) = old.filter(|o| o.1 != AIR) {
-            let own = is_log(cell.block).then(|| tree_of.get(&(*c, cell.pos))).flatten();
-            if soft(cell.block) || !soft(old) && !reg().tag(old, "replaceable_by_trees") {
-                if let Some(&t) = own {
-                    blocked += 1;
-                    by_log += is_log(old) as usize;
-                    hit.insert(t);
-                }
+    // 照 design.md D3 另算一遍：哪些树该去掉
+    let dropped = |a: Chunk, k: usize| -> bool {
+        let p = lists[&a].plants[k];
+        if (p.x >> 4, p.z >> 4) != a {
+            return false;
+        }
+        let (x, z) = (p.x & 15, p.z & 15);
+        BEFORE.iter().any(|&(dx, dz)| {
+            let near = (dx != -1 || x < 8) && (dx != 1 || x >= 8) && (dz != -1 || z < 8);
+            near && lists.get(&(a.0 + dx, a.1 + dz)).is_some_and(|b| b.cover.get(&(p.x, p.z)).is_some_and(|c| c.iter().any(|&(y, _)| y >= p.y)))
+        })
+    };
+
+    // 多取一圈：片边上的树有原木伸到片外
+    let columns: HashMap<Chunk, Arc<Column>> = square(1).map(|c| (c, game.column(c.0, c.1, 0).unwrap())).collect();
+    let made = |p: BlockPos| columns[&(p.x >> 4, p.z >> 4)].get((p.x & 15) as usize, p.y, (p.z & 15) as usize);
+    let is = |c: &Change| made(c.pos) == block_for(&c.state.full_name());
+    let log = |c: &Change| reg().tag(block_for(&c.state.full_name()), "logs");
+
+    let edge = |p: BlockPos| [p.x & 15, 15 - (p.x & 15), p.z & 15, 15 - (p.z & 15)].into_iter().min().unwrap() as usize;
+    let (mut n, mut n_tall, mut gone, mut gone_tall, mut should, mut differ) = (0, 0, 0, 0, 0, 0);
+    let (mut under_before, mut under_after, mut under_after_tall, mut nothing_above, mut cut, mut cut_trees) = (0, 0, 0, 0, 0, 0);
+    let mut near = [0; 8];
+    let mut unclear = 0;
+    for a in square(1) {
+        let list = &lists[&a];
+        for (k, &p) in list.plants.iter().enumerate() {
+            let id = k as u16 + 1;
+            if !inside((p.x >> 4, p.z >> 4)) || !list.change(p.x, p.y, p.z).is_some_and(|c| c.plant == id) {
                 continue;
             }
-            if let Some(&t) = own.filter(|_| from != *c && is_leaves(old)) {
-                pierced.insert(t);
+            let logs: Vec<&Change> = list.changes.iter().filter(|c| c.plant == id && log(c)).collect();
+            let tall = logs.iter().map(|c| c.pos.y).max().zip(logs.iter().map(|c| c.pos.y).min()).is_some_and(|(hi, lo)| hi - lo >= 2);
+            // 在不在看整棵，只认别的清单解释不了的格子：
+            // 写了 = 有一格在游戏生成的列里是它写的方块，而别的清单没在这一格写同样的方块；
+            // 没写 = 有一格不是它写的方块，而别的清单没在这一格写过东西。
+            // 只看树干底不行：邻居的树正好在那一格写了同一种原木的、树叶被别的树盖掉的，都会看错
+            let own: Vec<&Change> = list.changes.iter().filter(|c| c.plant == id).collect();
+            let others = |c: &Change, same: bool| {
+                (0..9).map(|i| (c.pos.x.div_euclid(16) + i % 3 - 1, c.pos.z.div_euclid(16) + i / 3 - 1)).filter(|&b| b != a).any(|b| {
+                    lists.get(&b).and_then(|l| l.change(c.pos.x, c.pos.y, c.pos.z)).is_some_and(|o| !same || o.state.full_name() == c.state.full_name())
+                })
+            };
+            let written = own.iter().any(|c| is(c) && !others(c, true));
+            let missing = own.iter().any(|c| !is(c) && !others(c, false));
+            let rule = dropped(a, k);
+            n += 1;
+            n_tall += tall as usize;
+            should += rule as usize;
+            if written == missing {
+                unclear += 1;
+                continue;
+            }
+            let here = written;
+            differ += (rule == here) as usize;
+            // 这一列上方 48 格以内，邻居的清单里没被去掉的树（或不是树）写的挡高度图的格子
+            let above = |from: &[(i32, i32)]| {
+                from.iter().any(|&(dx, dz)| {
+                    let b = (a.0 + dx, a.1 + dz);
+                    lists[&b].cover.get(&(p.x, p.z)).is_some_and(|c| c.iter().any(|&(y, plant)| y > p.y && y < p.y + 48 && (plant == 0 || !dropped(b, plant as usize - 1))))
+                })
+            };
+            if here {
+                under_before += above(&BEFORE) as usize;
+                let after = above(&AFTER);
+                under_after += after as usize;
+                under_after_tall += (after && tall) as usize;
+                if tall {
+                    let lost = logs.iter().filter(|c| !is(c)).count();
+                    cut += lost;
+                    cut_trees += (lost > 0) as usize;
+                }
+            } else {
+                gone += 1;
+                gone_tall += tall as usize;
+                near[edge(p)] += 1;
+                // 挡它的东西（前面邻居的清单在这一列、不低于树干底的格子）还在不在：全是也被去掉的树写的，就是连带多去掉的
+                let still = BEFORE.iter().any(|&(dx, dz)| {
+                    let b = (a.0 + dx, a.1 + dz);
+                    lists[&b].cover.get(&(p.x, p.z)).is_some_and(|c| c.iter().any(|&(y, plant)| y >= p.y && (plant == 0 || !dropped(b, plant as usize - 1))))
+                });
+                nothing_above += !still as usize;
             }
         }
-        done.insert(cell.pos, (*c, cell.block));
     }
-
-    let edge = |(x, _, z): Pos| [x & 15, 15 - (x & 15), z & 15, 15 - (z & 15)].into_iter().min().unwrap() as usize;
-    let (mut n, mut under, mut both, mut own_under) = (0, 0, 0, 0);
-    let (mut near, mut every) = ([0; 8], [0; 8]);
-    for (i, (c, group)) in trees.iter().enumerate().filter(|(_, t)| inside((t.1[0].0 >> 4, t.1[0].2 >> 4))) {
-        let (x, y, z) = group[0];
-        n += 1;
-        every[edge(group[0])] += 1;
-        let above = |f: &dyn Fn(&(Chunk, BlockId), Pos) -> bool| (y + 1..y + 48).any(|y| done.get(&(x, y, z)).is_some_and(|d| f(d, (x, y, z))));
-        if above(&|d, _| d.0 != *c && (is_leaves(d.1) || is_log(d.1))) {
-            under += 1;
-            near[edge(group[0])] += 1;
-            both += pierced.contains(&i) as usize;
-        }
-        own_under += above(&|d, p| d.0 == *c && is_log(d.1) && tree_of.get(&(*c, p)) != Some(&i)) as usize;
-    }
-    format!("{seed} | {name}（{:.0}%） | {} {} | {n} | {low} | {blocked} | {} | {by_log}/{} | {under} | {both} | {own_under} | {near:?} | {every:?}", part * 100.0, x0 + SIDE / 2, z0 + SIDE / 2, hit.len(), blocked - by_log)
+    format!(
+        "{seed} | {name}（{:.0}%） | {} {} | {n}（{n_tall}） | {gone}（{gone_tall}） | {should} | {differ}，{unclear} |{under_before} | {under_after}（{under_after_tall}） | {nothing_above} | {cut} / {cut_trees} | {near:?}",
+        part * 100.0,
+        x0 + SIDE / 2,
+        z0 + SIDE / 2
+    )
 }
