@@ -51,7 +51,7 @@
 
 ## 7. 视图
 
-- [ ] 7.1 试玩视图 `rules-play:show`（走真实输入打命令）：`gamerule`、`difficulty`、`tick freeze` 后生物不动而玩家能走、`tick unfreeze`、`spawnpoint` 后死亡重生；跑一次看截图（拿 `e2e.lock`，第一行 `截图`），不对当组修
+- [ ] 7.1 试玩视图 `commands:rules`（`client/src/command_play.rs`，走真实输入打命令，后面几个命令变更接着用）：`gamerule`、`difficulty`、`tick freeze` 后生物不动而玩家能走、`tick unfreeze`、`spawnpoint` 后死亡重生；跑一次看截图（拿 `e2e.lock`，第一行 `截图`），不对当组修
 - [ ] 7.2 提交
 
 ## 8. 收尾

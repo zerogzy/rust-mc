@@ -26,6 +26,8 @@
 - `Player`：`Player::world: gamerules::ForPlayer`（四种伤害、自然回血、难度），由 `Level::brief(&mut Player)` 写。
 - `Mobs`：`Mobs::world: gamerules::ForMobs`（生成、敌对生成、破坏、掉落、难度），由 `Level::brief_mobs(&mut Mobs)` 写。
 
+`Level::brief` 同时把非旁观玩家的位置写进 `Level::players: Option<Vec<DVec3>>`（火的蔓延半径要用；`None` = 没人抄过，当作玩家就在旁边，免得不调 `brief` 的测试里火不烧）。
+
 两个结构的 `Default` 就是原版默认值，没人抄也和现在一样。`game` 每刻在生物更新、玩家身体更新之前调；`modtest::Game::tick` 也调。
 
 没用的另一种：给 `mob::Env` 加字段。`Env` 在十几个测试里用结构字面量建，加字段全要改。
@@ -53,7 +55,12 @@
 - `max_snow_accumulation_height`：0 不积雪，1 以上积到这么多层（照 `ServerLevel.tickPrecipitation`）。
 - `players_sleeping_percentage`：单人时照原版 `SleepStatus`，要睡的人数是 `max(1, ceil(人数 × 百分比 / 100))`，大于 100 时永远凑不够，躺着不跳夜；0 时也要 1 个人睡。
 - `spawn_monsters`、和平难度："敌对"指生物类型的分类是 `MobCategory::Monster`（模组注册的类型带分类）。内置的 23 种没有一种在原版或原模组里是怪物分类，不受影响；主动打人的野狼、郊狼、熊照 `LivingEntity.canAttack`，和平时不把玩家当目标。
-- `mob_griefing`：引擎里生物改方块的几处（吃草、偷吃庄稼、老鼠翻箱子、麻雀啄庄稼、狐狸踩蛋）照原版对应生物的写法都看这条规则；蜜蜂授粉、下蛋、产奶不算。
+- `mob_griefing`：引擎里生物改方块的几处（吃草、偷吃庄稼、老鼠翻箱子、麻雀啄庄稼、狐狸踩蛋）照原版对应生物的写法都看这条规则；蜜蜂授粉、下蛋、产奶不算。羊吃草在规则关着时照原版 `EatBlockGoal` 不改方块、照样算吃到（长毛）。
+- `spawn_mobs`：关着时每刻的自然生成和第一次见到区块时的成群生成都不做，害虫（老鼠、麻雀进农田）也不来。
+- `mob_drops`：关着时 `Mobs::loot` 整个不掉，鞍、拴绳这些身上的东西也不掉（原版里装备掉不掉也看这条）。
+- `tnt_explodes`：只管原版的 TNT；模组的火药桶照原模组不看这条规则。
+- `show_death_messages`：单人时原版把死亡消息发给全服（就是自己的聊天栏），这里开着时往聊天栏加一行，死亡界面写死因；关着时聊天栏不加，死亡界面的死因是空的（`ServerPlayer.die` 给客户端发空文字）。
+- 降水：`random_tick_speed` 是 3 时走原来那一个随机数的判断（结果和以前逐位一样），别的值照原版每次 1/48。
 
 ### D4 难度
 
@@ -82,7 +89,7 @@
 
 ### D6 出生点和重生点
 
-- 世界出生点：`Game::world_spawn` 不改类型，旁边加 `world_spawn_angle: (f32, f32)`（偏航、俯仰）。`setworldspawn` 写这两个；原来没有世界出生点的世界（超平坦、真实地球）执行以后就有了。
+- 世界出生点：`Game::world_spawn` 不改类型，旁边加 `world_spawn_angle: [f32; 2]`（偏航、俯仰）。`setworldspawn` 写这两个，在世界出生点周围找到落脚处时玩家朝向用它；原来没有世界出生点的世界（超平坦、真实地球）执行以后就有了。
 - 玩家重生点：`Game::spawn: Option<(IVec3, f32)>` 不改类型，旁边加 `spawn_forced: Option<f32>`（强制时的俯仰角）。`spawnpoint` 把 `spawn` 设成（位置、偏航）并标成强制；点床照旧标成不强制。
 - 重生照 `ServerPlayer.findRespawnAndUseSpawnBlock`：那格是床就站床边；不是床且强制的，脚下那格和上面一格都能待人（`Block.isPossibleToRespawnInThis`：不是实心、不是液体）就站在那格中间高 0.1 处，朝向用存的；否则说 `block.minecraft.spawn.not_valid`，回世界出生点，重生点清掉。
 
@@ -99,6 +106,8 @@
 `defaultgamemode` 照原版：`getForcedGameType` 单人时是 null，`enforceGameTypeForPlayers` 返回 0，玩家现在的模式不变。
 
 `exec.rs` 的两个上限、`world.rs` 的 `FILL_LIMIT` 改成读规则；`Ctx::success` 多看 `send_command_feedback`。
+
+`setworldspawn`、`spawnpoint` 要写 `Game` 里的东西，`Host` 加两个带默认空实现的方法 `set_world_spawn`、`set_respawn`（只加不改，别的宿主不用动）。位置的范围照 `Level.isInSpawnableBounds` 按方块算：x、z 从 −30000000 到 29999999，y 从 −20000000 到 19999999；`cmd/mod.rs` 原来的 `spawnable` 用绝对值比，−30000000 被拒绝，一起改对。
 
 ### D9 给别的线的接口
 
