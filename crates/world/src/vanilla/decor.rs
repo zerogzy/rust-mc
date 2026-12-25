@@ -222,7 +222,16 @@ impl Decor {
 
     /// 周围九个区块（自己和 `grown` 说有地物的邻居）的清单里落在 `c` 这一列的，见 [`column_writes`]。
     pub fn writes(&self, g: &super::NoiseBasedChunkGenerator, c: (i32, i32), grown: impl Fn(i32, i32) -> bool) -> Vec<Write> {
-        column_writes(c, &|x, z| grown(x, z).then(|| self.lists.get(x, z, || self.list(g, x, z))))
+        let near: Vec<(i32, i32)> = (0..9).map(|i| (c.0 + i % 3 - 1, c.1 + i / 3 - 1)).filter(|&(x, z)| grown(x, z)).collect();
+        // 还没算的清单，先把它们要的地形和群系备好，再去占清单的位置（`Cache::get` 说的：不占着一个位置去等别的）
+        let need = super::around(near.iter().copied().filter(|&(x, z)| self.lists.peek(x, z).is_none()));
+        let _ready = (g.bare_many(&need), g.chunk_biomes_many(&need));
+        let lists = self.lists.get_many(&near, |x, z| self.list(g, x, z));
+        column_writes(c, &|x, z| match near.iter().position(|&a| a == (x, z)) {
+            Some(i) => Some(lists[i].clone()),
+            // 周围九个以外的：树干底在一边、树伸到了另一边的邻居里才会问到（design.md D4）
+            None => grown(x, z).then(|| self.lists.get(x, z, || self.list(g, x, z))),
+        })
     }
 
     fn list(&self, g: &super::NoiseBasedChunkGenerator, cx: i32, cz: i32) -> Lists {

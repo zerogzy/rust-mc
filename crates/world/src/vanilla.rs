@@ -116,6 +116,14 @@ pub struct NoiseBasedChunkGenerator {
     seed: u64,
 }
 
+/// 这些区块和各自周围一圈，不重复。
+fn around(chunks: impl IntoIterator<Item = (i32, i32)>) -> Vec<(i32, i32)> {
+    let mut all: Vec<(i32, i32)> = chunks.into_iter().flat_map(|(x, z)| (0..9).map(move |i| (x + i % 3 - 1, z + i / 3 - 1))).collect();
+    all.sort_unstable();
+    all.dedup();
+    all
+}
+
 /// 这些区段（按位）放开：各自一份，不再算没动过的地底。
 fn open_sections(col: &mut Column, which: u128) {
     for (_, s) in col.sections.iter_mut().enumerate().filter(|(i, _)| which >> i & 1 != 0) {
@@ -190,10 +198,24 @@ impl NoiseBasedChunkGenerator {
 
     /// 没装饰过的地形，留着给自己和周围的列共用。
     fn bare(&self, cx: i32, cz: i32) -> Arc<FeatureChunk> {
-        self.bare.get(cx, cz, || {
-            let band = self.band(cx, cz);
+        self.bare.peek(cx, cz).unwrap_or_else(|| self.bare_many(&[(cx, cz)]).remove(0))
+    }
+
+    /// 几个区块没装饰过的地形，次序同 `at`。还没算的，先把它们要的群系备好，再去占地形的位置
+    /// （[`Cache::get`] 说的：不占着一个位置去等别的）。
+    fn bare_many(&self, at: &[(i32, i32)]) -> Vec<Arc<FeatureChunk>> {
+        let missing = at.iter().copied().filter(|&(x, z)| self.bare.peek(x, z).is_none());
+        let biomes = around(missing);
+        let _ready = self.chunk_biomes.get_many(&biomes, |x, z| self.noise.chunk_biomes(x, z));
+        self.bare.get_many(at, |x, z| {
+            let band = self.band(x, z);
             FeatureChunk::from_band(&self.features, &band, self.height.min_y(), self.height.height()).expect("建生成器时查过每种方块都有")
         })
+    }
+
+    /// 几个区块的群系，次序同 `at`。
+    fn chunk_biomes_many(&self, at: &[(i32, i32)]) -> Vec<Arc<ChunkBiomes>> {
+        self.chunk_biomes.get_many(at, |x, z| self.noise.chunk_biomes(x, z))
     }
 
     /// 没装饰过的地形里的一格，世界坐标。
