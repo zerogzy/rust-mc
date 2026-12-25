@@ -139,7 +139,13 @@ fn ensure(m: &Mob, ti: usize, t: &TypeInfo) -> Option<i32> {
         0 => {}
         id => return (id > 0).then_some(id),
     }
-    let saved = h.saved.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_default();
+    // 建的时候一直拿着这把锁：模拟线程和渲染线程同时头一次碰这一只时，后到的等先到的建完，不会建出两个
+    let mut slot = h.saved.lock().unwrap_or_else(|e| e.into_inner());
+    match h.id.load(Ordering::Relaxed) {
+        0 => {}
+        id => return (id > 0).then_some(id),
+    }
+    let saved = slot.take().unwrap_or_default();
     let made = upcall(Call::Create, None, |env| {
         let s = env.new_string(&saved)?;
         Ok(vec![JValue::Int(ti as i32).as_jni(), JValue::Object(&s).as_jni()])
