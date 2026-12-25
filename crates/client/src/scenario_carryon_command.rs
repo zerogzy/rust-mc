@@ -43,6 +43,7 @@ fn controller() -> Controller {
     let mods = modlist::selected(Some(&["carryon"])).expect("模组列表里应有 carryon");
     let hooks = Arc::new(build(&mods, &Env::default()).unwrap_or_else(|e| panic!("模组列表 [carryon] 应通过启动检查：{e}")));
     let mut c = Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+    c.game.allow_commands = true;
     c.game.lv.set_hooks(hooks.clone());
     c.game.mobs.set_hooks(hooks);
     assert!(c.game.inv.carry.is_none(), "前提：手上没有搬着东西");

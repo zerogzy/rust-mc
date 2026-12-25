@@ -1440,8 +1440,13 @@ impl Edits<'_> {
                 self.flush();
                 continue;
             }
-            if f.pos.y < -64.0 || f.time > 600 {
-                if let Some(i) = reg().item_id(f.id).filter(|_| f.pos.y > -1.0) {
+            // 掉出世界：不留东西（Entity.onBelowWorld）
+            if f.pos.y < self.height.void() {
+                continue;
+            }
+            // FallingBlockEntity.tick：掉到了世界外面，或者掉得太久
+            if f.time > 100 && (cell.y <= self.height.min_y() || cell.y > self.height.max_y()) || f.time > 600 {
+                if let Some(i) = reg().item_id(f.id) {
                     self.pop(cell, Stack::new(i, 1));
                 }
                 continue;
@@ -1479,6 +1484,9 @@ impl Edits<'_> {
             t.old = t.pos;
             if !self.loaded_at(t.pos.floor().as_ivec3()) {
                 self.lv.tnt.push(t);
+                continue;
+            }
+            if t.pos.y < self.height.void() {
                 continue;
             }
             t.vel.y -= 0.04;

@@ -144,10 +144,16 @@ impl Drops {
     pub fn tick(&mut self, w: &impl crate::access::EditWorld, p: &sim::player::Player, player_alive: bool, inv: &mut Inventory, lv: &mut sim::level::Level, infinite: bool) -> Vec<DVec3> {
         let player_box = &p.bbox();
         let mut picked = Vec::new();
+        let void = w.height().void();
         for it in &mut self.list {
             // 所在的列还没加载：原地等着（不然读档时会掉进虚空）
             if !w.column_loaded(it.pos.x.floor() as i32, it.pos.z.floor() as i32) {
                 it.old = it.pos;
+                continue;
+            }
+            // 掉出世界的不留（Entity.checkBelowWorld）
+            if it.pos.y < void {
+                it.stack.count = 0;
                 continue;
             }
             it.old = it.pos;

@@ -2,7 +2,11 @@
 //!
 //! 现有世界用 `modtest::commandhost::CommandGame`（世界没写 `height()`，是默认的 0 到 2047；y < 64 是石头，其余空气）。
 //! 原版世界用 [`DeepGame`]：命令引擎、玩家这些还是 `CommandGame` 的，世界换成 [`Deep`]（最低 −64，高 384，全是空气）。
-//! 别的几条需求在 crates/world/tests/scenario_world_height.rs。
+//!
+//! 「最低高度以下是虚空」的「挖穿以后掉下去」和「掉出世界」里玩家、生物的场景出自 openspec 变更 vanilla-parity-2
+//! （specs/world-height/spec.md）：超平坦世界用 [`Slab`]（0 到 2047，只有 y = 0 一层基岩）。要停在某个高度的，每刻先把位置放回去，
+//! 再走一刻 `Player::live`（玩家）或 `Mobs::tick`（生物）。
+//! 别的几条需求在 crates/world/tests/scenario_world_height.rs，掉落物的场景在 crates/game/tests/scenario_world_void.rs。
 
 use glam::{DVec3, IVec3};
 use modtest::block;
@@ -11,15 +15,15 @@ use sim::commands::{Host, Outcome, TitleCmd};
 use sim::hooks::command::PermissionLevel;
 use sim::item::{Slot, Stack};
 use sim::level::{Level, View};
-use sim::mob::Mobs;
+use sim::mob::{Env, Kind, Land, Mobs};
 use sim::place::Edits;
-use sim::player::Player;
+use sim::player::{GameMode, Keys, Options, Player};
 use std::collections::HashMap;
 use world::{AIR, BEDROCK, BlockId, LevelHeight};
 
 // ---------------- 原版高度的测试世界 ----------------
 
-/// 最低 −64、高 384 的世界：里面全是空气，下面读到基岩，上面读到空气。
+/// 最低 −64、高 384 的世界：里面全是空气，下面和上面也读到空气。
 #[derive(Default)]
 struct Deep {
     /// 写回来的每一格，超出范围的也照样记下，好看出命令有没有写到外面。
@@ -29,8 +33,7 @@ struct Deep {
 impl View for Deep {
     fn block(&self, p: IVec3) -> BlockId {
         match p.y {
-            ..-64 => BEDROCK,
-            320.. => AIR,
+            ..-64 | 320.. => AIR,
             _ => self.written.get(&p).copied().unwrap_or(AIR),
         }
     }
@@ -211,4 +214,144 @@ fn existing_world_bounds() {
     let line = "setblock 0 2047 0 stone";
     assert_ok(&g.run(line), 1, line);
     assert!(g.is(0, 2047, 0, "stone"), "y = 2047 的方块要变成石头");
+}
+
+// ---------------- 虚空 ----------------
+
+/// 超平坦世界最底下那一段：0 到 2047，y = 0 是一层基岩，其余（包括最低高度以下）是空气。
+#[derive(Default)]
+struct Slab {
+    /// 挖掉的那一格。
+    dug: Option<IVec3>,
+}
+
+impl View for Slab {
+    fn block(&self, p: IVec3) -> BlockId {
+        if p.y == 0 && self.dug != Some(p) { BEDROCK } else { AIR }
+    }
+    fn height(&self) -> LevelHeight {
+        LevelHeight::TALL
+    }
+}
+
+/// 站在 (0.5, `y`, 0.5)、没在飞、满血的玩家。
+fn player(y: f64, mode: GameMode) -> Player {
+    modtest::install_test_mods();
+    let p = Player::new(DVec3::new(0.5, y, 0.5), mode);
+    assert!(!p.flying, "前提：没在飞");
+    assert_eq!((p.vitals.health, p.vitals.cooldown), (20.0, 0), "前提：20 点血，没有无敌时间");
+    p
+}
+
+/// 玩家不按键走 `n` 刻，返回每一刻之后的 y。
+fn fall(p: &mut Player, w: &Slab, n: usize) -> Vec<f64> {
+    (0..n)
+        .map(|_| {
+            p.tick(&Land(w), Keys::default(), &Options::default());
+            p.pos.y
+        })
+        .collect()
+}
+
+/// 玩家停在高度 `y` 过一刻。
+fn live_at(p: &mut Player, w: &impl View, y: f64) {
+    p.pos = DVec3::new(0.5, y, 0.5);
+    p.old_pos = p.pos;
+    p.delta = DVec3::ZERO;
+    p.live(&Land(w));
+}
+
+/// world-height / 最低高度以下是虚空 / 挖穿以后掉下去
+#[test]
+fn falls_through_the_dug_bottom() {
+    let mut w = Slab::default();
+    let mut p = player(1.0, GameMode::Creative);
+
+    // 对照：不挖就一直站在基岩上
+    let ys = fall(&mut p, &w, 40);
+    assert!(ys.iter().all(|&y| y == 1.0), "没挖时要站在 y = 1，实际 {ys:?}");
+    assert!(p.on_ground, "没挖时要踩着地");
+
+    w.dug = Some(IVec3::ZERO);
+    assert_eq!(w.block(IVec3::ZERO), AIR, "前提：脚下那格挖掉了");
+    let ys = fall(&mut p, &w, 40);
+    let mut last = 1.0;
+    for (i, &y) in ys.iter().enumerate() {
+        assert!(y < last, "挖掉以后第 {} 刻没有往下掉：{ys:?}", i + 1);
+        last = y;
+    }
+    assert!(last < -20.0, "40 刻要掉到 −20 以下，实际 {last}");
+    assert!(!p.on_ground, "下面没有东西接住");
+}
+
+// ---------------- 掉出世界 ----------------
+
+/// world-height / 掉出世界 / 创造模式的玩家
+#[test]
+fn void_kills_creative_player() {
+    let w = Slab::default();
+    let mut p = player(-70.0, GameMode::Creative);
+    for _ in 0..60 {
+        live_at(&mut p, &w, -70.0);
+    }
+    assert_eq!(p.vitals.dead.as_deref(), Some("death.attack.outOfWorld"), "60 刻以后要死于掉出世界，血量 {}", p.vitals.health);
+}
+
+/// world-height / 掉出世界 / 刚好在线上
+#[test]
+fn void_starts_below_the_line() {
+    let w = Deep::default();
+    let mut p = player(-128.0, GameMode::Survival);
+    live_at(&mut p, &w, -128.0);
+    assert_eq!(p.vitals.health, 20.0, "y = −128 刚好在线上，不受伤");
+    live_at(&mut p, &w, -128.5);
+    assert_eq!(p.vitals.health, 16.0, "y = −128.5 要少 4 点血");
+}
+
+/// world-height / 掉出世界 / 生物
+#[test]
+fn void_hurts_then_kills_pig() {
+    modtest::install_test_mods();
+    let w = Slab::default();
+    let at = DVec3::new(0.5, -70.0, 0.5);
+    let mut mobs = Mobs::new(1);
+    let id = mobs.spawn(Kind::Pig, at, false, false);
+    assert_eq!(mobs.get(id).map(|m| m.health), Some(10.0), "前提：猪 10 点血");
+
+    // 玩家在猪旁边 3 格，猪不会因为离得远被清掉；这个世界没有草地，又是白天，不会自然生成动物。
+    // 就算生成了也不影响：下面只按编号看这头猪。
+    let near = at + DVec3::X * 3.0;
+    let env = Env {
+        pos: near,
+        eye: near + DVec3::new(0.0, 1.62, 0.0),
+        bbox: sim::Aabb::at_feet(near, 0.6, 1.8),
+        seen: true,
+        prey: false,
+        sneaking: false,
+        held: None,
+        off: None,
+        worn: [None; 4],
+        staff: false,
+        day: 6000.0,
+        radius: 4,
+        rain: false,
+        thunder: false,
+        clock: 6000,
+    };
+    // 把猪放回 y = −70 再走一刻；死了以后可能已经从表里拿掉
+    let mut step = || {
+        if let Some(i) = mobs.find(id) {
+            let m = &mut mobs.list[i];
+            (m.pos, m.old, m.vel) = (at, at, DVec3::ZERO);
+        }
+        mobs.tick(&w, &env);
+        mobs.get(id).map(|m| (m.alive(), m.health))
+    };
+
+    assert_eq!(step(), Some((true, 6.0)), "过一刻猪还在，血是 6");
+    let mut now = None;
+    for _ in 0..30 {
+        now = step();
+    }
+    assert!(now.is_none_or(|(alive, _)| !alive), "再过 30 刻猪要死了，实际（活着, 血量）是 {now:?}");
 }

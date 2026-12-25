@@ -14,13 +14,12 @@ use modapi::{Env, Hooks, ModDef, Prio, Registrar};
 use sim::player::{GameMode, Player};
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-const CAMERA_OVERLAYS: &str = "minecraft:camera_overlays";
 const CROSSHAIR: &str = "minecraft:crosshair";
 const HOTBAR: &str = "minecraft:hotbar";
 const PLAYER_HEALTH: &str = "minecraft:player_health";
-const SLEEP_OVERLAY: &str = "minecraft:sleep_overlay";
 
 // ---------------- 辅助 ----------------
 
@@ -34,7 +33,7 @@ impl Drop for Temp {
 }
 
 /// 假的原版 jar 里有的贴图（`textures/` 下），各一张 9×9 的纯色图。
-const TEXTURES: [&str; 11] = [
+const TEXTURES: [&str; 13] = [
     "gui/sprites/hud/hotbar",
     "gui/sprites/hud/hotbar_selection",
     "gui/sprites/hud/hotbar_offhand_left",
@@ -46,6 +45,8 @@ const TEXTURES: [&str; 11] = [
     "gui/sprites/widget/button_highlighted",
     "item/clock_00",
     "item/clock_05",
+    "misc/powder_snow_outline",
+    "block/fire_1",
 ];
 
 fn png(c: [u8; 4]) -> Vec<u8> {
@@ -108,7 +109,7 @@ fn stack(name: &str, count: u8) -> Stack {
 fn walk(g: &mut Gui, hooks: &Hooks, p: &Player, inv: &Inventory, hidden: bool) -> (Canvas, bool) {
     let (content, bus) = (ClientContent::of(hooks), ClientBus::of(hooks));
     assert!(wanted(content, bus), "前提：有新的层或层事件的处理器，照完整的层顺序画");
-    let s = HudState { player: p, inv, partial_tick: 0.5, hidden, first_person: true, no_hotbar: false, no_chat: false, ticks: 0, sleep: Sleep::default() };
+    let s = HudState { player: p, inv, partial_tick: 0.5, hidden, scoped: false, first_person: true, no_hotbar: false, no_chat: false, ticks: 0, sleep: Sleep::default() };
     g.icons.frame();
     let mut cv = Canvas::new(1.0, g.atlas.white);
     let crosshair = g.walk_hud(&mut cv, content, bus, &s);
@@ -142,7 +143,12 @@ fn quads_where(cv: &Canvas, f: impl Fn(&[GuiVertex]) -> bool) -> Vec<usize> {
 
 /// 用精灵 `name` 画的四边形。
 fn sprite_quads(g: &mut Gui, cv: &Canvas, name: &str) -> Vec<usize> {
-    let r: Rect = g.sprite(name).unwrap_or_else(|| panic!("假的原版 jar 里应有 {name}"));
+    tex_quads(g, cv, &format!("gui/sprites/{name}"))
+}
+
+/// 用贴图 `name`（`textures/` 下的路径）画的四边形。
+fn tex_quads(g: &mut Gui, cv: &Canvas, name: &str) -> Vec<usize> {
+    let r: Rect = g.tex(name).unwrap_or_else(|| panic!("假的原版 jar 里应有 {name}"));
     let (x0, y0, x1, y1) = (r.x as f32, r.y as f32, (r.x + r.w) as f32, (r.y + r.h) as f32);
     quads_where(cv, |q| {
         let (_, _, a, b) = bounds(q);
@@ -334,9 +340,82 @@ static HIDDEN_MOD: ModDef = test_mod(|r| log_layers(r, &HIDDEN_PRE, &HIDDEN_POST
 #[test]
 fn events_when_hidden() {
     let (_tmp, mut g) = gui("events_when_hidden");
-    walk(&mut g, &hooks_of(&HIDDEN_MOD), &player(GameMode::Survival), &stones(), true);
-    assert_eq!(take(&HIDDEN_PRE), [CAMERA_OVERLAYS, SLEEP_OVERLAY]);
-    assert_eq!(take(&HIDDEN_POST), [CAMERA_OVERLAYS, SLEEP_OVERLAY], "画之后也只有这两个");
+    let (p, inv) = (player(GameMode::Survival), stones());
+    // 对照：不隐藏时快捷栏、血条、准星都画，下面的判断方法看得出来
+    let (cv, crosshair) = walk(&mut g, &hooks_of(&QUIET), &p, &inv, false);
+    assert_eq!(sprite_quads(&mut g, &cv, "hud/hotbar").len(), 1, "对照：不隐藏时画快捷栏");
+    assert!(hotbar_quads(&cv).len() > 2, "对照：底图、选中框以外还有物品");
+    assert_eq!(sprite_quads(&mut g, &cv, "hud/heart/container").len(), 10, "对照：不隐藏时画血条");
+    assert_eq!(sprite_quads(&mut g, &cv, "hud/heart/full").len(), 10, "对照：不隐藏时画血条");
+    assert!(crosshair, "对照：不隐藏时画准星");
+
+    let hooks = hooks_of(&HIDDEN_MOD);
+    let (cv, crosshair) = walk(&mut g, &hooks, &p, &inv, true);
+    let (pre, post) = (take(&HIDDEN_PRE), take(&HIDDEN_POST));
+    assert_eq!((pre.len(), post.len()), (24, 24));
+    let ids = order(&hooks);
+    assert_eq!(pre, ids, "画之前的先后和完整顺序一样");
+    assert_eq!(post, ids, "画之后的先后和完整顺序一样");
+    assert!(sprite_quads(&mut g, &cv, "hud/hotbar").is_empty(), "快捷栏不画");
+    assert!(hotbar_quads(&cv).is_empty(), "快捷栏（底图、选中框、物品）不画");
+    assert!(sprite_quads(&mut g, &cv, "hud/heart/container").is_empty(), "血条不画");
+    assert!(sprite_quads(&mut g, &cv, "hud/heart/full").is_empty(), "血条不画");
+    assert!(!crosshair, "准星标记是关的");
+}
+
+static HIDDEN_LAYER_PRE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static HIDDEN_LAYER_POST: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static HIDDEN_NEW_CALLS: AtomicUsize = AtomicUsize::new(0);
+static HIDDEN_OLD_CALLS: AtomicUsize = AtomicUsize::new(0);
+static HIDDEN_LAYERS_MOD: ModDef = test_mod(|r| {
+    log_layers(r, &HIDDEN_LAYER_PRE, &HIDDEN_LAYER_POST);
+    r.add_gui_layer(LayerAt::Above(HOTBAR), "rmc_test_ui:new", |_, _| {
+        HIDDEN_NEW_CALLS.fetch_add(1, Ordering::Relaxed);
+    });
+    r.register_layer_above("minecraft:food_level", "rmc_test_ui:old", |_, _| {
+        HIDDEN_OLD_CALLS.fetch_add(1, Ordering::Relaxed);
+    });
+});
+
+/// mod-client-events / HUD 层画之前和之后的事件 / 隐藏界面时的模组层
+#[test]
+fn mod_layers_when_hidden() {
+    let (_tmp, mut g) = gui("mod_layers_when_hidden");
+    let hooks = hooks_of(&HIDDEN_LAYERS_MOD);
+    let (p, inv) = (player(GameMode::Survival), stones());
+    // 取走两层各自的调用次数：(新方法, 旧方法)
+    let calls = || (HIDDEN_NEW_CALLS.swap(0, Ordering::Relaxed), HIDDEN_OLD_CALLS.swap(0, Ordering::Relaxed));
+
+    walk(&mut g, &hooks, &p, &inv, false);
+    assert_eq!(calls(), (1, 1), "对照：不隐藏时两层都调用一次");
+    take(&HIDDEN_LAYER_PRE);
+    take(&HIDDEN_LAYER_POST);
+
+    walk(&mut g, &hooks, &p, &inv, true);
+    assert_eq!(calls(), (1, 0), "隐藏时新方法插的调用一次，旧方法插的不调用");
+    for (when, log) in [("画之前", take(&HIDDEN_LAYER_PRE)), ("画之后", take(&HIDDEN_LAYER_POST))] {
+        for id in ["rmc_test_ui:new", "rmc_test_ui:old"] {
+            assert_eq!(log.iter().filter(|l| *l == id).count(), 1, "{id} 的{when}应收到一次：{log:?}");
+        }
+    }
+}
+
+/// mod-client-events / HUD 层画之前和之后的事件 / 隐藏界面时的相机叠加
+#[test]
+fn camera_overlays_when_hidden() {
+    let (_tmp, mut g) = gui("camera_overlays_when_hidden");
+    let hooks = hooks_of(&QUIET);
+    let (mut p, inv) = (player(GameMode::Survival), stones());
+    (p.vitals.fire, p.vitals.frozen) = (100, 70);
+    assert!(p.vitals.frost() > 0.0, "前提：冻出了冰霜");
+
+    let (cv, _) = walk(&mut g, &hooks, &p, &inv, false);
+    assert!(!tex_quads(&mut g, &cv, "block/fire_1").is_empty(), "不隐藏时画火");
+    assert!(!tex_quads(&mut g, &cv, "misc/powder_snow_outline").is_empty(), "不隐藏时画冰霜");
+
+    let (cv, _) = walk(&mut g, &hooks, &p, &inv, true);
+    assert!(!tex_quads(&mut g, &cv, "block/fire_1").is_empty(), "隐藏时照样画火");
+    assert!(tex_quads(&mut g, &cv, "misc/powder_snow_outline").is_empty(), "隐藏时不画冰霜");
 }
 
 /// 用旧方法插层的模组，不算“新的方法”。

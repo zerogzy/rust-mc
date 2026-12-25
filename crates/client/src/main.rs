@@ -43,6 +43,7 @@ mod modconfig;
 mod screens;
 mod stagelines;
 mod ui_play;
+mod parity_play;
 mod uiwire;
 mod commands;
 mod vanilla_commands;
@@ -161,6 +162,10 @@ mod scenario_carryon_command;
 #[cfg(test)]
 mod scenario_vanilla_commands;
 #[cfg(test)]
+mod scenario_allow_commands;
+#[cfg(test)]
+mod scenario_world_seed;
+#[cfg(test)]
 mod scenario_world_generator;
 #[cfg(test)]
 mod scenario_earth_mod;
@@ -264,7 +269,7 @@ struct Args {
     bench: Option<f32>,
     out: Option<PathBuf>,
     view: Option<i32>,
-    seed: u32,
+    seed: i64,
     occlusion: bool,
     minimap: bool,
     lod: Option<u32>,
@@ -382,6 +387,7 @@ fn parse_args() -> Args {
         a.world_preset = Some(terrain_view::PRESET.into());
     }
     terrain_play::prepare(&mut a);
+    parity_play::prepare(&a);
     shader_view::prepare(&mut a);
     a
 }
@@ -447,7 +453,7 @@ struct App {
     in_world: bool,
     /// 世界显示的名字和种子。
     world_name: String,
-    seed: u32,
+    seed: i64,
     /// 标题画面、暂停、设置。
     menu: Option<Menu>,
     panorama: std::sync::mpsc::Receiver<gfx::Panorama>,
@@ -580,6 +586,8 @@ struct App {
     inter_play: Option<interaction_play::Play>,
     /// 界面试玩（`--ui-test ui-play:…`）。
     ui_play: Option<ui_play::Play>,
+    /// 五处照原版对齐的试玩（`--ui-test parity:<哪一个>`，见 `parity_play.rs`）。
+    parity_play: Option<parity_play::ParityPlay>,
     /// 兼容桥的测试视图（`--ui-test bridge:show`、`bridge-play:*`，见 `bridge_play.rs`）走到哪一步。
     bridge_play: Option<bridge_play::BridgePlay>,
     /// 家具的测试场景：过一会儿打开哪个界面。
@@ -1317,6 +1325,8 @@ impl App {
                 // 界面试玩、演示（mod-client-events D9）：试玩在 ui_play.rs 里每帧走，这里只装演示模组
                 "ui-demo" => self.ui_demo_start(),
                 m if m.starts_with("ui-play:") => {}
+                // 五处照原版对齐的试玩（vanilla-parity-2）：在 parity_play.rs 里每帧走
+                m if m.starts_with("parity:") => {}
                 // 兼容桥（compat-bridge）：bridge:show、bridge-play:<trapdoor|path|eat>
                 "bridge:show" => self.bridge_show(),
                 m if m.starts_with("bridge-play:") => self.bridge_play_start(&m["bridge-play:".len()..]),
@@ -1472,7 +1482,7 @@ impl App {
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.ui_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
             && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
@@ -4649,6 +4659,7 @@ impl App {
             self.fx.sounds.tick_music(now, self.options.music_frequency);
         }
         self.ui_play(el);
+        self.parity_play(el);
         self.ui_sync();
         self.ui_ticks(dt as f64);
         self.ui_sync();
@@ -4704,7 +4715,8 @@ impl App {
                         player: p,
                         inv: &self.camera.game.inv,
                         partial_tick: self.camera.pt(),
-                        hidden: self.hide_gui || scoped,
+                        hidden: self.hide_gui,
+                        scoped,
                         first_person,
                         no_hotbar: matches!(g.page, Some(guns::ui::Page::Parts(_))),
                         no_chat: g.screen.is_some() || g.page.is_some(),
@@ -4718,7 +4730,7 @@ impl App {
                     }
                 }
                 if self.in_world && !walk && !spectator && self.camera.game.sleep.is_none() {
-                    g.screen_effects(&mut cv, p, self.camera.camera_type == camera::CameraType::FirstPerson);
+                    g.screen_effects(&mut cv, p, self.camera.camera_type == camera::CameraType::FirstPerson, self.hide_gui);
                 }
                 if self.in_world
                     && !sim::Blocks::open(&WorldEdit(&mut self.streamer, &self.lod), p.pos)
@@ -4948,6 +4960,7 @@ impl App {
                     || self.ai_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.inter_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.ui_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.parity_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.bridge_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.worldgen_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.terrain_play.as_ref().is_some_and(|p| p.errors > 0)
@@ -7376,7 +7389,7 @@ fn main() {
     }
     let (view, lod_levels) = (args.view.unwrap_or(options.render_distance).max(2), args.lod.unwrap_or(options.lod_levels));
     player_model::OUTER_LAYERS.store(options.model_mask(), std::sync::atomic::Ordering::Relaxed);
-    let menu_test = args.ui_test.as_deref().is_some_and(|m| Page::parse(m).is_some() || m == "ui-play:config");
+    let menu_test = args.ui_test.as_deref().is_some_and(|m| Page::parse(m).is_some() || m == "ui-play:config" || parity_play::from_title(Some(m)));
     let direct = !menu_test && (automated || args.world.is_some() || args.start.is_some());
     let (ptx, panorama) = std::sync::mpsc::channel();
     if !direct || !automated {
@@ -7483,6 +7496,7 @@ fn main() {
         shader_switch: None,
         inter_play: None,
         ui_play: None,
+        parity_play: None,
         home_open: None,
         jitter_index: 0,
         fx,
@@ -7531,6 +7545,7 @@ fn main() {
     }
 
     app.ui_play_start();
+    app.parity_play_start();
     let event_loop = EventLoop::new().expect("创建事件循环失败");
     event_loop.set_control_flow(ControlFlow::Poll);
     if let Err(e) = event_loop.run_app(&mut app) {
