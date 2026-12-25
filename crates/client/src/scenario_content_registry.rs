@@ -362,7 +362,7 @@ fn open_and_close(root: &Path, name: &str) {
     let mut ents = crate::entities::World::new();
     let mut o = session::open(&cfg, Some(l), None, name, &mut ents).expect("打开世界");
     assert!(o.save.is_some(), "前提：这个世界应读写存档");
-    session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &ents, Info { name: &o.name, seed: o.seed, earth: o.earth, time: o.time, bare: &o.bare });
+    session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &ents, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
     assert!(o.save.is_none(), "session::close 应交还存档句柄（等写盘线程写完、放开世界目录的锁）");
 }
 

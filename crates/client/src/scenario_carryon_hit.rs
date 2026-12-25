@@ -75,6 +75,9 @@ impl Play {
         c.game.lv.set_hooks(hooks.clone());
         c.game.mobs.set_hooks(hooks);
         c.place(DVec3::new(0.5, 64.0, 0.5), 0.0, 0.0);
+        // 中午
+        c.game.time.set(6000.0);
+        c.game.time.paused = true;
         // 没有资源索引，也不开声卡
         let fx = crate::fx::Fx::new(crate::sound::Sounds::without_device(None));
         let mut g = Self { c, w: Flat::default(), fx };
@@ -106,7 +109,7 @@ impl Play {
     /// 走一刻。
     fn tick(&mut self) {
         let n = self.c.game.ticks;
-        self.c.frame(0.05, 6000.0, &mut self.w, &mut self.fx);
+        self.c.frame(0.05, &mut self.w, &mut self.fx);
         assert_eq!(self.c.game.ticks, n + 1, "前提：一次正好走一刻");
     }
 

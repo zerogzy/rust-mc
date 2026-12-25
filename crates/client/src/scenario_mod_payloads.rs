@@ -102,7 +102,7 @@ impl Rig {
     /// 退出世界（`session::close`）：回到标题画面和在世界里退出游戏在 client 里都调它。
     fn close(&mut self) {
         let mut o = self.o.take().expect("世界没打开");
-        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &self.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, time: o.time, bare: &o.bare });
+        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &self.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
     }
 
     /// 世界推进 1 刻：照 `Controller::frame` 每刻里的先后，先送达消息（`hooks::payload_tick`），再走玩家每刻事件。

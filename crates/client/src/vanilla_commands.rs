@@ -27,8 +27,6 @@ pub struct State {
     /// 聊天栏要多出来的几行（文字、颜色）。
     pub chat: Vec<(String, u32)>,
     pub titles: Vec<TitleCmd>,
-    /// 命令定的时刻。
-    pub clock: Option<i64>,
 }
 
 /// 玩家执行一行（不带 `/`）。`say`、`tellraw` 的话留在 [`State::chat`] 里。
@@ -131,7 +129,8 @@ impl<W: EditWorld> Host for Game<'_, W> {
         self.c.game.lv.clock
     }
     fn set_clock(&mut self, t: i64) {
-        (self.c.game.lv.clock, self.c.game.cmd.clock) = (t, Some(t));
+        self.c.game.lv.clock = t;
+        self.c.game.time.set(t as f64);
     }
     fn slot(&self, i: usize) -> Slot {
         let inv = &self.c.game.inv;

@@ -49,8 +49,6 @@ pub struct Opened {
     pub streamer: Streamer,
     pub lod: LodStreamer,
     pub camera: Controller,
-    /// 世界的时刻。
-    pub time: f64,
 }
 
 /// 打开一个世界：建地形、`Level`（先装事件总线再读档）、生物、玩家；掉落物和放不下的东西放进 `ents`。
@@ -155,7 +153,8 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         w.restore_drops(ents);
     }
     let time = cfg.time.or(saved.as_ref().map(|w| w.time)).unwrap_or(if new.is_some() { 0.0 } else { 3000.0 });
-    let mut o = Opened { save: sv, seed, name, earth, bare, terrain, streamer, lod, camera, time };
+    camera.game.time.set(time);
+    let mut o = Opened { save: sv, seed, name, earth, bare, terrain, streamer, lod, camera };
     if o.camera.game.lv.hooks.has::<sim::hooks::LevelLoad>() {
         fire_load(&mut o);
     }
@@ -204,8 +203,6 @@ pub struct Info<'a> {
     pub name: &'a str,
     pub seed: u32,
     pub earth: Option<save::EarthData>,
-    /// 世界的时刻。
-    pub time: f64,
     pub bare: &'a [(i32, i32)],
 }
 
@@ -219,7 +216,7 @@ pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, cam
     }
     let player = save::PlayerData::capture(&camera.game.player, &camera.game.inv);
     let level = save::LevelData::capture(&camera.game.lv, camera.game.spawn);
-    let mut data = save::WorldData::capture(info.name, info.seed, info.earth, info.time, player, ents, level, &camera.game.mobs, &camera.game.told);
+    let mut data = save::WorldData::capture(info.name, info.seed, info.earth, camera.game.time.now(), player, ents, level, &camera.game.mobs, &camera.game.told);
     data.set_terrain(streamer.terrain());
     data.bare = info.bare.to_vec();
     data.ess = camera.game.ess.clone();

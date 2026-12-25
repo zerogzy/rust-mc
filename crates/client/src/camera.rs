@@ -6,11 +6,10 @@ use glam::{DVec3, EulerRot, IVec3, Mat4, Quat, Vec3};
 use sim::collide::{Blocks, raycast};
 use sim::player::{GameMode, Keys, Options, Player};
 
-use crate::game::Game;
+use crate::game::{Game, SLEEP_SPEED, TICK};
 use crate::guns::{Press, shoot::Field};
 use crate::options::Act;
 
-const TICK: f64 = 0.05;
 /// 骑在驯鹿、猪背上，脚比它的脚高多少。
 fn seat(k: sim::mob::Kind) -> f64 {
     if k == sim::mob::Kind::Pig { 0.27 } else { 1.0 }
@@ -48,9 +47,6 @@ impl<W: Blocks> Blocks for Solid<'_, W> {
         }
     }
 }
-
-/// 睡觉时时间快多少倍（BetterDays 的 sleepSpeedMax）：一整晚大约五秒。
-pub const SLEEP_SPEED: f64 = 110.0;
 
 pub struct Controller {
     /// 权威状态（以后归服务端）；下面的都是本地的。
@@ -205,6 +201,7 @@ impl Controller {
         if self.eff_cfg != o.effortless {
             self.eff_cfg = o.effortless.clone();
         }
+        self.game.day_speed = o.day_speed;
         self.opts = Options { auto_jump: o.auto_jump, sprint_window: o.sprint_window };
         let new = [o.toggle_sneak, o.toggle_sprint, o.toggle_crawl, o.toggle_attack, o.toggle_use];
         if new != self.toggles {
@@ -351,26 +348,10 @@ impl Controller {
         self.mouse.1 += dy;
     }
 
-    /// 每帧调用：转向、补跑物理 tick、算插值系数。
-    pub fn frame(&mut self, dt: f64, mut day: f64, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
-        // 聊天栏里的命令刚定的时刻，`App` 还没拿走
-        day = self.game.cmd.clock.map_or(day, |t| t as f64);
-        // MouseHandler.turnPlayer
-        let ss = self.sensitivity * if self.guns.careful() { 0.24 } else { 0.6 } + 0.2;
-        let sens = ss * ss * ss * 8.0;
-        let (dx, dy) = std::mem::take(&mut self.mouse);
-        if dx != 0.0 || dy != 0.0 {
-            let (ix, iy) = self.invert;
-            self.game.player.turn(if ix { -dx } else { dx } * sens, if iy { -dy } else { dy } * sens);
-        }
-        // Seat.clampPassengerYaw：坐着往两边最多转 120 度
-        if let Some(yaw) = self.game.seat.and_then(|s| s.yaw) {
-            let d = (self.game.player.y_rot - yaw + 180.0).rem_euclid(360.0) - 180.0;
-            self.game.player.y_rot += d.clamp(-120.0, 120.0) - d;
-        }
-
+    /// 等重生点、落脚点、脚下的列加载好。返回 false = 还不能跑刻。
+    fn ready(&mut self, w: &impl Blocks) -> bool {
         if self.game.respawning && !self.find_bed(w) {
-            return;
+            return false;
         }
         if !self.game.spawned {
             let (x, z) = (self.game.player.pos.x.floor() as i32, self.game.player.pos.z.floor() as i32);
@@ -390,7 +371,7 @@ impl Controller {
                     if !w.column_loaded(x, z) {
                         // 视距小的话外圈永远不会加载，等几秒就不等了
                         if r < 12 || self.game.search.get_or_insert_with(std::time::Instant::now).elapsed().as_secs() < 8 {
-                            return;
+                            return false;
                         }
                         break 'find;
                     }
@@ -414,7 +395,7 @@ impl Controller {
 
         // 脚下的列还没加载时不跑物理（读档开始那几帧），不然会掉下去。
         if !w.open(self.game.player.pos) && self.game.player.mode != GameMode::Spectator {
-            return;
+            return false;
         }
         if self.game.settle && w.column_loaded(self.game.player.pos.x.floor() as i32, self.game.player.pos.z.floor() as i32) {
             self.game.settle = false;
@@ -424,6 +405,28 @@ impl Controller {
                 self.game.player.pos.y = top as f64 + 1.0;
                 self.game.player.old_pos = self.game.player.pos;
             }
+        }
+        true
+    }
+
+    /// 每帧调用：转向、补跑物理 tick、算插值系数。
+    pub fn frame(&mut self, dt: f64, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
+        // MouseHandler.turnPlayer
+        let ss = self.sensitivity * if self.guns.careful() { 0.24 } else { 0.6 } + 0.2;
+        let sens = ss * ss * ss * 8.0;
+        let (dx, dy) = std::mem::take(&mut self.mouse);
+        if dx != 0.0 || dy != 0.0 {
+            let (ix, iy) = self.invert;
+            self.game.player.turn(if ix { -dx } else { dx } * sens, if iy { -dy } else { dy } * sens);
+        }
+        // Seat.clampPassengerYaw：坐着往两边最多转 120 度
+        if let Some(yaw) = self.game.seat.and_then(|s| s.yaw) {
+            let d = (self.game.player.y_rot - yaw + 180.0).rem_euclid(360.0) - 180.0;
+            self.game.player.y_rot += d.clamp(-120.0, 120.0) - d;
+        }
+
+        if !self.ready(w) {
+            return self.game.wait(dt);
         }
         self.acc += dt;
         let mut n = 0;
@@ -439,6 +442,7 @@ impl Controller {
                 let alive = self.game.player.alive();
                 self.game.player.vitals.asleep = self.game.sleep.is_some();
                 // 模组事件的世界信息：这一刻开始时的时刻和每种生物的数量
+                let mut day = self.game.time.now();
                 self.game.lv.clock = day.floor() as i64;
                 self.game.mobs.take_census(&mut self.game.lv);
                 if !alive {
@@ -490,9 +494,9 @@ impl Controller {
                 crate::hooks::payload_tick(&mut self.game.player, &mut self.game.inv, w, &mut self.game.lv, &mut self.interact.note);
                 // 玩家每刻事件，再客户端每刻事件（mod-client-ui）
                 crate::modclient::after_tick(self.game.ticks, &mut self.game.player, &mut self.game.inv, w, &mut self.game.lv, &mut self.interact.note);
-                // 函数文件在世界更新之前（vanilla-commands D7）；命令定的时刻从这一刻起算
+                // 函数文件在世界更新之前（vanilla-commands D7）；命令改了时刻，这一刻余下的就按新的算
                 crate::vanilla_commands::tick(self, w);
-                day = self.game.cmd.clock.map_or(day, |t| t as f64);
+                day = self.game.time.now();
                 crate::backpack::work::tick(&mut self.game.pack_work, self.game.ticks, &mut self.game.player, &mut self.game.inv, &mut self.game.lv, &mut fx.world.items);
                 self.warborn.tick(&mut self.game.player, &self.game.inv, self.game.ticks);
                 self.carry_tick(w);
@@ -653,6 +657,7 @@ impl Controller {
                 crate::hooks::settle_death(&self.game.player, &mut self.game.inv, &mut self.game.lv);
                 crate::modclient::world_tick::<modapi::client::event::ClientTickPost>(&self.game.player, &self.game.inv, &self.game.lv);
                 self.game.ticks += 1;
+                self.game.pass_time();
             }
             n += 1;
         }
@@ -1287,16 +1292,6 @@ impl Controller {
         self.game.player.fall_distance = 0.0;
     }
 
-    /// 时间走多快（BetterDays）：睡着了飞快地过，平时看设置。`t` = 世界时间。
-    pub fn time_rate(&self, t: f64, rate: [i32; 2]) -> f64 {
-        if self.game.sleep.is_some() {
-            return SLEEP_SPEED;
-        }
-        // 23500 天亮，12500 天黑
-        let night = (12500.0..23500.0).contains(&t.rem_euclid(24000.0));
-        rate[night as usize] as f64 / 100.0
-    }
-
     fn sleep_tick(&mut self, w: &mut impl crate::interact::EditWorld) {
         match &mut self.game.sleep {
             Some((head, n)) => {
@@ -1715,13 +1710,13 @@ mod tests {
         // 时间飞快地过，外面看到过了 24000 就叫醒
         let mut t = 15000.0;
         while c.game.sleep.is_some() && n < 200 {
-            t += c.time_rate(t, [100, 50]);
+            t += c.game.time_rate(t, [100, 50]);
             c.game.morning = t >= 24000.0;
             c.sleep_tick(&mut w);
             n += 1;
         }
         assert_eq!(n, 82);
-        assert_eq!([5000.0, 15000.0, 23600.0].map(|t| c.time_rate(t, [100, 50])), [1.0, 0.5, 1.0]);
+        assert_eq!([5000.0, 15000.0, 23600.0].map(|t| c.game.time_rate(t, [100, 50])), [1.0, 0.5, 1.0]);
         let p = c.game.player.pos;
         assert!(c.game.sleep.is_none() && p.y == 64.0 && (p.x - 0.5).abs() <= 1.0 && (p.z - 0.5).abs() <= 2.0, "{p}");
         // 死了在床边重生；床没了回出生点

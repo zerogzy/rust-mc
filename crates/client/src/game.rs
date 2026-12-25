@@ -2,8 +2,16 @@
 //!
 //! 本地的那一半（相机、按键、手的动画、待打开的界面）在 `camera::Controller`，它拿着一个 `Game`。
 
+pub mod time;
+
 use glam::{DVec3, IVec3};
 use sim::player::{GameMode, Player};
+pub use time::Time;
+
+/// 一刻多少秒。
+pub const TICK: f64 = 0.05;
+/// 睡觉时时间快多少倍（BetterDays 的 sleepSpeedMax）：一整晚大约五秒。
+pub const SLEEP_SPEED: f64 = 110.0;
 
 pub struct Game {
     pub player: Player,
@@ -11,6 +19,9 @@ pub struct Game {
     /// 世界里自己会动的东西：红石、水、庄稼、箱子里的东西……
     pub lv: sim::level::Level,
     pub mobs: sim::mob::Mobs,
+    pub time: Time,
+    /// 白天、夜里时间走多快（百分比，BetterDays；从设置抄来）。
+    pub day_speed: [i32; 2],
     /// 一共跑了多少物理 tick（测试用）。
     pub ticks: u64,
     /// 模拟多远（区块）。
@@ -56,6 +67,8 @@ impl Game {
             inv: Default::default(),
             lv: sim::level::Level::new(1),
             mobs: sim::mob::Mobs::new(1),
+            time: Time::new(0.0),
+            day_speed: [100; 2],
             ticks: 0,
             sim_radius: 8,
             spawned: false,
@@ -75,6 +88,29 @@ impl Game {
             told: Default::default(),
             life: Default::default(),
             cmd: Default::default(),
+        }
+    }
+
+    /// 时间走多快（BetterDays）：睡着了飞快地过，平时看设置。`t` = 世界时间。
+    pub fn time_rate(&self, t: f64, rate: [i32; 2]) -> f64 {
+        if self.sleep.is_some() {
+            return SLEEP_SPEED;
+        }
+        // 23500 天亮，12500 天黑
+        let night = (12500.0..23500.0).contains(&t.rem_euclid(24000.0));
+        rate[night as usize] as f64 / 100.0
+    }
+
+    /// 世界时间走一刻（一刻的最后）。
+    pub fn pass_time(&mut self) {
+        let rate = self.time_rate(self.time.now(), self.day_speed);
+        self.morning |= self.time.step(rate, self.sleep.map(|_| self.sleep_timer));
+    }
+
+    /// 等地形加载，这一帧不跑刻：世界时间照走。
+    pub fn wait(&mut self, dt: f64) {
+        for _ in 0..self.time.wait(dt, TICK) {
+            self.pass_time();
         }
     }
 }

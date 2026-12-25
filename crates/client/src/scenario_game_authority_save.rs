@@ -31,7 +31,7 @@ fn 旧存档读进来再存不变() {
     let cfg = Config { root: &root, view: 2, lod_levels: 1, pools, options: &options, seed: 1, earth: None, preset: None, bench: false, eye: 0.0, start: None, time: None, hooks };
     let l = save::open(&root, WORLD).unwrap();
     let mut o = session::open(&cfg, Some(l), None, WORLD, &mut ents).unwrap();
-    session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &ents, Info { name: &o.name, seed: o.seed, earth: o.earth, time: o.time, bare: &o.bare });
+    session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &ents, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
 
     let after = read();
     let (a, b) = (before.as_object().unwrap(), after.as_object().unwrap());

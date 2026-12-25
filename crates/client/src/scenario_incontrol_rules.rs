@@ -408,12 +408,12 @@ mod reopen {
         fn save(&mut self) {
             let o = self.o.as_mut().expect("世界没打开");
             let sv = o.save.as_mut().expect("这个世界应读写存档");
-            session::save(sv, &mut o.streamer, &o.lod, &mut o.camera, &self.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, time: o.time, bare: &o.bare });
+            session::save(sv, &mut o.streamer, &o.lod, &mut o.camera, &self.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
         }
 
         fn close(&mut self) {
             let mut o = self.o.take().expect("世界没打开");
-            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &self.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, time: o.time, bare: &o.bare });
+            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &self.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
         }
 
         /// 走一刻玩家每刻事件（client 每刻的真实路径），返回之后物品栏里的钻石数。

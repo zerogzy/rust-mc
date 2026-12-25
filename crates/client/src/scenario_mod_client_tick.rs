@@ -113,7 +113,9 @@ fn world_tick_order() {
         // 没有资源索引，也不开声卡
         let mut fx = crate::fx::Fx::new(crate::sound::Sounds::without_device(None));
         // 0.05 秒正好一刻；6000 = 中午
-        c.frame(0.05, 6000.0, &mut Flat::default(), &mut fx);
+        c.game.time.set(6000.0);
+        c.game.time.paused = true;
+        c.frame(0.05, &mut Flat::default(), &mut fx);
         assert_eq!(c.game.ticks, 1, "前提：世界正好走了一刻");
         assert_eq!(*WORLD_ORDER.lock().unwrap(), ["之前", "玩家每刻", "on_client_tick", "之后"]);
     });

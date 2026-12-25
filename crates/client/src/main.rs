@@ -497,7 +497,6 @@ struct App {
     egui_state: Option<egui_winit::State>,
     panel_open: bool,
     panel: panel::PanelState,
-    time: panel::TimeState,
     app_start: Instant,
     /// 方块光闪烁（原版 LightmapRenderStateExtractor.tick，每游戏刻更新）：(值, 上次更新的刻, 随机数状态)
     flicker: (f32, i64, u64),
@@ -1579,10 +1578,7 @@ impl App {
         self.camera.reach = (self.view * 16) as f64;
         // 遗留：Carry On 的逻辑迁成模组以后删（mod-client-render D7）
         self.camera.interact.carry_key = modkeys::carry_key_down(&self.options, modapi::client::ClientContent::of(&self.camera.game.lv.hooks));
-            self.camera.frame(dt as f64, self.time.ticks, &mut WorldEdit(&mut self.streamer, &self.lod), &mut self.fx);
-        if let Some(t) = self.camera.game.cmd.clock.take() {
-            self.time.ticks = t as f64;
-        }
+            self.camera.frame(dt as f64, &mut WorldEdit(&mut self.streamer, &self.lod), &mut self.fx);
         for (p, hide) in self.fx.lids.changes.drain(..) {
             self.streamer.hide([p.x, p.y, p.z], hide);
         }
@@ -1763,23 +1759,9 @@ impl App {
             self.fx.sounds.set_listener(cam_pos.as_vec3(), q * glam::Vec3::X);
             self.fx.cc_audio.frame(&self.fx.sounds, &self.camera.game.lv, cam_pos, dt);
         }
-        // 时间和太阳、月亮方向（光影模块可以让轨迹倾斜；阴影贴图要用，所以在画之前算）。
-        {
-            let before = self.time.ticks;
-            let dawn = ((before / 24000.0).floor() + 1.0) * 24000.0;
-            self.time.advance(dt as f64 * self.camera.time_rate(before, self.options.day_speed));
-            if self.camera.game.sleep.is_some() {
-                // 时间停着的话睡够了直接到早上
-                if self.time.paused && self.camera.game.sleep_timer >= 100 {
-                    self.time.ticks = dawn;
-                }
-                if self.time.ticks >= dawn {
-                    self.time.ticks = dawn;
-                    self.camera.game.morning = true;
-                }
-            }
-        }
-        let mut attrs = vanilla_attrs(self.time.ticks, (self.view * 16) as f32, self.lod_reach());
+        // 画面用的时刻；太阳、月亮方向在画之前算（光影模块可以让轨迹倾斜；阴影贴图要用）。
+        let now_time = self.camera.game.time.view(self.camera.pt());
+        let mut attrs = vanilla_attrs(now_time, (self.view * 16) as f32, self.lod_reach());
         {
             let w = &self.camera.game.lv.weather;
             let levels = w.levels(self.camera.pt());
@@ -1816,7 +1798,7 @@ impl App {
         let (sun, moon) = if VANILLA_ENV.get().is_some() {
             (celestial_dir(attrs[8][0]), celestial_dir(attrs[8][1]))
         } else {
-            let d = self.time.sun_dir();
+            let d = game::time::sun_dir(now_time);
             (d, [-d[0], -d[1], -d[2]])
         };
         let (sun, moon) = (lean(sun), lean(moon));
@@ -1901,7 +1883,7 @@ impl App {
         let (bodies, dry_uploads, point_lights) = self.ships.frame(cam_pos, &mut glass);
         let (glass_faces, glass_sections, glass_gen) = glass;
         let hit = self.camera.frame_hit(&WorldView(&self.streamer)).filter(|_| !self.hide_gui);
-        let (view, pt, day) = (WorldView(&self.streamer), self.camera.pt(), self.time.ticks.rem_euclid(24000.0));
+        let (view, pt, day) = (WorldView(&self.streamer), self.camera.pt(), now_time.rem_euclid(24000.0));
         let st = &self.streamer;
         mobs::shots(&mut entities, &self.camera.game.mobs.shots, cam_pos, glam::Quat::from_mat4(&camera.view).conjugate(), pt, |x, y, z| st.light_at(x, y, z));
         let night = (13000.0..23000.0).contains(&day);
@@ -1972,7 +1954,7 @@ impl App {
             dry_uploads,
             point_lights,
         };
-        let tick = self.time.ticks.floor() as i64;
+        let tick = now_time.floor() as i64;
         if tick != self.flicker.1 {
             let n = if self.flicker.1 == i64::MIN { 1 } else { (tick - self.flicker.1).clamp(0, 20) };
             for _ in 0..n {
@@ -2047,8 +2029,8 @@ impl App {
         let env = gfx::Environment {
             sun_dir: sun,
             moon_dir: moon,
-            day_fraction: self.time.day_fraction(),
-            world_ticks: self.time.ticks,
+            day_fraction: game::time::day_fraction(now_time),
+            world_ticks: now_time,
             real_seconds: self.app_start.elapsed().as_secs_f64(),
             dt,
             cam_pos: [cam_pos.x, cam_pos.y, cam_pos.z],
@@ -4578,7 +4560,7 @@ impl App {
                 // 模组插了层、订阅了层事件时照完整的层顺序画（mod-client-events D6），下面各处不再画这些层
                 let content = modapi::client::ClientContent::of(&hooks);
                 let walk = self.in_world && gui::hudwalk::wanted(content, bus);
-                let sleep = gui::hudwalk::Sleep { in_bed: self.camera.game.sleep.is_some(), timer: self.camera.game.sleep_timer, clock: (self.time.celestial_angle() * 64.0 + 0.5) as usize % 64 };
+                let sleep = gui::hudwalk::Sleep { in_bed: self.camera.game.sleep.is_some(), timer: self.camera.game.sleep_timer, clock: (game::time::celestial_angle(self.camera.game.time.now()) * 64.0 + 0.5) as usize % 64 };
                 if walk {
                     let first_person = self.camera.camera_type == camera::CameraType::FirstPerson;
                     let scoped = first_person && guns::ui::through_scope(&self.camera.guns);
@@ -4662,7 +4644,7 @@ impl App {
                     }
                     if !spectator && g.page.is_none() && g.screen.is_none() {
                         let top = if self.show_fps { 14.0 } else { 4.0 };
-                        curio::hud(g, &mut cv, &self.camera.game.inv, self.time.ticks, &self.camera.game.lv, &mut self.maps, p, top);
+                        curio::hud(g, &mut cv, &self.camera.game.inv, self.camera.game.time.now(), &self.camera.game.lv, &mut self.maps, p, top);
                     }
                     if !spectator && g.page.is_none() {
                         let view = WorldView(&self.streamer);
@@ -4790,7 +4772,7 @@ impl App {
                 let raw = state.take_egui_input(window);
                 let stats = panel::Stats { fps: self.fps_shown, gpu_ms: self.gpu_shown };
                 let was = self.options.bob_view;
-                let (post, time, pst, bob) = (renderer.post(), &mut self.time, &mut self.panel, &mut self.options.bob_view);
+                let (post, time, pst, bob) = (renderer.post(), &mut self.camera.game.time, &mut self.panel, &mut self.options.bob_view);
                 let out = self.egui_ctx.run_ui(raw, |ui| panel::draw(ui, post, time, &mut self.camera.game.lv.weather, bob, &stats, pst, &paths::presets()));
                 if was != self.options.bob_view {
                     self.camera.apply_options(&self.options);
@@ -5047,7 +5029,7 @@ impl App {
     fn save_world(&mut self) {
         let Some(sv) = self.save.as_mut() else { return };
         self.last_save = Instant::now();
-        let info = session::Info { name: &self.world_name, seed: self.seed, earth: self.earth, time: self.time.ticks, bare: &self.bare };
+        let info = session::Info { name: &self.world_name, seed: self.seed, earth: self.earth, bare: &self.bare };
         session::save(sv, &mut self.streamer, &self.lod, &mut self.camera, &self.fx.world, info);
     }
 
@@ -5117,15 +5099,16 @@ impl App {
         (self.seed, self.world_name, self.earth, self.bare) = (o.seed, o.name, o.earth, o.bare);
         self.tint = tint::ClimateTint::new(&o.terrain);
         (self.streamer, self.lod) = (o.streamer, o.lod);
+        // 面板上的倍速换世界不变
+        let speed = self.camera.game.time.speed;
         self.camera = o.camera;
+        (self.camera.game.time.speed, self.camera.game.time.paused) = (speed, self.args.time.is_some());
         if let Some(g) = self.gui.as_mut() {
             g.chat.clear();
             g.titles = Default::default();
             self.camera.game.cmd.words = g.words();
         }
         self.grant_kits();
-        self.time.ticks = o.time;
-        self.time.paused = self.args.time.is_some();
         self.flicker.1 = i64::MIN;
         self.frozen_cull = None;
         (self.load_done, self.load_from) = (None, None);
@@ -5162,7 +5145,7 @@ impl App {
         if !self.in_world {
             return;
         }
-        let info = session::Info { name: &self.world_name, seed: self.seed, earth: self.earth, time: self.time.ticks, bare: &self.bare };
+        let info = session::Info { name: &self.world_name, seed: self.seed, earth: self.earth, bare: &self.bare };
         session::close(&mut self.save, &mut self.streamer, &self.lod, &mut self.camera, &self.fx.world, info);
     }
 
@@ -5593,7 +5576,10 @@ impl App {
                 self.save_options();
             }
             Act::ToggleGui => self.hide_gui = !self.hide_gui,
-            Act::PauseTime => self.time.paused = !self.time.paused,
+            Act::PauseTime => {
+                let t = &mut self.camera.game.time;
+                t.paused = !t.paused;
+            }
             Act::Perspective => self.camera.cycle_camera(),
             Act::GameMode => self.camera.cycle_mode(),
             Act::RealCamera | Act::RealMode | Act::RealAdjust | Act::RealUp | Act::RealDown | Act::RealLeft | Act::RealRight | Act::RealFront | Act::RealBack | Act::RealNext | Act::RealPrev | Act::RealReset => {
@@ -5851,7 +5837,7 @@ impl App {
         }
         if let guns::ui::Page::Home(h) = &mut p {
             let w = WorldView(&self.streamer);
-            h.frame(&c.game.lv, &|p| sim::Blocks::block(&w, p.x, p.y, p.z), self.time.ticks, dt, &mut out);
+            h.frame(&c.game.lv, &|p| sim::Blocks::block(&w, p.x, p.y, p.z), c.game.time.now(), dt, &mut out);
         }
         if let Some(g) = self.gui.as_mut() {
             g.page = Some(p);
@@ -7570,7 +7556,6 @@ fn main() {
         egui_state: None,
         panel_open: false,
         panel: panel::PanelState { preset_name: "我的光影".into(), message: String::new() },
-        time: panel::TimeState { ticks: 0.0, speed: 1.0, paused: false },
         app_start: Instant::now(),
         flicker: (0.0, i64::MIN, 0x9E37_79B9_7F4A_7C15),
         rain_fog: 0.0, fells: Default::default(), tread: Default::default(), ships: Default::default(), ship_bench: None,

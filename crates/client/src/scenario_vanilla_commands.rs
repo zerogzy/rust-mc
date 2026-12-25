@@ -187,7 +187,7 @@ mod saved {
         /// 保存并关闭，等写完。
         fn close(&mut self) {
             let mut o = self.o.take().expect("世界没打开");
-            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &self.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, time: o.time, bare: &o.bare });
+            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &self.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
         }
 
         fn opened(&mut self) -> &mut Opened {
@@ -348,7 +348,8 @@ mod saved {
                 let was = o.camera.game.ticks;
                 o.streamer.update(o.camera.column(), (0.0, 0.0));
                 // 6000 = 中午
-                o.camera.frame(0.05, 6000.0, &mut crate::WorldEdit(&mut o.streamer, &o.lod), &mut fx);
+                o.camera.game.time.set(6000.0);
+                o.camera.frame(0.05, &mut crate::WorldEdit(&mut o.streamer, &o.lod), &mut fx);
                 assert!(o.camera.game.ticks <= was + 1, "前提：一帧最多走一刻");
                 if o.camera.game.ticks == was {
                     std::thread::sleep(Duration::from_millis(5));
