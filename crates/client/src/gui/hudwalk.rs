@@ -19,8 +19,10 @@ pub struct HudState<'a> {
     pub player: &'a Player,
     pub inv: &'a Inventory,
     pub partial_tick: f32,
-    /// 隐藏界面（F1）：只剩相机叠加和睡觉遮罩两层。
+    /// 隐藏界面（F1）：事件照发，原版的层只画睡觉遮罩，旧方法插的层不调用（vanilla-parity-2 D2）。
     pub hidden: bool,
+    /// 开着枪的瞄准镜：和隐藏界面一样，只是相机叠加照画。
+    pub scoped: bool,
     pub first_person: bool,
     /// 不画快捷栏和物品名（改枪界面开着）。
     pub no_hotbar: bool,
@@ -60,18 +62,27 @@ impl Gui {
         let mut rng = self.meters_rng();
         let player = ClientPlayer::new(p, s.inv);
         let mut ctx = LayerCtx { partial_tick: pt, gui_ticks: self.meters_tick(), player: &player, left_height: 39, right_height: 39 };
-        let mut crosshair = !s.hidden;
+        let hidden = s.hidden || s.scoped;
+        let mut crosshair = !hidden;
         for (id, layer) in content.full_layers() {
-            if s.hidden && id != CAMERA_OVERLAYS && id != SLEEP_OVERLAY {
-                continue;
-            }
+            // 隐藏时每一层照样发画之前、画之后（GuiLayerManager.renderInner），只是不画
             if bus.has::<GuiLayerPre>() && bus.fire::<GuiLayerPre>(&mut LayerPre::new(id, &mut ModGfx::new(self, cv), pt)) {
                 crosshair &= id != CROSSHAIR;
                 continue;
             }
             match (layer, id) {
-                (Some(f), _) => f(&mut ModGfx::new(self, cv), &mut ctx),
-                (_, CAMERA_OVERLAYS) if !spectator && !s.sleep.in_bed => self.screen_effects(cv, p, s.first_person),
+                (Some(f), _) => {
+                    if !hidden || !content.is_old_layer(id) {
+                        f(&mut ModGfx::new(self, cv), &mut ctx);
+                    }
+                }
+                (_, CAMERA_OVERLAYS) => {
+                    if !spectator && !s.sleep.in_bed {
+                        self.screen_effects(cv, p, s.first_person, s.hidden);
+                    }
+                }
+                (_, SLEEP_OVERLAY) => self.sleep_overlay(cv, s.sleep),
+                _ if hidden => {}
                 (_, HOTBAR) if !spectator && !s.no_hotbar => self.hud_hotbar(cv, s.inv, pt),
                 (_, PLAYER_HEALTH) if mortal => ctx.left_height += self.meters_health(cv, p, &mut rng),
                 (_, FOOD_LEVEL) if mortal => {
@@ -90,7 +101,6 @@ impl Gui {
                     chat.draw(self, cv, s.ticks, pt);
                     self.chat = chat;
                 }
-                (_, SLEEP_OVERLAY) => self.sleep_overlay(cv, s.sleep),
                 _ => {}
             }
             if bus.has::<GuiLayerPost>() {

@@ -4673,7 +4673,8 @@ impl App {
                         player: p,
                         inv: &self.camera.game.inv,
                         partial_tick: self.camera.pt(),
-                        hidden: self.hide_gui || scoped,
+                        hidden: self.hide_gui,
+                        scoped,
                         first_person,
                         no_hotbar: matches!(g.page, Some(guns::ui::Page::Parts(_))),
                         no_chat: g.screen.is_some() || g.page.is_some(),
@@ -4687,7 +4688,7 @@ impl App {
                     }
                 }
                 if self.in_world && !walk && !spectator && self.camera.game.sleep.is_none() {
-                    g.screen_effects(&mut cv, p, self.camera.camera_type == camera::CameraType::FirstPerson);
+                    g.screen_effects(&mut cv, p, self.camera.camera_type == camera::CameraType::FirstPerson, self.hide_gui);
                 }
                 if self.in_world && self.earth.is_some() && !sim::Blocks::open(&WorldEdit(&mut self.streamer, &self.lod), p.pos) {
                     use std::sync::atomic::Ordering::Relaxed;
