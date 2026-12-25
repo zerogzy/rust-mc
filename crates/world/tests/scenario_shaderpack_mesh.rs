@@ -1,6 +1,6 @@
 //! shaderpack-pipeline 能力在 world 层的场景测试（规格
 //! `openspec/changes/shaderpack-pipeline/specs/shaderpack-pipeline/spec.md`）：
-//! 「大面拆成一格一格」和「网格数据不变」；后面三个 `打开后…` 守光影包网格的其他几处不同（叠加层、树叶、水面）。
+//! 「大面拆成一格一格」和「网格数据不变」；后面几个 `打开后…` 守光影包网格的其他几处不同（叠加层、树叶、水面、树冠）。
 //!
 //! `mesh::set_split` 是全局开关，所以单独一个测试程序，里面的测试用 [`split`] 拿着锁改，放手时恢复成关。
 //!
@@ -397,4 +397,20 @@ fn 打开后水面不合并() {
     faces.sort_unstable();
     let each: Vec<(u32, u32)> = (3..7).flat_map(|z| (3..7).map(move |x| (x | 3 << 4 | z << 8, 0))).collect();
     assert_eq!(faces, each, "每格水面各一张，只盖一格");
+}
+
+// 光影包的网格：远一点的树冠不填空腔（树叶透得过去，里面看得见）
+#[test]
+fn 打开后树冠的空腔留着() {
+    looks();
+    // 一格空气，除了上面都是树叶
+    let mut padded = vec![AIR; P * P * P];
+    for (x, y, z) in [(3, 4, 4), (5, 4, 4), (4, 4, 3), (4, 4, 5), (4, 3, 4)] {
+        padded[pidx(x, y, z)] = id("oak_leaves");
+    }
+    let leaves = |m: &SectionMesh| cubes(m).filter(|f| (f >> 32) as u16 == LEAVES).count();
+    let [off, on] = off_on(&padded, false);
+    // 填实以后顶上是一个十字，5 格合成 3 张
+    assert_eq!(leaves(&off), 5 * 4 + 1 + 3, "前提：关着时空腔填成树叶，只剩外面的面");
+    assert_eq!(leaves(&on), 5 * 6, "每片树叶朝里的面也在");
 }
