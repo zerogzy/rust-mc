@@ -165,6 +165,10 @@ impl Edits<'_> {
     }
 
     fn spill(&mut self, f: &Frame, s: Stack) {
+        // ItemFrame.dropItem：entity_drops 关着时框和框里的东西都不掉
+        if !self.lv.game_rules.on(crate::gamerules::Rule::ENTITY_DROPS) {
+            return;
+        }
         let n = vec(f.dir).as_dvec3();
         self.lv.events.push(Event::Throw { pos: f.pos.as_dvec3() + DVec3::new(0.5, 0.4, 0.5) - n * 0.3, vel: n * 0.1 + DVec3::Y * 0.1, stack: s });
     }
@@ -172,7 +176,8 @@ impl Edits<'_> {
     fn break_frame(&mut self, i: usize, drop: bool) {
         let f = self.lv.frames.swap_remove(i);
         self.lv.sound(f.pos, f.sound("break"), 1.0, 1.0);
-        if drop {
+        // ItemFrame.dropItem：规则 `entity_drops` 关着时框和里面的东西都不掉
+        if drop && self.lv.game_rules.on(crate::gamerules::Rule::ENTITY_DROPS) {
             let own = Stack::named(if f.glow { "glow_item_frame" } else { "item_frame" }, 1);
             for s in [own, f.item].into_iter().flatten() {
                 self.spill(&f, s);
@@ -244,7 +249,9 @@ impl Edits<'_> {
             self.lv.events.push(Event::Bits { id, pos: s.pos + DVec3::Y * 1.3, count: 10 });
         }
         let own = own.then(|| Stack::named("armor_stand", 1)).flatten();
-        for x in own.into_iter().chain(s.gear.into_iter().flatten()) {
+        // ArmorStand.brokenByPlayer / brokenByAnything 用 Block.popResource：看规则 `block_drops`
+        let drops = self.lv.game_rules.on(crate::gamerules::Rule::BLOCK_DROPS);
+        for x in own.into_iter().chain(s.gear.into_iter().flatten()).filter(|_| drops) {
             self.lv.events.push(Event::Throw { pos: s.pos + DVec3::Y, vel: DVec3::Y * 0.1, stack: x });
         }
     }

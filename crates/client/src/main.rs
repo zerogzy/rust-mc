@@ -46,6 +46,7 @@ mod ui_play;
 mod parity_play;
 mod uiwire;
 mod commands;
+mod tick_rate;
 mod vanilla_commands;
 mod modworld;
 mod modblockentity;
@@ -53,12 +54,17 @@ mod panel;
 mod timeline;
 mod stars;
 mod interact;
+mod command_play;
 mod interaction_play;
 mod bridge_furniture;
 mod bridge_penguin;
 mod bridge_play;
 #[cfg(test)]
 mod testkit;
+#[cfg(test)]
+mod scenario_world_rules;
+#[cfg(test)]
+mod scenario_tick_rate;
 #[cfg(test)]
 mod ui_stage;
 #[cfg(test)]
@@ -595,6 +601,8 @@ struct App {
     shader_switch: Option<shader_view::Switch>,
     /// 交互试玩（`--ui-test interaction-play:*`，mod-interaction-events）走到哪一步。
     inter_play: Option<interaction_play::Play>,
+    /// `--ui-test commands:<名字>`（除 show 以外）的进度。
+    cmd_play: Option<command_play::Play>,
     /// 界面试玩（`--ui-test ui-play:…`）。
     ui_play: Option<ui_play::Play>,
     /// 光影包选项的视图（`--ui-test shaderpack:options`，见 `shader_view.rs`）走到哪一步。
@@ -1362,6 +1370,8 @@ impl App {
                 m if m.starts_with("config-commands:") => self.interaction_play_start(&m["config-commands:".len()..]),
                 // 原版命令（vanilla-commands 5.1）：装上仓库里的测试数据包 testdata/datapacks/rmc_demo，跑完截图
                 "commands:show" => self.commands_show(),
+                // 命令试玩（commands-rules 第 7 组）：commands:<rules>
+                m if m.starts_with("commands:") => self.command_play_start(&m["commands:".len()..]),
                 // 全部方块各放一个（每种一格，隔一格），检查形状用。
                 "blocks" => {
                     let r = world::blocks::reg();
@@ -1504,13 +1514,14 @@ impl App {
         self.action_play();
         self.ai_play();
         self.interaction_play();
+        self.command_play();
         self.bridge_play();
         self.worldgen_play();
         self.terrain_play();
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
             && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
@@ -4988,6 +4999,7 @@ impl App {
                     || self.action_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.ai_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.inter_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.cmd_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.ui_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.parity_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.bridge_play.as_ref().is_some_and(|p| p.errors > 0)
@@ -6247,14 +6259,28 @@ impl App {
             self.close_screen();
         }
         self.camera.release_all();
-        self.set_grab(false);
-        self.center_mouse();
-        if let Some(g) = self.gui.as_mut() {
+        // 规则 `show_death_messages`：开着时聊天栏里说一句、死亡界面写死因，关着时都不写（`ServerPlayer.die`）
+        let rules = &self.camera.game.lv.game_rules;
+        let (show, immediate) = (rules.on(sim::gamerules::Rule::SHOW_DEATH_MESSAGES), rules.on(sim::gamerules::Rule::IMMEDIATE_RESPAWN));
+        let text = self.gui.as_ref().filter(|_| show).map_or(String::new(), |g| {
             let you = if self.options.language.starts_with("zh") { "你" } else { "Player" };
             // 动物打死的：冒号后面是谁
             let (key, who) = key.split_once(':').unwrap_or((&key, ""));
-            let t = g.tr(key).replace("%1$s", you).replace("%2$s", &g.mob_name(who));
-            g.death = Some(gui::death::Death::new(t));
+            g.tr(key).replace("%1$s", you).replace("%2$s", &g.mob_name(who))
+        });
+        if show {
+            self.camera.game.cmd.chat.push((text.clone(), gui::chat::WHITE));
+        }
+        // 规则 `immediate_respawn`：不出死亡界面，当场重生（`ClientPacketListener.handlePlayerCombatKill`）
+        if immediate {
+            self.camera.respawn();
+            self.hold_pressed();
+            return;
+        }
+        self.set_grab(false);
+        self.center_mouse();
+        if let Some(g) = self.gui.as_mut() {
+            g.death = Some(gui::death::Death::new(text));
         }
     }
 
@@ -7532,6 +7558,7 @@ fn main() {
         structure_view: None,
         shader_switch: None,
         inter_play: None,
+        cmd_play: None,
         ui_play: None,
         options_play: None,
         parity_play: None,

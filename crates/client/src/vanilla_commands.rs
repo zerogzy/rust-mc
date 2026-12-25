@@ -169,6 +169,12 @@ impl<W: EditWorld> Host for Game<'_, W> {
         let y = if self.w.loaded(0, 0) { self.w.roof(0, 0) } else { 64 };
         DVec3::new(0.5, y as f64, 0.5)
     }
+    fn set_world_spawn(&mut self, pos: IVec3, yaw: f32, pitch: f32) {
+        (self.c.game.world_spawn, self.c.game.world_spawn_angle) = (Some(pos), [yaw, pitch]);
+    }
+    fn set_respawn(&mut self, pos: IVec3, yaw: f32, pitch: f32) {
+        (self.c.game.spawn, self.c.game.spawn_forced) = (Some((pos, yaw)), Some(pitch));
+    }
 }
 
 /// `--ui-test commands:show` 在第几刻截图：那时数据包已经跑完，标题还在。

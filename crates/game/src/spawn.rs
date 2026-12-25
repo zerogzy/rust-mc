@@ -121,24 +121,42 @@ pub struct Search {
     offset: i32,
     /// 试过几个了。
     tried: i32,
+    /// 出生半径（规则 `respawn_radius`）。
+    radius: i32,
 }
 
-const SIDE: i32 = RADIUS * 2 + 1;
-const CANDIDATES: i32 = if SIDE * SIDE < MAX_ATTEMPTS { SIDE * SIDE } else { MAX_ATTEMPTS };
-/// 每次跳过这么多个，和候选数互质，每个恰好轮到一次。
-const STRIDE: i32 = if CANDIDATES <= 16 { CANDIDATES - 1 } else { 17 };
+/// 半径是 `radius` 时的边长、候选数、每次跳过几个（和候选数互质，每个恰好轮到一次）。
+const fn layout(radius: i32) -> (i32, i32, i32) {
+    // 算候选数时边长到 33 就够了（33² 已经超过上限 1024），再大平方会溢出
+    let side = if radius >= 16 { 33 } else { radius * 2 + 1 };
+    let candidates = if side * side < MAX_ATTEMPTS { side * side } else { MAX_ATTEMPTS };
+    (radius * 2 + 1, candidates, if candidates <= 16 { candidates - 1 } else { 17 })
+}
+
+#[cfg(test)]
+const CANDIDATES: i32 = layout(RADIUS).1;
+#[cfg(test)]
+const STRIDE: i32 = layout(RADIUS).2;
 
 impl Search {
     /// `random` 决定从哪个候选开始，什么数都行。
     pub fn new(center: IVec3, random: i32) -> Self {
-        Self { center, offset: random.rem_euclid(CANDIDATES), tried: 0 }
+        Self::within(center, random, RADIUS)
+    }
+
+    /// 同 [`Self::new`]，半径照规则 `respawn_radius`。
+    pub fn within(center: IVec3, random: i32, radius: i32) -> Self {
+        // 原版还拿世界边界的距离限一次（`PlayerSpawnFinder`），所以再大也不超过世界的半边长
+        let radius = radius.clamp(0, 29_999_984);
+        Self { center, offset: random.rem_euclid(layout(radius).1), tried: 0, radius }
     }
 
     /// 接着找。None = 要看的列还没加载，下一帧再来。
     pub fn run(&mut self, w: &impl Blocks) -> Option<DVec3> {
-        while self.tried < CANDIDATES {
-            let i = (self.offset + STRIDE * self.tried) % CANDIDATES;
-            let (x, z) = (self.center.x + i % SIDE - RADIUS, self.center.z + i / SIDE - RADIUS);
+        let (side, candidates, stride) = layout(self.radius);
+        while self.tried < candidates {
+            let i = (self.offset as i64 + stride as i64 * self.tried as i64) % candidates as i64;
+            let (x, z) = (self.center.x + (i % side as i64) as i32 - self.radius, self.center.z + (i / side as i64) as i32 - self.radius);
             if !w.column_loaded(x, z) {
                 return None;
             }
@@ -186,6 +204,13 @@ mod tests {
         fn column_loaded(&self, _: i32, _: i32) -> bool {
             true
         }
+    }
+
+    /// 规则 `respawn_radius` 的最大值也算得出来，不溢出。
+    #[test]
+    fn largest_radius_does_not_overflow() {
+        let at = Search::within(IVec3::new(-100, 64, 100), i32::MAX, i32::MAX).run(&Pile(Vec::new()));
+        assert_eq!(at.map(|p| p.y), Some(60.0));
     }
 
     /// 睡莲不挡路，高度图看不出下面是水，要往下找时碰到水才知道。

@@ -4,6 +4,7 @@
 //! 模组流体照 NeoForge `BaseFlowingFluid`；只有水和岩浆才有的（岩浆碰水变石头、岩浆往上涨得慢、水灌进含水方块）按编号判断。
 
 use crate::item::{Slot, Stack};
+use crate::gamerules::Rule;
 use crate::level::{Kind, kind};
 use crate::place::{DOWN, Edits, HORIZONTAL, UP, base, on, vec, withb};
 use glam::{DVec3, IVec3};
@@ -134,7 +135,13 @@ impl Edits<'_> {
                 high = high.max(f.amount);
             }
         }
-        if sources >= 2 && def(kind).ty.can_convert_to_source {
+        // WaterFluid / LavaFluid.canConvertToSource 看规则，模组的流体看自己的类型
+        let converts = match kind {
+            WATER => self.lv.game_rules.on(Rule::WATER_SOURCE_CONVERSION),
+            LAVA => self.lv.game_rules.on(Rule::LAVA_SOURCE_CONVERSION),
+            _ => def(kind).ty.can_convert_to_source,
+        };
+        if sources >= 2 && converts {
             let below = self.get(p + vec(DOWN));
             if reg().state(below).flag(flag::BLOCKS_MOTION) || fluid_of(below).is_some_and(|f| f.kind == kind && f.source) {
                 return Some(Fluid { kind, amount: 8, falling: false, source: true });
