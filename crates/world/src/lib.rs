@@ -99,12 +99,9 @@ impl Column {
         Self { sections: [const { None }; SECTIONS_PER_COLUMN], height, tops: None, mods: None }
     }
 
-    /// 列内坐标取方块；y 超出范围：下面当实心（不出底面），上面当空气。
+    /// 列内坐标取方块；y 超出范围是空气（26.3 `LevelChunk.getBlockState`）。
     #[inline]
     pub fn get(&self, x: usize, y: i32, z: usize) -> BlockId {
-        if y < self.height.min_y() {
-            return BEDROCK;
-        }
         let Some(i) = self.height.index(y >> 4) else { return AIR };
         match &self.sections[i] {
             Some(s) => s[idx(x, (y & 15) as usize, z)],

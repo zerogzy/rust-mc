@@ -25,12 +25,18 @@ pub const DARK: u16 = SHADE_BIT | DENSE_BIT;
 pub struct ColumnLight {
     pub base: i32,
     pub h: i32,
+    /// 世界的最低一层。
+    pub min_y: i32,
     pub data: Vec<u16>,
 }
 
 impl ColumnLight {
     #[inline]
     pub fn get(&self, x: usize, y: i32, z: usize) -> u16 {
+        // 虚空里没有方块，光和最低一层那一格一样（SkyLightSectionStorage.getLightValue 往上找最近的一层）
+        if y < self.min_y {
+            return self.get(x, self.min_y, z) & 0xFF;
+        }
         let y = y - self.base;
         if y >= self.h {
             OPEN
@@ -215,5 +221,5 @@ pub fn light_column(n: &Neighborhood) -> ColumnLight {
             }
         }
     }
-    ColumnLight { base: height.section_y(low) * 16, h: h as i32, data: out }
+    ColumnLight { base: height.section_y(low) * 16, h: h as i32, min_y: height.min_y(), data: out }
 }
