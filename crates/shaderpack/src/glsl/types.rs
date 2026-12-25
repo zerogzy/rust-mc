@@ -31,6 +31,8 @@ pub enum Ty {
     Array(Arc<Ty>, u32),
     Struct(Arc<StructTy>),
     Sampler(SamplerTy),
+    /// `image2D`、`iimage2D`、`uimage2D`，只有计算着色器里有
+    Image(Scalar),
 }
 
 #[derive(Debug)]
@@ -79,7 +81,7 @@ impl Ty {
     /// 摊平后有几个分量；太大的（超过 100 万）给 `None`。
     pub fn count(&self) -> Option<u32> {
         match self {
-            Ty::Void | Ty::Sampler(_) => Some(0),
+            Ty::Void | Ty::Sampler(_) | Ty::Image(_) => Some(0),
             Ty::Scalar(_) => Some(1),
             Ty::Vec(_, n) => Some(*n as u32),
             Ty::Mat(c, r) => Some(*c as u32 * *r as u32),
@@ -117,6 +119,7 @@ impl Ty {
             Ty::Mat(c, r) => format!("mat{c}x{r}"),
             Ty::Array(t, n) => format!("{}[{n}]", t.glsl()),
             Ty::Struct(s) => s.name.clone(),
+            Ty::Image(s) => format!("{}image2D", ["", "i", "u", ""][*s as usize]),
             Ty::Sampler(s) => {
                 let dim = match s.dim {
                     6 => "Cube".into(),
@@ -237,6 +240,8 @@ pub enum ExKind {
     Var(VarId),
     /// 采样器，编号在 `Module::samplers` 里
     Sampler(u32),
+    /// 图像，编号在 `Module::images` 里
+    Image(u32),
     Index(Box<Ex>, Box<Ex>),
     Field(Box<Ex>, usize),
     /// 只用在向量上，结果是标量或向量
@@ -301,7 +306,7 @@ impl Ex {
                 Ty::Mat(c, r) => v.extend(std::iter::repeat_n(C::F(0.0), (c * r) as usize)),
                 Ty::Array(t, n) => (0..*n).for_each(|_| add(t, v)),
                 Ty::Struct(s) => s.fields.iter().for_each(|f| add(&f.1, v)),
-                Ty::Void | Ty::Sampler(_) => {}
+                Ty::Void | Ty::Sampler(_) | Ty::Image(_) => {}
             }
         }
         let mut v = Vec::new();

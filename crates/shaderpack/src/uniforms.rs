@@ -225,6 +225,17 @@ pub fn table() -> &'static [StandardUniform] {
     &T
 }
 
+/// HardcodedCustomUniforms.java 的一组：BSL、Complementary 等包自己会定义的。Iris 82c5f0ad 里这个类没有地方调用，
+/// 所以包写了就用包的；没写的仍然给值。
+const FALLBACK: &str = "timeAngle timeBrightness moonBrightness shadowFade rainStrengthS rainStrengthShiningStars rainStrengthS2 blindFactor \
+isDry isRainy isSnowy isEyeInCave velocity starter frameTimeSmooth eyeBrightnessM rainFactor BiomeTemp day night dawnDusk shdFade \
+isPrecipitationRain touchmybody sneakSmooth burningSmooth effectStrength";
+
+/// 包可以自己定义来顶替的。
+pub fn replaceable(name: &str) -> bool {
+    FALLBACK.split_whitespace().any(|n| n == name)
+}
+
 pub fn find(name: &str) -> Option<&'static StandardUniform> {
     let t = table();
     t.binary_search_by_key(&name, |u| u.name).ok().map(|i| &t[i])

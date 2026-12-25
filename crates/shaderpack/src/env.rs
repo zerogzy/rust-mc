@@ -59,7 +59,7 @@ pub const FEATURES: &[(&str, bool)] = &[
     ("HIGHER_SHADOWCOLOR", true),
     ("CUSTOM_IMAGES", false),
     ("PER_BUFFER_BLENDING", true),
-    ("COMPUTE_SHADERS", false),
+    ("COMPUTE_SHADERS", true),
     ("TESSELLATION_SHADERS", false),
     ("ENTITY_TRANSLUCENT", true),
     ("REVERSED_CULLING", true),

@@ -41,7 +41,7 @@ fn 列出包() {
 #[test]
 fn 命令行选的包不存在() {
     let d = temp("packs-missing");
-    let e = load(&d.0, "没有的包", "", false, [64, 64]).err().expect("没有的包还读出来了");
+    let e = load(&d.0, "没有的包", "", false, [64, 64], true).err().expect("没有的包还读出来了");
     assert!(e.contains("找不到") && e.contains("没有的包"), "{e}");
 }
 
@@ -52,7 +52,7 @@ fn 坏包() {
     std::fs::create_dir_all(&shaders).unwrap();
     std::fs::write(shaders.join("final.vsh"), "#version 330 compatibility\nvoid main() { gl_Position = ftransform(); }\n").unwrap();
     std::fs::write(shaders.join("final.fsh"), "#version 330 compatibility\nvoid main() { gl_FragData[0] = vec4(没写完; }\n").unwrap();
-    let e = load(&d.0, "坏的", "", false, [64, 64]).err().expect("final 有语法错误还能用");
+    let e = load(&d.0, "坏的", "", false, [64, 64], true).err().expect("final 有语法错误还能用");
     assert!(e.contains("final") && e.len() > "final".len() + 4, "要写明是 final 和错误的内容：{e}");
 }
 
@@ -81,4 +81,25 @@ fn 方块编号照_block_properties() {
     assert!(of("grass_block").iter().all(|id| *id == 10001), "草方块：{:?}", of("grass_block"));
     assert!(of("stone").iter().all(|id| *id == NONE), "没写到的：{:?}", of("stone"));
     assert_eq!(ids.water & 0xffff, 10002);
+}
+
+/// 规格 shaderpack-distant「材质编号」。
+#[test]
+fn 远景的材质编号() {
+    let r = world::blocks::reg();
+    let want = [("grass_block", 13), ("oak_leaves", 1), ("stone", 2), ("sand", 9), ("snow_block", 8), ("water", 12), ("lava", 6), ("oak_log", 3), ("dirt", 5), ("deepslate", 7)];
+    for (name, id) in want {
+        let s = r.default_of(name).unwrap_or_else(|| panic!("没有 {name}"));
+        assert_eq!(distant_material(s), id, "{name}");
+    }
+    // 写进材质表的位置，泥土和草方块共用底面的材质
+    let source = Source::from_files("空", [("final.fsh", b"void main() {}".to_vec())]);
+    let pack = Pack::load(&source, &BTreeMap::new(), &Env::default()).unwrap_or_else(|e| panic!("{}", e.0));
+    let (ids, _) = block_ids(&pack);
+    let v = world::visual::visuals();
+    for (name, id) in [("stone", 2), ("dirt", 5), ("sand", 9)] {
+        let Look::Cube(c) = v.look(r.default_of(name).unwrap()) else { panic!("{name} 不是整格的") };
+        assert_eq!(ids.materials[c.list[0].1[2] as usize] >> 20 & 15, id, "{name}");
+    }
+    assert_eq!(ids.materials[v.far_water as usize] >> 20 & 15, 12);
 }

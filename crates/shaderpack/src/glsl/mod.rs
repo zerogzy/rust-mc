@@ -46,5 +46,7 @@ pub(crate) const PUSH: &[(&str, &str)] = &[
     ("renderStage", "int"),
     ("blockEntityId", "int"),
     ("currentRenderedItemId", "int"),
+    // 远景这一次画哪些：0 都画，1 不画水，2 只画水
+    ("rmc_part", "int"),
     ("entityColor", "vec4"),
 ];
