@@ -91,6 +91,10 @@ pub trait Host {
     fn item_name(&self, id: world::BlockId) -> String;
     /// 世界重生点。
     fn spawn_point(&self) -> DVec3;
+    /// 改世界出生点和朝向（`ServerLevel.setRespawnData`）。没有出生点的宿主不用管。
+    fn set_world_spawn(&mut self, _pos: glam::IVec3, _yaw: f32, _pitch: f32) {}
+    /// 改玩家的重生点，强制的（`ServerPlayer.setRespawnPosition`，`forced` 是真）。
+    fn set_respawn(&mut self, _pos: glam::IVec3, _yaw: f32, _pitch: f32) {}
 }
 
 /// 执行一行的结果。

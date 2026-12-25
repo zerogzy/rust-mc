@@ -366,6 +366,8 @@ impl Game {
     pub fn mob_ticks(&mut self, n: u32) {
         for _ in 0..n {
             let env = self.env();
+            // 像 client：这一刻的规则和难度先抄给生物（commands-rules D1）
+            self.lv.brief_mobs(&mut self.mobs);
             // 像 client：处理器交出的生物拿走、放回在生物更新之前（mod-interaction-events D11）
             self.mobs.run_level_cmds(&mut self.lv);
             self.mobs.run_effect_cmds(&self.world, &env, &mut self.lv);
@@ -380,6 +382,7 @@ impl Game {
 
     /// 玩家受伤（`Player::hurt_in`，看得到这局的世界）：先同步事件总线。处理器交出的命令在下一次 [`Self::tick`] 里执行。
     pub fn hurt_player(&mut self, cause: sim::vitals::Cause, damage: f32) -> bool {
+        self.lv.brief(&mut self.player);
         self.player.sync_bus(&self.lv, self.held, self.offhand, self.armor);
         self.player.hurt_in(&self.world, cause, damage)
     }
@@ -501,6 +504,8 @@ impl Game {
     /// 每刻开头像 client 那样：受伤、死亡、重生事件 → 客户端消息送达 → 玩家每刻事件（mod-interaction-events D6、D12）。
     pub fn tick(&mut self, n: u32) {
         for _ in 0..n {
+            self.lv.brief(&mut self.player);
+            self.lv.brief_mobs(&mut self.mobs);
             // 像 client 的 hooks::life_tick：这一刻开始时分发受伤、死亡、重生事件（mod-interaction-events D6）
             let hurts = std::mem::take(&mut self.player.hurts);
             let mut cmds = self.player.take_bus_cmds();
@@ -545,6 +550,7 @@ impl Game {
     pub fn walk(&mut self, keys: sim::player::Keys, n: u32) {
         let opts = sim::player::Options::default();
         for _ in 0..n {
+            self.lv.brief(&mut self.player);
             self.player.tick(&self.world, keys, &opts);
         }
     }

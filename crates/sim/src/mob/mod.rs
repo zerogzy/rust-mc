@@ -417,6 +417,8 @@ pub struct Mobs {
     /// 玩家最近打的、最近打玩家的：狗帮忙。
     foe: u32,
     pub out: Out,
+    /// 世界的规则和难度里生物要用的（`Level::brief_mobs` 每刻抄来；默认是原版默认值）。
+    pub world: crate::gamerules::ForMobs,
     seed: u64,
     /// 知道的蜂巢和里面的蜜蜂。
     pub hives: HashMap<IVec3, bee::Hive>,
@@ -474,6 +476,7 @@ impl Mobs {
             skip: false,
             foe: 0,
             out: Out::default(),
+            world: Default::default(),
             seed,
             hives: HashMap::new(),
             sniffed: 0,
@@ -814,6 +817,11 @@ impl Mobs {
 
     /// 死了掉什么：战利品表，再照规则 loot.json 加减（所有对上的规则都算）。
     fn loot(&mut self, v: &dyn View, m: &Mob, by: u32) {
+        // 规则 `mob_drops` 关着：什么都不掉，掉落事件也不发（`LivingEntity.shouldDropLoot`）
+        if !self.world.drops {
+            self.butcher = None;
+            return;
+        }
         let from = self.out.events.len();
         let butchered = self.butcher.is_some();
         if let Some(t) = self.butcher.take() {
@@ -1112,7 +1120,9 @@ impl Mobs {
                 self.hurt_from(v, i, 4.0, Cause::Void, 0, None, 0.0);
             }
         }
-        self.list.retain(|m| m.death < 20 && !gone(m));
+        // 和平难度：怪物分类的生物当刻消失（`Mob.checkDespawn`）
+        let peaceful = self.world.difficulty == crate::gamerules::Difficulty::Peaceful;
+        self.list.retain(|m| m.death < 20 && !gone(m) && !(peaceful && monster(m.kind)));
     }
 
     fn tick_one(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, d2: f64) {
@@ -1549,7 +1559,8 @@ impl Mobs {
                 }
                 self.seen.insert(c);
                 self.settle_nests(v, c);
-                if !self.skip {
+                // 规则 `spawn_mobs` 关着时不放新的
+                if !self.skip && self.world.spawn {
                     left -= 1;
                     self.herd(v, c, env);
                 }
@@ -1559,7 +1570,7 @@ impl Mobs {
             self.skip = false;
         }
         // 一直待在一个地方：少了慢慢补，只在远处补
-        if self.tick % 400 == 0 && !self.skip && r >= 5 && self.list.iter().filter(|m| !m.has(flag::KEEP) && m.kind != Kind::Bee).count() < FEW {
+        if self.tick % 400 == 0 && !self.skip && self.world.spawn && r >= 5 && self.list.iter().filter(|m| !m.has(flag::KEEP) && m.kind != Kind::Bee).count() < FEW {
             let a = self.f() * std::f32::consts::TAU;
             let d = 4.5 + self.f() * (r as f32 - 4.5);
             let c = (px + (a.cos() * d) as i32, pz + (a.sin() * d) as i32);
@@ -1612,6 +1623,10 @@ impl Mobs {
     /// 在 (x, z) 附近放一群 `kind`（自然生成）：一群几只照 `Spec.herd`，模组类型照追加它的生成项；
     /// 每只要过落脚检查、类型登记的生成位置规则（design.md D11）和生物生成事件。
     pub fn spawn_group(&mut self, v: &impl View, kind: Kind, x: i32, z: i32, env: &Env) {
+        // 怪物分类的：规则 `spawn_monsters` 关着或和平难度时不生成
+        if monster(kind) && !self.world.spawns_monsters() {
+            return;
+        }
         let climate = v.climate(x, z);
         let herd = types::spawns().and_then(|t| t.herd(kind)).unwrap_or(kind.spec().herd);
         let rule = types::get(kind).and_then(|t| t.placement);
@@ -1659,6 +1674,11 @@ impl Mobs {
             }
         }
     }
+}
+
+/// 这种生物是不是怪物分类（`MobCategory.MONSTER`）；内置的种类都不是。
+pub fn monster(kind: Kind) -> bool {
+    types::get(kind).is_some_and(|t| matches!(t.builder.category, types::MobCategory::Monster))
 }
 
 /// `Mobs` 里事件用的状态（见 `Mobs::hs`）。

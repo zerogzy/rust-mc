@@ -905,7 +905,7 @@ impl Mobs {
             self.raided.clear();
             return;
         }
-        if self.tick % 80 != 0 || !env.seen {
+        if self.tick % 80 != 0 || !env.seen || !self.world.spawn {
             return;
         }
         for (prey, hunter, odds) in [(Kind::Sheep, Kind::Wolf, 0.22), (Kind::Chicken, Kind::Fox, 0.25)] {
