@@ -33,60 +33,7 @@ use crate::gui::canvas::Canvas;
 use crate::options::SND_BLOCK;
 use crate::sound::Sounds;
 
-/// 界面上点了什么，要对世界做的事。
-pub enum Do {
-    /// 电器的总开关。
-    Toggle(IVec3),
-    /// 工作站：选第几条配方（+1）；只用不用旁边箱子里的材料；做一份 / 一直做到放不下。
-    Pick(IVec3, u16),
-    Alone(IVec3),
-    Make(IVec3, bool),
-    /// 邮筒、寄给谁、留言。
-    Mail(IVec3, IVec3, String),
-    Name(IVec3, String),
-    /// 森罗酒馆黑板、立牌：写的字、对齐（0 左 1 中 2 右）。
-    Text(IVec3, String, u8),
-    Paint(IVec3, Vec<u8>),
-    /// 森罗烧烤高级厨具架：回收按钮；忘掉空格子的过滤。
-    RackDeposit(IVec3),
-    RackForget(IVec3, usize),
-    /// 快捷界面上选了第几格：换到手上。
-    RackSwap(IVec3, usize),
-    /// 沉浸工程螺丝刀界面：新的方块状态、探针的阈值。
-    IeRs(IVec3, BlockId, Option<(usize, i32)>),
-    /// 机器接口：第几条设置改成（None = 删掉）、换输入颜色。
-    IeMif(IVec3, usize, Option<i32>),
-    IeMifInput(IVec3, usize),
-    /// 配线盘：某个输出接上（输入, 反相）或拔掉
-    IeBoard(IVec3, usize, Option<(usize, bool)>),
-    /// 搅拌机：全部输出（true）/ 只输出最上面一种。
-    IeMixer(IVec3, bool),
-    IeArcDistribute(IVec3),
-    /// 装配机：清第 i 个配方（0..3）/ 切换递归（3）。
-    IeAssembler(IVec3, usize),
-    /// 工程师工作台：拿蓝图第几个产物（true = Shift，一直做到放不下）。
-    IeBlueprint(IVec3, usize, bool),
-    /// 电路台：选的指令、起的名字
-    IeCircuit(IVec3, Option<sim::tech::logic::Instr>, String),
-    /// 自动工作台：点第几个配方。
-    IeAutoWorkbench(IVec3, usize),
-    /// 区块加载器：从水晶往这些方块放振动粒子（只在这边画）。
-    IeVibrate(glam::DVec3, Vec<IVec3>),
-    /// 无线电塔：设频率；把当前频率存到第几个颜色。
-    IeRadioFreq(IVec3, i32),
-    /// 分拣器某面的过滤设置、某格的标签、流体分拣器某格的流体。
-    IeSorterCfg(IVec3, usize, i32),
-    IeSorterTag(IVec3, usize, String),
-    IeFluidFilter(IVec3, usize, usize, u16),
-    /// 计量分配器：模式（true = 哪格满足送哪格）、某格的红石颜色。
-    IeBatcherMode(IVec3, bool),
-    IeBatcherColor(IVec3, usize, i32),
-    IeRadioSave(IVec3, usize),
-    /// 沉浸原油钻井架：管道布置（格子编号, 管子种类）。
-    DerrickGrid(IVec3, Vec<(i32, u8)>),
-    /// 通用机械的界面按钮。
-    Mek(IVec3, sim::tech::mek::io::GuiAct),
-}
+pub use game::ui::Do;
 
 /// 从开游戏到现在的毫秒数（界面上的动画用）。
 pub fn millis() -> u64 {

@@ -67,7 +67,7 @@ fn floats(env: &mut JNIEnv, a: &JFloatArray) -> Result<Vec<f32>, String> {
     Ok(v)
 }
 
-fn int_array<'a>(env: &mut JNIEnv<'a>, v: &[i32]) -> Result<JIntArray<'a>, String> {
+pub(crate) fn int_array<'a>(env: &mut JNIEnv<'a>, v: &[i32]) -> Result<JIntArray<'a>, String> {
     let a = env.new_int_array(v.len() as i32).map_err(err)?;
     env.set_int_array_region(&a, 0, v).map_err(err)?;
     Ok(a)
@@ -108,7 +108,12 @@ pub const PUSH: [(Push, &str); 5] =
 pub fn methods() -> Vec<NativeMethod> {
     let mut all = crate::act::methods();
     all.extend(crate::config::methods());
+    all.extend(crate::be::methods());
+    all.extend(crate::menu::methods());
+    all.extend(crate::seat::methods());
     all.extend([
+        method("registerBlockEntity", "(Ljava/lang/String;Ljava/lang/String;IZZ[I)V", register_block_entity as *mut c_void),
+        method("registerMenu", "(Ljava/lang/String;)V", register_menu as *mut c_void),
         method("log", "(ILjava/lang/String;)V", log as *mut c_void),
         method("blockByName", "(Ljava/lang/String;)I", block_by_name as *mut c_void),
         method("blockOf", "(I)I", block_of as *mut c_void),
@@ -366,13 +371,37 @@ extern "system" fn register_tab<'a>(mut env: Env<'a>, _: Class<'a>, path: JStrin
     })
 }
 
+#[allow(clippy::too_many_arguments)]
+extern "system" fn register_block_entity<'a>(
+    mut env: Env<'a>,
+    _: Class<'a>,
+    path: JString<'a>,
+    title: JString<'a>,
+    slots: jint,
+    container: jboolean,
+    ticker: jboolean,
+    blocks: JIntArray<'a>,
+) {
+    guard(&mut env, |env| {
+        let (path, title, blocks) = (text(env, &path)?, text(env, &title)?, ints(env, &blocks)?);
+        register::block_entity(&path, &title, slots, container != 0, ticker != 0, &blocks)
+    })
+}
+
+extern "system" fn register_menu<'a>(mut env: Env<'a>, _: Class<'a>, path: JString<'a>) {
+    guard(&mut env, |env| {
+        let path = text(env, &path)?;
+        register::with(|r| crate::menu::register(r, &path))
+    })
+}
+
 // ---------------- 世界 ----------------
 
 /// 只读的回调里调了要写的方法：什么都不做，写一次警告。
 pub(crate) fn read_only(what: &str) {
     static SAID: AtomicBool = AtomicBool::new(false);
     if !SAID.swap(true, Ordering::Relaxed) {
-        world::log::warn(format!("模组在只读的回调（updateShape、getStateForPlacement）里调了 {what}，不做（以后不再写）"));
+        world::log::warn(format!("模组在只读的回调（updateShape、getStateForPlacement、getAnalogOutputSignal）里调了 {what}，不做（以后不再写）"));
     }
 }
 
@@ -390,7 +419,7 @@ fn not_here(what: &str) {
 fn edit<R: Default>(what: &str, f: impl FnOnce(&mut sim::behavior::BlockCtx) -> R) -> Result<R, String> {
     context::with(|w| match w {
         World::Edit(c) | World::Use(c, _) => Ok(f(c)),
-        World::View(_) | World::Place(_) => {
+        World::View(_) | World::Place(_) | World::Compare(_) => {
             read_only(what);
             Ok(R::default())
         }
@@ -406,7 +435,7 @@ fn edit_or(what: &str, f: impl FnOnce(&mut sim::behavior::BlockCtx), cmds: impl 
     context::with(|mut w| {
         match &mut w {
             World::Edit(c) | World::Use(c, _) => f(c),
-            World::View(_) | World::Place(_) => read_only(what),
+            World::View(_) | World::Place(_) | World::Compare(_) => read_only(what),
             World::Finish(_) | World::Event(_) => {
                 for c in cmds() {
                     w.cmd(c);
@@ -552,7 +581,7 @@ extern "system" fn held<'a>(mut env: Env<'a>, _: Class<'a>, hand: jint) -> JIntA
 fn change_held(hand: jint, what: &str, f: impl FnOnce(Slot) -> Slot) -> Result<(), String> {
     context::with(|mut w| {
         match w {
-            World::View(_) | World::Place(_) => read_only(what),
+            World::View(_) | World::Place(_) | World::Compare(_) => read_only(what),
             World::Event(_) => not_here(what),
             _ => {
                 let s = w.held(hand == 1);
@@ -589,7 +618,7 @@ extern "system" fn hurt_held<'a>(mut env: Env<'a>, _: Class<'a>, hand: jint, amo
                     u.hurt_and_break(n);
                 }
                 World::Edit(_) | World::Use(..) => {}
-                World::View(_) | World::Place(_) => read_only("hurtAndBreak"),
+                World::View(_) | World::Place(_) | World::Compare(_) => read_only("hurtAndBreak"),
                 World::Finish(_) | World::Event(_) => not_here("hurtAndBreak"),
             }
             Ok(())
@@ -654,7 +683,7 @@ extern "system" fn super_update_shape<'a>(mut env: Env<'a>, _: Class<'a>, id: ji
                 World::Edit(c) | World::Use(c, _) => c.view().vanilla_update_shape(id, p, d, n),
                 World::View(v) => v.vanilla_update_shape(id, p, d, n),
                 World::Place(c) => c.view.vanilla_update_shape(id, p, d, n),
-                World::Finish(_) | World::Event(_) => return Err("super.updateShape 只能在方块的回调里调".into()),
+                World::Finish(_) | World::Event(_) | World::Compare(_) => return Err("super.updateShape 只能在方块的回调里调".into()),
             } as jint)
         })
     })

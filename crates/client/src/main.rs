@@ -53,6 +53,7 @@ mod timeline;
 mod stars;
 mod interact;
 mod interaction_play;
+mod bridge_furniture;
 mod bridge_play;
 #[cfg(test)]
 mod testkit;
@@ -142,6 +143,8 @@ mod particles;
 #[cfg(test)]
 mod scenario_mod_menus;
 #[cfg(test)]
+mod scenario_bridge_seat;
+#[cfg(test)]
 mod scenario_mod_block_entity;
 #[cfg(test)]
 mod scenario_mod_block_entity_renderer;
@@ -160,6 +163,10 @@ mod scenario_vanilla_commands;
 #[cfg(test)]
 mod scenario_world_generator;
 #[cfg(test)]
+mod scenario_earth_mod;
+#[cfg(test)]
+mod scenario_earth_map;
+#[cfg(test)]
 mod scenario_vanilla_features;
 #[cfg(test)]
 mod scenario_vanilla_spawn;
@@ -175,6 +182,10 @@ mod scenario_game_authority;
 mod scenario_game_authority_save;
 #[cfg(test)]
 mod scenario_game_authority_trace;
+#[cfg(test)]
+mod scenario_menu_actions_trace;
+#[cfg(test)]
+mod scenario_menu_actions;
 mod modkeys;
 mod sound;
 use game::inventory;
@@ -229,6 +240,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use ::game::PlayerAct;
+use ::game::menu::{Port, UiAct, UiOut};
 use camera::Controller;
 use gui::menu::{Cmd, Menu, NewWorld, Page};
 use options::{Act, Bind, Opt, Options};
@@ -288,6 +301,17 @@ struct Args {
     phys_sea: bool,
     /// 用 run/shaderpacks/ 里的哪个光影包。
     shaderpack: Option<String>,
+}
+
+impl Args {
+    /// 不读存档、也不是新建时的世界预设和它的设置：`--world-preset`，其次 `--earth`，都没有是超平坦。
+    fn world(&self) -> (&str, Option<serde_json::Value>) {
+        match (&self.world_preset, self.earth) {
+            (Some(id), _) => (id, None),
+            (None, Some((lat, lon))) => ("rmc:earth", Some(serde_json::json!({ "lat": lat, "lon": lon, "scale": 5.0 }))),
+            (None, None) => ("minecraft:flat", None),
+        }
+    }
 }
 
 /// `--mods <id,id,…>`：只装这些模组（跑分、测试对照"不装某个模组"用，specs/mod-loading）。要在装模组之前读，
@@ -491,8 +515,6 @@ struct App {
     pending_lights: VecDeque<gfx::LightColumn>,
     /// 显卡上的光照从哪个高度起（往上 256 格）。
     light_window: i32,
-    /// 这个世界的真实地球选地；None = 超平坦。
-    earth: Option<save::EarthData>,
     stats: FrameStats,
     turn_acc: (f64, f64, f64, f64, u32, u32),
     last_frame: Option<Instant>,
@@ -524,8 +546,6 @@ struct App {
     fx: fx::Fx,
     /// 游戏界面（快捷栏、物品栏）。
     gui: Option<gui::Gui>,
-    /// 开着的是哪只手上的工具箱（None = 副手）。
-    toolbox_hand: Option<usize>,
     /// 上次翻开的工程师手册（ManualScreen.lastActiveManual：再打开还在那一页）。
     manual: Option<Box<manual::Manual>>,
     /// 修饰键（界面里 Shift 点、Ctrl+Q）。
@@ -800,7 +820,7 @@ impl App {
 
     /// 飞得快时，把前面几秒要经过的地方的地形数据先下好。
     fn fetch_ahead(&self, pos: glam::DVec3, v: glam::DVec3) {
-        if self.earth.is_none() || v.length() < 40.0 {
+        if v.length() < 40.0 {
             return;
         }
         let terrain = self.streamer.terrain().clone();
@@ -1144,9 +1164,11 @@ impl App {
                         && let Some(mut sc) = g.screen.take()
                     {
                         let (x, y) = (((g.size.0 - 147.0) / 2.0).floor() - 86.0, ((g.size.1 - 166.0) / 2.0).floor());
-                        sc.update(g, &self.camera.game.inv);
-                        sc.mouse_down(g, &mut self.camera.game.inv, x + 20.0, y + 40.0, 0, false, false);
-                        sc.mouse_down(g, &mut self.camera.game.inv, x + 95.0, y + 65.0, 1, false, false);
+                        let mut w = WorldEdit(&mut self.streamer, &self.lod);
+                        let mut port = Port::new(&mut self.camera.game, &mut w);
+                        sc.update(g, &mut port);
+                        sc.mouse_down(g, &mut port, x + 20.0, y + 40.0, 0, false);
+                        sc.mouse_down(g, &mut port, x + 95.0, y + 65.0, 1, false);
                         g.mouse = (x + 45.0, y + 40.0);
                         g.screen = Some(sc);
                     }
@@ -1588,7 +1610,7 @@ impl App {
             g.mouse = if self.camera.game.ticks < 130 { (x + 30.0 + i as f32 * 46.0, y + 30.0) } else { (x + 128.0, y + 78.0) };
             let mut out = Vec::new();
             if (i == 0) == (self.camera.game.ticks >= 130) || self.camera.game.ticks == 120 {
-                p.input(g, &mut self.camera.game.inv, guns::ui::In::Down(0, false), 0.0, &mut || None, &mut out);
+                p.input(g, &mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), guns::ui::In::Down(0, false), 0.0, &mut || None, &mut out);
             }
             g.page = Some(p);
         }
@@ -1697,6 +1719,7 @@ impl App {
         {
             self.open_page(guns::ui::Page::Survey(Box::new(p)));
         }
+        self.check_menu(self.camera.game.ticks - ticks_before);
         self.check_screen();
         self.check_death();
         if let Some(g) = self.gui.as_mut() {
@@ -2092,6 +2115,8 @@ impl App {
             fov_y: cam.fov_y,
             screen: [screen.0, screen.1],
             far: (self.view * 16) as f32,
+            dh_far: if self.lod_levels > 0 { self.lod_reach() } else { 0.0 },
+            dh_close: self.lod.gaps(),
             dt: env.dt,
             sun_angle: a[8][0],
             moon_angle: a[8][1],
@@ -2252,7 +2277,7 @@ impl App {
                     let mut page = g.page.take().unwrap();
                     let mut out = Vec::new();
                     for e in [guns::ui::In::Wheel(-(roll as f32)), guns::ui::In::Down(0, false)] {
-                        page.input(g, &mut self.camera.game.inv, e, self.camera.guns.now, &mut || None, &mut out);
+                        page.input(g, &mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), e, self.camera.guns.now, &mut || None, &mut out);
                     }
                     g.page = Some(page);
                     out
@@ -2557,7 +2582,7 @@ impl App {
         };
         if let Some(n) = what.strip_prefix("sit_") {
             let pos = at[n];
-            c.game.seat = Some(interact::Seat { pos, at: pos.as_dvec3() + DVec3::new(0.5, 10.0 / 16.0, 0.5), yaw: Some(180.0) });
+            c.game.seat = Some(interact::Seat { pos, at: pos.as_dvec3() + DVec3::new(0.5, 10.0 / 16.0, 0.5), yaw: Some(180.0), entity: None });
             c.camera_type = camera::CameraType::ThirdFront;
             (c.game.player.y_rot, c.game.player.x_rot) = (180.0, 15.0);
         }
@@ -4663,6 +4688,10 @@ impl App {
                 let mut map_tiles = Vec::new();
                 let mut cv = gui::canvas::Canvas::new(g.scale as f32, g.atlas.white);
                 g.icons.frame();
+                if let Some(mut sc) = g.screen.take() {
+                    sc.update(g, &mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)));
+                    g.screen = Some(sc);
+                }
                 let p = &self.camera.game.player;
                 let creative = p.mode == GameMode::Creative;
                 let spectator = p.mode == GameMode::Spectator;
@@ -4693,12 +4722,14 @@ impl App {
                 if self.in_world && !walk && !spectator && self.camera.game.sleep.is_none() {
                     g.screen_effects(&mut cv, p, self.camera.camera_type == camera::CameraType::FirstPerson);
                 }
-                if self.in_world && self.earth.is_some() && !sim::Blocks::open(&WorldEdit(&mut self.streamer, &self.lod), p.pos) {
-                    use std::sync::atomic::Ordering::Relaxed;
-                    let t = if earth::net::OFFLINE.load(Relaxed) {
+                if self.in_world
+                    && !sim::Blocks::open(&WorldEdit(&mut self.streamer, &self.lod), p.pos)
+                    && let Some(l) = self.streamer.terrain().loading()
+                {
+                    let t = if l.offline {
                         "下载不了地形数据，请检查网络（会自动重试）".to_string()
                     } else {
-                        format!("正在下载地形数据… 还有 {} 个文件", earth::net::pending())
+                        format!("正在下载地形数据… 还有 {} 个文件", l.pending)
                     };
                     let (w, h) = g.size;
                     let tw = g.text_width(&t);
@@ -4807,15 +4838,6 @@ impl App {
                     let skin = g.skin.take();
                     let held = self.camera.game.inv.selected_stack().map(|s| s.id);
                     let gear = self.camera.gear();
-                    if let Some(m) = sc.menu {
-                        let q = m.pos();
-                        sc.load(&self.camera.game.lv, menu_block(&WorldView(&self.streamer), q));
-                        if let Some(p) = &mut sc.panel {
-                            let inv = &self.camera.game.inv;
-                            interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| p.sync(e, inv));
-                        }
-                    }
-                    sc.update(g, &self.camera.game.inv);
                     if let (Some([x0, y0, x1, y1]), Some(herd)) = (sc.hen(), &self.herd) {
                         // 鸡笼里的鸡跟着鼠标转
                         let (w, h) = (((x1 - x0) * g.scale as f32) as u32, ((y1 - y0) * g.scale as f32) as u32);
@@ -4824,7 +4846,8 @@ impl App {
                     }
                     let mut jei = g.jei.take().unwrap_or_else(|| gui::jei::Jei::new(self.options.jei.clone()));
                     jei.creative = self.camera.game.player.mode == GameMode::Creative;
-                    sc.draw(g, &mut cv, &self.camera.game.inv, &mut jei, &mut |g2, c, rect, size, mouse| {
+                    g.partial = self.camera.pt();
+                    sc.draw(g, &mut cv, &self.camera.game, &mut jei, &mut |g2, c, rect, size, mouse| {
                         if let Some(pp) = pv.as_mut() {
                             pp.draw(g2, c, rect, size, mouse, p, held, gear, skin.as_ref());
                         }
@@ -5145,7 +5168,7 @@ impl App {
     fn save_world(&mut self) {
         let Some(sv) = self.save.as_mut() else { return };
         self.last_save = Instant::now();
-        let info = session::Info { name: &self.world_name, seed: self.seed, earth: self.earth, bare: &self.bare };
+        let info = session::Info { name: &self.world_name, seed: self.seed, bare: &self.bare };
         session::save(sv, &mut self.streamer, &self.lod, &mut self.camera, info);
     }
 
@@ -5195,6 +5218,7 @@ impl App {
         }
         self.fx.reset();
         let root = paths::saves();
+        let (preset, settings) = self.args.world();
         let cfg = session::Config {
             root: &root,
             view: self.view,
@@ -5202,8 +5226,8 @@ impl App {
             pools: self.pools.clone(),
             options: &self.options,
             seed: self.args.seed,
-            earth: self.args.earth,
-            preset: self.args.world_preset.as_deref(),
+            preset,
+            settings,
             bench: self.args.bench.is_some(),
             eye: self.args.eye,
             start: self.args.start,
@@ -5212,7 +5236,7 @@ impl App {
         };
         let o = session::open(&cfg, loaded, new.as_ref(), dir)?;
         let sv = o.save;
-        (self.seed, self.world_name, self.earth, self.bare) = (o.seed, o.name, o.earth, o.bare);
+        (self.seed, self.world_name, self.bare) = (o.seed, o.name, o.bare);
         self.tint = tint::ClimateTint::new(&o.terrain);
         (self.streamer, self.lod) = (o.streamer, o.lod);
         // 面板上的倍速换世界不变
@@ -5261,7 +5285,7 @@ impl App {
         if !self.in_world {
             return;
         }
-        let info = session::Info { name: &self.world_name, seed: self.seed, earth: self.earth, bare: &self.bare };
+        let info = session::Info { name: &self.world_name, seed: self.seed, bare: &self.bare };
         session::close(&mut self.save, &mut self.streamer, &self.lod, &mut self.camera, info);
     }
 
@@ -5271,8 +5295,8 @@ impl App {
         self.map.reset(None);
         self.end_session();
         let old = (
-            std::mem::replace(&mut self.streamer, Streamer::new(save::terrain(None, &[]), self.view, self.pools.clone())),
-            std::mem::replace(&mut self.lod, LodStreamer::new(save::terrain(None, &[]), ((self.view - 1) * 16) as f32, self.lod_levels, self.pools.clone())),
+            std::mem::replace(&mut self.streamer, Streamer::new(Arc::new(world::terrain_gen::Terrain::flat()), self.view, self.pools.clone())),
+            std::mem::replace(&mut self.lod, LodStreamer::new(Arc::new(world::terrain_gen::Terrain::flat()), ((self.view - 1) * 16) as f32, self.lod_levels, self.pools.clone())),
             std::mem::take(&mut self.pending_meshes),
             std::mem::take(&mut self.pending_lights),
         );
@@ -5393,6 +5417,7 @@ impl App {
                 (self.view, self.lod_levels) = (self.options.render_distance, self.options.lod_levels);
                 self.streamer.set_view(self.view);
                 self.lod.configure(((self.view - 1) * 16) as f32, self.lod_levels);
+                self.packs.set_distant(self.lod_levels > 0);
             }
             Opt::Vsync => {
                 if let Some(r) = self.renderer.as_mut() {
@@ -5548,6 +5573,38 @@ impl App {
         }
     }
 
+    /// 按键发一个界面动作，把提示、挥手接回来。
+    fn key_ui(&mut self, a: UiAct) {
+        let mut w = WorldEdit(&mut self.streamer, &self.lod);
+        let mut port = Port::new(&mut self.camera.game, &mut w);
+        port.ui(a);
+        for o in port.take_out() {
+            match o {
+                UiOut::Swing => self.camera.hands.swing.start(),
+                UiOut::Say(k) => (self.camera.say, self.camera.say_args) = (Some(k), Vec::new()),
+                UiOut::Switched(key, s) => {
+                    if let Some(g) = self.gui.as_mut() {
+                        let name = g.stack_name(&s);
+                        g.message = (g.fill(key, &[&name]), 60);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn key_act(&mut self, action: PlayerAct) {
+        let a = ::game::Action::PlayerAction { action, pos: glam::IVec3::ZERO, direction: glam::IVec3::ZERO };
+        self.camera.game.act(a, &mut WorldEdit(&mut self.streamer, &self.lod));
+    }
+
+    /// 换到快捷栏第几格（拿着枪的先收枪，收好才换）。
+    fn hotbar(&mut self, n: usize) {
+        if let Some(n) = self.camera.guns.select(&self.camera.game.inv, n) {
+            self.camera.game.act(::game::Action::SetCarriedItem { slot: n as i16 }, &mut WorldEdit(&mut self.streamer, &self.lod));
+        }
+    }
+
     /// 按一下就做的事。
     fn do_act(&mut self, a: Act) {
         if self.eff_act(a) {
@@ -5571,52 +5628,29 @@ impl App {
             }
             // C 键：身上每个背包都对着准星指的箱子存取（InventoryInteractionPayload）
             Act::PackInteract if playing => {
-                let c = &mut self.camera;
-                let Some(h) = c.interact.hit().copied() else { return };
-                let face = sim::place::dir_of(h.normal);
-                let mut any = false;
-                for w in backpack::work::worn(&c.game.inv) {
-                    let Some(mut s) = w.get(&c.game.inv) else { continue };
-                    any |= interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut c.game.lv, |e| e.pack_interact(h.pos, face, &mut s));
-                    if let Some(slot) = w.slot(&mut c.game.inv) {
-                        *slot = Some(s);
-                    }
-                }
-                if any {
-                    c.hands.swing.start();
-                }
+                let Some(h) = self.camera.interact.hit().copied() else { return };
+                self.key_ui(UiAct::PackInteract { pos: h.pos, face: sim::place::dir_of(h.normal) });
             }
             // 换工具键（高级工具切换）
             Act::PackToolSwap if playing => {
-                let c = &mut self.camera;
-                if let Some(h) = c.interact.hit().copied() {
-                    let id = sim::Blocks::block(&WorldView(&self.streamer), h.pos.x, h.pos.y, h.pos.z);
-                    if backpack::work::swap_key(&mut c.game.inv, &mut c.game.lv, id) {
-                        c.hands.swing.start();
-                    }
+                if let Some(h) = self.camera.interact.hit().copied() {
+                    self.key_ui(UiAct::PackSwap(h.pos));
                 }
             }
             Act::PackToggle1 | Act::PackToggle2 | Act::PackToggle3 | Act::PackToggle4 | Act::PackToggle5 if self.alt => {
-                let k = a as usize - Act::PackToggle1 as usize;
-                if let Some((key, s)) = backpack::toggle(&self.camera.game.inv, &mut self.camera.game.lv, k)
-                    && let Some(g) = self.gui.as_mut()
-                {
-                    let name = g.stack_name(&s);
-                    g.message = (g.fill(key, &[&name]), 60);
-                }
+                self.key_ui(UiAct::PackSwitch(a as usize - Act::PackToggle1 as usize));
             }
             Act::NvgToggle if playing => {
-                let c = &mut self.camera;
-                let now = c.game.ticks;
-                c.warborn.toggle_nvg(&mut c.game.player, &mut c.game.inv, now);
+                let now = self.camera.game.ticks;
+                self.camera.warborn.toggle_nvg(&mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), now);
             }
-            Act::RebToggle if playing => crate::warborn::toggle_reb(&mut self.camera.game.inv),
+            Act::RebToggle if playing => crate::warborn::toggle_reb(&mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod))),
             // RackKeyHandler.beginHold → /kgrack：8 格内最近的高级厨具架，打开它的快捷界面
             Act::KgRack if playing && self.camera.game.player.mode != GameMode::Spectator => {
                 let Bind::Key(key) = self.options.bind(Act::KgRack) else { return };
                 let c = &mut self.camera;
                 let at = c.game.player.pos;
-                match interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut c.game.lv, |e| e.rack_nearest(at)) {
+                match Port::new(&mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod)).look(|e, _| e.rack_nearest(at)) {
                     Some(p) => self.open_page(guns::ui::Page::Rack(Box::new(kgrack::Shortcut::new(p, key)))),
                     None => (c.say, c.say_args) = (Some("message.kaleidoscope_grilling.rack_not_found"), Vec::new()),
                 }
@@ -5630,7 +5664,8 @@ impl App {
             Act::DrawBack | Act::DrawBelt | Act::Drop | Act::SwapHands if playing && self.camera.game.inv.carry.is_some() => {}
             Act::DrawBack | Act::DrawBelt if playing => {
                 let c = &mut self.camera;
-                if !c.guns.holster(&mut c.game.inv, if a == Act::DrawBack { curio::BACK } else { curio::BELT })
+                let k = if a == Act::DrawBack { curio::BACK } else { curio::BELT };
+                if !Port::new(&mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod)).slots(|inv| c.guns.holster(inv, k))
                     && let Some(g) = &mut self.gui
                 {
                     g.message = (g.tr("curios.full"), 60);
@@ -5642,12 +5677,10 @@ impl App {
                 }
             }
             Act::Drop if playing => {
-                // 丢出手上的：Ctrl 整组，否则 1 个；挥手
-                let n = if self.ctrl { u8::MAX } else { 1 };
-                // 丢出事件（mod-interaction-events D7）在 hooks::toss 里
-                let c = &mut self.camera;
-                if hooks::drop_held(&mut c.game.drops, &mut c.game.lv, &WorldEdit(&mut self.streamer, &self.lod), &c.game.player, &mut c.game.inv, n) {
-                    c.hands.swing.start();
+                // 丢出手上的：Ctrl 整组，否则 1 个；挥手。丢出事件（mod-interaction-events D7）在权威一侧
+                if self.camera.game.inv.selected_stack().is_some() {
+                    self.key_act(if self.ctrl { PlayerAct::DropAllItems } else { PlayerAct::DropItem });
+                    self.camera.hands.swing.start();
                 }
             }
             Act::SwapHands if playing => {
@@ -5656,7 +5689,7 @@ impl App {
                 if c.guns.operable().is_some() {
                     c.guns.press(guns::Press::Swap);
                 } else if guns::off_ok(c.game.inv.selected_stack()) {
-                    std::mem::swap(&mut c.game.inv.items[c.game.inv.selected], &mut c.game.inv.offhand);
+                    self.key_act(PlayerAct::SwapItemWithOffhand);
                 }
             }
             Act::Occlusion => self.occlusion = !self.occlusion,
@@ -5669,7 +5702,7 @@ impl App {
             }
             Act::Map => {
                 // 沉浸原油的“镜像投影”默认也是 M：拿着选好多方块的投影仪时按 M 是镜像，不开地图
-                if let Some(k) = projector::flip(&mut self.camera.game.inv) {
+                if let Some(k) = projector::flip(&mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod))) {
                     (self.camera.say, self.camera.say_args) = (Some(k), Vec::new());
                 } else {
                     self.open_map();
@@ -5732,7 +5765,7 @@ impl App {
             Act::Stats => self.show_fps = !self.show_fps,
             _ => {
                 if let Some(n) = a.hotbar() {
-                    self.camera.guns.select(&mut self.camera.game.inv, n);
+                    self.hotbar(n);
                 }
             }
         }
@@ -5778,8 +5811,8 @@ impl App {
         if mode == GameMode::Spectator {
             return;
         }
-        let creative = mode == GameMode::Creative;
-        g.screen = Some(gui::screen::Screen::open(creative, g.creative_tab, g.size, &self.options.recipe_book));
+        self.camera.game.open_own();
+        g.screen = Some(gui::screen::Screen::open(mode == GameMode::Creative, g.creative_tab, g.size, &self.options.recipe_book));
         self.camera.release_all();
         self.set_grab(false);
         self.center_mouse();
@@ -5827,7 +5860,7 @@ impl App {
         } else {
             let Some(sc) = gui::screen::Screen::try_block(m, id, &self.camera.game.lv, g.size, &self.options.recipe_book) else { return };
             g.screen = Some(sc);
-            interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| e.view(&m, true));
+            self.camera.game.open_menu(m, id, &mut WorldEdit(&mut self.streamer, &self.lod));
         }
         self.camera.release_all();
         self.set_grab(false);
@@ -5849,19 +5882,12 @@ impl App {
     /// ToolboxItem.use → ToolboxMenu.makeFromItem：手上那件的东西搬进临时的方块实体，开界面；那一格锁住。
     fn open_toolbox(&mut self, slot: Option<usize>) {
         let Some(g) = self.gui.as_mut() else { return };
-        let c = &mut self.camera;
-        let Some(s) = (match slot {
-            Some(i) => c.game.inv.items[i],
-            None => c.game.inv.offhand,
-        }) else {
+        let game = &mut self.camera.game;
+        if !game.open_toolbox(slot, &mut WorldEdit(&mut self.streamer, &self.lod)) {
             return;
-        };
-        let Some(id) = world::id_of("toolbox_block") else { return };
-        let items = sim::tech::toolbox::contents(&c.game.lv.packs, &s);
-        c.game.lv.entities.insert(sim::tech::toolbox::HAND, sim::level::BlockEntity { items, title: s.title, ..Default::default() });
-        let mut sc = gui::screen::Screen::block(sim::uses::Menu::Device(sim::tech::toolbox::HAND), id, &c.game.lv, g.size, &self.options.recipe_book);
-        sc.held = Some(c.game.inv.selected);
-        self.toolbox_hand = slot;
+        }
+        let Some(m) = game.menu.menu else { return };
+        let sc = gui::screen::Screen::block(m, game.menu.state, &game.lv, g.size, &self.options.recipe_book);
         g.screen = Some(sc);
         self.camera.release_all();
         self.set_grab(false);
@@ -5876,31 +5902,12 @@ impl App {
     }
 
     fn open_backpack(&mut self, at: backpack::Where) {
-        let c = &mut self.camera;
-        let Some(mut s) = at.get(&c.game.inv).or_else(|| match at {
-            backpack::Where::Block(p) => c.game.lv.backpack_block(p),
-            _ => None,
-        }) else {
-            return;
-        };
-        let Some(pack) = c.game.lv.pack_of(&mut s) else { return };
-        match at {
-            backpack::Where::Block(p) => {
-                if let Some(e) = c.game.lv.entities.get_mut(&p) {
-                    e.items = vec![Some(s)];
-                }
-            }
-            w => {
-                if let Some(slot) = w.slot(&mut c.game.inv) {
-                    *slot = Some(s);
-                }
-            }
-        }
-        backpack::tabs::prepare(&mut c.game.lv, pack);
+        let game = &mut self.camera.game;
+        let Some((pack, s)) = game.open_pack(at) else { return };
         let Some(g) = self.gui.as_ref() else { return };
         let title = g.stack_name(&s);
-        let creative = c.game.player.mode == GameMode::Creative;
-        let screen = backpack::screen::Screen::new(at, pack, s.id, title, creative, &c.game.lv);
+        let creative = game.player.mode == GameMode::Creative;
+        let screen = backpack::screen::Screen::new(at, pack, title, creative, &game.lv);
         self.open_page(guns::ui::Page::Pack(Box::new(screen)));
     }
 
@@ -5908,9 +5915,9 @@ impl App {
         let Some(mut p) = self.gui.as_mut().and_then(|g| g.page.take()) else { return };
         let mut out = Vec::new();
         if let guns::ui::Page::Pack(s) = &mut p {
-            s.close(&mut self.camera.game.lv, &mut self.camera.game.inv, &mut out);
+            s.close(&mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), &mut out);
         }
-        p.close(&mut self.camera.game.inv, &mut out);
+        p.close(&mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), &mut out);
         if let guns::ui::Page::Home(h) = &mut p
             && let home::page::HomePage::Cc(c) = &mut **h
         {
@@ -5937,7 +5944,7 @@ impl App {
         };
         let mut out = Vec::new();
         if let guns::ui::Page::Pack(s) = &mut p {
-            s.frame(&c.game.inv, &mut c.game.lv, &mut out);
+            s.frame(&mut Port::new(&mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod)), &mut out);
         }
         if let guns::ui::Page::Rack(r) = &mut p {
             let q = r.pos;
@@ -5946,7 +5953,7 @@ impl App {
                 out.push(guns::ui::Out::Close);
             }
         }
-        p.frame(&mut c.game.inv, c.guns.now, dt, at, &mut out);
+        p.frame(&mut Port::new(&mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod)), c.guns.now, dt, at, &mut out);
         if let (guns::ui::Page::Build(b), Some(g)) = (&mut p, self.gui.as_ref())
             && b.frame(g, dt, &mut out)
         {
@@ -5968,11 +5975,6 @@ impl App {
         for o in out {
             match o {
                 Out::Sound(n) => self.fx.sounds.play(options::SND_PLAYER, n, None, 1.0, 1.0),
-                Out::Throw(s) => {
-                    let c = &mut self.camera;
-                    hooks::toss(&mut c.game.drops, &mut c.game.lv, &WorldEdit(&mut self.streamer, &self.lod), &c.game.player, &c.game.inv, s);
-                }
-                Out::Spill(p, s) => self.camera.game.drops.spawn_item(p.as_dvec3() + glam::DVec3::new(0.5, 1.25, 0.5), glam::DVec3::ZERO, s, 10),
                 Out::Craft(p, on) => {
                     let now = self.camera.guns.now;
                     self.camera.guns.printers.craft(p, now, on);
@@ -5984,7 +5986,7 @@ impl App {
                 }
                 Out::Retro(n) => self.fx.sounds.play(options::SND_PLAYER, n, None, 1.0, 0.5),
                 Out::Home(d) => {
-                    let _ = self.home_do(d);
+                    self.home_do(d);
                 }
                 Out::Build(d) => self.eff_do(d),
                 Out::Eff(a) => self.eff_apply(*a),
@@ -5994,151 +5996,29 @@ impl App {
         }
     }
 
-    /// 家具的界面上点了什么。寄包裹时返回成没成。
-    fn home_do(&mut self, d: home::Do) -> Result<(), &'static str> {
-        use home::Do;
-        if let Do::IeVibrate(from, to) = &d {
+    /// 整页的家具界面上点了什么。
+    fn home_do(&mut self, d: home::Do) {
+        let Some(d) = self.home_local(d) else { return };
+        let mut w = WorldEdit(&mut self.streamer, &self.lod);
+        let mut port = Port::new(&mut self.camera.game, &mut w);
+        port.ui(UiAct::Home(d));
+        for o in port.take_out() {
+            if let ::game::menu::UiOut::Say(k) = o {
+                (self.camera.say, self.camera.say_args) = (Some(k), Vec::new());
+            }
+        }
+    }
+
+    /// 只在本地画的那种当场办掉（返回 None），别的原样交回去。
+    fn home_local(&mut self, d: home::Do) -> Option<home::Do> {
+        if let home::Do::IeVibrate(from, to) = &d {
             for q in to {
                 self.fx.world.vibration(*from, q.as_dvec3() + 0.5, 60);
             }
-            return Ok(());
+            return None;
         }
-        let sender = self.gui.as_ref().map_or(String::new(), |g| g.tr("entity.minecraft.player"));
-        let c = &mut self.camera;
-        let inv = &mut c.game.inv;
-        let mut say = None;
-        let r = interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut c.game.lv, |e| {
-            match d {
-                Do::RackDeposit(p) => {
-                    if !e.rack_deposit(p, &mut inv.items, &mut inv.rack) {
-                        say = Some("message.kaleidoscope_grilling.rack_nothing_to_deposit");
-                    }
-                }
-                Do::RackForget(p, k) => e.rack_forget(p, k),
-                Do::RackSwap(p, k) => {
-                    if !e.rack_swap(p, k, &mut inv.items, inv.selected, &mut inv.rack, c.game.player.pos) {
-                        say = Some("message.kaleidoscope_grilling.rack_swap_failed");
-                    }
-                }
-                Do::Toggle(p) => e.toggle_power(p),
-                Do::Pick(p, r) => e.pick_recipe(p, r),
-                Do::Alone(p) => e.toggle_alone(p),
-                Do::Name(p, s) => e.name_home(p, &s),
-                Do::Text(p, s, a) => e.write_text(p, &s, a, c.game.player.pos),
-                Do::IeRs(p, s, t) => e.ie_configure_rs(p, s, t),
-                Do::IeMif(p, i, c) => e.mif_config(p, i, c.map(sim::tech::mif::Config::unpack)),
-                Do::IeMifInput(p, c) => e.mif_input_color(p, c),
-                Do::IeBoard(p, o, s) => e.ie_switchboard(p, o, s),
-                Do::IeMixer(p, all) => e.mixer_set_output_all(p, all),
-                Do::Mek(p, a) => e.mek_gui(p, a),
-                Do::IeArcDistribute(p) => e.arc_distribute(p),
-                Do::IeAssembler(p, b) => e.assembler_button(p, b),
-                Do::IeAutoWorkbench(p, i) => e.auto_workbench_select(p, i),
-                Do::IeVibrate(..) => {}
-                Do::IeRadioFreq(p, f) => e.radio_set_frequency(p, f),
-                Do::IeSorterCfg(p, o, b) => e.sorter_set_cfg(p, o, b),
-                Do::IeSorterTag(p, k, t) => e.sorter_set_tag(p, k, &t),
-                Do::IeFluidFilter(p, o, i, f) => e.fsorter_set(p, o, i, f),
-                Do::IeBatcherMode(p, single) => e.batcher_set_mode(p, single),
-                Do::DerrickGrid(p, cells) => e.derrick_set_grid(p, &cells),
-                Do::IeBatcherColor(p, i, c) => e.batcher_set_color(p, i, c),
-                Do::IeRadioSave(p, i) => e.radio_save(p, i),
-                // ModWorkbenchContainer：点 = 拿到手上（叠得上才拿）；Shift = 一直做，塞进背包直到放不下
-                Do::IeCircuit(p, i, n) => e.table_set(p, i, &n),
-                // 电路台的产物格（IESlot.NewOutput）：同样拿走才扣料
-                // 沉浸工程工作台（CraftingTableMenu）：拿走产物才扣合成格；Shift = quickMoveStack 进格子 10..46（反着找：背包上两排、再存的 18 格），同样的一直做
-                Do::IeBlueprint(p, _, all) if sim::tech::tk(e.get(p)) == sim::tech::Tk::CraftTable => {
-                    let first = e.lv.entities.get(&p).and_then(|b| b.items.get(sim::tech::craftingtable::OUT).copied().flatten());
-                    loop {
-                        let Some(o) = e.lv.entities.get(&p).and_then(|b| b.items.get(sim::tech::craftingtable::OUT).copied().flatten()) else { break };
-                        if !first.is_some_and(|f| f.same(&o)) {
-                            break;
-                        }
-                        if all {
-                            let mut storage: Vec<Option<sim::item::Stack>> = e.lv.entities.get(&p).map_or_else(Vec::new, |b| b.items[..sim::tech::craftingtable::STORAGE].to_vec());
-                            let mut items = inv.items;
-                            if !craft_table_move(&mut items, &mut storage, o) {
-                                break;
-                            }
-                            let Some((_, spill)) = e.craft_table_take(p) else { break };
-                            inv.items = items;
-                            e.entity(p).items[..sim::tech::craftingtable::STORAGE].copy_from_slice(&storage);
-                            for r in spill {
-                                let left = inv.add(r, false);
-                                if let Some(r) = r.with(left) {
-                                    e.lv.events.push(sim::level::Event::Pop { pos: c.game.player.pos.floor().as_ivec3(), stack: r });
-                                }
-                            }
-                        } else {
-                            let have = inv.carried.map_or(0, |c| c.count);
-                            if inv.carried.is_none_or(|c| c.same(&o) && have + o.count <= o.max())
-                                && let Some((_, spill)) = e.craft_table_take(p)
-                            {
-                                inv.carried = o.with(have + o.count);
-                                for r in spill {
-                                    let left = inv.add(r, false);
-                                    if let Some(r) = r.with(left) {
-                                        e.lv.events.push(sim::level::Event::Pop { pos: c.game.player.pos.floor().as_ivec3(), stack: r });
-                                    }
-                                }
-                            }
-                            break;
-                        }
-                    }
-                }
-                Do::IeBlueprint(p, k, all) => loop {
-                    let circuit = sim::tech::tk(e.get(p)) == sim::tech::Tk::CircuitTable;
-                    let idx = if circuit { sim::tech::logic::TABLE_OUT } else { sim::tech::workbench::OUT0 + k };
-                    let Some(o) = e.lv.entities.get(&p).and_then(|b| b.items.get(idx).copied().flatten()) else { break };
-                    let take = |e: &mut sim::place::Edits| if circuit { e.table_take(p) } else { e.desk_take(p, k) };
-                    if all {
-                        if inv.clone().add(o, false) > 0 {
-                            break;
-                        }
-                        if take(e).is_none() {
-                            break;
-                        }
-                        inv.add(o, false);
-                        if circuit {
-                            break;
-                        }
-                    } else {
-                        let have = inv.carried.map_or(0, |c| c.count);
-                        if inv.carried.is_none_or(|c| c.same(&o) && have + o.count <= o.max()) && take(e).is_some() {
-                            inv.carried = o.with(have + o.count);
-                        }
-                        break;
-                    }
-                },
-                Do::Paint(p, i) => e.paint_mat(p, &i),
-                Do::Mail(p, to, note) => return e.send_mail(p, to, &sender, &note),
-                Do::Make(p, all) => {
-                    let first = e.bench_result(p, &inv.items);
-                    while let Some(o) = e.bench_result(p, &inv.items).filter(|o| first.is_some_and(|f| f.same(o))) {
-                        if all {
-                            // 先扣材料腾出的格子也算数：在副本上试
-                            if inv.clone().add(o, false) > 0 {
-                                break;
-                            }
-                            e.bench_make(p, &mut inv.items);
-                            inv.add(o, false);
-                        } else {
-                            let have = inv.carried.map_or(0, |c| c.count);
-                            if inv.carried.is_none_or(|c| c.same(&o) && have + o.count <= o.max()) {
-                                e.bench_make(p, &mut inv.items);
-                                inv.carried = o.with(have + o.count);
-                            }
-                            break;
-                        }
-                    }
-                }
-            }
-            Ok(())
-        });
-        if say.is_some() {
-            (c.say, c.say_args) = (say, Vec::new());
-        }
-        r
+        self.camera.game.who = self.gui.as_ref().map_or(String::new(), |g| g.tr("entity.minecraft.player"));
+        Some(d)
     }
 
     /// 改枪、打印机界面的输入。返回 true = 用掉了。
@@ -6191,7 +6071,7 @@ impl App {
                         };
                         let shut = !k.repeat && (acts.contains(&Act::Inventory) || acts.contains(&Act::PackOpen));
                         if let Some(key) = slot_key.filter(|_| !shut) {
-                            s.key_slot(g, &mut self.camera.game.lv, &mut self.camera.game.inv, key, self.ctrl, &mut out);
+                            s.key_slot(g, &mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), key, self.ctrl, &mut out);
                         }
                         g.page = Some(page);
                         self.page_out(out);
@@ -6221,23 +6101,31 @@ impl App {
             let es = &mut self.egui_state;
             let paste = &mut || es.as_mut().and_then(|s| s.clipboard_text());
             if let Page::Pack(s) = &mut page {
-                s.input(g, &mut self.camera.game.inv, &mut self.camera.game.lv, e, paste, &mut out);
+                s.input(g, &mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), e, paste, &mut out);
             }
-            page.input(g, &mut self.camera.game.inv, e, self.camera.guns.now, paste, &mut out);
+            page.input(g, &mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), e, self.camera.guns.now, paste, &mut out);
         }
         g.page = Some(page);
         self.page_out(out);
         if close {
             self.close_page();
         }
-        if let Some(k) = pack_toggle
-            && let Some((key, s)) = backpack::toggle(&self.camera.game.inv, &mut self.camera.game.lv, k)
-            && let Some(g) = self.gui.as_mut()
-        {
-            let name = g.stack_name(&s);
-            g.message = (g.fill(key, &[&name]), 60);
+        if let Some(k) = pack_toggle {
+            self.key_ui(UiAct::PackSwitch(k));
         }
         e.is_some()
+    }
+
+    /// 规则现算的模组菜单：走过的每一刻问一次还能不能开着，不能就关（compat-bridge-3 design.md D5）。
+    fn check_menu(&mut self, ticks: u64) {
+        for _ in 0..ticks {
+            if self.gui.as_ref().and_then(|g| g.screen.as_ref()?.menu_logic()).is_none() {
+                return;
+            }
+            if !Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)).menu_still_valid() {
+                self.close_screen();
+            }
+        }
     }
 
     /// 方块拆了、走远了：关掉它的界面（AbstractContainerMenu.stillValid）。
@@ -6357,7 +6245,7 @@ impl App {
     /// 写完告示牌。
     fn close_sign(&mut self) {
         if let Some(s) = self.gui.as_mut().and_then(|g| g.sign.take()) {
-            interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| e.write_sign(s.pos, s.back, s.text()));
+            self.key_ui(UiAct::Sign { pos: s.pos, back: s.back, lines: s.text() });
         }
         self.update_cursor();
         self.set_grab(true);
@@ -6488,16 +6376,13 @@ impl App {
     fn close_screen(&mut self) {
         let Some(g) = self.gui.as_mut() else { return };
         if let Some(mut sc) = g.screen.take() {
-            sc.close(&mut self.camera.game.inv);
+            let mut w = WorldEdit(&mut self.streamer, &self.lod);
+            let mut port = Port::new(&mut self.camera.game, &mut w);
+            sc.close(&mut port);
             if sc.creative {
                 g.creative_tab = sc.tab;
             }
             let books = sc.book.is_some();
-            if sc.menu.is_some_and(|m| m.pos() == sim::tech::toolbox::HAND) {
-                self.camera.game.lv.entities.remove(&sim::tech::toolbox::HAND);
-            } else if let Some(m) = sc.menu.filter(|m| m.pos() != essentials::HERE) {
-                interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| e.view(&m, false));
-            }
             let mut dirty = false;
             if let Some(j) = &mut g.jei {
                 j.close();
@@ -6516,51 +6401,25 @@ impl App {
         self.hold_pressed();
     }
 
+    /// 界面这一下以后要做的：放声音，把面板上点的交给权威一侧。
     fn screen_actions(&mut self, sc: &mut gui::screen::Screen) {
-        for a in std::mem::take(&mut sc.actions) {
-            match a {
-                gui::screen::Action::Home(d) => {
-                    let mail = matches!(d, home::Do::Mail(..));
-                    // 厨具架：架子里的东西在 Level 里改了，界面上的跟着重读
-                    let rack = match d {
-                        home::Do::RackDeposit(p) | home::Do::RackForget(p, _) => Some(p),
-                        _ => None,
-                    };
-                    let r = self.home_do(d);
-                    if let Some(p) = rack {
-                        let id = sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z);
-                        sc.load(&self.camera.game.lv, id);
+        use gui::screen::Action;
+        // 交出去的动作办完可能又有声音、提示要放
+        while !sc.actions.is_empty() {
+            for a in std::mem::take(&mut sc.actions) {
+                match a {
+                    Action::Home(d) => {
+                        let Some(d) = self.home_local(d) else { continue };
+                        let mut w = WorldEdit(&mut self.streamer, &self.lod);
+                        let mut port = Port::new(&mut self.camera.game, &mut w);
+                        sc.ui(&mut port, UiAct::Home(d));
                     }
-                    if let Some(p) = sc.panel.as_mut().filter(|_| mail) {
-                        p.answer(r);
+                    Action::Click => self.fx.sounds.click(),
+                    Action::Sound { name, volume, vary } => {
+                        let pitch = if vary { 0.8 + self.fx.world.rng.d() as f32 * 0.4 } else { 1.0 };
+                        self.fx.sounds.play(options::SND_PLAYER, name, None, volume, pitch);
                     }
-                }
-                gui::screen::Action::Throw(st) => {
-                    let c = &mut self.camera;
-                    hooks::toss(&mut c.game.drops, &mut c.game.lv, &WorldEdit(&mut self.streamer, &self.lod), &c.game.player, &c.game.inv, st);
-                }
-                gui::screen::Action::Click => self.fx.sounds.click(),
-                gui::screen::Action::Sound(n) => self.fx.sounds.play(options::SND_PLAYER, n, None, 0.5, 1.0),
-                gui::screen::Action::Forged(p) if p != essentials::HERE => {
-                    // AnvilMenu.onTake：12% 变旧一级
-                    let creative = self.camera.game.player.mode == GameMode::Creative;
-                    interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| e.wear_anvil(p, creative));
-                }
-                gui::screen::Action::Forged(_) => {}
-                gui::screen::Action::HotMerge(r) => sc.hot_merge(&mut self.camera.game.inv, &mut self.camera.game.lv, r),
-                gui::screen::Action::Toolbox(r) => {
-                    if sc.toolbox_add(&mut self.camera.game.inv, &mut self.camera.game.lv, r) {
-                        let pitch = 0.8 + self.fx.world.rng.d() as f32 * 0.4;
-                        self.fx.sounds.play(options::SND_PLAYER, "item.bundle.insert", None, 0.8, pitch);
-                    }
-                }
-                gui::screen::Action::Lunch(r) => {
-                    sc.lunch(&mut self.camera.game.inv, &mut self.camera.game.lv, r);
-                    for a in std::mem::take(&mut sc.actions) {
-                        if let gui::screen::Action::Sound(n) = a {
-                            self.fx.sounds.play(options::SND_PLAYER, n, None, 0.8, 1.0);
-                        }
-                    }
+                    Action::Say(k) => (self.camera.say, self.camera.say_args) = (Some(k), Vec::new()),
                 }
             }
         }
@@ -6574,25 +6433,16 @@ impl App {
         }
         let Some(mut sc) = g.screen.take() else { return false };
         let (mx, my) = g.mouse;
-        let menu = sc.menu.map(|m| m.pos());
-        let block = menu.map_or(world::AIR, |p| menu_block(&WorldView(&self.streamer), p));
-        if menu.is_some() {
-            sc.load(&self.camera.game.lv, block);
-        }
-        if let Some(p) = &mut sc.panel {
-            let c = &mut self.camera;
-            interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut c.game.lv, |e| p.sync(e, &c.game.inv));
-        }
-        sc.update(g, &self.camera.game.inv);
+        let mut w = WorldEdit(&mut self.streamer, &self.lod);
+        let mut port = Port::new(&mut self.camera.game, &mut w);
+        sc.update(g, &mut port);
         if let Some(b) = &mut sc.book {
             b.hold = self.ctrl;
         }
-        let mode = self.camera.game.player.mode;
-        let inv = &mut self.camera.game.inv;
         let mut close = false;
         // JEI 先看：在它的地方、或者配方窗口开着，就归它
         let mut jei = g.jei.take();
-        let ctx = gui::jei::Ctx { mouse: (mx, my), shift: self.shift, ctrl: self.ctrl, under: sc.under(inv, mx, my), typing: sc.typing().is_some() };
+        let ctx = gui::jei::Ctx { mouse: (mx, my), shift: self.shift, ctrl: self.ctrl, under: sc.under(port.inv(), mx, my), typing: sc.typing().is_some() };
         let mine = jei.as_mut().is_some_and(|j| match event {
             WindowEvent::MouseInput { state, button, .. } => {
                 let b = match button {
@@ -6601,7 +6451,7 @@ impl App {
                     MouseButton::Middle => 2,
                     _ => return j.open(),
                 };
-                if *state == ElementState::Pressed { j.mouse_down(g, &ctx, b) } else { j.mouse_up(inv, &ctx, b) }
+                if *state == ElementState::Pressed { j.mouse_down(g, &ctx, b) } else { j.mouse_up(&mut port, &ctx, b) }
             }
             WindowEvent::MouseWheel { delta, .. } => j.wheel(ctx.mouse, wheel(&self.options, delta) as f32),
             WindowEvent::KeyboardInput { event: k, .. } => {
@@ -6623,7 +6473,7 @@ impl App {
             match d {
                 gui::jei::Do::Click => sc.actions.push(gui::screen::Action::Click),
                 gui::jei::Do::Place(p, max) => {
-                    sc.jei_place(inv, p, max, mode == GameMode::Creative);
+                    sc.jei_place(&mut port, p, max);
                     sc.actions.push(gui::screen::Action::Click);
                 }
                 gui::jei::Do::Copy(t) => {
@@ -6636,8 +6486,8 @@ impl App {
         g.jei = jei;
         // 鼠标先给模组（容器界面的鼠标事件，mod-client-ui D5），见 gui/modscreen.rs
         use gui::modscreen::{MouseIn, dispatch};
-        let content = modapi::client::ClientContent::of(&self.camera.game.lv.hooks);
-        let creative = mode == GameMode::Creative;
+        let hooks = port.game().lv.hooks.clone();
+        let content = modapi::client::ClientContent::of(&hooks);
         let used = match event {
             _ if mine => {
                 // 松开被 JEI 拿走时也要清掉模组的拖动键，不然之后每次移动都当成拖动
@@ -6648,7 +6498,7 @@ impl App {
                 true
             }
             WindowEvent::CursorMoved { .. } => {
-                dispatch(content, &mut sc, g, inv, mx, my, self.shift, creative, MouseIn::Move);
+                dispatch(content, &mut sc, g, &mut port, mx, my, self.shift, MouseIn::Move);
                 true
             }
             WindowEvent::MouseInput { state, button, .. } => {
@@ -6660,13 +6510,13 @@ impl App {
                 };
                 if let Some(b) = b {
                     let m = if *state == ElementState::Pressed { MouseIn::Down(b) } else { MouseIn::Up(b) };
-                    dispatch(content, &mut sc, g, inv, mx, my, self.shift, creative, m);
+                    dispatch(content, &mut sc, g, &mut port, mx, my, self.shift, m);
                 }
                 true
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let y = wheel(&self.options, delta) as f32;
-                dispatch(content, &mut sc, g, inv, mx, my, self.shift, creative, MouseIn::Wheel(y));
+                dispatch(content, &mut sc, g, &mut port, mx, my, self.shift, MouseIn::Wheel(y));
                 true
             }
             WindowEvent::KeyboardInput { event: k, .. } => {
@@ -6696,19 +6546,19 @@ impl App {
                             }
                             sc.circuit_flush();
                         }
-                        KeyCode::Enter | KeyCode::NumpadEnter if sc.again(inv, self.shift, mode == GameMode::Creative) => {}
+                        KeyCode::Enter | KeyCode::NumpadEnter if sc.again(&mut port, self.shift) => {}
                         _ if has(Act::Inventory) || has(Act::Curios) && sc.worn => close = true,
                         KeyCode::Backspace if searching => {
                             sc.search.pop();
                         }
                         _ if has(Act::Drop) => {
-                            sc.key_slot(inv, mx, my, gui::screen::SlotKey::Drop, self.ctrl);
+                            sc.key_slot(&mut port, mx, my, gui::screen::SlotKey::Drop, self.ctrl);
                         }
                         _ if has(Act::SwapHands) => {
-                            sc.key_slot(inv, mx, my, gui::screen::SlotKey::Offhand, false);
+                            sc.key_slot(&mut port, mx, my, gui::screen::SlotKey::Offhand, false);
                         }
                         _ if digit.is_some() && !(searching && k.text.is_some() && !sc_hover_grid(&sc)) => {
-                            sc.key_slot(inv, mx, my, gui::screen::SlotKey::Hotbar(digit.unwrap()), false);
+                            sc.key_slot(&mut port, mx, my, gui::screen::SlotKey::Hotbar(digit.unwrap()), false);
                         }
                         _ => {
                             if searching && let Some(t) = &k.text {
@@ -6741,28 +6591,13 @@ impl App {
             }
             _ => false,
         };
-        sc.update(g, &self.camera.game.inv);
+        sc.update(g, &mut port);
         if let Some(b) = &sc.book {
             self.options.recipe_book[b.kind] = [b.open, b.filter];
         }
-        if menu.is_some() {
-            let mut changed = sc.store(&mut self.camera.game.lv, block);
-            // 手上的工具箱：东西写回那件物品（ComponentItemHandler 直接改物品的 GENERIC_ITEMS）
-            if changed.contains(&sim::tech::toolbox::HAND) {
-                changed.retain(|&p| p != sim::tech::toolbox::HAND);
-                toolbox_writeback(&mut self.camera, self.toolbox_hand);
-            }
-            if !changed.is_empty() {
-                interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| changed.iter().for_each(|&p| e.inventory_changed(p)));
-            }
-        }
-        g.screen = Some(sc);
-        // 丢出的东西
-        if let Some(mut sc2) = self.gui.as_mut().and_then(|g| g.screen.take()) {
-            self.screen_actions(&mut sc2);
-            if let Some(g) = self.gui.as_mut() {
-                g.screen = Some(sc2);
-            }
+        self.screen_actions(&mut sc);
+        if let Some(g) = self.gui.as_mut() {
+            g.screen = Some(sc);
         }
         if close {
             self.close_screen();
@@ -6869,6 +6704,7 @@ impl ApplicationHandler for App {
                     }
                 }
                 if let Some(name) = self.args.shaderpack.clone().or_else(|| self.options.shader_pack.clone()) {
+                    self.packs.set_distant(self.lod_levels > 0);
                     self.packs.choose(Some(name));
                     // 自动测试等它编好再开始；世界还没加载，网格从头就照光影包要的做
                     if self.automated {
@@ -7001,14 +6837,13 @@ impl ApplicationHandler for App {
                 // 沉浸原油 SneakScrollHandler：潜行时拿着投影仪，滚轮转投影
                 if n != 0.0
                     && self.camera.keys.shift
-                    && let Some(k) = projector::sneak_scroll(&mut self.camera.game.inv, n as f32)
+                    && let Some(k) = projector::sneak_scroll(&mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), n as f32)
                 {
                     (self.camera.say, self.camera.say_args) = (Some(k), Vec::new());
                     return;
                 }
-                let (inv, guns) = (&mut self.camera.game.inv, &mut self.camera.guns);
-                let to = (guns.heading(inv) as i32 - n.signum() as i32 * (n != 0.0) as i32).rem_euclid(9) as usize;
-                guns.select(inv, to);
+                let to = (self.camera.guns.heading(&self.camera.game.inv) as i32 - n.signum() as i32 * (n != 0.0) as i32).rem_euclid(9) as usize;
+                self.hotbar(to);
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(code) = event.physical_key else { return };
@@ -7086,56 +6921,6 @@ fn save_last_preset(dir: &std::path::Path, automated: bool, preset: Option<&str>
 }
 
 /// 搜索页里，鼠标悬停在网格中有物品的格子时数字键做 SWAP，否则数字进搜索框（这里简化为：悬停在任何格子上就 SWAP）。
-/// CraftingTableMenu.quickMoveStack(0)：moveItemStackTo(10, 46, true) —— 菜单格 45..10 反着：背包 26..9、存的 17..0；
-/// 先并进一样的，再放空格。放不完就不动（返回 false）。
-fn craft_table_move(items: &mut [Option<sim::item::Stack>; 36], storage: &mut [Option<sim::item::Stack>], o: sim::item::Stack) -> bool {
-    let mut left = o.count;
-    let max = o.max();
-    let order: Vec<(bool, usize)> = (9..27).rev().map(|i| (true, i)).chain((0..storage.len()).rev().map(|i| (false, i))).collect();
-    for pass in 0..2 {
-        for &(player, i) in &order {
-            if left == 0 {
-                break;
-            }
-            let slot = if player { &mut items[i] } else { &mut storage[i] };
-            match slot {
-                Some(s) if pass == 0 && s.same(&o) && s.count < max => {
-                    let n = left.min(max - s.count);
-                    s.count += n;
-                    left -= n;
-                }
-                None if pass == 1 => {
-                    *slot = Some(o.with(left).unwrap_or(o));
-                    left = 0;
-                }
-                _ => {}
-            }
-        }
-    }
-    left == 0
-}
-
-/// 手上工具箱界面里的东西写回物品。
-fn toolbox_writeback(c: &mut camera::Controller, hand: Option<usize>) {
-    let items = c.game.lv.entities.get(&sim::tech::toolbox::HAND).map_or_else(Vec::new, |b| b.items.clone());
-    let tag = c.game.lv.pack(items);
-    let s = match hand {
-        Some(i) => &mut c.game.inv.items[i],
-        None => &mut c.game.inv.offhand,
-    };
-    if let Some(st) = s.as_mut().filter(|x| x.name() == "toolbox") {
-        st.tag = tag;
-    }
-}
-
-/// 界面开着的那个方块（手上工具箱的界面 = 工具箱方块）。
-fn menu_block(w: &impl sim::Blocks, p: glam::IVec3) -> world::BlockId {
-    if p == sim::tech::toolbox::HAND {
-        return world::id_of("toolbox_block").unwrap_or(world::AIR);
-    }
-    w.block(p.x, p.y, p.z)
-}
-
 fn sc_hover_grid(_sc: &gui::screen::Screen) -> bool {
     true
 }
@@ -7599,8 +7384,8 @@ fn main() {
     if !direct || !automated {
         load_panorama(asset_index.clone(), ptx);
     }
-    let streamer = Streamer::new(save::terrain(None, &[]), view, pools.clone());
-    let lod = LodStreamer::new(save::terrain(None, &[]), ((view - 1) * 16) as f32, lod_levels, pools.clone());
+    let streamer = Streamer::new(Arc::new(world::terrain_gen::Terrain::flat()), view, pools.clone());
+    let lod = LodStreamer::new(Arc::new(world::terrain_gen::Terrain::flat()), ((view - 1) * 16) as f32, lod_levels, pools.clone());
     let fx = fx::Fx::new(sound::Sounds::new(asset_index, &options));
     let occlusion = args.occlusion;
     let bench = args.bench.is_some();
@@ -7663,7 +7448,6 @@ fn main() {
         last_col: (i32::MIN, 0),
         pending_lights: VecDeque::new(),
         light_window: 0,
-        earth: None,
         stats: FrameStats::with_capacity(if bench { 200_000 } else { 0 }),
         turn_acc: (0.0, 0.0, 0.0, 0.0, 0, 0),
         last_frame: None,
@@ -7705,7 +7489,6 @@ fn main() {
         jitter_index: 0,
         fx,
         gui: None,
-        toolbox_hand: None,
         manual: None,
         shift: false,
         ctrl: false,

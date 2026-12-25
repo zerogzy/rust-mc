@@ -196,9 +196,7 @@ pub struct Visuals {
     pub items: Vec<ItemLook>,
     /// 同类相邻时剔除的规则：0 没有 1 同方块 2 铁栏杆 / 玻璃板 3 红树根（只竖直） 4 树叶（树冠里面不画）。
     pub skip: Vec<u8>,
-    /// 各种柯本气候（earth::KOPPEN 的顺序）的 (草, 树叶) 颜色，sRGB 0xBBGGRR。
-    pub tints: Vec<[u32; 2]>,
-    /// 平原的。
+    /// 平原的 (草, 树叶) 颜色，sRGB 0xBBGGRR。
     pub plains: [u32; 2],
     /// 草、树叶的颜色图，256×256，sRGB 0xRRGGBB（有群系的世界按气温和降水取）。
     pub colormaps: [Vec<u32>; 2],
@@ -373,7 +371,6 @@ pub fn fallback() -> Visuals {
         particle: vec![(0, 0xffffff); r.states.len()],
         items: vec![ItemLook::default(); r.items.len()],
         skip: skip_table(),
-        tints: Vec::new(),
         plains: [0x57bd91, 0x2fab77],
         colormaps: Default::default(),
         far_water,

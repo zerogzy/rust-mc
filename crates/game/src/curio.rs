@@ -30,6 +30,17 @@ pub fn elytra(s: &Stack) -> bool {
     s.name() == "elytra"
 }
 
+/// 饰品栏第 `k` 格能不能放 `id`。
+pub fn fits(k: usize, id: BlockId, guns: crate::menu::GunFits) -> bool {
+    let n = sim::item::name(id);
+    match k {
+        BACK => n == "elytra" || guns(id).is_some() || sim::backpack::is_backpack(id) || crate::wear::fits_curio(BACK, id),
+        BELT => guns(id) == Some(true),
+        ARMS | LEGS | HOOD | TOP | PANTS => crate::wear::fits_curio(k, id),
+        _ => matches!(n, "compass" | "clock" | "filled_map"),
+    }
+}
+
 impl Inventory {
     /// 飞的时候用的那副鞘翅：背饰格优先，坏了就看胸口那格。
     pub fn wings(&mut self) -> Option<&mut Slot> {

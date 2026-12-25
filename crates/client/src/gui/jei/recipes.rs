@@ -3,9 +3,10 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use crate::gui::screen::{self, Tab};
-use crate::inventory::{Slot as Cell, Stack};
-use sim::rules::{Ids, Recipe, rules};
+use crate::gui::screen::Tab;
+use crate::inventory::Stack;
+use ::game::menu::recipe::{self, SPECIAL};
+use sim::rules::{Recipe, rules};
 use world::BlockId;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -144,49 +145,6 @@ fn cell(i: usize, w: usize, h: usize) -> usize {
     }
 }
 
-/// 结果跟着原料变的那些（rules.rs 的 special）：烟花、烟火之星、复制和放大地图。结果直接拿合成规则算。
-static SPECIAL: LazyLock<Vec<(Recipe, Vec<Stack>)>> = LazyLock::new(|| {
-    let r = rules();
-    let dyes = r.tag("dyes").to_vec();
-    let one = |n: &str| Stack::named(n, 1).map(|s| vec![s]).unwrap_or_default();
-    let dye: Vec<Stack> = stacks(&dyes);
-    let craft = |l: &[Vec<Stack>], w: usize| -> Vec<Stack> {
-        let n = l.iter().map(Vec::len).max().unwrap_or(0);
-        let at = |k: usize| -> Vec<Cell> { l.iter().map(|s| s.get(k % s.len().max(1)).copied()).chain(std::iter::repeat(None)).take(w * w).collect() };
-        (0..n).filter_map(|k| r.craft(&at(k), w)).collect()
-    };
-    let (powder, paper) = (one("gunpowder"), one("paper"));
-    let mut all: Vec<(Vec<Vec<Stack>>, usize)> = (1..=3).map(|n| ([vec![paper.clone()], vec![powder.clone(); n]].concat(), 3)).collect();
-    let star = craft(&[powder.clone(), dye.clone()], 3);
-    all.push((vec![powder.clone(), dye.clone()], 3));
-    for n in ["charcoal", "gold_nugget", "feather", "diamond", "glow_ink_sac"] {
-        all.push((vec![powder.clone(), dye.clone(), one(n)], 3));
-    }
-    all.push((vec![star.clone(), dye], 3));
-    all.push((vec![paper.clone(), powder, star], 3));
-    let map: Vec<Stack> = one("filled_map").into_iter().map(|s| Stack { tag: 1, ..s }).collect();
-    all.push((vec![map.clone(), one("map")], 3));
-    let mut ring = vec![paper; 9];
-    ring[4] = map;
-    all.push((ring, 3));
-    all.into_iter()
-        .filter_map(|(l, w)| {
-            let mut out = craft(&l, w);
-            if out.first()?.name() == "filled_map" {
-                out.iter_mut().for_each(|s| s.tag = 0);
-            }
-            let ids = |s: &Vec<Stack>| {
-                let mut v: Vec<BlockId> = s.iter().map(|s| s.id).collect();
-                v.dedup();
-                v.into()
-            };
-            let key: Vec<Ids> = l.iter().map(ids).collect();
-            let (w, h) = if key.len() == 9 { (3, 3) } else { (0, 0) };
-            Some((Recipe { w, h, key, out: out[0], cook: 0, page: String::new(), group: String::new(), station: None }, out))
-        })
-        .collect()
-});
-
 fn crafting(r: &'static Recipe, out: Vec<Stack>) -> Entry {
     let mut slots: Vec<Slot> = (0..9).map(|i| slot((i % 3 * 18 + 1) as f32, (i / 3 * 18 + 1) as f32, Role::In, vec![])).collect();
     let size = match r.key.len() {
@@ -296,8 +254,8 @@ fn build() -> Vec<Category> {
         }
         let worn = Stack { damage: max / 4 * 3, ..s };
         let old = Stack { damage: max - 1, ..s };
-        for (a, b) in [(worn, vec![worn]), (old, stacks(&screen::materials(s.name())))] {
-            let Some(o) = b.first().and_then(|&b| screen::forge(Some(a), Some(b), "", "").0) else { continue };
+        for (a, b) in [(worn, vec![worn]), (old, stacks(&recipe::materials(s.name())))] {
+            let Some(o) = b.first().and_then(|&b| recipe::forge(Some(a), Some(b), "", "").0) else { continue };
             let mut slots = vec![slot(1.0, 1.0, Role::In, vec![a]), slot(50.0, 1.0, Role::In, b), slot(108.0, 1.0, Role::Out, vec![o])];
             slots[2].big = false;
             anvil.push(Entry { slots, parts: vec![Part::Plus(27.0, 3.0), Part::Arrow(76.0, 1.0)], shapeless: false, nth: 0, place: None });
@@ -412,7 +370,7 @@ mod tests {
         }
         // 摆法和合成规则对得上：照格子摆一遍，合出来的就是写的那样
         for e in &t[0].list {
-            let grid: Vec<Cell> = e.slots[..9].iter().map(|s| s.items.first().copied()).collect();
+            let grid: Vec<Option<Stack>> = e.slots[..9].iter().map(|s| s.items.first().copied()).collect();
             if grid.iter().flatten().any(|s| ["filled_map", "firework_star"].contains(&s.name())) {
                 continue; // 要看里面装的是什么
             }

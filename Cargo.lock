@@ -495,14 +495,12 @@ dependencies = [
  "assets",
  "audio",
  "computer",
- "earth",
  "egui",
  "egui-winit",
  "game",
  "geo",
  "gfx",
  "glam",
- "image-webp",
  "jobs",
  "jvmbridge",
  "modapi",
@@ -513,6 +511,7 @@ dependencies = [
  "png 0.17.16",
  "profile",
  "rayon",
+ "real_earth",
  "serde",
  "serde_json",
  "shaderpack",
@@ -1209,6 +1208,7 @@ version = "0.1.0"
 dependencies = [
  "computer",
  "glam",
+ "real_earth",
  "serde",
  "sim",
  "world",
@@ -1665,6 +1665,7 @@ dependencies = [
  "glam",
  "jni 0.21.1",
  "libloading",
+ "modapi",
  "modjar",
  "modlist",
  "modtest",
@@ -1964,6 +1965,7 @@ dependencies = [
  "modapi",
  "modtest",
  "mousetweaks",
+ "real_earth",
  "waddles",
 ]
 
@@ -2951,6 +2953,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "real_earth"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "earth",
+ "image-webp",
+ "modapi",
+ "sim",
+ "world",
+]
+
+[[package]]
 name = "redox_syscall"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3247,6 +3261,7 @@ dependencies = [
  "incontrol",
  "modjar",
  "modtest",
+ "real_earth",
  "serde",
  "serde_json",
  "toml_edit",
@@ -4582,12 +4597,12 @@ name = "world"
 version = "0.1.0"
 dependencies = [
  "assets",
- "earth",
  "glam",
  "jobs",
  "levelgen",
  "modtest",
  "profile",
+ "real_earth",
  "serde_json",
  "zip",
 ]

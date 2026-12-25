@@ -1,5 +1,8 @@
 package net.neoforged.neoforge.common.extensions;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.PushReaction;
 import net.rmc.Extra;
@@ -10,5 +13,10 @@ public interface IBlockExtension {
     /** 返回 null 表示用属性里的。 */
     default PushReaction getPistonPushReaction(BlockState state) {
         return null;
+    }
+
+    /** 引擎的附魔台只数书架，不问它（compat-bridge-3 debt.md）。 */
+    default float getEnchantPowerBonus(BlockState state, BlockGetter level, BlockPos pos) {
+        return state.is(BlockTags.ENCHANTMENT_POWER_PROVIDER) ? 1 : 0;
     }
 }

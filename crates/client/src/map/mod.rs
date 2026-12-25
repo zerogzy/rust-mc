@@ -154,7 +154,10 @@ impl Map {
         if !self.wanted(s.config, hide) {
             return Vec::new();
         }
-        let tiles = self.tiles.get_or_insert_with(|| Tiles::new(Baker::new(streamer.terrain().clone(), g.icons.textures(), Default::default()), pools.clone()));
+        let tiles = self.tiles.get_or_insert_with(|| {
+            let hooks = g.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
+            Tiles::new(Baker::new(streamer.terrain().clone(), &hooks, g.icons.textures(), Default::default()), pools.clone())
+        });
         let open = self.screen.is_some();
         tiles.begin(streamer, open);
         match &mut self.screen {

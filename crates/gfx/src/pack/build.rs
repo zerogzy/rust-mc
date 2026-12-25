@@ -3,7 +3,7 @@
 use crate::context::Gpu;
 use crate::mem::{Image, immediate};
 use ash::vk;
-use shaderpack::translate::{DepthMode, SamplerBinding, SamplerKind, TranslatedProgram};
+use shaderpack::translate::{DepthMode, SamplerBinding, SamplerKind, TranslatedCompute, TranslatedProgram};
 use shaderpack::{BlendFactor, BlendMode};
 
 pub type R<T> = Result<T, vk::Result>;
@@ -80,11 +80,12 @@ pub struct Color {
 }
 
 impl Color {
-    pub fn new(gpu: &Gpu, size: [u32; 2], format: Format, mipmap: bool) -> R<Color> {
+    /// `storage`：计算着色器要直接读写它。
+    pub fn new(gpu: &Gpu, size: [u32; 2], format: Format, mipmap: bool, storage: bool) -> R<Color> {
         use vk::ImageUsageFlags as U;
         let e = vk::Extent2D { width: size[0], height: size[1] };
         let mips = if mipmap { 32 - size[0].max(size[1]).leading_zeros() } else { 1 };
-        let usage = U::COLOR_ATTACHMENT | U::SAMPLED | U::TRANSFER_SRC | U::TRANSFER_DST;
+        let usage = U::COLOR_ATTACHMENT | U::SAMPLED | U::TRANSFER_SRC | U::TRANSFER_DST | if storage { U::STORAGE } else { U::empty() };
         let image = Image::new(gpu, e, format.vk, usage, vk::ImageAspectFlags::COLOR, mips)?;
         let a = if format.alpha { vk::ComponentSwizzle::IDENTITY } else { vk::ComponentSwizzle::ONE };
         let read = unsafe {
@@ -435,11 +436,61 @@ impl Program {
         }
     }
 
+    /// 计算着色器：set 0 同上，set 1 是采样器，后面接着图像。
+    pub fn compute(dev: &ash::Device, cache: vk::PipelineCache, frame: vk::DescriptorSetLayout, c: &TranslatedCompute) -> R<Program> {
+        use vk::DescriptorType as T;
+        let samplers = c.samplers.iter().flat_map(|s| [(s.binding, T::SAMPLED_IMAGE), (s.binding + 1, T::SAMPLER)]);
+        let bindings: Vec<_> = samplers
+            .chain(c.images.iter().map(|i| (i.binding, T::STORAGE_IMAGE)))
+            .map(|(b, t)| vk::DescriptorSetLayoutBinding::default().binding(b).descriptor_type(t).descriptor_count(1).stage_flags(vk::ShaderStageFlags::COMPUTE))
+            .collect();
+        unsafe {
+            let set_layout = dev.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings), None)?;
+            let push = [vk::PushConstantRange { stage_flags: vk::ShaderStageFlags::COMPUTE, offset: 0, size: super::PUSH_BYTES }];
+            let layout = dev.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[frame, set_layout]).push_constant_ranges(&push), None)?;
+            let module = dev.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&c.code), None)?;
+            let stage = vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::COMPUTE).module(module).name(c"main");
+            let made = dev.create_compute_pipelines(cache, &[vk::ComputePipelineCreateInfo::default().stage(stage).layout(layout)], None).map_err(|(_, e)| e);
+            dev.destroy_shader_module(module, None);
+            Ok(Program { pipeline: made?[0], layout, set_layout, samplers: c.samplers.clone() })
+        }
+    }
+
     pub fn destroy(&self, dev: &ash::Device) {
         unsafe {
             dev.destroy_pipeline(self.pipeline, None);
             dev.destroy_pipeline_layout(self.layout, None);
             dev.destroy_descriptor_set_layout(self.set_layout, None);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 着色器里声明的图像格式就是图像实际的格式；对不上在 Vulkan 里是未定义行为。
+    #[test]
+    fn image_formats_match_what_shaders_declare() {
+        use vk::Format as F;
+        let same = [
+            (F::R8_UNORM, "r8"), (F::R8G8_UNORM, "rg8"), (F::R8G8B8A8_UNORM, "rgba8"), (F::R8_SNORM, "r8_snorm"), (F::R8G8_SNORM, "rg8_snorm"),
+            (F::R8G8B8A8_SNORM, "rgba8_snorm"), (F::R16_UNORM, "r16"), (F::R16G16_UNORM, "rg16"), (F::R16G16B16A16_UNORM, "rgba16"),
+            (F::R16_SNORM, "r16_snorm"), (F::R16G16_SNORM, "rg16_snorm"), (F::R16G16B16A16_SNORM, "rgba16_snorm"), (F::R16_SFLOAT, "r16f"),
+            (F::R16G16_SFLOAT, "rg16f"), (F::R16G16B16A16_SFLOAT, "rgba16f"), (F::R32_SFLOAT, "r32f"), (F::R32G32_SFLOAT, "rg32f"),
+            (F::R32G32B32A32_SFLOAT, "rgba32f"), (F::R8_SINT, "r8i"), (F::R8G8_SINT, "rg8i"), (F::R8G8B8A8_SINT, "rgba8i"), (F::R8_UINT, "r8ui"),
+            (F::R8G8_UINT, "rg8ui"), (F::R8G8B8A8_UINT, "rgba8ui"), (F::R16_SINT, "r16i"), (F::R16G16_SINT, "rg16i"), (F::R16G16B16A16_SINT, "rgba16i"),
+            (F::R16_UINT, "r16ui"), (F::R16G16_UINT, "rg16ui"), (F::R16G16B16A16_UINT, "rgba16ui"), (F::R32_SINT, "r32i"), (F::R32G32_SINT, "rg32i"),
+            (F::R32G32B32A32_SINT, "rgba32i"), (F::R32_UINT, "r32ui"), (F::R32G32_UINT, "rg32ui"), (F::R32G32B32A32_UINT, "rgba32ui"),
+            (F::A2B10G10R10_UNORM_PACK32, "rgb10_a2"), (F::A2B10G10R10_UINT_PACK32, "rgb10_a2ui"), (F::B10G11R11_UFLOAT_PACK32, "r11f_g11f_b10f"),
+        ];
+        let mut seen = 0;
+        for name in shaderpack::directives::FORMATS.split_whitespace() {
+            let (f, (text, kind)) = (format(name), shaderpack::translate::image_format(name));
+            assert_eq!(same.iter().find(|s| s.0 == f.vk).map(|s| s.1), Some(text), "{name}");
+            assert_eq!(f.kind, kind, "{name}");
+            seen += 1;
+        }
+        assert!(seen > 40);
     }
 }

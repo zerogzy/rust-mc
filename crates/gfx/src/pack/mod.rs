@@ -12,15 +12,15 @@ mod sky;
 
 use crate::context::Gpu;
 use crate::mem::{Buffer, Image, Location, immediate};
-use crate::terrain::{DEPTH_FORMAT, FrameInput, Terrain};
+use crate::terrain::{DEPTH_FORMAT, FrameInput, Part, Take, Terrain};
 use ash::vk;
 use build::{ADD, Color, Filter, Program, R, TRANSLUCENT, Texture, barrier, transition};
 pub use programs::{Builder, Programs};
 use glam::Mat4;
-use shaderpack::directives::buffer_index;
+use shaderpack::directives::{Target, buffer_index};
 use shaderpack::pixels::Pixels;
 use shaderpack::plan::{Clear, FramePlan, Geometry, Pass, shadow_index};
-use shaderpack::translate::{SamplerBinding, SamplerKind, TranslatedProgram};
+use shaderpack::translate::{SamplerBinding, SamplerKind, TranslatedCompute, TranslatedProgram};
 use shaderpack::values::{FrameValues, transform_block};
 use shaderpack::{Outcome, PackDirectives, ShaderProperties, TextureStage, Translated};
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,6 +36,8 @@ const TRANSFORMS: u64 = 16;
 const SKY_TRANSFORM: u64 = 3;
 /// 手：位置已经在相机空间里的、还是世界方向的。
 const HAND_TRANSFORM: u64 = 10;
+/// 远景：主画面的视图，远景的投影。
+const DH_TRANSFORM: u64 = 12;
 /// 实体的描述符集最多几份：程序 × 贴图。
 const ENTITY_SETS: u32 = 1024;
 const GENERAL: vk::ImageLayout = vk::ImageLayout::GENERAL;
@@ -45,7 +47,7 @@ const COLOR: vk::ImageAspectFlags = vk::ImageAspectFlags::COLOR;
 const DEPTH: vk::ImageAspectFlags = vk::ImageAspectFlags::DEPTH;
 
 /// 材质、四边形对应的方块编号，照 shaderpack 的 pull.glsl 排：
-/// 低 16 位有符号的编号（没有是 -1），再 8 位渲染类型，再 8 位自发光。
+/// 低 16 位有符号的编号（没有是 -1），再 4 位渲染类型，再 4 位远景的材质（DH_BLOCK_*），再 8 位自发光。
 #[derive(Clone, Debug, Default)]
 pub struct BlockIds {
     pub materials: Vec<u32>,
@@ -102,7 +104,10 @@ type Parts<'a> = (&'a Buffer, (&'a Buffer, u64), (&'a Buffer, u64));
 
 struct FullPass {
     pass: Pass,
-    program: Program,
+    /// 只跑计算的没有
+    program: Option<Program>,
+    /// 先依次跑的计算着色器，[`Translated::computes`] 的键
+    computes: Vec<(String, Program)>,
 }
 
 /// 跟着窗口大小走的。
@@ -110,10 +115,12 @@ struct Sized {
     color: BTreeMap<u32, [Color; 2]>,
     /// depthtex1、depthtex2
     depth: [Image; 2],
+    /// dhDepthTex0、dhDepthTex1；包不画远景时没有
+    distant: Option<[Image; 2]>,
     output: Color,
     pool: vk::DescriptorPool,
-    /// 和 [`PackRenderer::passes`]、`geometry` 对应
-    pass_sets: Vec<vk::DescriptorSet>,
+    /// 和 [`Programs::passes`] 对应：全屏程序的（没有就是空的），各个计算着色器的
+    pass_sets: Vec<(vk::DescriptorSet, Vec<vk::DescriptorSet>)>,
     geometry_sets: BTreeMap<Geometry, vk::DescriptorSet>,
     blit_set: vk::DescriptorSet,
     entity_pool: vk::DescriptorPool,
@@ -170,6 +177,8 @@ pub struct PackRenderer {
     blit: Blit,
     /// 环境变量 `RMC_PACK_VIEW=<编号>[@<程序>]`：贴屏的换成那个 colortex，给了程序的只画到它为止
     peek: Option<(u32, Option<usize>)>,
+    /// 显卡一次最多派发多少组
+    most_groups: [u32; 3],
     sized: Option<Sized>,
     fresh: bool,
 }
@@ -204,6 +213,12 @@ fn compiled<'a>(t: &'a Translated, path: &str) -> &'a TranslatedProgram {
         // 规划只收翻译得过的
         o => unreachable!("{path}: {o:?}"),
     }
+}
+
+/// 哪些目标有计算着色器直接读写。
+fn stored(t: &Translated, built: &Programs) -> BTreeSet<Target> {
+    let keys = built.passes.iter().flat_map(|p| &p.computes);
+    keys.filter_map(|(k, _)| t.computes.get(k)?.as_ref().ok()).flat_map(|c| &c.images).map(|i| i.target).collect()
 }
 
 /// 正在给谁配贴图。
@@ -321,7 +336,8 @@ impl PackRenderer {
         let mut color = BTreeMap::new();
         for n in plan.shadow_targets.keys() {
             let mip = source.directives.shadow.color.get(*n as usize).is_some_and(|c| c.mipmap);
-            let make = || Color::new(gpu, [edge; 2], build::format(&plan.shadow_targets[n].format), mip);
+            let storage = stored(&source.translated, &built).contains(&Target::ShadowColor(*n));
+            let make = || Color::new(gpu, [edge; 2], build::format(&plan.shadow_targets[n].format), mip, storage);
             color.insert(*n, [make()?, make()?]);
         }
         let cull = if plan.shadow { Some(shadow::Cull::new(gpu, terrain)?) } else { None };
@@ -371,6 +387,7 @@ impl PackRenderer {
             shadow,
             blit,
             peek,
+            most_groups: gpu.props.limits.max_compute_work_group_count,
             sized: None,
             fresh: true,
             source,
@@ -392,26 +409,38 @@ impl PackRenderer {
             self.built.passes.iter().enumerate().filter(|(i, _)| !(self.built.ends[0]..self.built.ends[1]).contains(i)).flat_map(|(_, p)| &p.pass.mipmaps).copied().collect();
         let screen = [extent.width, extent.height];
         let mut color = BTreeMap::new();
+        let stored = stored(&self.source.translated, &self.built);
         for (n, t) in &plan.targets {
-            let make = || Color::new(gpu, t.pixels(screen), build::format(&t.format), mipped.contains(n));
+            let make = || Color::new(gpu, t.pixels(screen), build::format(&t.format), mipped.contains(n), stored.contains(&Target::Color(*n)));
             color.insert(*n, [make()?, make()?]);
         }
         let usage = vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST;
         let depth = || Image::new(gpu, extent, DEPTH_FORMAT, usage, DEPTH, 1);
         let depth = [depth()?, depth()?];
-        let output = Color::new(gpu, screen, build::format("RGBA8"), false)?;
+        let own = usage | vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC;
+        let far = || Image::new(gpu, extent, DEPTH_FORMAT, own, DEPTH, 1);
+        let distant = if self.built.geometry.contains_key(&Geometry::DhTerrain) { Some([far()?, far()?]) } else { None };
+        let output = Color::new(gpu, screen, build::format("RGBA8"), false, false)?;
         immediate(gpu, |cmd| {
             let u = vk::ImageLayout::UNDEFINED;
             let all = color.values().flatten().chain([&output]).map(|c| (c.image.handle, COLOR, u, GENERAL));
             let depths = depth.iter().map(|d| (d.handle, DEPTH, u, DEPTH_READ));
             transition(dev, cmd, &all.chain(depths).collect::<Vec<_>>());
+            // 头一帧在画远景之前就有程序读
+            for d in distant.iter().flatten() {
+                let to = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
+                transition(dev, cmd, &[(d.handle, DEPTH, u, to)]);
+                unsafe { dev.cmd_clear_depth_stencil_image(cmd, d.handle, to, &vk::ClearDepthStencilValue::default(), &[build::range(DEPTH)]) };
+                transition(dev, cmd, &[(d.handle, DEPTH, to, DEPTH_READ)]);
+            }
         })?;
 
-        let drawn = || self.built.geometry.values().chain(self.built.sky_draws.iter().flatten()).map(|g| &g.program);
-        let sets = self.built.passes.len() + self.built.geometry.len() + 2;
-        let images: usize = self.built.passes.iter().map(|p| &p.program).chain(drawn()).map(|p| p.samplers.len()).sum();
+        // 每条管线一份，天空的几条共用，只会多不会少
+        let sets = self.built.all().count();
+        let images: usize = self.built.all().map(|p| p.samplers.len()).sum();
         let size = |ty, n: usize| vk::DescriptorPoolSize { ty, descriptor_count: n as u32 + 2 };
-        let sizes = [size(vk::DescriptorType::SAMPLED_IMAGE, images), size(vk::DescriptorType::SAMPLER, images)];
+        let written = self.built.passes.iter().flat_map(|p| &p.computes).map(|c| self.compute(&c.0).images.len()).sum();
+        let sizes = [size(vk::DescriptorType::SAMPLED_IMAGE, images), size(vk::DescriptorType::SAMPLER, images), size(vk::DescriptorType::STORAGE_IMAGE, written)];
         let pool = unsafe { dev.create_descriptor_pool(&vk::DescriptorPoolCreateInfo::default().max_sets(sets as u32 + 1).pool_sizes(&sizes), None)? };
         let make = |layout| -> R<vk::DescriptorSet> {
             unsafe { Ok(dev.allocate_descriptor_sets(&vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&[layout]))?[0]) }
@@ -435,11 +464,39 @@ impl PackRenderer {
             let w = vk::WriteDescriptorSet::default().dst_set(blit_set).dst_binding(b).descriptor_type(vk::DescriptorType::SAMPLED_IMAGE).image_info(&i);
             unsafe { dev.update_descriptor_sets(&[w], &[]) };
         }
-        let mut s = Sized { color, depth, output, pool, pass_sets: Vec::new(), geometry_sets: BTreeMap::new(), blit_set, entity_pool, entity_sets: BTreeMap::new(), extent };
+        let mut s = Sized { color, depth, distant, output, pool, pass_sets: Vec::new(), geometry_sets: BTreeMap::new(), blit_set, entity_pool, entity_sets: BTreeMap::new(), extent };
         for (i, p) in self.built.passes.iter().enumerate() {
-            let set = make(p.program.set_layout)?;
-            self.fill(dev, &s, terrain, set, &p.program.samplers, For::Pass(&p.pass, (self.built.ends[0]..self.built.ends[1]).contains(&i)), None);
-            s.pass_sets.push(set);
+            let ends = &self.built.ends;
+            let who = For::Pass(&p.pass, (ends[0]..ends[1]).contains(&i) || (ends[6]..ends[7]).contains(&i));
+            let mut computes = Vec::new();
+            for (key, c) in &p.computes {
+                let set = make(c.set_layout)?;
+                self.fill(dev, &s, terrain, set, &c.samplers, who, None);
+                for i in &self.compute(key).images {
+                    // 正在读的那一张（IrisImages.java）
+                    let image = match i.target {
+                        Target::Color(n) => &s.color[&n][p.pass.reads.contains(&n) as usize],
+                        Target::ShadowColor(n) => {
+                            let read = if matches!(who, For::Pass(_, true)) { &p.pass.reads } else { &plan.shadow_read };
+                            &self.shadow.color[&n][read.contains(&n) as usize]
+                        }
+                        Target::Screen => continue,
+                    };
+                    let info = [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: image.write(), image_layout: GENERAL }];
+                    let w = vk::WriteDescriptorSet::default().dst_set(set).dst_binding(i.binding).descriptor_type(vk::DescriptorType::STORAGE_IMAGE);
+                    unsafe { dev.update_descriptor_sets(&[w.image_info(&info)], &[]) };
+                }
+                computes.push(set);
+            }
+            let set = match &p.program {
+                Some(program) => {
+                    let set = make(program.set_layout)?;
+                    self.fill(dev, &s, terrain, set, &program.samplers, who, None);
+                    set
+                }
+                None => vk::DescriptorSet::null(),
+            };
+            s.pass_sets.push((set, computes));
         }
         for (&g, d) in &self.built.geometry {
             let set = make(d.program.set_layout)?;
@@ -459,6 +516,15 @@ impl PackRenderer {
         Ok(())
     }
 
+    fn compute(&self, key: &str) -> &TranslatedCompute {
+        match self.source.translated.computes.get(key) {
+            Some(Ok(c)) => c,
+            // 建了管线的都翻译得过
+            o => unreachable!("{key}: {o:?}"),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn fill(&self, dev: &ash::Device, s: &Sized, terrain: &Terrain, set: vk::DescriptorSet, list: &[SamplerBinding], who: For, skin: Option<vk::ImageView>) {
         let water = list.iter().any(|b| b.name == "watershadow");
         for b in list {
@@ -561,7 +627,19 @@ impl PackRenderer {
             };
             (self.shadow.depth[i].view, DEPTH_READ, filter)
         };
-        match b.name.as_str() {
+        // 没有远景时给主画面的深度（DHCompat.depthBinding）
+        let name = match (b.name.as_str(), &s.distant) {
+            ("dhDepthTex" | "dhDepthTex0", Some([zero, one])) => {
+                // 正在画的不能同时读
+                let i = if matches!(who, For::Pass(..)) { zero } else { one };
+                return (i.view, DEPTH_READ, Filter::Nearest);
+            }
+            ("dhDepthTex1", Some([_, one])) => return (one.view, DEPTH_READ, Filter::Nearest),
+            ("dhDepthTex" | "dhDepthTex0", None) => "depthtex0",
+            ("dhDepthTex1", None) => "depthtex1",
+            (n, _) => n,
+        };
+        match name {
             // 正在画的那一张不能同时读，几何体阶段给不透明画完时抄的
             "depthtex0" | "gdepthtex" if matches!(who, For::Pass(..)) => (terrain.depth_view(), DEPTH_READ, Filter::Nearest),
             "depthtex0" | "gdepthtex" | "depthtex1" => (s.depth[0].view, DEPTH_READ, Filter::Nearest),
@@ -604,13 +682,16 @@ impl PackRenderer {
                 s.color[n].iter().for_each(|i| clear(dev, cmd, i, c, fog));
             }
         }
-        self.fresh = false;
+        let fresh = std::mem::take(&mut self.fresh);
         barrier(dev, cmd);
         mark(1);
 
         let depth = terrain.depth_image();
         // 不透明的画之前没有这一帧的深度：清成最远
         transition(dev, cmd, &[(depth, DEPTH, vk::ImageLayout::UNDEFINED, DEPTH_READ)]);
+        if fresh {
+            self.stage(dev, cmd, frame, s, 6);
+        }
         self.stage(dev, cmd, frame, s, 0);
         let on = ["sky", "sun", "moon", "stars"].map(|k| self.source.properties.flag(k, true));
         if let Some((sky, ..)) = self.sky.as_ref().filter(|_| on[0]) {
@@ -645,10 +726,40 @@ impl PackRenderer {
             let views: Vec<_> = d.writes.iter().map(|n| s.color[n][plan.flips(g).contains(n) as usize].write()).collect();
             self.begin(dev, cmd, &views, Some((depth_view, wipe.then_some(0.0))), s.extent);
             self.bind(dev, cmd, frame, &d.program, s.geometry_sets[&g], 0, Some(set));
-            self.push(dev, cmd, &d.program, atlas, d.alpha, stage, 0);
+            self.push(dev, cmd, &d.program, atlas, d.alpha, stage, 0, 0);
             draw();
             unsafe { dev.cmd_end_rendering(cmd) };
             barrier(dev, cmd);
+        };
+        // 远景画在自己的深度图上：水在 deferred 以后画，之前先抄一份
+        let layers = vk::ImageSubresourceLayers::default().aspect_mask(DEPTH).layer_count(1);
+        let extent = vk::Extent3D { width: s.extent.width, height: s.extent.height, depth: 1 };
+        let whole = [vk::ImageCopy::default().src_subresource(layers).dst_subresource(layers).extent(extent)];
+        let distant = |g: Geometry, stage: i32, set: vk::DescriptorSet, draw: &dyn Fn()| {
+            let (Some(d), Some([zero, one])) = (self.built.geometry.get(&g), &s.distant) else { return };
+            let water = g == Geometry::DhWater;
+            transition(dev, cmd, &[(zero.handle, DEPTH, DEPTH_READ, DEPTH_WRITE)]);
+            let views: Vec<_> = d.writes.iter().map(|n| s.color[n][plan.flips(g).contains(n) as usize].write()).collect();
+            self.begin(dev, cmd, &views, Some((zero.view, (!water).then_some(0.0))), s.extent);
+            self.bind(dev, cmd, frame, &d.program, s.geometry_sets[&g], DH_TRANSFORM, Some(set));
+            self.push(dev, cmd, &d.program, atlas, d.alpha, stage, 0, if water { 2 } else { 1 });
+            draw();
+            unsafe { dev.cmd_end_rendering(cmd) };
+            if water {
+                transition(dev, cmd, &[(zero.handle, DEPTH, DEPTH_WRITE, DEPTH_READ)]);
+            } else {
+                let (src, dst) = (vk::ImageLayout::TRANSFER_SRC_OPTIMAL, vk::ImageLayout::TRANSFER_DST_OPTIMAL);
+                transition(dev, cmd, &[(zero.handle, DEPTH, DEPTH_WRITE, src), (one.handle, DEPTH, DEPTH_READ, dst)]);
+                unsafe { dev.cmd_copy_image(cmd, zero.handle, src, one.handle, dst, &whole) };
+                transition(dev, cmd, &[(zero.handle, DEPTH, src, DEPTH_READ), (one.handle, DEPTH, dst, DEPTH_READ)]);
+            }
+            barrier(dev, cmd);
+        };
+        let terrain_part = |part: Part, wipe: bool, set: vk::DescriptorSet, draw: &dyn Fn()| match part {
+            Part::Distant => distant(Geometry::DhTerrain, 8, set, draw),
+            Part::Solid => swap(Geometry::TerrainSolid, 8, wipe, set, draw),
+            Part::Cutout => swap(Geometry::TerrainCutout, 10, wipe, set, draw),
+            Part::Glass => swap(Geometry::Water, 17, wipe, set, draw),
         };
         terrain.record_frame(
             dev,
@@ -657,7 +768,7 @@ impl PackRenderer {
             Default::default(),
             s.extent,
             input,
-            Some(&|cut, wipe, set, draw| swap(if cut { Geometry::TerrainCutout } else { Geometry::TerrainSolid }, if cut { 10 } else { 8 }, wipe, set, draw)),
+            Some(Take { draw: &terrain_part, projection: self.source.values.matrices().projection }),
             |k| mark(2 + k),
         );
         // 哪些在 deferred 之前、哪些在之后，照包说的
@@ -672,9 +783,6 @@ impl PackRenderer {
         let (src, dst) = (vk::ImageLayout::TRANSFER_SRC_OPTIMAL, vk::ImageLayout::TRANSFER_DST_OPTIMAL);
         let copies = |from, to| s.depth.each_ref().map(|d| (d.handle, DEPTH, from, to));
         transition(dev, cmd, &[[(depth, DEPTH, DEPTH_WRITE, src)].as_slice(), &copies(DEPTH_READ, dst)].concat());
-        let layers = vk::ImageSubresourceLayers::default().aspect_mask(DEPTH).layer_count(1);
-        let extent = vk::Extent3D { width: s.extent.width, height: s.extent.height, depth: 1 };
-        let whole = [vk::ImageCopy::default().src_subresource(layers).dst_subresource(layers).extent(extent)];
         let middle = vk::BufferImageCopy::default()
             .buffer_offset(frame as u64 * 4)
             .image_subresource(layers)
@@ -694,12 +802,15 @@ impl PackRenderer {
         transition(dev, cmd, &[[(depth, DEPTH, src, DEPTH_READ)].as_slice(), &copies(dst, DEPTH_READ)].concat());
 
         self.stage(dev, cmd, frame, s, 3);
+        if s.distant.is_some() {
+            terrain.record_distant(dev, cmd, frame, &|_, _, set, draw| distant(Geometry::DhWater, 17, set, draw));
+        }
         {
             use Geometry::*;
             transition(dev, cmd, &[(depth, DEPTH, DEPTH_READ, DEPTH_WRITE)]);
             // 先后照 26.3 LevelRenderer.executeClassicTransparency
             self.draw_entities(dev, cmd, frame, s, terrain, &batches, &after);
-            terrain.record_glass(dev, cmd, frame, input, Some(&|_, _, set, draw| swap(Geometry::Water, 17, false, set, draw)));
+            terrain.record_glass(dev, cmd, frame, input, Some(&terrain_part));
             self.draw_entities(dev, cmd, frame, s, terrain, &batches, &[Weather, HandWater]);
             transition(dev, cmd, &[(depth, DEPTH, DEPTH_WRITE, DEPTH_READ)]);
         }
@@ -806,7 +917,7 @@ impl PackRenderer {
                 };
                 self.bind(dev, cmd, frame, &d.program, set, transform, None);
                 let size = if b.skin == entity::Skin::Atlas { self.atlas.size } else { [0; 2] };
-                self.push(dev, cmd, &d.program, size, d.alpha, stage, entity::id(&self.source.ids.entities, b.name));
+                self.push(dev, cmd, &d.program, size, d.alpha, stage, entity::id(&self.source.ids.entities, b.name), 0);
                 self.entities.draw(dev, cmd, terrain.index_buffer(), (self.quad.handle, CONSTANT_AT), b.source);
             }
             unsafe { dev.cmd_end_rendering(cmd) };
@@ -847,7 +958,7 @@ impl PackRenderer {
             let views: Vec<_> = d.writes.iter().map(|n| s.color[n][self.source.plan.opaque.contains(n) as usize].write()).collect();
             self.begin(dev, cmd, &views, None, s.extent);
             self.bind(dev, cmd, frame, &d.program, s.geometry_sets[&g], transform, None);
-            self.push(dev, cmd, &d.program, [0; 2], d.alpha, item.stage, 0);
+            self.push(dev, cmd, &d.program, [0; 2], d.alpha, item.stage, 0, 0);
             unsafe {
                 dev.cmd_bind_vertex_buffers(cmd, 0, &[buffer.handle, self.quad.handle], &[0, CONSTANT_AT]);
                 dev.cmd_draw(cmd, item.vertices.len() as u32, 1, item.vertices.start, 0);
@@ -865,7 +976,9 @@ impl PackRenderer {
         let Some(cull) = &self.shadow.cull else { return };
         let m = self.source.values.matrices();
         let far = if d.distance_render_mul < 0.0 { -1.0 } else { d.distance * d.distance_render_mul };
-        cull.record(dev, cmd, frame, terrain, &input.camera, m.shadow_projection * m.shadow_view, far);
+        let distant = self.built.geometry.contains_key(&Geometry::DhShadow);
+        cull.record(dev, cmd, frame, terrain, &input.camera, m.shadow_projection * m.shadow_view, far, distant);
+        self.stage(dev, cmd, frame, s, 7);
         for (n, t) in &plan.shadow_targets {
             if let Some(c) = t.clear {
                 self.shadow.color[n].iter().for_each(|i| clear(dev, cmd, i, c, [0.0; 3]));
@@ -881,11 +994,14 @@ impl PackRenderer {
             let views: Vec<_> = p.writes.iter().map(|n| self.shadow.color[n][0].write()).collect();
             self.begin(dev, cmd, &views, Some((self.shadow.depth[0].view, None)), extent);
             self.bind(dev, cmd, frame, &p.program, s.geometry_sets[&g], 1, Some(set));
-            self.push(dev, cmd, &p.program, self.atlas.size, p.alpha, stage, 0);
+            self.push(dev, cmd, &p.program, self.atlas.size, p.alpha, stage, 0, 0);
             draw();
             unsafe { dev.cmd_end_rendering(cmd) };
             barrier(dev, cmd);
         };
+        if distant {
+            draw(Geometry::DhShadow, 8, terrain.frame_set(frame), &|| cull.draw(dev, cmd, terrain.index_buffer(), 2));
+        }
         if props.flag("shadowTerrain", true) {
             for (list, g, stage) in [(0, Geometry::ShadowSolid, 8), (1, Geometry::ShadowCutout, 10)] {
                 draw(g, stage, terrain.frame_set(frame), &|| cull.draw(dev, cmd, terrain.index_buffer(), list));
@@ -937,6 +1053,7 @@ impl PackRenderer {
             let at = (frame as u64 * TRANSFORMS + HAND_TRANSFORM + i as u64) * TRANSFORM_STRIDE;
             self.transforms.write(at, &transform_block(view, lens, id, [1.0; 4]));
         }
+        self.transforms.write((frame as u64 * TRANSFORMS + DH_TRANSFORM) * TRANSFORM_STRIDE, &transform_block(m.view, m.dh_projection, id, [1.0; 4]));
         self.light_staging.write(frame as u64 * 1024, &scene.light.texture(scene.night_vision, scene.brightness));
 
         // 上一次用这组资源的那一帧已经画完，读它的中心深度（CenterDepthSampler.java）
@@ -963,10 +1080,29 @@ impl PackRenderer {
     fn stage(&self, dev: &ash::Device, cmd: vk::CommandBuffer, frame: usize, s: &Sized, k: usize) {
         let from = if k == 0 { 0 } else { self.built.ends[k - 1] };
         for i in from..self.built.ends[k] {
-            if self.peek.is_some_and(|(_, at)| at.is_some_and(|at| i > at)) {
+            if k < 6 && self.peek.is_some_and(|(_, at)| at.is_some_and(|at| i > at)) {
                 return;
             }
             let p = &self.built.passes[i];
+            // 组数按画面算；阴影的按阴影图，setup 的按 1×1（IrisRenderingPipeline.java）
+            let whole = match k {
+                1 | 7 => [self.shadow.depth[0].extent.width; 2],
+                6 => [1; 2],
+                _ => [s.extent.width, s.extent.height],
+            };
+            for ((key, c), set) in p.computes.iter().zip(&s.pass_sets[i].1) {
+                let [x, y, z] = self.compute(key).dispatch(whole);
+                let point = vk::PipelineBindPoint::COMPUTE;
+                let offset = ((frame as u64 * TRANSFORMS + 2) * TRANSFORM_STRIDE) as u32;
+                unsafe {
+                    dev.cmd_bind_pipeline(cmd, point, c.pipeline);
+                    dev.cmd_bind_descriptor_sets(cmd, point, c.layout, 0, &[self.frame_sets[frame], *set], &[offset]);
+                    dev.cmd_push_constants(cmd, c.layout, vk::ShaderStageFlags::COMPUTE, 0, &[0; PUSH_BYTES as usize]);
+                    dev.cmd_dispatch(cmd, x.min(self.most_groups[0]), y.min(self.most_groups[1]), z.min(self.most_groups[2]));
+                }
+                barrier(dev, cmd);
+            }
+            let Some(program) = &p.program else { continue };
             let color = if k == 1 { &self.shadow.color } else { &s.color };
             for n in &p.pass.mipmaps {
                 if let Some(c) = color.get(n) {
@@ -982,8 +1118,8 @@ impl PackRenderer {
             let view = vk::Viewport { x: w * x, y: h * y, width: w * scale, height: h * scale, min_depth: 0.0, max_depth: 1.0 };
             unsafe {
                 dev.cmd_set_viewport(cmd, 0, &[view]);
-                self.bind(dev, cmd, frame, &p.program, s.pass_sets[i], 2, None);
-                self.push(dev, cmd, &p.program, [0; 2], 0.0, 0, 0);
+                self.bind(dev, cmd, frame, program, s.pass_sets[i].0, 2, None);
+                self.push(dev, cmd, program, [0; 2], 0.0, 0, 0, 0);
                 dev.cmd_bind_vertex_buffers(cmd, 0, &[self.quad.handle; 2], &[0, CONSTANT_AT]);
                 dev.cmd_draw(cmd, 6, 1, 0, 0);
                 dev.cmd_end_rendering(cmd);
@@ -1033,11 +1169,11 @@ impl PackRenderer {
         }
     }
 
-    /// 排法见 shaderpack::translate::push_layout。
+    /// 排法见 shaderpack::translate::push_layout。`part`：远景画哪些，0 都画、1 不画水、2 只画水。
     #[allow(clippy::too_many_arguments)]
-    fn push(&self, dev: &ash::Device, cmd: vk::CommandBuffer, p: &Program, atlas: [u32; 2], alpha: f32, stage: i32, entity: i32) {
+    fn push(&self, dev: &ash::Device, cmd: vk::CommandBuffer, p: &Program, atlas: [u32; 2], alpha: f32, stage: i32, entity: i32, part: u32) {
         let mut b = Vec::with_capacity(PUSH_BYTES as usize);
-        for w in [atlas[0], atlas[1], entity as u32, alpha.to_bits(), stage as u32, 0, 0] {
+        for w in [atlas[0], atlas[1], entity as u32, alpha.to_bits(), stage as u32, 0, 0, part] {
             b.extend(w.to_le_bytes());
         }
         b.resize(PUSH_BYTES as usize, 0);
@@ -1088,7 +1224,7 @@ impl PackSource {
 impl Sized {
     fn destroy(&self, gpu: &Gpu) {
         self.color.values().flatten().chain([&self.output]).for_each(|c| c.destroy(gpu));
-        self.depth.iter().for_each(|d| d.destroy(gpu));
+        self.depth.iter().chain(self.distant.iter().flatten()).for_each(|d| d.destroy(gpu));
         unsafe {
             gpu.device.destroy_descriptor_pool(self.pool, None);
             gpu.device.destroy_descriptor_pool(self.entity_pool, None);

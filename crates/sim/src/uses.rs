@@ -65,6 +65,8 @@ pub enum Did {
     Bed(IVec3),
     /// 坐下：坐在 `pos` 这件家具上，屁股在 `at`，脸朝 `yaw`（None = 随便转）。
     Sit { pos: IVec3, at: DVec3, yaw: Option<f32> },
+    /// 骑上模组自己管的实体（`Entity.startRiding`，compat-bridge-3 design.md D7）：右键的是 `pos`，实体在 `at`。
+    Ride { entity: i32, pos: IVec3, at: DVec3 },
 }
 
 /// 拿着东西的那只手。

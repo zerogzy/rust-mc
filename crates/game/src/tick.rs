@@ -622,7 +622,7 @@ impl Game {
                 && self.seat.is_none()
                 && self.ride.is_none()
             {
-                self.seat = Some(crate::body::Seat { pos, at, yaw });
+                self.seat = Some(crate::body::Seat { pos, at, yaw, entity: None });
             }
         }
         // 飞一秒磨损一点

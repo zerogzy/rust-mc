@@ -10,7 +10,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.gameevent.GameEvent;
 import net.rmc.Todo;
 
-public interface LevelAccessor extends LevelReader, LevelWriter, ScheduledTickAccess {
+public interface LevelAccessor extends EntityGetter, LevelReader, LevelWriter, ScheduledTickAccess {
     long getGameTime();
 
     RandomSource getRandom();

@@ -1,15 +1,16 @@
 //! 背包右边的标签页（UpgradeSettingsTabControl）：第一个是存储设置，后面每张有设置的升级卡一页。
-//! 位置、贴图坐标照原版各个 *UpgradeTab / FilterLogicControlBase / CookingLogicControl / BlockConverterRecipeControl；
-//! 按钮直接改 Level 里那张卡的设置（单机，不走网络包）。
+//! 位置、贴图坐标照原版各个 *UpgradeTab / FilterLogicControlBase / CookingLogicControl / BlockConverterRecipeControl。
+//! 格子、按钮的规则在权威一侧（`game::menu::pack`），这里只管画在哪、点到了哪个。
 
-use ::game::pack_work::bucket_fluid;
 use super::screen::{CTL, Hit, ICONS, Screen, on_slot, over, truncate};
 use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
 use crate::gui::menu::edit::{Edit, Reply};
-use crate::gui::screen::{forge, tooltip};
+use ::game::menu::Port;
+use ::game::menu::pack::{Button as B, Cell, PackAct, has_tab, result};
+use crate::gui::screen::tooltip;
 use crate::guns::ui::{In, Out};
-use crate::inventory::{Inventory, Slot, Stack, max_stack};
+use crate::inventory::{Inventory, Slot, Stack};
 use sim::backpack::{self as bp, Filter, Info, Kind, Upgrade, flag, num};
 use sim::level::Level;
 use sim::rules::rules;
@@ -40,10 +41,6 @@ pub struct State {
     tag_rem: usize,
     /// 补货：正在用滚轮改目标的过滤格 (第几格, 目标)。
     refill: Option<(usize, u8)>,
-}
-
-fn has_tab(k: Kind) -> bool {
-    !matches!(k, Kind::Stack | Kind::Everlasting)
 }
 
 #[derive(Clone, Copy)]
@@ -98,32 +95,6 @@ enum S {
     Real(usize),
     /// 成品格（合成、切石、铁砧）。
     Result,
-}
-
-/// 按钮。
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum B {
-    /// 0 允许/阻止 1 加上“匹配背包已有” 2 加上“匹配容器已有”。
-    Type(u8),
-    Primary,
-    Durability,
-    Nbt,
-    AddTag,
-    RemoveTag,
-    AnyTag,
-    Direction,
-    PickupItems,
-    Hunger,
-    Hurt,
-    Compact,
-    WorkInGui,
-    VoidType,
-    ShiftTarget,
-    RefillGrid,
-    RefillInput,
-    SwapWeapon,
-    ToolMode,
-    Order,
 }
 
 /// 一块过滤控件（FilterLogicControlBase）。
@@ -401,189 +372,89 @@ fn tags_to_add(pick: Slot, f: &Filter<Stack>) -> Vec<&'static str> {
     t
 }
 
-fn cycle(v: i64, n: i64) -> i64 {
-    (v + 1).rem_euclid(n)
-}
-
-fn press(b: B, u: &mut Upgrade<Stack>, st: &mut State) {
-    let f = &mut u.filter;
+/// 点按钮。加、删标签要带上选中的是哪个。
+fn press(scr: &mut Screen, p: &mut Port, b: B, tab: &Tab, out: &mut Vec<Out>) {
+    let f = &p.game().lv.upgrades[tab.u].filter;
     match b {
-        B::Type(0) => f.allow = !f.allow,
-        B::Type(ty) => {
-            // ALLOW → BLOCK → 匹配已有 → ALLOW
-            let third = |f: &Filter<Stack>| if ty == 1 { f.by_storage } else { f.by_inventory };
-            let cur = if third(f) {
-                2
-            } else if f.allow {
-                0
-            } else {
-                1
-            };
-            let next = (cur + 1) % 3;
-            f.allow = next != 1;
-            if ty == 1 { f.by_storage = next == 2 } else { f.by_inventory = next == 2 }
-        }
-        B::Primary => f.primary = (f.primary + 1) % 3,
-        B::Durability => f.durability = !f.durability,
-        B::Nbt => f.components = !f.components,
-        B::AnyTag => f.any_tag = !f.any_tag,
         B::AddTag => {
-            let add = tags_to_add(st.tag_pick, f);
-            if let Some(t) = add.get(st.tag_add.min(add.len().saturating_sub(1))) {
-                f.tags.push(t.to_string());
-                f.tags.sort();
-                st.tag_add = 0;
+            let add = tags_to_add(scr.tab.tag_pick, f);
+            if let Some(t) = add.get(scr.tab.tag_add.min(add.len().saturating_sub(1))) {
+                let t = t.to_string();
+                scr.tab.tag_add = 0;
+                scr.send(p, PackAct::AddTag(t), out);
             }
         }
         B::RemoveTag => {
-            if st.tag_rem < f.tags.len() {
-                f.tags.remove(st.tag_rem);
-                st.tag_rem = st.tag_rem.min(f.tags.len().saturating_sub(1));
+            let (k, n) = (scr.tab.tag_rem, f.tags.len());
+            if k < n {
+                scr.tab.tag_rem = k.min((n - 1).saturating_sub(1));
+                scr.send(p, PackAct::RemoveTag(k), out);
             }
         }
-        B::Direction => u.set_num(num::DIR, cycle(u.num(num::DIR), 3)),
-        B::PickupItems => u.set_flag(flag::NO_PICKUP, !u.flag(flag::NO_PICKUP)),
-        B::Hunger => u.set_num(num::HUNGER, cycle(u.num(num::HUNGER), 3)),
-        B::Hurt => u.set_flag(flag::NO_HURT, !u.flag(flag::NO_HURT)),
-        B::Compact => u.set_flag(flag::COMPACT_ANY, !u.flag(flag::COMPACT_ANY)),
-        B::WorkInGui => u.set_flag(flag::WORK_IN_GUI, !u.flag(flag::WORK_IN_GUI)),
-        B::VoidType => u.set_num(num::VOID, cycle(u.num(num::VOID), 3)),
-        B::ShiftTarget => u.set_flag(flag::SHIFT_INV, !u.flag(flag::SHIFT_INV)),
-        B::RefillGrid | B::RefillInput => u.set_flag(flag::REFILL, !u.flag(flag::REFILL)),
-        B::SwapWeapon => u.set_flag(flag::NO_SWAP_WEAPON, !u.flag(flag::NO_SWAP_WEAPON)),
-        B::ToolMode => u.set_num(num::TOOL, cycle(u.num(num::TOOL), 3)),
-        B::Order => u.set_flag(flag::INCEPTED_FIRST, !u.flag(flag::INCEPTED_FIRST)),
-    }
-}
-
-// ---------------------------------------------------------------- 格子
-
-/// 这格能不能放这件东西（各个容器的 isItemValid）。None = 只能拿。
-fn accepts(kind: Kind, i: usize, s: &Stack) -> Option<bool> {
-    let name = sim::item::name(s.id);
-    match (kind, i) {
-        (Kind::Smelting | Kind::AutoSmelting, 0) => Some(rules().smelt(s.id).is_some()),
-        (Kind::Smelting | Kind::AutoSmelting, 1) => Some(rules().fuel(s.id) > 0),
-        (Kind::Smelting | Kind::AutoSmelting, _) => None,
-        (Kind::Tank, 0) => Some(bucket_fluid(s.id).is_some()),
-        (Kind::Tank, 1) => Some(name == "bucket"),
-        (Kind::Tank, _) => None,
-        _ => Some(true),
-    }
-}
-
-/// 产物格、储罐的“完成”格：只能拿。
-fn take_only(kind: Kind, k: usize) -> bool {
-    matches!((kind, k), (Kind::Smelting | Kind::AutoSmelting, 2) | (Kind::Tank, 2 | 3))
-}
-
-/// 点普通格子（Slot 的 PICKUP）：拿、放、叠、换。
-fn slot_click(slot: &mut Slot, carried: &mut Slot, right: bool, ok: Option<bool>) {
-    let can_put = |_: &Stack| ok.unwrap_or(false);
-    match (*carried, *slot) {
-        (None, Some(s)) => {
-            let k = if right { s.count.div_ceil(2) } else { s.count };
-            *carried = s.with(k);
-            *slot = s.with(s.count - k);
-        }
-        (Some(c), None) if can_put(&c) => {
-            let k = if right { 1 } else { c.count };
-            *slot = c.with(k);
-            *carried = c.with(c.count - k);
-        }
-        (Some(c), Some(s)) if s.same(&c) => {
-            if can_put(&c) {
-                let room = s.max().saturating_sub(s.count);
-                let k = if right { 1.min(room) } else { c.count.min(room) };
-                *slot = s.with(s.count + k);
-                *carried = c.with(c.count - k);
-            } else if ok.is_none() {
-                // 产物格：拿得下就拿
-                let k = s.count.min(c.max().saturating_sub(c.count));
-                *carried = c.with(c.count + k);
-                *slot = s.with(s.count - k);
-            }
-        }
-        (Some(c), Some(s)) if can_put(&c) => {
-            *slot = Some(c);
-            *carried = Some(s);
-        }
-        _ => {}
-    }
-}
-
-/// 成品格现在出什么、要用掉第二格几个（铁砧）。
-fn result(t: &Tab, u: &Upgrade<Stack>, st: &State) -> (Slot, u8) {
-    match t.f.kind {
-        Kind::Crafting => (rules().craft(&u.slots[..9.min(u.slots.len())], 3), 0),
-        Kind::Stonecutter => {
-            let r = u.num(num::RECIPE);
-            let out = u.slots.first().copied().flatten().filter(|_| r > 0).and_then(|s| rules().cut(s.id).get(r as usize - 1).copied());
-            (out, 0)
-        }
-        Kind::Anvil => {
-            let typed = st.name.as_ref().filter(|n| n.0 == t.u).map_or(u.text.clone(), |n| n.2.text());
-            forge(u.slots.first().copied().flatten(), u.slots.get(1).copied().flatten(), &typed, &st.plain)
-        }
-        _ => (None, 0),
-    }
-}
-
-/// 做一次：用掉材料，返回成品和要还给玩家的剩余物（桶之类）。
-fn take_result(scr: &Screen, lv: &mut Level, t: &Tab, st: &mut State) -> Option<(Stack, Vec<Stack>)> {
-    let (out, used) = result(t, &lv.upgrades[t.u], st);
-    let out = out?;
-    let mut back = Vec::new();
-    let refill = lv.upgrades[t.u].flag(flag::REFILL);
-    match t.f.kind {
-        Kind::Crafting => {
-            let before: Vec<Slot> = lv.upgrades[t.u].slots[..9].to_vec();
-            back = rules().consume(&mut lv.upgrades[t.u].slots[..9]);
-            if refill {
-                // 自动重填：用完的格子从背包里补一个一样的
-                for i in 0..9 {
-                    if let Some(b) = before[i]
-                        && lv.upgrades[t.u].slots[i].is_none()
-                        && lv.backpacks[scr.pack].extract(&b, 1) == 1
-                    {
-                        lv.upgrades[t.u].slots[i] = b.with(1);
-                    }
-                }
-            }
-        }
-        Kind::Stonecutter => {
-            let u = &mut lv.upgrades[t.u];
-            let input = u.slots[0];
-            u.slots[0] = input.and_then(|s| s.with(s.count - 1));
-            if refill
-                && lv.upgrades[t.u].slots[0].is_none()
-                && let Some(s) = input
-            {
-                let n = lv.backpacks[scr.pack].extract(&s, max_stack(s.id) as u32);
-                lv.upgrades[t.u].slots[0] = s.with(n as u8);
-            }
-        }
-        Kind::Anvil => {
-            let u = &mut lv.upgrades[t.u];
-            u.slots[0] = None;
-            u.slots[1] = u.slots[1].and_then(|s| s.with(s.count - used.min(s.count)));
-            u.text.clear();
-            st.name = None;
-        }
-        _ => return None,
-    }
-    Some((out, back))
-}
-
-fn sound(kind: Kind) -> Option<&'static str> {
-    match kind {
-        Kind::Stonecutter => Some("ui.stonecutter.take_result"),
-        Kind::Anvil => Some("block.anvil.use"),
-        _ => None,
+        b => scr.send(p, PackAct::Press(b), out),
     }
 }
 
 // ---------------------------------------------------------------- 给 Screen 用的
+
+/// 页里第几个格子在权威一侧叫什么。挑标签的那格只在界面里有。
+pub fn cell(scr: &Screen, lv: &Level, t: usize) -> Option<Cell> {
+    match open_rect(scr, lv)?.1.slots.get(t)?.2 {
+        S::Filter(i) => Some(Cell::Filter(i)),
+        S::Fuel(i) => Some(Cell::Fuel(i)),
+        S::Real(k) => Some(Cell::Real(k)),
+        S::Result => Some(Cell::Result),
+        S::Tag => None,
+    }
+}
+
+/// Shift 点页里的格子。
+pub fn quick_move(scr: &mut Screen, p: &mut Port, t: usize, out: &mut Vec<Out>) {
+    match cell(scr, &p.game().lv, t) {
+        Some(c) => {
+            scr.send(p, PackAct::Quick(c), out);
+            after(scr, p, c);
+        }
+        None => scr.tab.tag_pick = None,
+    }
+}
+
+/// 点页里的格子。
+pub fn click(scr: &mut Screen, p: &mut Port, t: usize, right: bool, out: &mut Vec<Out>) {
+    match cell(scr, &p.game().lv, t) {
+        Some(c) => {
+            scr.send(p, PackAct::Click(c, right), out);
+            if c == Cell::Real(0) {
+                scr.tab.name = None;
+            }
+            after(scr, p, c);
+        }
+        None => {
+            scr.tab.tag_pick = p.inv().carried.map(|c| Stack { count: 1, ..c });
+            scr.tab.tag_add = 0;
+        }
+    }
+}
+
+/// 点过以后，界面自己记着的跟着变：铁砧的东西拿走了重新填名字，切石的原料没了滚回顶上。
+fn after(scr: &mut Screen, p: &Port, c: Cell) {
+    let Some(t) = open_tab(scr, &p.game().lv) else { return };
+    if p.game().lv.upgrades[t.u].slots.first().is_some_and(|s| s.is_some()) {
+        return;
+    }
+    match t.f.kind {
+        Kind::Anvil if c == Cell::Result => scr.tab.name = None,
+        Kind::Stonecutter if matches!(c, Cell::Real(_)) => (scr.tab.cut_off, scr.tab.cut_slider) = (0, 0.0),
+        _ => {}
+    }
+}
+
+/// 关界面：补货正在改的那格先存下。
+pub fn close(scr: &mut Screen, p: &mut Port, out: &mut Vec<Out>) {
+    if let Some((i, v)) = scr.tab.refill.take() {
+        scr.send(p, PackAct::Target(i, v), out);
+    }
+}
 
 /// 鼠标下面是不是打开的页里的格子。
 pub fn hit(scr: &Screen, lv: &Level, mx: f32, my: f32) -> Option<Hit> {
@@ -603,196 +474,39 @@ pub fn covers(scr: &Screen, lv: &Level, mx: f32, my: f32) -> bool {
     list(scr, lv).iter().any(|&(_, x, y)| !hidden(span, y) && over(mx, my, x, y, 21.0, 24.0))
 }
 
-/// 设置里“Shift 点先往打开的页里放”。
-pub fn shift_first(scr: &Screen, lv: &Level) -> bool {
-    lv.backpacks[scr.pack].flags & super::settings::SHIFT_TAB != 0 && open_tab(scr, lv).is_some()
-}
-
-/// Shift 点玩家物品栏第 i 格：往打开的页的真格子里放。放进去了返回 true。
-pub fn merge(scr: &mut Screen, lv: &mut Level, inv: &mut Inventory, i: usize) -> bool {
-    let Some((t, l)) = open_rect(scr, lv) else { return false };
-    let Some(s) = inv.items[i] else { return false };
-    let mut left = s.count;
-    let u = &mut lv.upgrades[t.u];
-    for pass in 0..2 {
-        for &(_, _, w) in &l.slots {
-            let S::Real(k) = w else { continue };
-            if left == 0 || accepts(t.f.kind, k, &s) != Some(true) || k >= u.slots.len() {
-                continue;
-            }
-            match u.slots[k] {
-                Some(d) if pass == 0 && d.same(&s) => {
-                    let n = left.min(d.max().saturating_sub(d.count));
-                    u.slots[k] = d.with(d.count + n);
-                    left -= n;
-                }
-                None if pass == 1 => {
-                    u.slots[k] = s.with(left);
-                    left = 0;
-                }
-                _ => {}
-            }
-        }
-    }
-    inv.items[i] = s.with(left);
-    left != s.count
-}
-
-/// Shift 点页里的格子。
-pub fn quick_move(scr: &mut Screen, lv: &mut Level, inv: &mut Inventory, t: usize) {
-    let Some((tab, l)) = open_rect(scr, lv) else { return };
-    let Some(&(_, _, w)) = l.slots.get(t) else { return };
-    match w {
-        S::Filter(i) => {
-            if let Some(f) = lv.upgrades[tab.u].filter.items.get_mut(i) {
-                *f = None;
-            }
-        }
-        S::Fuel(i) => {
-            if let Some(f) = lv.upgrades[tab.u].fuel.items.get_mut(i) {
-                *f = None;
-            }
-        }
-        S::Tag => scr.tab.tag_pick = None,
-        S::Real(k) => {
-            let Some(s) = lv.upgrades[tab.u].slots.get(k).copied().flatten() else { return };
-            // 先回背包，放不下再进物品栏
-            let left = scr.merge_pack(lv, s, s.count as u32);
-            let left = if left > 0 { scr.merge_inv(inv, s, left) } else { 0 };
-            lv.upgrades[tab.u].slots[k] = s.with(left as u8);
-        }
-        S::Result => {
-            let to_inv = lv.upgrades[tab.u].flag(flag::SHIFT_INV);
-            let mut st = std::mem::take(&mut scr.tab);
-            for _ in 0..64 {
-                let (Some(out), _) = result(&tab, &lv.upgrades[tab.u], &st) else { break };
-                // 放得下才做
-                let fits = if to_inv {
-                    (0..36).any(|i| Some(i) != scr.locked() && inv.items[i].is_none_or(|d| d.same(&out) && d.count as u32 + out.count as u32 <= d.max() as u32))
-                } else {
-                    let mut probe = lv.backpacks[scr.pack].clone();
-                    probe.insert(out, out.count as u32) == 0
-                };
-                if !fits {
-                    break;
-                }
-                let Some((out, back)) = take_result(scr, lv, &tab, &mut st) else { break };
-                let left = if to_inv { scr.merge_inv(inv, out, out.count as u32) } else { scr.merge_pack(lv, out, out.count as u32) };
-                if left > 0 {
-                    let _ = inv.add(Stack { count: left as u8, ..out }, false);
-                }
-                for b in back {
-                    let _ = inv.add(b, false);
-                }
-                if tab.f.kind == Kind::Anvil {
-                    break;
-                }
-            }
-            scr.tab = st;
-        }
-    }
-}
-
-/// 点页里的格子。
-pub fn click(scr: &mut Screen, lv: &mut Level, inv: &mut Inventory, t: usize, button: u16, out: &mut Vec<Out>) {
-    let Some((tab, l)) = open_rect(scr, lv) else { return };
-    let Some(&(_, _, w)) = l.slots.get(t) else { return };
-    let right = button == 1;
-    let ghost = |c: Slot| c.map(|c| Stack { count: 1, ..c });
-    match w {
-        S::Filter(i) => {
-            let u = &mut lv.upgrades[tab.u];
-            if let Some(f) = u.filter.items.get_mut(i) {
-                *f = ghost(inv.carried);
-            }
-            if tab.f.kind == Kind::Refill && u.targets.len() <= i {
-                u.targets.resize(i + 1, 0);
-            }
-        }
-        S::Fuel(i) => {
-            if let Some(f) = lv.upgrades[tab.u].fuel.items.get_mut(i) {
-                *f = ghost(inv.carried);
-            }
-        }
-        S::Tag => {
-            scr.tab.tag_pick = ghost(inv.carried);
-            scr.tab.tag_add = 0;
-        }
-        S::Real(k) => {
-            let u = &mut lv.upgrades[tab.u];
-            if k >= u.slots.len() {
-                u.slots.resize(k + 1, None);
-            }
-            let ok = if take_only(tab.f.kind, k) { None } else { inv.carried.map_or(Some(true), |c| accepts(tab.f.kind, k, &c)) };
-            slot_click(&mut u.slots[k], &mut inv.carried, right, ok);
-            if tab.f.kind == Kind::Anvil && k == 0 {
-                scr.tab.name = None;
-            }
-            if tab.f.kind == Kind::Stonecutter {
-                let have = u.slots[0].map(|s| s.id);
-                if have.is_none() {
-                    u.set_num(num::RECIPE, 0);
-                    scr.tab.cut_off = 0;
-                    scr.tab.cut_slider = 0.0;
-                }
-            }
-        }
-        S::Result => {
-            let mut st = std::mem::take(&mut scr.tab);
-            let (Some(r), _) = result(&tab, &lv.upgrades[tab.u], &st) else {
-                scr.tab = st;
-                return;
-            };
-            let fits = inv.carried.is_none_or(|c| c.same(&r) && c.count as u32 + r.count as u32 <= c.max() as u32);
-            if fits && let Some((r, back)) = take_result(scr, lv, &tab, &mut st) {
-                inv.carried = Some(inv.carried.map_or(r, |c| Stack { count: c.count + r.count, ..c }));
-                for b in back {
-                    let _ = inv.add(b, false);
-                }
-                out.extend(sound(tab.f.kind).map(Out::Sound));
-            }
-            scr.tab = st;
-        }
-    }
-}
-
 pub fn typing(scr: &Screen) -> Option<[f32; 4]> {
     scr.tab.name_focus.then_some(scr.tab.name_rect)
 }
 
 /// 页上的按钮、滚轮、输入框、储罐。用掉了这个事件返回 true。
-pub fn input(scr: &mut Screen, g: &mut Gui, inv: &mut Inventory, lv: &mut Level, e: In, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) -> bool {
+pub fn input(scr: &mut Screen, g: &mut Gui, p: &mut Port, e: In, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) -> bool {
     let (mx, my) = g.mouse;
     // 储罐那一列（不管开没开页）
     if let In::Up(0) = e
-        && let Some(k) = tank_at(scr, lv, mx, my)
+        && let Some(k) = tank_at(scr, &p.game().lv, mx, my)
     {
-        if inv.carried.is_none_or(|c| c.count <= 1) {
-            tank_click(scr, lv, inv, k);
+        if p.inv().carried.is_none_or(|c| c.count <= 1) {
+            scr.send(p, PackAct::Tank(k), out);
             return true;
         }
         return false;
     }
-    let Some((tab, l)) = open_rect(scr, lv) else { return false };
-    sync_name(scr, g, lv, &tab);
+    let Some((tab, l)) = open_rect(scr, &p.game().lv) else { return false };
+    sync_name(scr, g, p, &tab, out);
     match e {
         In::Move => {
             // 补货：鼠标离开正在改的格子就存下
             if let Some((i, v)) = scr.tab.refill {
                 let cur = l.slots.iter().find(|s| on_slot(mx, my, s.0, s.1)).map(|s| s.2);
                 if cur != Some(S::Filter(i)) {
-                    let u = &mut lv.upgrades[tab.u];
-                    if u.targets.len() <= i {
-                        u.targets.resize(i + 1, 0);
-                    }
-                    u.targets[i] = v;
+                    scr.send(p, PackAct::Target(i, v), out);
                     scr.tab.refill = None;
                 }
             }
             if scr.tab.cut_drag
                 && let Some((cx, cy)) = l.cutter
             {
-                let n = cut_list(&lv.upgrades[tab.u]).len();
+                let n = cut_list(&p.game().lv.upgrades[tab.u]).len();
                 let hidden_rows = (n.div_ceil(4) as i64 - 3).max(0) as f32;
                 if hidden_rows > 0.0 {
                     let (sy, sh) = (cy + 22.0 + 1.0, 54.0);
@@ -813,7 +527,7 @@ pub fn input(scr: &mut Screen, g: &mut Gui, inv: &mut Inventory, lv: &mut Level,
             // 起名框
             if tab.f.kind == Kind::Anvil {
                 let [x, y, w, h] = name_box(&l);
-                let on = over(mx, my, x, y, w, h) && lv.upgrades[tab.u].slots.first().copied().flatten().is_some();
+                let on = over(mx, my, x, y, w, h) && p.game().lv.upgrades[tab.u].slots.first().copied().flatten().is_some();
                 if on {
                     scr.tab.name_focus = true;
                     if let Some(n) = scr.tab.name.as_mut() {
@@ -827,12 +541,12 @@ pub fn input(scr: &mut Screen, g: &mut Gui, inv: &mut Inventory, lv: &mut Level,
             for &(x, y, bt) in &l.btns {
                 if b == 0 && over(mx, my, x, y, 18.0, 18.0) {
                     out.push(Out::Sound("ui.button.click"));
-                    press(bt, &mut lv.upgrades[tab.u], &mut scr.tab);
+                    press(scr, p, bt, &tab, out);
                     return true;
                 }
             }
             if let Some((cx, cy)) = l.cutter
-                && cutter_down(scr, lv, &tab, cx, cy, mx, my, out)
+                && cutter_down(scr, p, &tab, cx, cy, mx, my, out)
             {
                 return true;
             }
@@ -842,7 +556,7 @@ pub fn input(scr: &mut Screen, g: &mut Gui, inv: &mut Inventory, lv: &mut Level,
             // 加 / 删标签按钮上滚轮换选中的标签
             for &(x, y, bt) in &l.btns {
                 if over(mx, my, x, y, 18.0, 18.0) {
-                    let f = &lv.upgrades[tab.u].filter;
+                    let f = &p.game().lv.upgrades[tab.u].filter;
                     let step = |v: usize, n: usize| if n == 0 { 0 } else if d > 0.0 { (v + 1) % n } else { (v + n - 1) % n };
                     match bt {
                         B::AddTag => scr.tab.tag_add = step(scr.tab.tag_add, tags_to_add(scr.tab.tag_pick, f).len()),
@@ -858,7 +572,7 @@ pub fn input(scr: &mut Screen, g: &mut Gui, inv: &mut Inventory, lv: &mut Level,
                     if let S::Filter(i) = w
                         && on_slot(mx, my, x, y)
                     {
-                        let u = &lv.upgrades[tab.u];
+                        let u = &p.game().lv.upgrades[tab.u];
                         let cur = scr.tab.refill.filter(|r| r.0 == i).map_or(u.targets.get(i).copied().unwrap_or(0), |r| r.1);
                         let next = if d > 0.0 { (cur + 1) % 12 } else { (cur + 11) % 12 };
                         scr.tab.refill = Some((i, next));
@@ -869,7 +583,7 @@ pub fn input(scr: &mut Screen, g: &mut Gui, inv: &mut Inventory, lv: &mut Level,
             if let Some((cx, cy)) = l.cutter
                 && over(mx, my, cx, cy, 81.0, 108.0)
             {
-                let n = cut_list(&lv.upgrades[tab.u]).len();
+                let n = cut_list(&p.game().lv.upgrades[tab.u]).len();
                 let hidden_rows = n.div_ceil(4) as i64 - 3;
                 if hidden_rows > 0 {
                     let h = hidden_rows as f32;
@@ -890,7 +604,7 @@ pub fn input(scr: &mut Screen, g: &mut Gui, inv: &mut Inventory, lv: &mut Level,
                     Reply::Copy(t) | Reply::Cut(t) => out.push(Out::Copy(t)),
                     _ => {}
                 }
-                lv.upgrades[tab.u].text = n.2.text();
+                rename(scr, p, out);
             }
             true
         }
@@ -898,7 +612,7 @@ pub fn input(scr: &mut Screen, g: &mut Gui, inv: &mut Inventory, lv: &mut Level,
             if let Some(n) = scr.tab.name.as_mut() {
                 n.2.insert(t);
                 n.2.preedit.clear();
-                lv.upgrades[tab.u].text = n.2.text();
+                rename(scr, p, out);
             }
             true
         }
@@ -912,16 +626,23 @@ pub fn input(scr: &mut Screen, g: &mut Gui, inv: &mut Inventory, lv: &mut Level,
     }
 }
 
+/// 起的名字发过去，连同那件东西本来的名字。
+fn rename(scr: &mut Screen, p: &mut Port, out: &mut Vec<Out>) {
+    if let Some(text) = scr.tab.name.as_ref().map(|n| n.2.text()) {
+        scr.send(p, PackAct::Name { text, plain: scr.tab.plain.clone() }, out);
+    }
+}
+
 /// 铁砧第一格换了东西：框里填上它现在的名字（AnvilUpgradeContainer 的 nameChangeListener）。
-fn sync_name(scr: &mut Screen, g: &Gui, lv: &mut Level, tab: &Tab) {
+fn sync_name(scr: &mut Screen, g: &Gui, p: &mut Port, tab: &Tab, out: &mut Vec<Out>) {
     if tab.f.kind != Kind::Anvil {
         return;
     }
-    let first = lv.upgrades[tab.u].slots.first().copied().flatten();
+    let u = &p.game().lv.upgrades[tab.u];
+    let first = u.slots.first().copied().flatten();
     scr.tab.plain = first.map_or(String::new(), |s| g.item_name(s.id));
     let stale = scr.tab.name.as_ref().is_none_or(|n| n.0 != tab.u || n.1.map(|s| (s.id, s.title)) != first.map(|s| (s.id, s.title)));
     if stale {
-        let u = &mut lv.upgrades[tab.u];
         let text = match first {
             None => String::new(),
             Some(s) if !u.text.is_empty() && scr.tab.name.is_none() => {
@@ -930,13 +651,13 @@ fn sync_name(scr: &mut Screen, g: &Gui, lv: &mut Level, tab: &Tab) {
             }
             Some(s) => g.stack_name(&s),
         };
-        u.text = text.clone();
         let mut e = Edit::new(&text, 50);
         e.color = WHITE;
         scr.tab.name = Some((tab.u, first, e));
         if first.is_none() {
             scr.tab.name_focus = false;
         }
+        rename(scr, p, out);
     }
 }
 
@@ -950,8 +671,8 @@ fn cut_list(u: &Upgrade<Stack>) -> &'static [Stack] {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn cutter_down(scr: &mut Screen, lv: &mut Level, tab: &Tab, cx: f32, cy: f32, mx: f32, my: f32, out: &mut Vec<Out>) -> bool {
-    let list = cut_list(&lv.upgrades[tab.u]);
+fn cutter_down(scr: &mut Screen, p: &mut Port, tab: &Tab, cx: f32, cy: f32, mx: f32, my: f32, out: &mut Vec<Out>) -> bool {
+    let list = cut_list(&p.game().lv.upgrades[tab.u]);
     if list.is_empty() {
         return false;
     }
@@ -960,7 +681,7 @@ fn cutter_down(scr: &mut Screen, lv: &mut Level, tab: &Tab, cx: f32, cy: f32, mx
         let v = d - scr.tab.cut_off;
         let (x, y) = (lx + (v % 4) as f32 * 16.0, ly + (v / 4) as f32 * 18.0);
         if over(mx, my, x, y, 16.0, 18.0) {
-            lv.upgrades[tab.u].set_num(num::RECIPE, d as i64 + 1);
+            scr.send(p, PackAct::Recipe(d as i64 + 1), out);
             out.push(Out::Sound("ui.stonecutter.select_recipe"));
             return true;
         }
@@ -1000,31 +721,12 @@ fn columns(scr: &Screen, lv: &Level) -> Vec<(usize, f32, f32, f32)> {
     out
 }
 
-/// 拿着桶点储罐（TankClickPayload）：满桶倒进去，空桶装出来。
-fn tank_click(scr: &Screen, lv: &mut Level, inv: &mut Inventory, u: usize) {
-    let cap = lv.tank_capacity(scr.pack);
-    let Some(c) = inv.carried else { return };
-    let t = &mut lv.upgrades[u];
-    if let Some(fl) = bucket_fluid(c.id) {
-        let amount = t.num(num::TANK);
-        if (amount == 0 || t.text == fl) && amount + 1000 <= cap {
-            t.text = fl.to_string();
-            t.set_num(num::TANK, amount + 1000);
-            inv.carried = Stack::named("bucket", 1);
-        }
-    } else if sim::item::name(c.id) == "bucket" && t.num(num::TANK) >= 1000 {
-        let fl = t.text.clone();
-        t.set_num(num::TANK, t.num(num::TANK) - 1000);
-        inv.carried = Stack::named(&format!("{fl}_bucket"), 1);
-    }
-    lv.refresh_look(scr.pack);
-}
-
 /// 点标签图标：开 / 关这页（同一时间只开一页）；存储设置那个打开设置界面。
-pub fn click_icon(scr: &mut Screen, lv: &mut Level, mx: f32, my: f32, b: u16, out: &mut Vec<Out>) -> bool {
+pub fn click_icon(scr: &mut Screen, p: &mut Port, mx: f32, my: f32, b: u16, out: &mut Vec<Out>) -> bool {
     if b != 0 {
         return false;
     }
+    let lv = &p.game().lv;
     let span = open_rect(scr, lv).map(|(_, l)| (l.y, l.y + l.h));
     let cur = lv.backpacks[scr.pack].tab as usize;
     for (t, x, y) in list(scr, lv) {
@@ -1034,34 +736,15 @@ pub fn click_icon(scr: &mut Screen, lv: &mut Level, mx: f32, my: f32, b: u16, ou
         }
         out.push(Out::Sound("ui.button.click"));
         match t {
-            None => scr.settings = Some(super::settings::State::new(&lv.backpacks[scr.pack])),
+            None => scr.settings = Some(super::settings::State::new(&p.game().lv.backpacks[scr.pack])),
             Some(t) => {
-                let p = &mut lv.backpacks[scr.pack];
-                p.tab = if is_open { 0 } else { t.k as u8 + 1 };
+                scr.send(p, PackAct::Tab(if is_open { 0 } else { t.k as u8 + 1 }), out);
                 scr.tab = State::default();
             }
         }
         return true;
     }
     false
-}
-
-/// 关界面：页里的挑标签格是假的，不用还；设置里不保持开着就关页。
-pub fn close(scr: &mut Screen, lv: &mut Level, inv: &mut Inventory, out: &mut Vec<Out>) {
-    let _ = (inv, out);
-    if let Some((i, v)) = scr.tab.refill.take()
-        && let Some((t, _)) = open_rect(scr, lv)
-    {
-        let u = &mut lv.upgrades[t.u];
-        if u.targets.len() <= i {
-            u.targets.resize(i + 1, 0);
-        }
-        u.targets[i] = v;
-    }
-    let p = &mut lv.backpacks[scr.pack];
-    if p.flags & super::settings::NO_KEEP_TAB != 0 {
-        p.tab = 0;
-    }
 }
 
 // ---------------------------------------------------------------- 画
@@ -1237,7 +920,7 @@ pub fn draw_open(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, _inv: &Inventor
             ctl(g, cv, bx - 2.0, by - 2.0, bw + 4.0, bh + 2.0, 28.0, if has { 99.0 } else { 115.0 });
             ctl(g, cv, l.x + 25.0, l.y + 45.0, 13.0, 13.0, 113.0, 203.0);
             ctl(g, cv, l.x + 62.0, l.y + 44.0, 14.0, 15.0, 56.0, 221.0);
-            if has && result(&tab, u, &scr.tab).0.is_none() {
+            if has && result(tab.f.kind, u, &scr.tab.plain).0.is_none() {
                 ctl(g, cv, l.x + 62.0, l.y + 44.0, 15.0, 15.0, 113.0, 216.0);
             }
             scr.tab.name_rect = [bx, by, bw, bh];
@@ -1268,7 +951,7 @@ pub fn draw_open(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, _inv: &Inventor
         }
     }
     // 格子里的东西
-    let res = result(&tab, u, &scr.tab).0;
+    let res = result(tab.f.kind, u, &scr.tab.plain).0;
     for &(x, y, w) in &l.slots {
         let s = match w {
             S::Filter(i) => u.filter.items.get(i).copied().flatten(),
@@ -1491,7 +1174,7 @@ pub fn tips(scr: &Screen, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, lv: &Le
     }
     // 格子
     if inv.carried.is_none() {
-        let res = result(&tab, u, &scr.tab).0;
+        let res = result(tab.f.kind, u, &scr.tab.plain).0;
         for &(x, y, w) in &l.slots {
             if !on_slot(mx, my, x, y) {
                 continue;
@@ -1533,19 +1216,3 @@ pub fn tips(scr: &Screen, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, lv: &Le
     false
 }
 
-/// 打开界面时：装着的卡都有自己的设置（老存档里的卡、创造模式拿的卡）。
-pub fn prepare(lv: &mut Level, pack: usize) {
-    for k in 0..lv.backpacks[pack].upgrades.len() {
-        if let Some(mut s) = lv.backpacks[pack].upgrades[k] {
-            if bp::upgrade_info(s.id).is_some() {
-                lv.upgrade_of(&mut s);
-                let u = bp::upgrade_index(s.tag).unwrap_or(0);
-                let need = bp::own_slots(bp::upgrade_info(s.id).unwrap().kind);
-                if lv.upgrades[u].slots.len() < need {
-                    lv.upgrades[u].slots.resize(need, None);
-                }
-            }
-            lv.backpacks[pack].upgrades[k] = Some(s);
-        }
-    }
-}
