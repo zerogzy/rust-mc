@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex};
 mod cache;
 mod decor;
 mod far;
+mod structures;
 #[cfg(test)]
 mod scenario_feature_borders;
 
@@ -31,6 +32,9 @@ use decor::Decor;
 
 /// 主世界的噪声设置，也是存档里 `settings` 写的名字。
 pub const SETTINGS: &str = "minecraft:overworld";
+
+/// 生成记录的名单里，启用的结构集记成这个前缀加结构集的 id（openspec 变更 terrain-structures，design.md D1）。
+pub const STRUCTURE_SET: &str = "structure_set:";
 
 /// 换成别的方块的：深板岩归扩展模组（vanilla-terrain design.md D6）；可疑的沙子引擎里没有，沙漠井底留着沙子
 /// （terrain-features design.md D4）。
@@ -44,10 +48,16 @@ pub fn block_for(name: &str) -> BlockId {
     }
     let r = reg();
     let Some(id) = r.default_of(block) else {
+        // 结构的方块先用 known_block 筛过，走不到这里
         crate::log::warn(format!("原版地形用到的方块 {name} 引擎里没有，换成石头"));
         return STONE;
     };
     props.split(',').filter_map(|p| p.split_once('=')).fold(id, |id, (k, v)| r.with(id, k, v))
+}
+
+/// [`block_for`] 认不认得这种方块（名字不带属性）。
+fn known_block(name: &str) -> bool {
+    INSTEAD.iter().any(|(n, _)| *n == name) || reg().default_of(name).is_some()
 }
 
 /// 从 jar 读出来、和种子无关的东西。
@@ -113,6 +123,8 @@ pub struct NoiseBasedChunkGenerator {
     past: Generated,
     /// 模组的地物；没有时是 None。
     rules: Option<Arc<Rules>>,
+    /// 数据包和模组 jar 里的结构；没有启用的结构集时是 None，那时一列怎么算和以前完全一样。
+    structures: Option<structures::Structures>,
     seed: u64,
 }
 
@@ -146,6 +158,7 @@ pub(crate) fn factory(c: &GeneratorContext) -> Result<Box<dyn ChunkGenerator>, S
     g.decorate = c.settings["features"].as_bool().unwrap_or(true);
     g.past = c.generated.clone();
     g.rules = c.table.clone().and_then(|t| Rules::by_biome(t, c.generated, &g.biomes, g.height)).map(Arc::new);
+    g.structures = structures::load(jar, c.packs).map(structures::Structures::new);
     Ok(Box::new(g))
 }
 
@@ -183,6 +196,7 @@ impl NoiseBasedChunkGenerator {
             decorate: true,
             past: Generated::default(),
             rules: None,
+            structures: None,
             seed: seed as u64,
         })
     }
@@ -194,6 +208,12 @@ impl NoiseBasedChunkGenerator {
     fn band(&self, cx: i32, cz: i32) -> levelgen::Chunk {
         let around: [Arc<ChunkBiomes>; 9] = std::array::from_fn(|i| self.chunk_biomes(cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1));
         self.noise.generate_band_with(cx, cz, &Neighborhood(std::array::from_fn(|i| &*around[i])))
+    }
+
+    /// 同 [`Self::band`]，地形照结构改过。
+    fn band_bearded(&self, cx: i32, cz: i32, beard: &structure::Beardifier) -> levelgen::Chunk {
+        let around: [Arc<ChunkBiomes>; 9] = std::array::from_fn(|i| self.chunk_biomes(cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1));
+        self.noise.generate_band_bearded(cx, cz, &Neighborhood(std::array::from_fn(|i| &*around[i])), beard)
     }
 
     /// 没装饰过的地形，留着给自己和周围的列共用。
@@ -242,7 +262,11 @@ impl NoiseBasedChunkGenerator {
 
     /// 放地物之前的一列。
     fn build(&self, cx: i32, cz: i32) -> Column {
-        let bare = self.bare(cx, cz);
+        self.build_from(&self.bare(cx, cz), cx, cz)
+    }
+
+    /// 把一个区块的地形（没结构的或有结构的）铺成一列。
+    fn build_from(&self, bare: &FeatureChunk, cx: i32, cz: i32) -> Column {
         let [low, rows] = bare.band();
         let high = low + rows;
         let mut col = Column::with_height(self.height);
@@ -288,7 +312,16 @@ impl NoiseBasedChunkGenerator {
     }
 
     fn tops(&self, cx: i32, cz: i32) -> Arc<Tops> {
-        self.tops.get(cx, cz, || self.tops_of(&self.build(cx, cz)))
+        self.tops.get(cx, cz, || match self.layer(cx, cz, 0) {
+            Some(s) => self.tops_of(&self.build_from(&s.terrain(self, cx, cz), cx, cz)),
+            None => self.tops_of(&self.build(cx, cz)),
+        })
+    }
+
+    /// 细的远景画这一列时用不用有结构的一层：周围 `r` 个区块以内碰得到结构，而且这一列以前没生成过
+    /// （生成过的列里的结构在它的改动里，远景照改动画；design.md D6）。
+    fn layer(&self, cx: i32, cz: i32, r: i32) -> Option<&structures::Structures> {
+        self.structures.as_ref().filter(|s| self.past.set_of((cx, cz)).is_none() && s.near(self, cx, cz, r))
     }
 
     /// 放模组的矿，跑模组的自定义地物。做法和真实地球的 `Planet::features` 一样，只是按群系挑、高度不换算、没有引擎自带的矿。
@@ -322,11 +355,27 @@ impl NoiseBasedChunkGenerator {
 
     /// 放完地物的一列。
     fn decorated(&self, cx: i32, cz: i32, open: u128) -> Column {
-        let mut col = self.build(cx, cz);
-        self.tops.get(cx, cz, || self.tops_of(&col));
+        self.decorated_on(cx, cz, open, None)
+    }
+
+    /// 放完地物的一列，`on` 给了就是有结构的那一层（模组的地物看的仍是没结构的地形）。
+    fn decorated_on(&self, cx: i32, cz: i32, open: u128, on: Option<&structures::Structures>) -> Column {
+        let mut col = match on {
+            Some(s) => self.build_from(&s.terrain(self, cx, cz), cx, cz),
+            None => self.build(cx, cz),
+        };
+        // 顺手留下地面；只在 `col` 正是 [`Self::tops`] 要的那一层时留
+        if self.layer(cx, cz, 0).is_some() == on.is_some_and(|s| s.near(self, cx, cz, 0)) {
+            self.tops.get(cx, cz, || self.tops_of(&col));
+        }
         let mods = self.rules.as_ref().map(|r| self.mod_features(r, &mut col, (cx, cz), open));
         // 同一步骤里原版的在前
-        let mut writes = if self.grown(cx, cz) { self.decor.writes(self, (cx, cz), |x, z| self.grown(x, z)) } else { Vec::new() };
+        let grown = |x: i32, z: i32| self.grown(x, z);
+        let mut writes = match on {
+            _ if !self.grown(cx, cz) => Vec::new(),
+            Some(s) => s.writes(self, (cx, cz), grown),
+            None => self.decor.writes(self, (cx, cz), grown),
+        };
         writes.extend(mods.into_iter().flatten());
         write_all(&mut col, &mut writes);
         col
@@ -377,9 +426,53 @@ impl ChunkGenerator for NoiseBasedChunkGenerator {
         let mut set = self.rules.as_ref().map(|r| r.set()).unwrap_or_default();
         if self.decorate {
             set.push(SURFACE_FEATURES.into());
-            set.sort();
         }
+        // 启用的结构集也记着：以后要知道一列生成的时候有没有某个结构集（design.md D1）
+        set.extend(self.structure_sets().iter().map(|s| format!("{STRUCTURE_SET}{s}")));
+        set.sort();
         set
+    }
+
+    fn structures(&self, cx: i32, cz: i32) -> Option<crate::generator::Baked> {
+        self.structures.as_ref()?.baked(self, cx, cz)
+    }
+
+    fn structure_sets(&self) -> crate::generated::Set {
+        self.structures.as_ref().map(|s| s.sets().to_vec()).unwrap_or_default()
+    }
+
+    fn structure_starts(&self, cx: i32, cz: i32) -> Vec<Arc<structure::StructureStart>> {
+        self.structures.as_ref().map(|s| s.starts_at(self, cx, cz)).unwrap_or_default()
+    }
+
+    fn structure_data(&self) -> Option<&structure::StructureData> {
+        self.structures.as_ref().map(|s| s.data())
+    }
+
+    fn structure_skipped(&self) -> Vec<(String, u64)> {
+        self.structures.as_ref().map(|s| s.skipped()).unwrap_or_default()
+    }
+
+    fn locate_structure(&self, wanted: &[&str], [x, y, z]: [i32; 3], radius: i32) -> Option<(String, [i32; 3])> {
+        let (id, p) = self.structures.as_ref()?.locate(self, wanted, structure::BlockPos::new(x, y, z), radius)?;
+        Some((id, [p.x, p.y, p.z]))
+    }
+
+    fn place_structure(&self, id: &str, [x, y, z]: [i32; 3]) -> Option<crate::generator::Placed> {
+        self.structures.as_ref()?.place_structure(self, id, structure::BlockPos::new(x, y, z))
+    }
+
+    fn place_jigsaw(&self, pool: &str, target: &str, max_depth: i32, [x, y, z]: [i32; 3]) -> Option<crate::generator::Placed> {
+        self.structures.as_ref()?.place_jigsaw(self, pool, target, max_depth, structure::BlockPos::new(x, y, z))
+    }
+
+    fn template_size(&self, id: &str) -> Option<[i32; 3]> {
+        let (x, y, z) = structure::template_size(self.structures.as_ref()?.data(), id, structure::Rotation::None)?;
+        Some([x, y, z])
+    }
+
+    fn place_template(&self, id: &str, [x, y, z]: [i32; 3], rotation: u8, integrity: f32, seed: i64) -> Option<crate::generator::Placed> {
+        self.structures.as_ref()?.place_template(self, id, structure::BlockPos::new(x, y, z), rotation, integrity, seed)
     }
 
     fn nests(&self, cx: i32, cz: i32) -> Vec<IVec3> {
@@ -475,7 +568,7 @@ mod tests {
         let r = Registry::builtin();
         let mut p = r.preset("minecraft:normal").unwrap().clone();
         p.overworld.settings["features"] = false.into();
-        r.create(p.id, p.overworld.clone(), &GeneratorContext { seed, settings: &p.overworld.settings, dimension: &DimensionType::overworld(), jar: Some(&jar), bare: &[], generated: &Default::default(), table: None, biome_tags: &Tags::new() }).unwrap()
+        r.create(p.id, p.overworld.clone(), &GeneratorContext { seed, settings: &p.overworld.settings, dimension: &DimensionType::overworld(), jar: Some(&jar), bare: &[], generated: &Default::default(), table: None, biome_tags: &Tags::new(), packs: &[] }).unwrap()
     }
 
     /// 细远景的地面就是真正生成的列的地面；粗远景的高度差平均不超过 2 格。

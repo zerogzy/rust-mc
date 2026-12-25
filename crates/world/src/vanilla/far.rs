@@ -114,7 +114,11 @@ impl NoiseBasedChunkGenerator {
     fn top(&self, cx: i32, cz: i32) -> Arc<Top> {
         use crate::generator::ChunkGenerator;
         self.far.get(cx, cz, || {
-            let col = self.column(cx, cz, 0).expect("原版地形不用等数据");
+            // 没去过的列，附近有结构的照有结构的一层画（openspec 变更 terrain-structures，design.md D6）
+            let col = match self.layer(cx, cz, 3) {
+                Some(s) => Arc::new(self.decorated_on(cx, cz, 0, Some(s))),
+                None => self.column(cx, cz, 0).expect("原版地形不用等数据"),
+            };
             let before = self.tops(cx, cz);
             let high = col.sections.iter().rposition(|s| s.is_some()).map_or(col.height.min_y(), |i| col.height.section_y(i) * 16 + 15);
             let ground = std::array::from_fn(|i| ground(&col, i & 15, i >> 4, &before.ground[i]));

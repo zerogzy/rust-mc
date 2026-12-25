@@ -91,6 +91,10 @@ pub trait Host {
     fn item_name(&self, id: world::BlockId) -> String;
     /// 世界重生点。
     fn spawn_point(&self) -> DVec3;
+    /// 这个世界的地形（`/locate`、`/place` 要问它结构）；没有的宿主那两条命令报结构不存在。
+    fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
+        None
+    }
 }
 
 /// 执行一行的结果。

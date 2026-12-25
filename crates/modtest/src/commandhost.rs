@@ -31,6 +31,8 @@ pub struct TestHost {
     /// 聊天栏里的话和颜色（`say`、`tellraw`；命令的反馈不在这里，在 [`Outcome::feedback`]）。
     pub chat: Vec<(String, Option<u32>)>,
     pub titles: Vec<TitleCmd>,
+    /// 命令问结构时用的地形；默认没有。
+    pub terrain: Option<std::sync::Arc<world::terrain_gen::Terrain>>,
 }
 
 impl Default for CommandGame {
@@ -47,7 +49,7 @@ impl CommandGame {
         let rules = RulesDir::new();
         let game = Game::new(&[], rules.path()).expect("建不了测试世界");
         let commands = Commands::new(Some(datapacks.clone()), &game.hooks);
-        Self { commands, host: TestHost { game, items: [None; MAIN_SLOTS], chat: Vec::new(), titles: Vec::new() }, datapacks, _rules: rules }
+        Self { commands, host: TestHost { game, items: [None; MAIN_SLOTS], chat: Vec::new(), titles: Vec::new(), terrain: None }, datapacks, _rules: rules }
     }
 
     /// 玩家以 2 级权限执行一行（不带斜杠）。
@@ -171,6 +173,9 @@ impl Host for TestHost {
     }
     fn view(&self) -> &dyn View {
         &self.game.world
+    }
+    fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
+        self.terrain.as_deref()
     }
     fn player(&self) -> &Player {
         &self.game.player

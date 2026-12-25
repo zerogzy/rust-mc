@@ -168,6 +168,36 @@ impl Terrain {
         self.generator.feature_set()
     }
 
+    /// 这一列里的结构和没结构差在哪（[`ChunkGenerator::structures`]）。
+    pub fn structures(&self, cx: i32, cz: i32) -> Option<crate::generator::Baked> {
+        self.generator.structures(cx, cz)
+    }
+
+    /// 现在启用的结构集；没有是空的。
+    pub fn structure_sets(&self) -> crate::generated::Set {
+        self.generator.structure_sets()
+    }
+
+    /// 起点在这个区块的结构。
+    pub fn structure_starts(&self, cx: i32, cz: i32) -> Vec<Arc<structure::StructureStart>> {
+        self.generator.structure_starts(cx, cz)
+    }
+
+    /// 读进来的结构数据。
+    pub fn structure_data(&self) -> Option<&structure::StructureData> {
+        self.generator.structure_data()
+    }
+
+    /// 结构里没放的东西和次数。
+    pub fn structure_skipped(&self) -> Vec<(String, u64)> {
+        self.generator.structure_skipped()
+    }
+
+    /// 直接用里面的生成器（命令要找结构、放结构，[`ChunkGenerator`] 上那几个函数）。
+    pub fn generator(&self) -> &dyn ChunkGenerator {
+        &*self.generator
+    }
+
     /// n×n 个格子，每格 step 宽，取格子中间那一点。None = 数据还在下载。
     pub fn grounds(&self, x0: i32, z0: i32, step: i32, n: usize) -> Option<Vec<Ground>> {
         self.generator.grounds(x0, z0, step, n)

@@ -1,0 +1,15 @@
+{
+ "structures": [
+  {
+   "structure": "ws:desert_only",
+   "weight": 1
+  }
+ ],
+ "placement": {
+  "type": "minecraft:random_spread",
+  "spacing": 6,
+  "separation": 3,
+  "salt": 1009,
+  "spread_type": "linear"
+ }
+}

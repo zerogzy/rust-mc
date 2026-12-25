@@ -106,12 +106,13 @@ impl GeneratorData {
     }
 
     /// 建地形。`bare` = 不长自然植被的列，`generated` = 以前生成过的列（里面只放那时候有的模组地物，mod-worldgen design.md D6）。
-    pub fn terrain(&self, seed: i64, bare: &[Col], generated: &Generated) -> Result<Arc<world::terrain_gen::Terrain>, String> {
+    /// `packs` = 读结构的数据包和模组 jar（openspec 变更 terrain-structures，design.md D9）。
+    pub fn terrain(&self, seed: i64, bare: &[Col], generated: &Generated, packs: &[std::path::PathBuf]) -> Result<Arc<world::terrain_gen::Terrain>, String> {
         let stem = self.stem()?;
         let preset = Identifier::parse(&self.preset).map_err(|e| format!("存档里的预设 {} 不合法：{}", self.preset, e.0))?;
         let jar = crate::paths::jar();
         let (settings, dimension) = (stem.settings.clone(), stem.dimension);
-        let ctx = GeneratorContext { seed, settings: &settings, dimension: &dimension, jar: jar.as_deref(), bare, generated, table: world::worldgen::installed(), biome_tags: &Default::default() };
+        let ctx = GeneratorContext { seed, settings: &settings, dimension: &dimension, jar: jar.as_deref(), bare, generated, table: world::worldgen::installed(), biome_tags: &Default::default(), packs };
         generator::installed().create(preset, stem, &ctx).map(Arc::new)
     }
 }
