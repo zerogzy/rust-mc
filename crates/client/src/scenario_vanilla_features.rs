@@ -80,7 +80,6 @@ fn assert_decorated(cols: &[Arc<Column>], bare: &[Arc<Column>]) {
 /// 丢掉时先等存档线程写完（释放世界目录的锁），再删掉整个根目录；断言失败时也删。
 struct Rig {
     o: Option<Opened>,
-    ents: crate::entities::World,
     hooks: Arc<sim::hooks::Hooks>,
     pools: Arc<jobs::Pools>,
     options: Options,
@@ -93,7 +92,6 @@ impl Rig {
         let topo = jobs::Topology { performance: vec![0, 1, 2], efficiency: Vec::new(), detected: false };
         Self {
             o: None,
-            ents: crate::entities::World::new(),
             hooks: Arc::new(sim::hooks::build(&[], &sim::hooks::Env::default()).expect("没有模组的事件总线应建得起来")),
             pools: Arc::new(jobs::build_pools(&topo)),
             options: Options::default(),
@@ -108,7 +106,6 @@ impl Rig {
         }
         let l = save::open(&self.root, WORLD).unwrap_or_else(|e| panic!("世界应能打开：{e}"));
         assert_eq!(l.world.is_none(), new.is_some(), "前提：只有新世界还没有 world.json");
-        self.ents = crate::entities::World::new();
         // 这里的种子和测试里的不一样：读档时用了它就能看出来
         let cfg = Config {
             root: &self.root,
@@ -125,7 +122,7 @@ impl Rig {
             time: None,
             hooks: self.hooks.clone(),
         };
-        let o = session::open(&cfg, Some(l), new, WORLD, &mut self.ents).unwrap_or_else(|e| panic!("世界应能打开：{e}"));
+        let o = session::open(&cfg, Some(l), new, WORLD).unwrap_or_else(|e| panic!("世界应能打开：{e}"));
         assert!(o.save.is_some(), "前提：这个世界应读写存档");
         assert_eq!(o.terrain.preset().as_str(), "minecraft:normal", "前提：打开的是原版世界");
         self.o = Some(o);
@@ -144,7 +141,7 @@ impl Rig {
     /// 保存关闭（等写盘线程写完）。
     fn close(&mut self) {
         let mut o = self.o.take().expect("世界没打开");
-        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &self.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, time: o.time, bare: &o.bare });
+        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
     }
 
     /// 镜头放在 `center` 这一列，等 `want` 里的列都生成好，按 `want` 的次序返回。
