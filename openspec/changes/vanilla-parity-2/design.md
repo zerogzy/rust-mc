@@ -6,7 +6,9 @@
 
 ## Goals / Non-Goals
 
-**Goals**：五处的行为和原版 26.3、NeoForge 26.3 一样；老存档读得进，老世界的地形逐方块不变。
+**Goals**：五处的行为和原版 26.3、NeoForge 26.3 一样。
+
+旧存档不是验收条件（用户 2026-12-25：开发阶段存档变化很正常，不能用就不能用）：顺手能读的照读，不为兼容多写代码和测试。
 
 **Non-Goals**：相邻区块的地物、坏数据包、`client-extensions` 和新接口重叠的三处、模组 jar 函数的开关、“对局域网开放”里临时开作弊。
 
@@ -68,15 +70,14 @@
 - `trim` 去掉两头小于等于 U+0020 的字符，和 Rust 的 `str::trim` 不同（全角空格不去）。
 - `Long.parseLong` 认 `+5`、`-5` 和各种文字的十进制数字（全角“１２”），逐个 UTF-16 单元判断，所以基本平面以外的数字不认。十进制数字的零点表从 Java 25 的 `Character.digit` 导出。
 - 界面、`NewWorld`、`Config`、`Opened`、`Info`、`WorldData`、`GeneratorData::terrain` 的种子都是 `i64`。`Level::new`、`Mobs::new` 收 `u64`，用 `seed as u64`。
-- 老存档的种子是 0～2³²−1。以前 `u32 as i64`、`u32 as u64` 都是补零，读成 `i64` 以后再转，数一样，所以老世界不变。
+- 老存档的种子是 0～2³²−1。以前 `u32 as i64`、`u32 as u64` 都是补零，读成 `i64` 以后再转，数一样，不用写兼容代码。
 - 真实地球和超平坦的地形不看种子。
 - `--seed` 也收 64 位。
 
 ### D6 对照数据
 
-- `parseSeed`：在 `tools/种子导出/` 用官方 jar 跑，写到 `crates/world/tests/data/seeds.tsv`，每行是输入（转义过的）和结果。
-- 超过 32 位的种子：照 `tools/地形导出` 的做法导出几个区块的方块。
-- 老世界不变：改代码之前，在旧代码上记下原版预设几个种子（含 4294967295）的区块摘要，写进测试；超平坦和真实地球用现有的 `terrain_unchanged`。
+- `parseSeed`：在 `tools/种子导出/` 用官方 jar 跑，写到 `crates/world/tests/data/seed/seeds.tsv`，每行是输入（逐个 UTF-16 单元的十六进制）和结果。
+- 超过 32 位的种子：`tools/地形导出` 导出过种子 −4172144997902289642 的九个区块（`crates/levelgen/tests/data/chunks.zip`），直接用。
 
 ### D7 试玩视图
 

@@ -34,8 +34,8 @@
 
 ## 5. 种子 64 位（D5、D6）
 
-- [ ] 5.1 先 `git merge origin/main`。改代码之前，在旧代码上记下原版预设几个种子的区块摘要。验证：摘要测试在旧代码上过。
-- [ ] 5.2 `tools/种子导出/` 导出 `parseSeed` 对照和数字零点表；`tools/地形导出` 导出大种子的区块。验证：导出脚本退出码 0，给错误输入时退出码非 0。
+- [ ] 5.1 先 `git merge origin/main`。验证：合并后能编译。
+- [ ] 5.2 `tools/种子导出/` 导出 `parseSeed` 对照和数字零点表。大种子的区块用现有的导出数据。验证：导出脚本退出码 0，给错误输入时退出码非 0。
 - [ ] 5.3 接口和测试：派子代理写 `crates/world/tests/scenario_world_seed.rs`（解析）、`crates/client/src/scenario_world_seed.rs`（界面、存档、地形）。验证：能编译，现在失败。
 - [ ] 5.4 实现；`save.rs` 单元测试 `seeds_like_java` 里 `-1` 的断言反过来。要读官方 jar 的测试加进 `tools/ci/test.ps1` 的清单。验证：`cargo test -p world`、`-p client` 全过；提交。
 
