@@ -16,10 +16,20 @@ pub enum CacheStatus {
     Miss,
 }
 
-/// 先在 `dir` 里找，没有就翻译并存进去。存不进去不算错。一个包一个文件，扩展名 `.rmcsp`。
+/// 翻译结果加起来最多占这么多，超过了从最久没用的删起（openspec shaderpack-options 的 design.md D6）。
+pub const LIMIT: u64 = 256 << 20;
+
+/// 先在 `dir` 里找，没有就翻译并存进去。存不进去不算错。一个包、一组选项一个文件，扩展名 `.rmcsp`。
 pub fn translate_cached(pack: &Pack, dir: &Path, shaderc: Option<&Shaderc>) -> (Translated, CacheStatus) {
+    translate_cached_within(pack, dir, shaderc, LIMIT)
+}
+
+/// 同 [`translate_cached`]，上限自己给。
+pub fn translate_cached_within(pack: &Pack, dir: &Path, shaderc: Option<&Shaderc>, limit: u64) -> (Translated, CacheStatus) {
     let path = dir.join(format!("{}.rmcsp", hex(&key(pack, shaderc))));
     if let Some(t) = std::fs::read(&path).ok().and_then(|b| decode(&b)) {
+        // 用过的算新的：清理按修改时间排
+        let _ = std::fs::File::options().write(true).open(&path).and_then(|f| f.set_modified(std::time::SystemTime::now()));
         return (t, CacheStatus::Hit);
     }
     let t = crate::translate_with(pack, 0, shaderc);
@@ -34,8 +44,35 @@ pub fn translate_cached(pack: &Pack, dir: &Path, shaderc: Option<&Shaderc>) -> (
         if write().is_err() {
             let _ = std::fs::remove_file(&temp);
         }
+        prune(dir, &path, limit);
     }
     (t, CacheStatus::Miss)
+}
+
+/// 清理：`.rmcsp` 加起来超过 `limit` 时从最久没用的删起，`keep`（刚存的）不删；一天前留下的 `.tmp` 也删。
+fn prune(dir: &Path, keep: &Path, limit: u64) {
+    let now = std::time::SystemTime::now();
+    let mut files = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let (path, Ok(meta)) = (e.path(), e.metadata()) else { continue };
+        let time = meta.modified().unwrap_or(now);
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.ends_with(".rmcsp") {
+            files.push((time, meta.len(), path));
+        } else if name.ends_with(".tmp") && now.duration_since(time).is_ok_and(|d| d.as_secs() > 86400) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+    files.sort();
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
+    for (_, size, path) in files {
+        if total <= limit {
+            break;
+        }
+        if path != keep && std::fs::remove_file(&path).is_ok() {
+            total -= size;
+        }
+    }
 }
 
 /// 影响结果的全部东西：翻译器版本、包的文件、选项、环境宏、用哪个 shaderc。

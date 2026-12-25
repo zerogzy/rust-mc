@@ -83,11 +83,31 @@ impl OptionSet {
     pub fn value(&self, name: &str) -> Option<String> {
         match self.changed.get(name) {
             Some(v) => Some(v.text()),
-            None => Some(match &self.defs.get(name)?.kind {
-                OptionKind::Bool { default } => default.to_string(),
-                OptionKind::String { default, .. } => default.clone(),
-            }),
+            None => self.default_value(name),
         }
+    }
+
+    pub fn default_value(&self, name: &str) -> Option<String> {
+        Some(match &self.defs.get(name)?.kind {
+            OptionKind::Bool { default } => default.to_string(),
+            OptionKind::String { default, .. } => default.clone(),
+        })
+    }
+
+    /// 盖上一张「选项名 → 值」的表以后的样子；不认识的名字、不合法的布尔值不理。
+    pub fn with(&self, values: &BTreeMap<String, String>) -> OptionSet {
+        let mut out = self.clone();
+        for (k, v) in values {
+            out.set(k, v);
+        }
+        out
+    }
+
+    /// 应用以后该写进选项文件的值：选项文件里的盖上攒着的改动；重置是全部回默认，改动也不要了
+    /// （Iris.reload：先并进去再清空）。`file` 是 [`read_config`] 读到的。
+    pub fn merged(&self, file: &BTreeMap<String, String>, edits: &BTreeMap<String, String>, reset: bool) -> OptionSet {
+        let fresh = OptionSet { defs: self.defs.clone(), changed: BTreeMap::new() };
+        if reset { fresh } else { fresh.with(file).with(edits) }
     }
 
     pub fn flag(&self, name: &str) -> bool {
@@ -414,12 +434,28 @@ fn profile(
     Ok(p)
 }
 
-/// 选项的值对上哪个预设：约束多的先比，没有定义的选项不算。
-pub(crate) fn current_profile(profiles: &[Profile], options: &OptionSet) -> Option<String> {
+/// 选项的值对上哪个预设，和它的下一个、上一个（ProfileSet.scan）。
+pub struct Scan<'a> {
+    pub current: Option<&'a Profile>,
+    /// 没有预设时是 `None`
+    pub next: Option<&'a Profile>,
+    pub previous: Option<&'a Profile>,
+}
+
+/// 约束多的先比（一样多的按写的次序），没有定义的选项不算。一个也对不上时下一个是排最前的，上一个是排最后的。
+pub fn scan<'a>(profiles: &'a [Profile], options: &OptionSet) -> Scan<'a> {
     let mut order: Vec<&Profile> = profiles.iter().collect();
     order.sort_by_key(|p| std::cmp::Reverse(p.values.len()));
-    let hit = |p: &&&Profile| p.values.iter().all(|(k, v)| options.value(k).is_none_or(|now| now == v.text()));
-    order.iter().find(hit).map(|p| p.name.clone())
+    let hit = |p: &&Profile| p.values.iter().all(|(k, v)| options.value(k).is_none_or(|now| now == v.text()));
+    let n = order.len();
+    match order.iter().position(|p| hit(p)) {
+        Some(i) => Scan { current: Some(order[i]), next: Some(order[(i + 1) % n]), previous: Some(order[(i + n - 1) % n]) },
+        None => Scan { current: None, next: order.first().copied(), previous: order.last().copied() },
+    }
+}
+
+pub(crate) fn current_profile(profiles: &[Profile], options: &OptionSet) -> Option<String> {
+    scan(profiles, options).current.map(|p| p.name.clone())
 }
 
 /// 界面布局（OptionMenuContainer.java）。主屏的键是空串。

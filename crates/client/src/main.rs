@@ -589,6 +589,8 @@ struct App {
     inter_play: Option<interaction_play::Play>,
     /// 界面试玩（`--ui-test ui-play:…`）。
     ui_play: Option<ui_play::Play>,
+    /// 光影包选项的视图（`--ui-test shaderpack:options`，见 `shader_view.rs`）走到哪一步。
+    options_play: Option<shader_view::OptionsPlay>,
     /// 五处照原版对齐的试玩（`--ui-test parity:<哪一个>`，见 `parity_play.rs`）。
     parity_play: Option<parity_play::ParityPlay>,
     /// 兼容桥的测试视图（`--ui-test bridge:show`、`bridge-play:*`，见 `bridge_play.rs`）走到哪一步。
@@ -4662,6 +4664,7 @@ impl App {
             self.fx.sounds.tick_music(now, self.options.music_frequency);
         }
         self.ui_play(el);
+        self.options_play_frame(el);
         self.parity_play(el);
         self.ui_sync();
         self.ui_ticks(dt as f64);
@@ -4969,6 +4972,7 @@ impl App {
                     || self.terrain_play.as_ref().is_some_and(|p| p.errors > 0)
                     || !self.terrain_view_ok()
                     || self.shader_switch.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.options_play.as_ref().is_some_and(|p| p.errors > 0)
                     || !self.shader_view_ok(&shot)
                 {
                     std::process::exit(1);
@@ -5526,6 +5530,7 @@ impl App {
                         g.load_lang(&self.options.language);
                     }
                 }
+                Cmd::PackOptions { edits, reset } => self.packs.apply_options(&edits, reset),
                 Cmd::Copy(t) => {
                     if let Some(s) = self.egui_state.as_mut().filter(|_| !t.is_empty()) {
                         s.set_clipboard_text(t);
@@ -7499,6 +7504,7 @@ fn main() {
         shader_switch: None,
         inter_play: None,
         ui_play: None,
+        options_play: None,
         parity_play: None,
         home_open: None,
         jitter_index: 0,
