@@ -191,6 +191,8 @@ mod scenario_game_authority_trace;
 #[cfg(test)]
 mod scenario_menu_actions_trace;
 #[cfg(test)]
+mod scenario_game_tick_trace;
+#[cfg(test)]
 mod scenario_menu_actions;
 mod modkeys;
 mod sound;
