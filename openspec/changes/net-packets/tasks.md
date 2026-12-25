@@ -23,5 +23,5 @@
 
 - [x] 3.1 `protocol_bench` 里加游戏包的编码解码速度，记 `bench.md`。跑前写 `e2e.lock`，跑完删。
 - [x] 3.2 自查记 `review.md`（开头放场景对照表），`debt.md`（没做的包的清单、不压缩的移动包），`README.md` 不用改。
-- [ ] 3.3 合 origin/main；推分支跑 CI；本机 `cargo test -p protocol -j 6`。两半在同一个提交通过。
-- [ ] 3.4 拿 `merge.lock`，归档，合回 main，推，删分支，放锁；写 `demo\net-packets收尾说明.md`，留言板一行；补跑一轮客户端 `--bench` 和 main 对照。
+- [x] 3.3 合 origin/main；推分支跑 CI；本机 `cargo test -p protocol -j 6`。两半在同一个提交通过。
+- [x] 3.4 拿 `merge.lock`，归档，合回 main，推，删分支，放锁；写 `demo\net-packets收尾说明.md`，留言板一行；补跑一轮客户端 `--bench` 和 main 对照。
