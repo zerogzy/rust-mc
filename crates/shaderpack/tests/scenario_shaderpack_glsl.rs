@@ -1166,7 +1166,8 @@ void main() {
     let csh = "#version 430 compatibility
 layout(local_size_x = 8, local_size_y = 8) in;
 const ivec3 workGroups = ivec3(1, 1, 1);
-void main() {}
+layout(rgba16f) uniform image2D voxels;
+void main() { imageStore(voxels, ivec2(0), vec4(1.0)); }
 ";
     let ssbo = frag(
         "430 compatibility",
@@ -1194,7 +1195,7 @@ void main() {}
     ];
     let t = shaderpack::translate(&load(&files));
     for (path, feature) in
-        [("gbuffers_terrain", "几何着色器"), ("composite1", "计算着色器"), ("composite2", "SSBO"), ("composite3", "自定义图像")]
+        [("gbuffers_terrain", "几何着色器"), ("composite2", "SSBO"), ("composite3", "自定义图像")]
     {
         match t.programs.get(path) {
             Some(Outcome::Unsupported(v)) => {
@@ -1203,6 +1204,8 @@ void main() {}
             o => panic!("{path} 应该标成不支持，得到 {o:?}"),
         }
     }
+    let why = t.computes["composite1"].as_ref().expect_err("自定义图像应该不支持");
+    assert!(why.contains("不支持") && why.contains("自定义图像 voxels") && why.contains("composite1.csh"), "{why}");
     let p = prog(&t, "composite");
     p.check(&p.draw(&Run::default()), 0, [0.25, 0.75, 0.0, 1.0]);
 }

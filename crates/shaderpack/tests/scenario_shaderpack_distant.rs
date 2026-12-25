@@ -154,3 +154,142 @@ fn a_pack_may_define_the_fallback_uniforms_itself() {
     assert_eq!(v.get("frameTime"), Some(Value::Float(0.5)));
     assert!(pack.warnings.iter().any(|w| w.contains("frameTime")) && !pack.warnings.iter().any(|w| w.contains("timeAngle")), "{:?}", pack.warnings);
 }
+
+// ───────────────────────── 计算着色器 ─────────────────────────
+
+/// 往 `image` 里写一个颜色；`more` 是另外的声明。
+fn csh(image: &str, more: &str) -> String {
+    format!(
+        "#version 430 compatibility
+layout(local_size_x = 8, local_size_y = 8) in;
+{more}
+layout(rgba8) uniform image2D {image};
+void main() {{ imageStore({image}, ivec2(gl_GlobalInvocationID.xy), vec4(1.0)); }}
+"
+    )
+}
+
+/// 先后和组数
+#[test]
+fn computes_run_before_their_fullscreen_program() {
+    let half = csh("colorimg3", "const vec2 workGroupsRender = vec2(0.5, 0.5);");
+    let files = [
+        ("deferred2_a.csh", half.as_str()),
+        ("deferred2.csh", &half),
+        ("deferred2.vsh", VSH),
+        ("deferred2.fsh", FSH),
+    ];
+    let (p, t) = planned(&with(&files), &Env::default());
+    assert_eq!(p.deferred.len(), 1);
+    assert!(p.deferred[0].draw);
+    assert_eq!(p.deferred[0].computes, ["deferred2", "deferred2_a"]);
+    for c in &p.deferred[0].computes {
+        assert_eq!(t.computes[c].as_ref().unwrap().dispatch([1601, 900]), [101, 57, 1]);
+    }
+    // 没写的按整个画面，写死的照写的
+    let (whole, fixed) = (csh("colorimg3", ""), csh("colorimg3", "const ivec3 workGroups = ivec3(3, 2, 1);"));
+    let (_, t) = planned(&with(&[("deferred.csh", &whole), ("deferred1.csh", &fixed)]), &Env::default());
+    assert_eq!(t.computes["deferred"].as_ref().unwrap().dispatch([1601, 900]), [201, 113, 1]);
+    assert_eq!(t.computes["deferred1"].as_ref().unwrap().dispatch([1601, 900]), [3, 2, 1]);
+}
+
+/// 只有计算的自成一遍，读写正在读的那一张，不翻目标。
+#[test]
+fn a_compute_only_pass_flips_nothing() {
+    let write = "#version 330 compatibility
+/* RENDERTARGETS:3 */
+void main() { gl_FragData[0] = vec4(1.0); }
+";
+    let c = csh("colorimg3", "");
+    let files = [("deferred.vsh", VSH), ("deferred.fsh", write), ("deferred1.csh", &c), ("deferred2.vsh", VSH), ("deferred2.fsh", write)];
+    let (p, _) = planned(&with(&files), &Env::default());
+    let got: Vec<_> = p.deferred.iter().map(|x| (x.program.as_str(), x.draw, x.writes.len(), x.reads.contains(&3))).collect();
+    assert_eq!(got, [("deferred", true, 1, false), ("deferred1", false, 0, true), ("deferred2", true, 1, true)]);
+    // 只有图像用到的目标也要建
+    let c = csh("colorimg9", "");
+    let (p, _) = planned(&with(&[("prepare.csh", &c)]), &Env::default());
+    assert!(p.targets.contains_key(&9));
+}
+
+/// `setup` 只跑一次，`shadow` 每帧在画阴影之前；关了阴影就没有。
+#[test]
+fn setup_and_shadow_computes_have_their_own_place() {
+    let (a, b) = (csh("colorimg5", "const ivec3 workGroups = ivec3(1, 1, 1);"), csh("shadowcolorimg1", ""));
+    let files = [("setup.csh", a.as_str()), ("shadow.csh", &b)];
+    let (p, _) = planned(&with(&files), &Env::default());
+    assert_eq!(p.setup[0].computes, ["setup"]);
+    assert_eq!(p.shadow_first[0].computes, ["shadow"]);
+    assert!(p.shadow_targets.contains_key(&1) && p.targets.contains_key(&5));
+    let off = [files.as_slice(), &[("shaders.properties", "shadow.enabled=false")]].concat();
+    let (p, _) = planned(&with(&off), &Env::default());
+    assert!(p.shadow_first.is_empty());
+}
+
+/// 一个计算用到不支持的，只跳过它，写日志；同一个程序别的照跑。
+#[test]
+fn an_unsupported_compute_is_skipped_alone() {
+    let (good, bad) = (csh("colorimg3", ""), csh("voxels", ""));
+    let files = [("composite.csh", bad.as_str()), ("composite_a.csh", &good), ("composite.vsh", VSH), ("composite.fsh", FSH)];
+    let (p, _) = planned(&with(&files), &Env::default());
+    assert_eq!(p.composite[0].computes, ["composite_a"]);
+    assert!(p.composite[0].draw);
+    assert_eq!(p.notes.iter().filter(|n| n.contains("composite") && n.contains("自定义图像 voxels")).count(), 1, "{:?}", p.notes);
+}
+
+/// 图像的格式照目标实际的，不照包写的；整数和小数对不上的报错。
+#[test]
+fn image_formats_follow_the_target() {
+    let fsh = "#version 330 compatibility
+/*
+const int colortex3Format = RGBA16F;
+const int colortex4Format = R32UI;
+*/
+void main() { gl_FragData[0] = vec4(1.0); }
+";
+    let (a, b) = (csh("colorimg3", ""), csh("colorimg4", ""));
+    let (_, t) = planned(&with(&[("composite.vsh", VSH), ("composite.fsh", fsh), ("composite.csh", &a), ("composite_a.csh", &b)]), &Env::default());
+    let c = t.computes["composite"].as_ref().unwrap();
+    assert!(c.glsl.contains("rgba16f") && !c.glsl.contains("rgba8"), "{}", c.glsl);
+    assert!(t.computes["composite_a"].as_ref().is_err_and(|e| e.contains("colorimg4")), "{:?}", t.computes["composite_a"]);
+}
+
+/// 各种写法：共享的二维数组、屏障、图像当参数、内置量。
+#[test]
+fn compute_features_translate() {
+    let text = "#version 430 compatibility
+layout(local_size_x = 4, local_size_y = 4) in;
+shared vec4 cells[4][4];
+shared float total;
+layout(rgba8) uniform image2D colorimg3;
+uniform sampler2D depthtex0;
+uniform sampler2D colortex1;
+uniform float viewWidth;
+vec4 pick(readonly image2D from, ivec2 at) { return imageLoad(from, clamp(at, ivec2(0), imageSize(from) - 1)); }
+void main() {
+    uvec2 me = gl_LocalInvocationID.xy;
+    cells[me.y][me.x] = pick(colorimg3, ivec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy + me));
+    memoryBarrierShared();
+    barrier();
+    if (gl_LocalInvocationIndex == 0u) {
+        for (int i = 0; i < 16; i++) { total += cells[i / 4][i % 4].x; }
+        groupMemoryBarrier();
+    }
+    barrier();
+    vec4 c = texture(colortex1, vec2(me) / viewWidth) + texelFetch(depthtex0, ivec2(me), 0);
+    imageStore(colorimg3, ivec2(gl_GlobalInvocationID.xy), c * total * float(gl_NumWorkGroups.x));
+}
+";
+    let (p, t) = planned(&with(&[("composite.csh", text)]), &Env::default());
+    let c = t.computes["composite"].as_ref().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(p.composite[0].computes, ["composite"]);
+    assert_eq!((c.local, c.samplers.len(), c.images.len()), ([4, 4, 1], 2, 1));
+    // 图像接在采样器后面，不撞
+    assert_eq!(c.images[0].binding, 4);
+    // 两种屏障各在：OpControlBarrier（224）两个，OpMemoryBarrier（225）在函数里一个
+    let (mut at, mut ops) = (5, BTreeMap::new());
+    while at < c.code.len() {
+        *ops.entry(c.code[at] & 0xffff).or_insert(0) += 1;
+        at += (c.code[at] >> 16).max(1) as usize;
+    }
+    assert_eq!((ops.get(&224), ops.get(&225)), (Some(&2), Some(&1)));
+}

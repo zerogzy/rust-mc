@@ -65,6 +65,31 @@ pub struct SamplerUse {
     pub ty: SamplerTy,
 }
 
+/// 计算着色器直接读写的图像：`colorimgN`、`shadowcolorimgN`。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImageUse {
+    pub name: String,
+    pub kind: Scalar,
+}
+
+/// `colorimg3` → (不是阴影的, 3)，`shadowcolorimg1` → (阴影的, 1)。
+pub fn image_target(name: &str) -> Option<(bool, u32)> {
+    let (shadow, n, most) = match name.strip_prefix("shadowcolorimg") {
+        Some(n) => (true, n, 8),
+        None => (false, name.strip_prefix("colorimg")?, crate::directives::MAX_COLOR_BUFFERS),
+    };
+    n.parse().ok().filter(|n| *n < most).map(|n| (shadow, n))
+}
+
+/// 计算着色器自己写的 `workGroups`、`workGroupsRender`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Compute {
+    /// 一组多大
+    pub local: [u32; 3],
+    pub fixed: Option<[u32; 3]>,
+    pub relative: Option<[f32; 2]>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Gather {
     pub sampler: u32,
@@ -106,6 +131,12 @@ pub struct Module {
     pub init: Vec<St>,
     pub main: String,
     pub samplers: Vec<SamplerUse>,
+    pub images: Vec<ImageUse>,
+    /// `shared` 的变量
+    pub shared: Vec<VarId>,
+    /// 用到了 `memoryBarrier` 一类
+    pub memory: bool,
+    pub compute: Compute,
     pub gathers: Vec<Gather>,
     /// 用到的顶点输入，`VERTEX_INPUTS` 的下标
     pub inputs: BTreeSet<usize>,
@@ -132,7 +163,11 @@ pub struct Module {
 enum Binding {
     Var(VarId),
     Sampler(u32),
+    Image(u32),
 }
+
+/// 函数配具体的采样器、图像时，图像的编号加上这一位。
+const IMAGE: u32 = 1 << 31;
 
 /// 名字指的全局的东西。
 #[derive(Clone, Copy)]
@@ -229,6 +264,9 @@ pub fn lower(unit: &Unit, setup: &Setup) -> Res<Module> {
     }
     if setup.stage == Stage::Geometry {
         l.m.primitive = Some(l.primitive()?);
+    }
+    if setup.stage == Stage::Compute {
+        l.m.compute = l.compute()?;
     }
     let end = unit.functions.last().map_or(0, |f| f.pos);
     let main = l.funcs.get("main").and_then(|v| v.iter().copied().find(|i| unit.functions[*i].params.is_empty()));
@@ -393,7 +431,7 @@ impl Lower<'_> {
             return;
         }
         for o in done {
-            if o.value().is_none() && !matches!(o.kind, ExKind::Sampler(_)) {
+            if o.value().is_none() && !matches!(o.kind, ExKind::Sampler(_) | ExKind::Image(_)) {
                 *o = self.spill(o.clone());
             }
         }
@@ -532,7 +570,13 @@ impl Lower<'_> {
         if let Some(i) = self.structs.get(&t.name).copied() {
             return Ok(Ty::Struct(self.deeper(t.pos, |l| l.struct_type(i))?));
         }
-        match Ty::builtin(&t.name) {
+        let kind = match &*t.name {
+            "image2D" => Some(Scalar::Float),
+            "iimage2D" => Some(Scalar::Int),
+            "uimage2D" => Some(Scalar::Uint),
+            _ => None,
+        };
+        match kind.filter(|_| self.setup.stage == Stage::Compute).map(Ty::Image).or_else(|| Ty::builtin(&t.name)) {
             Some(t) => Ok(t),
             None if t.name.contains("image") => unsupported(t.pos, "自定义图像"),
             None => unsupported(t.pos, format!("类型 {}", t.name)),
@@ -640,6 +684,7 @@ impl Lower<'_> {
         match local {
             Some(Binding::Var(v)) => return Ok(self.read(v)),
             Some(Binding::Sampler(s)) => return Ok(Ex { ty: Ty::Sampler(self.m.samplers[s as usize].ty), kind: ExKind::Sampler(s) }),
+            Some(Binding::Image(i)) => return Ok(Ex { ty: Ty::Image(self.m.images[i as usize].kind), kind: ExKind::Image(i) }),
             None => {}
         }
         // `gl_` 开头的重新声明不管
@@ -700,6 +745,15 @@ impl Lower<'_> {
         let var = &g.var;
         let e = match g.quals.storage {
             Storage::Uniform => self.uniform(var)?,
+            Storage::Shared if self.setup.stage == Stage::Compute => {
+                let ty = self.ty(&var.ty)?;
+                let v = self.new_var(name, ty, false);
+                self.m.shared.push(v);
+                self.var(v)
+            }
+            Storage::In | Storage::Out | Storage::Varying | Storage::Attribute if self.setup.stage == Stage::Compute => {
+                return fail(pos, format!("计算着色器里不能有输入输出 {name}"));
+            }
             Storage::Buffer | Storage::Shared => return unsupported(pos, format!("SSBO {name}")),
             Storage::Attribute | Storage::In if vertex => {
                 let ty = self.ty(&var.ty)?;
@@ -802,6 +856,27 @@ impl Lower<'_> {
         }
     }
 
+    /// 组的大小和组数（ComputeDirectiveParser.java）。
+    fn compute(&mut self) -> Res<Compute> {
+        let unit = self.unit;
+        let mut c = Compute { local: [1; 3], ..Compute::default() };
+        for (key, value) in unit.layouts.iter().filter(|q| q.storage == Storage::In).flat_map(|q| &q.layout) {
+            if let (Some(i), Some(e)) = (["local_size_x", "local_size_y", "local_size_z"].iter().position(|k| *k == &**key), value) {
+                c.local[i] = self.whole(e)?.max(1);
+            }
+        }
+        for name in ["workGroups", "workGroupsRender"] {
+            let Some(g) = unit.globals.iter().find(|g| *g.var.name == *name && g.quals.is_const) else { continue };
+            let e = self.find(&g.var.name, g.var.pos)?;
+            match (name, &e.ty, e.value()) {
+                ("workGroups", Ty::Vec(Scalar::Int, 3), Some(v)) => c.fixed = Some([0, 1, 2].map(|i| v[i].int().clamp(0, u32::MAX as i64) as u32)),
+                ("workGroupsRender", Ty::Vec(Scalar::Float, 2), Some(v)) => c.relative = Some([v[0].f(), v[1].f()]),
+                _ => return fail(g.var.pos, format!("{name} 的写法不对")),
+            }
+        }
+        Ok(c)
+    }
+
     /// 几何着色器的输入没写长度的，按收几个顶点。
     fn varying_ty(&mut self, t: &TypeRef, q: &Qualifiers) -> Res<Ty> {
         match &self.m.primitive {
@@ -895,6 +970,14 @@ impl Lower<'_> {
             // 照 CommonTransformer 的 getGtextureRenameTargets；全屏程序里 gcolor 就是 colortex0，不改
             let main = name == "texture" || (name == "gcolor" && self.setup.family != Family::Fullscreen);
             return Ok(self.sampler(if main { "gtexture" } else { name }, s));
+        }
+        if let Ty::Image(kind) = ty {
+            if image_target(name).is_none() {
+                return unsupported(var.pos, format!("自定义图像 {name}"));
+            }
+            let u = ImageUse { name: name.into(), kind };
+            self.m.images.push(u);
+            return Ok(Ex { ty, kind: ExKind::Image(self.m.images.len() as u32 - 1) });
         }
         let default = init.filter(|i| i.value().is_some()).unwrap_or_else(|| Ex::zero(&ty));
         let given = if let Some(t) = self.setup.custom.get(name) {
@@ -1014,6 +1097,16 @@ impl Lower<'_> {
         }
         if let Some(n) = name.strip_prefix("iris_frame_") {
             return Ok(crate::uniforms::find(n).and_then(|u| Some(self.frame(n, Ty::builtin(u.ty)?))));
+        }
+        if self.setup.stage == Stage::Compute {
+            let uvec3 = Ty::Vec(Scalar::Uint, 3);
+            match name {
+                "gl_GlobalInvocationID" | "gl_WorkGroupID" | "gl_LocalInvocationID" | "gl_NumWorkGroups" => return Ok(Some(self.text(name, uvec3))),
+                "gl_LocalInvocationIndex" => return Ok(Some(self.text(name, UINT))),
+                "gl_WorkGroupSize" => return Ok(Some(Ex::constant(uvec3, self.m.compute.local.map(C::U)))),
+                "gl_FragCoord" | "gl_FragDepth" | "gl_FragColor" | "gl_FragData" | "gl_FrontFacing" | "gl_Position" => return Ok(None),
+                _ => {}
+            }
         }
         let float2d = SamplerTy { dim: 2, array: false, shadow: false, kind: Scalar::Float };
         match name {
@@ -1448,7 +1541,7 @@ impl Lower<'_> {
                 let v = Self::call(Ty::Vec(Scalar::Bool, *n), each, vec![a, b]);
                 return Ok(Self::call(super::types::BOOL, if op == "==" { "all" } else { "any" }, vec![v]));
             }
-            Ty::Void | Ty::Sampler(_) => return fail(pos, format!("{} 不能比较", ty.glsl())),
+            Ty::Void | Ty::Sampler(_) | Ty::Image(_) => return fail(pos, format!("{} 不能比较", ty.glsl())),
             _ => {}
         }
         // 矩阵、数组、结构体逐个比
@@ -1610,7 +1703,7 @@ impl Lower<'_> {
                 }
                 Ok(Self::make(ty.clone(), flat.chunks(*r as usize).map(|c| Self::make(column.clone(), c.to_vec())).collect()))
             }
-            Ty::Void | Ty::Sampler(_) => wrong(),
+            Ty::Void | Ty::Sampler(_) | Ty::Image(_) => wrong(),
         }
     }
 
@@ -1776,14 +1869,59 @@ impl Lower<'_> {
             self.store(&to, whole.clone(), pos)?;
             return Ok(Self::binary_ex(x.ty.clone(), "-", x, whole));
         }
-        if name.starts_with("image") {
+        let compute = self.setup.stage == Stage::Compute;
+        if name.starts_with("image") && !compute {
             return unsupported(pos, "自定义图像");
         }
         let args = self.many(&args.iter().collect::<Vec<_>>())?;
+        if compute && let Some(e) = self.compute_call(name, &args, pos)? {
+            return Ok(e);
+        }
         if let Some(e) = self.texture_call(name, &args, pos)? {
             return Ok(e);
         }
         self.math(name, args, pos)
+    }
+
+    /// 只有计算着色器里有的函数：读写图像、屏障。
+    fn compute_call(&mut self, name: &str, args: &[Ex], pos: Pos) -> Res<Option<Ex>> {
+        let done = Ex { ty: Ty::Void, kind: ExKind::Const([].into()) };
+        let f = match (name, args.len()) {
+            ("barrier", 0) => "barrier",
+            ("memoryBarrier" | "memoryBarrierShared" | "memoryBarrierImage" | "memoryBarrierBuffer" | "groupMemoryBarrier", 0) => {
+                self.m.memory = true;
+                "iris_memory"
+            }
+            ("imageLoad" | "imageStore" | "imageSize", _) => {
+                let Some((Ex { ty: Ty::Image(kind), .. }, rest)) = args.split_first() else {
+                    return fail(pos, format!("{name} 的第一个参数要是图像"));
+                };
+                let texel = Ty::Vec(*kind, 4);
+                let at = |e: &Ex| match e.ty.parts() {
+                    Some((Scalar::Int | Scalar::Uint, 2)) => Ok(Self::cast(e.clone(), Scalar::Int, 2)),
+                    _ => fail(pos, format!("{name} 的坐标类型 {} 不对", e.ty.glsl())),
+                };
+                let image = args[0].clone();
+                let (ty, f, list) = match (name, rest) {
+                    ("imageSize", []) => (Ty::Vec(Scalar::Int, 2), "imageSize", vec![image]),
+                    ("imageLoad", [p]) => (texel, "imageLoad", vec![image, at(p)?]),
+                    ("imageStore", [p, v]) => {
+                        let v = self.coerce(v.clone(), &texel, pos)?;
+                        let e = Ex { ty: Ty::Void, kind: ExKind::Builtin("imageStore", vec![image, at(p)?, v]) };
+                        self.ctx.impure = true;
+                        self.emit(St::Expr(e));
+                        return Ok(Some(done));
+                    }
+                    _ => return fail(pos, format!("{name} 的参数不对")),
+                };
+                return Ok(Some(Ex { ty, kind: ExKind::Builtin(f, list) }));
+            }
+            _ if name.starts_with("image") || name.starts_with("atomic") => return unsupported(pos, format!("函数 {name}")),
+            _ => return Ok(None),
+        };
+        self.ctx.impure = true;
+        self.emit(St::Expr(Ex { ty: Ty::Void, kind: ExKind::Builtin(f, vec![]) }));
+        Ok(Some(done))
     }
 
     /// 参数和形参差几次转换；对不上给 `None`。`out` 的方向反过来。
@@ -1864,6 +2002,7 @@ impl Lower<'_> {
             match target {
                 None => match v.kind {
                     ExKind::Sampler(s) => samplers.push(s),
+                    ExKind::Image(i) => samplers.push(i | IMAGE),
                     _ => values.push(v),
                 },
                 Some(to) => {
@@ -1935,8 +2074,9 @@ impl Lower<'_> {
         let mut samplers = samplers.iter();
         for p in &f.params {
             let ty = self.ty(&p.ty)?;
-            let bind = if let Ty::Sampler(_) = ty {
+            let bind = if let Ty::Sampler(_) | Ty::Image(_) = ty {
                 match samplers.next() {
+                    Some(s) if s & IMAGE != 0 => Binding::Image(s & !IMAGE),
                     Some(s) => Binding::Sampler(*s),
                     None => return fail(f.pos, "采样器参数对不上"),
                 }
@@ -2355,7 +2495,7 @@ impl Lower<'_> {
                     let id = match init {
                         Some(e) if *is_const && e.value().is_some() => self.constant(&v.name, e),
                         init => {
-                            if matches!(ty, Ty::Void | Ty::Sampler(_)) {
+                            if matches!(ty, Ty::Void | Ty::Sampler(_) | Ty::Image(_)) {
                                 return fail(v.pos, format!("不能声明 {} 的变量", ty.glsl()));
                             }
                             let id = self.new_var(&v.name, ty, true);

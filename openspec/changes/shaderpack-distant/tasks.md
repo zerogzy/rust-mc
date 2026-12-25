@@ -19,9 +19,9 @@
 
 ## 3. 计算着色器
 
-- [ ] 3.1 翻译（D7）。测试：`scenario_shaderpack_distant`、试点包的 `deferred4`、`deferred8`
-- [ ] 3.2 规划：先后、组数、读哪张
-- [ ] 3.3 建管线、绑定、派发；测试包加一个计算着色器和像素断言
+- [x] 3.1 翻译（D7）。测试：`scenario_shaderpack_distant`、试点包的 `deferred4`、`deferred8`
+- [x] 3.2 规划：先后、组数、读哪张
+- [x] 3.3 建管线、绑定、派发；测试包加一个计算着色器和像素断言
 
 ## 4. 四个包
 

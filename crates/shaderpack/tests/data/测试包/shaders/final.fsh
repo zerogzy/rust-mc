@@ -2,6 +2,7 @@
 uniform sampler2D colortex0;
 uniform sampler2D colortex4;
 uniform sampler2D colortex5;
+uniform sampler2D colortex6;
 uniform sampler2D depthtex0;
 uniform sampler2D shadowtex1;
 uniform int worldTime;
@@ -23,9 +24,9 @@ void main() {
         if (d < far * 0.5 || d > float(dhRenderDistance) * 1.2) { c = vec3(1.0, 0.0, 0.0); }
         else if (sea && texture2D(dhDepthTex1, uv).r < z) { c = vec3(1.0, 1.0, 0.0); }
     }
-    // 最下面一条（画面高的十分之一）是六个色块，从左到右
+    // 最下面一条（画面高的十分之一）是七个色块，从左到右
     if (uv.y < 0.1) {
-        int i = int(uv.x * 6.0);
+        int i = int(uv.x * 7.0);
         // 0：prepare、deferred、composite 依次写，应当是 (1, 0.5, 0.25)
         if (i == 0) { c = texture2D(colortex4, vec2(0.5)).rgb; }
         // 1：不清除的目标累加到 1，应当是红
@@ -38,6 +39,8 @@ void main() {
         if (i == 4) { c = texture2D(shadowtex1, vec2(0.5)).r < 1.0 ? vec3(1.0, 1.0, 0.0) : vec3(0.0); }
         // 5：恒定的青，说明走到了 final
         if (i == 5) { c = vec3(0.0, 1.0, 1.0); }
+        // 6：两个计算着色器、composite 依次写，看右上角（最后一组），应当是 (0.5, 1, 0.25)
+        if (i == 6) { c = texture2D(colortex6, vec2(0.999)).rgb; }
     }
     gl_FragColor = vec4(c, 1.0);
 }

@@ -5,6 +5,7 @@ use super::{ADD, FullPass, PackSource, TRANSLUCENT, compiled, entity, sky, stem}
 use ash::vk;
 use shaderpack::BlendMode;
 use shaderpack::plan::Geometry;
+use shaderpack::translate::TranslatedCompute;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -19,8 +20,8 @@ pub struct Draw {
 
 pub struct Programs {
     pub(super) passes: Vec<FullPass>,
-    /// begin、shadowcomp、prepare、deferred、composite、final 各在 `passes` 里到哪里为止
-    pub(super) ends: [usize; 6],
+    /// begin、shadowcomp、prepare、deferred、composite、final、setup、画阴影之前的，各在 `passes` 里到哪里为止
+    pub(super) ends: [usize; 8],
     pub(super) geometry: BTreeMap<Geometry, Draw>,
     /// 和 [`sky::KINDS`] 对应
     pub(super) sky_draws: Vec<Option<Draw>>,
@@ -35,6 +36,8 @@ pub struct Builder {
     pub(crate) terrain: vk::DescriptorSetLayout,
     /// 渲染器要没了，别建了
     pub(crate) closing: Arc<AtomicBool>,
+    /// 计算着色器一组最大多大、最多多少个
+    pub(crate) most: ([u32; 3], u32),
 }
 
 const QUAD: [(&str, vk::Format, u32); 2] = [("iris_Position", vk::Format::R32G32B32_SFLOAT, 0), ("iris_UV0", vk::Format::R32G32_SFLOAT, 12)];
@@ -46,15 +49,16 @@ impl Builder {
     pub fn build(&self, source: &PackSource, saved: &[u8], threads: usize, stop: &AtomicBool) -> R<Option<(Programs, Vec<u8>)>> {
         use vk::DescriptorType as T;
         let dev = &self.device;
+        let stages = vk::ShaderStageFlags::ALL_GRAPHICS | vk::ShaderStageFlags::COMPUTE;
         let set_layout = |list: &[(u32, T)]| {
             let b: Vec<_> = list
                 .iter()
-                .map(|&(b, t)| vk::DescriptorSetLayoutBinding::default().binding(b).descriptor_type(t).descriptor_count(1).stage_flags(vk::ShaderStageFlags::ALL_GRAPHICS))
+                .map(|&(b, t)| vk::DescriptorSetLayoutBinding::default().binding(b).descriptor_type(t).descriptor_count(1).stage_flags(stages))
                 .collect();
             unsafe { dev.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(&b), None) }
         };
         let layouts = [set_layout(&[(0, T::UNIFORM_BUFFER), (1, T::UNIFORM_BUFFER_DYNAMIC)])?, self.terrain, set_layout(&[(0, T::STORAGE_BUFFER)])?];
-        let (list, ends) = recipes(source, layouts);
+        let (passes, ends, list) = recipes(source, layouts, self.most);
 
         let cache = unsafe { dev.create_pipeline_cache(&vk::PipelineCacheCreateInfo::default().initial_data(saved), None)? };
         let made: Vec<OnceLock<R<Program>>> = list.iter().map(|_| OnceLock::new()).collect();
@@ -65,9 +69,12 @@ impl Builder {
                 s.spawn(|| {
                     while !halted()
                         && let i = next.fetch_add(1, Ordering::Relaxed)
-                        && let Some((_, r)) = list.get(i)
+                        && let Some((_, job)) = list.get(i)
                     {
-                        let _ = made[i].set(Program::new(dev, cache, r));
+                        let _ = made[i].set(match job {
+                            Job::Draw(r) => Program::new(dev, cache, r),
+                            Job::Compute(c) => Program::compute(dev, cache, layouts[0], c),
+                        });
                     }
                 });
             }
@@ -84,7 +91,7 @@ impl Builder {
                 None => whole = false,
             }
         }
-        let mut out = Programs { passes: Vec::new(), ends, geometry: BTreeMap::new(), sky_draws: sky::KINDS.iter().map(|_| None).collect(), layouts };
+        let mut out = Programs { passes, ends, geometry: BTreeMap::new(), sky_draws: sky::KINDS.iter().map(|_| None).collect(), layouts };
         if failed.is_some() || !whole {
             done.iter().for_each(|p| p.destroy(dev));
             out.destroy(dev);
@@ -92,7 +99,8 @@ impl Builder {
         }
         for ((what, _), program) in list.into_iter().zip(done) {
             match what {
-                What::Pass(pass) => out.passes.push(FullPass { pass, program }),
+                What::Pass(i) => out.passes[i].program = Some(program),
+                What::Compute(i, key) => out.passes[i].computes.push((key, program)),
                 What::Geometry(g, writes, alpha) => drop(out.geometry.insert(g, Draw { program, writes, alpha })),
                 What::Sky(k, writes, alpha) => out.sky_draws[k] = Some(Draw { program, writes, alpha }),
             }
@@ -109,23 +117,48 @@ impl Builder {
 }
 
 enum What {
-    Pass(shaderpack::plan::Pass),
+    /// 第几遍的全屏程序
+    Pass(usize),
+    /// 第几遍的计算着色器，[`shaderpack::Translated::computes`] 的键；同一遍的按先后排
+    Compute(usize, String),
     Geometry(Geometry, Vec<u32>, f32),
     Sky(usize, Vec<u32>, f32),
 }
 
-/// 要建的全部管线，全屏程序在前、按先后排。
-fn recipes(source: &PackSource, layouts: [vk::DescriptorSetLayout; 3]) -> (Vec<(What, Recipe<'_>)>, [usize; 6]) {
+enum Job<'a> {
+    Draw(Recipe<'a>),
+    Compute(&'a TranslatedCompute),
+}
+
+/// 全屏的各遍（还没有管线）、[`Programs::ends`]、要建的全部管线。
+type Recipes<'a> = (Vec<FullPass>, [usize; 8], Vec<(What, Job<'a>)>);
+
+fn recipes(source: &PackSource, layouts: [vk::DescriptorSetLayout; 3], most: ([u32; 3], u32)) -> Recipes<'_> {
     let plan = &source.plan;
     let props = &source.properties;
     let formats: BTreeMap<u32, Format> = plan.targets.iter().map(|(n, t)| (*n, build::format(&t.format))).collect();
     let shadow_formats: BTreeMap<u32, Format> = plan.shadow_targets.iter().map(|(n, t)| (*n, build::format(&t.format))).collect();
     let mut out = Vec::new();
-    let mut ends = [0; 6];
+    let mut passes: Vec<FullPass> = Vec::new();
+    let mut ends = [0; 8];
     let last: Vec<_> = plan.last.iter().cloned().collect();
-    for (k, stage) in [&plan.begin, &plan.shadowcomp, &plan.prepare, &plan.deferred, &plan.composite, &last].into_iter().enumerate() {
+    let stages = [&plan.begin, &plan.shadowcomp, &plan.prepare, &plan.deferred, &plan.composite, &last, &plan.setup, &plan.shadow_first];
+    for (k, stage) in stages.into_iter().enumerate() {
         let formats = if k == 1 { &shadow_formats } else { &formats };
         for pass in stage {
+            let i = passes.len();
+            passes.push(FullPass { pass: pass.clone(), program: None, computes: Vec::new() });
+            for key in &pass.computes {
+                let Some(Ok(c)) = source.translated.computes.get(key) else { continue };
+                if (0..3).any(|i| c.local[i] > most.0[i]) || c.local.iter().map(|n| *n as u64).product::<u64>() > most.1 as u64 {
+                    eprintln!("光影包：跳过计算着色器 {key}：一组 {:?} 超过显卡的上限 {most:?}", c.local);
+                    continue;
+                }
+                out.push((What::Compute(i, key.clone()), Job::Compute(c)));
+            }
+            if !pass.draw {
+                continue;
+            }
             let mut targets: Vec<_> =
                 pass.writes.iter().map(|w| (formats[&w.target], pass.buffer_blend.get(&w.target).copied().or(pass.blend).flatten())).collect();
             if k == 5 {
@@ -133,9 +166,9 @@ fn recipes(source: &PackSource, layouts: [vk::DescriptorSetLayout; 3]) -> (Vec<(
             }
             let program = compiled(&source.translated, &pass.program);
             let recipe = Recipe { program, vertices: Vertices::Buffer(20, &QUAD), layouts, targets, depth: None, cull: vk::CullModeFlags::NONE };
-            out.push((What::Pass(pass.clone()), recipe));
+            out.push((What::Pass(i), Job::Draw(recipe)));
         }
-        ends[k] = out.len();
+        ends[k] = passes.len();
     }
 
     let blend = |name: &str, n: &u32, default: Option<BlendMode>| {
@@ -175,7 +208,7 @@ fn recipes(source: &PackSource, layouts: [vk::DescriptorSetLayout; 3]) -> (Vec<(
             Water | ShadowWater => 0.0001,
             _ => 0.1,
         };
-        out.push((What::Geometry(g, writes, props.alpha_test.get(name).map_or(alpha, |a| a.reference)), recipe));
+        out.push((What::Geometry(g, writes, props.alpha_test.get(name).map_or(alpha, |a| a.reference)), Job::Draw(recipe)));
     }
     // 天空：一个程序按混合方式分几条管线
     for (k, kind) in sky::KINDS.into_iter().enumerate() {
@@ -196,14 +229,14 @@ fn recipes(source: &PackSource, layouts: [vk::DescriptorSetLayout; 3]) -> (Vec<(
             depth: None,
             cull: vk::CullModeFlags::NONE,
         };
-        out.push((What::Sky(k, writes, props.alpha_test.get(name).map_or(-1.0, |a| a.reference)), recipe));
+        out.push((What::Sky(k, writes, props.alpha_test.get(name).map_or(-1.0, |a| a.reference)), Job::Draw(recipe)));
     }
-    (out, ends)
+    (passes, ends, out)
 }
 
 impl Programs {
     pub(super) fn all(&self) -> impl Iterator<Item = &Program> {
-        self.passes.iter().map(|p| &p.program).chain(self.geometry.values().chain(self.sky_draws.iter().flatten()).map(|g| &g.program))
+        self.passes.iter().flat_map(|p| p.program.iter().chain(p.computes.iter().map(|c| &c.1))).chain(self.geometry.values().chain(self.sky_draws.iter().flatten()).map(|g| &g.program))
     }
 
     /// 没交给 [`super::PackRenderer`] 的要自己销毁。
