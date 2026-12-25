@@ -307,6 +307,15 @@ fn finish(pack: &Pack, p: &Program, r: &Ready, frame: &BlockLayout, shaderc: Opt
     };
     let kept: BTreeSet<u32> = outputs.iter().map(|o| o.location).collect();
     let raw = r.geometry.is_some();
+    let distant = family(&p.name) == Family::Distant;
+    if distant && raw {
+        return Err(Outcome::Unsupported(vec!["远景程序的几何着色器".into()]));
+    }
+    // 最后一个位置留给分圈用的
+    if distant && r.links.len() > 31 {
+        return Err(Outcome::Error(format!("远景程序的阶段之间传的量要 {} 个位置，最多 31", r.links.len())));
+    }
+    let ring = distant;
     // 开了调试开关时全部阶段都用 shaderc
     let every = shaderc.filter(|s| s.every);
     let text = |m: &Module, stage: Stage, pull: Option<print::Pull>| {
@@ -316,7 +325,7 @@ fn finish(pack: &Pack, p: &Program, r: &Ready, frame: &BlockLayout, shaderc: Opt
             _ => (if raw { &r.emits } else { &r.links }, &[]),
         };
         let shaderc = every.is_some() || stage == Stage::Geometry;
-        print(m, &print::Target { stage, from, to, shaderc, frame, samplers: &r.samplers, shadow, outputs: &kept, alpha_test, raw, pull })
+        print(m, &print::Target { stage, from, to, shaderc, frame, samplers: &r.samplers, shadow, outputs: &kept, alpha_test, raw, pull, ring: ring && stage == Stage::Fragment })
     };
     let build = |glsl: &str, stage: Stage, m: &Module| match (stage, every, shaderc) {
         (Stage::Geometry, _, Some(s)) | (_, Some(s), _) => s.compile(glsl, stage),
@@ -339,7 +348,7 @@ fn finish(pack: &Pack, p: &Program, r: &Ready, frame: &BlockLayout, shaderc: Opt
     };
     let terrain = (family(&p.name) != Family::Fullscreen).then(|| {
         let ao_level = pack.sets.get(&p.dir).map_or(1.0, |s| s.directives.ambient_occlusion_level);
-        let pull = print::Pull { separate_ao: pack.properties.flag("separateAo", false), ao_level };
+        let pull = print::Pull { separate_ao: pack.properties.flag("separateAo", false), ao_level, distant };
         build(&text(v, Stage::Vertex, Some(pull)), Stage::Vertex, v)
     });
     let union = |of: &dyn Fn(&Module) -> Vec<String>| r.halves().flat_map(of).collect::<BTreeSet<_>>();

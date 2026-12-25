@@ -4,10 +4,10 @@
 
 ## 1. 翻译和规划
 
-- [ ] 1.1 `dh*` 的取值照 Iris 改准，近平面在有空缺时取 1（D5）。测试：`cargo test -p shaderpack --lib`，「远平面」
-- [ ] 1.2 远景的取数分支、材质编号位、水的区分（D2、D4）。测试：`scenario_shaderpack_distant`，两个试点包的 `dh_*` 都编得过
-- [ ] 1.3 片元里逐像素分圈（D3）
-- [ ] 1.4 规划加远景：没有 `dh_terrain`、阴影开关、`DISTANT_HORIZONS`。测试：`scenario_shaderpack_distant` 对应场景
+- [x] 1.1 `dh*` 的取值照 Iris 改准，近平面在有空缺时取 1（D5）。测试：`cargo test -p shaderpack --lib`，「远平面」
+- [x] 1.2 远景的取数分支、材质编号位、水的区分（D2、D4）。测试：`scenario_shaderpack_distant`，两个试点包的 `dh_*` 都编得过
+- [x] 1.3 片元里逐像素分圈（D3）
+- [x] 1.4 规划加远景：没有 `dh_terrain`、阴影开关、`DISTANT_HORIZONS`。测试：`scenario_shaderpack_distant` 对应场景
 
 ## 2. 画远景
 

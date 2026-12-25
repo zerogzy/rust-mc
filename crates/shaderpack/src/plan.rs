@@ -191,7 +191,7 @@ pub struct FramePlan {
 /// 粒子看 `particles.ordering`，没写时照 IrisRenderingPipeline 的默认值。
 fn late(props: &ShaderProperties, deferred: bool) -> BTreeSet<Geometry> {
     use Geometry::*;
-    let mut v = BTreeSet::from([Water, HandWater, Weather, Clouds]);
+    let mut v = BTreeSet::from([DhWater, Water, HandWater, Weather, Clouds]);
     let separate = props.flag("separateEntityDraws", false);
     if separate {
         v.extend([EntitiesTranslucent, BlockTranslucent]);
@@ -238,6 +238,13 @@ pub fn plan(pack: &Pack, set: &ProgramSet, translated: &Translated, screen: [u32
         if let Some(path) = b.geometry(g.program()) {
             p.geometry.insert(g, path);
         }
+    }
+    // 没有 dh_terrain 的包不画远景（LodRendererEvents.cancelUnsupportedPass）
+    if !p.geometry.contains_key(&Geometry::DhTerrain) || !pack.defines.iter().any(|d| d.0 == "DISTANT_HORIZONS") {
+        [Geometry::DhTerrain, Geometry::DhWater, Geometry::DhShadow].iter().for_each(|g| drop(p.geometry.remove(g)));
+    }
+    if !props.flag("dhShadow.enabled", false) {
+        p.geometry.remove(&Geometry::DhShadow);
     }
     p.shadow = props.flag("shadow.enabled", true) && p.geometry.contains_key(&Geometry::ShadowSolid);
     p.prepare_first = props.flag("prepareBeforeShadow", false);
