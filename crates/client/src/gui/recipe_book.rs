@@ -9,7 +9,8 @@ use super::canvas::Canvas;
 use super::menu::edit::Edit;
 use super::screen::{SlotRef, tooltip};
 use crate::inventory::{Slot, Stack};
-use sim::rules::{Ids, Recipe, rules};
+use ::game::menu::recipe::{assign, spots, stock};
+use sim::rules::rules;
 use world::BlockId;
 use world::blocks::reg;
 
@@ -90,66 +91,6 @@ pub struct Book {
 
 fn over(m: (f32, f32), [x, y, w, h]: [f32; 4]) -> bool {
     m.0 >= x && m.1 >= y && m.0 < x + w && m.1 < y + h
-}
-
-/// 能当原料的：没用过、没起名、没装东西的（StackedContents.accountSimpleStack）。
-pub fn plain(s: &Stack) -> bool {
-    s.damage == 0 && s.tag == 0 && s.title == 0
-}
-
-/// 每种原料都拿 n 个，够不够；够的话返回每格用哪种（空格子是 None）。
-pub fn assign(key: &[Ids], have: &HashMap<BlockId, u32>, n: u32) -> Option<Vec<Option<BlockId>>> {
-    fn find(i: usize, key: &[Ids], cap: &HashMap<BlockId, u32>, used: &mut HashMap<BlockId, Vec<usize>>, seen: &mut Vec<BlockId>) -> bool {
-        for &id in key[i].iter() {
-            let c = cap.get(&id).copied().unwrap_or(0) as usize;
-            if c == 0 || seen.contains(&id) {
-                continue;
-            }
-            seen.push(id);
-            if used.entry(id).or_default().len() < c {
-                used.get_mut(&id).unwrap().push(i);
-                return true;
-            }
-            for k in 0..c {
-                let other = used[&id][k];
-                if find(other, key, cap, used, seen) {
-                    used.get_mut(&id).unwrap()[k] = i;
-                    return true;
-                }
-            }
-        }
-        false
-    }
-    let cap: HashMap<BlockId, u32> = have.iter().map(|(&k, &v)| (k, v / n.max(1))).collect();
-    let mut used = HashMap::new();
-    for i in (0..key.len()).filter(|&i| !key[i].is_empty()) {
-        if !find(i, key, &cap, &mut used, &mut Vec::new()) {
-            return None;
-        }
-    }
-    let mut out = vec![None; key.len()];
-    for (id, l) in used {
-        l.into_iter().for_each(|i| out[i] = Some(id));
-    }
-    Some(out)
-}
-
-/// 最多能摆几份（到 64）。
-pub fn biggest(key: &[Ids], have: &HashMap<BlockId, u32>) -> u32 {
-    let (mut lo, mut hi) = (0, 64);
-    while lo < hi {
-        let m = (lo + hi + 1) / 2;
-        if assign(key, have, m).is_some() { lo = m } else { hi = m - 1 }
-    }
-    lo
-}
-
-/// 配方在 gw × gh 的格子里怎么摆：(格子, 第几个原料)。照 PlaceRecipeHelper。
-pub fn spots(r: &Recipe, gw: usize, gh: usize) -> Vec<(usize, usize)> {
-    let (rw, rh) = if r.w > 0 { (r.w, r.h) } else { (gw, gh) };
-    let start = |g: usize, r: usize| if (r as f32) < g as f32 / 2.0 { ((g - r) as f32 / 2.0).floor() as usize } else { 0 };
-    let (x0, y0) = (start(gw, rw), start(gh, rh));
-    (0..r.key.len()).filter(|&i| !r.key[i].is_empty()).map(|i| ((y0 + i / rw) * gw + x0 + i % rw, i)).collect()
 }
 
 impl Book {
@@ -539,18 +480,10 @@ impl Book {
     }
 }
 
-/// 一共有多少能用的原料。
-pub fn stock<'a>(slots: impl Iterator<Item = &'a Slot>) -> HashMap<BlockId, u32> {
-    let mut have = HashMap::new();
-    for s in slots.flatten().filter(|s| plain(s)) {
-        *have.entry(s.id).or_insert(0) += s.count as u32;
-    }
-    have
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ::game::menu::recipe::biggest;
 
     #[test]
     fn matching() {

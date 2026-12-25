@@ -191,7 +191,7 @@ fn 目标已经不在() {
     for entity in gone {
         let all = [Action::Attack { entity }, Action::Interact { entity, location: DVec3::ZERO }, Action::PickItemFromEntity { entity }];
         for a in all {
-            assert_eq!(g.act(a, &mut w), Default::default(), "{a:?}");
+            assert_eq!(g.act(a.clone(), &mut w), Default::default(), "{a:?}");
         }
     }
     assert!(g.hands_on.events.is_empty() && g.hands_on.eating.is_none() && g.lv.events.is_empty());

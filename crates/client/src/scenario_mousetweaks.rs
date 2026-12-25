@@ -10,6 +10,7 @@
 //! - 物品栏界面是生存模式的（`creative` 为假）。
 
 use crate::gui::Gui;
+use crate::testkit::with_inv;
 use crate::gui::modscreen::{ModScreen, MouseIn, dispatch};
 use crate::gui::screen::{Screen, SlotRef, Tab};
 use crate::inventory::Inventory;
@@ -60,7 +61,7 @@ impl Rig {
     fn send(&mut self, r: SlotRef, shift: bool, input: MouseIn) {
         let (x, y) = self.sc.test_slot_center(self.slot(r));
         let Self { hooks, g, sc, inv } = self;
-        dispatch(ClientContent::of(hooks), sc, g, inv, x, y, shift, false, input);
+        with_inv(sc, inv, |sc, port| dispatch(ClientContent::of(hooks), sc, g, port, x, y, shift, input));
     }
 
     fn down(&mut self, r: SlotRef, button: u8, shift: bool) {
@@ -94,7 +95,7 @@ impl Rig {
     /// `r` 那一格里的东西（经容器界面接口读）。
     fn stack(&mut self, r: SlotRef) -> Slot {
         let i = self.slot(r);
-        ModScreen { sc: &mut self.sc, inv: &mut self.inv }.stack(i)
+        with_inv(&mut self.sc, &mut self.inv, |sc, port| ModScreen { sc, port }.stack(i))
     }
 
     /// 2×2 合成格的 4 格。
@@ -111,7 +112,7 @@ impl Rig {
         assert_eq!(self.inv.carried, None, "前提：放进合成格第 {k} 格以后手上是空的");
         assert_eq!(self.stack(SlotRef::Craft(k)), s, "前提：合成格第 {k} 格里是放进去的东西");
         // 主循环每帧调 `update` 重算结果格
-        self.sc.update(&self.g, &self.inv);
+        with_inv(&mut self.sc, &mut self.inv, |sc, port| sc.update(&self.g, port));
     }
 }
 

@@ -13,6 +13,7 @@
 
 use crate::gui::Gui;
 use crate::gui::jei::recipes::{Role, table};
+use crate::testkit::with_inv;
 use crate::gui::modscreen::ModScreen;
 use crate::gui::recipe_book::{Book, Reply};
 use crate::gui::screen::{Screen, SlotRef};
@@ -137,9 +138,12 @@ impl Cutter {
 
     /// 在 (x, y) 按下再松开左键，然后过一帧。
     fn click(&mut self, (x, y): (f32, f32)) {
-        self.sc.mouse_down(&mut self.g, &mut self.inv, x, y, 0, false, false);
-        self.sc.mouse_up(&self.g, &mut self.inv, x, y, 0, false);
-        self.sc.update(&self.g, &self.inv);
+        let g = &mut self.g;
+        with_inv(&mut self.sc, &mut self.inv, |sc, port| {
+            sc.mouse_down(g, port, x, y, 0, false);
+            sc.mouse_up(g, port, x, y, 0, false);
+            sc.update(g, port);
+        });
     }
 
     fn click_slot(&mut self, r: SlotRef) {
@@ -155,7 +159,7 @@ impl Cutter {
     /// 结果格里显示的。
     fn result(&mut self) -> Slot {
         let i = self.slot(SlotRef::Result);
-        ModScreen { sc: &mut self.sc, inv: &mut self.inv }.stack(i)
+        with_inv(&mut self.sc, &mut self.inv, |sc, port| ModScreen { sc, port }.stack(i))
     }
 }
 
@@ -175,7 +179,7 @@ fn stonecutter_screen_makes_mod_item() {
         assert_eq!(rules().cut(stone).last().copied(), st("rmc_test_a:widget", 2), "最后一项应是 2 个 rmc_test_a:widget");
 
         let mut c = Cutter { g: gui(), sc: open(Menu::Cutter, "stonecutter"), inv: Inventory::default() };
-        c.sc.update(&c.g, &c.inv);
+        with_inv(&mut c.sc, &mut c.inv, |sc, port| sc.update(&c.g, port));
         // 放 1 个石头：拿在手上左键点原料格
         c.inv.carried = st("stone", 1);
         c.click_slot(SlotRef::Craft(0));
@@ -186,7 +190,7 @@ fn stonecutter_screen_makes_mod_item() {
         let hidden = n.div_ceil(4).saturating_sub(3);
         let (left, top) = c.corner();
         for _ in 0..hidden {
-            assert!(c.sc.wheel(&mut c.inv, left + 60.0, top + 20.0, -1.0), "列表超过 3 行时应能滚");
+            assert!(c.sc.wheel(left + 60.0, top + 20.0, -1.0), "列表超过 3 行时应能滚");
         }
         let k = n - 1 - hidden * 4;
         c.click((left + 52.0 + (k % 4) as f32 * 16.0 + 8.0, top + 14.0 + (k / 4) as f32 * 18.0 + 9.0));

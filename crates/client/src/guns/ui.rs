@@ -18,13 +18,11 @@ use crate::gui::menu::edit::{Edit, Reply};
 use crate::gui::screen::{stack_lines, tooltip};
 use crate::home::{Do, page::HomePage};
 use crate::inventory::{Inventory, Stack};
+use ::game::menu::{Port, UiAct};
 
 /// 界面要外面办的事。
 pub enum Out {
     Sound(&'static str),
-    Throw(Stack),
-    /// 打印机吐出来、背包放不下的。
-    Spill(IVec3, Stack),
     /// 打印机开始 / 停下。
     Craft(IVec3, bool),
     Copy(String),
@@ -74,10 +72,10 @@ pub enum In<'a> {
 }
 
 impl Page {
-    pub fn input(&mut self, g: &mut Gui, inv: &mut Inventory, e: In, now: f64, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) {
+    pub fn input(&mut self, g: &mut Gui, port: &mut Port, e: In, now: f64, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) {
         match self {
-            Page::Parts(p) => p.input(g, inv, e, now, out),
-            Page::Print(p) => p.input(g, inv, e, now, paste, out),
+            Page::Parts(p) => port.slots(|inv| p.input(g, inv, e, now, out)),
+            Page::Print(p) => p.input(g, port.inv(), e, now, paste, out),
             Page::Home(p) => p.input(g, e, paste, out),
             Page::Wheel(w) => match e {
                 In::Down(b, shift) => {
@@ -94,7 +92,7 @@ impl Page {
             Page::Rack(r) => r.input(g, e, out),
             Page::Manual(m) => m.input(g, e, paste, out),
             Page::Survey(_) => {}
-            Page::Projector(p) => p.input(g, inv, e, paste, out),
+            Page::Projector(p) => p.input(g, port, e, paste, out),
         }
     }
 
@@ -112,11 +110,8 @@ impl Page {
     }
 
     /// 关掉之前：手上拿的放回去，打印机停下。
-    pub fn close(&mut self, inv: &mut Inventory, out: &mut Vec<Out>) {
-        if let Some(s) = inv.carried.take() {
-            let left = inv.add(s, false);
-            out.extend(s.with(left).map(Out::Throw));
-        }
+    pub fn close(&mut self, port: &mut Port, out: &mut Vec<Out>) {
+        port.ui(UiAct::PutBack);
         if let Page::Print(p) = self
             && let St::Make(_) = p.st
         {
@@ -125,15 +120,15 @@ impl Page {
     }
 
     /// 每帧。at：打印机现在怎么样。
-    pub fn frame(&mut self, inv: &mut Inventory, now: f64, dt: f64, at: Option<At>, out: &mut Vec<Out>) {
+    pub fn frame(&mut self, port: &mut Port, now: f64, dt: f64, at: Option<At>, out: &mut Vec<Out>) {
         match self {
             Page::Parts(p) => {
                 p.blink.retain(|b| now - b.1 < 750.0);
-                if !inv.selected_stack().is_some_and(|s| stands(&s)) {
+                if !port.inv().selected_stack().is_some_and(|s| stands(&s)) {
                     out.push(Out::Close);
                 }
             }
-            Page::Print(p) => p.frame(inv, now, dt, at, out),
+            Page::Print(p) => p.frame(port, now, dt, at, out),
             Page::Home(_) => {}
             Page::Build(_) | Page::Pack(_) | Page::Rack(_) | Page::Manual(_) | Page::Survey(_) | Page::Projector(_) => {}
             Page::Wheel(w) => {
@@ -679,7 +674,7 @@ impl Print {
         self.scroll = ((g.mouse.1 - top - 7.5) / (112.0 - 15.0)).clamp(0.0, 1.0);
     }
 
-    fn input(&mut self, g: &Gui, inv: &mut Inventory, e: In, now: f64, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) {
+    fn input(&mut self, g: &Gui, inv: &Inventory, e: In, now: f64, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) {
         let [l, t] = Self::corner(g);
         let was = self.search.text();
         match e {
@@ -718,13 +713,13 @@ impl Print {
         }
     }
 
-    fn frame(&mut self, inv: &mut Inventory, now: f64, dt: f64, at: Option<At>, out: &mut Vec<Out>) {
+    fn frame(&mut self, port: &mut Port, now: f64, dt: f64, at: Option<At>, out: &mut Vec<Out>) {
         self.angle = (self.angle + dt as f32 * 36.0) % 3600.0;
         if !matches!(at, Some(At::Idle | At::Crafting)) {
             out.push(Out::Close);
         }
         let p = self.pick.map(|i| &data().prints[i]);
-        self.ready = p.is_some_and(|p| p.need.iter().all(|n| enough(inv, n)));
+        self.ready = p.is_some_and(|p| p.need.iter().all(|n| enough(port.inv(), n)));
         match self.st {
             St::Make(_) if !self.hold || !self.ready => {
                 self.st = St::Idle;
@@ -732,21 +727,25 @@ impl Print {
             }
             St::Make(t) if now - t >= making(p.unwrap().id) => {
                 let p = p.unwrap();
-                for (n, c) in &p.need {
-                    let mut left = *c;
-                    for s in &mut inv.items {
-                        if left > 0 && s.is_some_and(|s| matches(n, &s)) {
-                            left -= sim::item::take(s, left.min(255) as u8).map_or(0, |s| s.count as u32);
+                let mut spill = Vec::new();
+                port.slots(|inv| {
+                    for (n, c) in &p.need {
+                        let mut left = *c;
+                        for s in &mut inv.items {
+                            if left > 0 && s.is_some_and(|s| matches(n, &s)) {
+                                left -= sim::item::take(s, left.min(255) as u8).map_or(0, |s| s.count as u32);
+                            }
                         }
                     }
-                }
-                let mut left = p.count;
-                while left > 0 {
-                    let one = Stack::new(p.id, left.min(Stack::new(p.id, 1).max() as u32) as u8);
-                    left -= one.count as u32;
-                    let over = inv.add(one, false);
-                    out.extend(one.with(over).map(|s| Out::Spill(self.pos, s)));
-                }
+                    let mut left = p.count;
+                    while left > 0 {
+                        let one = Stack::new(p.id, left.min(Stack::new(p.id, 1).max() as u32) as u8);
+                        left -= one.count as u32;
+                        let over = inv.add(one, false);
+                        spill.extend(one.with(over));
+                    }
+                });
+                spill.into_iter().for_each(|s| port.ui(UiAct::Spill(self.pos, s)));
                 (self.st, self.hold) = (St::Done(now), false);
                 out.push(Out::Craft(self.pos, false));
                 out.push(Out::Sound("guns.crafting_completed"));

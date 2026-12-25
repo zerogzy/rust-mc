@@ -12,14 +12,14 @@
 //! - 测试本体用 `testkit::with_test_mods` 在子进程里跑；`game` 把同样只装 `rmc_test_a` 的事件总线放进 `hooks::shared()`
 //!   （界面从那里取菜单类型和注册的界面）；
 //! - 右键走 `Edits::use_block`，打开界面走 `Screen::try_block`（main.rs 收到 `Did::Open` 后调的同一个函数），点击走
-//!   `Screen::mouse_down` / `mouse_up`，每次点完 `update` + `store`，关界面 `close` + `store`，和 main.rs 同一顺序；
+//!   `Screen::mouse_down` / `mouse_up`，每次点完 `update`，关界面 `close`，和 main.rs 同一顺序；
 //! - 鼠标坐标和期望值一律由规格的数字算：窗口的界面大小 427×240 时界面左上角 (125, 37)，加上格子在菜单里的位置。
 
 use crate::gui::Gui;
 use crate::gui::screen::Screen;
 use crate::hooks::{set_for_test, shared};
 use crate::inventory::Inventory;
-use crate::testkit::with_test_mods;
+use crate::testkit::{with_port, with_test_mods};
 use glam::{DVec3, IVec3};
 use modapi::client::menu::MenuScreens;
 use modtest::testmenu::{BIN_TEXTURE, TWICE_SCREEN};
@@ -149,17 +149,18 @@ impl Bench {
         Self { g, _rules: rules, gui, inv: Inventory::default(), sc }
     }
 
-    /// 左键点一下（按下、松开），再像 main.rs 那样 `update`、写回方块实体。
+    /// 左键点一下（按下、松开），再像 main.rs 那样 `update`。
     fn click(&mut self, (x, y): (f32, f32), shift: bool) {
-        self.sc.mouse_down(&mut self.gui, &mut self.inv, x, y, 0, shift, false);
-        self.sc.mouse_up(&self.gui, &mut self.inv, x, y, 0, shift);
-        self.sc.update(&self.gui, &self.inv);
-        self.store();
+        let gui = &mut self.gui;
+        with_port(&mut self.sc, &mut self.inv, &mut self.g.lv, |sc, port| {
+            sc.mouse_down(gui, port, x, y, 0, shift);
+            sc.mouse_up(gui, port, x, y, 0, shift);
+            sc.update(gui, port);
+        });
     }
 
-    fn store(&mut self) {
-        let block = self.g.world.block(P0);
-        self.sc.store(&mut self.g.lv, block);
+    fn close(&mut self) {
+        with_port(&mut self.sc, &mut self.inv, &mut self.g.lv, |sc, port| sc.close(port));
     }
 
     /// 界面上鼠标在 `at` 时下面那一格的东西。
@@ -208,8 +209,7 @@ fn 放进去的东西写回() {
         b.click(hotbar(0), false);
         assert_eq!(key(b.inv.carried), want("minecraft:cobblestone", 5), "点快捷栏第 1 格后鼠标上");
         b.click(boxed(0), false);
-        b.sc.close(&mut b.inv);
-        b.store();
+        b.close();
         assert_eq!(b.items(), only(&[(0, "minecraft:cobblestone", 5)]), "方块实体的格子");
         assert_eq!(key(b.inv.items[0]), None, "快捷栏第 1 格应是空的");
         assert_eq!(b.bag(), vec![], "圆石不应还在玩家物品栏里");

@@ -259,20 +259,6 @@ impl MekGui {
         }
     }
 
-    /// 布局里第 k 格（机器格在前，按 machine_slots 的顺序）收不收这件东西。
-    pub fn may_place(&self, k: usize, id: BlockId) -> bool {
-        let s = sim::item::Stack::new(id, 1);
-        match self.machine_slots().get(k) {
-            Some(_) if self.solar() => gn::charge_accepts(&s),
-            Some(_) => true,
-            None => false,
-        }
-    }
-
-    pub fn goes(&self, _id: BlockId) -> Option<(usize, usize)> {
-        Some((0, self.machine_slots().len()))
-    }
-
     // ---------------- 元件位置 ----------------
 
     /// 有的页签：种类、左边 / 右边、y。

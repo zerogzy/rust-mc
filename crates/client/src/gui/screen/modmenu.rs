@@ -5,13 +5,12 @@ use super::{Screen, SlotRef};
 use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
 use crate::gui::modgfx::ModGfx;
-use crate::inventory::{Inventory, max_stack};
 use glam::IVec3;
 use modapi::client::GuiGraphics;
 use modapi::client::menu::{MenuPart, MenuScreen, MenuScreens};
-use sim::item::{Slot, Stack};
 use sim::level::Level;
-use sim::menu::{MenuKey, MenuLogic, MenuSlot, MenuType, MenuTypes, PLAYER_SLOTS, SlotAt};
+use ::game::menu::Container;
+use sim::menu::{MenuKey, MenuLogic, MenuType, MenuTypes, SlotAt};
 use sim::uses::Menu;
 use std::sync::Arc;
 use world::BlockId;
@@ -24,22 +23,20 @@ pub(super) struct ModMenu {
 }
 
 impl ModMenu {
-    /// 每开一次界面只调一次：规则现算的（`MenuLogic`）、自己画的（`MenuPainter`）在这里问格子和大小。
-    fn of(key: MenuKey) -> Option<Self> {
+    /// 每开一次界面只调一次：自己画的（`MenuPainter`）在这里问大小。格子用容器那一份（规则现算的在容器打开时问过了，
+    /// 它说打不开时容器里没有类型，这里也不打开）。
+    fn of(key: MenuKey, c: &Container) -> Option<Self> {
         let hooks = crate::hooks::shared();
-        let mut m = Self { ty: MenuTypes::of(&hooks).get(key)?.clone(), look: MenuScreens::get(&hooks, key)?.clone() };
-        if let Some(l) = &m.ty.logic {
-            m.ty.slots = l.slots().filter(|v| !v.iter().any(|s| matches!(s.at, SlotAt::Player(k) if k >= PLAYER_SLOTS)))?;
-        }
+        let mut m = Self { ty: c.mod_type()?.clone(), look: MenuScreens::get(&hooks, key)?.clone() };
         if let Some(p) = &m.look.painter {
             m.look.size = p.open()?;
         }
         Some(m)
     }
 
-    pub(super) fn of_menu(menu: Menu) -> Option<Box<Self>> {
+    pub(super) fn of_menu(menu: Menu, c: &Container) -> Option<Box<Self>> {
         match menu {
-            Menu::Mod(_, key) => Self::of(key).map(Box::new),
+            Menu::Mod(_, key) => Self::of(key, c).map(Box::new),
             _ => None,
         }
     }
@@ -61,44 +58,6 @@ impl ModMenu {
         (self.look.size.0 as f32, self.look.size.1 as f32, slots)
     }
 
-    /// 菜单里第一个指向容器第 `k` 格的格子是第几个。
-    fn index(&self, k: usize) -> Option<usize> {
-        self.ty.slots.iter().position(|s| s.at == SlotAt::Container(k as u8))
-    }
-
-    /// 容器第 `k` 格的规则：菜单里第一个指向它的格子。
-    fn rule(&self, k: usize) -> Option<&MenuSlot> {
-        self.ty.slots.get(self.index(k)?)
-    }
-
-    /// 容器第 `k` 格收不收（`Slot.mayPlace`）。`len` 是方块实体的格子数，菜单多写的格子什么也不收（收了就丢了）。
-    pub(super) fn may_place(&self, k: usize, id: BlockId, len: usize) -> bool {
-        let s = Stack::new(id, 1);
-        match &self.ty.logic {
-            Some(l) => k < len && self.index(k).is_some_and(|i| l.may_place(i, &s)),
-            None => k < len && self.rule(k).and_then(|s| s.may_place).is_none_or(|f| f(&s)),
-        }
-    }
-
-    /// 容器第 `k` 格最多几个（`Slot.getMaxStackSize(ItemStack)`：格子的上限和物品的上限取小的）。
-    pub(super) fn max(&self, k: usize, id: BlockId) -> u8 {
-        let most = match &self.ty.logic {
-            Some(l) => self.index(k).map(|i| l.max(i, &Stack::new(id, 1))),
-            None => self.rule(k).and_then(|s| s.max),
-        };
-        most.map_or(max_stack(id), |m| m.min(max_stack(id)))
-    }
-
-    /// 规则现算的菜单。
-    pub(super) fn logic(&self) -> Option<&Arc<dyn MenuLogic>> {
-        self.ty.logic.as_ref()
-    }
-
-    /// Shift 点第 `i` 个格子依次试哪几段（`quickMoveStack`）。
-    pub(super) fn quick_ranges(&self, i: usize, id: BlockId) -> Vec<(usize, usize, bool)> {
-        let n = self.ty.slots.len();
-        (self.ty.quick_move)(i, &Stack::new(id, 1)).into_iter().map(|m| (m.start.min(n), m.end.min(n), m.reverse)).filter(|m| m.0 < m.1).collect()
-    }
 }
 
 impl Screen {
@@ -118,32 +77,12 @@ impl Screen {
 
     /// 规则现算的菜单（`MenuLogic`），每刻要问它还能不能开着。
     pub fn menu_logic(&self) -> Option<Arc<dyn MenuLogic>> {
-        self.mod_menu.as_ref()?.logic().cloned()
-    }
-
-    /// Shift 点第 `i` 个格子，规则现算的菜单整个交给它搬。不是这种菜单时返回 false。
-    pub(super) fn logic_move(&mut self, inv: &mut Inventory, i: usize) -> bool {
-        let Some(l) = self.menu_logic() else { return false };
-        let at: Vec<SlotRef> = self.slots.iter().map(|s| s.0).collect();
-        let was: Vec<Slot> = at.iter().map(|&r| self.get_raw(inv, r)).collect();
-        if was[i].is_none() {
-            return true;
-        }
-        let mut now = was.clone();
-        l.quick_move(i, &mut now);
-        let changed: Vec<usize> = (0..at.len()).filter(|&k| was[k] != now[k]).collect();
-        // 动了锁着的格子、方块实体没有的格子：写不进去会丢东西，整个不算
-        if !changed.iter().any(|&k| self.locked(at[k]) || matches!(at[k], SlotRef::Box(b) if b >= self.bag.len())) {
-            for k in changed {
-                self.set(inv, at[k], now[k]);
-            }
-        }
-        true
+        self.c.logic()
     }
 
     /// 模组菜单的标题：方块实体的自定义名字，没有就是类型的翻译键。
     pub(crate) fn mod_menu_title(&self, gui: &Gui) -> String {
-        match self.title {
+        match self.c.title {
             0 => self.mod_title().map_or_else(String::new, |k| gui.tr(k)),
             t => sim::item::title_text(t).to_string(),
         }
