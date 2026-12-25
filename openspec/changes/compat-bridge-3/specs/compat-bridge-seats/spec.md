@@ -37,7 +37,7 @@
 
 ### Requirement: 起来
 
-坐在 Java 实体上的玩家按潜行 SHALL 起来，站在实体的位置上（照 `getDismountLocationForPassenger`）。实体不在了 SHALL 也起来。换到别的座位、骑别的、睡觉、死亡时 SHALL 告诉原来的实体乘客走了，只告诉一次。
+坐在 Java 实体上的玩家按潜行 SHALL 起来，站在实体的位置上（照 `getDismountLocationForPassenger`）。实体不在了 SHALL 也起来。换到别的座位、骑别的、睡觉、死亡、传送时 SHALL 告诉原来的实体乘客走了，只告诉一次。
 
 #### Scenario: 潜行起来
 

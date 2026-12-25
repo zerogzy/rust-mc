@@ -88,7 +88,7 @@ pub trait MenuLogic: Send + Sync {
     /// Shift 点第 index 个格子。slots 是全部格子现在的东西，改成搬完以后的。
     fn quick_move(&self, index: usize, slots: &mut [Slot]);
     /// 每刻问一次还能不能开着。
-    fn still_valid(&self, c: &mut BlockCtx) -> bool;
+    fn still_valid(&self, c: &mut BlockCtx, eye: DVec3, creative: bool) -> bool;
 }
 ```
 
@@ -98,7 +98,11 @@ Java 的格子按它的容器对：打开的那个方块实体 → `SlotAt::Cont
 
 Shift 点击：引擎把全部格子的东西交给 Java，`quickMoveStack` 照原版的规则循环调（返回空或者换了东西就停），`moveItemStackTo` 在 Java 里照 26.3 的源码写，做完把全部格子读回来。这时没有世界的上下文，`setChanged` 记下来，下一次 `still_valid` 时再交给引擎。
 
-`stillValid`：每刻一次，返回假就关界面。原版的 `Container.stillValidBlockEntity` 要玩家的位置，`still_valid` 的入口把位置带过去。
+`stillValid`：每刻一次，返回假就关界面。原版的 `Container.stillValidBlockEntity` 要玩家的位置，`still_valid` 的入口把位置带过去。返回假时 Java 当场调 `removed`（照 `ServerPlayer.tick` 里的 `closeContainer`）：方块要是已经没了，引擎不会再触发"关上"回调；方块还在的，后来的"关上"碰到空菜单，不做第二次。
+
+客户端打开时只问一次格子和大小，有一样问不到就不开。Shift 点击的结果里，动了锁着的格子（手上拿着的背包）或方块实体没有的格子时，整个不算：写不进去的东西会丢。
+
+`example_chest` 没有方块打开它，`jvmbridge::show_menu(id)` 用客户端那个构造函数直接打开，只给测试和测试视图用。
 
 ### D6 Java 画的界面
 
