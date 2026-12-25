@@ -19,6 +19,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+pub mod bands;
 mod json;
 mod ore;
 
@@ -366,7 +367,7 @@ pub(crate) enum Zone {
 }
 
 /// 引擎里算在"草木"的步骤。真实地球里在它之前的地物压在树下面，它和之后的在树之后写。
-pub(crate) const VEGETAL: u8 = 9;
+pub const VEGETAL: u8 = 9;
 
 impl Table {
     /// 这个气候带里的放置地物，按放的先后：(步骤的序号, 放置地物的 id)。

@@ -29,7 +29,7 @@
 
 ## 4. 搬进模组
 
-- [ ] 4.1 `crates/world` 里把真实地球拆进自己的文件（只搬动）；模组要用的函数开放出来，`modapi::generator` 重新导出。验证：`terrain_unchanged`、3.1 的哈希。
+- [x] 4.1 `crates/world` 里把真实地球拆进自己的文件（只搬动）；模组要用的函数开放出来，`modapi::generator` 重新导出。验证：`terrain_unchanged`、3.1 的哈希。
 - [ ] 4.2 `crates/earth` 搬进 `mods/real_earth`（单独提交，连带改路径）。验证：`cargo check --workspace --all-targets`。
 - [ ] 4.3 派子代理写场景测试 `mods/real_earth/tests/scenario_earth_mod.rs`（「登记的预设」「逐方块不变」）、`crates/modlist/tests/scenario_earth_mod_deps.rs`（「依赖里没有」）。
 - [ ] 4.4 拆出来的文件搬进模组，由模组登记；`world`、`client` 去掉依赖；替身搬进模组，用它的测试改引用，断言不动。验证：对应场景，`cargo test -p world -p sim -p real_earth`，3.1 的哈希。

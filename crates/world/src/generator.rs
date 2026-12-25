@@ -222,7 +222,7 @@ impl Registry {
         let preset = |id, name: &str, dimension, generator, settings| WorldPreset { id, name: name.into(), overworld: LevelStem { dimension, generator, settings } };
         Self {
             biome_tags: Tags::new(),
-            generators: vec![(earth_id(), crate::terrain_gen::earth_factory), (flat_id(), crate::terrain_gen::flat_factory), (vanilla("noise"), crate::vanilla::factory)],
+            generators: vec![(earth_id(), crate::real_earth::planet::factory), (flat_id(), crate::terrain_gen::flat_factory), (vanilla("noise"), crate::vanilla::factory)],
             presets: vec![
                 preset(earth_id(), "真实地球", tall, earth_id(), json!({ "lat": 30.9, "lon": 103.6, "scale": 5.0 })),
                 preset(flat_id(), "generator.minecraft.flat", tall, flat_id(), json!({})),
