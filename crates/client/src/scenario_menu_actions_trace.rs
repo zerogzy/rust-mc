@@ -166,6 +166,13 @@ impl Table {
         }
     }
 
+    /// 按下、松开，是两次输入。
+    fn click(&mut self, sc: &mut Screen, x: f32, y: f32, b: u8, shift: bool) {
+        let creative = self.creative;
+        self.screen(sc, |sc, g, inv| sc.mouse_down(g, inv, x, y, b, shift, creative));
+        self.screen(sc, |sc, g, inv| sc.mouse_up(g, inv, x, y, b, shift));
+    }
+
     /// 乱点一个界面 `steps` 步，最后关掉。
     fn play(&mut self, d: &mut Dice, sc: &mut Screen, name: &str, steps: usize, pool: &[BlockId]) {
         let before = self.g.lv.entities.get(&AT).cloned();
@@ -187,10 +194,7 @@ impl Table {
             let (b, shift) = (d.button(), d.chance(25));
             let what = d.below(100);
             match what {
-                0..=44 => self.screen(sc, |sc, g, inv| {
-                    sc.mouse_down(g, inv, x, y, b, shift, creative);
-                    sc.mouse_up(g, inv, x, y, b, shift);
-                }),
+                0..=44 => self.click(sc, x, y, b, shift),
                 45..=56 => {
                     let way: Vec<_> = (0..2 + d.below(5)).map(|_| spot(d, sc)).collect();
                     self.screen(sc, |sc, g, inv| sc.mouse_down(g, inv, x, y, b, shift, creative));
@@ -202,10 +206,7 @@ impl Table {
                 }
                 57..=63 => {
                     for _ in 0..2 {
-                        self.screen(sc, |sc, g, inv| {
-                            sc.mouse_down(g, inv, x, y, 0, false, creative);
-                            sc.mouse_up(g, inv, x, y, 0, false);
-                        });
+                        self.click(sc, x, y, 0, false);
                     }
                 }
                 64..=77 => {
@@ -218,10 +219,7 @@ impl Table {
                         sc.key_slot(inv, x, y, key, shift);
                     });
                 }
-                78..=80 => self.screen(sc, |sc, g, inv| {
-                    sc.mouse_down(g, inv, 1.0, 1.0, b, false, creative);
-                    sc.mouse_up(g, inv, 1.0, 1.0, b, false);
-                }),
+                78..=80 => self.click(sc, 1.0, 1.0, b, false),
                 81..=84 => {
                     let book = &rules().book;
                     let r = &book[d.below(book.len())];
