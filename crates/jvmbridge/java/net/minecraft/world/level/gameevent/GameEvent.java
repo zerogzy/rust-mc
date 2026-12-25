@@ -15,6 +15,7 @@ public record GameEvent(int notificationRadius) {
     public static final Holder.Reference<GameEvent> BLOCK_PLACE = event("block_place");
     public static final Holder.Reference<GameEvent> CONTAINER_CLOSE = event("container_close");
     public static final Holder.Reference<GameEvent> CONTAINER_OPEN = event("container_open");
+    public static final Holder.Reference<GameEvent> ENTITY_PLACE = event("entity_place");
 
     private static Holder.Reference<GameEvent> event(String name) {
         return new Holder.Reference<>(ResourceKey.create(Registries.GAME_EVENT, Identifier.withDefaultNamespace(name)), new GameEvent(16));

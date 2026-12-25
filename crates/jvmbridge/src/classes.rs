@@ -48,6 +48,16 @@ pub fn bytes(name: &str) -> Option<Vec<u8>> {
     s.jars.iter_mut().find_map(|z| entry(z, &path))
 }
 
+/// 各模组 jar 里叫 `name` 的资源（`META-INF/services/…` 这种），每个 jar 里有的各一份，按装的先后（compat-bridge-4：
+/// 模组用 `java.util.ServiceLoader` 找自己的实现）。桥自己的类名下面的不给。
+pub fn resources(name: &str) -> Vec<Vec<u8>> {
+    if crate::select::reserved(name) {
+        return Vec::new();
+    }
+    let mut s = SOURCE.lock().unwrap_or_else(|e| e.into_inner());
+    s.jars.iter_mut().filter_map(|z| entry(z, name)).collect()
+}
+
 fn entry<R: Read + std::io::Seek>(z: &mut ZipArchive<R>, path: &str) -> Option<Vec<u8>> {
     let mut b = Vec::new();
     z.by_name(path).ok()?.take(MAX_CLASS + 1).read_to_end(&mut b).ok()?;

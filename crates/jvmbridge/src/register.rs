@@ -45,6 +45,8 @@ thread_local! {
     static CURRENT: Cell<Option<*mut Registrar<'static>>> = const { Cell::new(None) };
     /// 这个模组注册过的方块（注册方块物品要用键）。
     static KEYS: std::cell::RefCell<Vec<BlockKey>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// 这个模组注册过的物品（加进物品页要用键）。
+    static ITEMS: std::cell::RefCell<Vec<ItemKey>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// 走桥的模组共用的 `ModDef::init`：认出是哪个模组，让 Java 把收集好的内容注册进来。
@@ -54,6 +56,8 @@ pub fn init(r: &mut Registrar) {
         fn drop(&mut self) {
             CURRENT.set(None);
             KEYS.take();
+            ITEMS.take();
+            crate::mob::leave();
         }
     }
     let id = r.mod_id();
@@ -92,7 +96,7 @@ pub fn with<R>(f: impl FnOnce(&mut Registrar) -> R) -> Result<R, String> {
 }
 
 /// 引擎要 `&'static str`：同样的字只留一份。
-fn leak(s: &str) -> &'static str {
+pub(crate) fn leak(s: &str) -> &'static str {
     static SEEN: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
     let mut g = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     let set = g.get_or_insert_default();
@@ -193,6 +197,8 @@ pub struct ItemDef {
     pub ints: Vec<i32>,
     pub nums: Vec<f32>,
     pub converts_to: String,
+    /// 刷怪蛋放出的生物的完整 id（`Native.registerSpawnEgg`）；普通物品是 None。
+    pub egg: Option<String>,
 }
 
 /// 注册一个物品。返回背包编号，注册不上是 -1。
@@ -222,11 +228,23 @@ pub fn item(d: ItemDef) -> Result<i32, String> {
         Ok(b) => Some(KEYS.with_borrow(|k| k.iter().find(|k| k.default == b).copied()).ok_or_else(|| format!("物品 {path} 的方块不是这个模组注册的"))?),
         Err(_) => None,
     };
+    // 刷怪蛋：只认这个模组这次注册的走桥生物（compat-bridge-4 design.md D1）；别的类型写错误、当成普通物品
+    let egg = d.egg.as_deref().and_then(|ty| {
+        let key = crate::mob::key_named(ty);
+        if key.is_none() {
+            world::log::error(format!("刷怪蛋 {path} 放出的 {ty} 不是这个模组注册的走桥生物，兼容桥还不支持，当成普通物品"));
+        }
+        key
+    });
     let key = with(|r| {
-        let key = match block {
-            Some(k) => r.block_item_named(path, k, p),
-            None => r.item(path, p),
+        let key = match (block, egg) {
+            (_, Some(ty)) => r.spawn_egg_item(path, p, ty),
+            (Some(k), None) => r.block_item_named(path, k, p),
+            (None, None) => r.item(path, p),
         };
+        if key != ItemKey::NONE {
+            ITEMS.with_borrow_mut(|i| i.push(key));
+        }
         if overrides != 0 {
             let id = format!("{}:{path}", r.mod_id());
             r.behave(key, JavaItem { id, overrides: overrides as u32, failed: AtomicU32::new(0) });
@@ -234,6 +252,14 @@ pub fn item(d: ItemDef) -> Result<i32, String> {
         key
     })?;
     Ok(if key == ItemKey::NONE { -1 } else { key.item as i32 })
+}
+
+/// 往引擎已有的物品页里加这个模组这次注册的物品（`BuildCreativeModeTabContentsEvent.accept`）。
+pub fn tab_accept(tab: &str, items: &[i32]) -> Result<(), String> {
+    let keys = ITEMS.with_borrow(|all| {
+        items.iter().map(|&i| all.iter().find(|k| k.item as i32 == i).copied().ok_or_else(|| format!("加进物品页 {tab} 的物品 {i} 不是这个模组注册的"))).collect::<Result<Vec<_>, String>>()
+    })?;
+    with(|r| keys.into_iter().for_each(|k| r.creative_tab_accept(tab, k)))
 }
 
 pub fn tab(path: &str, title: String, icon: BlockId, items: Vec<BlockId>) -> Result<(), String> {

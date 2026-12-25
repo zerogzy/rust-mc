@@ -7,7 +7,7 @@ use crate::vitals::Cause;
 use glam::DVec3;
 
 /// 登记的一条 → 跑起来的一份；引擎做不了的是 None（启动时写过警告）。
-pub(super) fn build(g: Goal) -> Option<Box<dyn GoalBehaviour>> {
+pub fn build(g: Goal) -> Option<Box<dyn GoalBehaviour>> {
     Some(match g {
         Goal::Float => Box::new(Float),
         Goal::Panic { speed, when } => Box::new(Panic { speed: speed as f64, when, to: DVec3::ZERO }),
@@ -31,6 +31,7 @@ pub(super) fn build(g: Goal) -> Option<Box<dyn GoalBehaviour>> {
             Box::new(HurtByTarget { ignore: ignore.iter().map(|n| TargetType::named(n)).collect(), alert_others, stamp: None, base: TargetGoal::new(true) })
         }
         Goal::Custom { new, .. } => new(),
+        Goal::CustomWith { arg, new, .. } => new(arg),
         Goal::Other(_) => return None,
     })
 }
