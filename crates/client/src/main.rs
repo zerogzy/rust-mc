@@ -679,7 +679,7 @@ impl App {
         self.move_light_window();
         let mut incoming = Vec::new();
         let mut removed = Vec::new();
-        for ev in self.streamer.events.drain(..) {
+        for ev in self.streamer.mesh.events.drain(..) {
             match ev {
                 Event::Mesh(m) => {
                     let p = m.pos;
@@ -710,7 +710,7 @@ impl App {
             }
         }
         // 改方块产生的网格/光照：插到队首，本帧就传。
-        let urgent: Vec<Event> = self.streamer.urgent.drain(..).collect();
+        let urgent: Vec<Event> = self.streamer.mesh.urgent.drain(..).collect();
         if !urgent.is_empty() {
             let mut front_meshes = Vec::new();
             let mut front_lights = Vec::new();
@@ -751,7 +751,7 @@ impl App {
                 self.pending_lights.push_front(l);
             }
         }
-        for (x, z, h, id) in self.streamer.top_changes.drain(..) {
+        for (x, z, h, id) in self.streamer.store.top_changes.drain(..) {
             self.lod.top_changed(x, z, h, id);
         }
         if self.lod_levels > 0 || self.lod.tile_count() > 0 {

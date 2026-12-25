@@ -172,7 +172,7 @@ impl Tiles {
     pub fn begin(&mut self, streamer: &mut Streamer, open: bool) {
         self.frame += 1;
         self.missing = 0;
-        self.touched.extend(streamer.touched.drain());
+        self.touched.extend(streamer.store.touched.drain());
         let wait = Duration::from_millis(if open { 700 } else { 2500 });
         if self.version == 0 || !self.touched.is_empty() && self.touched_at.elapsed() > wait {
             let changed = std::mem::take(&mut self.touched);
