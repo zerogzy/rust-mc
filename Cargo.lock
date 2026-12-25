@@ -3206,7 +3206,11 @@ name = "server"
 version = "0.1.0"
 dependencies = [
  "jobs",
+ "net",
  "profile",
+ "protocol",
+ "serde_json",
+ "world",
 ]
 
 [[package]]
