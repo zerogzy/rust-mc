@@ -1,171 +1,22 @@
-//! 原版命令接到客户端上（openspec 变更 vanilla-commands）：引擎要的宿主、每刻跑函数、存档。
+//! 原版命令接到客户端上（openspec 变更 vanilla-commands）：存档、测试视图。宿主和每刻跑函数在 `game::command`。
 //! 引擎在 `sim::commands`；聊天栏里一行归谁执行看 `commands.rs`；标题的画面在 `gui/titles.rs`。
 
 use crate::camera::Controller;
-use crate::gui::chat::WHITE;
-use crate::interact::{EditWorld, Sight};
-use glam::{DVec3, IVec3};
+use crate::interact::EditWorld;
+use glam::DVec3;
 use serde_json::Value;
-use sim::commands::{ARMOR_SLOT, Commands, Host, OFFHAND_SLOT, Outcome, TitleCmd};
+use sim::commands::{Commands, Outcome};
 use sim::hooks::command::PermissionLevel;
-use sim::item::{Slot, Stack};
-use sim::level::{Level, View};
-use sim::mob::Mobs;
-use sim::place::Edits;
-use sim::player::Player;
-use std::collections::HashMap;
-use world::BlockId;
-use world::climate::Climate;
 
 /// 玩家执行一行（不带 `/`）。`say`、`tellraw` 的话留在 [`State::chat`] 里。
 pub fn execute(cmd: &str, level: PermissionLevel, c: &mut Controller, w: &mut impl EditWorld) -> Outcome {
-    with_engine(c, w, |engine, host| engine.execute(host, cmd, level))
-}
-
-/// 每刻一次：`#minecraft:load`、`#minecraft:tick` 和到点的排期。
-pub fn tick(c: &mut Controller, w: &mut impl EditWorld) {
-    with_engine(c, w, |engine, host| engine.tick(host));
-}
-
-fn with_engine<W: EditWorld, R>(c: &mut Controller, w: &mut W, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {
-    // 宿主要借整个控制器，引擎先拿出来
-    let mut engine = std::mem::take(&mut c.game.cmd.engine);
-    let r = f(&mut engine, &mut Game { c, w: World(w) });
-    c.game.cmd.engine = engine;
-    r
+    c.game.execute(cmd, level, w)
 }
 
 /// 存进 `world.json` 的命令数据。生物的次序同 `WorldData::capture`：活着的，照 `Mobs::list`。
 pub fn save(c: &Controller) -> Value {
     let mobs: Vec<u32> = c.game.mobs.list.iter().filter(|m| m.alive()).map(|m| m.id).collect();
     c.game.cmd.engine.save(&mobs, c.game.lv.time)
-}
-
-/// 语言表里的字填上参数；没有这个键就是键本身。
-fn translate(words: &HashMap<String, String>, key: &str, args: &[String]) -> String {
-    crate::commands::fill(words.get(key).cloned().unwrap_or_else(|| key.to_string()), args)
-}
-
-/// 借着可写的世界，又能当 [`View`] 看。
-struct World<'a, W>(&'a mut W);
-
-impl<W: EditWorld> View for World<'_, W> {
-    fn block(&self, p: IVec3) -> BlockId {
-        Sight(&*self.0).block(p)
-    }
-    fn light(&self, p: IVec3) -> [u8; 2] {
-        Sight(&*self.0).light(p)
-    }
-    fn loaded(&self, cx: i32, cz: i32) -> bool {
-        Sight(&*self.0).loaded(cx, cz)
-    }
-    fn height(&self) -> world::LevelHeight {
-        self.0.height()
-    }
-    fn growing(&self, cx: i32, cz: i32) -> u128 {
-        Sight(&*self.0).growing(cx, cz)
-    }
-    fn roof(&self, x: i32, z: i32) -> i32 {
-        Sight(&*self.0).roof(x, z)
-    }
-    fn climate(&self, x: i32, z: i32) -> Climate {
-        Sight(&*self.0).climate(x, z)
-    }
-    fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
-        self.0.is_biome(p, name)
-    }
-    fn biomes(&self, x: i32, z: i32) -> Option<u16> {
-        Sight(&*self.0).biomes(x, z)
-    }
-    fn nests(&self, cx: i32, cz: i32) -> Vec<IVec3> {
-        Sight(&*self.0).nests(cx, cz)
-    }
-}
-
-/// 命令看到的这局游戏。
-struct Game<'a, W> {
-    c: &'a mut Controller,
-    w: World<'a, W>,
-}
-
-impl<W: EditWorld> Host for Game<'_, W> {
-    fn level(&self) -> &Level {
-        &self.c.game.lv
-    }
-    fn level_mut(&mut self) -> &mut Level {
-        &mut self.c.game.lv
-    }
-    fn view(&self) -> &dyn View {
-        &self.w
-    }
-    fn player(&self) -> &Player {
-        &self.c.game.player
-    }
-    fn player_mut(&mut self) -> &mut Player {
-        &mut self.c.game.player
-    }
-    fn mobs(&self) -> &Mobs {
-        &self.c.game.mobs
-    }
-    fn with_mobs(&mut self, f: &mut dyn FnMut(&mut Mobs, &dyn View)) {
-        f(&mut self.c.game.mobs, &self.w)
-    }
-    fn edit(&mut self, f: &mut dyn FnMut(&mut Edits)) {
-        crate::interact::edit(self.w.0, &mut self.c.game.lv, |e| f(e));
-    }
-    fn clock(&self) -> i64 {
-        self.c.game.lv.clock
-    }
-    fn set_clock(&mut self, t: i64) {
-        self.c.game.lv.clock = t;
-        self.c.game.time.set(t as f64);
-    }
-    fn slot(&self, i: usize) -> Slot {
-        let inv = &self.c.game.inv;
-        match i {
-            OFFHAND_SLOT => inv.offhand,
-            // Inventory::armor 是脚、腿、胸、头
-            ARMOR_SLOT.. => inv.armor[ARMOR_SLOT + 3 - i],
-            _ => inv.items[i],
-        }
-    }
-    fn set_slot(&mut self, i: usize, s: Slot) {
-        let inv = &mut self.c.game.inv;
-        match i {
-            OFFHAND_SLOT => inv.offhand = s,
-            ARMOR_SLOT.. => inv.armor[ARMOR_SLOT + 3 - i] = s,
-            _ => inv.items[i] = s,
-        }
-    }
-    fn selected(&self) -> usize {
-        self.c.game.inv.selected
-    }
-    fn give(&mut self, s: Stack) -> u8 {
-        self.c.game.inv.add(s, false)
-    }
-    fn teleported(&mut self) {
-        self.c.game.moved();
-    }
-    fn message(&mut self, text: String, color: Option<u32>) {
-        self.c.game.cmd.chat.push((text, color.map_or(WHITE, |c| 0xFF00_0000 | c)));
-    }
-    fn title(&mut self, t: TitleCmd) {
-        self.c.game.cmd.titles.push(t);
-    }
-    fn translate(&self, key: &str, args: &[String]) -> String {
-        translate(&self.c.game.cmd.words, key, args)
-    }
-    fn item_name(&self, id: BlockId) -> String {
-        crate::gui::item_name_in(&self.c.game.cmd.words, id)
-    }
-    /// 世界重生点同 `/spawn`：世界出生点，没有就是原点那一列的地面。
-    fn spawn_point(&self) -> DVec3 {
-        if self.c.game.world_spawn.is_some() {
-            return self.c.game.home();
-        }
-        let y = if self.w.loaded(0, 0) { self.w.roof(0, 0) } else { 64 };
-        DVec3::new(0.5, y as f64, 0.5)
-    }
 }
 
 /// `--ui-test commands:show` 在第几刻截图：那时数据包已经跑完，标题还在。

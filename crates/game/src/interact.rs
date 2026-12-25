@@ -140,6 +140,9 @@ pub struct Interact {
     shift: bool,
     carry: bool,
     look: Option<Look>,
+    /// 同一份输入里的：按住的键、准星指着哪一格（身体和世界那几步读）。
+    pub keys: sim::player::Keys,
+    pub aim: Option<IVec3>,
     /// 正在处理的动作指着什么：方块、动物（数组下标）、展示框这些和指在哪一点。处理完就清掉。
     hit: Option<BlockHit>,
     mob: Option<usize>,
@@ -186,6 +189,8 @@ impl Default for Interact {
             shift: false,
             carry: false,
             look: None,
+            keys: Default::default(),
+            aim: None,
             hit: None,
             mob: None,
             thing: None,
@@ -274,7 +279,7 @@ impl Interact {
         self.out = Outcome::default();
         let face = |pos: IVec3, normal: IVec3| BlockHit { pos, normal, point: pos.as_dvec3() + 0.5, inside: false };
         match a {
-            Action::PlayerInput { shift, carry, look } => (self.shift, self.carry, self.look) = (shift, carry, look),
+            Action::PlayerInput { keys, aim, shift, carry, look } => (self.keys, self.aim, self.shift, self.carry, self.look) = (keys, aim, shift, carry, look),
             Action::PlayerAction { action: PlayerAct::StartDestroyBlock, pos, direction } => {
                 self.hit = Some(face(pos, direction));
                 // 不管这一下做成了什么，按着的就是这一格：本地一侧以为告诉过了，不会再说

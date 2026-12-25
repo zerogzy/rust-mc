@@ -193,6 +193,8 @@ mod scenario_menu_actions_trace;
 #[cfg(test)]
 mod scenario_game_tick_trace;
 #[cfg(test)]
+mod scenario_game_tick;
+#[cfg(test)]
 mod scenario_menu_actions;
 mod modkeys;
 mod sound;
@@ -1567,7 +1569,7 @@ impl App {
         if self.args.test_walk {
             let t = self.first_present.map(|f| (now - f).as_secs_f32()).unwrap_or(0.0);
             let walking = t > 2.0;
-            self.camera.opts.auto_jump = true;
+            self.camera.game.client.opts.auto_jump = true;
             self.camera.act(Act::Forward, walking);
             if walking && !self.camera.game.player.sprinting {
                 self.camera.game.player.sprinting = true;
@@ -1734,7 +1736,11 @@ impl App {
         {
             self.open_page(guns::ui::Page::Survey(Box::new(p)));
         }
-        self.check_menu(self.camera.game.ticks - ticks_before);
+        // 权威一侧这几刻里开了随身界面、关了容器
+        self.take_opened();
+        if std::mem::take(&mut self.camera.close) && self.gui.as_ref().is_some_and(|g| g.screen.as_ref().is_some_and(|s| s.menu.is_some())) {
+            self.close_screen();
+        }
         self.check_screen();
         self.check_death();
         if let Some(g) = self.gui.as_mut() {
@@ -5217,7 +5223,7 @@ impl App {
         } else if p.crouching {
             s += "·潜行";
         }
-        if self.camera.opts.auto_jump {
+        if self.camera.game.client.opts.auto_jump {
             s += "·自动跳";
         }
         s
@@ -6137,19 +6143,7 @@ impl App {
         e.is_some()
     }
 
-    /// 规则现算的模组菜单：走过的每一刻问一次还能不能开着，不能就关（compat-bridge-3 design.md D5）。
-    fn check_menu(&mut self, ticks: u64) {
-        for _ in 0..ticks {
-            if self.gui.as_ref().and_then(|g| g.screen.as_ref()?.menu_logic()).is_none() {
-                return;
-            }
-            if !Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)).menu_still_valid() {
-                self.close_screen();
-            }
-        }
-    }
-
-    /// 方块拆了、走远了：关掉它的界面（AbstractContainerMenu.stillValid）。
+    /// 不走容器的界面（打印机、口袋电脑、工作站页、告示牌）：方块拆了、走远了就关掉。
     fn check_screen(&mut self) {
         let Some(g) = self.gui.as_ref() else { return };
         if let Some(guns::ui::Page::Print(q)) = &g.page {
@@ -6177,30 +6171,11 @@ impl App {
             }
             return;
         }
-        let (p, sign) = match (&g.sign, g.screen.as_ref().and_then(|s| s.menu)) {
-            (Some(s), _) => (s.pos, true),
-            (_, Some(m)) => (m.pos(), false),
-            _ => return,
-        };
-        if p == essentials::HERE || p == sim::tech::toolbox::HAND {
-            return; // 指令开的随身界面、手上的工具箱
-        }
+        // 方块的容器由权威一侧每刻判断（`Game::check_menu`），关了会通知过来；这里只剩告示牌
+        let Some(p) = g.sign.as_ref().map(|s| s.pos) else { return };
         let id = sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z);
-        let k = sim::level::kind(id);
-        let ok = match g.screen.as_ref().and_then(|s| s.menu) {
-            _ if sign => k == sim::level::Kind::Sign,
-            Some(sim::uses::Menu::Craft(_)) => k == sim::level::Kind::CraftingTable,
-            Some(sim::uses::Menu::Cutter(_)) => k == sim::level::Kind::Stonecutter,
-            Some(sim::uses::Menu::Anvil(_)) => k == sim::level::Kind::Anvil,
-            Some(sim::uses::Menu::Ender(_)) => k == sim::level::Kind::EnderChest,
-            // 没有格子的多方块界面（无线电塔）
-            _ if k == sim::level::Kind::IeMultiblock => true,
-            // 流体分拣器：没有格子
-            _ if sim::tech::tk(id) == sim::tech::Tk::FluidSorter => true,
-            _ => sim::level::slot_count(id) > 0,
-        };
-        if !ok || (p.as_dvec3() + 0.5).distance(self.camera.game.player.pos) > 8.0 {
-            if sign { self.close_sign() } else { self.close_screen() }
+        if sim::level::kind(id) != sim::level::Kind::Sign || (p.as_dvec3() + 0.5).distance(self.camera.game.player.pos) > 8.0 {
+            self.close_sign();
         }
     }
 

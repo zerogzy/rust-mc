@@ -30,7 +30,9 @@ pub struct Interact {
     told: Option<(IVec3, IVec3)>,
     digging: bool,
     using: bool,
-    input: Option<(bool, bool, Option<Look>)>,
+    input: Option<(sim::player::Keys, Option<IVec3>, bool, bool, Option<Look>)>,
+    /// 按住的键（每刻由 Controller 给；测试台不给，都是松开的）。
+    pub keys: sim::player::Keys,
     /// 这一刻 pick 的结果（动作用）。
     tick_hit: Option<BlockHit>,
     /// 准星指着的动物（编号）。
@@ -72,8 +74,44 @@ impl Interact {
     }
 
     /// 每个游戏刻调用一次（在玩家物理之前，和原版 Minecraft.tick 的顺序一样）。`hands` 是权威的一半。
+    /// 整帧走的时候不用它：`Game::tick` 自己夹着 [`Interact::input`] 和 [`Interact::clicks`] 走（game-tick D1）。
     #[allow(clippy::too_many_arguments)]
     pub fn tick(&mut self, hands: &mut Hands, p: &mut Player, shift: bool, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts) {
+        self.input(hands, p, shift, inv, w, lv, b);
+        let busy = hands.begin(p, inv, w, lv, b);
+        self.clicks(busy, hands, p, inv, w, lv, b);
+        if !busy {
+            hands.end(p, inv, w, lv);
+        }
+    }
+
+    /// 一刻里的前一半：看准星，把变了的输入、松开的右键告诉权威一侧。
+    #[allow(clippy::too_many_arguments)]
+    pub fn input(&mut self, hands: &mut Hands, p: &mut Player, shift: bool, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts) {
+        macro_rules! act {
+            ($a:expr) => {
+                hands.act($a, p, inv, w, lv, b)
+            };
+        }
+        if self.right_click_delay > 0 {
+            self.right_click_delay -= 1;
+        }
+        self.tick_hit = pick(w, p, 1.0, self.look);
+        self.aim(p, lv, b);
+        let input = (self.keys, self.tick_hit.map(|h| h.pos), shift, self.carry_key.unwrap_or(shift), self.look);
+        if self.input != Some(input) {
+            self.input = Some(input);
+            act!(Action::PlayerInput { keys: input.0, aim: input.1, shift: input.2, carry: input.3, look: input.4 });
+        }
+        if self.using && !self.use_down {
+            self.using = false;
+            act!(Action::PlayerAction { action: PlayerAct::ReleaseUseItem, pos: IVec3::ZERO, direction: IVec3::ZERO });
+        }
+    }
+
+    /// 一刻里的后一半：权威一侧手上的事开了头以后交点击。`busy` = 手上正忙，这一刻的点击不算数。
+    #[allow(clippy::too_many_arguments)]
+    pub fn clicks(&mut self, busy: bool, hands: &mut Hands, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts) {
         macro_rules! act {
             ($a:expr) => {
                 hands.act($a, p, inv, w, lv, b)
@@ -88,21 +126,7 @@ impl Interact {
                 }
             };
         }
-        if self.right_click_delay > 0 {
-            self.right_click_delay -= 1;
-        }
-        self.tick_hit = pick(w, p, 1.0, self.look);
-        self.aim(p, lv, b);
-        let input = (shift, self.carry_key.unwrap_or(shift), self.look);
-        if self.input != Some(input) {
-            self.input = Some(input);
-            act!(Action::PlayerInput { shift: input.0, carry: input.1, look: input.2 });
-        }
-        if self.using && !self.use_down {
-            self.using = false;
-            act!(Action::PlayerAction { action: PlayerAct::ReleaseUseItem, pos: IVec3::ZERO, direction: IVec3::ZERO });
-        }
-        if hands.begin(p, inv, w, lv, b) {
+        if busy {
             (self.attack_clicks, self.use_clicks, self.pick_clicks) = (0, 0, 0);
             abort!();
             return;
@@ -176,10 +200,19 @@ impl Interact {
                 }
             }
         }
-        hands.end(p, inv, w, lv);
         if self.miss_time > 0 {
             self.miss_time -= 1;
         }
+    }
+
+    /// 玩家动不了手（死了、睡着）的那一刻：只把按住的键和准星告诉权威一侧，别的照上次说的。
+    pub fn keys_only(&mut self) -> Option<Action> {
+        let (_, _, shift, carry, look) = self.input.unwrap_or_default();
+        let input = (self.keys, self.tick_hit.map(|h| h.pos), shift, carry, look);
+        (self.input != Some(input)).then(|| {
+            self.input = Some(input);
+            Action::PlayerInput { keys: input.0, aim: input.1, shift, carry, look }
+        })
     }
 
     /// 准星指着的、不是方块的东西，和指在哪一点。
