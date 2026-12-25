@@ -76,6 +76,24 @@ impl StreamCodec for Data {
     }
 }
 
+/// 最多 `max` 字节的一段数据。
+pub fn bytes(max: usize) -> impl StreamCodec<Value = Bytes> {
+    of(
+        move |o, v: &Bytes| {
+            if v.len() > max {
+                return Err(CodecError(format!("{} 字节超过上限 {max}", v.len())));
+            }
+            o.write_byte_array(v)
+        },
+        move |i| Ok(Bytes::copy_from_slice(i.read_byte_array_max(max)?)),
+    )
+}
+
+/// 最多 `max` 个 `long`，照 `ByteBufCodecs.LONG_ARRAY`。
+pub fn long_array(max: usize) -> impl StreamCodec<Value = Vec<i64>> {
+    list_max(LONG, max)
+}
+
 /// 写一个编号连着的枚举和它的 codec（VarInt，超出范围是错误）。照原版的 `readEnum`、`idMapper`。
 macro_rules! wire_enum {
     ($(#[$m:meta])* $name:ident / $codec:ident { $($(#[$vm:meta])* $v:ident),* $(,)? }) => {

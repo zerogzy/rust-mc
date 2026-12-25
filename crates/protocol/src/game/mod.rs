@@ -12,8 +12,9 @@ use crate::codec::StreamCodec;
 use crate::info::{PacketSpec, ProtocolInfoBuilder};
 
 /// 写一个字段挨着字段编码的包。`字段: 类型 = codec`；没有字段的写 `{}`。
+/// 大包在后面加 `size(p) { 大约多少字节 }`。
 macro_rules! game_packet {
-    ($(#[$m:meta])* $id:literal $name:ident { $($(#[$fm:meta])* $f:ident : $t:ty = $c:expr),* $(,)? }) => {
+    ($(#[$m:meta])* $id:literal $name:ident { $($(#[$fm:meta])* $f:ident : $t:ty = $c:expr),* $(,)? } $(size($sv:ident) $size:block)?) => {
         $(#[$m])*
         #[derive(Clone, Debug, PartialEq)]
         pub struct $name { $($(#[$fm])* pub $f: $t),* }
@@ -33,6 +34,11 @@ macro_rules! game_packet {
                     |i| Ok($name { $($f: $c.decode(i)?),* }),
                 )
             }
+
+            $(fn size_hint(&self) -> usize {
+                let $sv = self;
+                $size
+            })?
         }
     };
 }
