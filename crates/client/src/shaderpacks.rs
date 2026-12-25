@@ -5,7 +5,7 @@ use shaderpack::values::FrameValues;
 use shaderpack::pixels::Pixels;
 use shaderpack::{BlockState, CacheStatus, Env, Pack, RenderLayer, Source, Texture, TextureDim};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SendError, TryRecvError, channel};
@@ -27,8 +27,17 @@ fn cache() -> PathBuf {
 
 /// 现有的包，按名字排。
 pub fn list() -> Vec<String> {
-    let ok = |p: &std::path::Path| p.join("shaders").is_dir() || p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
-    let mut v: Vec<String> = std::fs::read_dir(dir()).into_iter().flatten().flatten().filter(|e| ok(&e.path())).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    list_in(&dir())
+}
+
+/// 带 `shaders` 目录的文件夹和 zip。
+fn list_in(dir: &Path) -> Vec<String> {
+    let zipped = |p: &Path| {
+        let names = std::fs::File::open(p).ok().and_then(|f| zip::ZipArchive::new(std::io::BufReader::new(f)).ok());
+        names.is_some_and(|z| z.file_names().any(|n| n.starts_with("shaders/") || n.contains("/shaders/")))
+    };
+    let ok = |p: &Path| p.join("shaders").is_dir() || p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && zipped(p);
+    let mut v: Vec<String> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| ok(&e.path())).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     v.sort();
     v
 }
@@ -48,11 +57,17 @@ fn shaderc() -> Option<&'static shaderpack::Shaderc> {
 }
 
 /// 读一个包、翻译、排好一帧。`screen` 只用来查"几个目标一样大"。
-fn load(name: &str, gpu: &str, geometry: bool, screen: [u32; 2]) -> Result<PackSource, String> {
+fn load(dir: &Path, name: &str, gpu: &str, geometry: bool, screen: [u32; 2]) -> Result<PackSource, String> {
     let start = Instant::now();
-    let source = Source::open(&dir().join(name)).map_err(|e| e.0)?;
+    let source = {
+        let path = dir.join(name);
+        if !path.exists() {
+            return Err(format!("找不到 {}", path.display()));
+        }
+        Source::open(&path).map_err(|e| e.0)?
+    };
     // 选项文件和包放在一起，名字是包名加 .txt（Iris 的写法）
-    let changed: BTreeMap<String, String> = std::fs::read_to_string(dir().join(format!("{name}.txt")))
+    let changed: BTreeMap<String, String> = std::fs::read_to_string(dir.join(format!("{name}.txt")))
         .unwrap_or_default()
         .lines()
         .filter(|l| !l.trim_start().starts_with('#'))
@@ -310,7 +325,7 @@ fn start(name: String, r: &gfx::Renderer) -> Job {
 
 /// `None` 是中途叫停了。
 fn build(name: &str, gpu: &str, geometry: bool, screen: [u32; 2], device: &gfx::pack::Builder, stop: &AtomicBool) -> Option<Built> {
-    let source = match load(name, gpu, geometry, screen) {
+    let source = match load(&dir(), name, gpu, geometry, screen) {
         Ok(s) => s,
         Err(e) => return Some(Err(e)),
     };
@@ -334,3 +349,7 @@ fn build(name: &str, gpu: &str, geometry: bool, screen: [u32; 2], device: &gfx::
         Err(e) => Some(Err(format!("建管线失败：{e}"))),
     }
 }
+
+#[cfg(test)]
+#[path = "scenario_shaderpack_choose.rs"]
+mod scenario_shaderpack_choose;
