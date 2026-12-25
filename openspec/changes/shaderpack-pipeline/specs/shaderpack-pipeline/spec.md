@@ -44,7 +44,7 @@
 
 ### Requirement: 几何体走各自的程序
 
-地形、水、实体、方块实体、手、粒子、天气、云、天空和线 SHALL 各用自己的 `gbuffers_*` 程序；包里没有或者用不了的，照 Iris 的回退链找下一个。阴影用 `shadow` 那一组。远处的地形用 `dh_*`，包里没有时用近处地形的程序。
+地形、水、实体、方块实体、手、粒子、天气、天空、选中框的线和破坏裂纹 SHALL 各用自己的 `gbuffers_*` 程序；包里没有或者用不了的，照 Iris 的回退链找下一个。阴影用 `shadow` 那一组。引擎自己的远景用近处地形的程序：不给包定义 `DISTANT_HORIZONS`，`dh_*` 不用，和没装 Distant Horizons 的 Iris 一样。引擎没有云的几何体，`gbuffers_clouds` 不画。
 
 #### Scenario: 程序缺了走回退链
 
