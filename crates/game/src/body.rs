@@ -122,7 +122,8 @@ impl Game {
     /// 去世界出生点，那里加载好了 [`Self::ready`] 再在周围找落脚的地方。没有世界出生点的去原点，照老规则往外找干地。
     pub fn go_to_spawn(&mut self) {
         let at = if self.world_spawn.is_some() { self.home() } else { DVec3::new(0.5, 150.0, 0.5) };
-        self.seek = self.world_spawn.map(|p| crate::spawn::Search::new(p, self.lv.int(i32::MAX)));
+        let radius = self.lv.game_rules.get(sim::gamerules::Rule::RESPAWN_RADIUS);
+        self.seek = self.world_spawn.map(|p| crate::spawn::Search::within(p, self.lv.int(i32::MAX), radius));
         (self.player.pos, self.player.old_pos, self.spawned) = (at, at, false);
     }
 
@@ -133,13 +134,26 @@ impl Game {
                 return false;
             }
             let bed = sim::level::kind(w.block(head.x, head.y, head.z)) == sim::level::Kind::Bed;
-            match bed.then(|| bed_side(w, head, yaw)).flatten() {
-                Some(out) => {
+            // ServerPlayer.findRespawnAndUseSpawnBlock：先当床试；`spawnpoint` 定的不用是床，那一格和上面一格站得进人就行
+            let free = |y: i32| {
+                let s = world::blocks::reg().state(w.block(head.x, y, head.z));
+                !s.flag(world::blocks::flag::BLOCKS_MOTION) && s.fluid == 0
+            };
+            let forced = self.spawn_forced.filter(|_| free(head.y) && free(head.y + 1));
+            match (bed.then(|| bed_side(w, head, yaw)).flatten(), forced) {
+                (Some(out), _) => {
                     self.stand_by(head, out);
                     self.spawned = true;
                 }
-                None => {
+                (None, Some(pitch)) => {
+                    let at = head.as_dvec3() + DVec3::new(0.5, 0.1, 0.5);
+                    let p = &mut self.player;
+                    (p.pos, p.old_pos, p.y_rot, p.x_rot) = (at, at, yaw, pitch);
+                    self.spawned = true;
+                }
+                (None, None) => {
                     self.spawn = None;
+                    self.spawn_forced = None;
                     self.out.push(Out::Say("block.minecraft.spawn.not_valid", Vec::new()));
                     self.go_to_spawn();
                 }
@@ -168,6 +182,7 @@ impl Game {
         let set = r.block(id).name != "straw_bed" && self.spawn.map(|s| s.0) != Some(head);
         if set {
             self.spawn = Some((head, self.player.y_rot));
+            self.spawn_forced = None;
             self.out.push(Out::Say("block.minecraft.set_spawn", Vec::new()));
         }
         if !self.lv.is_night() {
@@ -192,14 +207,18 @@ impl Game {
                 self.sleep_timer = (*n).min(100);
                 let (head, n) = (*head, *n);
                 let gone = sim::level::kind(w.block(head.x, head.y, head.z)) != sim::level::Kind::Bed;
+                let rules = &self.lv.game_rules;
+                let (weather, time) = (rules.on(sim::gamerules::Rule::ADVANCE_WEATHER), rules.on(sim::gamerules::Rule::ADVANCE_TIME));
                 if std::mem::take(&mut self.morning) {
-                    // TimeService.handleMorning
-                    self.lv.weather.reset();
+                    // TimeService.handleMorning；规则 `advance_weather` 关着时天气不清（`ServerLevel.tick`）
+                    if weather {
+                        self.lv.weather.reset();
+                    }
                     self.out.push(Out::Say("Tempus fugit!", Vec::new()));
                     self.wake(w);
                 } else if gone {
                     self.wake(w);
-                } else if n > 1 {
+                } else if n > 1 && weather && time && self.enough_sleeping() {
                     self.lv.weather.pass(SLEEP_SPEED as i32 - 1);
                 }
             }
@@ -252,10 +271,11 @@ impl Game {
         let spectator = self.player.mode == sim::player::GameMode::Spectator;
         self.player = Player::new(at, self.player.mode);
         self.player.attachments = keep;
-        // 不保留物品栏（没有 keepInventory）：新玩家是新的物品栏，全空、选中第 0 格，死着期间进去的东西也没了；
-        // 旁观者整份留着（26.3 `ServerPlayer.restoreFrom`，vanilla-parity design.md D3）
+        // 不保留物品栏：新玩家是新的物品栏，全空、选中第 0 格，死着期间进去的东西也没了；
+        // 旁观者和规则 `keep_inventory` 开着时整份留着（26.3 `ServerPlayer.restoreFrom`，vanilla-parity design.md D3）
+        let keep_inventory = self.lv.game_rules.on(sim::gamerules::Rule::KEEP_INVENTORY);
         let inv = &mut self.inv;
-        if !spectator {
+        if !spectator && !keep_inventory {
             for s in inv.items.iter_mut().chain(&mut inv.armor).chain([&mut inv.offhand, &mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.curios.slots) {
                 *s = None;
             }

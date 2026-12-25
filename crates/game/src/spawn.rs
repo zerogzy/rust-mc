@@ -121,24 +121,41 @@ pub struct Search {
     offset: i32,
     /// 试过几个了。
     tried: i32,
+    /// 出生半径（规则 `respawn_radius`）。
+    radius: i32,
 }
 
-const SIDE: i32 = RADIUS * 2 + 1;
-const CANDIDATES: i32 = if SIDE * SIDE < MAX_ATTEMPTS { SIDE * SIDE } else { MAX_ATTEMPTS };
-/// 每次跳过这么多个，和候选数互质，每个恰好轮到一次。
-const STRIDE: i32 = if CANDIDATES <= 16 { CANDIDATES - 1 } else { 17 };
+/// 半径是 `radius` 时的边长、候选数、每次跳过几个（和候选数互质，每个恰好轮到一次）。
+const fn layout(radius: i32) -> (i32, i32, i32) {
+    // 边长上限 32：候选数反正不超过 1024，再大也只是乘法溢出
+    let side = if radius >= 16 { 33 } else { radius * 2 + 1 };
+    let candidates = if side * side < MAX_ATTEMPTS { side * side } else { MAX_ATTEMPTS };
+    (radius * 2 + 1, candidates, if candidates <= 16 { candidates - 1 } else { 17 })
+}
+
+#[cfg(test)]
+const CANDIDATES: i32 = layout(RADIUS).1;
+#[cfg(test)]
+const STRIDE: i32 = layout(RADIUS).2;
 
 impl Search {
     /// `random` 决定从哪个候选开始，什么数都行。
     pub fn new(center: IVec3, random: i32) -> Self {
-        Self { center, offset: random.rem_euclid(CANDIDATES), tried: 0 }
+        Self::within(center, random, RADIUS)
+    }
+
+    /// 同 [`Self::new`]，半径照规则 `respawn_radius`。
+    pub fn within(center: IVec3, random: i32, radius: i32) -> Self {
+        let radius = radius.max(0);
+        Self { center, offset: random.rem_euclid(layout(radius).1), tried: 0, radius }
     }
 
     /// 接着找。None = 要看的列还没加载，下一帧再来。
     pub fn run(&mut self, w: &impl Blocks) -> Option<DVec3> {
-        while self.tried < CANDIDATES {
-            let i = (self.offset + STRIDE * self.tried) % CANDIDATES;
-            let (x, z) = (self.center.x + i % SIDE - RADIUS, self.center.z + i / SIDE - RADIUS);
+        let (side, candidates, stride) = layout(self.radius);
+        while self.tried < candidates {
+            let i = (self.offset as i64 + stride as i64 * self.tried as i64) % candidates as i64;
+            let (x, z) = (self.center.x + (i % side as i64) as i32 - self.radius, self.center.z + (i / side as i64) as i32 - self.radius);
             if !w.column_loaded(x, z) {
                 return None;
             }
