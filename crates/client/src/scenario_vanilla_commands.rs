@@ -1,5 +1,6 @@
 //! 场景测试：原版命令接到客户端上（openspec 变更 vanilla-commands）：`specs/commands-core/spec.md` 的「聊天栏执行原版命令」
 //! 「命令数据随存档保存」，`specs/commands-functions/spec.md` 的「载入和每刻」里要客户端的一个场景。
+//! 还有 openspec 变更 commands-entity-data 的 `specs/commands-entities/spec.md`「展示实体的画面」，和命令经客户端宿主改掉落物。
 //! 命令本身的场景在 `crates/sim/tests/scenario_commands_*.rs`。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
@@ -11,14 +12,19 @@
 
 use crate::camera::Controller;
 use crate::commands::{Reply, hints, say};
+use crate::display_entities::{Label, Shape, Shown, collect};
 use crate::gui::chat::{Chat, WHITE};
+use crate::interact::Event;
 use crate::testkit::{Flat, in_child};
-use glam::DVec3;
+use ::game::{Action, PlayerAct};
+use glam::{DVec3, IVec3, Mat4, Vec3};
 use sim::Blocks;
-use sim::commands::EntityId;
+use sim::collide::BlockHit;
+use sim::commands::{EntityId, ThingKind};
 use sim::commands::entities::uuid_text;
 use sim::hooks::command::{PermissionLevel, Text, literal};
 use sim::hooks::{Env, ModDef, Registrar, build};
+use sim::item::Stack;
 use sim::player::GameMode;
 use std::cell::Cell;
 use std::sync::Arc;
@@ -117,6 +123,334 @@ fn completion_includes_vanilla_commands() {
     assert_eq!(tab(&c, "/scoreboard pl"), "/scoreboard players");
 }
 
+// ---------------- 展示实体的画面（openspec 变更 commands-entity-data） ----------------
+
+/// `Player` 的 UUID，NBT 里的写法。
+const PLAYER_INTS: &str = "[I;-1608632253,-450807400,-1786055591,-2146546415]";
+
+/// 走真的客户端宿主执行一行，不许报错。返回每个执行者的 (成没成, 返回的数)。
+fn run(c: &mut Controller, w: &mut Flat, line: &str) -> Vec<(bool, i32)> {
+    let out = crate::vanilla_commands::execute(line, PermissionLevel::Owners, c, w);
+    assert!(out.error.is_none(), "`{line}` 报错：{:?}", out.error);
+    out.results
+}
+
+/// 这一帧要画的展示实体，镜头朝 (0, 0)。
+fn shown(c: &Controller) -> Vec<Shown> {
+    collect(c.game.cmd.engine.things(), (0.0, 0.0))
+}
+
+fn near(got: Vec3, want: [f32; 3], what: &str) {
+    assert!(got.abs_diff_eq(Vec3::from(want), 1e-5), "{what}：应是 {want:?}，却是 {got}");
+}
+
+// commands-entities / 展示实体的画面 / 要画的东西
+#[test]
+fn collects_block_and_text_displays() {
+    let (mut c, mut w) = (controller(&[]), Flat::default());
+    run(&mut c, &mut w, r#"summon block_display 1.5 70 2.25 {block_state:{Name:"minecraft:stone"},transformation:{translation:[0f,0f,0f],left_rotation:[0f,0f,0f,1f],scale:[2f,2f,2f],right_rotation:[0f,0f,0f,1f]}}"#);
+    run(&mut c, &mut w, "summon marker 2.5 70 2.5");
+    run(&mut c, &mut w, "summon interaction 3.5 70 2.5");
+    run(&mut c, &mut w, r#"summon text_display -4.5 71 6.75 {text:"hi"}"#);
+    assert_eq!(c.game.cmd.engine.things().len(), 4, "前提：四个命令实体都在");
+
+    let s = shown(&c);
+    assert_eq!(s.len(), 2, "marker、interaction 不画：{s:?}");
+    assert_eq!(s[0].shape, Shape::Block(world::STONE));
+    assert_eq!(s[0].pos, DVec3::new(1.5, 70.0, 2.25));
+    near(s[0].m.transform_point3(Vec3::ONE), [2.0, 2.0, 2.0], "放大 2 倍的 (1, 1, 1)");
+    near(s[0].m.transform_point3(Vec3::ZERO), [0.0; 3], "原点不动，位置只在 pos 里");
+
+    // 没写的照原版的默认值：宽 200、底色 0x40000000、不透明、没有阴影、居中
+    let label = Label { text: "hi".into(), color: None, line_width: 200, background: 0x4000_0000, opacity: 255, shadow: false, align: "center".into() };
+    assert_eq!(s[1].shape, Shape::Text(label));
+    assert_eq!(s[1].pos, DVec3::new(-4.5, 71.0, 6.75));
+    assert!(s[1].m.abs_diff_eq(Mat4::IDENTITY, 1e-6), "{:?}", s[1].m);
+}
+
+// commands-entities / 展示实体的画面 / 要画的东西
+//
+// 期望值照 `DisplayRenderer.calculateOrientation` 的 `rotationYXZ(-yaw, pitch, 0)` 手算：偏航 90 绕 Y 转 -90°，
+// +Z（朝向 0 的正前方）转到 -X（西），+X 转到 +Z；俯仰 30 先让 +Z 低头 30°。
+#[test]
+fn display_matrix_carries_entity_rotation() {
+    let (mut c, mut w) = (controller(&[]), Flat::default());
+    let summon = |rotation: &str| {
+        format!(r#"summon block_display 1.5 70 2.5 {{block_state:{{Name:"minecraft:stone"}},Rotation:{rotation},transformation:{{translation:[0f,0f,3f],left_rotation:[0f,0f,0f,1f],scale:[2f,2f,2f],right_rotation:[0f,0f,0f,1f]}}}}"#)
+    };
+    run(&mut c, &mut w, &summon("[90f,0f]"));
+    run(&mut c, &mut w, &summon("[90f,30f]"));
+    let s = shown(&c);
+    assert_eq!(s.len(), 2);
+
+    // 平移也跟着实体转：先 transformation、后朝向
+    near(s[0].m.transform_point3(Vec3::ZERO), [-3.0, 0.0, 0.0], "平移 (0, 0, 3)");
+    near(s[0].m.transform_vector3(Vec3::X), [0.0, 0.0, 2.0], "+X");
+    near(s[0].m.transform_vector3(Vec3::Y), [0.0, 2.0, 0.0], "+Y");
+    near(s[0].m.transform_vector3(Vec3::Z), [-2.0, 0.0, 0.0], "+Z");
+    near(s[0].m.transform_point3(Vec3::ONE), [-5.0, 2.0, 2.0], "(1, 1, 1)");
+
+    // sin 30° = 0.5，cos 30° = 0.8660254
+    near(s[1].m.transform_vector3(Vec3::X), [0.0, 0.0, 2.0], "带俯仰的 +X");
+    near(s[1].m.transform_vector3(Vec3::Y), [-1.0, 1.732_050_8, 0.0], "带俯仰的 +Y");
+    near(s[1].m.transform_vector3(Vec3::Z), [-1.732_050_8, -1.0, 0.0], "带俯仰的 +Z");
+}
+
+// commands-entities / 展示实体的画面 / 要画的东西
+#[test]
+fn item_display_needs_an_item() {
+    let (mut c, mut w) = (controller(&[]), Flat::default());
+    run(&mut c, &mut w, "summon item_display 1.5 70 2.5");
+    assert_eq!(c.game.cmd.engine.things().len(), 1, "前提：没给物品的 item_display 在");
+    assert_eq!(shown(&c), [], "没有物品就不画");
+    // 没给方块的是空气，也不画
+    run(&mut c, &mut w, "summon block_display 1.5 70 2.5");
+    assert_eq!(shown(&c), [], "空气不画");
+
+    run(&mut c, &mut w, r#"summon item_display 3.5 70 2.5 {item:{id:"minecraft:diamond",count:2},item_display:"gui"}"#);
+    let s = shown(&c);
+    assert_eq!(s.len(), 1, "{s:?}");
+    let diamond = Stack::named("diamond", 2).expect("应有钻石");
+    assert_eq!((&s[0].shape, s[0].pos), (&Shape::Item(diamond, "gui".into()), DVec3::new(3.5, 70.0, 2.5)));
+}
+
+/// 玩家站在 (0.5, 64, 0.5) 朝南（+Z）平视，眼睛在 (0.5, 65.62, 0.5)；`interaction` 宽 1、高 1，中心在 (0.5, 65, `z`)。
+/// `extra`：别的 NBT，如 `response:1b`。
+fn facing_interaction(z: f64, extra: &str) -> (Controller, Flat) {
+    let (mut c, mut w) = (controller(&[]), Flat::default());
+    run(&mut c, &mut w, &format!("summon interaction 0.5 65 {z:?} {{{extra}}}"));
+    c.game.place(DVec3::new(0.5, 64.0, 0.5), 0.0, 0.0);
+    c.game.lv.time = 1234;
+    (c, w)
+}
+
+/// 做一个动作，返回这一下挥了几次手。
+fn click(c: &mut Controller, w: &mut Flat, a: Action) -> usize {
+    c.game.hands_on.events.clear();
+    c.game.act(a, w);
+    c.game.hands_on.events.iter().filter(|e| matches!(e, Event::Swing)).count()
+}
+
+/// 世界里那个 `interaction` 记着的 (`interaction`, `attack`)。
+fn clicks(c: &Controller) -> (Option<String>, Option<String>) {
+    let t = c.game.cmd.engine.things().iter().find(|t| t.kind == ThingKind::Interaction).expect("应有 interaction");
+    let get = |k: &str| t.data.get(k).map(|v| v.to_string());
+    (get("interaction"), get("attack"))
+}
+
+/// 玩家在这个时刻点的，存成什么样。
+fn by_player(time: u64) -> Option<String> {
+    Some(format!("{{player:{PLAYER_INTS},timestamp:{time}L}}"))
+}
+
+/// 对着 (0, 65, z) 这一格朝北的面右键。
+fn use_on(z: i32) -> Action {
+    Action::UseItemOn { hit: BlockHit { pos: IVec3::new(0, 65, z), normal: IVec3::NEG_Z, point: DVec3::new(0.5, 65.62, z as f64), inside: false } }
+}
+
+/// 开始挖 (0, 65, z) 这一格朝北的面。
+fn dig(z: i32) -> Action {
+    Action::PlayerAction { action: PlayerAct::StartDestroyBlock, pos: IVec3::new(0, 65, z), direction: IVec3::NEG_Z }
+}
+
+// commands-entities / 展示实体的画面 / 点 interaction
+#[test]
+fn clicking_interaction_records_player_and_time() {
+    let (mut c, mut w) = facing_interaction(2.5, "");
+    assert_eq!(clicks(&c), (None, None), "前提：还没人点过");
+
+    click(&mut c, &mut w, Action::UseItem);
+    assert_eq!(clicks(&c), (by_player(1234), None), "右键只记进 interaction");
+    c.game.lv.time = 1300;
+    click(&mut c, &mut w, Action::Punch);
+    assert_eq!(clicks(&c), (by_player(1234), by_player(1300)), "左键只记进 attack");
+    // 再点一次，换成新的时间
+    c.game.lv.time = 1400;
+    click(&mut c, &mut w, Action::UseItem);
+    assert_eq!(clicks(&c), (by_player(1400), by_player(1300)));
+
+    // 命令读得到
+    let out = lines(&mut c, &mut w, "/data get entity @e[type=interaction,limit=1] interaction.player");
+    let want = "<commands.data.entity.query:entity.minecraft.interaction,[I; -1608632253, -450807400, -1786055591, -2146546415]>";
+    assert_eq!(out, [(want.to_string(), WHITE)]);
+    assert_eq!(run(&mut c, &mut w, "data get entity @e[type=interaction,limit=1] attack.timestamp"), [(true, 1300)]);
+}
+
+// commands-entities / 展示实体的画面 / 点 interaction
+#[test]
+fn execute_on_selects_who_clicked() {
+    let (mut c, mut w) = facing_interaction(2.5, "");
+    // 没人点过：后面的不执行
+    run(&mut c, &mut w, "execute as @e[type=interaction] on target run tag @s add early");
+    run(&mut c, &mut w, "execute as @e[type=interaction] on attacker run tag @s add early");
+    click(&mut c, &mut w, Action::UseItem);
+    // 右键算 target，不算 attacker
+    run(&mut c, &mut w, "execute as @e[type=interaction] on target run tag @s add used");
+    run(&mut c, &mut w, "execute as @e[type=interaction] on attacker run tag @s add early");
+    click(&mut c, &mut w, Action::Punch);
+    run(&mut c, &mut w, "execute as @e[type=interaction] on attacker run tag @s add hit");
+    assert_eq!(run(&mut c, &mut w, "execute if entity @a[tag=used,tag=hit,tag=!early]"), [(true, 1)]);
+    assert_eq!(run(&mut c, &mut w, "execute if entity @e[type=interaction,tag=!used,tag=!hit]"), [(true, 1)], "标签在玩家头上，不在 interaction 上");
+}
+
+// commands-entities / 展示实体的画面 / 点 interaction
+#[test]
+fn looking_away_does_not_record() {
+    let (mut c, mut w) = facing_interaction(2.5, "");
+    // 朝北、朝东；朝南但抬头 45°，从盒子上面过去
+    for (yaw, pitch) in [(180.0, 0.0), (-90.0, 0.0), (0.0, -45.0)] {
+        c.game.place(DVec3::new(0.5, 64.0, 0.5), yaw, pitch);
+        click(&mut c, &mut w, Action::UseItem);
+        click(&mut c, &mut w, Action::Punch);
+        assert_eq!(clicks(&c), (None, None), "偏航 {yaw}、俯仰 {pitch} 没对着它");
+    }
+    // 盒子的大小照 width、height：调小以后平视从它上面过去（顶在 65.5，眼睛在 65.62）
+    c.game.place(DVec3::new(0.5, 64.0, 0.5), 0.0, 0.0);
+    run(&mut c, &mut w, "data merge entity @e[type=interaction,limit=1] {height:0.5f}");
+    click(&mut c, &mut w, Action::UseItem);
+    assert_eq!(clicks(&c), (None, None), "高 0.5 时平视对不着");
+    run(&mut c, &mut w, "data merge entity @e[type=interaction,limit=1] {height:0.75f}");
+    click(&mut c, &mut w, Action::UseItem);
+    assert_eq!(clicks(&c), (by_player(1234), None), "高 0.75 时平视对得着");
+}
+
+// commands-entities / 展示实体的画面 / 点 interaction
+#[test]
+fn response_decides_right_click_swing() {
+    let (mut c, mut w) = facing_interaction(2.5, "");
+    assert_eq!(click(&mut c, &mut w, Action::UseItem), 0, "没有 response，右键不挥手");
+    assert_eq!(click(&mut c, &mut w, Action::Punch), 1, "左键总挥手");
+    assert_eq!(clicks(&c), (by_player(1234), by_player(1234)), "挥不挥手都要记");
+
+    let (mut c, mut w) = facing_interaction(2.5, "response:1b");
+    assert_eq!(click(&mut c, &mut w, Action::UseItem), 1, "response 为真，右键挥手");
+    assert_eq!(click(&mut c, &mut w, Action::Punch), 1, "左键总挥手");
+    assert_eq!(clicks(&c), (by_player(1234), by_player(1234)));
+}
+
+// commands-entities / 展示实体的画面 / 点 interaction
+#[test]
+fn nearer_block_shields_interaction() {
+    // interaction 的盒子从 z = 2 开始；方块在它前面（z = 1）或后面（z = 3）
+    let (mut c, mut w) = facing_interaction(2.5, "");
+    w.0.insert([0, 65, 1], world::STONE);
+    click(&mut c, &mut w, use_on(1));
+    assert_eq!(clicks(&c), (None, None), "右键：前面的石头挡着");
+    click(&mut c, &mut w, dig(1));
+    assert_eq!(clicks(&c), (None, None), "左键：前面的石头挡着");
+
+    let (mut c, mut w) = facing_interaction(2.5, "");
+    w.0.insert([0, 65, 3], world::STONE);
+    click(&mut c, &mut w, use_on(3));
+    assert_eq!(clicks(&c), (by_player(1234), None), "右键：石头在它后面");
+    click(&mut c, &mut w, dig(3));
+    assert_eq!(clicks(&c), (by_player(1234), by_player(1234)), "左键：石头在它后面");
+    assert_eq!(c.game.hands_on.digging().0, false, "点在 interaction 上，没有开始挖后面的石头");
+}
+
+// commands-entities / 展示实体的画面 / 点 interaction
+//
+// 原版比的是准星和方块形状的交点（`LocalPlayer.pick` 里的 `blockHitResult.getLocation()`），不是整格：
+// interaction 和台阶在同一格、准星先碰到 interaction 时，左右键都归 interaction。
+#[test]
+fn interaction_inside_partial_block_cell() {
+    let (mut c, mut w) = facing_interaction(2.3, "width:0.4f,height:0.5f");
+    run(&mut c, &mut w, "tp @e[type=interaction] 0.5 65.5 2.3");
+    w.0.insert([0, 65, 2], world::id_of("stone_slab").expect("应有石台阶"));
+    // 低头一点点：在 z = 2.7 碰到台阶顶（y = 65.5），之前在 z = 2.1 先进 interaction 的盒子
+    let pitch = (0.12f32 / 2.2).atan().to_degrees();
+    c.game.place(DVec3::new(0.5, 64.0, 0.5), 0.0, pitch);
+    let eye = DVec3::new(0.5, 64.0 + c.game.player.eye_height_target() as f64, 0.5);
+    let hit = sim::collide::pick_block(&w, eye, c.game.player.look_vector().as_dvec3(), 4.5).expect("前提：准星指着台阶");
+    assert_eq!((hit.pos, hit.normal), (IVec3::new(0, 65, 2), IVec3::Y), "前提：指着台阶的顶面");
+    assert!((hit.point.z - 2.7).abs() < 0.01, "前提：碰到台阶的地方在 interaction 的盒子后面：{}", hit.point);
+
+    click(&mut c, &mut w, Action::UseItemOn { hit });
+    assert_eq!(clicks(&c), (by_player(1234), None), "右键：准星先碰到 interaction");
+    click(&mut c, &mut w, Action::PlayerAction { action: PlayerAct::StartDestroyBlock, pos: hit.pos, direction: hit.normal });
+    assert_eq!(clicks(&c), (by_player(1234), by_player(1234)), "左键：准星先碰到 interaction");
+}
+
+// commands-entities / 展示实体的画面 / 点 interaction
+#[test]
+fn interaction_reach() {
+    // 盒子的近面离眼睛 = z - 0.5 - 0.5
+    for (z, mode, reached) in [
+        (3.95, GameMode::Survival, true),
+        (4.1, GameMode::Survival, false),
+        // 创造模式多 2 格
+        (4.1, GameMode::Creative, true),
+        (5.95, GameMode::Creative, true),
+        (6.1, GameMode::Creative, false),
+    ] {
+        let (mut c, mut w) = facing_interaction(z, "");
+        c.game.player.set_mode(mode);
+        click(&mut c, &mut w, Action::UseItem);
+        click(&mut c, &mut w, Action::Punch);
+        let want = if reached { by_player(1234) } else { None };
+        assert_eq!(clicks(&c), (want.clone(), want), "{mode:?}，离 {:.2} 格", z - 1.0);
+    }
+}
+
+// commands-entities / 展示实体的画面 / 点 interaction
+#[test]
+fn spectator_does_not_click_interaction() {
+    let (mut c, mut w) = facing_interaction(2.5, "response:1b");
+    c.game.player.set_mode(GameMode::Spectator);
+    click(&mut c, &mut w, Action::UseItem);
+    click(&mut c, &mut w, Action::Punch);
+    assert_eq!(clicks(&c), (None, None), "旁观模式不记");
+    // 换回生存，同样的站位就记
+    c.game.player.set_mode(GameMode::Survival);
+    click(&mut c, &mut w, Action::UseItem);
+    assert_eq!(clicks(&c), (by_player(1234), None));
+}
+
+// ---------------- 客户端宿主（openspec 变更 commands-entity-data design.md D4） ----------------
+
+// commands-entities / 掉落物和命令实体 / 召唤和选中掉落物
+//
+// 引擎里的部分在 `crates/sim/tests/scenario_commands_entities.rs`；这里测命令真的改到游戏的掉落物。
+#[test]
+fn commands_reach_real_drops() {
+    let (mut c, mut w) = (controller(&[]), Flat::default());
+    // 正飞向玩家的（捡起来的动画）命令看不见
+    c.game.drops.spawn_item(DVec3::new(0.5, 65.0, 0.5), DVec3::ZERO, Stack::named("dirt", 1).expect("应有泥土"), 0);
+    c.game.drops.list[0].picked = Some(0);
+
+    run(&mut c, &mut w, r#"summon item 2.5 70 2.5 {Item:{id:"minecraft:stone",count:3},Motion:[0.0d,0.25d,0.0d],PickupDelay:7}"#);
+    assert_eq!(c.game.drops.list.len(), 2);
+    let i = &c.game.drops.list[1];
+    assert_eq!((i.pos, i.delta, i.stack, i.pickup_delay), (DVec3::new(2.5, 70.0, 2.5), DVec3::new(0.0, 0.25, 0.0), Stack::named("stone", 3).expect("应有石头"), 7));
+
+    assert_eq!(run(&mut c, &mut w, "data merge entity @e[type=item,limit=1] {PickupDelay:100}"), [(true, 1)]);
+    assert_eq!(c.game.drops.list[1].pickup_delay, 100);
+    assert_eq!(c.game.drops.list[0].pickup_delay, 0, "正被捡起的没动");
+
+    run(&mut c, &mut w, "tp @e[type=item] 5.5 71 -3.5");
+    let i = &c.game.drops.list[1];
+    assert_eq!((i.pos, i.old, i.old_y), (DVec3::new(5.5, 71.0, -3.5), DVec3::new(5.5, 71.0, -3.5), 71.0), "不从旧位置滑过去");
+    assert_eq!((i.stack.count, i.pickup_delay), (3, 100), "挪地方不改别的");
+
+    assert_eq!(run(&mut c, &mut w, "kill @e[type=item]"), [(true, 1)]);
+    let left: Vec<_> = c.game.drops.list.iter().map(|i| (i.stack.name(), i.picked)).collect();
+    assert_eq!(left, [("dirt", Some(0))], "石头当场没了，只剩正被捡起的");
+}
+
+// commands-entities / 实体的 NBT / 读
+//
+// 文字组件的 `nbt` 配 `entity`（`NbtContents`、`EntityDataSource`）在聊天栏里出字。
+#[test]
+fn tellraw_shows_entity_nbt() {
+    let (mut c, mut w) = (controller(&[]), Flat::default());
+    let out = lines(&mut c, &mut w, r#"/tellraw @a {"nbt":"Pos[0]","entity":"@s"}"#);
+    assert_eq!(out, [("0.5d".to_string(), WHITE)]);
+    // 掉落物也读得到
+    run(&mut c, &mut w, r#"summon item 2.5 70 2.5 {Item:{id:"minecraft:stone",count:3}}"#);
+    let out = lines(&mut c, &mut w, r#"/tellraw @a {"nbt":"Item.count","entity":"@e[type=item]"}"#);
+    assert_eq!(out, [("3".to_string(), WHITE)]);
+}
+
 // ---------------- 存档 ----------------
 
 mod saved {
@@ -200,9 +534,21 @@ mod saved {
 
         /// 玩家执行一行，不许报错。
         fn ok(&mut self, line: &str) {
+            self.results(line);
+        }
+
+        /// 同 [`Self::ok`]，返回每个执行者的 (成没成, 返回的数)。
+        fn results(&mut self, line: &str) -> Vec<(bool, i32)> {
             let o = self.opened();
             let out = crate::vanilla_commands::execute(line, PermissionLevel::Owners, &mut o.camera, &mut crate::WorldEdit(&mut o.streamer, &o.lod));
             assert!(out.error.is_none(), "`{line}` 报错：{:?}", out.error);
+            out.results
+        }
+
+        /// 存好的 `world.json` 里命令数据那一项。
+        fn saved_commands(&self) -> serde_json::Value {
+            let v: serde_json::Value = serde_json::from_slice(&std::fs::read(self.dir().join("world.json")).expect("应有 world.json")).expect("world.json 应是 JSON");
+            v.get("commands").expect("world.json 里应有 commands").clone()
         }
 
         fn score(&mut self, holder: &str, objective: &str) -> Option<i32> {
@@ -326,6 +672,70 @@ mod saved {
         g.ok("scoreboard objectives add t dummy");
         g.ok("scoreboard players set a t 1");
         assert_eq!(g.score("a", "t"), Some(1));
+    }
+
+    // commands-entities / 展示实体的画面 / 存档
+    #[test]
+    fn command_entities_survive_reopen() {
+        let mut g = Game::new("commands-entities");
+        g.create();
+        g.ok(r#"summon marker 3.5 70 -2.25 {Tags:["m"],data:{k:7}}"#);
+        // 三个掉落物：头一个正被捡起，不进存档；带标签的是最后一个，读档后是第二个
+        g.ok(r#"summon item 1.5 70 1.5 {Item:{id:"minecraft:gravel",count:1}}"#);
+        g.camera().game.drops.list[0].picked = Some(0);
+        g.ok(r#"summon item 2.5 70 1.5 {Item:{id:"minecraft:dirt",count:2}}"#);
+        g.ok(r#"summon item 4.5 70 1.5 {Item:{id:"minecraft:stone",count:3},Tags:["d"]}"#);
+
+        // 读一遍 NBT，保证都给过 UUID
+        g.ok("data get entity @e[type=marker,limit=1] UUID");
+        g.ok("data get entity @e[type=item,tag=d,limit=1] UUID");
+        let uuids = |g: &mut Game| {
+            let game = &g.camera().game;
+            let marker = game.cmd.engine.things()[0].id;
+            let stone = game.drops.list.iter().find(|i| i.stack.name() == "stone").expect("石头应在").id;
+            [EntityId::Thing(marker), EntityId::Item(stone)].map(|id| game.cmd.engine.uuid_of(id).expect("应有 UUID"))
+        };
+        let before = uuids(&mut g);
+        assert_ne!(before[0], before[1], "前提：两个 UUID 不一样");
+
+        g.close();
+        let saved = g.saved_commands();
+        for key in ["things", "uuids", "extra"] {
+            assert!(saved.get(key).is_some(), "有命令实体时应存 {key}：{saved}");
+        }
+        g.reopen();
+
+        assert_eq!(g.results("execute if entity @e[type=marker]"), [(true, 1)], "marker 应还选得到");
+        assert_eq!(g.results("execute if entity @e[type=marker,tag=m]"), [(true, 1)], "marker 的标签应还在");
+        assert_eq!(g.results("data get entity @e[type=marker,limit=1] data.k"), [(true, 7)], "marker 的 data 应还在");
+        let things = g.camera().game.cmd.engine.things();
+        assert_eq!(things.iter().map(|t| (t.kind, t.pos)).collect::<Vec<_>>(), [(ThingKind::Marker, DVec3::new(3.5, 70.0, -2.25))]);
+
+        let drops: Vec<_> = g.camera().game.drops.list.iter().map(|i| (i.stack.name(), i.stack.count)).collect();
+        assert_eq!(drops, [("dirt", 2), ("stone", 3)], "前提：正被捡起的没存");
+        assert_eq!(uuids(&mut g), before, "UUID 应不变");
+        // 用存之前的 UUID 选得到
+        assert_eq!(g.results(&format!("execute if entity {}", uuid_text(before[0]))), [(true, 1)]);
+        assert_eq!(g.results("execute if entity @e[type=item,tag=d]"), [(true, 1)], "只有一个掉落物有标签");
+        assert_eq!(g.results("data get entity @e[type=item,tag=d,limit=1] Item.count"), [(true, 3)], "标签应还在石头上");
+    }
+
+    // commands-entities / 展示实体的画面 / 存档
+    #[test]
+    fn world_without_command_entities_saves_no_entity_keys() {
+        let mut g = Game::new("commands-no-entities");
+        g.create();
+        // 有生物、掉落物，也跑过命令，只是没碰过它们
+        g.camera().game.mobs.spawn(pig(), DVec3::new(2.5, 64.0, 0.5), false, false);
+        g.camera().game.drops.spawn_item(DVec3::new(4.5, 70.0, 1.5), DVec3::ZERO, Stack::named("stone", 3).expect("应有石头"), 0);
+        g.ok("scoreboard objectives add t dummy");
+        g.close();
+
+        let saved = g.saved_commands();
+        assert!(saved.get("scoreboard").is_some(), "前提：命令数据存了：{saved}");
+        for key in ["things", "uuids", "extra"] {
+            assert!(saved.get(key).is_none(), "没有命令实体时不该有 {key}：{saved}");
+        }
     }
 
     // commands-functions / 载入和每刻 / 游戏里每刻跑

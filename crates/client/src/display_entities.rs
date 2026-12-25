@@ -69,8 +69,8 @@ pub fn collect(things: &[Thing], cam: (f32, f32)) -> Vec<Shown> {
                         text,
                         color,
                         line_width: t.int("line_width"),
-                        // default_background：原版用"文字背景不透明度"选项，默认 0.25
-                        background: if t.int("default_background") != 0 { 0x4000_0000 } else { t.int("background") as u32 },
+                        // default_background：原版用"文字背景不透明度"选项，默认 0.25：(int)(0.25 * 255) << 24
+                        background: if t.int("default_background") != 0 { 0x3F00_0000 } else { t.int("background") as u32 },
                         opacity: t.int("text_opacity") as u8,
                         shadow: t.int("shadow") != 0,
                         align: t.str("alignment").to_string(),
@@ -78,7 +78,9 @@ pub fn collect(things: &[Thing], cam: (f32, f32)) -> Vec<Shown> {
                 }
                 ThingKind::Marker | ThingKind::Interaction => return None,
             };
-            Some(Shown { shape, pos: t.pos, m: Mat4::from_quat(orientation(t, cam)) * t.matrix() })
+            // 缩放是 0 的矩阵拆开、写得太大的数会算出 NaN：画不出来，跳过
+            let m = Mat4::from_quat(orientation(t, cam)) * t.matrix();
+            m.is_finite().then_some(Shown { shape, pos: t.pos, m })
         })
         .collect()
 }

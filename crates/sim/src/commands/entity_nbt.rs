@@ -25,12 +25,13 @@ fn vec3(t: &Tag) -> Option<DVec3> {
     (v.len() == 3).then(|| DVec3::new(v[0], v[1], v[2]))
 }
 
-/// `Vec2.CODEC`：(偏航, 俯仰)。
+/// `Vec2.CODEC`：(偏航, 俯仰)。不是有限的数原版整条命令失败，这里当成没写。
 fn rotation(t: &Tag) -> Option<(f32, f32)> {
     if t.collection_len()? != 2 {
         return None;
     }
-    Some((t.element(0)?.as_f64()? as f32, t.element(1)?.as_f64()? as f32))
+    let v = (t.element(0)?.as_f64()? as f32, t.element(1)?.as_f64()? as f32);
+    (v.0.is_finite() && v.1.is_finite()).then_some(v)
 }
 
 fn bool_of(t: &Tag) -> Option<bool> {
