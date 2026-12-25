@@ -307,13 +307,14 @@ fn size(path: &Path) -> u64 {
     std::fs::metadata(path).unwrap().len()
 }
 
-/// 三份旧的（越前面越久没用），和第四份有多大。
-fn three_old(dir: &Path) -> ([PathBuf; 3], u64) {
+/// 三份旧的（越前面越久没用），和第四份有多大。`scratch`：量第四份用的临时目录的名字，
+/// 测试是并行跑的，每个调用的地方用自己的，不然会撞上别人刚存的那一份。
+fn three_old(dir: &Path, scratch: &str) -> ([PathBuf; 3], u64) {
     let old = [("D", "1"), ("D", "4"), ("E", "2")].map(|c| store(dir, &[c], u64::MAX));
     for (i, f) in old.iter().enumerate() {
         set_age(f, 3000 - i as u64 * 1000);
     }
-    let scratch = TempDir::new("size");
+    let scratch = TempDir::new(scratch);
     let fourth = size(&store(&scratch.0, &[("B", "true")], u64::MAX));
     (old, fourth)
 }
@@ -322,7 +323,7 @@ fn three_old(dir: &Path) -> ([PathBuf; 3], u64) {
 #[test]
 fn cache_drops_the_least_recently_used() {
     let dir = TempDir::new("prune");
-    let (old, fourth) = three_old(&dir.0);
+    let (old, fourth) = three_old(&dir.0, "prune-size");
     // 上限正好放得下最新的两份：要删两份，删到不超过为止
     let limit = size(&old[2]) + fourth;
     let new = store(&dir.0, &[("B", "true")], limit);
@@ -330,7 +331,7 @@ fn cache_drops_the_least_recently_used() {
 
     // 没超过上限时一份也不删
     let dir = TempDir::new("keep");
-    let (old, _) = three_old(&dir.0);
+    let (old, _) = three_old(&dir.0, "keep-size");
     store(&dir.0, &[("B", "true")], u64::MAX);
     assert!(old.iter().all(|f| f.exists()) && cached_files(&dir.0).len() == 4);
 }
@@ -339,7 +340,7 @@ fn cache_drops_the_least_recently_used() {
 #[test]
 fn a_cache_hit_counts_as_use() {
     let dir = TempDir::new("touch");
-    let (old, fourth) = three_old(&dir.0);
+    let (old, fourth) = three_old(&dir.0, "touch-size");
     let (_, status) = shaderpack::cache::translate_cached_within(&load(&[], &[("D", "1")]), &dir.0, None, u64::MAX);
     assert_eq!(status, CacheStatus::Hit);
     // 放得下三份：只删一份，删的是没被命中过的里最旧的
