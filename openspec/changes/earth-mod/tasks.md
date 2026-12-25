@@ -46,7 +46,7 @@
 
 - [x] 6.1 `docs/总纲/计划.md`「架构」第 3 节、`README.md` 的目录说明、`tools/地图` 的路径跟着改。
 - [x] 6.2 自查，写 `review.md`（场景对照表、查出来的）、`debt.md`；真实踩到的坑记 `docs/lessons.md`。
-- [ ] 6.3 编 release，跑 `rust-mc-wt\demo\run.ps1` 的 16 个视图，逐张和 main 的比；`--mods` 去掉 `real_earth` 跑 `terrain-play:vanilla`；真实地球的截图和 main 的比。验证：退出码 0，画面没变。
-- [ ] 6.4 `--bench` 和 main 对照一次：超平坦、真实地球（`--earth 30.25,120.15`）。验证：写进 `bench.md`，没有慢到 1.5 倍。
+- [x] 6.3 编 release，跑 `rust-mc-wt\demo\run.ps1` 的 16 个视图，逐张和 main 的比；`--mods` 去掉 `real_earth` 跑 `terrain-play:vanilla`；真实地球的截图和 main 的比。验证：退出码 0，画面没变。
+- [x] 6.4 `--bench` 和 main 对照一次：超平坦、真实地球（`--earth 30.25,120.15`）。验证：写进 `bench.md`，没有慢到 1.5 倍。
 - [ ] 6.5 合 `origin/main`，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过。
 - [ ] 6.6 拿 `merge.lock`，归档，合回 main（2026-12-25 22:00 到 2026-12-26 06:36 之间不合），推送，删分支。写收尾说明 `rust-mc-wt\demo\earth-mod收尾说明.md`。
