@@ -25,6 +25,46 @@ fn edit_cost() {
     println!("一个区段网格化 {per_section:.3} ms（{faces} 面），一列光照 {light:.2} ms");
 }
 
+/// 网格那一半一直留着每列的 `Arc`，所以数据那一半每次改动都要复制列的外壳和被改的区段（streamer-split
+/// design.md D6）。这里量这一份复制和整个 `set_block` 各要多久。
+#[test]
+fn edit_copy_cost() {
+    use std::sync::Arc;
+    use world::stream::Streamer;
+    let pools = Arc::new(jobs::build_pools(&jobs::topology()));
+    let mut s = Streamer::new(Arc::new(Terrain::flat()), 4, pools);
+    let start = Instant::now();
+    while !s.settled() {
+        s.update((0, 0), (0.0, 0.0));
+        s.mesh.events.clear();
+        assert!(start.elapsed().as_secs() < 120, "两分钟还没加载完");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let y = s.roof(8, 8) - 1;
+    let (glass, n) = (world::id_of("glass").unwrap(), 2000);
+    let t = Instant::now();
+    for i in 0..n {
+        // 同一个区段里换着格子改，每次都真的改了
+        let (x, z) = (i % 16, i / 16 % 16);
+        s.set_block(x, y + 2, z, if i / 256 % 2 == 0 { glass } else { world::AIR });
+        s.mesh.urgent.clear();
+        s.mesh.events.clear();
+    }
+    let edit = t.elapsed().as_secs_f64() * 1e6 / n as f64;
+    let col = s.column(0, 0).unwrap();
+    let t = Instant::now();
+    for _ in 0..n {
+        let keep = col.clone();
+        let mut c = keep.clone();
+        let c = Arc::make_mut(&mut c);
+        let i = c.height.index((y + 2) >> 4).unwrap();
+        std::hint::black_box(Arc::make_mut(c.sections[i].as_mut().unwrap()));
+        std::hint::black_box(&keep);
+    }
+    let copy = t.elapsed().as_secs_f64() * 1e6 / n as f64;
+    println!("改一格 {edit:.1} 微秒，其中复制列的外壳和一个区段 {copy:.2} 微秒");
+}
+
 /// 光照照原版规则：火把 14 级往外每格减 1，整格挡光，上半砖挡住从上面来的光，玻璃不挡。
 #[test]
 fn light_rules() {
