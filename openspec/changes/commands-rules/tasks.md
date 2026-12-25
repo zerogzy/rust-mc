@@ -5,10 +5,10 @@
 ## 1. 规则表、难度、刻速的状态和存档
 
 - [ ] 1.1 `tools/命令导出/gamerules.py` 导出 `crates/sim/data/gamerules.txt`
-- [ ] 1.2 `crates/sim/src/rules.rs`：`GameRules`（宏写的表、按名字查、取值范围检查）、`Difficulty`、`ForPlayer`、`ForMobs`、`save`/`restore`；单元测试逐行对 `gamerules.txt`
+- [ ] 1.2 `crates/sim/src/gamerules.rs`：`GameRules`（宏写的表、按名字查、取值范围检查）、`Difficulty`、`ForPlayer`、`ForMobs`、`save`/`restore`；单元测试逐行对 `gamerules.txt`
 - [ ] 1.3 `crates/sim/src/tickrate.rs`：`TickRate`（照 `TickRateManager`、`ServerTickRateManager`），单元测试
-- [ ] 1.4 `Level` 加 `rules`、`difficulty`、`default_mode`、`tick`；`Player::world`、`Mobs::world` 和 `Level::brief`、`brief_mobs`
-- [ ] 1.5 存档：`WorldData.rules`，`session.rs` 存和读；新世界的默认模式取建世界时选的
+- [ ] 1.4 `Level` 加 `game_rules`、`difficulty`、`default_mode`、`tick`；`Player::world`、`Mobs::world` 和 `Level::brief`、`brief_mobs`
+- [ ] 1.5 存档：`WorldData.game_rules`，`session.rs` 存和读；新世界的默认模式取建世界时选的
 - [ ] 1.6 场景测试 `crates/sim/tests/scenario_world_rules_table.rs`（需求「游戏规则表」里和存档无关的、难度和默认模式的存取）；`cargo test -p sim --lib --test scenario_world_rules_table` 通过
 - [ ] 1.7 提交
 

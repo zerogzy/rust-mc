@@ -26,9 +26,9 @@
 
 ## Impact
 
-- `crates/sim`：新文件 `rules.rs`（规则表、难度）、`tickrate.rs`、`commands/cmd/rules.rs`；`Level` 多几个字段；各条规则起作用的地方各加一个判断（`grow.rs`、`weather.rs`、`fluid.rs`、`vitals.rs`、`level.rs`、`mob/`、`commands/exec.rs` 等）。
+- `crates/sim`：新文件 `gamerules.rs`（规则表、难度）、`tickrate.rs`、`commands/cmd/rules.rs`；`Level` 多几个字段；各条规则起作用的地方各加一个判断（`grow.rs`、`weather.rs`、`fluid.rs`、`vitals.rs`、`level.rs`、`mob/`、`commands/exec.rs` 等）。
 - `crates/game`：死亡掉落、重生、出生点半径、生物伤害结算、时间推进读规则；重生点多"强制"。
 - `crates/client`：每帧跑几刻看刻速；存档多一项；死亡界面看 `immediate_respawn`；死亡消息进聊天栏。
 - `tools/命令导出/gamerules.py`、`crates/sim/data/gamerules.txt`。
-- 存档：`world.json` 多一项 `rules`，没有这一项的旧存档读成默认值；玩家数据的重生点多"强制"和俯仰角。新存档给旧程序读会丢掉这些。
+- 存档：`world.json` 多一项 `game_rules`，没有这一项的旧存档读成默认值；玩家数据的重生点多"强制"和俯仰角。新存档给旧程序读会丢掉这些。
 - 默认值下玩家看不到变化：难度默认普通，规则默认值就是引擎现在写死的行为。

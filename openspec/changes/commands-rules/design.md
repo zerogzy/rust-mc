@@ -19,12 +19,12 @@
 
 ### D1 状态放在 `sim::level::Level`
 
-`Level` 多四个字段：`rules: GameRules`、`difficulty: Difficulty`、`default_mode: GameMode`、`tick: TickRate`。`Host::level()`、`Edits`（`self.lv`）、`Game` 都拿得到，不用加 `Host` 的方法。
+`Level` 多四个字段：`game_rules: GameRules`、`difficulty: Difficulty`、`default_mode: GameMode`、`tick: TickRate`。`Host::level()`、`Edits`（`self.lv`）、`Game` 都拿得到，不用加 `Host` 的方法。
 
 拿不到 `Level` 的两处每刻抄一份：
 
-- `Player`：`Player::world: rules::ForPlayer`（四种伤害、自然回血、难度），由 `Level::brief(&mut Player)` 写。
-- `Mobs`：`Mobs::world: rules::ForMobs`（生成、敌对生成、破坏、掉落、难度），由 `Level::brief_mobs(&mut Mobs)` 写。
+- `Player`：`Player::world: gamerules::ForPlayer`（四种伤害、自然回血、难度），由 `Level::brief(&mut Player)` 写。
+- `Mobs`：`Mobs::world: gamerules::ForMobs`（生成、敌对生成、破坏、掉落、难度），由 `Level::brief_mobs(&mut Mobs)` 写。
 
 两个结构的 `Default` 就是原版默认值，没人抄也和现在一样。`game` 每刻在生物更新、玩家身体更新之前调；`modtest::Game::tick` 也调。
 
@@ -34,7 +34,7 @@
 
 `tools/命令导出/gamerules.py` 读 `reference/原版源码-26.3/net/minecraft/world/level/gamerules/GameRules.java` 的 `registerBoolean`、`registerInteger`，写 `crates/sim/data/gamerules.txt`：每行 `id 类型 默认值 最小 最大 分类`。要求特性开关的（`max_minecart_speed` 要 `MINECART_IMPROVEMENTS`）不导出：默认特性下原版不注册它，`/gamerule` 里没有。
 
-`rules.rs` 里用宏写一张同样的表（每条一个常量 `GameRules::KEEP_INVENTORY` 之类，值是下标），单元测试逐行对 `gamerules.txt`。读规则是数组取下标，随机刻这种热路径不查字符串。
+新文件 `sim/src/gamerules.rs`（`rules.rs` 已经是配方和掉落表）里用宏写一张同样的表（每条一个常量 `Rule::KEEP_INVENTORY` 之类，值是下标），单元测试逐行对 `gamerules.txt`。读规则是数组取下标，随机刻这种热路径不查字符串。
 
 值只有布尔和整数两种，统一存 `i32`（布尔 0、1）。`/gamerule` 的返回值照原版：布尔 0、1，整数是它自己。
 
@@ -88,7 +88,7 @@
 
 ### D7 存档
 
-`WorldData` 多一项 `rules: Option<Value>`，由 `sim::rules::save(&Level)` 给：`{"game_rules": {id: 值}, "difficulty": "normal", "game_type": "survival"}`。值照原版 `level.dat` 的写法：布尔写 `true`/`false`，整数写数。读的时候不认识的 id、类型不对或超出范围的值写一条警告、用默认值。世界出生点的朝向、玩家重生点的强制和俯仰角各加一个带默认值的字段。
+`WorldData` 多一项 `game_rules: Option<Value>`，由 `sim::gamerules::save(&Level)` 给：`{"game_rules": {id: 值}, "difficulty": "normal", "game_type": "survival"}`。值照原版 `level.dat` 的写法：布尔写 `true`/`false`，整数写数。读的时候不认识的 id、类型不对或超出范围的值写一条警告、用默认值。世界出生点的朝向、玩家重生点的强制和俯仰角各加一个带默认值的字段。
 
 旧存档没有这些项，读成默认值，行为和以前一样。
 
@@ -102,7 +102,7 @@
 
 ### D9 给别的线的接口
 
-- `Level::rules`、`Level::difficulty`、`Level::default_mode`、`Level::tick` 是公开字段；联机的线同步给客户端时照原版的包（`ClientboundChangeDifficultyPacket`、`ClientboundTickingStatePacket`、`ClientboundTickingStepPacket`、`ClientboundGameEventPacket` 的 `IMMEDIATE_RESPAWN`）。
+- `Level::game_rules`、`Level::difficulty`、`Level::default_mode`、`Level::tick` 是公开字段；联机的线同步给客户端时照原版的包（`ClientboundChangeDifficultyPacket`、`ClientboundTickingStatePacket`、`ClientboundTickingStepPacket`、`ClientboundGameEventPacket` 的 `IMMEDIATE_RESPAWN`）。
 - `default_mode` 现在没人读：新玩家进服时用它，联机丙、乙接。
 
 合回时在留言板写一行"接口："。
