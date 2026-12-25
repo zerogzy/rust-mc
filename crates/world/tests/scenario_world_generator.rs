@@ -71,7 +71,7 @@ fn create(r: &Registry, name: &str, jar: Option<&Path>) -> Terrain {
 fn builtin_presets() {
     let r = Registry::builtin();
     let ids: Vec<&str> = r.presets().iter().map(|p| p.id.as_str()).collect();
-    assert_eq!(ids, ["minecraft:flat", "minecraft:normal"],"自带的预设和次序（第一个是默认的）");
+    assert_eq!(ids, ["minecraft:normal", "minecraft:flat"], "自带的预设和次序（第一个是默认的）");
     assert_eq!(r.check(), Vec::<String>::new(), "自带的预设用的生成器都要登记过");
 }
 

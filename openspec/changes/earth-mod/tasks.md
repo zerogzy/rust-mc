@@ -40,7 +40,7 @@
 - [x] 5.2 实现：别名、`real_earth:earth`、存档的读写、缺模组的提示。断言了旧 id 的测试（design.md D9）在同一个提交里按新规格改。验证：`scenario_world_generator` 三份、`scenario_earth_mod` 全部通过。
 - [x] 5.3 `Config` 写明预设；`--earth` 换成预设加设置；出图工具经注册表。验证：`cargo test -p client`。
 - [ ] 5.4 变异检查：去掉别名的解析、把缺模组的检查去掉、写回时不认旧写法，各自有测试失败。验证：写进 `review.md`。
-- [ ] 5.5 换默认预设和自带的次序，单独一个提交，断言了旧默认值的测试一起按新规格改。先看 `git log --first-parent origin/main` 有没有“合并 change/vanilla-spawn”，有了合进来再换；没有就先做 6.1、6.2，最后再换。验证：三份 `scenario_world_generator`。
+- [x] 5.5 换默认预设和自带的次序，单独一个提交，断言了旧默认值的测试一起按新规格改。先看 `git log --first-parent origin/main` 有没有“合并 change/vanilla-spawn”，有了合进来再换；没有就先做 6.1、6.2，最后再换。验证：三份 `scenario_world_generator`。
 
 ## 6. 收尾
 

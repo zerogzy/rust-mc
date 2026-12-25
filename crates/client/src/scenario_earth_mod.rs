@@ -442,3 +442,26 @@ fn old_world_needs_the_mod() {
     assert_untouched(&dir, &before, "列出世界以后");
 }
 
+// ---------------- 底层不依赖真实地球 ----------------
+
+/// earth-mod / 底层不依赖真实地球 / 不装也能玩
+#[test]
+fn playable_without_the_mod() {
+    without_real_earth();
+    let hooks = build(&[], &Env::default()).unwrap_or_else(|e| panic!("没有模组的事件总线应建得起来：{e}"));
+    let mut g = Gui::new(None, None, "zh_cn");
+    g.resize(1280, 720);
+    g.mod_hooks = Some(Arc::new(hooks));
+    let o = Options::default();
+    let m = Menu::title(&mut g, &o, false);
+    let mut ui = Ui { g, o, m };
+    ui.m.test_open(&mut ui.g, &ui.o, "create");
+
+    // 直接创建，不翻到“世界”页
+    assert_eq!(ui.create().preset, "minecraft:normal", "直接创建的预设");
+    ui.click("Tab(1)");
+    for want in ["minecraft:flat", "minecraft:normal", "minecraft:flat", "minecraft:normal"] {
+        ui.click("MapType");
+        assert_eq!(ui.create().preset, want, "按一次地图类型以后的预设");
+    }
+}

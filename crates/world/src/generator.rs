@@ -264,7 +264,6 @@ impl Registry {
             biome_tags: Tags::new(),
             generators: vec![(flat_id(), crate::terrain_gen::flat_factory), (vanilla("noise"), crate::vanilla::factory)],
             presets: vec![
-                preset(flat_id(), "generator.minecraft.flat", tall, flat_id(), json!({})),
                 // 形状照 data/minecraft/worldgen/world_preset/normal.json 的主世界
                 preset(
                     vanilla("normal"),
@@ -273,6 +272,7 @@ impl Registry {
                     vanilla("noise"),
                     json!({ "settings": crate::vanilla::SETTINGS, "biome_source": { "type": "minecraft:multi_noise", "preset": "minecraft:overworld" } }),
                 ),
+                preset(flat_id(), "generator.minecraft.flat", tall, flat_id(), json!({})),
             ],
         }
     }

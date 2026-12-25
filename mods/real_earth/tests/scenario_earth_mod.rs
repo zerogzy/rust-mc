@@ -4,9 +4,26 @@
 //! 「老世界」「新建世界的选项」「不装也能玩」在 crates/client/src/scenario_earth_mod.rs。
 
 use real_earth::stub::{self, Stub};
+use sim::hooks::{Env, build_all};
 use std::sync::Arc;
 use world::{Column, GRASS, STONE};
 
+/// earth-mod / 真实地球是模组 / 登记的预设
+#[test]
+fn registered_presets() {
+    let built = build_all(&[&real_earth::MOD], &Env::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
+    let r = &built.generators;
+    let ids: Vec<&str> = r.presets().iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids, ["minecraft:normal", "minecraft:flat", "real_earth:earth"], "世界预设的次序");
+
+    let p = r.preset("rmc:earth").expect("按老名字 rmc:earth 应查得到预设");
+    assert_eq!(p.id.as_str(), "real_earth:earth", "老名字查到的预设");
+    // 需求正文：生成器也叫这个名字，老名字也是它的别名
+    assert_eq!(p.overworld.generator.as_str(), "real_earth:earth", "预设用的生成器");
+    let old = world::Identifier::parse("rmc:earth").expect("合法的名字");
+    assert!(r.has_generator(old), "按老名字 rmc:earth 应查得到生成器");
+    assert_eq!(r.resolve_generator(old).as_str(), "real_earth:earth", "老名字查到的生成器");
+}
 
 /// 从 y = 0 到 2047 逐格的 FNV-1a（和搬家之前 crates/world/tests/terrain_unchanged.rs 里的一样）。
 fn hash(cols: &[Arc<Column>]) -> u64 {

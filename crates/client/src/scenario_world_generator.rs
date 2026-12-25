@@ -269,8 +269,8 @@ fn old_json() -> Value {
 fn map_type_cycles_presets() {
     testkit::real_earth(Stub::flat(EARTH_TOP, world::STONE, "Cfb"), None);
     let mut ui = Ui::new();
-    assert_eq!(ui.chosen(), "minecraft:flat", "默认的预设");
-    for want in ["minecraft:normal", "real_earth:earth", "minecraft:flat"] {
+    assert_eq!(ui.chosen(), "minecraft:normal", "默认的预设");
+    for want in ["minecraft:flat", "real_earth:earth", "minecraft:normal"] {
         ui.click("MapType");
         assert_eq!(ui.chosen(), want, "按一次地图类型以后选中的预设");
     }
@@ -280,8 +280,12 @@ fn map_type_cycles_presets() {
 #[test]
 fn jar_create_with_chosen_preset() {
     need_jar();
+    testkit::real_earth(Stub::flat(EARTH_TOP, world::STONE, "Cfb"), None);
     let mut ui = Ui::new();
-    ui.click("MapType");
+    // 转一圈回到 minecraft:normal
+    for _ in 0..3 {
+        ui.click("MapType");
+    }
     ui.click("Field(Seed)");
     ui.m.ime("12345");
     let new = ui.create();

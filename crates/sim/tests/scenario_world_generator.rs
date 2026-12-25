@@ -75,7 +75,7 @@ fn mod_adds_a_preset() {
     let r = &built.generators;
 
     let ids: Vec<&str> = r.presets().iter().map(|p| p.id.as_str()).collect();
-    assert_eq!(ids, ["minecraft:flat", "minecraft:normal", "rmc_test_gen:slab_world"], "模组的预设排在自带的后面");
+    assert_eq!(ids, ["minecraft:normal", "minecraft:flat", "rmc_test_gen:slab_world"], "模组的预设排在自带的后面");
 
     let p = r.preset("rmc_test_gen:slab_world").expect("刚查过有这个预设");
     let generated = Default::default();
