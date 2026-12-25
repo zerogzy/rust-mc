@@ -1,4 +1,4 @@
-"""把 `client --map-world 目录` 画的 64×64 块拼成金字塔（整个世界一块 … 64×64 块），压成 client/data/map/world.bin。
+"""把 `client --map-world 目录` 画的 64×64 块拼成金字塔（整个世界一块 … 64×64 块），压成 mods/real_earth/data/map/world.bin。
 
 用法：python 打包.py <目录> [质量]
 文件格式：每块的起点（u32，多一个结尾），后面是一张张 webp。顺序：第 0 级、第 1 级……每级一行行来。
@@ -9,7 +9,7 @@ from PIL import Image
 
 src = Path(sys.argv[1])
 q = int(sys.argv[2]) if len(sys.argv) > 2 else 82
-out = Path(__file__).resolve().parents[2] / "crates/client/data/map/world.bin"
+out = Path(__file__).resolve().parents[2] / "mods/real_earth/data/map/world.bin"
 N, S = 64, 256
 level = {(x, y): Image.open(src / f"{x}_{y}.png").convert("RGB") for y in range(N) for x in range(N)}
 levels = []

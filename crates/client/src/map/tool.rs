@@ -1,6 +1,6 @@
 //! 命令行出图（不开窗口）：
 //! - `--map-bake 纬度,经度 级 宽 高 出图.png`：以出生点为中心，画 宽×高 块。
-//! - `--map-world 目录`：整个世界第 9 级的 64×64 块，一块一个 png（tools/地图/打包.py 拿去压成 data/map/world.bin）。
+//! - `--map-world 目录`：整个世界第 9 级的 64×64 块，一块一个 png（tools/地图/打包.py 拿去压成 mods/real_earth/data/map/world.bin）。
 
 use super::bake::{Baker, K, SIZE, TOP_LEVEL, Textures, Tile};
 use rayon::prelude::*;

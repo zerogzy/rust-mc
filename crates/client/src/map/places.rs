@@ -16,7 +16,7 @@ pub struct Place {
 }
 
 pub static PLACES: LazyLock<Vec<Place>> = LazyLock::new(|| {
-    let mut v: Vec<Place> = include_str!("../../data/map/places.tsv")
+    let mut v: Vec<Place> = include_str!("../../../../mods/real_earth/data/map/places.tsv")
         .lines()
         .filter_map(|l| {
             let f: Vec<&'static str> = l.split('\t').collect();

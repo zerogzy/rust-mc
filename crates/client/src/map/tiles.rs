@@ -94,7 +94,7 @@ impl View {
 }
 
 /// 打包的世界图（tools/地图/打包.py）：每块一张 webp，先是各块的起点。
-static PACK: &[u8] = include_bytes!("../../data/map/world.bin");
+static PACK: &[u8] = include_bytes!("../../../../mods/real_earth/data/map/world.bin");
 
 /// 底图里的一块。
 fn world_tile(z: i32, x: i32, y: i32) -> Option<Vec<u8>> {
