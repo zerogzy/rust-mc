@@ -12,8 +12,21 @@ uniform mat4 dhProjectionInverse;
 uniform int dhRenderDistance;
 uniform float far;
 in vec2 uv;
+// 选项（openspec shaderpack-options）：默认值下画面和没有这几行时一样
+//#define INVERT_TOP // 把画面上面三成的颜色反过来
+#define TINT 0 // 上面三成的色调 [0 1 2]
+#define STRENGTH 1.0 // [0.5 1.0 1.5 2.0]
 void main() {
     vec3 c = texture2D(colortex0, uv).rgb;
+#ifdef INVERT_TOP
+    if (uv.y > 0.7) { c = vec3(1.0) - c; }
+#endif
+#if TINT == 1
+    if (uv.y > 0.7) { c = mix(c, vec3(1.0, 0.0, 0.0), 0.25 * STRENGTH); }
+#endif
+#if TINT == 2
+    if (uv.y > 0.7) { c = mix(c, vec3(0.0, 0.0, 1.0), 0.25 * STRENGTH); }
+#endif
     // 远景的像素：用深度还原的距离不在视距附近和远景距离之间就涂红，水面以下的深度没有更远涂黄
     bool land = distance(c, vec3(0.8, 0.4, 0.0)) < 0.02;
     bool sea = distance(c, vec3(0.0, 0.8, 0.8)) < 0.02;
