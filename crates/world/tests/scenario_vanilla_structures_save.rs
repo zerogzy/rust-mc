@@ -123,7 +123,7 @@ fn open(t: Arc<Terrain>, edits: Edits, mut generated: Generated, track: bool) ->
     }
     let mut s = Streamer::new(t, VIEW, POOLS.clone());
     s.load_edits(edits);
-    s.generated = generated;
+    s.store.generated = generated;
     s
 }
 
@@ -133,10 +133,10 @@ fn drive(s: &mut Streamer, center: At, mobs: &mut Vec<Mob>) {
     let (start, want) = (Instant::now(), around(center));
     loop {
         s.update(center, (0.0, 0.0));
-        mobs.append(&mut s.spawned);
-        s.events.clear();
-        s.urgent.clear();
-        s.top_changes.clear();
+        mobs.append(&mut s.store.spawned);
+        s.mesh.events.clear();
+        s.mesh.urgent.clear();
+        s.store.top_changes.clear();
         let missing = want.iter().filter(|c| s.column(c.0, c.1).is_none()).count();
         if missing == 0 {
             return;
@@ -189,11 +189,11 @@ fn has_hut(col: &Column, c: At) -> bool {
 
 /// 「存盘」：取出改动和生成记录；记录照存档那样写出来再读回，核对读回来的和原来的一样。
 fn save(s: &Streamer, visited: &[At]) -> (Edits, Generated) {
-    let back = Generated::decode(&s.generated.encode()).expect("生成记录写出来读不回去");
-    assert_eq!(back.sets(), s.generated.sets(), "读回来的名单变了");
+    let back = Generated::decode(&s.store.generated.encode()).expect("生成记录写出来读不回去");
+    assert_eq!(back.sets(), s.store.generated.sets(), "读回来的名单变了");
     for &c in visited {
-        assert!(s.generated.index_of(c).is_some(), "去过的列 {c:?} 没记进生成记录");
-        assert_eq!(back.set_of(c), s.generated.set_of(c), "列 {c:?} 读回来的名单变了");
+        assert!(s.store.generated.index_of(c).is_some(), "去过的列 {c:?} 没记进生成记录");
+        assert_eq!(back.set_of(c), s.store.generated.set_of(c), "列 {c:?} 读回来的名单变了");
     }
     (s.edits().clone(), back)
 }
@@ -252,7 +252,7 @@ fn old_world_then_pack() {
     let plain = PLAIN.column(cb.0, cb.1, 0).unwrap();
     assert!(differ(&col, &plain).is_some(), "没去过的列 {cb:?} 和没装包时一样，没有结构");
     assert!(has_hut(&col, cb), "没去过的列 {cb:?} 里没有小屋的木板和圆石");
-    assert!(has_structure_set(&s.generated, cb), "新生成的列 {cb:?} 记的名单里没有结构集");
+    assert!(has_structure_set(&s.store.generated, cb), "新生成的列 {cb:?} 记的名单里没有结构集");
 }
 
 // 能力 vanilla-structures / 需求 去过的地方不变 / 场景 卸包
@@ -294,7 +294,7 @@ fn pack_removed() {
             panic!("卸包以后新生成的列 {c:?} 和没有包的世界不一样：{d}");
         }
         assert!(!s.edits().contains_key(&c), "卸包以后新生成的列 {c:?} 多了改动");
-        assert!(s.generated.index_of(c).is_some() && !has_structure_set(&s.generated, c), "列 {c:?} 该记进没有结构集的名单");
+        assert!(s.store.generated.index_of(c).is_some() && !has_structure_set(&s.store.generated, c), "列 {c:?} 该记进没有结构集的名单");
     }
     assert!(none.is_empty(), "没有包的世界放了生物：{none:?}");
 }
@@ -315,7 +315,7 @@ fn earlier_edit_wins() {
 
     let early: Edits = HashMap::from([(ca, Arc::new(ColumnEdits::from([(cell, SAND)])))]);
     let mut s = open(PACKED.clone(), early, Generated::default(), true);
-    assert!(s.generated.index_of(ca).is_none() && s.column(ca.0, ca.1).is_none(), "前提：这一列还没生成");
+    assert!(s.store.generated.index_of(ca).is_none() && s.column(ca.0, ca.1).is_none(), "前提：这一列还没生成");
     drive(&mut s, ca, &mut Vec::new());
 
     let got = s.edits().get(&ca).unwrap_or_else(|| panic!("列 {ca:?} 没有改动"));
@@ -342,7 +342,7 @@ fn mobs_queued_once() {
 
     let mut mobs = Vec::new();
     let mut s = open(PACKED.clone(), Edits::new(), Generated::default(), true);
-    assert!(s.generated.tracking(), "前提：在记生成记录");
+    assert!(s.store.generated.tracking(), "前提：在记生成记录");
     drive(&mut s, ca, &mut mobs);
     assert!(has_hut(&s.column(ca.0, ca.1).unwrap(), ca), "前提：列 {ca:?} 有小屋");
     // 小屋里正好一只猫、一个村民，位置在起始片的包围盒里
@@ -373,7 +373,7 @@ fn no_mobs_without_generated_record() {
     assert!(PACKED.structures(ca.0, ca.1).is_some_and(|d| !d.mobs.is_empty()), "前提：列 {ca:?} 的结构带着生物");
     let mut mobs = Vec::new();
     let mut s = open(PACKED.clone(), Edits::new(), Generated::default(), false);
-    assert!(!s.generated.tracking(), "前提：没在记生成记录");
+    assert!(!s.store.generated.tracking(), "前提：没在记生成记录");
     drive(&mut s, ca, &mut mobs);
     assert!(mobs.is_empty(), "不记生成记录的世界排了生物：{mobs:?}");
     assert!(has_hut(&s.column(ca.0, ca.1).unwrap(), ca), "不记生成记录的世界里列 {ca:?} 没有小屋");
