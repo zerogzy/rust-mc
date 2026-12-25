@@ -48,5 +48,5 @@
 - [x] 7.1 `run.ps1` 的 16 个视图和 `extra.ps1` 的 `ui`、`commands`、`terrain` 三组，和 main 逐张比。验证：除了这五件该变的以外没变。
 - [x] 7.2 `--bench` 和 main 对照一次，写 `bench.md`。验证：没有慢到 1.5 倍；慢到了就处理。
 - [x] 7.3 自查写 `review.md`（场景对照表、测试没被削弱、通读 diff、抽查数值），没做的写 `debt.md`，踩的坑记进 `docs/lessons.md`。验证：每个场景都有对应的测试。
-- [ ] 7.4 合 origin/main，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`。验证：两半在同一个提交上通过。
-- [ ] 7.5 拿 `merge.lock`，归档，合回 main，推送，删分支（“22:00 到次日 06:36 不合”规划会话 21:36 取消了）；写收尾说明。验证：main 上有合并提交，`merge.lock` 放开了。
+- [x] 7.4 合 origin/main，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`。验证：两半在同一个提交上通过。
+- [x] 7.5 拿 `merge.lock`，归档，合回 main，推送，删分支（“22:00 到次日 06:36 不合”规划会话 21:36 取消了）；写收尾说明。验证：main 上有合并提交，`merge.lock` 放开了。
