@@ -141,3 +141,16 @@ void main() { gl_FragData[0] = dh_hasTexture() ? dh_sampleTexture() : tint * lig
     let Outcome::Ok(near) = &t.programs["gbuffers_terrain"] else { panic!() };
     assert!(!near.fragment_glsl.contains("rmc_mine"));
 }
+
+/// BSL 自己定义 `shadowFade`、`timeAngle`：用包的，不用引擎顶替的那份；真正自带的不许改。
+#[test]
+fn a_pack_may_define_the_fallback_uniforms_itself() {
+    let props = "uniform.float.timeAngle=0.75\nuniform.float.shadowFade=timeAngle * 2.0\nuniform.float.frameTime=9.0\n";
+    let pack = load(&with(&[("shaders.properties", props)]), &Env::default());
+    let mut v = FrameValues::new(&pack.dimension("minecraft:overworld").unwrap().directives, pack.custom_uniforms());
+    v.step(&Scene { dt: 0.5, screen: [1600, 900], ..Scene::default() });
+    assert_eq!(v.get("timeAngle"), Some(Value::Float(0.75)));
+    assert_eq!(v.get("shadowFade"), Some(Value::Float(1.5)));
+    assert_eq!(v.get("frameTime"), Some(Value::Float(0.5)));
+    assert!(pack.warnings.iter().any(|w| w.contains("frameTime")) && !pack.warnings.iter().any(|w| w.contains("timeAngle")), "{:?}", pack.warnings);
+}
