@@ -53,6 +53,7 @@ mod timeline;
 mod stars;
 mod interact;
 mod interaction_play;
+mod bridge_furniture;
 mod bridge_play;
 #[cfg(test)]
 mod testkit;
