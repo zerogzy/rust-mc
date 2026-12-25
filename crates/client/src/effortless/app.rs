@@ -66,7 +66,7 @@ impl crate::App {
                     Act::EffMoveUp => Nudge::Up,
                     _ => Nudge::Down,
                 };
-                self.camera.eff.nudge(n, &self.camera.player);
+                self.camera.eff.nudge(n, &self.camera.game.player);
             }
             Act::EffRotateX | Act::EffRotateY | Act::EffRotateZ | Act::EffMirrorX | Act::EffMirrorY | Act::EffMirrorZ => {
                 click(self);
@@ -88,7 +88,7 @@ impl crate::App {
     /// 设置、图案、剪贴板界面。
     pub(crate) fn eff_screen(&mut self, a: Act) {
         use super::screens::Screen;
-        let (e, cfg, at) = (&self.camera.eff, &self.options.effortless, self.camera.player.pos);
+        let (e, cfg, at) = (&self.camera.eff, &self.options.effortless, self.camera.game.player.pos);
         let screen = match a {
             Act::EffEditPattern => Screen::pattern(&e.pattern, cfg, at),
             Act::EffEditClip => Screen::clipboard(e.clip, &e.snapshot, cfg, at),
@@ -179,7 +179,7 @@ impl crate::App {
         for o in out {
             match o {
                 Out::Chat(l) => {
-                    let now = self.camera.ticks;
+                    let now = self.camera.game.ticks;
                     if let Some(g) = self.gui.as_mut() {
                         let (text, color) = render(g, &l);
                         g.chat.add(text, color, now);

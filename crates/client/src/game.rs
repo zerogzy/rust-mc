@@ -1,0 +1,139 @@
+//! 权威状态：以后归服务端的那一半（openspec 变更 authority-split）。
+//!
+//! 本地的那一半（相机、按键、手的动画、待打开的界面）在 `camera::Controller`，它拿着一个 `Game`。
+
+mod body;
+pub mod drops;
+pub mod show;
+mod tick;
+pub mod time;
+
+use glam::{DVec3, IVec3};
+use sim::player::{GameMode, Player};
+pub use drops::Drops;
+pub use show::{Particle, Show, Source};
+pub use time::Time;
+
+/// 一刻多少秒。
+pub const TICK: f64 = 0.05;
+/// 睡觉时时间快多少倍（BetterDays 的 sleepSpeedMax）：一整晚大约五秒。
+pub const SLEEP_SPEED: f64 = 110.0;
+
+/// 要本地一侧显示的提示。
+#[derive(Clone, Debug)]
+pub enum Out {
+    /// 快捷栏上方的一行字（语言文件里的键、依次填的东西）。
+    Say(&'static str, Vec<sim::uses::Arg>),
+    /// 带参数的提示。
+    Note(&'static str, Vec<String>),
+    /// 头一次遇到某件事的提示。
+    Tip(&'static str),
+}
+
+pub struct Game {
+    pub player: Player,
+    pub inv: crate::inventory::Inventory,
+    /// 世界里自己会动的东西：红石、水、庄稼、箱子里的东西……
+    pub lv: sim::level::Level,
+    pub mobs: sim::mob::Mobs,
+    /// 掉落物。
+    pub drops: Drops,
+    pub time: Time,
+    /// 白天、夜里时间走多快（百分比，BetterDays；从设置抄来）。
+    pub day_speed: [i32; 2],
+    /// 一共跑了多少物理 tick（测试用）。
+    pub ticks: u64,
+    /// 模拟多远（区块）。
+    pub sim_radius: i32,
+    pub spawned: bool,
+    /// 刚从存档放下来：要是埋在地里（地形变过），挪到地面上。
+    pub settle: bool,
+    /// 从什么时候开始找能落脚的陆地。
+    pub search: Option<std::time::Instant>,
+    /// 点了重生，等重生点那一列加载好。
+    pub respawning: bool,
+    /// 重生点：床头、朝向。
+    pub spawn: Option<(IVec3, f32)>,
+    /// 床上躺着：(床头, 躺了几刻)。
+    pub sleep: Option<(IVec3, u32)>,
+    /// 画面黑到哪了（Player.sleepCounter：醒来后 100..110 淡出）。
+    pub sleep_timer: u32,
+    /// 睡够了，该跳到早上。
+    pub morning: bool,
+    /// 骑着谁。
+    pub ride: Option<u32>,
+    /// 坐在哪件家具上。
+    pub seat: Option<crate::interact::Seat>,
+    /// 分流带给玩家定的方向（persistentData conveyorDir）。
+    pub belt_split: Vec<(IVec3, u8)>,
+    pub belt_chute: (Option<IVec3>, u64, u64),
+    /// FTB Essentials 的存档部分。
+    pub ess: crate::essentials::Ess,
+    /// 精妙背包升级的冷却。
+    pub pack_work: crate::backpack::work::Work,
+    /// 说过的提示。
+    pub told: std::collections::BTreeSet<String>,
+    /// 受伤、死亡、重生事件的每刻分发用：上一刻活没活着、刚重生留下的旧玩家（mod-interaction-events design.md D6；不存档）。
+    pub life: sim::hooks::Life,
+    /// 原版命令和函数文件（openspec 变更 vanilla-commands）。
+    pub cmd: crate::vanilla_commands::State,
+    /// 等本地一侧取走的提示。
+    pub out: Vec<Out>,
+}
+
+impl Game {
+    pub fn new(pos: DVec3, mode: GameMode) -> Self {
+        Self {
+            player: Player::new(pos, mode),
+            inv: Default::default(),
+            lv: sim::level::Level::new(1),
+            mobs: sim::mob::Mobs::new(1),
+            drops: Drops::new(),
+            time: Time::new(0.0),
+            day_speed: [100; 2],
+            ticks: 0,
+            sim_radius: 8,
+            spawned: false,
+            settle: false,
+            search: None,
+            respawning: false,
+            spawn: None,
+            sleep: None,
+            sleep_timer: 0,
+            morning: false,
+            ride: None,
+            seat: None,
+            belt_split: Vec::new(),
+            belt_chute: (None, 0, 0),
+            ess: Default::default(),
+            pack_work: Default::default(),
+            told: Default::default(),
+            life: Default::default(),
+            cmd: Default::default(),
+            out: Vec::new(),
+        }
+    }
+
+    /// 时间走多快（BetterDays）：睡着了飞快地过，平时看设置。`t` = 世界时间。
+    pub fn time_rate(&self, t: f64, rate: [i32; 2]) -> f64 {
+        if self.sleep.is_some() {
+            return SLEEP_SPEED;
+        }
+        // 23500 天亮，12500 天黑
+        let night = (12500.0..23500.0).contains(&t.rem_euclid(24000.0));
+        rate[night as usize] as f64 / 100.0
+    }
+
+    /// 世界时间走一刻（一刻的最后）。
+    pub fn pass_time(&mut self) {
+        let rate = self.time_rate(self.time.now(), self.day_speed);
+        self.morning |= self.time.step(rate, self.sleep.map(|_| self.sleep_timer));
+    }
+
+    /// 等地形加载，这一帧不跑刻：世界时间照走。
+    pub fn wait(&mut self, dt: f64) {
+        for _ in 0..self.time.wait(dt, TICK) {
+            self.pass_time();
+        }
+    }
+}

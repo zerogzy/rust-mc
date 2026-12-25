@@ -79,7 +79,7 @@ fn save_game(g: &Game, root: &Path, name: &str) {
 
 /// 保存一个 `Level` 和玩家。
 fn save_level(lv: &Level, p: &Player, edits: &HashMap<(i32, i32), Arc<world::stream::ColumnEdits>>, root: &Path, name: &str) {
-    let world = WorldData::capture("rmc-test", 7, None, 0.0, PlayerData::capture(p, &Inventory::default()), &crate::entities::World::new(), LevelData::capture(lv, None), &sim::mob::Mobs::new(7), &Default::default());
+    let world = WorldData::capture("rmc-test", 7, None, 0.0, PlayerData::capture(p, &Inventory::default()), &crate::game::Drops::new(), LevelData::capture(lv, None), &sim::mob::Mobs::new(7), &Default::default());
     testkit::write(root, name, edits, world).unwrap_or_else(|e| panic!("保存失败：{e}"));
 }
 
@@ -200,15 +200,15 @@ fn 死后保留和不保留() {
         let hooks = build(&[&TEST_A], &Env { rules_dir: rules.path().to_path_buf() }).unwrap_or_else(|e| panic!("rmc_test_a 应通过检查：{e}"));
         let (k, s) = (counter(&hooks), scratch(&hooks));
         let mut c = crate::camera::Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        c.player.attachments.set_data(k, 4);
-        c.player.attachments.set_data(s, 9);
+        c.game.player.attachments.set_data(k, 4);
+        c.game.player.attachments.set_data(s, 9);
 
         // 走真实的受伤致死，再点重生（死亡界面的"重生"）
-        c.player.hurt(sim::vitals::Cause::Magic, f32::MAX);
-        assert!(!c.player.alive(), "前提：玩家已死");
+        c.game.player.hurt(sim::vitals::Cause::Magic, f32::MAX);
+        assert!(!c.game.player.alive(), "前提：玩家已死");
         c.respawn();
 
-        assert_eq!(c.player.attachments.get(k).copied(), Some(4), "重生后标明死后保留的 rmc_test_a:counter 应还是 4");
-        assert!(!c.player.attachments.has_data(s), "重生后应没有没标明死后保留的 rmc_test_a:scratch");
+        assert_eq!(c.game.player.attachments.get(k).copied(), Some(4), "重生后标明死后保留的 rmc_test_a:counter 应还是 4");
+        assert!(!c.game.player.attachments.has_data(s), "重生后应没有没标明死后保留的 rmc_test_a:scratch");
     });
 }

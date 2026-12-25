@@ -175,7 +175,7 @@ impl TempWorld {
     /// 把世界（带着 `mobs` 里的生物）写进存档，等写完。
     fn write(&self, mobs: &Mobs) {
         let p = Player::new(DVec3::new(0.5, 65.0, 0.5), GameMode::Survival);
-        let w = WorldData::capture("rmc-test", 7, None, 0.0, PlayerData::capture(&p, &Inventory::default()), &crate::entities::World::new(), LevelData::default(), mobs, &Default::default());
+        let w = WorldData::capture("rmc-test", 7, None, 0.0, PlayerData::capture(&p, &Inventory::default()), &crate::game::Drops::new(), LevelData::default(), mobs, &Default::default());
         save::testkit::write(&self.root, NAME, &HashMap::new(), w).unwrap_or_else(|e| panic!("写存档失败：{e}"));
     }
 

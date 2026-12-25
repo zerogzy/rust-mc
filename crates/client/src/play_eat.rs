@@ -24,19 +24,19 @@ const FOOD: &str = "ls_spooky_foods:ashen_apple";
 impl App {
     pub(crate) fn eat_play_start(&mut self) {
         let c = &mut self.camera;
-        c.player.set_mode(GameMode::Survival);
-        c.player.flying = false;
+        c.game.player.set_mode(GameMode::Survival);
+        c.game.player.flying = false;
         // 抬头看天：右键打不到方块，只会吃
-        c.player.x_rot = -60.0;
-        c.player.vitals.food = 6;
-        c.player.vitals.saturation = 0.0;
-        c.player.vitals.effects.clear();
-        c.inv.items = [None; 36];
-        c.inv.offhand = None;
-        c.inv.selected = 0;
-        c.inv.items[0] = sim::item::Stack::named(FOOD, 4);
+        c.game.player.x_rot = -60.0;
+        c.game.player.vitals.food = 6;
+        c.game.player.vitals.saturation = 0.0;
+        c.game.player.vitals.effects.clear();
+        c.game.inv.items = [None; 36];
+        c.game.inv.offhand = None;
+        c.game.inv.selected = 0;
+        c.game.inv.items[0] = sim::item::Stack::named(FOOD, 4);
         let mut errors = 0;
-        if c.inv.items[0].is_none() {
+        if c.game.inv.items[0].is_none() {
             eprintln!("吃东西试玩：没有物品 {FOOD}（Spooky Foods 没装？）");
             errors += 1;
         }
@@ -46,9 +46,9 @@ impl App {
     /// 每帧调一次；一刻只走一步。
     pub(crate) fn eat_play(&mut self) {
         let Some(mut p) = self.eat_play.take() else { return };
-        let t = self.camera.ticks;
+        let t = self.camera.game.ticks;
         let c = &mut self.camera;
-        let count = c.inv.items[0].map_or(0, |s| s.count);
+        let count = c.game.inv.items[0].map_or(0, |s| s.count);
         match (p.since, p.done) {
             // 等进了世界几刻再按下（第 20 刻）
             (None, _) if t >= 20 => {
@@ -69,8 +69,8 @@ impl App {
             }
             (Some(_), Some(done)) if t >= done + 40 && !p.shot => {
                 p.shot = true;
-                let v = &c.player.vitals;
-                println!("吃东西试玩 饥饿值 {}，饱和 {:.1}，手里 {}", v.food, v.saturation, c.inv.items[0].map_or("空".to_string(), |s| format!("{} ×{}", s.name(), s.count)));
+                let v = &c.game.player.vitals;
+                println!("吃东西试玩 饥饿值 {}，饱和 {:.1}，手里 {}", v.food, v.saturation, c.game.inv.items[0].map_or("空".to_string(), |s| format!("{} ×{}", s.name(), s.count)));
                 for (e, ticks, amp) in &v.effects {
                     println!("吃东西试玩 效果 {e:?} 剩 {ticks} 刻 amplifier {amp}");
                 }

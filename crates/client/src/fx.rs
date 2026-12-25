@@ -1,15 +1,15 @@
-//! 每个游戏刻里交互事件的后果：声音、粒子、掉落物、脚步声（原版交互参考 第 4、5 章）。
+//! 每个游戏刻里的表现：声音、粒子、脚步声。世界的事先由 `Game::settle` 结算，这里只看它给的事件表（原版交互参考 第 4、5 章）。
 
 use glam::{DVec3, IVec3, Vec3};
 use sim::player::{GameMode, Player};
 use sim::collide::Blocks;
-use sim::vitals::Cause;
 use world::{AIR, BlockId};
 use world::blocks::reg;
 
-use crate::entities::World;
+use crate::entities::{Kind, World};
+use crate::game::show::{DESTROY_BLOCK, POTION_SPLASH};
+use crate::game::{Particle, Show, Source};
 use crate::interact::Event;
-use sim::level::{Event as Lv, Level};
 use crate::options::{SND_BLOCK, SND_NEUTRAL, SND_PLAYER, SND_WEATHER};
 use crate::sound::Sounds;
 
@@ -70,37 +70,46 @@ impl Fx {
         }
     }
 
-    /// 世界里自己发生的事：声音、粒子、掉落物、推人。w = 世界（玩家受伤事件的上下文用）。
-    pub fn level(&mut self, lv: &mut Level, p: &mut Player, w: &dyn sim::level::View) {
-        for e in std::mem::take(&mut lv.events) {
+    /// 照事件表放声音、粒子（`Game::settle` 结算完给的）。`feet`、`eye` = 看的人的脚和眼睛在哪。
+    pub fn show(&mut self, list: Vec<Show>, feet: DVec3, eye: DVec3) {
+        for e in list {
             match e {
-                Lv::Broke { pos, id } => {
-                    // levelEvent 2001：破坏声 (volume+1)/2、pitch×0.8，然后碎屑
-                    self.block_sound(SND_BLOCK, id, 0, center(pos), |v| (v + 1.0) / 2.0, 0.8);
-                    self.world.destroy_particles(pos, id);
+                // 破坏声 (volume+1)/2、pitch×0.8，然后碎屑
+                Show::LevelEvent { event: DESTROY_BLOCK, pos, data: id } => {
+                    self.block_sound(SND_BLOCK, id, 0, pos.as_vec3(), |v| (v + 1.0) / 2.0, 0.8);
+                    self.world.destroy_particles(pos.floor().as_ivec3(), id);
                 }
-                Lv::Pop { pos, stack } => self.world.pop_resource(pos, stack),
-                Lv::Throw { pos, vel, stack } => self.world.spawn_item(pos, vel, stack, 10),
-                Lv::Scatter { pos, stack } => self.world.scatter_from(pos, stack),
-                Lv::Sound { pos, name, volume, pitch } => self.sounds.play(if name.starts_with("entity.lightning") { SND_WEATHER } else { SND_BLOCK }, &name, Some(pos.as_vec3()), volume, pitch),
-                Lv::Rouse { .. } => {}
-                // 挥手命令（mod-interaction-events D10）：camera 在这之前已经交给 hooks::swing_cmds
-                Lv::Swing { .. } => {}
-                Lv::Cry { pos, name, volume, pitch } => self.sounds.play(SND_NEUTRAL, name, Some(pos.as_vec3()), volume, pitch),
-                Lv::Bits { id, pos, count } => self.world.bits(pos, id, count),
-                Lv::Placed { pos, id } => self.block_sound(SND_BLOCK, id, 2, center(pos), |v| (v + 1.0) / 2.0, 0.8),
-                Lv::Lid { pos, open } => self.lids.open(pos, open),
-                Lv::Ring { pos, dir } => self.lids.ring(pos, dir),
-                Lv::Puff { kind, pos, spread, count } => self.world.puff(kind, pos, spread, count),
-                Lv::Particles(c) => self.world.fx.put(&c, p.pos + DVec3::Y * p.eye_height_target() as f64),
-                // SeismicSurveyTileEntity.interact（客户端）：4 格内不是创造就晃（animateHurt 0 / 180，hurtDuration 40、hurtTime 40 + 30×近），烟一圈
-                Lv::Survey { pos, dist } => {
-                    if p.mode != sim::player::GameMode::Creative && dist < 4.0 {
-                        let scale = 1.0 - (dist as f64 / 3.0).clamp(0.0, 1.0);
-                        p.vitals.hurt_dir = if self.sounds.rand() < 0.5 { 180.0 } else { 0.0 };
-                        p.vitals.hurt_len = 40;
-                        p.vitals.hurt_time = 40 + (30.0 * scale) as i32;
+                // 碎瓶声、瓶子渣、一大团药水粒子
+                Show::LevelEvent { event: POTION_SPLASH, pos, data: id } => {
+                    let pitch = self.sounds.rand() * 0.1 + 0.9;
+                    self.sounds.play(SND_NEUTRAL, "entity.splash_potion.break", Some(pos.as_vec3()), 1.0, pitch);
+                    self.world.bits(pos, id, 8);
+                    self.world.puff("effect", pos, DVec3::splat(0.5), 100);
+                }
+                Show::LevelEvent { event, .. } => world::log::warn_once(format!("事件表里有不认识的 LevelEvent {event}，不放")),
+                Show::Sound { sound, source, pos, volume, pitch, spread } => {
+                    let category = match source {
+                        Source::Weather => SND_WEATHER,
+                        Source::Blocks => SND_BLOCK,
+                        Source::Neutral => SND_NEUTRAL,
+                        Source::Players => SND_PLAYER,
+                    };
+                    let k = if spread == 0.0 { 0.0 } else { (self.sounds.rand() - self.sounds.rand()) * spread };
+                    self.sounds.play(category, &sound, Some(pos.as_vec3()), volume, pitch + k);
+                }
+                Show::LevelParticles { particle: Particle::Named(name), pos, dist, count } => self.world.puff(name, pos, dist, count),
+                Show::LevelParticles { particle: Particle::Item(id), pos, count, .. } => self.world.bits(pos, id, count),
+                Show::Particles(c) => self.world.fx.put(&c, eye),
+                Show::Explode { center, radius, volume } => {
+                    let (a, b) = (self.sounds.rand(), self.sounds.rand());
+                    self.sounds.play(SND_BLOCK, "entity.generic.explode", Some(center.as_vec3()), volume, (1.0 + (a - b) * 0.2) * 0.7);
+                    if volume == 4.0 {
+                        self.world.puff("blast", center, DVec3::splat(radius as f64 * 0.5), 24);
                     }
+                }
+                Show::Lid { pos, open } => self.lids.open(pos, open),
+                Show::Ring { pos, dir } => self.lids.ring(pos, dir),
+                Show::Survey { pos } => {
                     let c = pos.as_dvec3() + DVec3::new(0.5, 0.25, 0.5);
                     let mut a = 0.0f64;
                     while a < 360.0 {
@@ -110,121 +119,32 @@ impl Fx {
                         a += 11.25;
                     }
                 }
-                // levelEvent 2002：碎瓶声、瓶子渣、一大团药水粒子；玩家在 4 格里按远近吃到效果
-                Lv::Splash { pos, stack, direct } => {
-                    let pitch = self.sounds.rand() * 0.1 + 0.9;
-                    self.sounds.play(SND_NEUTRAL, "entity.splash_potion.break", Some(pos.as_vec3()), 1.0, pitch);
-                    self.world.bits(pos, stack.id, 8);
-                    self.world.puff("effect", pos, DVec3::splat(0.5), 100);
-                    let d = p.pos - pos;
-                    let near = d.x.abs() <= 4.3 && d.z.abs() <= 4.3 && d.y <= 2.0 && d.y >= -3.8;
-                    if direct || near && d.length_squared() < 16.0 {
-                        let scale = if direct { 1.0 } else { 1.0 - d.length() / 4.0 };
-                        sim::food::kt::splash(p, &stack, scale);
-                    }
-                }
-                Lv::Push { body: 0, delta, launch } => {
-                    p.pos += delta;
-                    if let Some(d) = launch {
-                        p.delta[d as usize / 2] = if d % 2 == 0 { 1.0 } else { -1.0 };
-                    }
-                }
-                Lv::Squash { damage } => {
-                    p.hurt_in(w, Cause::Anvil, damage);
-                }
-                Lv::Explode { pos, power, seen, loud } => {
+                Show::Crash { wood, leaves } => self.world.crash(&wood, &leaves),
+                Show::Trail { pos, vel } => {
                     let (a, b) = (self.sounds.rand(), self.sounds.rand());
-                    self.sounds.play(SND_BLOCK, "entity.generic.explode", Some(pos.as_vec3()), loud, (1.0 + (a - b) * 0.2) * 0.7);
-                    if loud == 4.0 {
-                        self.world.puff("blast", pos, DVec3::splat(power as f64 * 0.5), 24);
-                    }
-                    // ServerExplosion.hurtEntities：受伤、被炸飞
-                    if p.mode != GameMode::Spectator {
-                        let d = (p.pos - pos).length() / (power as f64 * 2.0);
-                        let dir = p.pos + DVec3::new(0.0, p.eye_height_target() as f64, 0.0) - pos;
-                        if d <= 1.0 {
-                            let k = (1.0 - d) * seen as f64;
-                            p.hurt_in(w, Cause::Explosion, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32);
-                            if !p.flying {
-                                p.delta += dir.normalize_or_zero() * k;
-                            }
-                        }
+                    self.world.spark(Kind::Star, pos, vel + DVec3::new(a as f64 - 0.5, 0.0, b as f64 - 0.5) * 0.15, [1.0; 3]);
+                }
+                Show::Firework { pos, vel, tag } => self.world.shows.push(crate::fireworks::Show::new(pos, vel, tag)),
+                Show::Flip { pos, i } => self.home.flip(pos, i),
+                Show::Tap { pos } => self.home.tap(pos),
+                Show::Flushed { pos, stack } => self.home.flushed.push(crate::home::Flushed { pos, stack, age: 0 }),
+                Show::Bounce { pos, high } => self.world.spark(Kind::Bounce(high), pos, DVec3::ZERO, [1.0; 3]),
+                Show::Parkour(f) => {
+                    use sim::player::parkour::Fx as P;
+                    match f {
+                        P::Dust { pos, v, id, .. } => self.world.dust(pos, v, id),
+                        P::EndRod { pos, v } => self.world.spark(Kind::EndRod, pos, v, [1.0; 3]),
+                        P::Destroy(at, id) => self.world.destroy_particles(at, id),
                     }
                 }
-                // DirectionalMiningExplosion：ClientboundExplodePacket 按威力 5 出声、出烟；伤害、击退照 damageEntities（不看挡没挡住）
-                Lv::Mine { pos, intensity } => {
-                    let (a, b) = (self.sounds.rand(), self.sounds.rand());
-                    self.sounds.play(SND_BLOCK, "entity.generic.explode", Some(pos.as_vec3()), 4.0, (1.0 + (a - b) * 0.2) * 0.7);
-                    self.world.puff("blast", pos, DVec3::splat(2.5), 24);
-                    if p.mode != GameMode::Spectator {
-                        let mid = p.pos + DVec3::new(0.0, p.bbox().max.y - p.bbox().min.y, 0.0) * 0.5;
-                        if let Some((d, push)) = sim::tech::mining::hit(pos, mid, intensity, 0.0) {
-                            p.hurt_in(w, Cause::Explosion, d);
-                            if !p.flying {
-                                p.delta += push;
-                            }
-                        }
-                    }
-                }
-                Lv::Zap { body: 0 } => p.zap(w),
-                Lv::Crush { body: 0, damage } => {
-                    p.hurt_in(w, Cause::Anvil, damage);
-                }
-                Lv::Crash { wood, leaves } => self.world.crash(&wood, &leaves),
-                Lv::Trail { pos, vel } => {
-                    let (a, b) = (self.sounds.rand(), self.sounds.rand());
-                    self.world.spark(crate::entities::Kind::Star, pos, vel + DVec3::new(a as f64 - 0.5, 0.0, b as f64 - 0.5) * 0.15, [1.0; 3]);
-                }
-                Lv::Firework { pos, vel, tag } => self.world.shows.push(crate::fireworks::Show::new(pos, vel, tag)),
-                Lv::Burst { body: 0, damage } => {
-                    p.hurt_in(w, Cause::Firework, damage);
-                }
-                Lv::Slice { body: 0, damage } => {
-                    p.hurt_in(w, Cause::Fan, damage);
-                }
-                Lv::Flare { body: 0, damage } => p.flare(w, damage),
-                Lv::Harm { body: 0, cause, damage } => _ = p.hurt_in(w, cause, damage),
-                Lv::Flip { pos, i } => self.home.flip(pos, i),
-                Lv::Tap { pos } => self.home.tap(pos),
-                Lv::Swallow { min, max } => {
-                    let gone = self.world.items.extract_if(.., |i| i.picked.is_none() && i.pos.cmpge(min).all() && i.pos.cmplt(max).all());
-                    self.home.flushed.extend(gone.map(|i| crate::home::Flushed { pos: i.pos, stack: i.stack, age: 0 }));
-                }
-                // 动物的那几样在 Controller::hear 里已经挑走了
-                Lv::Hen { .. } | Lv::Chick { .. } | Lv::Note { .. } | Lv::Tip { .. } | Lv::Push { .. } | Lv::Zap { .. } | Lv::Crush { .. } | Lv::Burst { .. } | Lv::Slice { .. } | Lv::Flare { .. } | Lv::Harm { .. } | Lv::Cmd(_) => {}
             }
         }
-        if let Some(high) = p.sprung.take() {
-            // 蹦床：起跳的一大圈，落地弹起来的一小圈
-            let y = p.pos.y.min(p.old_pos.y).floor() + 0.82;
-            self.world.spark(crate::entities::Kind::Bounce(high), p.old_pos.with_y(y), DVec3::ZERO, [1.0; 3]);
-        }
         let mut shows = std::mem::take(&mut self.world.shows);
-        shows.retain_mut(|s| s.tick(&mut self.world, &mut self.sounds, p.pos));
+        shows.retain_mut(|s| s.tick(&mut self.world, &mut self.sounds, feet));
         self.world.shows = shows;
         for at in std::mem::take(&mut self.world.honey) {
             let v = 0.3 + self.sounds.rand() * 0.7;
             self.sounds.play(SND_BLOCK, "block.beehive.drip", Some(at.as_vec3()), v, 1.0);
-        }
-        if p.vitals.bubbles {
-            let eye = p.pos + DVec3::new(0.0, p.eye_height_target() as f64, 0.0);
-            self.world.puff("bubble", eye, DVec3::splat(0.5), 8);
-        }
-        for (name, at, spread, n) in std::mem::take(&mut p.puffs) {
-            self.world.puff(name, at, spread, n);
-        }
-        for (name, volume, pitch, spread) in std::mem::take(&mut p.sounds) {
-            let (a, b) = (self.sounds.rand(), self.sounds.rand());
-            self.sounds.play(SND_PLAYER, &name, Some(p.pos.as_vec3()), volume, pitch + (a - b) * spread);
-        }
-        // 跑酷动作的粒子
-        for f in std::mem::take(&mut p.pk.fx) {
-            use sim::player::parkour::Fx as P;
-            match f {
-                P::Dust { pos, v, id, .. } => self.world.dust(pos, v, id),
-                P::EndRod { pos, v } => self.world.spark(crate::entities::Kind::EndRod, pos, v, [1.0; 3]),
-                P::Destroy(at, id) => self.world.destroy_particles(at, id),
-            }
         }
     }
 

@@ -7,7 +7,8 @@ use world::stream::Streamer;
 use world::visual::BIG;
 
 use crate::blockitem::Verts;
-use crate::entities::{Rng, SPRITES};
+use crate::entities::SPRITES;
+use crate::game::drops::Rng;
 
 /// 雨柱画到多远（格）。
 const RADIUS: i32 = 10;

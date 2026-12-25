@@ -60,10 +60,10 @@ const FIRE_LIMIT: u64 = 600;
 
 /// 玩家站到 `stand`，看向 `target`。
 fn aim(c: &mut Controller, stand: DVec3, target: DVec3) {
-    c.player.pos = stand;
-    let d = target - (stand + DVec3::Y * c.player.eye_height_target() as f64);
-    c.player.y_rot = (-d.x).atan2(d.z).to_degrees() as f32;
-    c.player.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
+    c.game.player.pos = stand;
+    let d = target - (stand + DVec3::Y * c.game.player.eye_height_target() as f64);
+    c.game.player.y_rot = (-d.x).atan2(d.z).to_degrees() as f32;
+    c.game.player.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
 }
 
 /// 命名空间 `ns` 里头几个有属性 `prop` 的方块。
@@ -75,15 +75,15 @@ impl App {
     /// 清空物品栏和地上的东西，切到创造模式，快捷栏放上 `items`。返回缺了几样。
     fn bridge_ready(&mut self, items: &[&str]) -> u32 {
         let c = &mut self.camera;
-        c.player.set_mode(GameMode::Creative);
-        c.player.flying = true;
-        c.inv.items = [None; 36];
-        c.inv.offhand = None;
-        self.fx.world.items.clear();
+        c.game.player.set_mode(GameMode::Creative);
+        c.game.player.flying = true;
+        c.game.inv.items = [None; 36];
+        c.game.inv.offhand = None;
+        c.game.drops.list.clear();
         let mut errors = 0;
         for (i, n) in items.iter().enumerate() {
-            c.inv.items[i] = Stack::named(n, 1);
-            if c.inv.items[i].is_none() {
+            c.game.inv.items[i] = Stack::named(n, 1);
+            if c.game.inv.items[i].is_none() {
                 eprintln!("兼容桥试玩：没有物品 {n}（jar 没放进 run/mods/，或者桥没装上？）");
                 errors += 1;
             }
@@ -170,14 +170,14 @@ impl App {
                     e += 1;
                 }
                 let c = &mut self.camera;
-                for s in c.inv.items.iter_mut().flatten() {
+                for s in c.game.inv.items.iter_mut().flatten() {
                     s.count = 3;
                 }
                 // 抬头看天：右键打不到方块，只会吃
-                c.player.x_rot = -60.0;
-                c.player.vitals.food = 6;
-                c.player.vitals.saturation = 0.0;
-                c.player.vitals.effects.clear();
+                c.game.player.x_rot = -60.0;
+                c.game.player.vitals.food = 6;
+                c.game.player.vitals.saturation = 0.0;
+                c.game.player.vitals.effects.clear();
                 // 苹果给抗火 400 刻；曲奇 80 刻以后给 540 刻，剩得比 400 多才是曲奇给的
                 let s = vec![Do::Survival, Do::Eat { slot: 0, food: 4 }, Do::Eat { slot: 1, food: 3 }, Do::FireResistance { after: 100, left: 401 }, Do::FireOut];
                 (s, e)
@@ -193,7 +193,7 @@ impl App {
     /// 每帧调一次；一刻只走一步。
     pub(crate) fn bridge_play(&mut self) {
         let Some(mut p) = self.bridge_play.take() else { return };
-        let t = self.camera.ticks;
+        let t = self.camera.game.ticks;
         // 等地面加载好再开始
         if t != p.last && t >= 20 && self.load_done.is_some() {
             p.last = t;
@@ -213,7 +213,7 @@ impl App {
         // 从南边两格半站着看；右键在同一次里按下松开，一帧追好几刻时也不会点两次
         let stand = |at: IVec3| DVec3::new(at.x as f64 + 0.5, 64.0, at.z as f64 + 2.5);
         let click = |c: &mut Controller, slot: usize, stand: DVec3, target: DVec3| {
-            c.inv.selected = slot;
+            c.game.inv.selected = slot;
             aim(c, stand, target);
             c.act(Act::Use, true);
             c.act(Act::Use, false);
@@ -222,19 +222,19 @@ impl App {
             p.since = Some(t);
             match *step {
                 Do::Survival => {
-                    c.player.set_mode(GameMode::Survival);
-                    c.player.flying = false;
+                    c.game.player.set_mode(GameMode::Survival);
+                    c.game.player.flying = false;
                 }
                 Do::Place { slot, at, .. } => click(c, slot, stand(at), at.as_dvec3() + DVec3::new(0.5, -0.01, 0.5)),
                 Do::Use { slot, at, aim, .. } => click(c, slot, stand(at), at.as_dvec3() + aim),
                 Do::Dig { slot, at, aim: a } => {
-                    c.inv.selected = slot;
+                    c.game.inv.selected = slot;
                     aim(c, stand(at), at.as_dvec3() + a);
                     c.act(Act::Attack, true);
                 }
                 Do::Eat { slot, .. } => {
-                    c.inv.selected = slot;
-                    p.before = (c.player.vitals.food, c.inv.items[slot].map_or(0, |s| s.count));
+                    c.game.inv.selected = slot;
+                    p.before = (c.game.player.vitals.food, c.game.inv.items[slot].map_or(0, |s| s.count));
                     c.act(Act::Use, true);
                 }
                 Do::FireResistance { .. } | Do::FireOut => {}
@@ -252,23 +252,23 @@ impl App {
             }
             Do::Eat { slot, food } => {
                 let (food_before, count) = p.before;
-                let eaten = c.inv.items[slot].map_or(0, |s| s.count) != count;
+                let eaten = c.game.inv.items[slot].map_or(0, |s| s.count) != count;
                 if !eaten && t <= since + EAT_LIMIT {
                     return;
                 }
                 c.act(Act::Use, false);
-                let (got, left) = (c.player.vitals.food - food_before, c.inv.items[slot].map_or(0, |s| s.count));
+                let (got, left) = (c.game.player.vitals.food - food_before, c.game.inv.items[slot].map_or(0, |s| s.count));
                 (!eaten || got != food || left + 1 != count).then(|| format!("吃第 {slot} 格应涨饥饿值 {food}、少 1 个，涨了 {got}、从 {count} 个到 {left} 个"))
             }
             Do::FireResistance { after, left } => {
                 if t < since + after {
                     return;
                 }
-                let got = c.player.vitals.effects.iter().find(|e| e.0 == sim::vitals::Effect::FireResistance).map_or(0, |e| e.1);
+                let got = c.game.player.vitals.effects.iter().find(|e| e.0 == sim::vitals::Effect::FireResistance).map_or(0, |e| e.1);
                 (got < left).then(|| format!("抗火应还剩不少于 {left} 刻，剩 {got} 刻"))
             }
             Do::FireOut => {
-                let burning = c.player.vitals.fire > 0;
+                let burning = c.game.player.vitals.fire > 0;
                 if burning && t <= since + FIRE_LIMIT {
                     return;
                 }
@@ -282,7 +282,7 @@ impl App {
             }
             Do::Use { slot, at, prop, value, worn, .. } => {
                 let id = self.bridge_block(at);
-                let got = self.camera.inv.items[slot].map_or(0, |s| s.damage);
+                let got = self.camera.game.inv.items[slot].map_or(0, |s| s.damage);
                 (!r.is(id, prop, value) || got != worn).then(|| format!("右键 {at} 后应是 {prop}={value}、工具磨损 {worn}，是 {}、磨损 {got}", r.full_id(id)))
             }
         };
@@ -300,8 +300,8 @@ impl App {
         let done = *p.done.get_or_insert_with(|| {
             if let Some((stand, target)) = view {
                 let c = &mut self.camera;
-                c.player.set_mode(GameMode::Creative);
-                c.player.flying = true;
+                c.game.player.set_mode(GameMode::Creative);
+                c.game.player.flying = true;
                 aim(c, stand, target);
             }
             t
@@ -319,11 +319,11 @@ impl App {
                 }
             }
         }
-        for it in &self.fx.world.items {
+        for it in &self.camera.game.drops.list {
             println!("兼容桥试玩 掉落 {} ×{}", r.full_id(it.stack.id), it.stack.count);
         }
         if view.is_none() {
-            let (v, inv) = (&self.camera.player.vitals, &self.camera.inv);
+            let (v, inv) = (&self.camera.game.player.vitals, &self.camera.game.inv);
             println!("兼容桥试玩 饥饿值 {}，饱和 {:.1}，手里 {}", v.food, v.saturation, inv.selected_stack().map_or("空".to_string(), |s| format!("{} ×{}", s.name(), s.count)));
             for (e, ticks, amp) in &v.effects {
                 println!("兼容桥试玩 效果 {e:?} 剩 {ticks} 刻 amplifier {amp}");

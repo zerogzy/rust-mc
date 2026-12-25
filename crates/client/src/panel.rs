@@ -4,45 +4,12 @@ use gfx::post::PostSystem;
 use gfx::post::params::{ParamKind, ParamValue};
 use std::path::Path;
 
-/// 世界时间（原版：一天 24000 刻，20 分钟；0 = 日出 6:00）。
-pub struct TimeState {
-    pub ticks: f64,
-    /// 倍速（1 = 原版速度）。
-    pub speed: f64,
-    pub paused: bool,
-}
-
-impl TimeState {
-    pub fn advance(&mut self, dt: f64) {
-        if !self.paused {
-            self.ticks += dt * 20.0 * self.speed;
-        }
-    }
-
-    /// 0..1，0 = 日出。
-    pub fn day_fraction(&self) -> f32 {
-        (self.ticks / 24000.0).rem_euclid(1.0) as f32
-    }
-
-    /// 原版 DimensionType.timeOfDay：天体角（0 = 正午）。
-    pub fn celestial_angle(&self) -> f64 {
-        let d = (self.ticks / 24000.0 - 0.25).rem_euclid(1.0);
-        let e = 0.5 - (d * std::f64::consts::PI).cos() / 2.0;
-        (d * 2.0 + e) / 3.0
-    }
-
-    /// 太阳方向：正午在头顶，日出在东（+X），绕 X=0 平面转（原版没有倾角）。
-    pub fn sun_dir(&self) -> [f32; 3] {
-        let a = self.celestial_angle() * std::f64::consts::TAU;
-        [(-a.sin()) as f32, a.cos() as f32, 0.0]
-    }
-
-    pub fn clock(&self) -> String {
-        let t = (self.ticks + 6000.0).rem_euclid(24000.0);
-        let h = (t / 1000.0) as u32;
-        let m = ((t % 1000.0) / 1000.0 * 60.0) as u32;
-        format!("{h:02}:{m:02}")
-    }
+/// 几点几分。
+fn clock(t: f64) -> String {
+    let t = (t + 6000.0).rem_euclid(24000.0);
+    let h = (t / 1000.0) as u32;
+    let m = ((t % 1000.0) / 1000.0 * 60.0) as u32;
+    format!("{h:02}:{m:02}")
 }
 
 pub struct PanelState {
@@ -90,7 +57,7 @@ fn widget(ui: &mut egui::Ui, kind: &ParamKind, label: &str, v: &mut ParamValue) 
     }
 }
 
-pub fn draw(root: &mut egui::Ui, post: &mut PostSystem, time: &mut TimeState, weather: &mut sim::weather::Weather, bob_view: &mut bool, stats: &Stats, st: &mut PanelState, preset_dir: &Path) {
+pub fn draw(root: &mut egui::Ui, post: &mut PostSystem, time: &mut crate::game::Time, weather: &mut sim::weather::Weather, bob_view: &mut bool, stats: &Stats, st: &mut PanelState, preset_dir: &Path) {
     egui::Panel::right("光影面板").default_size(380.0).resizable(true).show(root, |ui| {
         ui.heading("光影");
         ui.label(format!("{:.0} fps　GPU {:.2} ms　（F7 关闭面板）", stats.fps, stats.gpu_ms));
@@ -99,12 +66,12 @@ pub fn draw(root: &mut egui::Ui, post: &mut PostSystem, time: &mut TimeState, we
         // ---- 时间 ----
         ui.horizontal(|ui| {
             ui.strong("时间");
-            ui.label(time.clock());
+            ui.label(clock(time.now()));
             ui.checkbox(&mut time.paused, "暂停（P）");
         });
-        let mut t = time.ticks.rem_euclid(24000.0);
+        let mut t = time.now().rem_euclid(24000.0);
         if ui.add(egui::Slider::new(&mut t, 0.0..=24000.0).text("一天中的时间（刻，0 = 日出）")).changed() {
-            time.ticks = (time.ticks / 24000.0).floor() * 24000.0 + t;
+            time.set((time.now() / 24000.0).floor() * 24000.0 + t);
         }
         ui.add(egui::Slider::new(&mut time.speed, 0.0..=2000.0).logarithmic(true).text("时间倍速"));
         ui.horizontal(|ui| {

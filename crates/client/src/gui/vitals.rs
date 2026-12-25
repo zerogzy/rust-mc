@@ -3,7 +3,7 @@
 
 use super::Gui;
 use super::canvas::Canvas;
-use crate::entities::Rng;
+use crate::game::drops::Rng;
 use sim::player::Player;
 use sim::vitals::{Effect, MAX_AIR, Vitals};
 
