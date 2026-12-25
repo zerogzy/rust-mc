@@ -46,5 +46,5 @@
 - [x] 7.2 没选包时跑展示清单 16 个视图，和 main 逐张比。
 - [x] 7.3 性能数字写进 `bench.md`：没选包的分段 GPU ms 对照 main、两个包的帧时间和显存、换包用时。
 - [x] 7.4 自查，写 `review.md`、`debt.md`。
-- [ ] 7.5 全量测试：推分支由 CI 跑一半，本机跑 `pwsh tools/ci/test.ps1 -Local`。
-- [ ] 7.6 归档，合回 main，收尾说明。
+- [x] 7.5 全量测试：推分支由 CI 跑一半，本机跑 `pwsh tools/ci/test.ps1 -Local`。
+- [x] 7.6 归档，合回 main，收尾说明。
