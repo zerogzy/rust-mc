@@ -39,7 +39,7 @@
 
 不改成写 `generator`：那样旧版游戏打不开新存的世界，也没有换来什么。代价是 `save.rs` 里留着一小段认识这个旧写法的代码。`client` 里别的地方不再有 `EarthData`：`NewWorld`、`Config` 换成"预设 id 加可缺省的设置"，`Opened`、`Info`（会话）去掉这个字段，存的时候从地形的 `LevelStem` 取。
 
-没装模组：`rmc:earth` 解析不到，`save::open` 在读区域文件之前返回错误，说明缺 `real_earth`；世界列表里标成打不开。不写任何文件，不留 `.bak`、`.damaged`。
+没装模组：`rmc:earth` 解析不到，`save::open` 在读区域文件之前返回错误，说明缺 `real_earth`；世界列表里标成打不开。不写任何文件，不留 `.bak`、`.damaged`；从别处拷来、还没有 `lock` 的，也不建 `lock`（先读一遍 `world.json` 再上锁）。
 
 ### D4 新建世界的选项
 
@@ -105,7 +105,9 @@
 
 ### D10 测试替身
 
-`real_earth::stub`：地面、气候固定的平地，其余走真实代码，从 `Terrain::stub` 搬来。经存档打开的测试用线程内的开关让工厂函数造替身，从 `save.rs` 的 `stub_for_test` 搬来。都标 `#[doc(hidden)]`。`world`、`sim`、`client` 用 `dev-dependencies` 引它；`world` 里用到它的单元测试挪到 `tests/`（单元测试会编出两份 `world`）。
+`real_earth::stub`：地面、气候固定的平地，其余走真实代码，从 `Terrain::stub` 搬来。经存档打开的测试用线程内的开关让工厂函数造替身，从 `save.rs` 的 `stub_for_test` 搬来。都标 `#[doc(hidden)]`。`world`、`sim`、`client` 用 `dev-dependencies` 引它；`world` 里用到它的单元测试挪到 `tests/`（单元测试会编出两份 `world`）；跑分程序 `bench_worldgen` 里用到它的那一项挪到模组的 `examples/bench_features.rs`。
+
+`client` 的测试在一个进程里跑，有的要装着模组、有的要没装，全局注册表又只能装一次，所以加 `world::generator::set_for_thread`：本线程的 `installed()` 改成返回给的那份，只给测试用。
 
 ### D11 搬的次序
 

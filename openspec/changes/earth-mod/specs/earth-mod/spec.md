@@ -34,7 +34,7 @@
 
 ### Requirement: 老世界
 
-存档里写着 `earth-2`（或 `earth-1`）和经纬度的世界 SHALL 照常打开，再存 SHALL 还是原来的写法。没装 `real_earth` 时 SHALL 打不开，提示里写明缺的模组，存档文件 SHALL 一个字节都不变。
+存档里写着 `earth-2`（或 `earth-1`）和经纬度的世界 SHALL 照常打开，再存 SHALL 写成 `earth-2` 加经纬度，不写 `generator`。没装 `real_earth` 时 SHALL 打不开，提示里写明缺的模组，存档文件 SHALL 一个字节都不变。
 
 #### Scenario: 打开再存
 
