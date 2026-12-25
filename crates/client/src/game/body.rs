@@ -260,6 +260,9 @@ impl Game {
     /// 坐着：潜行、椅子没了就起来，站到前面或者旁边。
     pub fn sit_tick(&mut self, w: &impl EditWorld, shift: bool) {
         let Some(s) = self.seat else { return };
+        if s.entity.is_some() {
+            return self.vehicle_sit(s, shift);
+        }
         use sim::level::{Kind, kind};
         let get = |p: IVec3| w.block(p.x, p.y, p.z);
         let there = matches!(kind(get(s.pos)), Kind::Chair | Kind::Stool | Kind::Sofa | Kind::Toilet | Kind::KcStool | Kind::KcBench | Kind::KcChair | Kind::KcTrash);

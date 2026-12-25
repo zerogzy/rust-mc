@@ -7,6 +7,7 @@ pub mod drops;
 pub mod show;
 mod tick;
 pub mod time;
+pub mod vehicle;
 
 use glam::{DVec3, IVec3};
 use sim::player::{GameMode, Player};

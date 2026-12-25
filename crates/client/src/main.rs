@@ -142,6 +142,8 @@ mod particles;
 #[cfg(test)]
 mod scenario_mod_menus;
 #[cfg(test)]
+mod scenario_bridge_seat;
+#[cfg(test)]
 mod scenario_mod_block_entity;
 #[cfg(test)]
 mod scenario_mod_block_entity_renderer;

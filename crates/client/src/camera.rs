@@ -374,7 +374,9 @@ impl Controller {
                 // 客户端发给服务端的消息（mod-interaction-events D12），也在玩家每刻事件之前
                 crate::hooks::payload_tick(&mut self.game.player, &mut self.game.inv, w, &mut self.game.lv, &mut self.interact.note);
                 // 玩家每刻事件，再客户端每刻事件（mod-client-ui）
+                self.game.vehicle_before(&mut crate::game::vehicle::Bridge);
                 crate::modclient::after_tick(self.game.ticks, &mut self.game.player, &mut self.game.inv, w, &mut self.game.lv, &mut self.interact.note);
+                self.game.vehicle_after(&crate::game::vehicle::Bridge);
                 // 函数文件在世界更新之前（vanilla-commands D7）；命令改了时刻，这一刻余下的就按新的算
                 crate::vanilla_commands::tick(self, w);
                 crate::backpack::work::tick(&mut self.game.pack_work, self.game.ticks, &mut self.game.player, &mut self.game.inv, &mut self.game.lv, &mut self.game.drops.list);
