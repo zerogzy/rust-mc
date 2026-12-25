@@ -12,21 +12,22 @@
 //! 动手的事（敲击、挥手、打开界面）记进 events；方块碎了、掉东西、响声在 Level::events 里。
 
 use crate::inventory::{Inventory, Stack};
+pub use ::game::access::{EditWorld, Sight, edit, fluid_at};
+use ::game::access::weapon;
 use glam::{DVec3, IVec3};
 use sim::behavior::InteractionResult;
 use sim::collide::{BlockHit, Blocks, pick_block, pick_fluid};
 use sim::haul::{self, Load};
-use sim::level::{Kind, Level, View, kind};
+use sim::level::{Kind, Level, kind};
 use sim::map::Map;
 use sim::mob::Tie;
-use sim::place::{Edits, Use, dir_of};
+use sim::place::{Use, dir_of};
 use sim::player::{GameMode, Player};
 use sim::rules::{can_harvest, mine_speed};
 use sim::things::{Target, frame_spot};
 use sim::uses::{Did, Hand, Menu};
 use sim::vitals::{Food, food};
 use world::blocks::reg;
-use world::climate::Climate;
 use world::{AIR, BlockId};
 
 #[derive(Clone, Debug)]
@@ -122,95 +123,6 @@ impl Eating {
     }
 }
 
-/// 能改方块的世界。
-pub trait EditWorld: Blocks {
-    /// 一次写一批。返回有没有真的改。
-    fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool;
-    /// (天空光, 方块光)。
-    fn light(&self, _p: IVec3) -> [u8; 2] {
-        [15, 0]
-    }
-    /// 从天上往下第一个挡东西的方块上面一格的 y。
-    fn roof(&self, _x: i32, _z: i32) -> i32 {
-        self.height().end()
-    }
-    fn climate(&self, _x: i32, _z: i32) -> Climate {
-        Climate::PLAINS
-    }
-    fn is_biome(&self, _p: IVec3, _name: &str) -> Option<bool> {
-        None
-    }
-    fn biomes(&self, _x: i32, _z: i32) -> Option<u16> {
-        Some(world::terrain_gen::biome::CLAY_PAN)
-    }
-    /// 这一列天然的蜂巢。
-    fn nests(&self, _cx: i32, _cz: i32) -> Vec<IVec3> {
-        Vec::new()
-    }
-    /// 这一列哪些区段有会随机变化的方块。
-    fn growing(&self, _cx: i32, _cz: i32) -> u128 {
-        0
-    }
-}
-
-/// 这个点在水里还是岩浆里（相机用）。
-pub fn fluid_at(w: &impl Blocks, p: DVec3) -> Option<sim::fluid::Fluid> {
-    let c = p.floor().as_ivec3();
-    let get = |q: IVec3| w.block(q.x, q.y, q.z);
-    sim::fluid::fluid_of(get(c)).filter(|_| p.y < c.y as f64 + sim::fluid::height(&get, c) as f64)
-}
-
-/// 给模拟看的世界。
-pub struct Sight<'a, W>(pub &'a W);
-
-impl<W: EditWorld> View for Sight<'_, W> {
-    fn block(&self, p: IVec3) -> BlockId {
-        self.0.block(p.x, p.y, p.z)
-    }
-    fn light(&self, p: IVec3) -> [u8; 2] {
-        self.0.light(p)
-    }
-    fn loaded(&self, cx: i32, cz: i32) -> bool {
-        self.0.column_loaded(cx * 16, cz * 16)
-    }
-    fn height(&self) -> world::LevelHeight {
-        self.0.height()
-    }
-    fn growing(&self, cx: i32, cz: i32) -> u128 {
-        self.0.growing(cx, cz)
-    }
-    fn roof(&self, x: i32, z: i32) -> i32 {
-        self.0.roof(x, z)
-    }
-    fn climate(&self, x: i32, z: i32) -> Climate {
-        self.0.climate(x, z)
-    }
-    fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
-        self.0.is_biome(p, name)
-    }
-    fn biomes(&self, x: i32, z: i32) -> Option<u16> {
-        self.0.biomes(x, z)
-    }
-    fn nests(&self, cx: i32, cz: i32) -> Vec<IVec3> {
-        self.0.nests(cx, cz)
-    }
-}
-
-/// 在一批改动上做点什么，写回世界。
-pub fn edit<R>(w: &mut impl EditWorld, lv: &mut Level, f: impl FnOnce(&mut Edits) -> R) -> R {
-    let (r, list) = {
-        let v = Sight(&*w);
-        let mut e = Edits::new(&v, lv);
-        let r = f(&mut e);
-        e.flush();
-        (r, e.finish())
-    };
-    if !list.is_empty() {
-        w.apply(&list);
-    }
-    r
-}
-
 pub struct Interact {
     attack_clicks: u32,
     use_clicks: u32,
@@ -274,32 +186,6 @@ pub struct Beasts<'a> {
     pub mobs: &'a mut sim::mob::Mobs,
     pub env: sim::mob::Env,
     pub ride: Option<u32>,
-}
-
-/// 武器打一下多疼、每秒能打几下（Item 属性；空手 1、4）。
-pub(crate) fn weapon(name: &str) -> (f32, f32) {
-    let Some((mat, tool)) = name.rsplit_once('_') else { return (1.0, 4.0) };
-    let k = match mat {
-        "wooden" | "golden" => 0,
-        "stone" | "copper" => 1,
-        "iron" => 2,
-        "diamond" => 3,
-        "netherite" => 4,
-        _ => return (1.0, 4.0),
-    };
-    let f = k as f32;
-    match tool {
-        "sword" => (4.0 + f, 1.6),
-        "axe" => ([7.0, 9.0, 9.0, 9.0, 10.0][k], match mat {
-            "wooden" | "stone" | "copper" => 0.8,
-            "iron" => 0.9,
-            _ => 1.0,
-        }),
-        "pickaxe" => (2.0 + f, 1.2),
-        "shovel" => (2.5 + f, 1.0),
-        "hoe" => (1.0, (1 + k) as f32),
-        _ => (1.0, 4.0),
-    }
 }
 
 impl Default for Interact {

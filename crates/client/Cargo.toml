@@ -18,6 +18,8 @@ world.workspace = true
 earth = { path = "../earth" }
 assets.workspace = true
 sim.workspace = true
+# 权威一侧的逻辑，不带图形
+game = { path = "../game" }
 modlist = { path = "../modlist" }
 jvmbridge = { path = "../jvmbridge" }
 # 模组的客户端扩展点接口（mod-client-ui D1）：client 实现其中的画图接口、玩家数据、容器界面

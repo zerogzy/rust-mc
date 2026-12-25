@@ -2,6 +2,7 @@
 //!
 //! 玩家物理每秒 20 次（`sim::player`），渲染时在两刻之间插值；鼠标转向每帧立即生效（和原版一样）。
 
+use crate::curio::Worn;
 use glam::{DVec3, EulerRot, IVec3, Mat4, Quat, Vec3};
 use sim::collide::{Blocks, raycast};
 use sim::player::{GameMode, Keys, Options};

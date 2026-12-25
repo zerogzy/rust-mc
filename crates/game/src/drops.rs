@@ -141,7 +141,7 @@ impl Drops {
 
     /// 每游戏刻：移动、合并、拾取。返回这一刻捡起来的东西在哪（播声音用）。
     /// `p` 是玩家（碰撞箱、捡起事件里的玩家，mod-interaction-events design.md D7）。
-    pub fn tick(&mut self, w: &impl crate::interact::EditWorld, p: &sim::player::Player, player_alive: bool, inv: &mut Inventory, lv: &mut sim::level::Level, infinite: bool) -> Vec<DVec3> {
+    pub fn tick(&mut self, w: &impl crate::access::EditWorld, p: &sim::player::Player, player_alive: bool, inv: &mut Inventory, lv: &mut sim::level::Level, infinite: bool) -> Vec<DVec3> {
         let player_box = &p.bbox();
         let mut picked = Vec::new();
         for it in &mut self.list {
@@ -253,7 +253,7 @@ impl Drops {
                     continue;
                 }
                 if ask {
-                    match crate::hooks::pickup_pre(lv, w, p, inv, it.stack) {
+                    match crate::bus::pickup_pre(lv, w, p, inv, it.stack) {
                         sim::hooks::TriState::False => continue,
                         sim::hooks::TriState::Default if it.pickup_delay > 0 => continue,
                         _ => {}
@@ -261,7 +261,7 @@ impl Drops {
                 }
                 let (before, original) = (it.stack.count, it.stack);
                 // 精妙背包：拾取 / 磁铁升级先收
-                let kept = crate::backpack::work::pickup(inv, lv, it.stack);
+                let kept = crate::pack_work::pickup(inv, lv, it.stack);
                 let left = match it.stack.with(kept) {
                     Some(rest) => inv.add(rest, infinite),
                     None => 0,
@@ -273,7 +273,7 @@ impl Drops {
                     } else {
                         it.stack.count = left;
                     }
-                    crate::hooks::pickup_post(lv, w, p, inv, original, crate::inventory::Stack { count: left, ..original });
+                    crate::bus::pickup_post(lv, w, p, inv, original, crate::inventory::Stack { count: left, ..original });
                 }
             }
         }

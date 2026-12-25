@@ -498,6 +498,7 @@ dependencies = [
  "earth",
  "egui",
  "egui-winit",
+ "game",
  "geo",
  "gfx",
  "glam",
@@ -1199,6 +1200,16 @@ dependencies = [
  "futures-task",
  "pin-project-lite",
  "slab",
+]
+
+[[package]]
+name = "game"
+version = "0.1.0"
+dependencies = [
+ "computer",
+ "glam",
+ "sim",
+ "world",
 ]
 
 [[package]]

@@ -2,6 +2,7 @@
 //! 位置、贴图坐标照原版各个 *UpgradeTab / FilterLogicControlBase / CookingLogicControl / BlockConverterRecipeControl；
 //! 按钮直接改 Level 里那张卡的设置（单机，不走网络包）。
 
+use ::game::pack_work::bucket_fluid;
 use super::screen::{CTL, Hit, ICONS, Screen, on_slot, over, truncate};
 use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
@@ -456,15 +457,6 @@ fn press(b: B, u: &mut Upgrade<Stack>, st: &mut State) {
 }
 
 // ---------------------------------------------------------------- 格子
-
-/// 装满液体的容器是什么液体。
-pub fn bucket_fluid(id: world::BlockId) -> Option<&'static str> {
-    match sim::item::name(id) {
-        "water_bucket" => Some("water"),
-        "lava_bucket" => Some("lava"),
-        _ => None,
-    }
-}
 
 /// 这格能不能放这件东西（各个容器的 isItemValid）。None = 只能拿。
 fn accepts(kind: Kind, i: usize, s: &Stack) -> Option<bool> {

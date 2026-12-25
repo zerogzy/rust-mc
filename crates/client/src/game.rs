@@ -3,7 +3,7 @@
 //! 本地的那一半（相机、按键、手的动画、待打开的界面）在 `camera::Controller`，它拿着一个 `Game`。
 
 mod body;
-pub mod drops;
+pub use ::game::drops;
 pub mod show;
 mod tick;
 pub mod time;
