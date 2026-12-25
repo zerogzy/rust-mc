@@ -589,6 +589,11 @@ impl Terrain {
         self.generator.biome(x, y, z)
     }
 
+    /// 见 [`ChunkGenerator::origin`]。
+    pub fn origin(&self) -> Option<(i32, i32)> {
+        self.generator.origin()
+    }
+
     /// 见 [`ChunkGenerator::surface_biomes`]。
     pub fn surface_biomes(&self, x0: i32, z0: i32, step: i32, nx: usize, nz: usize) -> Option<Vec<levelgen::BiomeKey>> {
         self.generator.surface_biomes(x0, z0, step, nx, nz)

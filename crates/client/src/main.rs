@@ -53,6 +53,7 @@ mod timeline;
 mod stars;
 mod interact;
 mod interaction_play;
+mod bridge_furniture;
 mod bridge_play;
 #[cfg(test)]
 mod testkit;
@@ -142,6 +143,8 @@ mod particles;
 #[cfg(test)]
 mod scenario_mod_menus;
 #[cfg(test)]
+mod scenario_bridge_seat;
+#[cfg(test)]
 mod scenario_mod_block_entity;
 #[cfg(test)]
 mod scenario_mod_block_entity_renderer;
@@ -163,6 +166,8 @@ mod scenario_allow_commands;
 mod scenario_world_generator;
 #[cfg(test)]
 mod scenario_vanilla_features;
+#[cfg(test)]
+mod scenario_vanilla_spawn;
 #[cfg(test)]
 mod scenario_mod_fluids;
 #[cfg(test)]
@@ -1695,6 +1700,7 @@ impl App {
         {
             self.open_page(guns::ui::Page::Survey(Box::new(p)));
         }
+        self.check_menu(self.camera.game.ticks - ticks_before);
         self.check_screen();
         self.check_death();
         if let Some(g) = self.gui.as_mut() {
@@ -1763,7 +1769,7 @@ impl App {
                     iedyn::lube_ghosts(&mut entities, &self.camera.game.lv, &|q: glam::IVec3| sim::Blocks::block(&view, q.x, q.y, q.z), cam_pos, pp.floor().as_ivec3());
                 }
                 let scene = things::Scene { cam: cam_pos, forward: camera.view.transpose().transform_vector3(glam::Vec3::NEG_Z), pt, lv: &self.camera.game.lv, mobs: &self.camera.game.mobs, player: p, first_person: first_person && !body,
-                    turn: glam::Quat::from_mat4(&camera.view).conjugate(), aimed: self.camera.interact.mob(), held: [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand].map(|s| s.map(|s| s.name())) };
+                    turn: glam::Quat::from_mat4(&camera.view).conjugate(), aimed: self.camera.interact.mob(), held: [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand].map(|s| s.map(|s| s.name())), home: self.camera.game.home() };
             scene.emit(&mut entities, g, &mut self.maps, |x, y, z| st.light_at(x, y, z));
                 if interact::wrench(&self.camera.game.inv) && !self.hide_gui {
                     let i = &self.camera.game.hands_on;
@@ -2555,7 +2561,7 @@ impl App {
         };
         if let Some(n) = what.strip_prefix("sit_") {
             let pos = at[n];
-            c.game.seat = Some(interact::Seat { pos, at: pos.as_dvec3() + DVec3::new(0.5, 10.0 / 16.0, 0.5), yaw: Some(180.0) });
+            c.game.seat = Some(interact::Seat { pos, at: pos.as_dvec3() + DVec3::new(0.5, 10.0 / 16.0, 0.5), yaw: Some(180.0), entity: None });
             c.camera_type = camera::CameraType::ThirdFront;
             (c.game.player.y_rot, c.game.player.x_rot) = (180.0, 15.0);
         }
@@ -4752,7 +4758,7 @@ impl App {
                     }
                     if !spectator && g.page.is_none() && g.screen.is_none() {
                         let top = if self.show_fps { 14.0 } else { 4.0 };
-                        curio::hud(g, &mut cv, &self.camera.game.inv, self.camera.game.time.now(), &self.camera.game.lv, &mut self.maps, p, top);
+                        curio::hud(g, &mut cv, &self.camera.game, &mut self.maps, top);
                     }
                     if !spectator && g.page.is_none() {
                         let view = WorldView(&self.streamer);
@@ -4823,6 +4829,7 @@ impl App {
                     }
                     let mut jei = g.jei.take().unwrap_or_else(|| gui::jei::Jei::new(self.options.jei.clone()));
                     jei.creative = self.camera.game.player.mode == GameMode::Creative;
+                    g.partial = self.camera.pt();
                     sc.draw(g, &mut cv, &self.camera.game.inv, &mut jei, &mut |g2, c, rect, size, mouse| {
                         if let Some(pp) = pv.as_mut() {
                             pp.draw(g2, c, rect, size, mouse, p, held, gear, skin.as_ref());
@@ -6237,6 +6244,18 @@ impl App {
             g.message = (g.fill(key, &[&name]), 60);
         }
         e.is_some()
+    }
+
+    /// 规则现算的模组菜单：走过的每一刻问一次还能不能开着，不能就关（compat-bridge-3 design.md D5）。
+    fn check_menu(&mut self, ticks: u64) {
+        for _ in 0..ticks {
+            let Some(l) = self.gui.as_ref().and_then(|g| g.screen.as_ref()?.menu_logic()) else { return };
+            let p = &self.camera.game.player;
+            let (eye, creative) = (p.pos + glam::DVec3::Y * p.eye_height_target() as f64, p.mode == GameMode::Creative);
+            if !interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| e.menu_still_valid(&*l, eye, creative)) {
+                self.close_screen();
+            }
+        }
     }
 
     /// 方块拆了、走远了：关掉它的界面（AbstractContainerMenu.stillValid）。

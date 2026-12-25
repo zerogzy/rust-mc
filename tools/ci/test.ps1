@@ -27,8 +27,9 @@ $localTests = @(
     'jar_coverage'            # mcwwindows：窗户 jar 和原版 jar；ls_spooky_foods：Spooky Foods jar 和原版 jar；mcwfurnitures：家具 jar 和原版 jar
     'scenario_mcwwindows'     # mcwwindows：窗户 jar
     'scenario_mcwfurnitures'  # mcwfurnitures：家具 jar
-    'jar_compat_bridge'       # jvmbridge：run/mods/ 里的窗户、活板门、小径 jar
+    'jar_compat_bridge'       # jvmbridge：run/mods/ 里的 Macaw jar（含家具）
     'jar_compat_bridge_foods' # jvmbridge：Spooky Foods jar、原版 jar
+    'jar_compat_bridge_furniture' # jvmbridge：家具 jar、原版 jar
     'jar_menu_texture'       # mcwfurnitures：家具 jar 里的界面贴图
     'jar_waddles'             # waddles：run/mods/ 里的 Waddles jar
     'jar_waddles_sounds'      # audio：Waddles jar 里的声音
@@ -41,6 +42,7 @@ $localTests = @(
     'scenario_vanilla_biomes'   # sim：同上
     'scenario_vanilla_features'     # world：原版 jar 里的地形和地物
     'scenario_vanilla_features_far' # world：同上
+    'scenario_vanilla_spawn'        # game：原版 jar 里的地形和地物
     'jar_levelgen_placement'    # levelgen：原版 jar 里的地物、放置配置、群系清单
     'jar_levelgen_features'      # levelgen：同上，加结构模板
     'jar_structure_templates' # structure：原版 jar 和数据包 Katters Structures v2.9.jar（找法见 crates/structure/tests/common/mod.rs）
@@ -60,6 +62,7 @@ $localUnit = @(
     'scenario_waddles::jar_'       # client：Waddles jar 里的企鹅贴图（读 jar 的测试都以 jar_ 开头）
     'scenario_world_generator::jar_' # client：原版 jar 里的世界生成数据（读 jar 的测试都以 jar_ 开头）
     'scenario_vanilla_features::jar_' # client：原版 jar 里的地形和地物（读 jar 的测试都以 jar_ 开头）
+    'scenario_vanilla_spawn::jar_'    # client：同上
     'chunk::tests::jar_band'       # levelgen：原版 jar 里的世界生成数据
     'surface::tests::jar_'          # levelgen：同上（chunk::tests::jar_band 也对上 jar_band_covers_sulfur_caves）
     'vanilla::tests::jar_'          # world：同上

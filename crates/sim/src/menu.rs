@@ -7,9 +7,11 @@
 
 use crate::behavior::BlockCtx;
 use crate::hooks::Hooks;
-use crate::item::Stack;
+use crate::item::{Slot, Stack};
+use crate::place::Edits;
 use crate::uses::Menu;
-use glam::IVec3;
+use glam::{DVec3, IVec3};
+use std::sync::Arc;
 use world::Identifier;
 
 /// 玩家物品栏能放进菜单的格子数：0..9 快捷栏，9..36 背包（26.3 `Inventory` 的编号）。
@@ -79,17 +81,45 @@ impl MoveTo {
 /// 一段搬动了就不试后面的。
 pub type QuickMoveFn = fn(index: usize, stack: &Stack) -> Vec<MoveTo>;
 
+/// 规则由代码现算的菜单（compat-bridge-3 design.md D5）：格子、收什么、怎么搬都在打开以后问它，类型里写死的那份不用。
+/// 一次只开着一个菜单，问的都是开着的那个。`index` 是 [`MenuLogic::slots`] 给的第几个格子。
+pub trait MenuLogic: Send + Sync {
+    /// 界面打开时问一次：格子。None = 打不开。
+    fn slots(&self) -> Option<Vec<MenuSlot>>;
+    /// 收不收（`Slot.mayPlace`）。
+    fn may_place(&self, index: usize, stack: &Stack) -> bool;
+    /// 放这样东西最多几个（`Slot.getMaxStackSize(ItemStack)`）。
+    fn max(&self, index: usize, stack: &Stack) -> u8;
+    /// Shift 点第 `index` 个格子。`slots` 是全部格子现在的东西，改成搬完以后的。
+    fn quick_move(&self, index: usize, slots: &mut [Slot]);
+    /// 每刻问一次还能不能开着（`AbstractContainerMenu.stillValid`）。`eye` 是玩家眼睛的位置。
+    fn still_valid(&self, c: &mut BlockCtx, eye: DVec3, creative: bool) -> bool;
+}
+
+impl std::fmt::Debug for dyn MenuLogic {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("MenuLogic")
+    }
+}
+
 /// 菜单类型（照 26.3 `MenuType`）。
 #[derive(Clone, Debug)]
 pub struct MenuType {
     /// 格子，按 `addSlot` 的先后。
     pub slots: Vec<MenuSlot>,
     pub quick_move: QuickMoveFn,
+    /// 有的话，上面两个不用，全部问它。
+    pub logic: Option<Arc<dyn MenuLogic>>,
 }
 
 impl MenuType {
     pub fn new(slots: Vec<MenuSlot>, quick_move: QuickMoveFn) -> Self {
-        Self { slots, quick_move }
+        Self { slots, quick_move, logic: None }
+    }
+
+    /// 规则全部由 `logic` 现算。
+    pub fn of_logic(logic: Arc<dyn MenuLogic>) -> Self {
+        Self { slots: Vec::new(), quick_move: |_, _| Vec::new(), logic: Some(logic) }
     }
 
     /// 接着排玩家物品栏的 36 格（26.3 `AbstractContainerMenu.addStandardInventorySlots`）：背包三排左上角在 (x, y)，
@@ -161,6 +191,13 @@ impl BlockCtx<'_, '_> {
         } else {
             world::log::warn(format!("open_menu：({},{},{}) 不是带模组方块实体的方块，不打开", pos.x, pos.y, pos.z));
         }
+    }
+}
+
+impl Edits<'_> {
+    /// 规则现算的菜单还能不能开着，界面开着时每刻问一次（`ServerPlayer.tick`）。
+    pub fn menu_still_valid(&mut self, logic: &dyn MenuLogic, eye: DVec3, creative: bool) -> bool {
+        logic.still_valid(&mut BlockCtx { e: self }, eye, creative)
     }
 }
 

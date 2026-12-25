@@ -103,7 +103,21 @@ impl WorldgenData {
         }
         let router = node.field("noise_router")?;
         let functions = NoiseRouter::NAMES.iter().map(|n| loader.parse_function(router.field(n)?)).collect::<Result<Vec<_>, _>>()?;
+        let mut spawn_target = Vec::new();
+        for point in node.field("spawn_target")?.list()? {
+            let mut parameters = Vec::new();
+            for (name, range) in point.value.as_object().ok_or_else(|| point.wrong("对象"))? {
+                // 单独一个数是两头一样的范围
+                let range = match range.as_array().map(|r| &r[..]) {
+                    Some([min, max]) => [node.with(min).float()?, node.with(max).float()?],
+                    _ => [node.with(range).float()?; 2],
+                };
+                parameters.push((loader.function(name, node.path)?, range.map(crate::climate::quantize)));
+            }
+            spawn_target.push(crate::SpawnTargetPoint { parameters });
+        }
         Ok(NoiseGeneratorSettings {
+            spawn_target,
             min_y,
             height,
             sea_level: node.field("sea_level")?.int()?,

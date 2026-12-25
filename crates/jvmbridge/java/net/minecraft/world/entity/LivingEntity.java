@@ -1,10 +1,14 @@
 package net.minecraft.world.entity;
 
 import net.minecraft.core.Holder;
+import net.minecraft.util.Prediction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import net.rmc.Extra;
 import net.rmc.Todo;
 import rmc.bridge.Native;
@@ -12,6 +16,11 @@ import rmc.bridge.Native;
 public abstract class LivingEntity extends Entity {
     @Extra
     protected LivingEntity() {}
+
+    /** 模组自己的生物：造得出来，放不进世界（{@link rmc.bridge.Entities#add}）。 */
+    protected LivingEntity(EntityType<? extends LivingEntity> type, Level level) {
+        super(type, level);
+    }
 
     public ItemStack getItemInHand(InteractionHand hand) {
         return ItemStack.EMPTY;
@@ -25,6 +34,17 @@ public abstract class LivingEntity extends Entity {
 
     public ItemStack getOffhandItem() {
         return this.getItemInHand(InteractionHand.OFF_HAND);
+    }
+
+    /** 引擎的掉落没有扔的方向，掉在脚下；创造模式的玩家也照掉。返回的不在世界里，对它的改动不起作用。 */
+    public ItemEntity drop(ItemStack itemStack, boolean thrownFromHand, Prediction prediction) {
+        if (itemStack.isEmpty()) {
+            return null;
+        }
+        Vec3 p = this.position();
+        ItemEntity out = new ItemEntity(this.level(), p.x, p.y, p.z, itemStack);
+        this.level().addFreshEntity(out);
+        return out;
     }
 
     public boolean hasInfiniteMaterials() {

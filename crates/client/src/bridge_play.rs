@@ -4,10 +4,12 @@
 //! - `--ui-test bridge-play:<trapdoor|path>`：照 `windows-play` 走玩家真实的放置、右键、挖掘，每一步以后核对那一格的状态；
 //! - `--ui-test bridge-play:eat`（openspec 变更 compat-bridge-2，要 Spooky Foods 的 jar，`--mods` 里不写 `ls_spooky_foods`）：
 //!   生存模式按住使用键吃掉灰烬苹果和岩浆曲奇，核对饥饿值、数量和延后 80 刻加上的抗火，截图看饥饿条、效果图标和手里的贴图。
+//! - `--ui-test bridge-play:<furniture|seat|chest-screen>`（openspec 变更 compat-bridge-3）在 `bridge_furniture.rs`。
 //!
 //! 做完打印每一格、截一张图；配 `--out` 时截完退出，出过错（缺方块、状态不对、挖不掉）退出码是 1。
 
 use crate::App;
+use crate::bridge_furniture::{self, Furniture};
 use crate::camera::Controller;
 use crate::options::Act;
 use glam::{DVec3, IVec3};
@@ -47,6 +49,8 @@ pub struct BridgePlay {
     before: (i32, u8),
     shot: bool,
     pub errors: u32,
+    /// 家具的几个步骤（`bridge_furniture.rs`）；有的话上面的都不用，只有 `errors` 照抄它的。
+    furniture: Option<Furniture>,
 }
 
 /// 按下以后过几刻核对。
@@ -59,7 +63,7 @@ const EAT_LIMIT: u64 = 200;
 const FIRE_LIMIT: u64 = 600;
 
 /// 玩家站到 `stand`，看向 `target`。
-fn aim(c: &mut Controller, stand: DVec3, target: DVec3) {
+pub(crate) fn aim(c: &mut Controller, stand: DVec3, target: DVec3) {
     c.game.player.pos = stand;
     let d = target - (stand + DVec3::Y * c.game.player.eye_height_target() as f64);
     c.game.player.y_rot = (-d.x).atan2(d.z).to_degrees() as f32;
@@ -73,7 +77,7 @@ fn with_prop(ns: &str, prop: &str, n: usize) -> Vec<&'static str> {
 
 impl App {
     /// 清空物品栏和地上的东西，切到创造模式，快捷栏放上 `items`。返回缺了几样。
-    fn bridge_ready(&mut self, items: &[&str]) -> u32 {
+    pub(crate) fn bridge_ready(&mut self, items: &[&str]) -> u32 {
         let c = &mut self.camera;
         c.game.player.set_mode(GameMode::Creative);
         c.game.player.flying = true;
@@ -125,6 +129,13 @@ impl App {
     }
 
     pub(crate) fn bridge_play_start(&mut self, step: &str) {
+        if bridge_furniture::mine(step) {
+            let f = self.furniture_start(step);
+            let mut p = BridgePlay::new(Vec::new(), None, f.errors);
+            p.furniture = Some(f);
+            self.bridge_play = Some(p);
+            return;
+        }
         let v = |x: i32| IVec3::new(x, 64, 0);
         // 关着的活板门贴着地，开着的立在北边
         let (flat, open) = (DVec3::new(0.5, 0.1, 0.5), DVec3::new(0.5, 0.4, 0.05));
@@ -183,7 +194,7 @@ impl App {
                 (s, e)
             }
             _ => {
-                eprintln!("兼容桥试玩：不认得步骤 {step}（只有 trapdoor、path、eat）");
+                eprintln!("兼容桥试玩：不认得步骤 {step}（只有 trapdoor、path、eat、furniture、seat、chest-screen）");
                 (Vec::new(), 1)
             }
         };
@@ -193,6 +204,12 @@ impl App {
     /// 每帧调一次；一刻只走一步。
     pub(crate) fn bridge_play(&mut self) {
         let Some(mut p) = self.bridge_play.take() else { return };
+        if let Some(f) = &mut p.furniture {
+            self.furniture_play(f);
+            p.errors = f.errors;
+            self.bridge_play = Some(p);
+            return;
+        }
         let t = self.camera.game.ticks;
         // 等地面加载好再开始
         if t != p.last && t >= 20 && self.load_done.is_some() {
@@ -336,6 +353,6 @@ impl App {
 
 impl BridgePlay {
     fn new(script: Vec<Do>, view: Option<(DVec3, DVec3)>, errors: u32) -> Self {
-        Self { script, at: 0, last: u64::MAX, since: None, done: None, view, before: (0, 0), shot: false, errors }
+        Self { script, at: 0, last: u64::MAX, since: None, done: None, view, before: (0, 0), shot: false, errors, furniture: None }
     }
 }

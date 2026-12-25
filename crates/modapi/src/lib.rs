@@ -56,7 +56,7 @@ pub use sim::effect::{EffectCtx, EffectTarget, MobEffect, MobEffectCategory, Mob
 pub use sim::hooks::ExplosionInteraction;
 pub use sim::particle::{ParticleCmd, ParticleType};
 // mod-menus：菜单类型（design.md D1）
-pub use sim::menu::{MenuKey, MenuSlot, MenuType, MenuTypes, MoveTo, QuickMoveFn, SlotAt};
+pub use sim::menu::{MenuKey, MenuLogic, MenuSlot, MenuType, MenuTypes, MoveTo, QuickMoveFn, SlotAt};
 // mod-menus：方块实体自己的数据、每刻（D4、D5），物品能力和比较器（D7、D8）
 pub use sim::block_entity::{BlockEntityData, Tag, TickerFn};
 pub use sim::capability::{ComparatorCtx, HandlerCtx, HandlerView, ItemHandler, ItemProvider, ItemStacksHandler};

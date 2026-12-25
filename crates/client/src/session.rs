@@ -135,6 +135,18 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         camera.game.ess = w.ess.clone();
     }
     camera.game.spawn = saved.as_ref().and_then(|w| w.level.spawn).map(|(p, y)| (p.into(), y));
+    // 新世界现找世界出生点，进过的用存下来的
+    camera.game.world_spawn = match &saved {
+        Some(w) => w.world_spawn.map(Into::into),
+        None if cfg.bench => None,
+        None => {
+            profile::zone!("world_spawn");
+            game::spawn::world_spawn(&terrain)
+        }
+    };
+    if saved.is_none() && camera.game.world_spawn.is_some() {
+        camera.game.go_to_spawn();
+    }
     if let Some([x, y, z, yaw, pitch]) = cfg.start {
         camera.game.place(DVec3::new(x, y, z), yaw as f32, pitch as f32);
     } else if let Some(y) = bench_y {
@@ -223,6 +235,7 @@ pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, cam
     let mut data = save::WorldData::capture(info.name, info.seed, info.earth, camera.game.time.now(), player, &camera.game.drops, level, &camera.game.mobs, &camera.game.told);
     data.set_terrain(streamer.terrain());
     data.bare = info.bare.to_vec();
+    data.world_spawn = camera.game.world_spawn.map(|p| p.to_array());
     data.ess = camera.game.ess.clone();
     data.commands = Some(crate::vanilla_commands::save(camera));
     // 和“没有这一项”读出来的一样时不写（见 `WorldData::allows_commands`）

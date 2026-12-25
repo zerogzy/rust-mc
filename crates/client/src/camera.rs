@@ -367,7 +367,9 @@ impl Controller {
                 // 客户端发给服务端的消息（mod-interaction-events D12），也在玩家每刻事件之前
                 crate::hooks::payload_tick(&mut self.game.player, &mut self.game.inv, w, &mut self.game.lv, &mut self.game.hands_on.note);
                 // 玩家每刻事件，再客户端每刻事件（mod-client-ui）
+                self.game.vehicle_before(&mut crate::java_mods::Vehicles);
                 crate::modclient::after_tick(self.game.ticks, &mut self.game.player, &mut self.game.inv, w, &mut self.game.lv, &mut self.game.hands_on.note);
+                self.game.vehicle_after(&crate::java_mods::Vehicles);
                 // 函数文件在世界更新之前（vanilla-commands D7）；命令改了时刻，这一刻余下的就按新的算
                 crate::vanilla_commands::tick(self, w);
                 crate::backpack::work::tick(&mut self.game.pack_work, self.game.ticks, &mut self.game.player, &mut self.game.inv, &mut self.game.lv, &mut self.game.drops.list);
@@ -483,7 +485,7 @@ impl Controller {
         let clock = (day.rem_euclid(24000.0) / 24000.0) as f32;
         let clock = (clock - 0.25).rem_euclid(1.0);
         let clock = clock + ((0.5 - (clock * std::f32::consts::PI).cos() / 2.0) - clock) / 3.0;
-        let to = [crate::things::compass(self.game.player.pos, self.game.player.y_rot, crate::things::SPAWN), clock];
+        let to = [crate::things::compass(self.game.player.pos, self.game.player.y_rot, self.game.home()), clock];
         for (n, (to, drag)) in self.needle.iter_mut().zip(to.into_iter().zip([0.8, 0.9])) {
             let d = (to - n.0 + 0.5).rem_euclid(1.0) - 0.5;
             n.1 = (n.1 + d * 0.1) * drag;

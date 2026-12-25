@@ -8,9 +8,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import net.minecraft.client.gui.screens.MenuScreens;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.Event;
 import net.neoforged.bus.api.IEventBus;
@@ -22,6 +26,9 @@ import net.neoforged.fml.event.config.ModConfigEvent;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent;
+import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
+import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -34,7 +41,8 @@ public final class ModLoading {
 
     /** NeoForge GameData.getRegistrationOrder() 里桥认得的几个，按它的先后。 */
     private static final List<String> ORDER =
-            List.of("minecraft:sound_event", "minecraft:block", "minecraft:item", "minecraft:creative_mode_tab");
+            List.of("minecraft:sound_event", "minecraft:block", "minecraft:item", "minecraft:entity_type", "minecraft:block_entity_type",
+                    "minecraft:menu", "minecraft:creative_mode_tab");
 
     /** 正在构造的模组登记的 DeferredRegister；不在构造时是 null。 */
     private static List<DeferredRegister<?>> pending;
@@ -154,10 +162,11 @@ public final class ModLoading {
     }
 
     /** 收集到的内容：路径 → 对象，按登记的顺序。 */
-    record Content(Map<String, Block> blocks, Map<String, Item> items, Map<String, CreativeModeTab> tabs) {}
+    record Content(Map<String, Block> blocks, Map<String, Item> items, Map<String, BlockEntityType<?>> blockEntities, Map<String, MenuType<?>> menus,
+            Map<String, CreativeModeTab> tabs) {}
 
     private static Content collect(String modId) {
-        Content out = new Content(new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>());
+        Content out = new Content(new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>());
         for (DeferredRegister<?> r : pending) {
             if (!ORDER.contains(r.registryName())) {
                 Native.log(1, "模组 " + modId + " 往 " + r.registryName() + " 注册内容，兼容桥还不支持，不注册");
@@ -174,8 +183,16 @@ public final class ModLoading {
                     switch (value) {
                         case Block b -> out.blocks.put(path, b);
                         case Item i -> out.items.put(path, i);
+                        case BlockEntityType<?> t -> {
+                            t.rmcName(Identifier.fromNamespaceAndPath(modId, path));
+                            out.blockEntities.put(path, t);
+                        }
+                        case MenuType<?> t -> {
+                            t.rmcName(Identifier.fromNamespaceAndPath(modId, path));
+                            out.menus.put(path, t);
+                        }
                         case CreativeModeTab t -> out.tabs.put(path, t);
-                        // 声音事件：引擎按名字播，不用注册
+                        // 声音事件：引擎按名字播，不用注册；实体类型：实体只在 Java 这边有（compat-bridge-3 design.md D7）
                         default -> {}
                     }
                 });
@@ -210,10 +227,13 @@ public final class ModLoading {
                 .sorted(Comparator.comparing(ModConfig::getType))
                 .toList();
         configs.forEach(c -> ((ModConfigSpec) c.getSpec()).rmcLoad());
+        stage(m -> new RegisterCapabilitiesEvent());
         stage(m -> new RegisterPayloadHandlersEvent());
         for (ModConfig c : configs) {
             fire(MODS.get(c.getModId()), new ModConfigEvent.Loading(c));
         }
+        stage(m -> new RegisterMenuScreensEvent(MenuScreens.rmcScreens()));
+        stage(m -> new EntityRenderersEvent.RegisterRenderers());
         stage(FMLCommonSetupEvent::new);
         stage(FMLClientSetupEvent::new);
         stage(FMLLoadCompleteEvent::new);

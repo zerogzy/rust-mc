@@ -1,11 +1,13 @@
 //! 把 Java 收集好的内容注册到模组接口（design.md D7、D8）。
 
+use crate::be;
 use crate::block::{JavaBlock, StateData};
 use crate::item::JavaItem;
 use crate::native::PUSH;
 use crate::vm;
 use jni::objects::JValue;
 use sim::behavior::{DoorSet, FluidState};
+use sim::block_entity::BlockEntityType;
 use sim::hooks::{BlockKey, ItemKey, Registrar};
 use std::cell::Cell;
 use std::collections::HashSet;
@@ -32,7 +34,8 @@ pub struct BlockDef {
     pub flags: Vec<i32>,
     /// 音色、活塞反应、破坏声、踩声、放声、敲声、打开声、关上声。
     pub texts: Vec<String>,
-    /// 按引擎的状态顺序，每个 11 个数：轮廓、碰撞、遮挡的下标、挡光或 -1、发光、流体，转 90°、180°、270° 和南北翻、东西翻后的状态。
+    /// 按引擎的状态顺序，每个 12 个数：轮廓、碰撞、遮挡的下标、挡光或 -1、发光、流体，转 90°、180°、270° 和南北翻、东西翻后的状态，
+    /// 有没有比较器读数。
     pub states: Vec<i32>,
     pub shapes: Vec<Vec<Box6>>,
 }
@@ -130,12 +133,12 @@ pub fn block(d: BlockDef) -> Result<Option<(u16, BlockId)>, String> {
         count *= values.len();
         p = p.prop(Property::of(name, &values)).default_value(name, def);
     }
-    if d.states.len() != count * 11 {
+    if d.states.len() != count * 12 {
         return Err(bad("状态个数"));
     }
     let states = d
         .states
-        .chunks_exact(11)
+        .chunks_exact(12)
         .map(|s| {
             let shape = |i: i32| u16::try_from(i).ok().filter(|&i| (i as usize) < d.shapes.len()).ok_or_else(|| bad("形状下标"));
             let state = |i: i32| u32::try_from(i).ok().filter(|&i| (i as usize) < count).ok_or_else(|| bad("旋转、镜像后的状态"));
@@ -149,6 +152,7 @@ pub fn block(d: BlockDef) -> Result<Option<(u16, BlockId)>, String> {
                     _ => FluidState::Empty,
                 },
                 turned: [state(s[6])?, state(s[7])?, state(s[8])?, state(s[9])?, state(s[10])?],
+                analog: s[11] != 0,
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
@@ -162,6 +166,25 @@ pub fn block(d: BlockDef) -> Result<Option<(u16, BlockId)>, String> {
         KEYS.with_borrow_mut(|k| k.push(key));
         Some((key.block, key.default))
     })
+}
+
+/// 注册一种方块实体（compat-bridge-3 design.md D2）。`blocks` 是带它的方块注册时返回的状态编号。
+pub fn block_entity(path: &str, title: &str, slots: i32, container: bool, ticker: bool, blocks: &[i32]) -> Result<(), String> {
+    let slots = u8::try_from(slots).map_err(|_| format!("方块实体类型 {path} 的格子数 {slots} 不对"))?;
+    let keys = KEYS.with_borrow(|all| {
+        blocks
+            .iter()
+            .map(|&b| all.iter().find(|k| k.default as i32 == b).copied().ok_or_else(|| format!("方块实体类型 {path} 的方块 {b} 不是这个模组注册的")))
+            .collect::<Result<Vec<_>, String>>()
+    })?;
+    let mut ty = BlockEntityType::new(keys, slots, leak(title)).data::<be::JavaData>().closed(be::closed);
+    if ticker {
+        ty = ty.ticker(be::tick);
+    }
+    if !container {
+        ty = ty.not_container();
+    }
+    with(|r| r.block_entity(path, ty))
 }
 
 /// `Native.registerItem` 的参数，各数的意思见那边。

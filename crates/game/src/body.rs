@@ -13,6 +13,8 @@ pub struct Seat {
     pub pos: IVec3,
     pub at: DVec3,
     pub yaw: Option<f32>,
+    /// 坐的是模组自己管的实体（`Did::Ride`）时它的编号。
+    pub entity: Option<i32>,
 }
 
 impl Game {
@@ -36,13 +38,13 @@ impl Game {
         let p = &mut self.player;
         (p.pos, p.delta, p.fall_distance) = (DVec3::new(x, y.unwrap_or(150.0), z), DVec3::ZERO, 0.0);
         p.old_pos = p.pos;
-        (self.ride, self.seat, self.search) = (None, None, None);
+        (self.ride, self.seat, self.search, self.seek) = (None, None, None, None);
         (self.spawned, self.settle) = (y.is_some(), y.is_some());
     }
 
     /// 被命令传送了，位置已经改好：下来、起床，不再找落脚的地方。
     pub fn moved(&mut self) {
-        (self.ride, self.seat, self.sleep, self.search) = (None, None, None, None);
+        (self.ride, self.seat, self.sleep, self.search, self.seek) = (None, None, None, None, None);
         (self.spawned, self.settle) = (true, false);
     }
 
@@ -50,6 +52,11 @@ impl Game {
     pub fn ready(&mut self, w: &impl Blocks) -> bool {
         if self.respawning && !self.find_bed(w) {
             return false;
+        }
+        if !self.spawned && let Some(s) = &mut self.seek {
+            let Some(at) = s.run(w) else { return false };
+            (self.player.pos, self.player.old_pos) = (at, at);
+            (self.spawned, self.seek) = (true, None);
         }
         if !self.spawned {
             let (x, z) = (self.player.pos.x.floor() as i32, self.player.pos.z.floor() as i32);
@@ -107,6 +114,18 @@ impl Game {
         true
     }
 
+    /// 指南针指的地方：世界出生点，没有就是原点。
+    pub fn home(&self) -> DVec3 {
+        self.world_spawn.unwrap_or(IVec3::ZERO).as_dvec3() + DVec3::new(0.5, 0.0, 0.5)
+    }
+
+    /// 去世界出生点，那里加载好了 [`Self::ready`] 再在周围找落脚的地方。没有世界出生点的去原点，照老规则往外找干地。
+    pub fn go_to_spawn(&mut self) {
+        let at = if self.world_spawn.is_some() { self.home() } else { DVec3::new(0.5, 150.0, 0.5) };
+        self.seek = self.world_spawn.map(|p| crate::spawn::Search::new(p, self.lv.int(i32::MAX)));
+        (self.player.pos, self.player.old_pos, self.spawned) = (at, at, false);
+    }
+
     /// 床边站得下就去床边；床没了就回出生点。返回 false = 还没加载好。
     pub fn find_bed(&mut self, w: &impl Blocks) -> bool {
         if let Some((head, yaw)) = self.spawn {
@@ -122,8 +141,7 @@ impl Game {
                 None => {
                     self.spawn = None;
                     self.out.push(Out::Say("block.minecraft.spawn.not_valid", Vec::new()));
-                    self.player.pos = DVec3::new(0.5, 150.0, 0.5);
-                    self.player.old_pos = self.player.pos;
+                    self.go_to_spawn();
                 }
             }
         }
@@ -246,6 +264,9 @@ impl Game {
         inv.death_dropped = false;
         (self.sleep, self.sleep_timer, self.ride, self.seat) = (None, 0, None, None);
         (self.spawned, self.respawning) = (false, true);
+        if self.spawn.is_none() {
+            self.go_to_spawn();
+        }
     }
 
     /// 骑着：移动键给坐骑，`jump` = 这一刻松开空格跳多高，潜行下来。
@@ -268,6 +289,9 @@ impl Game {
     /// 坐着：潜行、椅子没了就起来，站到前面或者旁边。
     pub fn sit_tick(&mut self, w: &impl EditWorld, shift: bool) {
         let Some(s) = self.seat else { return };
+        if s.entity.is_some() {
+            return self.vehicle_sit(s, shift);
+        }
         use sim::level::{Kind, kind};
         let get = |p: IVec3| w.block(p.x, p.y, p.z);
         let there = matches!(kind(get(s.pos)), Kind::Chair | Kind::Stool | Kind::Sofa | Kind::Toilet | Kind::KcStool | Kind::KcBench | Kind::KcChair | Kind::KcTrash);
