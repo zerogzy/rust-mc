@@ -1,4 +1,5 @@
-//! 场景测试：能力 `mod-client-events` 里按键的修饰键、冲突上下文、默认鼠标键（openspec 变更 mod-client-events，design.md D7）。
+//! 场景测试：能力 `mod-client-events` 里按键的修饰键、冲突上下文、默认鼠标键（openspec 变更 mod-client-events，design.md D7）；
+//! 按键设置页的重复标记照 `KeyMapping.same`、上下文不重叠也标（openspec 变更 vanilla-parity-2）。
 //! 改绑走按键设置页的真实输入（`ui_stage.rs`）；每个测试用自己的模组（测试并行跑）。
 
 use crate::gui::canvas::argb;
@@ -16,6 +17,7 @@ use winit::keyboard::KeyCode;
 /// 26.3 键码。
 const CODE_G: i32 = 10;
 const CODE_K: i32 = 14;
+const CODE_LEFT_CTRL: i32 = 224;
 
 const G: Bind = Bind::Key(KeyCode::KeyG);
 const J: Bind = Bind::Key(KeyCode::KeyJ);
@@ -108,12 +110,17 @@ fn marked_duplicate(s: &mut Stage, name: &str) -> bool {
     corner(x - 6.0, y - 1.0) && corner(x - 3.0, y + 20.0)
 }
 
-/// 解绑默认在 K 上的内置动作，这样重不重复只看两个模组按键互相之间。
-fn free_k(s: &mut Stage) {
-    for a in s.o.acts(K) {
+/// 解绑在 `b` 上的内置动作，这样重不重复只看两个模组按键互相之间。
+fn free(s: &mut Stage, b: Bind) {
+    for a in s.o.acts(b) {
         s.o.set_bind(a, Bind::None);
     }
-    assert!(s.o.acts(K).is_empty(), "前提：K 上没有内置动作");
+    assert!(s.o.acts(b).is_empty(), "前提：{b:?} 上没有内置动作");
+}
+
+/// 腾出 K。
+fn free_k(s: &mut Stage) {
+    free(s, K);
 }
 
 // ---------------- 带修饰键的按键 ----------------
@@ -278,19 +285,52 @@ fn old_options_file() {
     assert_eq!(clicks(&k), 1, "只按 J 应记一次点击");
 }
 
-// ---------------- 按键的冲突上下文 ----------------
+// ---------------- 按键的上下文和重复标记 ----------------
 
 static APART_MOD: ModDef = test_mod(|r| {
     r.register_key_mapping(KeyMapping::new(ONE, CODE_K, CATEGORY).context(KeyConflictContext::Gui));
     r.register_key_mapping(KeyMapping::new(TWO, CODE_K, CATEGORY).context(KeyConflictContext::InGame));
 });
 
-/// mod-client-events / 按键的冲突上下文 / 上下文不重叠不算重复
+/// mod-client-events / 按键的上下文和重复标记 / 上下文不重叠也算重复
 #[test]
-fn separate_contexts_do_not_clash() {
+fn separate_contexts_still_clash() {
     let mut s = keys_stage(&hooks_of(&APART_MOD));
     free_k(&mut s);
     assert_eq!((button_text(&mut s, ONE), button_text(&mut s, TWO)), ("K".to_owned(), "K".to_owned()), "前提：都绑 K");
+    assert_eq!((marked_duplicate(&mut s, ONE), marked_duplicate(&mut s, TWO)), (true, true), "两行都应标成重复");
+}
+
+static APART_MODIFIER_MOD: ModDef = test_mod(|r| {
+    r.register_key_mapping(KeyMapping::new(ONE, CODE_K, CATEGORY).context(KeyConflictContext::Gui));
+    r.register_key_mapping(KeyMapping::new(TWO, CODE_K, CATEGORY).modifier(KeyModifier::Control).context(KeyConflictContext::InGame));
+});
+
+/// mod-client-events / 按键的上下文和重复标记 / 上下文不重叠时不看修饰键
+#[test]
+fn separate_contexts_ignore_modifiers() {
+    let mut s = keys_stage(&hooks_of(&APART_MODIFIER_MOD));
+    // 内置动作也会让这两行标成重复，先腾出来
+    free_k(&mut s);
+    free(&mut s, LEFT_CTRL);
+    assert_eq!((button_text(&mut s, ONE), button_text(&mut s, TWO)), ("K".to_owned(), "CTRL + K".to_owned()), "前提：一个绑 K，一个绑 Ctrl+K");
+    assert_eq!((marked_duplicate(&mut s, ONE), marked_duplicate(&mut s, TWO)), (true, true), "两行都应标成重复");
+}
+
+static APART_MODIFIER_KEY_MOD: ModDef = test_mod(|r| {
+    r.register_key_mapping(KeyMapping::new(ONE, CODE_LEFT_CTRL, CATEGORY).context(KeyConflictContext::Gui));
+    r.register_key_mapping(KeyMapping::new(TWO, CODE_K, CATEGORY).modifier(KeyModifier::Control).context(KeyConflictContext::InGame));
+});
+
+/// mod-client-events / 按键的上下文和重复标记 / 不重叠时修饰键和键撞上不算
+#[test]
+fn separate_contexts_modifier_key_does_not_clash() {
+    let mut s = keys_stage(&hooks_of(&APART_MODIFIER_KEY_MOD));
+    free_k(&mut s);
+    free(&mut s, LEFT_CTRL);
+    // 测试台没有语言文件，左 Ctrl 的译文就是语言键本身
+    let texts = (button_text(&mut s, ONE), button_text(&mut s, TWO));
+    assert_eq!(texts, ("key.keyboard.left.control".to_owned(), "CTRL + K".to_owned()), "前提：一个绑左 Ctrl，一个绑 Ctrl+K");
     assert_eq!((marked_duplicate(&mut s, ONE), marked_duplicate(&mut s, TWO)), (false, false), "两行都不该标成重复");
 }
 
@@ -299,7 +339,7 @@ static OVERLAP_MOD: ModDef = test_mod(|r| {
     r.register_key_mapping(KeyMapping::new(TWO, CODE_K, CATEGORY).context(KeyConflictContext::Gui));
 });
 
-/// mod-client-events / 按键的冲突上下文 / 到处的和别的都重叠
+/// mod-client-events / 按键的上下文和重复标记 / 到处的和别的都重叠
 #[test]
 fn universal_context_clashes() {
     let mut s = keys_stage(&hooks_of(&OVERLAP_MOD));
@@ -319,7 +359,7 @@ static MATCH_MOD: ModDef = test_mod(|r| {
     });
 });
 
-/// mod-client-events / 按键的冲突上下文 / 界面里对上按键
+/// mod-client-events / 按键的上下文和重复标记 / 界面里对上按键
 #[test]
 fn matches_in_screen() {
     let mut s = Stage::world(hooks_of(&MATCH_MOD));

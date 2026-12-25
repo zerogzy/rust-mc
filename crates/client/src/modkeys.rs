@@ -146,11 +146,15 @@ pub fn bind_label(o: &Options, k: &KeyMapping, tr: &dyn Fn(&str) -> String) -> S
     modifier_of(o, k).combined_name(&crate::options::bind_name(bind_of(o, k), tr))
 }
 
-/// 两个绑定算不算重复：(键, 修饰键, 上下文)。上下文有重叠时照 `KeyMapping.same` 和 `hasKeyModifierConflict`；不重叠时不算。
+/// 两个绑定算不算重复：(键, 修饰键, 上下文)，照 NeoForge 的 `KeyMapping.same` 和 `hasKeyModifierConflict`。
+/// 上下文不重叠时 `same` 落到最后一行，只比键（vanilla-parity-2 D1）。
 pub fn clash(a: (Bind, KeyModifier, KeyConflictContext), b: (Bind, KeyModifier, KeyConflictContext)) -> bool {
     use KeyModifier::None;
-    if a.0 == Bind::None || b.0 == Bind::None || !a.2.conflicts(b.2) {
+    if a.0 == Bind::None || b.0 == Bind::None {
         return false;
+    }
+    if !a.2.conflicts(b.2) {
+        return a.0 == b.0;
     }
     if a.1 != None && a.1 == modifier_of_key(b.0) || b.1 != None && b.1 == modifier_of_key(a.0) {
         return true;
