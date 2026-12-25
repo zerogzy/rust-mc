@@ -296,7 +296,7 @@ impl Game {
         let creative = self.player.mode == GameMode::Creative;
         match a {
             UiAct::Home(d) => {
-                self.home(d, w);
+                self.home_do(d, w);
                 self.menu_do(w, |_, _, _| {});
             }
             UiAct::Pack(a) => {
@@ -370,7 +370,7 @@ impl Game {
         }
     }
 
-    fn home(&mut self, d: Do, w: &mut impl EditWorld) {
+    fn home_do(&mut self, d: Do, w: &mut impl EditWorld) {
         let mail = matches!(d, Do::Mail(..));
         let (inv, at, who) = (&mut self.inv, self.player.pos, &self.who);
         let mut say = None;
@@ -416,7 +416,7 @@ impl Game {
                     edit(w, &mut self.lv, |e| e.wear_anvil(p, creative));
                 }
                 Fx::Forged(_) => {}
-                Fx::Do(d) => self.home(d, w),
+                Fx::Do(d) => self.home_do(d, w),
             }
         }
     }
