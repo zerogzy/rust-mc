@@ -65,12 +65,15 @@ fn bench(dir: &std::path::Path, rounds: usize) {
             let name = format!("Bench{}", clients.len());
             clients.push(join(&mut server, &net, Scheme::Quic, quic, &name).0);
         }
-        // 上一项的人离开、各人的广播都处理完再量
-        for _ in 0..20 {
+        // 上一项的人离开（经坏线路的要等一会儿）、各人的广播都处理完再量
+        let end = Instant::now() + Duration::from_secs(20);
+        let mut settled = 0;
+        while settled < 20 {
+            assert!(Instant::now() < end, "在线 {}，应该是 {online}", server.online().len());
             server.tick();
+            settled = if server.online().len() == online { settled + 1 } else { 0 };
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert_eq!(server.online().len(), online);
         let mut ticks: Vec<f64> = (0..2000)
             .map(|_| {
                 let start = Instant::now();
