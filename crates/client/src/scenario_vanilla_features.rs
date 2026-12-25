@@ -25,7 +25,7 @@ type Col = (i32, i32);
 /// 世界的目录名。
 const WORLD: &str = "rmc-test-world";
 /// 出生点周围全是森林的种子（12345 的出生点周围没有树）。
-const SEED: u32 = 23;
+const SEED: i64 = 23;
 /// 名单里代表"有原版地表的地物"的一项（design.md D3）。
 const SURFACE: &str = "minecraft:surface_features";
 /// 没去过的区块：离去过的（[`home`]）隔着一个区块，周围八个也都没去过。
@@ -130,7 +130,7 @@ impl Rig {
 
     /// 新建原版世界并打开。
     fn create(&mut self) {
-        self.open(Some(&NewWorld { name: WORLD.into(), seed: SEED, creative: true, preset: "minecraft:normal".into(), settings: None }));
+        self.open(Some(&NewWorld { name: WORLD.into(), seed: SEED, creative: true, allow_commands: true, preset: "minecraft:normal".into(), settings: None }));
     }
 
     /// 读档打开。

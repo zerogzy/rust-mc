@@ -21,7 +21,7 @@ pub struct Config<'a> {
     pub pools: Arc<jobs::Pools>,
     pub options: &'a Options,
     /// 没有存档、不是新建时的种子（`--seed`）。
-    pub seed: u32,
+    pub seed: i64,
     /// 没有存档、不是新建时用这个世界预设（`--world-preset`、`--earth`）。
     pub preset: &'a str,
     /// 上面那个预设的生成器设置；None 用预设里的。
@@ -41,7 +41,7 @@ pub struct Config<'a> {
 pub struct Opened {
     /// None：不读写存档（基准、自测）。
     pub save: Option<save::Save>,
-    pub seed: u32,
+    pub seed: i64,
     pub name: String,
     pub bare: Vec<(i32, i32)>,
     pub terrain: Arc<world::terrain_gen::Terrain>,
@@ -105,6 +105,10 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         _ => GameMode::Creative,
     };
     let mut camera = Controller::new(DVec3::new(0.5, 150.0, 0.5), mode);
+    // 不存档的自测世界照 `Game::new`：创造允许
+    if let Some(on) = saved.as_ref().map(|w| w.allows_commands()).or(new.map(|n| n.allow_commands)) {
+        camera.game.allow_commands = on;
+    }
     camera.apply_options(cfg.options);
     camera.game.lv = lv;
     camera.game.mobs = sim::mob::Mobs::new(seed as u64);
@@ -190,7 +194,7 @@ fn run(cmds: Vec<sim::hooks::Cmd>, streamer: &mut Streamer, lod: &LodStreamer, c
 /// 存档里世界的名字、种子这些。
 pub struct Info<'a> {
     pub name: &'a str,
-    pub seed: u32,
+    pub seed: i64,
     pub bare: &'a [(i32, i32)],
 }
 
@@ -210,6 +214,9 @@ pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, cam
     data.world_spawn = camera.game.world_spawn.map(|p| p.to_array());
     data.ess = camera.game.ess.clone();
     data.commands = Some(crate::vanilla_commands::save(camera));
+    // 和“没有这一项”读出来的一样时不写（见 `WorldData::allows_commands`）
+    let on = camera.game.allow_commands;
+    data.allow_commands = (on != (data.player.game_mode() == sim::player::GameMode::Creative)).then_some(on);
     sv.submit(streamer, data);
     if camera.game.lv.hooks.has::<sim::hooks::LevelSave>() {
         fire_save(streamer, lod, camera);

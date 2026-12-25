@@ -389,7 +389,7 @@ mod reopen {
             assert!(self.o.is_none(), "已经有打开的世界");
             let l = save::open(&self.root, NAME).unwrap_or_else(|e| panic!("建存档失败：{e}"));
             assert!(l.world.is_none(), "前提：新世界还没有 world.json");
-            let new = NewWorld { name: NAME.into(), seed: 7, creative: false, preset: "minecraft:flat".into(), settings: None };
+            let new = NewWorld { name: NAME.into(), seed: 7, creative: false, allow_commands: false, preset: "minecraft:flat".into(), settings: None };
             let cfg = config(&self.root, &self.options, &self.pools, &self.hooks);
             self.o = Some(session::open(&cfg, Some(l), Some(&new), NAME).expect("打开世界"));
         }

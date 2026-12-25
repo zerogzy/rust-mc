@@ -94,11 +94,13 @@ impl Meters {
 }
 
 impl Gui {
-    /// 盖在世界上、HUD 下面的：着火、冻住。
-    pub fn screen_effects(&mut self, cv: &mut Canvas, p: &Player, first_person: bool) {
+    /// 盖在世界上、HUD 下面的：着火、冻住。隐藏界面时冰霜不画（原版在 `Hud` 的相机叠加里），火照画（原版在
+    /// `ScreenEffectRenderer` 里，不看隐藏）。
+    pub fn screen_effects(&mut self, cv: &mut Canvas, p: &Player, first_person: bool, hidden: bool) {
         let (w, h) = self.size;
         if p.vitals.frozen > 0
             && first_person
+            && !hidden
             && let Some(r) = self.tex("misc/powder_snow_outline")
         {
             cv.blit_c(r, 0.0, 0.0, w, h, ((p.vitals.frost() * 255.0) as u32) << 24 | 0xFF_FFFF);

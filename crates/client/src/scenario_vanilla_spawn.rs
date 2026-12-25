@@ -20,7 +20,7 @@ use std::sync::Arc;
 /// 世界的目录名。
 const WORLD: &str = "rmc-test-world";
 /// 世界出生点离原点 80 格的种子（`crates/game/tests/data/vanilla_spawn.txt`）。
-const SEED: u32 = 123456789;
+const SEED: i64 = 123456789;
 const NORMAL: &str = "minecraft:normal";
 
 // ---------------- 辅助 ----------------
@@ -47,7 +47,7 @@ impl Rig {
             options: Options::default(),
             root: temp_root(tag),
         };
-        g.open(Some(&NewWorld { name: WORLD.into(), seed: SEED, creative: true, preset: preset.unwrap_or("minecraft:flat").into(), settings: None }));
+        g.open(Some(&NewWorld { name: WORLD.into(), seed: SEED, creative: true, allow_commands: true, preset: preset.unwrap_or("minecraft:flat").into(), settings: None }));
         g
     }
 

@@ -1551,7 +1551,7 @@ impl Edits<'_> {
         t.pos = to;
         t.vel *= 0.99;
         t.vel.y -= if t.molotov() { 0.03 } else { 0.05 };
-        t.life < 1200
+        t.life < 1200 && t.pos.y >= self.height.void()
     }
 
     /// 砸到方块上：酒瓶类方块碎掉（BottleBlock.onProjectileHit），摆着的酒顺带溅出里面等级最高的那瓶，燃烧瓶就地再着一次。

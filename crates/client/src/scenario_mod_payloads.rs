@@ -92,7 +92,7 @@ impl Rig {
         assert!(self.o.is_none(), "已经有打开的世界");
         let l = save::open(&self.root, name).unwrap_or_else(|e| panic!("建存档失败：{e}"));
         assert!(l.world.is_none(), "前提：新世界 {name} 还没有 world.json");
-        let new = NewWorld { name: name.into(), seed: 7, creative: false, preset: "minecraft:flat".into(), settings: None };
+        let new = NewWorld { name: name.into(), seed: 7, creative: false, allow_commands: false, preset: "minecraft:flat".into(), settings: None };
         let cfg = config(&self.root, &self.options, &self.pools, &self.hooks);
         self.o = Some(session::open(&cfg, Some(l), Some(&new), name).expect("打开世界"));
     }

@@ -85,6 +85,7 @@ fn controller(mods: &[&ModDef]) -> Controller {
     take_calls();
     let hooks = build(mods, &Env::default()).unwrap_or_else(|e| panic!("建事件总线应当成功，却报错：{e}"));
     let mut c = Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+    c.game.allow_commands = true;
     c.game.lv.set_hooks(Arc::new(hooks));
     c
 }

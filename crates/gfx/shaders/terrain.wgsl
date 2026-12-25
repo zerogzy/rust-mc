@@ -228,16 +228,17 @@ fn light_raw(b: vec3<i32>) -> u32 {
         let k = u32((l.y * 20 + l.z) * 20 + l.x);
         return (pages[(g_page - 1u) * 4000u + (k >> 1u)] >> ((k & 1u) * 16u)) & 0xffffu;
     }
-    if b.y < frame.cam_block.w {
-        return 768u; // 世界底下：实心
-    }
+    // 世界底下是虚空：没有方块，光和最低一层那一格一样（同 world::light::ColumnLight::get）
+    let below = b.y < frame.cam_block.w;
+    let y = max(b.y, frame.cam_block.w);
     let c = vec2(b.x >> 4u, b.z >> 4u);
     let s = vec2(c.x & 15, c.y & 15);
     let o = light_owner[s.y * 16 + s.x];
-    if any(o.xy != c) || b.y < o.z || b.y >= o.z + 256 {
+    if any(o.xy != c) || y < o.z || y >= o.z + 256 {
         return 240u; // 不在窗口里：当露天
     }
-    return textureLoad(light_vol, vec3(b.x & 255, b.y & 255, b.z & 255), 0).r;
+    let v = textureLoad(light_vol, vec3(b.x & 255, y & 255, b.z & 255), 0).r;
+    return select(v, v & 255u, below);
 }
 
 
