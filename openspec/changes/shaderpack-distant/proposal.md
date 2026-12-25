@@ -22,7 +22,7 @@
 
 ### Modified Capabilities
 
-无。
+- `shaderpack-glsl`: 计算着色器翻得过了，「不支持的功能」里只有计算着色器的程序换成用到自定义图像的计算着色器。
 
 ## Impact
 
