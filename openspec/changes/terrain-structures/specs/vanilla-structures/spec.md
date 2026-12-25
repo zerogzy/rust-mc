@@ -6,8 +6,8 @@
 
 #### Scenario: 数据包的结构集启用，官方的不启用
 
-- **WHEN** 世界的 `datapacks/` 里有测试数据包（两个结构集），建生成器
-- **THEN** 启用的结构集正好是数据包里的两个；`minecraft:villages` 等官方结构集都不在里面，但数据包引用的官方模板池 `minecraft:empty` 读得到
+- **WHEN** 带着测试数据包（`crates/world/tests/data/structures-pack`，十个读得进来的结构集）建生成器
+- **THEN** 启用的结构集正好是数据包里的十个；`minecraft:villages` 等官方结构集都不在里面，但数据包引用的官方模板池 `minecraft:empty` 读得到
 
 #### Scenario: 坏文件不挡住世界
 
@@ -69,7 +69,7 @@
 #### Scenario: 四种都改了地形
 
 - **WHEN** 测试数据包里 `beard_thin`、`beard_box`、`bury`、`encapsulate` 的结构各取一个起点，比起点周围的列在装饰之前的地形和没有结构时的地形
-- **THEN** 四种里每一种都至少有 20 格不同；每一格不同的地方，`Beardifier` 在那里的值都不是 0；`beard_thin`、`beard_box` 的片正下方一格（片的包围盒底面以下、包围盒水平范围以内）是实心的格子不少于九成
+- **THEN** 四种里每一种都至少有 20 格不同；每一格不同的地方，它所在的那一列（同一个 x、z）里都有 `Beardifier` 的值不是 0 的格子（密度变了以后地表规则在这一列重铺，草、土、石头的分界跟着挪，挪到的格子本身的值可以是 0）；`beard_thin`、`beard_box` 的片正下方一格（片的包围盒底面以下、包围盒水平范围以内）是实心的格子不少于九成
 
 #### Scenario: none 不改地形
 
@@ -116,7 +116,7 @@
 #### Scenario: 放一次
 
 - **WHEN** 测试数据包的一个模板里有一只猫和一个村民，第一次生成它所在的列，存盘再开
-- **THEN** 第一次生成后那里有一只猫、没有村民，计数里 `minecraft:villager` 是 1；再开以后猫还是一只
+- **THEN** 第一次生成时这只猫和这个村民各排进待放的队列一次，再开以后不再排；客户端取走以后那里有一只猫、没有村民，计数里 `minecraft:villager` 不少于 1（视图 `structure:test` 里查）
 
 ### Requirement: 结构的结果确定
 
@@ -138,18 +138,18 @@
 
 #### Scenario: 找到最近的
 
-- **WHEN** 测试数据包的世界里执行 `/locate structure t:house`
-- **THEN** 成功，回答里的坐标是离执行位置最近的 `t:house` 起点（和直接算起点比出来的同一个），距离是到它的水平距离向下取整
+- **WHEN** 测试数据包的世界里执行 `/locate structure ws:thin`
+- **THEN** 成功，回答里的坐标是照原版的找法找到的 `ws:thin` 起点（执行位置所在的那一格里的那个，和直接算起点比出来的同一个），距离是到它的水平距离向下取整；这个起点的区块记成去过、当时没有这个结构集时，跳过它报下一圈的
 
 #### Scenario: 标签
 
-- **WHEN** 执行 `/locate structure #t:houses`（标签里有两种结构）
-- **THEN** 成功，名字显示成 `#t:houses (实际找到的结构 id)`
+- **WHEN** 执行 `/locate structure #ws:houses`（标签里有两种结构）
+- **THEN** 成功，名字显示成 `#ws:houses (实际找到的结构 id)`
 
 #### Scenario: 找不到和不存在
 
-- **WHEN** 执行 `/locate structure minecraft:village_plains`（官方的，没启用），和 `/locate structure t:nope`
-- **THEN** 前一个失败 `commands.locate.structure.not_found`，后一个失败 `commands.locate.structure.invalid`
+- **WHEN** 执行 `/locate structure minecraft:village_plains`（官方的，没启用），和 `/locate structure ws:nope`、`/locate structure #ws:nope`
+- **THEN** 前一个失败 `commands.locate.structure.not_found`，后两个失败 `commands.locate.structure.invalid`
 
 ### Requirement: 放结构的命令
 
@@ -157,17 +157,17 @@
 
 #### Scenario: 放一个结构
 
-- **WHEN** 在一片平地上执行 `/place structure t:house ~ ~ ~`
-- **THEN** 成功 `commands.place.structure.success`；执行位置所在区块为起点生成的每一片，包围盒里都有模板的方块
+- **WHEN** 执行 `/place structure ws:twice <位置>`
+- **THEN** 成功 `commands.place.structure.success`；位置所在区块为起点生成的每一片，包围盒里都有模板的方块；模板里的猫放下了
 
 #### Scenario: 从模板池拼
 
-- **WHEN** 执行 `/place jigsaw t:start t:street 3 ~ ~ ~`，和深度写 0、21
+- **WHEN** 执行 `/place jigsaw ws:hut ws:hut_door 3 <位置>`，和深度写 0、21
 - **THEN** 前一个成功，放下的方块不少于起始模板的方块数；后两个是语法错误
 
 #### Scenario: 放模板
 
-- **WHEN** 执行 `/place template t:house ~ ~ ~ clockwise_90`，和 `/place template t:house ~ ~ ~ none none 0.5 7`
+- **WHEN** 执行 `/place template ws:hut <位置> clockwise_90`，和 `/place template ws:hut <位置> none none 0.5 7`
 - **THEN** 第一个放下的每一格等于模板顺时针转 90° 后的方块；第二个放下的格子数在模板方块数的 30% 到 70% 之间，同样的种子再放一次结果相同
 
 #### Scenario: 没加载和不存在
@@ -181,12 +181,12 @@
 
 #### Scenario: 细的两级有结构
 
-- **WHEN** 测试数据包，一个结构所在的区块没去过，问远景一格宽 1 格那一级在结构最高处那一列的高度
-- **THEN** 等于有结构的列在那里的最高方块
+- **WHEN** 测试数据包，一个结构所在的区块没去过，问远景一格宽 1 格和 2 格那两级在结构墙上一列的高度
+- **THEN** 等于有结构的列在那里最高的远景画得出来的方块（整格的方块或树叶，和 vanilla-features 的远景同一个口径；半砖、玻璃不算），而且高于没有结构时的；同一列记成去过以后，远景和没有结构时相同
 
 ### Requirement: 看得见结构
 
-客户端 SHALL 有测试视图 `structure:test`（测试数据包的世界，传送到最近的 `t:house`，断言周围有模板的方块、引擎没有的方块计数等于预期）和 `structure:katters`（装 Katter's Structures，`/locate` 找最近的一个启用的结构，传送过去截图，断言起点周围有不是地形的方块）。视图失败时退出码非 0。
+客户端 SHALL 有测试视图 `structure:test`（测试数据包的世界，站到离原点最近的一座露出地面的 `ws:thin` 小屋旁边，断言结构写的方块在世界里、有木板和圆石、小屋里有猫、没放的方块只有测试包里引擎没有的那三种）和 `structure:katters`（`--datapack` 给出 Katter's Structures，站到离原点最近的一个露出地面的启用的结构旁边截图，断言结构写的方块在世界里）。视图失败时退出码非 0。
 
 #### Scenario: 两个视图
 
