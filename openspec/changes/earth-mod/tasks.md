@@ -16,14 +16,14 @@
 
 - [ ] 2.1 `modapi::client::map_source`：`MapSource`、`register_map_source`。
 - [ ] 2.2 派子代理写场景测试 `mods/real_earth/tests/scenario_earth_map.rs`：「经纬度」；「找地名」「出处」要用地图界面，加在 `crates/client/src/scenario_earth_map.rs`。
-- [ ] 2.3 搬 `world.bin`、`places.tsv`（单独提交）；地图改用数据来源，粗的几级的树林颜色、下载的先后也经它。验证：对应场景，`cargo test -p client --bins map::`。
+- [ ] 2.3 搬 `world.bin`、`places.tsv`（单独提交）；地图的边界、比例、底图、地名、出处、下载的先后改用数据来源（颜色图和树林颜色在 3.2）。验证：对应场景，`cargo test -p client --bins map::`。
 
 ## 3. 生成器的可选方法（等 `terrain-features` 合回）
 
 先读 `docs/review-and-testing.md`「审查循环」的稳定性能审查必查项。
 
 - [ ] 3.1 合 `origin/main`。写一个临时程序，用本机缓存的地球数据记下几个地方的列、远景网格、颜色图、地图图块的哈希，写进 `review.md`。验证：跑两遍一样。
-- [ ] 3.2 `cover` 传改过的地表，`climate_tint`、`loading`、`spawn_angle`；远景、染色、地图、`main.rs`、`session.rs` 不再用 `planet()`；`Visuals::tints` 去掉。验证：3.1 的哈希不变，`cargo test -p world`，单元测试对照每种气候的颜色和烘焙的一样。
+- [ ] 3.2 `cover` 传改过的地表，`climate_tint`、`forest`、`loading`、`spawn_angle`；远景、染色、地图、`main.rs`、`session.rs` 不再用 `planet()`；`Visuals::tints` 去掉。验证：3.1 的哈希不变，`cargo test -p world`，单元测试对照每种气候的颜色和烘焙的一样。
 
 不写场景测试：行为不变，由哈希和已有测试守着。
 
@@ -37,9 +37,10 @@
 ## 5. 别名、默认预设、老世界
 
 - [ ] 5.1 别名的接口。派子代理写：`crates/sim/tests/scenario_world_generator.rs` 加「别名」四个场景；`crates/client/src/scenario_earth_mod.rs` 加「老世界」两个场景、「不装也能玩」。
-- [ ] 5.2 实现：别名、`real_earth:earth`、自带的次序、存档的读写、缺模组的提示。断言了旧默认值和旧 id 的测试（design.md D9）在同一个提交里按新规格改。验证：`scenario_world_generator` 三份、`scenario_earth_mod` 全部通过。
+- [ ] 5.2 实现：别名、`real_earth:earth`、存档的读写、缺模组的提示。断言了旧 id 的测试（design.md D9）在同一个提交里按新规格改。验证：`scenario_world_generator` 三份、`scenario_earth_mod` 全部通过。
 - [ ] 5.3 `Config` 写明预设；`--earth` 换成预设加设置；出图工具经注册表。验证：`cargo test -p client`。
 - [ ] 5.4 变异检查：去掉别名的解析、把缺模组的检查去掉、写回时不认旧写法，各自有测试失败。验证：写进 `review.md`。
+- [ ] 5.5 换默认预设和自带的次序，单独一个提交，断言了旧默认值的测试一起按新规格改。先看 `git log --first-parent origin/main` 有没有“合并 change/vanilla-spawn”，有了合进来再换；没有就先做 6.1、6.2，最后再换。验证：三份 `scenario_world_generator`。
 
 ## 6. 收尾
 

@@ -60,7 +60,7 @@
 
 `ClientRegistrar::register_map_source(生成器 id, fn(&设置) -> Box<dyn MapSource>)`，放 `modapi::client::map_source`。
 
-`MapSource`：`edges`（世界的四条边）、`meters`（一格几米）、`lonlat`、`block_of`、`base_tile`（底图的一块）、`places`（地名）、`credits`（数据出处）、`forest`（某一格的树林多密、用哪几种树叶的颜色，粗的几级掺色用）、`low_priority`（包住一次画图，里面要的数据排到后面下）。
+`MapSource`：`edges`（世界的四条边）、`meters`（一格几米）、`lonlat`、`block_of`、`base_tile`（底图的一块）、`places`（地名）、`credits`（数据出处）、`low_priority`（包住一次画图，里面要的数据排到后面下）。
 
 放在客户端而不放在 `ChunkGenerator` 上：底图 14 MB、地名 0.4 MB，服务器用不着。没有登记的生成器，地图和现在的超平坦、原版世界一样。
 
@@ -72,6 +72,7 @@
 |---|---|---|
 | `cover(…, overrides)` | 远景和地图细的几级的树冠 | `terrain-features` 已经加了 `cover`；真实地球要按砍掉的树一棵棵去掉，所以把玩家改过的地表也传进去，"改过就没树"那一步挪到原版生成器里 |
 | `climate_tint(origin, texel, size)` | 草、树叶、水的颜色图 | `tint::area` |
+| `forest(x, z, ground)` | 地图粗的几级：这里的树林多密、有哪几种树（要读气候和地表，数据在生成器手里，所以不放进 `MapSource`） | `flora::zone`、`density`、`species` |
 | `loading()` | 脚下没生成时的提示：断没断网、还有几个文件 | `earth::net` |
 | `spawn_angle()` | 新世界的出生朝向 | `session.rs` 里写死的朝西 |
 
@@ -114,7 +115,8 @@
 3. （等 `terrain-features` 合回）`ChunkGenerator` 的可选方法，去掉外面对 `planet()` 的使用。
 4. `crates/world` 里先把真实地球拆进自己的文件（纯搬动），再开放模组要用的函数。
 5. `crates/earth` 搬进 `mods/real_earth`；拆出来的几个文件跟着搬，同一个提交里改登记，不然编不过。
-6. 别名、默认预设、存档、缺模组的提示。
+6. 别名、存档、缺模组的提示。
+7. 默认预设换成 `minecraft:normal`。等 `vanilla-spawn`（原版世界照原版找出生点）合回 main 再换，单独一个提交；还没合回就先做收尾里别的事。
 
 ## Risks / Trade-offs
 
@@ -130,4 +132,4 @@
 ## 等用户定的
 
 1. 真实地球模组默认装着（规划会话的假设）。
-2. 默认预设现在就换成原版（规划会话的假设）；原版世界没有搜索出生点，可能出生在海里。
+2. 默认预设现在就换成原版（规划会话的假设）；出生点由 `vanilla-spawn` 先补上。
