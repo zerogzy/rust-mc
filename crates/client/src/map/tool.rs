@@ -49,7 +49,7 @@ pub fn run(load: impl FnOnce() -> Textures) -> bool {
         Some("--map-bake") => {
             let terrain = match a[1].split_once(',') {
                 Some((lat, lon)) => earth(lat.parse().unwrap(), lon.parse().unwrap(), 5.0),
-                None => Arc::new(Terrain::Flat),
+                None => Arc::new(Terrain::flat()),
             };
             let [level, w, h] = [2, 3, 4].map(|i| a[i].parse::<i32>().unwrap());
             let b = Baker::new(terrain.clone(), load(), Default::default());

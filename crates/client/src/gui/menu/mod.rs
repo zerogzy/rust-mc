@@ -202,8 +202,10 @@ pub struct NewWorld {
     pub name: String,
     pub seed: u32,
     pub creative: bool,
-    /// 真实地球的选地；None = 超平坦。
+    /// 真实地球的选地；None = 超平坦（预设是别的时不看）。
     pub earth: Option<save::EarthData>,
+    /// 世界预设的 id；None = 按 `earth` 是真实地球或超平坦。
+    pub preset: Option<String>,
 }
 
 /// 交给 main 做的事。
@@ -259,8 +261,8 @@ pub struct Menu {
     search: Edit,
     name: Edit,
     seed: Edit,
-    /// 地图类型是真实地球。
-    earth: bool,
+    /// 地图类型：登记的世界预设里的第几个。
+    preset: usize,
     lat: Edit,
     lon: Edit,
     creative: bool,
@@ -315,7 +317,7 @@ impl Menu {
             search: Edit::new("", 100),
             name: Edit::new("", 32),
             seed: Edit::new("", 32),
-            earth: true,
+            preset: 0,
             lat: Edit::new(&earth::PLACES[0].1.to_string(), 12),
             lon: Edit::new(&earth::PLACES[0].2.to_string(), 12),
             creative: false,
@@ -386,10 +388,21 @@ impl Menu {
     fn new_world(&mut self, g: &Gui, o: &Options) {
         self.name = Edit::new("", 32);
         self.seed = Edit::new("", 32);
-        self.earth = true;
+        self.preset = 0;
         self.set_place(earth::PLACES[0].1, earth::PLACES[0].2);
         self.creative = false;
         self.open(Page::Create, g, o);
+    }
+
+    /// 选的世界预设。
+    fn preset(&self) -> world::generator::WorldPreset {
+        let r = world::generator::installed();
+        r.presets()[self.preset % r.presets().len()].clone()
+    }
+
+    /// 选的是真实地球（要填经纬度）。
+    fn is_earth(&self) -> bool {
+        self.preset().id == world::generator::earth_id()
     }
 
     fn set_place(&mut self, lat: f64, lon: f64) {
@@ -962,9 +975,8 @@ impl Menu {
                     self.name = Edit::new(&w.name, 32);
                     self.seed = Edit::new(&w.seed.to_string(), 32);
                     self.creative = w.mode != "survival";
-                    let e = w.earth;
-                    self.earth = e.is_some();
-                    let (lat, lon) = e.map_or((earth::PLACES[0].1, earth::PLACES[0].2), |e| (e.lat, e.lon));
+                    self.preset = world::generator::installed().presets().iter().position(|p| p.id.as_str() == w.preset).unwrap_or(0);
+                    let (lat, lon) = w.earth.map_or((earth::PLACES[0].1, earth::PLACES[0].2), |e| (e.lat, e.lon));
                     self.set_place(lat, lon);
                     self.open(Page::Create, g, o);
                 }
@@ -986,17 +998,17 @@ impl Menu {
                 self.focus = Some(id);
             }
             Do::GameMode => self.creative = !self.creative,
-            Do::MapType => self.earth = !self.earth,
+            Do::MapType => self.preset = (self.preset + 1) % world::generator::installed().presets().len(),
             Do::Place => {
                 let i = self.known_place().map_or(0, |i| (i + 1) % earth::PLACES.len());
                 self.set_place(earth::PLACES[i].1, earth::PLACES[i].2);
             }
-            Do::Create if self.earth && self.place().is_none() => self.tab = 1, // 经纬度没填对
+            Do::Create if self.is_earth() && self.place().is_none() => self.tab = 1, // 经纬度没填对
             Do::Create => {
                 let typed = self.name.text().trim().to_string();
                 let name = if typed.is_empty() { g.tr("selectWorld.newWorld") } else { typed };
                 let dir = save::free_dir(root, &name);
-                self.cmds.push(Cmd::Open { dir, new: Some(NewWorld { name, seed: save::seed_of(&self.seed.text()), creative: self.creative, earth: if self.earth { self.place() } else { None } }) });
+                self.cmds.push(Cmd::Open { dir, new: Some(NewWorld { name, seed: save::seed_of(&self.seed.text()), creative: self.creative, earth: if self.is_earth() { self.place() } else { None }, preset: Some(self.preset().id.as_str().into()) }) });
             }
             Do::SaveName => {
                 if let Some(dir) = chosen {

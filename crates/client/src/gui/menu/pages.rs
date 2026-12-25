@@ -386,10 +386,10 @@ impl Menu {
                     let t = format(&tr("options.generic_value"), &[&tr("selectWorld.gameMode"), &tr(&format!("selectWorld.gameMode.{m}"))]);
                     b.add(Do::GameMode, Kind::Button, t, cx - 105.0, y + 41.0, 210.0, 20.0).tip = Some(tr(&format!("selectWorld.gameMode.{m}.info")));
                 } else {
-                    let kind = if self.earth { "真实地球".to_string() } else { tr("generator.minecraft.flat") };
+                    let kind = tr(&self.preset().name);
                     let t = format(&tr("options.generic_value"), &[&tr("selectWorld.mapType"), &kind]);
                     b.add(Do::MapType, Kind::Button, t, cx - 155.0, y, 150.0, 20.0);
-                    if self.earth {
+                    if self.is_earth() {
                         let t = self.known_place().map_or("自己填的地点", |i| earth::PLACES[i].0);
                         b.add(Do::Place, Kind::Button, format!("出生点：{t}"), cx + 5.0, y, 150.0, 20.0);
                         let ok = self.place().is_some();

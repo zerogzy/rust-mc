@@ -5,6 +5,7 @@
 use super::ore::{Ore, Rule};
 use super::{Body, FeatureCodec, FeatureLookup, HIGH, HeightProvider, IntProvider, LOW, Modifier, Placed, SEA, Table};
 use crate::blocks::Registry;
+use super::BiomeRule;
 use crate::climate::Band;
 use crate::{BlockId, Identifier};
 use serde_json::Value;
@@ -211,6 +212,7 @@ pub struct Builder {
     index: HashMap<String, usize>,
     bands: [Vec<(usize, usize)>; 5],
     no_ore: [u64; 5],
+    by_biome: Vec<BiomeRule>,
 }
 
 /// 引擎自带的矿算在这一步（`underground_ores`）。
@@ -238,7 +240,7 @@ impl Builder {
                 Err(e) => crate::log::warn(format!("地物 {} 用不了，跳过：{e}", f.at)),
             }
         }
-        let mut b = Self { placed: Vec::new(), index: HashMap::new(), bands: Default::default(), no_ore: [0; 5] };
+        let mut b = Self { placed: Vec::new(), index: HashMap::new(), bands: Default::default(), no_ore: [0; 5], by_biome: Vec::new() };
         for f in placed {
             let read = || -> Res<Placed> {
                 let body = match field(&f.json, "feature")? {
@@ -291,16 +293,23 @@ impl Builder {
         }
     }
 
+    /// 有群系的世界用的一条规则：往这些群系（名字或 `#标签`）的步骤里加，或者去掉（`adding` = false）。按调的先后生效。
+    /// 引擎自带的矿不管：有群系的世界里没有它们。
+    pub fn biome_rule(&mut self, biomes: &[String], steps: &[usize], placed: &str, adding: bool) {
+        if let Some(&placed) = self.index.get(placed) {
+            self.by_biome.push(BiomeRule { biomes: biomes.to_vec(), steps: steps.to_vec(), placed, adding });
+        }
+    }
+
     pub fn finish(mut self) -> Option<Arc<Table>> {
         let gone = self.no_ore.iter().fold(0, |m, x| m | x);
-        if gone == 0 && self.bands.iter().all(|l| l.is_empty()) {
+        if gone == 0 && self.bands.iter().all(|l| l.is_empty()) && !self.by_biome.iter().any(|r| r.adding) {
             return None;
         }
         for l in &mut self.bands {
             l.sort_by_key(|e| e.0); // 稳定排序：同一步骤里还是加的先后
         }
-        let custom = self.bands.iter().flatten().any(|&(_, i)| matches!(*self.placed[i].body, Body::Custom(_)));
-        Some(Arc::new(Table { placed: self.placed, bands: self.bands, no_ore: self.no_ore, removed: crate::ore::names_of(gone), custom }))
+        Some(Arc::new(Table { placed: self.placed, bands: self.bands, no_ore: self.no_ore, removed: crate::ore::names_of(gone), by_biome: self.by_biome }))
     }
 }
 

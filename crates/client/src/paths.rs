@@ -40,9 +40,28 @@ pub fn config() -> PathBuf {
     ROOT.join("run").join("config")
 }
 
+/// 命令行 `--jar` 指定的官方 jar，启动时记一次。
+static JAR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+
+pub fn set_jar(p: Option<PathBuf>) {
+    let _ = JAR.set(p);
+}
+
+/// 原版 26.3 的官方 jar；本机没有时是 None。
+pub fn jar() -> Option<PathBuf> {
+    assets::find_jar(JAR.get().and_then(|p| p.as_deref()))
+}
+
+static SAVES: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// 存档换个地方放（试玩视图用临时目录，不碰用户的存档），启动时设一次。
+pub fn set_saves(p: PathBuf) {
+    let _ = SAVES.set(p);
+}
+
 /// 存档：`run\saves\<世界名>\`。
 pub fn saves() -> PathBuf {
-    RUN.join("saves")
+    SAVES.get().cloned().unwrap_or_else(|| RUN.join("saves"))
 }
 
 /// 存档备份：`run\backups\`。

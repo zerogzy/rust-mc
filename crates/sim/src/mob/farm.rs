@@ -761,7 +761,7 @@ impl Mobs {
             let floor = top.filter(|t| *t <= p.pos.y).unwrap_or(f64::MIN);
             p.pos.y = (p.pos.y - p.fall).max(floor);
         }
-        self.pails.retain(|p| p.pos.y > -64.0);
+        self.pails.retain(|p| p.pos.y > w.height().void());
     }
 
     // ---------------- 牧羊 ----------------

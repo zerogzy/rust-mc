@@ -281,7 +281,7 @@ impl Edits<'_> {
             if !self.column_loaded(cx, cz) {
                 continue;
             }
-            if s.pos.y < -64.0 {
+            if s.pos.y < self.height.void() {
                 self.lv.stands.swap_remove(i);
                 continue;
             }

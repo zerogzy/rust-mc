@@ -681,7 +681,7 @@ impl Edits<'_> {
         if tk(id) == Tk::Watermill {
             let z = matches!(from_yaw(u.yaw), N | S);
             return Self::watermill_cells(p, z).all(|(q, _, _)| {
-                q.y >= 0 && q.y < world::WORLD_HEIGHT && {
+                self.height.contains(q.y) && {
                     let s = self.get(q);
                     s == AIR || reg().state(s).flag(flag::REPLACEABLE)
                 }
@@ -695,7 +695,7 @@ impl Edits<'_> {
         };
         (1..=n).all(|i| {
             let q = p + IVec3::Y * i;
-            q.y < world::WORLD_HEIGHT && {
+            q.y < self.height.end() && {
                 let s = self.get(q);
                 s == AIR || reg().state(s).flag(flag::REPLACEABLE)
             }

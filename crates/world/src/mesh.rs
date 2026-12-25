@@ -134,28 +134,30 @@ pub fn pidx(x: usize, y: usize, z: usize) -> usize {
 pub fn mesh_column(n: &Neighborhood, cx: i32, cz: i32, fine: bool) -> Vec<SectionMesh> {
     profile::zone!("mesh_column");
     let mut padded = vec![AIR; P * P * P];
-    (0..SECTIONS_PER_COLUMN).filter_map(|sy| mesh_one(n, cx, sy, cz, fine, &mut padded)).collect()
+    (0..n.center().height.sections()).filter_map(|i| mesh_one(n, cx, i, cz, fine, &mut padded)).collect()
 }
 
-/// 网格化一列里的一个区段（改方块时只重建受影响的区段用）。
-pub fn mesh_section_of(n: &Neighborhood, cx: i32, sy: usize, cz: i32, fine: bool) -> Option<SectionMesh> {
+/// 网格化一列里的一个区段（改方块时只重建受影响的区段用）。`sy` 是世界的区段 y，超出世界高度的没有网格。
+pub fn mesh_section_of(n: &Neighborhood, cx: i32, sy: i32, cz: i32, fine: bool) -> Option<SectionMesh> {
     let mut padded = vec![AIR; P * P * P];
-    mesh_one(n, cx, sy, cz, fine, &mut padded)
+    mesh_one(n, cx, n.center().height.index(sy)?, cz, fine, &mut padded)
 }
 
-fn mesh_one(n: &Neighborhood, cx: i32, sy: usize, cz: i32, fine: bool, padded: &mut [BlockId]) -> Option<SectionMesh> {
+/// `i` 是列里的下标。
+fn mesh_one(n: &Neighborhood, cx: i32, i: usize, cz: i32, fine: bool, padded: &mut [BlockId]) -> Option<SectionMesh> {
     let here = &n.center().sections;
-    here[sy].as_ref()?;
+    here[i].as_ref()?;
     // 四面八方都是实心地底：没有面
     let deep = crate::terrain_gen::buried;
-    if deep(&here[sy])
-        && here.get(sy + 1).is_some_and(deep)
-        && (sy == 0 || deep(&here[sy - 1]))
-        && [(0, 1), (2, 1), (1, 0), (1, 2)].iter().all(|&(z, x)| deep(&n.0[z][x].sections[sy]))
+    if deep(&here[i])
+        && here.get(i + 1).is_some_and(deep)
+        && (i == 0 || deep(&here[i - 1]))
+        && [(0, 1), (2, 1), (1, 0), (1, 2)].iter().all(|&(z, x)| deep(&n.0[z][x].sections[i]))
     {
         return None;
     }
-    let y0 = sy as i32 * SECTION;
+    let sy = n.center().height.section_y(i);
+    let y0 = sy * SECTION;
     // 拷一份带 1 格边框的 18³ 数组，边界查询就不用分支了。
     for py in 0..P {
         for pz in 0..P {
@@ -165,7 +167,7 @@ fn mesh_one(n: &Neighborhood, cx: i32, sy: usize, cz: i32, fine: bool, padded: &
         }
     }
     apply_skins(padded, [cx * 16, y0, cz * 16]);
-    mesh_section(padded, [cx, sy as i32, cz], false, fine)
+    mesh_section(padded, [cx, sy, cz], false, fine)
 }
 
 const STEP: [isize; 6] = [1, -1, (P * P) as isize, -((P * P) as isize), P as isize, -(P as isize)];

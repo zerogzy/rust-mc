@@ -71,6 +71,17 @@ impl BlockState {
         BLOCKS.read().unwrap().list[self.0 as usize]
     }
 
+    /// 编号，从 0 起连着排。
+    #[inline]
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    /// 到现在登记过的全部方块状态，下标就是 [`Self::index`]。
+    pub fn all() -> Vec<Self> {
+        (0..BLOCKS.read().unwrap().list.len() as u16).map(Self).collect()
+    }
+
     #[inline]
     pub fn is_air(self) -> bool {
         self == Self::AIR

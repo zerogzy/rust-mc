@@ -702,7 +702,7 @@ impl Ty {
                 r.cursor += tag as usize;
                 let id = read_id(r)?;
                 if !tag {
-                    // 引擎只有五个气候带，没有原版的群系
+                    // 真实地球和超平坦只有五个气候带，没有原版的群系；解析时还不知道在哪个世界里跑
                     missing.ignored.push(format!("群系 {id}"));
                 }
                 Arg::Function { tag, id }

@@ -5,6 +5,7 @@
 //! - 网格化：fast 池（大核）
 //! - 同时在途的任务有上限，每帧按“离玩家最近”补充，玩家移动后自动换优先级。
 
+use crate::height::{cell, uncell};
 use crate::terrain_gen::Terrain;
 use crate::mesh::{Neighborhood, SectionMesh, mesh_column, mesh_section_of};
 use crate::*;
@@ -92,6 +93,7 @@ enum Done {
 
 pub struct Streamer {
     terrain: Arc<Terrain>,
+    height: LevelHeight,
     pub view: i32,
     center: (i32, i32),
     /// 以 (0,0) 为中心、半径 view+2 以内按距离排好的偏移。
@@ -190,10 +192,9 @@ fn route(offsets: &[(i32, i32)], v: (f32, f32), view: i32) -> Vec<(i32, i32)> {
 /// 改一格时，周围多远以内的矿要放出来：炸开一次也够不着外面。
 const REACH: i32 = 9;
 
-/// 这一格周围 REACH 格碰到哪些列的哪些区段。
-pub fn opened([x, y, z]: [i32; 3], mut f: impl FnMut((i32, i32), u128)) {
-    let (lo, hi) = ((y - REACH).max(0) >> 4, (y + REACH).clamp(0, WORLD_HEIGHT - 1) >> 4);
-    let m = (lo..=hi).fold(0, |m, i| m | 1u128 << i);
+/// 这一格周围 REACH 格碰到哪些列的哪些区段（按列里的下标的位）。
+pub fn opened(h: LevelHeight, [x, y, z]: [i32; 3], mut f: impl FnMut((i32, i32), u128)) {
+    let m = h.mask(y - REACH, y + REACH);
     for cz in (z - REACH) >> 4..=(z + REACH) >> 4 {
         for cx in (x - REACH) >> 4..=(x + REACH) >> 4 {
             f((cx, cz), m);
@@ -211,6 +212,7 @@ impl Streamer {
     pub fn new(terrain: Arc<Terrain>, view: i32, pools: Arc<jobs::Pools>) -> Self {
         let (tx, rx) = channel();
         Self {
+            height: terrain.height(),
             terrain,
             view,
             center: (i32::MIN, i32::MIN),
@@ -270,6 +272,12 @@ impl Streamer {
         &self.terrain
     }
 
+    /// 世界从哪一层到哪一层。
+    #[inline]
+    pub fn height(&self) -> LevelHeight {
+        self.height
+    }
+
     pub fn edits(&self) -> &HashMap<(i32, i32), Arc<ColumnEdits>> {
         &self.edits
     }
@@ -277,9 +285,11 @@ impl Streamer {
     /// 读档：放进改动（必须在第一次 update 之前）。
     pub fn load_edits(&mut self, edits: HashMap<(i32, i32), Arc<ColumnEdits>>) {
         self.tops = edits.keys().copied().collect();
+        let h = self.height();
         for (&(cx, cz), e) in &edits {
             for &k in e.keys() {
-                opened([cx * 16 + (k & 15) as i32, (k >> 8) as i32, cz * 16 + (k >> 4 & 15) as i32], |c, m| *self.open.entry(c).or_default() |= m);
+                let (x, y, z) = uncell(k);
+                opened(h, [cx * 16 + x as i32, y, cz * 16 + z as i32], |c, m| *self.open.entry(c).or_default() |= m);
             }
         }
         self.edits = edits;
@@ -311,8 +321,8 @@ impl Streamer {
                     let mut col = (*c).clone();
                     let mut at = std::collections::HashSet::new();
                     for (&k, &id) in e.iter() {
-                        let (x, z) = ((k & 15) as usize, ((k >> 4) & 15) as usize);
-                        col.set(x, (k >> 8) as i32, z, id);
+                        let (x, y, z) = uncell(k);
+                        col.set(x, y, z, id);
                         at.insert((x, z));
                     }
                     let out = at.into_iter().map(|(x, z)| {
@@ -371,7 +381,8 @@ impl Streamer {
                         s.base = Some(col.clone());
                         if let Some(e) = self.edits.get(&(x, z)) {
                             for (&k, &id) in e.iter() {
-                                Arc::make_mut(&mut col).set((k & 15) as usize, (k >> 8) as i32, ((k >> 4) & 15) as usize, id);
+                                let (x, y, z) = uncell(k);
+                                Arc::make_mut(&mut col).set(x, y, z, id);
                             }
                         }
                         s.data = Some(col);
@@ -514,13 +525,14 @@ impl Streamer {
         profile::zone!("set_blocks");
         let mut around = Vec::new();
         let mut todo: Vec<((i32, i32), i32)> = Vec::new();
+        let h = self.height();
         for &([x, y, z], id) in list {
-            if !(0..WORLD_HEIGHT).contains(&y) {
+            if !h.contains(y) {
                 continue;
             }
             let key = (x >> 4, z >> 4);
             let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
-            opened([x, y, z], |c, m| {
+            opened(h, [x, y, z], |c, m| {
                 let o = self.open.entry(c).or_default();
                 let new = m & !*o;
                 *o |= m;
@@ -533,7 +545,7 @@ impl Streamer {
                         let b = Arc::make_mut(base);
                         for i in (0..SECTIONS_PER_COLUMN).filter(|i| done >> i & 1 != 0) {
                             b.sections[i] = data.sections[i].clone();
-                            self.changed.insert([c.0, i as i32, c.1]);
+                            self.changed.insert([c.0, h.section_y(i), c.1]);
                         }
                     }
                 }
@@ -548,7 +560,7 @@ impl Streamer {
             col.roof.take();
             let top = data.top(lx, lz);
             // 改回原样的格子不用记。
-            let k = lx as u32 | (lz as u32) << 4 | (y as u32) << 8;
+            let k = cell(x, y, z);
             let e = Arc::make_mut(self.edits.entry(key).or_default());
             if col.base.as_ref().is_some_and(|b| b.get(lx, y, lz) == id) {
                 e.remove(&k);
@@ -571,7 +583,7 @@ impl Streamer {
             // 网格：方块所在区段，在区段边上的话连旁边那个也重建。
             let mut add = |x: i32, y: i32, z: i32| {
                 let t = ((x >> 4, z >> 4), y >> 4);
-                if (0..WORLD_HEIGHT).contains(&y) && !todo.contains(&t) {
+                if h.contains(y) && !todo.contains(&t) {
                     todo.push(t);
                 }
             };
@@ -625,7 +637,7 @@ impl Streamer {
         let work = Arc::new((jobs, std::sync::atomic::AtomicUsize::new(0)));
         let run = |w: &(Vec<(Arc<Neighborhood>, (i32, i32), i32, bool)>, std::sync::atomic::AtomicUsize)| {
             let i = w.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            w.0.get(i).map(|(n, k, sy, fine)| (*k, *sy, mesh_section_of(n, k.0, *sy as usize, k.1, *fine)))
+            w.0.get(i).map(|(n, k, sy, fine)| (*k, *sy, mesh_section_of(n, k.0, *sy, k.1, *fine)))
         };
         let (tx, rx) = std::sync::mpsc::channel();
         for _ in 1..total.min(8) {
@@ -663,7 +675,7 @@ impl Streamer {
     /// 这一格先别画进网格（true），或者放回去。
     pub fn hide(&mut self, p: [i32; 3], hide: bool) {
         let changed = if hide { self.hidden.insert(p) } else { self.hidden.remove(&p) };
-        if changed && (0..WORLD_HEIGHT).contains(&p[1]) {
+        if changed && self.height().contains(p[1]) {
             let k = (p[0] >> 4, p[2] >> 4);
             if let Some(s) = self.cols.get_mut(&k).filter(|s| s.mesh_pending) {
                 // 在途的整列网格里还是老样子，作废
@@ -771,10 +783,11 @@ impl Streamer {
 
     /// 某格的 (天空光, 方块光) 等级。光照窗口外 / 没算好：当露天 (15, 0)；不透明方块里面是 (0, 0)。
     pub fn light_at(&self, x: i32, y: i32, z: i32) -> (u8, u8) {
-        if y >= WORLD_HEIGHT {
+        let h = self.height();
+        if y >= h.end() {
             return (15, 0); // 世界顶上
         }
-        if y < 0 {
+        if y < h.min_y() {
             return (0, 0);
         }
         let Some(l) = self.cols.get(&(x >> 4, z >> 4)).and_then(|s| s.light.as_ref()) else { return (15, 0) };
@@ -791,9 +804,9 @@ impl Streamer {
         self.cols.get(&(x >> 4, z >> 4)).is_some_and(|s| s.data.is_some())
     }
 
-    /// 玩家在这一列里动过的最高的方块（没动过 = 0）。
+    /// 玩家在这一列里动过的最高的方块（没动过 = 世界最低一层）。
     pub fn edit_top(&self, x: i32, z: i32) -> i32 {
-        self.edits.get(&(x >> 4, z >> 4)).map_or(0, |e| e.keys().map(|k| (k >> 8) as i32).max().unwrap_or(0))
+        self.edits.get(&(x >> 4, z >> 4)).and_then(|e| e.keys().map(|&k| uncell(k).1).max()).unwrap_or(self.height().min_y())
     }
 
     /// 光照窗口里算好的光照（相机上下换了一段高度，显卡上要重传）。
@@ -802,21 +815,25 @@ impl Streamer {
         self.cols.iter().filter(|(k, _)| in_light_window(c, **k)).filter_map(|(k, s)| Some(([k.0, k.1], s.light.clone()?))).collect()
     }
 
-    /// 这一格从天上往下数，第一个挡东西的方块（或水面）上面一格的 y（Heightmap MOTION_BLOCKING）。没加载 = 世界顶。
+    /// 这一格从天上往下数，第一个挡东西的方块（或水面）上面一格的 y（Heightmap MOTION_BLOCKING）。整列都不挡 = 世界最低
+    /// 一层；没加载 = 世界顶。
     pub fn roof(&self, x: i32, z: i32) -> i32 {
-        let Some(s) = self.cols.get(&(x >> 4, z >> 4)) else { return WORLD_HEIGHT };
-        let Some(d) = &s.data else { return WORLD_HEIGHT };
+        let h = self.height();
+        let Some(s) = self.cols.get(&(x >> 4, z >> 4)) else { return h.end() };
+        let Some(d) = &s.data else { return h.end() };
         let t = s.roof.get_or_init(|| {
             let r = blocks::reg();
             let stops = |id: BlockId| id != AIR && (r.state(id).flag(blocks::flag::BLOCKS_MOTION) || r.state(id).fluid != 0);
-            let mut t = Box::new([0i16; 256]);
+            // 还没找到的先放一个哪个世界都到不了的低处
+            const NONE: i16 = i16::MIN;
+            let mut t = Box::new([NONE; 256]);
             let mut left = 256;
             for (i, b) in d.sections.iter().enumerate().rev() {
                 let Some(b) = b else { continue };
                 for y in (0..16).rev() {
                     for (k, t) in t.iter_mut().enumerate() {
-                        if *t == 0 && stops(b[idx(k & 15, y, k >> 4)]) {
-                            *t = (i * 16 + y + 1) as i16;
+                        if *t == NONE && stops(b[idx(k & 15, y, k >> 4)]) {
+                            *t = (h.section_y(i) * 16 + y as i32 + 1) as i16;
                             left -= 1;
                         }
                     }
@@ -825,6 +842,7 @@ impl Streamer {
                     }
                 }
             }
+            t.iter_mut().filter(|t| **t == NONE).for_each(|t| *t = h.min_y() as i16);
             t
         });
         t[((z & 15) << 4 | x & 15) as usize] as i32
@@ -839,6 +857,12 @@ impl Streamer {
         self.terrain.biomes(x, z)
     }
 
+    /// 这一格的群系是不是 `name`（群系名或 `#标签`）。None = 这个世界按气候带，没有群系。
+    pub fn is_biome(&self, p: glam::IVec3, name: &str) -> Option<bool> {
+        let data = self.terrain.biome_data()?;
+        Some(data.is(self.terrain.biome(p.x, p.y, p.z)?, name))
+    }
+
     pub fn climate(&self, x: i32, z: i32) -> crate::climate::Climate {
         let (cx, cz) = (x >> 4, z >> 4);
         match self.cols.get(&(cx, cz)) {
@@ -847,7 +871,8 @@ impl Streamer {
         }
     }
 
-    /// 这一列哪些区段里有会随机变化的方块（庄稼、草、树苗……），按位。没加载 = 0。
+    /// 这一列哪些区段里有会随机变化的方块（庄稼、草、树苗……），按列里的下标的位（[`LevelHeight::section_y`] 换成
+    /// 区段 y）。没加载 = 0。
     pub fn growing(&self, cx: i32, cz: i32) -> u128 {
         let Some(s) = self.cols.get(&(cx, cz)) else { return 0 };
         let Some(d) = &s.data else { return 0 };

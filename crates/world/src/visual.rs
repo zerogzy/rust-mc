@@ -200,6 +200,8 @@ pub struct Visuals {
     pub tints: Vec<[u32; 2]>,
     /// 平原的。
     pub plains: [u32; 2],
+    /// 草、树叶的颜色图，256×256，sRGB 0xRRGGBB（有群系的世界按气温和降水取）。
+    pub colormaps: [Vec<u32>; 2],
     /// 远景水面的材质。
     pub far_water: u16,
     /// 模组流体怎么画，下标是编号 − [`blocks::FIRST_MOD`]。
@@ -373,6 +375,7 @@ pub fn fallback() -> Visuals {
         skip: skip_table(),
         tints: Vec::new(),
         plains: [0x57bd91, 0x2fab77],
+        colormaps: Default::default(),
         far_water,
         fluids,
         branches: 0,

@@ -516,7 +516,7 @@ impl crate::place::Edits<'_> {
 
     /// BarrelBlock.getStateForPlacement：上面三层 3×3 都要能放，朝着人。
     pub(crate) fn kt_barrel_fits(&self, p: IVec3, c: &Ctx) -> bool {
-        if p.y > world::WORLD_HEIGHT - 3 {
+        if p.y > self.height.end() - 3 {
             return false;
         }
         (0..3).all(|y| (-1..=1).all(|z| (-1..=1).all(|x| (x, y, z) == (0, 0, 0) || self.replaceable(self.get(p + IVec3::new(x, y, z)), c))))
@@ -1037,7 +1037,7 @@ pub fn zenith(p: &mut Player, w: &impl crate::Blocks) {
         let id = w.block(b.x, y, b.z);
         reg().state(id).flag(world::blocks::flag::BLOCKS_MOTION) || crate::fluid::fluid_of(id).is_some()
     };
-    let Some(top) = (0..world::WORLD_HEIGHT).rev().find(|&y| solid(y)) else { return };
+    let Some(top) = w.height().ys().rev().find(|&y| solid(y)) else { return };
     let surface = top + 1;
     if b.y >= surface {
         return;
@@ -1320,7 +1320,7 @@ impl Edits<'_> {
             let s = e.get(q);
             kind(s) == Kind::KtTrellis && !on(s, "waxed")
         };
-        VINE_SPREAD.iter().any(|&d| free(self, p + vec(d))) || p.y >= 1 && self.get(p + vec(DOWN)) == AIR
+        VINE_SPREAD.iter().any(|&d| free(self, p + vec(d))) || p.y > self.height.min_y() && self.get(p + vec(DOWN)) == AIR
     }
 
     /// GrapevineTrellisBlock.doGrow。
@@ -1342,7 +1342,7 @@ impl Edits<'_> {
                 return;
             }
         }
-        if p.y >= 1 && self.get(p + vec(DOWN)) == AIR {
+        if p.y > self.height.min_y() && self.get(p + vec(DOWN)) == AIR {
             self.set(p + vec(DOWN), base(grape_crop_of(id)));
         }
     }
@@ -1365,7 +1365,7 @@ impl Edits<'_> {
             // WildGrapevineBlock.randomTick：剪过就不长；GrowingPlantHeadBlock：0.15 的机会往下长一格
             Kind::KtWildVine => {
                 let q = p + vec(DOWN);
-                if !on(id, "sheared") && num(id, "age") < 25 && self.float() < 0.15 && q.y >= 0 && self.get(q) == AIR {
+                if !on(id, "sheared") && num(id, "age") < 25 && self.float() < 0.15 && q.y >= self.height.min_y() && self.get(q) == AIR {
                     self.set(q, set_num(id, "age", num(id, "age") + 1));
                 }
             }
@@ -1404,10 +1404,10 @@ impl Edits<'_> {
                     return Some(false);
                 }
                 let q = h + vec(DOWN);
-                if kind(id) == Kind::KtWildVine && (q.y < 0 || self.get(q) != AIR) {
+                if kind(id) == Kind::KtWildVine && (q.y < self.height.min_y() || self.get(q) != AIR) {
                     return Some(false);
                 }
-                if q.y >= 0 && self.get(q) == AIR {
+                if q.y >= self.height.min_y() && self.get(q) == AIR {
                     self.set(q, set_num(head, "age", (num(head, "age") + 1).min(25)));
                 }
                 true
@@ -1974,7 +1974,7 @@ impl Edits<'_> {
         let water = self.water_at(p);
         let wl = |s: BlockId| if reg().block(s).has("waterlogged") { withb(s, "waterlogged", water) } else { s };
         let front = opposite(c.facing());
-        let up_free = p.y + 1 < world::WORLD_HEIGHT && self.replaceable(self.get(p + vec(UP)), c);
+        let up_free = p.y < self.height.max_y() && self.replaceable(self.get(p + vec(UP)), c);
         // 点在侧面就贴那一面，点上下就朝着人
         let side = if horizontal(c.u.face) { c.u.face } else { front };
         Some(match kind(id) {
@@ -1993,7 +1993,7 @@ impl Edits<'_> {
                 };
                 Some(wl(with(face(id, f), "face", attach)))
             }
-            Kind::KtLamp => (p.y > 1 && self.replaceable(self.get(p + vec(DOWN)), c)).then(|| with(face(id, c.facing()), "half", "upper")),
+            Kind::KtLamp => (p.y > self.height.min_y() + 1 && self.replaceable(self.get(p + vec(DOWN)), c)).then(|| with(face(id, c.facing()), "half", "upper")),
             Kind::KtIncense => {
                 let sig = self.powered(p);
                 Some(withb(withb(face(id, front), "open", sig), "powered", sig))

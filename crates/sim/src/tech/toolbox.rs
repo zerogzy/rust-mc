@@ -143,7 +143,7 @@ impl Edits<'_> {
     pub fn toolbox_place(&mut self, s: Stack, u: crate::place::Use) -> Option<IVec3> {
         let free = |id: BlockId| id == world::AIR || reg().state(id).flag(world::blocks::flag::REPLACEABLE);
         let p = if free(self.get(u.pos)) { u.pos } else { u.pos + crate::place::vec(u.face) };
-        if !(0..world::WORLD_HEIGHT).contains(&p.y) || !free(self.get(p)) {
+        if !self.height.contains(p.y) || !free(self.get(p)) {
             return None;
         }
         let f = world::blocks::opposite(crate::place::from_yaw(u.yaw));

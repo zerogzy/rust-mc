@@ -11,6 +11,9 @@ use std::fmt;
 /// 原版的命名空间。
 pub const MINECRAFT: &str = "minecraft";
 
+/// 驻留的名字。
+static TABLE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<&'static str>>> = std::sync::LazyLock::new(Default::default);
+
 /// `命名空间:路径`。
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Identifier {
@@ -55,6 +58,24 @@ impl Identifier {
         (valid_namespace(ns) && valid_path(path)).then(|| Self::intern(ns, path))
     }
 
+    /// 查已经驻留的名字，没有就返回 None，不新驻留。给不可信的输入用：驻留的名字永远不释放。
+    pub fn get(s: &str) -> Option<Identifier> {
+        let (ns, path) = split(s);
+        let colon = u16::try_from(ns.len()).ok()?;
+        let long;
+        let key = if s.find(':').is_some_and(|i| i > 0) {
+            s
+        } else {
+            long = format!("{ns}:{path}");
+            &long
+        };
+        if key == Self::AIR.full {
+            return Some(Self::AIR); // 常量不经过驻留表
+        }
+        let full = *TABLE.lock().unwrap_or_else(|e| e.into_inner()).get(key)?;
+        Some(Identifier { full, colon })
+    }
+
     /// 照 `Identifier.fromNamespaceAndPath`：不合法时报错。
     pub fn of(ns: &str, path: &str) -> Result<Identifier, IdError> {
         if !valid_namespace(ns) || !valid_path(path) {
@@ -80,7 +101,6 @@ impl Identifier {
 
     /// 已经检查过的命名空间和路径 → 驻留的名字。先在栈上拼出 `ns:path` 去查，第一次见到的名字才分配、驻留。
     fn intern(ns: &str, path: &str) -> Identifier {
-        static TABLE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<&'static str>>> = std::sync::LazyLock::new(Default::default);
         let colon = u16::try_from(ns.len()).expect("命名空间太长");
         let len = ns.len() + 1 + path.len();
         let mut buf = [0u8; 256];
@@ -209,6 +229,20 @@ mod tests {
         let x = Identifier::parse("z:a").unwrap();
         let y = Identifier::parse("a:b").unwrap();
         assert!(x < y);
+    }
+
+    #[test]
+    fn get_does_not_intern() {
+        assert_eq!(Identifier::get("rmc_test_get:x"), None);
+        assert_eq!(Identifier::get("rmc_test_get:x"), None);
+        let a = Identifier::parse("rmc_test_get:x").unwrap();
+        assert_eq!(Identifier::get("rmc_test_get:x"), Some(a));
+        let b = Identifier::parse("rmc_test_get_b").unwrap();
+        for s in ["rmc_test_get_b", ":rmc_test_get_b", "minecraft:rmc_test_get_b"] {
+            assert_eq!(Identifier::get(s), Some(b));
+        }
+        assert_eq!(Identifier::get("air"), Some(Identifier::AIR));
+        assert_eq!(Identifier::get("a:b:c"), None);
     }
 
     /// 比栈上缓冲长的名字也一样驻留。

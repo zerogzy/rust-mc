@@ -308,7 +308,7 @@ impl Edits<'_> {
                 let p = place(c);
                 p.distance(at) > 1.6 && self.inside(p)
             });
-            if !(hit || t.angle > 1.75 || t.age > 600 || t.pos.y < 1.0) {
+            if !(hit || t.angle > 1.75 || t.age > 600 || t.pos.y < self.height.min_y() as f64 + 1.0) {
                 self.lv.timber.push(t);
                 continue;
             }

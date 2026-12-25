@@ -1,0 +1,50 @@
+//! 游戏协议的框架：阶段、包表、登录、配置、模组消息。照原版 26.3 的 `net.minecraft.network` 和 NeoForge 的
+//! `neoforge.network`，线上格式是自己的（openspec 变更 net-protocol，design.md）。
+//!
+//! - 服务端：[`ServerConnectionListener`]，每刻调 `tick` 和 `process`。
+//! - 客户端：[`ClientConnection`]，同样两个函数。
+//! - 游戏阶段的包由调用方登记进 [`Protocols`]，模组消息登记进 [`NetworkRegistry`]。
+//!
+//! 传输（内存、QUIC、WebSocket）由 `net` 管，这里不区分，只有内存通道不编码。
+
+pub mod buf;
+mod client;
+pub mod codec;
+mod component;
+mod connection;
+mod distributor;
+mod info;
+mod negotiation;
+pub mod packets;
+mod payload;
+mod queue;
+mod registry;
+mod server;
+mod task;
+mod uuid;
+
+pub use buf::{ByteReader, CodecError, FriendlyByteBuf};
+pub use client::{ClientConnection, ClientEvent, ClientHooks, ClientOptions};
+pub use codec::StreamCodec;
+pub use component::Component;
+pub use connection::{Connection, ConnectionHandle, ConnectionOptions, SendError};
+pub use distributor::{PacketDistributor, PlayerRef, PlayerSource, Skipped};
+pub use info::{
+    AnyPacket, BUNDLE_SIZE_LIMIT, BundlePacket, ConnectionProtocol, PacketChannel, PacketFlow, PacketSpec, PacketType,
+    ProtocolError, ProtocolInfo, ProtocolInfoBuilder, Received, UnboundProtocol,
+};
+pub use negotiation::{ModDifference, ModInfo, NegotiableNetworkComponent, NegotiationFailure, negotiate};
+pub use packets::{ClientInformation, Protocols};
+pub use payload::{
+    AnyPayload, CustomPacketPayload, HandlerThread, NetworkRegistry, PayloadContext, PayloadRegistrar, Payloads,
+    RegisterClientPayloadHandlersEvent, RegisterPayloadHandlersEvent, RegistrationError,
+};
+pub use registry::{
+    KnownPack, Registry, RegistryAccess, RegistryAccessBuilder, RegistryEntry, RegistrySnapshot,
+    SYNCHRONIZED_REGISTRIES,
+};
+pub use server::{
+    ConfigFile, LeaveReason, ServerConnectionListener, ServerData, ServerEvent, ServerHooks, ServerOptions, Timeouts,
+};
+pub use task::{ConfigurationTask, RegisterConfigurationTasksEvent};
+pub use uuid::{GameProfile, Uuid};

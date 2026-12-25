@@ -2750,6 +2750,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
+name = "protocol"
+version = "0.1.0"
+dependencies = [
+ "net",
+ "world",
+]
+
+[[package]]
 name = "pxfm"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4561,12 +4569,15 @@ checksum = "d135d17ab770252ad95e9a872d365cf3090e3be864a34ab46f48555993efc904"
 name = "world"
 version = "0.1.0"
 dependencies = [
+ "assets",
  "earth",
  "glam",
  "jobs",
+ "levelgen",
  "modtest",
  "profile",
  "serde_json",
+ "zip",
 ]
 
 [[package]]

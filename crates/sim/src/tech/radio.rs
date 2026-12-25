@@ -49,7 +49,7 @@ impl Edits<'_> {
                 for x in bx..bx + 16 {
                     for z in bz..bz + 16 {
                         let top = self.world.roof(x, z);
-                        if top < world::WORLD_HEIGHT && top > from.y + 5 {
+                        if top < self.height.end() && top > from.y + 5 {
                             higher += 1;
                         }
                     }

@@ -114,7 +114,7 @@ impl Rig {
         save::stub_for_test(Stub::flat(TOP, world::STONE, "Cfb"), table);
         let l = save::open(&self.root, WORLD).unwrap_or_else(|e| panic!("世界应能打开：{e}"));
         assert_eq!(l.world.is_none(), fresh, "前提：只有新世界还没有 world.json");
-        let new = fresh.then(|| NewWorld { name: WORLD.into(), seed: 7, creative: true, earth: Some(EarthData::new(46.5, 8.0)) });
+        let new = fresh.then(|| NewWorld { name: WORLD.into(), seed: 7, creative: true, earth: Some(EarthData::new(46.5, 8.0)), preset: None });
         self.ents = crate::entities::World::new();
         let cfg = Config {
             root: &self.root,
@@ -124,13 +124,14 @@ impl Rig {
             options: &self.options,
             seed: 7,
             earth: None,
+            preset: None,
             bench: false,
             eye: 0.0,
             start: None,
             time: None,
             hooks: self.hooks.clone(),
         };
-        let o = session::open(&cfg, Some(l), new.as_ref(), WORLD, &mut self.ents);
+        let o = session::open(&cfg, Some(l), new.as_ref(), WORLD, &mut self.ents).expect("打开世界");
         assert!(o.earth.is_some(), "前提：打开的应是真实地球世界");
         assert!(o.save.is_some(), "前提：这个世界应读写存档");
         self.o = Some(o);

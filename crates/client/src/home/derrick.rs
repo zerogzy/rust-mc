@@ -423,9 +423,10 @@ fn ground(e: &Edits, m: IVec3) -> Vec<u32> {
             let i = (gy * GRID + gx) as usize;
             if !((gx >= c - 2 && gx <= c + 2) && (gy >= c - 2 && gy <= c + 2)) {
                 let (wx, wz) = (m.x + gx - GRID / 2, m.z + gy - GRID / 2);
-                let mut y = (m.y + 128).min(world::WORLD_HEIGHT - 1);
+                let h = e.world.height();
+                let mut y = (m.y + 128).min(h.max_y());
                 let mut id = world::AIR;
-                while y > 0 {
+                while y > h.min_y() {
                     let s = e.get(IVec3::new(wx, y, wz));
                     if s != world::AIR && (!reg().collision(s).is_empty() || reg().state(s).fluid != 0) {
                         id = s;

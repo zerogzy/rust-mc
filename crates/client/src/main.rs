@@ -8,6 +8,7 @@
 //!   client --lod 6              远景级数（每级半径翻倍；0 = 不要远景），盖过设置
 //!   client --jar <路径>         原版客户端 jar（不给就自动找）
 //!   client --start x y z 偏航 俯仰   起始位置和朝向（度，原版 yRot/xRot：偏航 0 = 朝南 +Z，俯仰正 = 往下看）
+//!   client --world-preset <id>  不读存档的世界（自测、跑分）用这个世界预设，如 minecraft:normal；种子用 --seed
 //!   client --vsync              垂直同步
 //!   client --bench 10           基准：等视距内全部加载完，原地快速转视角 10 秒（含瞬间 180° 转身），写报告后退出
 //!   client --no-java            不跑没有移植版的 Java 模组 jar（兼容桥）
@@ -157,6 +158,8 @@ mod scenario_carryon_command;
 #[cfg(test)]
 mod scenario_vanilla_commands;
 #[cfg(test)]
+mod scenario_world_generator;
+#[cfg(test)]
 mod scenario_mod_fluids;
 #[cfg(test)]
 mod scenario_mod_recipes;
@@ -187,6 +190,8 @@ mod modmobs;
 mod entities_view;
 mod ambient;
 mod weather;
+mod terrain_play;
+mod terrain_view;
 mod tint;
 mod things;
 mod blockitem;
@@ -254,6 +259,8 @@ struct Args {
     ui_test: Option<String>,
     /// 没有存档时用真实地球：纬度,经度。
     earth: Option<(f64, f64)>,
+    /// `--world-preset <id>`：不读存档、也不是新建时用这个世界预设（如 `minecraft:normal`）。
+    world_preset: Option<String>,
     /// 固定时间（刻，停住）和指定预设（不读、不写“上次”），截图对比用。
     time: Option<f64>,
     preset: Option<String>,
@@ -293,7 +300,7 @@ fn parse_mods(s: &str) -> Result<Vec<&str>, String> {
 }
 
 fn parse_args() -> Args {
-    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, minimap: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, phys_ships: None, phys_sea: false, shaderpack: None };
+    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, minimap: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, phys_ships: None, phys_sea: false, shaderpack: None };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -305,6 +312,7 @@ fn parse_args() -> Args {
             "--out" => a.out = it.next().map(PathBuf::from),
             "--view" => a.view = it.next().and_then(|s| s.parse().ok()),
             "--earth" => a.earth = it.next().and_then(|s| s.split_once(',').and_then(|(a, o)| Some((a.parse().ok()?, o.parse().ok()?)))),
+            "--world-preset" => a.world_preset = it.next(),
             "--seed" => a.seed = it.next().and_then(|s| s.parse().ok()).unwrap_or(12345),
             "--no-minimap" => a.minimap = false,
             "--no-occlusion" => a.occlusion = false,
@@ -335,6 +343,10 @@ fn parse_args() -> Args {
             other => eprintln!("忽略未知参数：{other}"),
         }
     }
+    if a.world_preset.is_none() && a.ui_test.as_deref().is_some_and(|t| t.starts_with("terrain:")) {
+        a.world_preset = Some(terrain_view::PRESET.into());
+    }
+    terrain_play::prepare(&mut a);
     a
 }
 
@@ -529,6 +541,8 @@ struct App {
     ai_play: Option<play_ai::AiPlay>,
     /// 地物试玩（`--ui-test worldgen:*`，见 `worldgen_play.rs`）走到哪一步。
     worldgen_play: Option<worldgen_play::WorldgenPlay>,
+    /// 原版地形试玩（`--ui-test terrain-play:vanilla`，见 `terrain_play.rs`）走到哪一步。
+    terrain_play: Option<terrain_play::TerrainPlay>,
     /// 交互试玩（`--ui-test interaction-play:*`，mod-interaction-events）走到哪一步。
     inter_play: Option<interaction_play::Play>,
     /// 界面试玩（`--ui-test ui-play:…`）。
@@ -575,11 +589,12 @@ impl App {
     /// 相机上下走远了：光照换一段高度，全部重传。
     fn move_light_window(&mut self) {
         let y = self.camera.player.pos.y as i32;
-        let top = world::WORLD_HEIGHT - gfx::lightvol::HEIGHT as i32;
-        if (112..240).contains(&(y - self.light_window)) || (self.light_window == 0 && y < 112) || (self.light_window == top && y >= top) {
+        let height = self.streamer.height();
+        let (bottom, top) = (height.min_y(), height.end() - gfx::lightvol::HEIGHT as i32);
+        if (112..240).contains(&(y - self.light_window)) || (self.light_window == bottom && y < bottom + 112) || (self.light_window == top && y >= top) {
             return;
         }
-        let w = ((y - 144).div_euclid(64) * 64).clamp(0, top);
+        let w = ((y - 144).div_euclid(64) * 64).clamp(bottom, top);
         if w != self.light_window {
             self.light_window = w;
             self.pending_lights.clear();
@@ -1253,6 +1268,9 @@ impl App {
                 m if m.starts_with("item-actions-play:") => self.action_play_start(&m["item-actions-play:".len()..]),
                 // 会打人的生物试玩（mod-entity-ai 5.4）：ai-play:<chase|guard>
                 m if m.starts_with("ai-play:") => self.ai_play_start(&m["ai-play:".len()..]),
+                // 原版地形（vanilla-terrain 4.4，见 terrain_view.rs）：进世界时已经站好
+                m if m.starts_with("terrain:") => self.fx.world.items.clear(), // 只看地形，不要上面撒的掉落物
+                "terrain-play:vanilla" => self.terrain_play_start(),
                 // 地物试玩（mod-worldgen 6.1）：worldgen:<ore|pillar>
                 m if m.starts_with("worldgen:") => self.worldgen_play_start(&m["worldgen:".len()..]),
                 // 交互试玩（mod-interaction-events 10.6）：interaction-play:<carry|hit|toss>
@@ -1302,7 +1320,7 @@ impl App {
                     for (i, (n, icon, dx, dz)) in [("家", "home", 12, 8), ("矿洞入口", "mine", -60, 30), ("Farm", "", 40, -35), ("远山", "danger", -800, -1200)].into_iter().enumerate() {
                         self.map.points.list.push(map::waypoints::Point { name: n.into(), pos: [here.x + dx, here.y, here.z + dz], icon: icon.into(), color: map::waypoints::COLORS[i * 2], hidden: false });
                     }
-                    self.map.points.died(self.camera.player.pos + glam::DVec3::new(-20.0, 0.0, -14.0));
+                    self.map.points.died(self.camera.player.pos + glam::DVec3::new(-20.0, 0.0, -14.0), self.streamer.height().min_y());
                     let what = m.split_once(':').map_or("", |m| m.1);
                     if what == "live" {
                         self.live_scene();
@@ -1411,10 +1429,11 @@ impl App {
         self.interaction_play();
         self.bridge_play();
         self.worldgen_play();
+        self.terrain_play();
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.ui_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.ui_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
             && self.camera.ticks >= if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
@@ -1912,6 +1931,7 @@ impl App {
         let per_px = 2.0 * (camera.fov_y * 0.5).tan() / self.renderer.as_ref().map_or(1080, |r| r.extent().1).max(1) as f32;
         stagelines::emit(lines.lines(), cam_pos, per_px, &mut entities.solid, &mut entities.glass);
         let input = FrameInput {
+            min_y: self.streamer.height().min_y(),
             mobs: herd.unwrap_or_default(),
             models: paint.f,
             entities: entities.solid,
@@ -2062,6 +2082,7 @@ impl App {
         let levels = self.camera.lv.weather.levels(pt);
         let climate = self.streamer.climate(pos.x.floor() as i32, pos.z.floor() as i32);
         let screen = self.renderer.as_ref().map_or((16, 9), |r| r.extent());
+        let height = self.streamer.height();
         let mut s = gfx::pack::Scene {
             camera: pos,
             eye,
@@ -2095,8 +2116,9 @@ impl App {
             star_angle: a[8][2],
             star_brightness: a[7][1],
             sunset: a[6],
-            height: world::WORLD_HEIGHT,
-            logical_height: world::WORLD_HEIGHT,
+            min_y: height.min_y(),
+            height: height.height(),
+            logical_height: height.height(),
             sea_level: 63,
             cloud_height: a[7][2],
             temperature: climate.temp,
@@ -4902,6 +4924,7 @@ impl App {
                     || self.ui_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.bridge_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.worldgen_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.terrain_play.as_ref().is_some_and(|p| p.errors > 0)
                 {
                     std::process::exit(1);
                 }
@@ -4957,7 +4980,7 @@ impl App {
                 // 船放在相机脚下的水面上，或者相机上方 20 格（落下来）。
                 let p = self.camera.player.pos;
                 let (x, z) = (p.x.floor() as i32, p.z.floor() as i32);
-                let water = (0..world::WORLD_HEIGHT).rev().find(|&y| self.streamer.block(x, y, z).is_some_and(|b| world::reg().state(b).water()));
+                let water = self.streamer.height().ys().rev().find(|&y| self.streamer.block(x, y, z).is_some_and(|b| world::reg().state(b).water()));
                 let y = match water {
                     Some(w) if self.args.phys_sea => w as f64 + 1.0,
                     _ => p.y + 20.0,
@@ -5154,7 +5177,8 @@ impl App {
     }
 
     /// 进入一个世界。loaded = None：不读写存档（基准、自测）。
-    fn start_world(&mut self, loaded: Option<save::Loaded>, new: Option<NewWorld>, dir: &str) {
+    /// 地形建不出来时说明原因，留在原来的画面。
+    fn start_world(&mut self, loaded: Option<save::Loaded>, new: Option<NewWorld>, dir: &str) -> Result<(), String> {
         self.map.reset(loaded.is_some().then(|| paths::saves().join(dir)).as_deref());
         self.light_window = 0;
         self.maps.forget();
@@ -5171,13 +5195,14 @@ impl App {
             options: &self.options,
             seed: self.args.seed,
             earth: self.args.earth,
+            preset: self.args.world_preset.as_deref(),
             bench: self.args.bench.is_some(),
             eye: self.args.eye,
             start: self.args.start,
             time: self.args.time,
             hooks: hooks::shared(),
         };
-        let o = session::open(&cfg, loaded, new.as_ref(), dir, &mut self.fx.world);
+        let o = session::open(&cfg, loaded, new.as_ref(), dir, &mut self.fx.world)?;
         let sv = o.save;
         (self.seed, self.world_name, self.earth, self.bare) = (o.seed, o.name, o.earth, o.bare);
         self.tint = tint::ClimateTint::new(&o.terrain);
@@ -5200,14 +5225,15 @@ impl App {
         if new.is_some() {
             self.save_world(); // 马上落盘，世界列表里才看得到
         }
+        Ok(())
     }
 
     /// 从菜单打开 saves 里的世界。打不开就说明原因，留在菜单。
     fn open_world(&mut self, dir: &str, new: Option<NewWorld>) {
         let t = Instant::now();
-        match save::open(&paths::saves(),dir) {
-            Ok(l) => {
-                self.start_world(Some(l), new, dir);
+        let ready = new.as_ref().map_or(Ok(()), session::check_new).and_then(|_| save::open(&paths::saves(), dir));
+        match ready.and_then(|l| self.start_world(Some(l), new, dir)) {
+            Ok(()) => {
                 self.enter = Some((t.elapsed().as_secs_f32() * 1000.0, Instant::now()));
                 self.set_grab(true);
                 self.hold_pressed();
@@ -6267,7 +6293,7 @@ impl App {
             self.close_map();
         }
         if self.options.map.deaths {
-            self.map.points.died(self.camera.player.pos);
+            self.map.points.died(self.camera.player.pos, self.streamer.height().min_y());
         }
         if self.gui.as_ref().is_some_and(|g| g.sign.is_some()) {
             self.close_sign();
@@ -7198,10 +7224,14 @@ pub(crate) struct WorldEdit<'a>(pub(crate) &'a mut Streamer, pub(crate) &'a LodS
 
 impl sim::Blocks for WorldEdit<'_> {
     fn block(&self, x: i32, y: i32, z: i32) -> world::BlockId {
-        if !(0..world::WORLD_HEIGHT).contains(&y) {
+        if !self.0.height().contains(y) {
             return world::AIR;
         }
         self.0.block(x, y, z).unwrap_or(world::AIR)
+    }
+
+    fn height(&self) -> world::LevelHeight {
+        self.0.height()
     }
 
     fn column_loaded(&self, x: i32, z: i32) -> bool {
@@ -7235,6 +7265,10 @@ impl interact::EditWorld for WorldEdit<'_> {
         self.0.climate(x, z)
     }
 
+    fn is_biome(&self, p: glam::IVec3, name: &str) -> Option<bool> {
+        self.0.is_biome(p, name)
+    }
+
     fn biomes(&self, x: i32, z: i32) -> Option<u16> {
         self.0.biomes(x, z)
     }
@@ -7253,10 +7287,14 @@ const CRACK_LAYER: u32 = 0;
 
 impl sim::Blocks for WorldView<'_> {
     fn block(&self, x: i32, y: i32, z: i32) -> world::BlockId {
-        if !(0..world::WORLD_HEIGHT).contains(&y) {
+        if !self.0.height().contains(y) {
             return world::AIR;
         }
         self.0.block(x, y, z).unwrap_or(world::AIR)
+    }
+
+    fn height(&self) -> world::LevelHeight {
+        self.0.height()
     }
 
     fn column_loaded(&self, x: i32, z: i32) -> bool {
@@ -7514,6 +7552,7 @@ fn main() {
         return;
     }
     let args = parse_args();
+    paths::set_jar(args.jar.clone());
     let asset_index = assets::find_jar(args.jar.as_deref()).and_then(|j| assets::AssetIndex::find(&j));
 
     let topo = jobs::topology();
@@ -7647,6 +7686,7 @@ fn main() {
         action_play: None,
         ai_play: None,
         worldgen_play: None,
+        terrain_play: None,
         inter_play: None,
         ui_play: None,
         home_open: None,
@@ -7682,7 +7722,14 @@ fn main() {
         } else {
             None
         };
-        app.start_world(loaded, None, &name);
+        if let Err(e) = app.start_world(loaded, None, &name) {
+            eprintln!("世界打不开：{e}");
+            std::process::exit(1);
+        }
+        if let Err(e) = app.terrain_view_start() {
+            eprintln!("原版地形视图：{e}");
+            std::process::exit(1);
+        }
         app.enter = Some((enter_t.elapsed().as_secs_f32() * 1000.0, Instant::now()));
     }
 
