@@ -13,6 +13,7 @@ pub mod codec;
 mod component;
 mod connection;
 mod distributor;
+pub mod game;
 mod info;
 mod negotiation;
 pub mod packets;

@@ -1,0 +1,585 @@
+//! 区块数据那一半（服务端要的）：各列的方块、玩家的改动、要存的区域、生成过的列。不做网格，不算光照。
+//!
+//! 按中心和视距在 background 池（小核）里生成列；慢的时候只按距离排先后，飞得快时先铺要经过的那一条。
+//! 发生的事（列到了、改了方块、列卸了）按先后放进 [`ChunkStore::out`]，光照（lights.rs）和网格（mesher.rs）
+//! 只靠这条队列跟上：同进程里递的是 `Arc`，不拷贝。
+
+use crate::height::{cell, uncell};
+use crate::terrain_gen::Terrain;
+use crate::*;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
+
+/// 一列里改过的方块：列内下标（x | z<<4 | y<<8）→ 方块。
+pub type ColumnEdits = HashMap<u32, BlockId>;
+
+/// 地形数据还在下载时，过多久再试。
+pub const RETRY: Duration = Duration::from_millis(150);
+
+/// 能按列给数据的东西：光照从它读方块。None = 这一列还没有。
+pub trait Columns {
+    fn column(&self, cx: i32, cz: i32) -> Option<Arc<Column>>;
+}
+
+/// 数据那一半发生的事（原版 `LEVEL_CHUNK_WITH_LIGHT`、`SECTION_BLOCKS_UPDATE`、`FORGET_LEVEL_CHUNK` 的分工）。
+#[derive(Clone)]
+pub enum Change {
+    /// 一列的数据到了（已经套上玩家的改动）。
+    Load((i32, i32), Arc<Column>),
+    /// 改了方块。
+    Blocks {
+        /// 第几次改动：从 1 起，每次真的改了格子加一。
+        rev: u64,
+        /// 内容变了的列的新数据（含挖开以后放了矿的邻居）。走线路时没有，收的一方照 `blocks` 自己改。
+        cols: Vec<((i32, i32), Arc<Column>)>,
+        /// 真的变了的格子和新方块。空的 = 只是邻居放了矿。
+        blocks: Vec<([i32; 3], BlockId)>,
+    },
+    /// 这一列卸了。
+    Unload((i32, i32)),
+}
+
+#[derive(Default)]
+struct Col {
+    data: Option<Arc<Column>>,
+    /// 没改过的样子（和 data 共用没动过的区段）。
+    base: Option<Arc<Column>>,
+    gen_pending: bool,
+    /// 数据没下到，这时候再试。
+    retry: Option<Instant>,
+    /// 哪些区段里有会随机长的方块（按位）；改过方块就重算。
+    growing: std::cell::Cell<Option<u128>>,
+    /// 每一格最上面那个挡东西的方块（或水面）上面一格的 y；改过方块就重算。
+    roof: std::cell::OnceCell<Box<[i16; 256]>>,
+    climate: std::cell::OnceCell<crate::climate::Climate>,
+}
+
+enum Done {
+    Gen(i32, i32, Option<Arc<Column>>),
+    /// 远处改过的列：地表变化。
+    Tops(i32, i32, Option<Vec<(i32, i32, i32, BlockId)>>),
+}
+
+pub struct ChunkStore {
+    terrain: Arc<Terrain>,
+    height: LevelHeight,
+    view: i32,
+    center: (i32, i32),
+    /// 以 (0,0) 为中心、半径 view+2 以内按距离排好的偏移。
+    offsets: Vec<(i32, i32)>,
+    /// 现在补任务的先后：同 offsets，飞得快时先铺前方要经过的那一条，身后的先不管。
+    order: Vec<(i32, i32)>,
+    /// 中心的速度（列/秒），order 是按它排的。
+    heading: (f32, f32),
+    cols: crate::fast::Map<(i32, i32), Col>,
+    /// 区块加载器强制加载的列：只要数据（方块实体照常走刻），不卸。
+    forced: HashSet<(i32, i32)>,
+    gen_inflight: usize,
+    gen_limit: usize,
+    tx: Sender<Done>,
+    rx: Receiver<Done>,
+    pools: Arc<jobs::Pools>,
+    /// 玩家改过的方块（列 → 列内下标 → 方块），列卸载后再生成时重新套上。存档也从这里存。
+    edits: HashMap<(i32, i32), Arc<ColumnEdits>>,
+    /// 改过的地方周围 REACH 格碰到的区段（按位）：这些要把矿放出来。
+    open: crate::fast::Map<(i32, i32), u128>,
+    /// 改动的序号。
+    rev: u64,
+    /// 发生的事，按先后；光照和网格每帧取走。
+    pub out: Vec<Change>,
+    /// 上次存档之后改过的区域（32×32 列）。
+    pub dirty_regions: HashSet<(i32, i32)>,
+    /// 哪些列生成过、那时有哪些地物；存档写进 `generated.json`（mod-worldgen design.md D6）。
+    pub generated: crate::generated::Generated,
+    /// 改动后某一格的地表变了：(x, z, 最高方块 y, 方块)，给远景用。
+    pub top_changes: Vec<(i32, i32, i32, BlockId)>,
+    /// 改过的列，给地图用（每帧取走）。
+    pub touched: HashSet<(i32, i32)>,
+    /// 改方块（含挖开后露出来的矿）改到的区段 [cx, sy, cz]，给物理用（每帧取走，没有船时也取）。
+    /// 新生成、读进来、卸载的列不在这里：物理那边把 `column()` 返回 None 当"还没加载"。
+    pub changed: HashSet<[i32; 3]>,
+    /// 读档后还没算地表变化的列；进了远景范围才算。
+    tops: Vec<(i32, i32)>,
+    tops_inflight: usize,
+    tops_at: Option<Instant>,
+}
+
+/// 半径 view+2 以内的列偏移，按距离排好（网格化和光照要用到四周 8 列，所以多留两圈）。
+pub(crate) fn offsets(view: i32) -> Vec<(i32, i32)> {
+    let r = view + 2;
+    let mut v = Vec::new();
+    for dz in -r..=r {
+        for dx in -r..=r {
+            if dx * dx + dz * dz <= r * r {
+                v.push((dx, dz));
+            }
+        }
+    }
+    v.sort_by_key(|&(x, z)| x * x + z * z);
+    v
+}
+
+/// 超过这么快（列/秒）就先铺前方。
+pub(crate) const HURRY: f32 = 2.5;
+
+/// 按“多快要用到”排先后。v = 速度（列/秒）。
+pub(crate) fn route(offsets: &[(i32, i32)], v: (f32, f32), view: i32) -> Vec<(i32, i32)> {
+    let speed = v.0.hypot(v.1);
+    if speed < HURRY {
+        return offsets.to_vec();
+    }
+    let dir = (v.0 / speed, v.1 / speed);
+    let reach = (speed * 3.0).min(view as f32 + 2.0);
+    let mut out: Vec<(f32, (i32, i32))> = offsets
+        .iter()
+        .filter_map(|&(x, z)| {
+            let along = x as f32 * dir.0 + z as f32 * dir.1;
+            let aside = (x as f32 * dir.1 - z as f32 * dir.0).abs();
+            let cost = if along < 0.0 {
+                // 很快就看不到的：飞得特别快时先不做，慢下来再补
+                let d = along.hypot(aside);
+                if speed > 4.0 && along < -4.0 {
+                    return None;
+                }
+                d * 2.0
+            } else {
+                aside.max(0.0) + along.min(reach) * 0.3 + (along - reach).max(0.0) * 2.0
+            };
+            Some((cost, (x, z)))
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out.into_iter().map(|o| o.1).collect()
+}
+
+/// 跟着速度换先后：速度变了不少才重排。返回要不要重排、新的朝向。
+pub(crate) fn turn(heading: (f32, f32), speed: (f64, f64)) -> Option<(f32, f32)> {
+    let v = (speed.0 as f32 / 16.0, speed.1 as f32 / 16.0);
+    let (now, old) = (v.0.hypot(v.1), heading.0.hypot(heading.1));
+    ((now >= HURRY || old >= HURRY) && (v.0 - heading.0).hypot(v.1 - heading.1) > old.max(HURRY) * 0.15).then(|| if now < HURRY { (0.0, 0.0) } else { v })
+}
+
+/// 改一格时，周围多远以内的矿要放出来：炸开一次也够不着外面。
+const REACH: i32 = 9;
+
+/// 这一格周围 REACH 格碰到哪些列的哪些区段（按列里的下标的位）。
+pub fn opened(h: LevelHeight, [x, y, z]: [i32; 3], mut f: impl FnMut((i32, i32), u128)) {
+    let m = h.mask(y - REACH, y + REACH);
+    for cz in (z - REACH) >> 4..=(z + REACH) >> 4 {
+        for cx in (x - REACH) >> 4..=(x + REACH) >> 4 {
+            f((cx, cz), m);
+        }
+    }
+}
+
+/// 有还没放矿的才复制这一列。
+fn unearth(t: &Terrain, col: &mut Arc<Column>, (cx, cz): (i32, i32), which: u128) -> u128 {
+    let any = col.tops.is_some() && col.sections.iter().enumerate().any(|(i, s)| which >> i & 1 != 0 && crate::terrain_gen::buried(s));
+    if any { t.unearth(Arc::make_mut(col), cx, cz, which) } else { 0 }
+}
+
+impl Columns for ChunkStore {
+    fn column(&self, cx: i32, cz: i32) -> Option<Arc<Column>> {
+        ChunkStore::column(self, cx, cz)
+    }
+}
+
+impl ChunkStore {
+    pub fn new(terrain: Arc<Terrain>, view: i32, pools: Arc<jobs::Pools>) -> Self {
+        let (tx, rx) = channel();
+        Self {
+            height: terrain.height(),
+            terrain,
+            view,
+            center: (i32::MIN, i32::MIN),
+            offsets: offsets(view),
+            order: offsets(view),
+            heading: (0.0, 0.0),
+            cols: Default::default(),
+            forced: Default::default(),
+            gen_inflight: 0,
+            gen_limit: pools.background_threads * 12 + pools.fast_threads * 4,
+            tx,
+            rx,
+            pools,
+            edits: HashMap::new(),
+            open: Default::default(),
+            rev: 0,
+            out: Vec::new(),
+            dirty_regions: Default::default(),
+            generated: Default::default(),
+            top_changes: Vec::new(),
+            touched: Default::default(),
+            changed: Default::default(),
+            tops: Vec::new(),
+            tops_inflight: 0,
+            tops_at: None,
+        }
+    }
+
+    pub fn view(&self) -> i32 {
+        self.view
+    }
+
+    /// 运行中改视距：多的卸掉，少的接着补。
+    pub fn set_view(&mut self, view: i32) {
+        if view != self.view {
+            self.view = view;
+            self.offsets = offsets(view);
+            self.order = route(&self.offsets, self.heading, view);
+            self.unload_far();
+        }
+    }
+
+    pub fn terrain(&self) -> &Arc<Terrain> {
+        &self.terrain
+    }
+
+    /// 世界从哪一层到哪一层。
+    #[inline]
+    pub fn height(&self) -> LevelHeight {
+        self.height
+    }
+
+    pub fn edits(&self) -> &HashMap<(i32, i32), Arc<ColumnEdits>> {
+        &self.edits
+    }
+
+    /// 读档：放进改动（必须在第一次 update 之前）。
+    pub fn load_edits(&mut self, edits: HashMap<(i32, i32), Arc<ColumnEdits>>) {
+        self.tops = edits.keys().copied().collect();
+        let h = self.height();
+        for (&(cx, cz), e) in &edits {
+            for &k in e.keys() {
+                let (x, y, z) = uncell(k);
+                opened(h, [cx * 16 + x as i32, y, cz * 16 + z as i32], |c, m| *self.open.entry(c).or_default() |= m);
+            }
+        }
+        self.edits = edits;
+    }
+
+    /// 算出远景要用的地表变化：只管 reach 格以内的，后台一批一批做。
+    pub fn far_tops(&mut self, reach: i32) {
+        if self.tops.is_empty() || self.tops_inflight > 0 || self.tops_at.is_some_and(|t| Instant::now() < t) {
+            return;
+        }
+        self.tops_at = Some(Instant::now() + RETRY);
+        let (cx, cz) = self.center;
+        let r = (reach >> 4) as i64;
+        let near = |c: &(i32, i32)| ((c.0 - cx) as i64).pow(2) + ((c.1 - cz) as i64).pow(2) <= r * r;
+        let mut batch = Vec::new();
+        self.tops.retain(|c| {
+            let take = batch.len() < 256 && near(c);
+            if take {
+                batch.push(*c);
+            }
+            !take
+        });
+        for (cx, cz) in batch {
+            let Some(e) = self.edits.get(&(cx, cz)).cloned() else { continue };
+            self.tops_inflight += 1;
+            let (tx, t) = (self.tx.clone(), self.terrain.clone());
+            self.pools.background.spawn(move || {
+                let r = t.column(cx, cz, 0).map(|c| {
+                    let mut col = (*c).clone();
+                    let mut at = HashSet::new();
+                    for (&k, &id) in e.iter() {
+                        let (x, y, z) = uncell(k);
+                        col.set(x, y, z, id);
+                        at.insert((x, z));
+                    }
+                    let out = at.into_iter().map(|(x, z)| {
+                        let (y, id) = col.top(x, z);
+                        (cx * 16 + x as i32, cz * 16 + z as i32, y, id)
+                    });
+                    out.collect()
+                });
+                let _ = tx.send(Done::Tops(cx, cz, r));
+            });
+        }
+    }
+
+    fn in_view(&self, c: (i32, i32), r: i32) -> bool {
+        let (dx, dz) = (c.0 - self.center.0, c.1 - self.center.1);
+        dx * dx + dz * dz <= r * r
+    }
+
+    /// 每帧调用一次。`center` 是中心所在的列坐标，speed = 水平速度（格/秒）。
+    pub fn update(&mut self, center: (i32, i32), speed: (f64, f64)) {
+        profile::zone!("stream_update");
+        if let Some(h) = turn(self.heading, speed) {
+            self.heading = h;
+            self.order = route(&self.offsets, self.heading, self.view);
+        }
+        if center != self.center {
+            self.center = center;
+            self.unload_far();
+        }
+
+        // 收结果（不阻塞）。
+        while let Ok(done) = self.rx.try_recv() {
+            match done {
+                Done::Gen(x, z, col) => {
+                    self.gen_inflight -= 1;
+                    if let Some(s) = self.cols.get_mut(&(x, z)) {
+                        s.gen_pending = false;
+                        let Some(mut col) = col else {
+                            s.retry = Some(Instant::now() + RETRY);
+                            continue;
+                        };
+                        self.generated.mark((x, z));
+                        // 生成的时候旁边又挖开了
+                        if let Some(&m) = self.open.get(&(x, z)) {
+                            unearth(&self.terrain, &mut col, (x, z), m);
+                        }
+                        s.base = Some(col.clone());
+                        if let Some(e) = self.edits.get(&(x, z)) {
+                            for (&k, &id) in e.iter() {
+                                let (x, y, z) = uncell(k);
+                                Arc::make_mut(&mut col).set(x, y, z, id);
+                            }
+                        }
+                        s.data = Some(col.clone());
+                        s.growing.set(None);
+                        s.roof.take();
+                        self.out.push(Change::Load((x, z), col));
+                    }
+                }
+                Done::Tops(x, z, tops) => {
+                    self.tops_inflight -= 1;
+                    match tops {
+                        Some(v) => self.top_changes.extend(v),
+                        None => self.tops.push((x, z)),
+                    }
+                }
+            }
+        }
+
+        // 按距离补生成：范围 view+2（给边缘列当邻居）。
+        let (cx, cz) = self.center;
+        let now = Instant::now();
+        for i in 0..self.order.len() {
+            if self.gen_inflight >= self.gen_limit {
+                break;
+            }
+            let (dx, dz) = self.order[i];
+            self.generate((cx + dx, cz + dz), now);
+        }
+        // 强制加载的列
+        let forced: Vec<(i32, i32)> = self.forced.iter().copied().collect();
+        for key in forced {
+            if self.gen_inflight >= self.gen_limit {
+                break;
+            }
+            self.generate(key, now);
+        }
+    }
+
+    /// 这一列还没有数据、也没在生成，就派一个生成任务。
+    fn generate(&mut self, key: (i32, i32), now: Instant) {
+        let state = self.cols.entry(key).or_default();
+        if state.data.is_some() || state.gen_pending || state.retry.is_some_and(|t| now < t) {
+            return;
+        }
+        state.gen_pending = true;
+        self.gen_inflight += 1;
+        let (tx, terrain, open) = (self.tx.clone(), self.terrain.clone(), self.open.get(&key).copied().unwrap_or(0));
+        self.pools.background.spawn(move || {
+            let _ = tx.send(Done::Gen(key.0, key.1, terrain.column(key.0, key.1, open)));
+        });
+    }
+
+    /// 改一个方块，返回是否真的改了。
+    pub fn set_block(&mut self, x: i32, y: i32, z: i32, id: BlockId) -> bool {
+        self.set_blocks(&[([x, y, z], id)])
+    }
+
+    /// 一次改一批方块（门、双高植物、连带变形的邻居）。返回是否真的改了；改了的话往 [`Self::out`] 里放一条
+    /// [`Change::Blocks`]。
+    pub fn set_blocks(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
+        profile::zone!("set_blocks");
+        let mut blocks = Vec::new();
+        let mut cols: Vec<(i32, i32)> = Vec::new();
+        let h = self.height();
+        for &([x, y, z], id) in list {
+            if !h.contains(y) {
+                continue;
+            }
+            let key = (x >> 4, z >> 4);
+            let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
+            opened(h, [x, y, z], |c, m| {
+                let o = self.open.entry(c).or_default();
+                let new = m & !*o;
+                *o |= m;
+                if new != 0
+                    && let Some(s) = self.cols.get_mut(&c)
+                    && let (Some(data), Some(base)) = (&mut s.data, &mut s.base)
+                {
+                    let done = unearth(&self.terrain, data, c, new);
+                    if done != 0 {
+                        let b = Arc::make_mut(base);
+                        for i in (0..SECTIONS_PER_COLUMN).filter(|i| done >> i & 1 != 0) {
+                            b.sections[i] = data.sections[i].clone();
+                            self.changed.insert([c.0, h.section_y(i), c.1]);
+                        }
+                        if !cols.contains(&c) {
+                            cols.push(c);
+                        }
+                    }
+                }
+            });
+            let Some(col) = self.cols.get_mut(&key) else { continue };
+            let Some(data) = col.data.as_mut() else { continue };
+            if data.get(lx, y, lz) == id {
+                continue;
+            }
+            Arc::make_mut(data).set(lx, y, lz, id);
+            col.growing.set(None);
+            col.roof.take();
+            let top = data.top(lx, lz);
+            // 改回原样的格子不用记。
+            let k = cell(x, y, z);
+            let e = Arc::make_mut(self.edits.entry(key).or_default());
+            if col.base.as_ref().is_some_and(|b| b.get(lx, y, lz) == id) {
+                e.remove(&k);
+            } else {
+                e.insert(k, id);
+            }
+            self.dirty_regions.insert((key.0 >> 5, key.1 >> 5));
+            self.top_changes.push((x, z, top.0, top.1));
+            self.touched.insert(key);
+            self.changed.insert([key.0, y >> 4, key.1]);
+            blocks.push(([x, y, z], id));
+            if !cols.contains(&key) {
+                cols.push(key);
+            }
+        }
+        if blocks.is_empty() && cols.is_empty() {
+            return false;
+        }
+        let hit = !blocks.is_empty();
+        if hit {
+            self.rev += 1;
+        }
+        let cols = cols.into_iter().filter_map(|k| Some((k, self.cols.get(&k)?.data.clone()?))).collect();
+        self.out.push(Change::Blocks { rev: self.rev, cols, blocks });
+        hit
+    }
+
+    /// 换一批强制加载的列；不再强制、又在视距外的卸掉。
+    pub fn set_forced(&mut self, forced: HashSet<(i32, i32)>) {
+        if forced != self.forced {
+            self.forced = forced;
+            self.unload_far();
+        }
+    }
+
+    fn unload_far(&mut self) {
+        let keep = self.view + 4;
+        let far: Vec<(i32, i32)> = self.cols.keys().copied().filter(|&k| !self.in_view(k, keep) && !self.forced.contains(&k)).collect();
+        for k in far {
+            // 在途的生成结果回来时找不到这一列，会被丢弃；计数在收结果时照常减。
+            let s = self.cols.remove(&k).unwrap();
+            if s.data.is_some() {
+                self.out.push(Change::Unload(k));
+            }
+        }
+    }
+
+    /// 世界坐标取方块；没加载的地方返回 None。
+    #[inline]
+    pub fn block(&self, x: i32, y: i32, z: i32) -> Option<BlockId> {
+        let s = self.cols.get(&(x >> 4, z >> 4))?;
+        let c = s.data.as_ref()?;
+        Some(c.get((x & 15) as usize, y, (z & 15) as usize))
+    }
+
+    /// 一列的方块（带玩家改动和挖开后露出来的矿）。None = 还没加载（不是空气）。给物理线程读地形用。
+    pub fn column(&self, cx: i32, cz: i32) -> Option<Arc<Column>> {
+        self.cols.get(&(cx, cz)).and_then(|s| s.data.clone())
+    }
+
+    pub fn column_loaded(&self, x: i32, z: i32) -> bool {
+        self.cols.get(&(x >> 4, z >> 4)).is_some_and(|s| s.data.is_some())
+    }
+
+    /// 玩家在这一列里动过的最高的方块（没动过 = 世界最低一层）。
+    pub fn edit_top(&self, x: i32, z: i32) -> i32 {
+        self.edits.get(&(x >> 4, z >> 4)).and_then(|e| e.keys().map(|&k| uncell(k).1).max()).unwrap_or(self.height().min_y())
+    }
+
+    /// 这一格从天上往下数，第一个挡东西的方块（或水面）上面一格的 y（Heightmap MOTION_BLOCKING）。整列都不挡 = 世界最低
+    /// 一层；没加载 = 世界顶。
+    pub fn roof(&self, x: i32, z: i32) -> i32 {
+        let h = self.height();
+        let Some(s) = self.cols.get(&(x >> 4, z >> 4)) else { return h.end() };
+        let Some(d) = &s.data else { return h.end() };
+        let t = s.roof.get_or_init(|| {
+            let r = blocks::reg();
+            let stops = |id: BlockId| id != AIR && (r.state(id).flag(blocks::flag::BLOCKS_MOTION) || r.state(id).fluid != 0);
+            // 还没找到的先放一个哪个世界都到不了的低处
+            const NONE: i16 = i16::MIN;
+            let mut t = Box::new([NONE; 256]);
+            let mut left = 256;
+            for (i, b) in d.sections.iter().enumerate().rev() {
+                let Some(b) = b else { continue };
+                for y in (0..16).rev() {
+                    for (k, t) in t.iter_mut().enumerate() {
+                        if *t == NONE && stops(b[idx(k & 15, y, k >> 4)]) {
+                            *t = (h.section_y(i) * 16 + y as i32 + 1) as i16;
+                            left -= 1;
+                        }
+                    }
+                    if left == 0 {
+                        return t;
+                    }
+                }
+            }
+            t.iter_mut().filter(|t| **t == NONE).for_each(|t| *t = h.min_y() as i16);
+            t
+        });
+        t[((z & 15) << 4 | x & 15) as usize] as i32
+    }
+
+    pub fn nests(&self, cx: i32, cz: i32) -> Vec<glam::IVec3> {
+        self.terrain.nests(cx, cz)
+    }
+
+    /// 这一列的生物群系标签（terrain_gen::biome）。
+    pub fn biomes(&self, x: i32, z: i32) -> Option<u16> {
+        self.terrain.biomes(x, z)
+    }
+
+    /// 这一格的群系是不是 `name`（群系名或 `#标签`）。None = 这个世界按气候带，没有群系。
+    pub fn is_biome(&self, p: glam::IVec3, name: &str) -> Option<bool> {
+        let data = self.terrain.biome_data()?;
+        Some(data.is(self.terrain.biome(p.x, p.y, p.z)?, name))
+    }
+
+    pub fn climate(&self, x: i32, z: i32) -> crate::climate::Climate {
+        let (cx, cz) = (x >> 4, z >> 4);
+        match self.cols.get(&(cx, cz)) {
+            Some(s) => *s.climate.get_or_init(|| self.terrain.climate(cx, cz)),
+            None => crate::climate::Climate::PLAINS,
+        }
+    }
+
+    /// 这一列哪些区段里有会随机变化的方块（庄稼、草、树苗……），按列里的下标的位（[`LevelHeight::section_y`] 换成
+    /// 区段 y）。没加载 = 0。
+    pub fn growing(&self, cx: i32, cz: i32) -> u128 {
+        let Some(s) = self.cols.get(&(cx, cz)) else { return 0 };
+        let Some(d) = &s.data else { return 0 };
+        if let Some(m) = s.growing.get() {
+            return m;
+        }
+        let r = blocks::reg();
+        let ticks = |id: BlockId| id != AIR && id != STONE && r.state(id).flag(blocks::flag::RANDOM_TICK);
+        // 调色板里没有会变的就不用逐格看（调色板可能留着已经没人用的旧项，所以有的话再逐格确认）
+        let any = |b: &SectionBlocks| b.palette().iter().any(|&id| ticks(id)) && b.iter().any(|&id| ticks(id));
+        let m = d.sections.iter().enumerate().fold(0, |m, (i, b)| m | ((!crate::terrain_gen::buried(b) && b.as_ref().is_some_and(any)) as u128) << i);
+        s.growing.set(Some(m));
+        m
+    }
+}

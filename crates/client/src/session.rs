@@ -94,9 +94,9 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         w.level.restore(&mut lv, &edits);
     }
     streamer.load_edits(edits);
-    streamer.generated = generated;
+    streamer.store.generated = generated;
     // 旧版本的区域文件下次保存时整个重写（规格「旧存档再保存」）
-    streamer.dirty_regions.extend(old_regions);
+    streamer.store.dirty_regions.extend(old_regions);
     let lod = LodStreamer::new(terrain.clone(), ((cfg.view - 1) * 16) as f32, cfg.lod_levels, cfg.pools.clone());
     let mode = match (&saved, new) {
         _ if cfg.bench => GameMode::Spectator,
@@ -229,7 +229,7 @@ pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, cam
     // 和“没有这一项”读出来的一样时不写（见 `WorldData::allows_commands`）
     let on = camera.game.allow_commands;
     data.allow_commands = (on != (data.player.game_mode() == sim::player::GameMode::Creative)).then_some(on);
-    sv.submit(streamer, data);
+    sv.submit(&mut streamer.store, data);
     if camera.game.lv.hooks.has::<sim::hooks::LevelSave>() {
         fire_save(streamer, lod, camera);
     }
