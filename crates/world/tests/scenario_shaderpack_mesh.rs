@@ -1,6 +1,6 @@
 //! shaderpack-pipeline 能力在 world 层的场景测试（规格
 //! `openspec/changes/shaderpack-pipeline/specs/shaderpack-pipeline/spec.md`）：
-//! 「大面拆成一格一格」和「网格数据不变」。
+//! 「大面拆成一格一格」和「网格数据不变」；后面三个 `打开后…` 守光影包网格的其他几处不同（叠加层、树叶、水面）。
 //!
 //! `mesh::set_split` 是全局开关，所以单独一个测试程序，里面的测试用 [`split`] 拿着锁改，放手时恢复成关。
 //!
@@ -11,7 +11,7 @@
 use std::sync::{Mutex, MutexGuard};
 use world::blocks::{Lcg, reg};
 use world::branch::{self, Branch};
-use world::mesh::{BUCKETS, FLUID_BIT, MODEL_BIT, P, SectionMesh, WIDE_BIT, mesh_section, pidx, set_split};
+use world::mesh::{BUCKETS, FLUID_BIT, MODEL_BIT, OVERLAY_BIT, P, SectionMesh, WIDE_BIT, mesh_section, pidx, set_split};
 use world::visual::{self, Choice, DETAIL, Entry, Look, Material, NONE, PLAIN, Quad, mflag, visuals};
 use world::{AIR, BlockId, DIRT, GRASS, STONE};
 
@@ -309,4 +309,92 @@ fn 网格数据不变() {
     }
     set_split(false);
     assert_eq!(hashes(), BEFORE, "选过光影包再关掉，网格应和改之前一样");
+}
+
+/// 第 `b` 桶里的面。
+fn bucket(m: &SectionMesh, b: u8) -> &[u64] {
+    let at = m.counts[..b as usize].iter().sum::<u32>() as usize;
+    &m.faces[at..at + m.counts[b as usize] as usize]
+}
+
+/// 开关关着、开着各网格化一次。
+fn off_on(padded: &[BlockId], fine: bool) -> [SectionMesh; 2] {
+    [false, true].map(|on| {
+        let _g = split(on);
+        mesh_section(padded, [0, 4, 0], false, fine).expect("区段里有方块，应有网格")
+    })
+}
+
+fn sorted(it: impl Iterator<Item = u64>) -> Vec<u64> {
+    let mut v: Vec<u64> = it.collect();
+    v.sort_unstable();
+    v
+}
+
+// 光影包的网格：叠加层单独出面，带 OVERLAY_BIT
+#[test]
+fn 打开后叠加层单独出面() {
+    looks();
+    assert_ne!(visuals().materials[GRASS_SIDE as usize].overlay, u32::MAX, "前提：草方块侧面有叠加层");
+    let mut padded = vec![AIR; P * P * P];
+    (padded[pidx(4, 4, 4)], padded[pidx(5, 4, 4)]) = (GRASS, GRASS);
+    let side = |f: &u64| (f >> 32) as u16 == GRASS_SIDE;
+    let over = |f: &u64| *f as u32 & OVERLAY_BIT != 0;
+    let [off, on] = off_on(&padded, true);
+    assert_eq!(cubes(&off).filter(side).count(), 4, "前提：两格草方块的侧面，长的两边合并");
+    assert_eq!(cubes(&off).filter(over).count(), 0, "关着时不出叠加层的面");
+
+    let base = sorted(cubes(&on).filter(|f| side(f) && !over(f)));
+    assert_eq!(base.len(), 6, "两格草方块露着 6 个侧面");
+    assert_eq!(sorted(cubes(&on).filter(over).map(|f| f & !(OVERLAY_BIT as u64))), base, "每个侧面各多一个叠加层的面，顶面和底面没有");
+    assert_eq!(bucket(&on, NONE).iter().filter(|f| over(f)).count(), 6, "叠加层的面放在镂空那一桶");
+    assert_eq!(cubes(&on).count(), 6 + 6 + 4, "侧面、叠加层、顶面和底面");
+}
+
+// 光影包的网格：树叶当镂空的画
+#[test]
+fn 打开后树叶进镂空() {
+    looks();
+    // 一块泥土上面放一格树叶
+    let mut padded = vec![AIR; P * P * P];
+    padded[pidx(4, 4, 4)] = DIRT;
+    padded[pidx(4, 5, 4)] = id("oak_leaves");
+    let leaf = |f: &u64| (f >> 32) as u16 == LEAVES;
+    let dirt_top = |m: &SectionMesh| cubes(m).filter(|f| (f >> 32) as u16 == DIRT_M && *f as u32 >> 20 & 7 == 2).count();
+    let [off, on] = off_on(&padded, true);
+    assert_eq!(cubes(&off).filter(leaf).count(), 5, "前提：树叶露着 5 个面");
+    assert_eq!(bucket(&off, NONE).len(), 0, "关着时树叶按朝向放，不进镂空那一桶");
+    assert!(off.counts[DETAIL as usize] > 0, "前提：关着时近处有树叶片");
+    assert_eq!(dirt_top(&off), 0, "前提：关着时树叶当实心的，盖住下面的泥土");
+
+    assert_eq!(cubes(&on).filter(leaf).count(), 5);
+    assert_eq!(bucket(&on, NONE).iter().filter(|f| leaf(f)).count(), 5, "树叶的面都在镂空那一桶");
+    assert_eq!(on.counts[DETAIL as usize], 0, "不出树叶片");
+    assert_eq!(dirt_top(&on), 1, "透过树叶看得到的泥土要画");
+}
+
+// 光影包的网格：静止水面也一格一个
+#[test]
+fn 打开后水面不合并() {
+    looks();
+    // 泥土里 4×4 的一池静水
+    let water = id("water");
+    let mut padded = vec![AIR; P * P * P];
+    for z in 3..9 {
+        for x in 3..9 {
+            padded[pidx(x, 3, z)] = DIRT;
+            padded[pidx(x, 4, z)] = if (4..8).contains(&x) && (4..8).contains(&z) { water } else { DIRT };
+        }
+    }
+    // 从上面看的静止水面：(在哪一格, 盖几格)
+    let top = |m: &SectionMesh| -> Vec<(u32, u32)> {
+        let still = m.translucent.iter().map(|t| (t.0 as u32, (t.0 >> 32) as u32)).filter(|(w0, _)| w0 & FLUID_BIT != 0 && w0 & WIDE_BIT != 0 && w0 & 1 << 13 == 0);
+        still.map(|(w0, w1)| (w0 & 0xfff, w1)).collect()
+    };
+    let [off, on] = off_on(&padded, true);
+    assert_eq!(top(&off), [(3 | 3 << 4 | 3 << 8, 3 | 3 << 4)], "前提：关着时 4×4 的水面合成一张");
+    let mut faces = top(&on);
+    faces.sort_unstable();
+    let each: Vec<(u32, u32)> = (3..7).flat_map(|z| (3..7).map(move |x| (x | 3 << 4 | z << 8, 0))).collect();
+    assert_eq!(faces, each, "每格水面各一张，只盖一格");
 }

@@ -113,6 +113,11 @@ static SPLIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new
 /// 整格方块的面画的是材质的叠加层，只在光影包的网格里有。
 pub const OVERLAY_BIT: u32 = 1 << 28;
 
+/// 现在是不是不合并面。
+pub fn split() -> bool {
+    SPLIT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// 换了以后，近处已经出过的网格要调用方自己重做。
 pub fn set_split(on: bool) {
     SPLIT.store(on, std::sync::atomic::Ordering::Relaxed);
