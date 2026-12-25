@@ -92,7 +92,7 @@ impl App {
         c.game.inv.items = [None; 36];
         c.game.inv.offhand = None;
         c.game.inv.selected = 0;
-        self.fx.world.items.clear();
+        c.game.drops.list.clear();
         aim(c, DVec3::new(0.5, 64.0, 0.5), DVec3::new(0.5, 64.5, 3.5));
         self.inter_play = Some(Play { what, step: 0, last: u64::MAX, next: 0, sheep: None, shot: false, errors: 0 });
     }
@@ -285,8 +285,8 @@ impl App {
             (What::Toss, 1) => {
                 self.do_act(Act::Drop);
                 let n = self.camera.game.inv.items[0].map_or(0, |s| s.count);
-                println!("交互试玩 丢完主手剩 {n} 个，地上 {} 个掉落物", self.fx.world.items.len());
-                if n != 4 || self.fx.world.items.is_empty() {
+                println!("交互试玩 丢完主手剩 {n} 个，地上 {} 个掉落物", self.camera.game.drops.list.len());
+                if n != 4 || self.camera.game.drops.list.is_empty() {
                     eprintln!("交互试玩：丢弃键没丢出 1 个");
                     p.errors += 1;
                 }
@@ -295,7 +295,7 @@ impl App {
             (What::Toss, 2..=5) => {}
             (What::Toss, 6) => {
                 let c = &mut self.camera;
-                if let Some(it) = self.fx.world.items.first() {
+                if let Some(it) = c.game.drops.list.first() {
                     let target = it.pos;
                     look(c, target);
                     c.game.player.x_rot = 0.0;
@@ -307,7 +307,7 @@ impl App {
             }
             (What::Toss, 8) => {
                 let n: u32 = self.camera.game.inv.items.iter().flatten().filter(|s| s.name() == "cobblestone").map(|s| s.count as u32).sum();
-                println!("交互试玩 走过去以后物品栏里 {n} 个圆石，地上 {} 个掉落物", self.fx.world.items.iter().filter(|it| it.picked.is_none()).count());
+                println!("交互试玩 走过去以后物品栏里 {n} 个圆石，地上 {} 个掉落物", self.camera.game.drops.list.iter().filter(|it| it.picked.is_none()).count());
                 if n != 5 {
                     eprintln!("交互试玩：没捡回来");
                     p.errors += 1;

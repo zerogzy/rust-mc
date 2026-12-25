@@ -40,7 +40,7 @@ impl App {
         c.game.player.flying = true;
         c.game.inv.items = [None; 36];
         c.game.inv.offhand = None;
-        self.fx.world.items.clear();
+        c.game.drops.list.clear();
         for (i, n) in ["mcwwindows:oak_window", "mcwwindows:hammer"].into_iter().enumerate() {
             c.game.inv.items[i] = Stack::named(n, 1);
             if c.game.inv.items[i].is_none() {

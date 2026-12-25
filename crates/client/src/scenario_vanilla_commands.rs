@@ -133,7 +133,6 @@ mod saved {
     /// 临时目录里的一个超平坦世界，没有模组。
     struct Game {
         o: Option<Opened>,
-        ents: crate::entities::World,
         hooks: Arc<sim::hooks::Hooks>,
         pools: Arc<jobs::Pools>,
         options: Options,
@@ -145,7 +144,7 @@ mod saved {
             let topo = jobs::Topology { performance: vec![0, 1, 2], efficiency: Vec::new(), detected: false };
             Self {
                 o: None,
-                ents: crate::entities::World::new(),
+               
                 hooks: Arc::new(build(&[], &Env::default()).expect("没有模组的事件总线应建得起来")),
                 pools: Arc::new(jobs::build_pools(&topo)),
                 options: Options::default(),
@@ -168,10 +167,9 @@ mod saved {
             assert!(self.o.is_none(), "已经有打开的世界");
             let l = save::open(&self.root, NAME).unwrap_or_else(|e| panic!("打不开存档：{e}"));
             assert_eq!(l.world.is_none(), new.is_some(), "前提：新世界还没有 world.json，读档时已经有了");
-            self.ents = crate::entities::World::new();
             let root: &Path = &self.root;
             let cfg = Config { root, view: 2, lod_levels: 1, pools: self.pools.clone(), options: &self.options, seed: 7, earth: None, preset: None, bench: false, eye: 0.0, start: None, time: None, hooks: self.hooks.clone() };
-            self.o = Some(session::open(&cfg, Some(l), new, NAME, &mut self.ents).expect("打开世界"));
+            self.o = Some(session::open(&cfg, Some(l), new, NAME).expect("打开世界"));
         }
 
         /// 新建一个世界并打开（超平坦、生存模式）。
@@ -187,7 +185,7 @@ mod saved {
         /// 保存并关闭，等写完。
         fn close(&mut self) {
             let mut o = self.o.take().expect("世界没打开");
-            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &self.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
         }
 
         fn opened(&mut self) -> &mut Opened {

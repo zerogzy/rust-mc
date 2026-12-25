@@ -497,7 +497,7 @@ impl Controller {
                 // 函数文件在世界更新之前（vanilla-commands D7）；命令改了时刻，这一刻余下的就按新的算
                 crate::vanilla_commands::tick(self, w);
                 day = self.game.time.now();
-                crate::backpack::work::tick(&mut self.game.pack_work, self.game.ticks, &mut self.game.player, &mut self.game.inv, &mut self.game.lv, &mut fx.world.items);
+                crate::backpack::work::tick(&mut self.game.pack_work, self.game.ticks, &mut self.game.player, &mut self.game.inv, &mut self.game.lv, &mut self.game.drops.list);
                 self.warborn.tick(&mut self.game.player, &self.game.inv, self.game.ticks);
                 self.carry_tick(w);
                 // Carry On：抱着东西慢（创造也慢，slownessInCreative 能关）
@@ -548,7 +548,7 @@ impl Controller {
                     }
                 }
                 // 沉浸工程：站在传送带上被带着走（ConveyorBlock.entityInside）；摩擦在下一刻 travel 里乘，这里先按脚下的摩擦折一下
-                if alive && self.game.sleep.is_none() && self.game.ride.is_none() && self.game.seat.is_none() && crate::entities::on_belt(&*w, &self.game.player.bbox()) {
+                if alive && self.game.sleep.is_none() && self.game.ride.is_none() && self.game.seat.is_none() && crate::game::drops::on_belt(&*w, &self.game.player.bbox()) {
                     let p = &mut self.game.player;
                     let bb = p.bbox().deflate(1.0e-5);
                     let (lo, hi) = (bb.min.floor().as_ivec3(), bb.max.floor().as_ivec3());
@@ -648,9 +648,10 @@ impl Controller {
                 self.hands.scoping = self.interact.scoping.is_some();
                 self.hands.tick(&self.game.player, self.game.inv.selected_stack().map(|s| s.id), self.game.inv.selected_stack().map_or(0, |s| s.tag));
                 let grab = self.game.player.mode != GameMode::Spectator && self.game.player.alive();
-                let picked = fx.world.tick(&*w, &self.game.player, grab, &mut self.game.inv, &mut self.game.lv, self.game.player.mode == GameMode::Creative);
+                fx.world.tick(&*w, &self.game.player, self.game.lv.time);
+                let picked = self.game.drops.tick(&*w, &self.game.player, grab, &mut self.game.inv, &mut self.game.lv, self.game.player.mode == GameMode::Creative);
                 fx.picked(picked);
-                self.machine_items(w, fx);
+                self.machine_items(w);
                 self.game.inv.tick();
                 self.tick_nausea();
                 // 这一刻里不管怎么死的，物品栏都在这一刻掉出去（26.3 `ServerPlayer.die` 当场掉，vanilla-parity design.md D3）
@@ -868,7 +869,7 @@ impl Controller {
         use sim::level::{Kind, kind};
         let at = self.game.player.pos;
         if self.game.ticks % 10 == 0 {
-            let food = fx.world.items.iter().filter(|i| i.picked.is_none() && sim::mob::farm::wanted(i.stack.name()));
+            let food = self.game.drops.list.iter().filter(|i| i.picked.is_none() && sim::mob::farm::wanted(i.stack.name()));
             self.game.mobs.crumbs.clear();
             self.game.mobs.crumbs.extend(food.map(|i| (i.pos, i.stack.name())));
         }
@@ -935,10 +936,10 @@ impl Controller {
 
     /// 动物走一刻，把它们做的事接过来。
     /// 掉在沉浸工程机器上的物品（MultiblockPartBlock.entityInside → onEntityCollision）：冲压机、粉碎机、锯木机、灌装机收进去。
-    fn machine_items(&mut self, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
-        self.belt_items(w, fx);
-        self.magnet_items(fx);
-        let items = &mut fx.world.items;
+    fn machine_items(&mut self, w: &mut impl crate::interact::EditWorld) {
+        self.belt_items(w);
+        self.magnet_items();
+        let items = &mut self.game.drops.list;
         let mut i = 0;
         while i < items.len() {
             if items[i].picked.is_some() || items[i].stack.count == 0 {
@@ -1044,7 +1045,7 @@ impl Controller {
         }
         // 动物吃掉地上的、老鼠翻箱子、狐狸踩蛋
         for (p, name) in out.eaten {
-            let items = &mut fx.world.items;
+            let items = &mut self.game.drops.list;
             let near = (0..items.len()).filter(|&i| items[i].picked.is_none() && items[i].stack.name() == name).min_by(|&a, &b| items[a].pos.distance_squared(p).total_cmp(&items[b].pos.distance_squared(p)));
             if let Some(i) = near.filter(|&i| items[i].pos.distance_squared(p) < 4.0) {
                 match items[i].stack.with(items[i].stack.count - 1) {
@@ -1095,7 +1096,7 @@ impl Controller {
             // 动物排在玩家后面：踩压力板、被活塞推
             lv.bodies.extend(self.game.mobs.list.iter().map(|m| Body { bbox: m.bbox(), living: m.alive(), shift: false, on_ground: m.on_ground, hen: m.kind == sim::mob::Kind::Chicken }));
         }
-        let items = &mut fx.world.items;
+        let items = &mut self.game.drops.list;
         lv.loose.clear();
         lv.loose.extend(items.iter().map(|i| Loose { pos: i.pos, stack: i.picked.is_none().then_some(i.stack) }));
         // PocketComputerItem.inventoryTick：身上每台口袋电脑
@@ -1191,7 +1192,7 @@ impl Controller {
         self.hear(w);
         // 处理器交出的挥手命令（mod-interaction-events D10）
         crate::hooks::swing_cmds(&self.game.lv, &mut self.hands);
-        fx.level(&mut self.game.lv, &mut self.game.player, &crate::interact::Sight(&*w));
+        fx.level(&mut self.game.lv, &mut self.game.player, &mut self.game.drops, &crate::interact::Sight(&*w));
         self.game.player.rained = self.game.lv.weather.is_raining() && {
             let b = self.game.player.bbox();
             let (x, z) = (self.game.player.pos.x.floor() as i32, self.game.player.pos.z.floor() as i32);
@@ -1757,10 +1758,10 @@ fn thin_breaks(events: &mut Vec<sim::level::Event>, from: usize) {
 
 impl Controller {
     /// 电磁铁（ElectromagnetBlockEntity.tickServer → performMagnetAttraction）：这一刻吸的磁铁把范围里的掉落物往跟前拉。
-    fn magnet_items(&mut self, fx: &mut crate::fx::Fx) {
+    fn magnet_items(&mut self) {
         let magnets = std::mem::take(&mut self.game.lv.magnets);
         for m in &magnets {
-            for it in fx.world.items.iter_mut() {
+            for it in self.game.drops.list.iter_mut() {
                 // MAGNET_SOURCE_PREDICATE：没在拾取冷却、刚吸到跟前的 40 刻里不吸、已经被别的磁铁吸着的不吸、传送带上的不吸
                 if it.stack.count == 0 || it.picked.is_some() || it.pickup_delay > 0 || !it.bbox().intersects(&m.area) {
                     continue;
@@ -1773,7 +1774,7 @@ impl Controller {
                 }
                 if let Some(v) = sim::tech::magnet::pull(m, it.pos) {
                     if it.magnet.0.is_none() {
-                        let vol = 0.125 + fx.world.rng.d() as f32 * 0.25;
+                        let vol = 0.125 + self.game.drops.rng.d() as f32 * 0.25;
                         self.game.lv.sound_at(it.pos, "immersiveengineering:electromagnet", vol, 1.0);
                         it.magnet.0 = Some(m.key);
                     }
@@ -1787,8 +1788,8 @@ impl Controller {
     }
 
     /// 掉落物压着传送带（ItemEntity.tick → move → checkInsideBlocks → ConveyorBlock.entityInside），改完速度再乘这一刻的摩擦。
-    fn belt_items(&mut self, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
-        let items = &mut fx.world.items;
+    fn belt_items(&mut self, w: &mut impl crate::interact::EditWorld) {
+        let items = &mut self.game.drops.list;
         if !items.iter().any(|it| it.on_belt.is_some()) {
             return;
         }

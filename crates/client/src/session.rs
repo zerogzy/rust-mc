@@ -51,9 +51,9 @@ pub struct Opened {
     pub camera: Controller,
 }
 
-/// 打开一个世界：建地形、`Level`（先装事件总线再读档）、生物、玩家；掉落物和放不下的东西放进 `ents`。
+/// 打开一个世界：建地形、`Level`（先装事件总线再读档）、生物、玩家、掉落物。
 /// `loaded` = None：不读写存档（基准、自测）。地形建不出来（没有官方 jar、设置不对）时说明原因，什么也不写。
-pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, dir: &str, ents: &mut crate::entities::World) -> Result<Opened, String> {
+pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, dir: &str) -> Result<Opened, String> {
     let loaded_or_new = loaded.is_some() || new.is_some();
     let (sv, saved, edits, old_regions, mut generated) = match loaded {
         Some(l) => (Some(l.save), l.world, l.edits, l.old_regions, l.generated),
@@ -148,9 +148,9 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     }
     if let Some(w) = &saved {
         for s in w.player.restore(&mut camera.game.inv, &cfg.hooks) {
-            ents.spawn_item(w.player.pos.into(), DVec3::ZERO, s, 10);
+            camera.game.drops.spawn_item(w.player.pos.into(), DVec3::ZERO, s, 10);
         }
-        w.restore_drops(ents);
+        w.restore_drops(&mut camera.game.drops);
     }
     let time = cfg.time.or(saved.as_ref().map(|w| w.time)).unwrap_or(if new.is_some() { 0.0 } else { 3000.0 });
     camera.game.time.set(time);
@@ -207,7 +207,7 @@ pub struct Info<'a> {
 }
 
 /// 保存世界：取好这次要写的内容，交给后台线程写（主线程只复制引用，不等磁盘）。
-pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, camera: &mut Controller, ents: &crate::entities::World, info: Info) {
+pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, camera: &mut Controller, info: Info) {
     {
         // 通用机械的网：缓冲写回各段再存
         let edit = crate::WorldEdit(streamer, lod);
@@ -216,7 +216,7 @@ pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, cam
     }
     let player = save::PlayerData::capture(&camera.game.player, &camera.game.inv);
     let level = save::LevelData::capture(&camera.game.lv, camera.game.spawn);
-    let mut data = save::WorldData::capture(info.name, info.seed, info.earth, camera.game.time.now(), player, ents, level, &camera.game.mobs, &camera.game.told);
+    let mut data = save::WorldData::capture(info.name, info.seed, info.earth, camera.game.time.now(), player, &camera.game.drops, level, &camera.game.mobs, &camera.game.told);
     data.set_terrain(streamer.terrain());
     data.bare = info.bare.to_vec();
     data.ess = camera.game.ess.clone();
@@ -237,9 +237,9 @@ fn fire_save(streamer: &mut Streamer, lod: &LodStreamer, camera: &mut Controller
 }
 
 /// 关闭世界：最后保存一次（有存档时），等后台线程写完。回到标题画面和在世界里退出游戏都调它。
-pub fn close(sv: &mut Option<save::Save>, streamer: &mut Streamer, lod: &LodStreamer, camera: &mut Controller, ents: &crate::entities::World, info: Info) {
+pub fn close(sv: &mut Option<save::Save>, streamer: &mut Streamer, lod: &LodStreamer, camera: &mut Controller, info: Info) {
     if let Some(s) = sv.as_mut() {
-        save(s, streamer, lod, camera, ents, info);
+        save(s, streamer, lod, camera, info);
     }
     if let Some(mut s) = sv.take() {
         s.finish();

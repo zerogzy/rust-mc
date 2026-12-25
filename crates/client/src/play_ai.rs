@@ -66,7 +66,7 @@ impl App {
         c.game.inv.selected = 0;
         c.game.player.set_mode(GameMode::Survival);
         c.game.player.flying = false;
-        self.fx.world.items.clear();
+        self.camera.game.drops.list.clear();
         self.ai_play = Some(AiPlay { chase, kind, id: 0, from: DVec3::ZERO, before: 0.0, step: 0, next: 0, start: 0, swung: 0, last: u64::MAX, shot: false, errors });
     }
 

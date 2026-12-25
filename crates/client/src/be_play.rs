@@ -69,7 +69,7 @@ impl App {
         c.game.player.flying = true;
         c.game.inv.items = [None; 36];
         c.game.inv.offhand = None;
-        self.fx.world.items.clear();
+        c.game.drops.list.clear();
         for (i, (n, k)) in [(COUNTER, 16), ("cobblestone", 5), ("iron_axe", 1)].into_iter().enumerate() {
             c.game.inv.items[i] = sim::item::Stack::named(n, k);
             if c.game.inv.items[i].is_none() {
@@ -252,7 +252,7 @@ impl App {
                     }
                 }
             }
-            for it in &self.fx.world.items {
+            for it in &self.camera.game.drops.list {
                 println!("柜台试玩 掉落 {} ×{} 在 ({:.1},{:.1},{:.1})", r.full_id(it.stack.id), it.stack.count, it.pos.x, it.pos.y, it.pos.z);
             }
             println!("柜台试玩 做完 {} 步（共 {} 步），出错 {} 处", p.at.min(p.script.len()), p.script.len(), p.errors);

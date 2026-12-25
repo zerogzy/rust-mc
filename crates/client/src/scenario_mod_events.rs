@@ -1130,7 +1130,6 @@ mod level_events {
     /// 丢掉时先等存档线程写完（释放世界目录的锁），再删掉整个根目录；断言失败时也删。
     struct Rig {
         o: Option<Opened>,
-        ents: crate::entities::World,
         hooks: Arc<Hooks>,
         pools: Arc<jobs::Pools>,
         options: Options,
@@ -1145,7 +1144,7 @@ mod level_events {
             let hooks = Arc::new(build(mods, &Env { rules_dir: rules.path().to_path_buf() }).unwrap_or_else(|e| panic!("测试模组应通过启动检查：{e}")));
             let topo = jobs::Topology { performance: vec![0, 1, 2], efficiency: Vec::new(), detected: false };
             let pools = Arc::new(jobs::build_pools(&topo));
-            Self { o: None, ents: crate::entities::World::new(), hooks, pools, options: Options::default(), root: temp_root(tag), _rules: rules }
+            Self { o: None, hooks, pools, options: Options::default(), root: temp_root(tag), _rules: rules }
         }
 
         /// 新建一个世界并打开（超平坦、生存模式）。
@@ -1154,9 +1153,8 @@ mod level_events {
             let l = save::open(&self.root, NAME).unwrap_or_else(|e| panic!("建存档失败：{e}"));
             assert!(l.world.is_none(), "前提：新世界还没有 world.json");
             let new = NewWorld { name: NAME.into(), seed: 7, creative: false, earth: None, preset: None };
-            self.ents = crate::entities::World::new();
             let cfg = config(&self.root, &self.options, &self.pools, &self.hooks);
-            self.o = Some(session::open(&cfg, Some(l), Some(&new), NAME, &mut self.ents).expect("打开世界"));
+            self.o = Some(session::open(&cfg, Some(l), Some(&new), NAME).expect("打开世界"));
         }
 
         /// 读档打开之前保存过的世界。
@@ -1164,9 +1162,8 @@ mod level_events {
             assert!(self.o.is_none(), "已经有打开的世界");
             let l = save::open(&self.root, NAME).unwrap_or_else(|e| panic!("读存档失败：{e}"));
             assert!(l.world.is_some(), "前提：存档里应有 world.json");
-            self.ents = crate::entities::World::new();
             let cfg = config(&self.root, &self.options, &self.pools, &self.hooks);
-            self.o = Some(session::open(&cfg, Some(l), None, NAME, &mut self.ents).expect("打开世界"));
+            self.o = Some(session::open(&cfg, Some(l), None, NAME).expect("打开世界"));
         }
 
         fn opened(&mut self) -> &mut Opened {
@@ -1177,13 +1174,13 @@ mod level_events {
         fn save(&mut self) {
             let o = self.o.as_mut().expect("世界没打开");
             let sv = o.save.as_mut().expect("这个世界应读写存档");
-            session::save(sv, &mut o.streamer, &o.lod, &mut o.camera, &self.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+            session::save(sv, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
         }
 
         /// 关闭世界（`session::close`）：回到标题画面和在世界里退出游戏在 client 里都调它（design.md D8）。
         fn close(&mut self) {
             let mut o = self.o.take().expect("世界没打开");
-            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &self.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
         }
 
         /// 世界开着时读出存档里世界上的附件 `k`（没有时是默认值，照 `getData`）。
@@ -1338,7 +1335,7 @@ mod level_events {
             assert_eq!(g.opened().camera.game.lv.attachments.get(k).copied(), Some(1), "前提：加载事件交的命令应执行，打开后世界的 rmc_test_a:counter 是 1");
             // 和 `Rig::close` 一样调 `session::close`，但留下世界，关闭以后还能看内存里的 Level
             let mut o = g.o.take().expect("世界没打开");
-            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &g.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
             assert_eq!(count(UNLOAD), 1, "前提：世界卸载事件应触发 1 次：{:?}", log());
             assert_eq!(o.camera.game.lv.attachments.get(k).copied(), Some(1), "卸载事件交的命令不应执行，关闭后世界的 rmc_test_a:counter 应还是 1");
             drop(o);

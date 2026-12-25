@@ -830,7 +830,7 @@ impl App {
             for k in 0..3 {
                 let p = if mode == "scene" { glam::DVec3::new(0.5, 64.0, 0.5) } else { p };
                 let at = glam::DVec3::new(p.x - 0.6 + k as f64 * 0.6, p.y + 1.0, p.z + 2.5);
-                self.fx.world.spawn_item(at, glam::DVec3::ZERO, Stack::new(world::GRASS, 1 + k * 20), 40);
+                self.camera.game.drops.spawn_item(at, glam::DVec3::ZERO, Stack::new(world::GRASS, 1 + k * 20), 40);
             }
             self.fx.world.destroy_particles(glam::IVec3::new(p.x.floor() as i32 + 2, p.y.floor() as i32, p.z.floor() as i32 + 3), world::STONE);
             match mode.as_str() {
@@ -1263,7 +1263,7 @@ impl App {
                 // 会打人的生物试玩（mod-entity-ai 5.4）：ai-play:<chase|guard>
                 m if m.starts_with("ai-play:") => self.ai_play_start(&m["ai-play:".len()..]),
                 // 原版地形（vanilla-terrain 4.4，见 terrain_view.rs）：进世界时已经站好
-                m if m.starts_with("terrain:") => self.fx.world.items.clear(), // 只看地形，不要上面撒的掉落物
+                m if m.starts_with("terrain:") => self.camera.game.drops.list.clear(), // 只看地形，不要上面撒的掉落物
                 "terrain-play:vanilla" => self.terrain_play_start(),
                 // 地物试玩（mod-worldgen 6.1）：worldgen:<ore|pillar>
                 m if m.starts_with("worldgen:") => self.worldgen_play_start(&m["worldgen:".len()..]),
@@ -1717,7 +1717,7 @@ impl App {
             let target = glam::DVec3::new(pp.x, pp.y + p.eye_height_target() as f64 / 2.0, pp.z);
             let q = glam::Quat::from_euler(glam::EulerRot::YXZ, std::f32::consts::PI - p.y_rot.to_radians(), -p.x_rot.to_radians(), 0.0);
             let st = &self.streamer;
-            self.fx.world.emit(&mut entities, cam_pos, pt, q, target, |x, y, z| st.light_at(x, y, z));
+            self.fx.world.emit(&self.camera.game.drops.list, &mut entities, cam_pos, pt, q, target, |x, y, z| st.light_at(x, y, z));
             if let Some(g) = self.gui.as_mut() {
                 let view = WorldView(st);
                 live::emit(&mut entities, &self.camera.game.lv, &self.fx.lids, &self.fx.home, g, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, self.camera.game.seat.map(|s| {
@@ -2086,7 +2086,7 @@ impl App {
             if on("drop") {
                 for (k, n) in [name, "ammo556", "grenade", "acog", "ak47", "printer"].into_iter().enumerate() {
                     let at = c.game.player.pos + glam::DVec3::new(k as f64 * 0.9 - 2.2, 0.3, 2.4);
-                    self.fx.world.spawn_item(at, glam::DVec3::ZERO, item(n), 3000);
+                    c.game.drops.spawn_item(at, glam::DVec3::ZERO, item(n), 3000);
                 }
             }
             self.edit_test.3 = Some(Instant::now());
@@ -2510,7 +2510,7 @@ impl App {
         // 通用准备给的副手基岩、地上的草方块掉落都清掉：主手不管时右键会改用副手，掉落物会混进打印
         c.game.inv.items = [None; 36];
         c.game.inv.offhand = None;
-        self.fx.world.items.clear();
+        c.game.drops.list.clear();
         for (i, n) in ["mcwwindows:oak_window2", "mcwwindows:oak_window", "mcwwindows:oak_blinds", "mcwwindows:oak_shutter", "mcwwindows:red_curtain", "mcwwindows:end_brick_gothic", "iron_axe"].into_iter().enumerate() {
             c.game.inv.items[i] = sim::item::Stack::named(n, 16);
             if c.game.inv.items[i].is_none() {
@@ -2626,7 +2626,7 @@ impl App {
                     }
                 }
             }
-            for it in &self.fx.world.items {
+            for it in &self.camera.game.drops.list {
                 println!("窗户试玩 掉落 {} ×{} 在 ({:.1},{:.1},{:.1})", r.full_id(it.stack.id), it.stack.count, it.pos.x, it.pos.y, it.pos.z);
             }
             println!("窗户试玩 做完 {} 步（共 {} 步），模式 {:?}，出错 {} 处（方块只写和默认值不同的属性）", p.at, p.script.len(), self.camera.game.player.mode, p.errors);
@@ -3825,7 +3825,7 @@ impl App {
         });
         for (k, n) in ["iron_ingot", "copper_ingot", "gold_ingot"].into_iter().enumerate() {
             if let Some(it) = sim::item::Stack::named(n, 1) {
-                self.fx.world.spawn_item(glam::DVec3::new(24.4 + k as f64 * 1.3, Y as f64 + 0.2, 20.5), glam::DVec3::ZERO, it, 10);
+                self.camera.game.drops.spawn_item(glam::DVec3::new(24.4 + k as f64 * 1.3, Y as f64 + 0.2, 20.5), glam::DVec3::ZERO, it, 10);
             }
         }
         let c = &mut self.camera;
@@ -4414,7 +4414,7 @@ impl App {
         c.game.inv.selected = 0;
         for (k, n) in ores.iter().enumerate() {
             if let Some(s) = st(n) {
-                self.fx.world.spawn_item(DVec3::new(-5.5 + k as f64 * 0.9, 64.1, 1.6), DVec3::ZERO, s, 400);
+                c.game.drops.spawn_item(DVec3::new(-5.5 + k as f64 * 0.9, 64.1, 1.6), DVec3::ZERO, s, 400);
             }
         }
         match what {
@@ -5030,7 +5030,7 @@ impl App {
         let Some(sv) = self.save.as_mut() else { return };
         self.last_save = Instant::now();
         let info = session::Info { name: &self.world_name, seed: self.seed, earth: self.earth, bare: &self.bare };
-        session::save(sv, &mut self.streamer, &self.lod, &mut self.camera, &self.fx.world, info);
+        session::save(sv, &mut self.streamer, &self.lod, &mut self.camera, info);
     }
 
     fn status(&self) -> String {
@@ -5094,7 +5094,7 @@ impl App {
             time: self.args.time,
             hooks: hooks::shared(),
         };
-        let o = session::open(&cfg, loaded, new.as_ref(), dir, &mut self.fx.world)?;
+        let o = session::open(&cfg, loaded, new.as_ref(), dir)?;
         let sv = o.save;
         (self.seed, self.world_name, self.earth, self.bare) = (o.seed, o.name, o.earth, o.bare);
         self.tint = tint::ClimateTint::new(&o.terrain);
@@ -5146,7 +5146,7 @@ impl App {
             return;
         }
         let info = session::Info { name: &self.world_name, seed: self.seed, earth: self.earth, bare: &self.bare };
-        session::close(&mut self.save, &mut self.streamer, &self.lod, &mut self.camera, &self.fx.world, info);
+        session::close(&mut self.save, &mut self.streamer, &self.lod, &mut self.camera, info);
     }
 
     /// 存好并退出世界，回标题画面。
@@ -5529,7 +5529,7 @@ impl App {
                 let n = if self.ctrl { u8::MAX } else { 1 };
                 // 丢出事件（mod-interaction-events D7）在 hooks::toss 里
                 let c = &mut self.camera;
-                if hooks::drop_held(&mut self.fx.world, &mut c.game.lv, &WorldEdit(&mut self.streamer, &self.lod), &c.game.player, &mut c.game.inv, n) {
+                if hooks::drop_held(&mut c.game.drops, &mut c.game.lv, &WorldEdit(&mut self.streamer, &self.lod), &c.game.player, &mut c.game.inv, n) {
                     c.hands.swing.start();
                 }
             }
@@ -5853,9 +5853,9 @@ impl App {
                 Out::Sound(n) => self.fx.sounds.play(options::SND_PLAYER, n, None, 1.0, 1.0),
                 Out::Throw(s) => {
                     let c = &mut self.camera;
-                    hooks::toss(&mut self.fx.world, &mut c.game.lv, &WorldEdit(&mut self.streamer, &self.lod), &c.game.player, &c.game.inv, s);
+                    hooks::toss(&mut c.game.drops, &mut c.game.lv, &WorldEdit(&mut self.streamer, &self.lod), &c.game.player, &c.game.inv, s);
                 }
-                Out::Spill(p, s) => self.fx.world.spawn_item(p.as_dvec3() + glam::DVec3::new(0.5, 1.25, 0.5), glam::DVec3::ZERO, s, 10),
+                Out::Spill(p, s) => self.camera.game.drops.spawn_item(p.as_dvec3() + glam::DVec3::new(0.5, 1.25, 0.5), glam::DVec3::ZERO, s, 10),
                 Out::Craft(p, on) => {
                     let now = self.camera.guns.now;
                     self.camera.guns.printers.craft(p, now, on);
@@ -6420,7 +6420,7 @@ impl App {
                 }
                 gui::screen::Action::Throw(st) => {
                     let c = &mut self.camera;
-                    hooks::toss(&mut self.fx.world, &mut c.game.lv, &WorldEdit(&mut self.streamer, &self.lod), &c.game.player, &c.game.inv, st);
+                    hooks::toss(&mut c.game.drops, &mut c.game.lv, &WorldEdit(&mut self.streamer, &self.lod), &c.game.player, &c.game.inv, st);
                 }
                 gui::screen::Action::Click => self.fx.sounds.click(),
                 gui::screen::Action::Sound(n) => self.fx.sounds.play(options::SND_PLAYER, n, None, 0.5, 1.0),

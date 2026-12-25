@@ -88,7 +88,7 @@ impl App {
         }
         list.push(([0, 66, -7], r.default_of("glass").unwrap_or(AIR))); // 垫脚，机位不会掉下去
         self.streamer.set_blocks(&list);
-        self.fx.world.items.clear(); // 测试世界开局撒在地上的
+        self.camera.game.drops.list.clear(); // 测试世界开局撒在地上的
         let c = &mut self.camera;
         c.game.player.set_mode(GameMode::Creative);
         c.game.player.flying = true;
@@ -97,7 +97,7 @@ impl App {
 
     pub(crate) fn fluid_play_start(&mut self, step: &str) {
         let mut errors = 0;
-        self.fx.world.items.clear();
+        self.camera.game.drops.list.clear();
         let c = &mut self.camera;
         c.game.player.set_mode(GameMode::Survival);
         c.game.player.flying = false;

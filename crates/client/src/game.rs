@@ -2,10 +2,12 @@
 //!
 //! 本地的那一半（相机、按键、手的动画、待打开的界面）在 `camera::Controller`，它拿着一个 `Game`。
 
+pub mod drops;
 pub mod time;
 
 use glam::{DVec3, IVec3};
 use sim::player::{GameMode, Player};
+pub use drops::Drops;
 pub use time::Time;
 
 /// 一刻多少秒。
@@ -19,6 +21,8 @@ pub struct Game {
     /// 世界里自己会动的东西：红石、水、庄稼、箱子里的东西……
     pub lv: sim::level::Level,
     pub mobs: sim::mob::Mobs,
+    /// 掉落物。
+    pub drops: Drops,
     pub time: Time,
     /// 白天、夜里时间走多快（百分比，BetterDays；从设置抄来）。
     pub day_speed: [i32; 2],
@@ -67,6 +71,7 @@ impl Game {
             inv: Default::default(),
             lv: sim::level::Level::new(1),
             mobs: sim::mob::Mobs::new(1),
+            drops: Drops::new(),
             time: Time::new(0.0),
             day_speed: [100; 2],
             ticks: 0,

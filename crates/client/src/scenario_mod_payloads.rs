@@ -70,7 +70,6 @@ fn config<'a>(root: &'a Path, options: &'a Options, pools: &Arc<jobs::Pools>, ho
 /// 丢掉时先等存档线程写完（释放世界目录的锁），再删掉整个根目录；断言失败时也删。
 struct Rig {
     o: Option<Opened>,
-    ents: crate::entities::World,
     hooks: Arc<Hooks>,
     pools: Arc<jobs::Pools>,
     options: Options,
@@ -85,7 +84,7 @@ impl Rig {
         let hooks = Arc::new(build(mods, &Env { rules_dir: rules.path().to_path_buf() }).unwrap_or_else(|e| panic!("测试模组应通过启动检查：{e}")));
         let topo = jobs::Topology { performance: vec![0, 1, 2], efficiency: Vec::new(), detected: false };
         let pools = Arc::new(jobs::build_pools(&topo));
-        Self { o: None, ents: crate::entities::World::new(), hooks, pools, options: Options::default(), root: temp_root(tag), _rules: rules }
+        Self { o: None, hooks, pools, options: Options::default(), root: temp_root(tag), _rules: rules }
     }
 
     /// 新建名叫 `name` 的世界并打开（超平坦、生存模式）。
@@ -94,15 +93,14 @@ impl Rig {
         let l = save::open(&self.root, name).unwrap_or_else(|e| panic!("建存档失败：{e}"));
         assert!(l.world.is_none(), "前提：新世界 {name} 还没有 world.json");
         let new = NewWorld { name: name.into(), seed: 7, creative: false, earth: None, preset: None };
-        self.ents = crate::entities::World::new();
         let cfg = config(&self.root, &self.options, &self.pools, &self.hooks);
-        self.o = Some(session::open(&cfg, Some(l), Some(&new), name, &mut self.ents).expect("打开世界"));
+        self.o = Some(session::open(&cfg, Some(l), Some(&new), name).expect("打开世界"));
     }
 
     /// 退出世界（`session::close`）：回到标题画面和在世界里退出游戏在 client 里都调它。
     fn close(&mut self) {
         let mut o = self.o.take().expect("世界没打开");
-        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &self.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
     }
 
     /// 世界推进 1 刻：照 `Controller::frame` 每刻里的先后，先送达消息（`hooks::payload_tick`），再走玩家每刻事件。

@@ -2,7 +2,7 @@
 //! 原版每张卡把冷却时刻写在物品数据里；这里放在内存（不存档），重进游戏冷却从头算。
 
 use super::Where;
-use crate::entities::ItemEntity;
+use crate::game::drops::ItemEntity;
 use crate::inventory::{Inventory, Slot, Stack};
 use sim::backpack::{self as bp, Active, Kind, flag, num};
 use sim::level::Level;

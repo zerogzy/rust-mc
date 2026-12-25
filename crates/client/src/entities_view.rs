@@ -78,7 +78,7 @@ impl App {
         let c = &mut self.camera;
         c.game.inv.items = [None; 36];
         c.game.inv.offhand = None;
-        self.fx.world.items.clear();
+        c.game.drops.list.clear();
         let give: &[(&str, u8)] = match mode {
             "tab" | "egg" => &[("waddles:adelie_penguin_spawn_egg", 2)],
             "tempt" => &[("cod", 8)],
@@ -279,8 +279,8 @@ impl App {
             ("hit", 4) => {
                 // 正在倒下时截图；掉落物这时已经掉出来了
                 let r = world::blocks::reg();
-                p.note.push(format!("地上的掉落物 {} 个：{:?}", self.fx.world.items.len(), self.fx.world.items.iter().map(|it| r.full_id(it.stack.id)).collect::<Vec<_>>()));
-                if !self.fx.world.items.is_empty() {
+                p.note.push(format!("地上的掉落物 {} 个：{:?}", self.camera.game.drops.list.len(), self.camera.game.drops.list.iter().map(|it| r.full_id(it.stack.id)).collect::<Vec<_>>()));
+                if !self.camera.game.drops.list.is_empty() {
                     eprintln!("企鹅试玩：企鹅死了不该掉东西");
                     p.errors += 1;
                 }

@@ -10,7 +10,8 @@ use sim::place::{facing_of, vec};
 use world::blocks::{Support, flag, reg};
 use world::{AIR, BlockId};
 
-use crate::entities::{HONEY_HANG, Kind, Rng, World};
+use crate::entities::{HONEY_HANG, Kind, World};
+use crate::game::drops::Rng;
 use crate::interact::EditWorld;
 use crate::options::{SND_AMBIENT, SND_BLOCK, SND_WEATHER};
 use crate::sound::Sounds;

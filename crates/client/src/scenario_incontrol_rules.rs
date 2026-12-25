@@ -368,7 +368,6 @@ mod reopen {
 
     struct World {
         o: Option<Opened>,
-        ents: crate::entities::World,
         hooks: Arc<Hooks>,
         pools: Arc<jobs::Pools>,
         options: Options,
@@ -381,7 +380,7 @@ mod reopen {
             let (rules, hooks) = rules("effects.json", EFFECT_RULE);
             let topo = jobs::Topology { performance: vec![0, 1, 2], efficiency: Vec::new(), detected: false };
             let pools = Arc::new(jobs::build_pools(&topo));
-            Self { o: None, ents: crate::entities::World::new(), hooks, pools, options: Options::default(), root: temp_root(tag), _rules: rules }
+            Self { o: None, hooks, pools, options: Options::default(), root: temp_root(tag), _rules: rules }
         }
 
         /// 新建一个世界并打开（超平坦、生存模式）。
@@ -390,9 +389,8 @@ mod reopen {
             let l = save::open(&self.root, NAME).unwrap_or_else(|e| panic!("建存档失败：{e}"));
             assert!(l.world.is_none(), "前提：新世界还没有 world.json");
             let new = NewWorld { name: NAME.into(), seed: 7, creative: false, earth: None, preset: None };
-            self.ents = crate::entities::World::new();
             let cfg = config(&self.root, &self.options, &self.pools, &self.hooks);
-            self.o = Some(session::open(&cfg, Some(l), Some(&new), NAME, &mut self.ents).expect("打开世界"));
+            self.o = Some(session::open(&cfg, Some(l), Some(&new), NAME).expect("打开世界"));
         }
 
         /// 读档打开之前保存过的世界。
@@ -400,20 +398,19 @@ mod reopen {
             assert!(self.o.is_none(), "已经有打开的世界");
             let l = save::open(&self.root, NAME).unwrap_or_else(|e| panic!("读存档失败：{e}"));
             assert!(l.world.is_some(), "前提：存档里应有 world.json");
-            self.ents = crate::entities::World::new();
             let cfg = config(&self.root, &self.options, &self.pools, &self.hooks);
-            self.o = Some(session::open(&cfg, Some(l), None, NAME, &mut self.ents).expect("打开世界"));
+            self.o = Some(session::open(&cfg, Some(l), None, NAME).expect("打开世界"));
         }
 
         fn save(&mut self) {
             let o = self.o.as_mut().expect("世界没打开");
             let sv = o.save.as_mut().expect("这个世界应读写存档");
-            session::save(sv, &mut o.streamer, &o.lod, &mut o.camera, &self.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+            session::save(sv, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
         }
 
         fn close(&mut self) {
             let mut o = self.o.take().expect("世界没打开");
-            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &self.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
         }
 
         /// 走一刻玩家每刻事件（client 每刻的真实路径），返回之后物品栏里的钻石数。

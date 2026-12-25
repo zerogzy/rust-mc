@@ -12,7 +12,6 @@
 //! - 期望值一律来自规格。
 
 use crate::camera::Controller;
-use crate::entities::World as Entities;
 use crate::gui::Gui;
 use crate::gui::atlas::Rect;
 use crate::gui::canvas::Canvas;
@@ -356,7 +355,7 @@ fn 中性的排下面() {
 
 /// 把玩家和生物写进 `root/w`，走真的存盘。
 fn write_world(root: &Path, p: &Player, mobs: &Mobs) {
-    let world = WorldData::capture("rmc-test", 7, None, 0.0, PlayerData::capture(p, &Inventory::default()), &Entities::new(), Default::default(), mobs, &Default::default());
+    let world = WorldData::capture("rmc-test", 7, None, 0.0, PlayerData::capture(p, &Inventory::default()), &crate::game::Drops::new(), Default::default(), mobs, &Default::default());
     save::testkit::write(root, "w", &Default::default(), world).expect("存档应写成");
 }
 

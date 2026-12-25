@@ -11,7 +11,8 @@ use world::visual::{Look, visuals};
 use world::{AIR, BlockId};
 
 use crate::blockitem::{self, Verts};
-use crate::entities::{Rng, SPRITES};
+use crate::entities::SPRITES;
+use crate::game::drops::Rng;
 
 /// 阵风有多大 0..1（和 foliage.inc 的 wave 同一个式子，草弯下去的时候落叶也被吹走）。
 pub fn gust(x: f64, z: f64, t: f32) -> f32 {

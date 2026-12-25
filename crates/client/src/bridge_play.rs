@@ -79,7 +79,7 @@ impl App {
         c.game.player.flying = true;
         c.game.inv.items = [None; 36];
         c.game.inv.offhand = None;
-        self.fx.world.items.clear();
+        c.game.drops.list.clear();
         let mut errors = 0;
         for (i, n) in items.iter().enumerate() {
             c.game.inv.items[i] = Stack::named(n, 1);
@@ -319,7 +319,7 @@ impl App {
                 }
             }
         }
-        for it in &self.fx.world.items {
+        for it in &self.camera.game.drops.list {
             println!("兼容桥试玩 掉落 {} ×{}", r.full_id(it.stack.id), it.stack.count);
         }
         if view.is_none() {

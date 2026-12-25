@@ -79,7 +79,7 @@ fn save_game(g: &Game, root: &Path, name: &str) {
 
 /// 保存一个 `Level` 和玩家。
 fn save_level(lv: &Level, p: &Player, edits: &HashMap<(i32, i32), Arc<world::stream::ColumnEdits>>, root: &Path, name: &str) {
-    let world = WorldData::capture("rmc-test", 7, None, 0.0, PlayerData::capture(p, &Inventory::default()), &crate::entities::World::new(), LevelData::capture(lv, None), &sim::mob::Mobs::new(7), &Default::default());
+    let world = WorldData::capture("rmc-test", 7, None, 0.0, PlayerData::capture(p, &Inventory::default()), &crate::game::Drops::new(), LevelData::capture(lv, None), &sim::mob::Mobs::new(7), &Default::default());
     testkit::write(root, name, edits, world).unwrap_or_else(|e| panic!("保存失败：{e}"));
 }
 

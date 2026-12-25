@@ -54,7 +54,7 @@ fn planks() -> BlockId {
 impl App {
     /// 进了世界以后调一次。
     pub(crate) fn terrain_play_start(&mut self) {
-        self.fx.world.items.clear();
+        self.camera.game.drops.list.clear();
         let c = &mut self.camera;
         c.game.player.set_mode(GameMode::Creative);
         c.game.player.flying = false;

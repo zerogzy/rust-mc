@@ -71,7 +71,7 @@ impl Fx {
     }
 
     /// 世界里自己发生的事：声音、粒子、掉落物、推人。w = 世界（玩家受伤事件的上下文用）。
-    pub fn level(&mut self, lv: &mut Level, p: &mut Player, w: &dyn sim::level::View) {
+    pub fn level(&mut self, lv: &mut Level, p: &mut Player, drops: &mut crate::game::Drops, w: &dyn sim::level::View) {
         for e in std::mem::take(&mut lv.events) {
             match e {
                 Lv::Broke { pos, id } => {
@@ -79,9 +79,9 @@ impl Fx {
                     self.block_sound(SND_BLOCK, id, 0, center(pos), |v| (v + 1.0) / 2.0, 0.8);
                     self.world.destroy_particles(pos, id);
                 }
-                Lv::Pop { pos, stack } => self.world.pop_resource(pos, stack),
-                Lv::Throw { pos, vel, stack } => self.world.spawn_item(pos, vel, stack, 10),
-                Lv::Scatter { pos, stack } => self.world.scatter_from(pos, stack),
+                Lv::Pop { pos, stack } => drops.pop_resource(pos, stack),
+                Lv::Throw { pos, vel, stack } => drops.spawn_item(pos, vel, stack, 10),
+                Lv::Scatter { pos, stack } => drops.scatter_from(pos, stack),
                 Lv::Sound { pos, name, volume, pitch } => self.sounds.play(if name.starts_with("entity.lightning") { SND_WEATHER } else { SND_BLOCK }, &name, Some(pos.as_vec3()), volume, pitch),
                 Lv::Rouse { .. } => {}
                 // 挥手命令（mod-interaction-events D10）：camera 在这之前已经交给 hooks::swing_cmds
@@ -187,7 +187,7 @@ impl Fx {
                 Lv::Flip { pos, i } => self.home.flip(pos, i),
                 Lv::Tap { pos } => self.home.tap(pos),
                 Lv::Swallow { min, max } => {
-                    let gone = self.world.items.extract_if(.., |i| i.picked.is_none() && i.pos.cmpge(min).all() && i.pos.cmplt(max).all());
+                    let gone = drops.list.extract_if(.., |i| i.picked.is_none() && i.pos.cmpge(min).all() && i.pos.cmplt(max).all());
                     self.home.flushed.extend(gone.map(|i| crate::home::Flushed { pos: i.pos, stack: i.stack, age: 0 }));
                 }
                 // 动物的那几样在 Controller::hear 里已经挑走了

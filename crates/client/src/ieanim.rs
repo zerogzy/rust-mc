@@ -89,7 +89,7 @@ pub fn tick(lv: &Level, get: impl Fn(IVec3) -> BlockId, out: &mut World, snd: &m
         }
         if k == Kind::Tech {
             use sim::tech::Tk;
-            let rf = |r: &mut crate::entities::Rng| r.f() as f64;
+            let rf = |r: &mut crate::game::drops::Rng| r.f() as f64;
             match sim::tech::tk(id) {
                 // GasGeneratorTileEntity.tickClient：在发电每 4 刻从侧面排气口冒烟（十分之一是大烟）
                 Tk::GasGen if t.v[2] != 0 && lv.time % 4 == 0 => {

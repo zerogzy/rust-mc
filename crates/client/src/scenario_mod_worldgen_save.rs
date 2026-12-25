@@ -91,7 +91,6 @@ fn around(c: Col) -> Vec<Col> {
 /// 丢掉时先等存档线程写完（释放世界目录的锁），再删掉整个根目录；断言失败时也删。
 struct Rig {
     o: Option<Opened>,
-    ents: crate::entities::World,
     hooks: Arc<sim::hooks::Hooks>,
     pools: Arc<jobs::Pools>,
     options: Options,
@@ -105,7 +104,7 @@ impl Rig {
         let hooks = Arc::new(sim::hooks::build(&[], &sim::hooks::Env { rules_dir: rules.path().to_path_buf() }).unwrap_or_else(|e| panic!("建事件总线失败：{e}")));
         let topo = jobs::Topology { performance: vec![0, 1, 2], efficiency: Vec::new(), detected: false };
         let pools = Arc::new(jobs::build_pools(&topo));
-        Self { o: None, ents: crate::entities::World::new(), hooks, pools, options: Options::default(), root: temp_root(tag), _rules: rules }
+        Self { o: None, hooks, pools, options: Options::default(), root: temp_root(tag), _rules: rules }
     }
 
     /// 打开世界，地物表是 `table`（None = 没装带地物的模组）。`fresh`：这是新建的世界。
@@ -115,7 +114,6 @@ impl Rig {
         let l = save::open(&self.root, WORLD).unwrap_or_else(|e| panic!("世界应能打开：{e}"));
         assert_eq!(l.world.is_none(), fresh, "前提：只有新世界还没有 world.json");
         let new = fresh.then(|| NewWorld { name: WORLD.into(), seed: 7, creative: true, earth: Some(EarthData::new(46.5, 8.0)), preset: None });
-        self.ents = crate::entities::World::new();
         let cfg = Config {
             root: &self.root,
             view: 2,
@@ -131,7 +129,7 @@ impl Rig {
             time: None,
             hooks: self.hooks.clone(),
         };
-        let o = session::open(&cfg, Some(l), new.as_ref(), WORLD, &mut self.ents).expect("打开世界");
+        let o = session::open(&cfg, Some(l), new.as_ref(), WORLD).expect("打开世界");
         assert!(o.earth.is_some(), "前提：打开的应是真实地球世界");
         assert!(o.save.is_some(), "前提：这个世界应读写存档");
         self.o = Some(o);
@@ -140,7 +138,7 @@ impl Rig {
     /// 保存关闭（`session::close`：等写盘线程写完）。
     fn close(&mut self) {
         let mut o = self.o.take().expect("世界没打开");
-        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &self.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
     }
 
     /// 镜头放在 `center` 这一列，等 `want` 里的列都生成好，按 `want` 的次序返回。
