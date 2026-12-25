@@ -2,6 +2,7 @@
 //!
 //! 玩家物理每秒 20 次（`sim::player`），渲染时在两刻之间插值；鼠标转向每帧立即生效（和原版一样）。
 
+use crate::curio::Worn;
 use glam::{DVec3, EulerRot, IVec3, Mat4, Quat, Vec3};
 use sim::collide::{Blocks, raycast};
 use sim::player::{GameMode, Keys, Options};
@@ -325,18 +326,19 @@ impl Controller {
                 self.game.lv.clock = self.game.time.now().floor() as i64;
                 self.game.mobs.take_census(&mut self.game.lv);
                 if !alive {
-                    self.interact.stop_eating(&mut self.game.player);
+                    self.game.hands_on.stop_eating(&mut self.game.player);
                 } else if self.game.sleep.is_none() {
                     let env = self.game.mob_env();
                     let shift = self.keys.shift && self.game.ride.is_none() && self.game.seat.is_none();
                     self.eff_clicks_tick(shift, w);
                     let mut b = crate::interact::Beasts { mobs: &mut self.game.mobs, env, ride: self.game.ride };
-                    self.interact.tick(&mut self.game.player, shift, &mut self.game.inv, w, &mut self.game.lv, &mut b);
+                    self.interact.tick(&mut self.game.hands_on, &mut self.game.player, shift, &mut self.game.inv, w, &mut self.game.lv, &mut b);
                 }
-                crate::gui::PULL.store(self.interact.pull, std::sync::atomic::Ordering::Relaxed);
-                crate::gui::BITE.store(self.interact.bite, std::sync::atomic::Ordering::Relaxed);
+                crate::gui::PULL.store(self.game.hands_on.pull, std::sync::atomic::Ordering::Relaxed);
+                crate::gui::BITE.store(self.game.hands_on.bite, std::sync::atomic::Ordering::Relaxed);
                 self.eff_preview(w);
-                for e in std::mem::take(&mut self.interact.events) {
+                for e in std::mem::take(&mut self.game.hands_on.events) {
+                    self.game.hands_event(&e, w);
                     match e {
                         crate::interact::Event::Swing => self.hands.swing.start(),
                         crate::interact::Event::ItemUsed => self.hands.item_used(),
@@ -348,17 +350,8 @@ impl Controller {
                         crate::interact::Event::Pocket(id) => self.pocket = Some(id),
                         crate::interact::Event::Survey(t) => self.survey = Some(t),
                         crate::interact::Event::Projector(off) => self.projector = Some(off),
-                        crate::interact::Event::Sit(s) => (self.game.seat, self.game.ride) = (Some(s), None),
-                        crate::interact::Event::Bed(head) => {
-                            (self.game.ride, self.game.seat) = (None, None);
-                            self.lie_down(head, w);
-                        }
-                        crate::interact::Event::Ride(id) => (self.game.ride, self.game.seat) = (Some(id), None),
+                        crate::interact::Event::Bed(_) => self.take_out(),
                         crate::interact::Event::Say(k, ref a) => (self.say, self.say_args) = (Some(k), a.clone()),
-                        crate::interact::Event::Placed { pos, id } if sim::level::kind(id) == sim::level::Kind::Beehive => self.game.mobs.add_hive(pos),
-                        crate::interact::Event::Placed { pos, id } if sim::level::kind(id) == sim::level::Kind::Feeder => {
-                            self.game.mobs.feeders.insert(pos);
-                        }
                         _ => {}
                     }
                     if let crate::interact::Event::Happy = e {
@@ -370,11 +363,11 @@ impl Controller {
                     fx.event(&e);
                 }
                 // 受伤、死亡、重生事件（mod-interaction-events D6），排在玩家每刻事件之前
-                crate::hooks::life_tick(&mut self.game.life, &mut self.game.player, &mut self.game.inv, w, &mut self.game.lv, &mut self.interact.note);
+                crate::hooks::life_tick(&mut self.game.life, &mut self.game.player, &mut self.game.inv, w, &mut self.game.lv, &mut self.game.hands_on.note);
                 // 客户端发给服务端的消息（mod-interaction-events D12），也在玩家每刻事件之前
-                crate::hooks::payload_tick(&mut self.game.player, &mut self.game.inv, w, &mut self.game.lv, &mut self.interact.note);
+                crate::hooks::payload_tick(&mut self.game.player, &mut self.game.inv, w, &mut self.game.lv, &mut self.game.hands_on.note);
                 // 玩家每刻事件，再客户端每刻事件（mod-client-ui）
-                crate::modclient::after_tick(self.game.ticks, &mut self.game.player, &mut self.game.inv, w, &mut self.game.lv, &mut self.interact.note);
+                crate::modclient::after_tick(self.game.ticks, &mut self.game.player, &mut self.game.inv, w, &mut self.game.lv, &mut self.game.hands_on.note);
                 // 函数文件在世界更新之前（vanilla-commands D7）；命令改了时刻，这一刻余下的就按新的算
                 crate::vanilla_commands::tick(self, w);
                 crate::backpack::work::tick(&mut self.game.pack_work, self.game.ticks, &mut self.game.player, &mut self.game.inv, &mut self.game.lv, &mut self.game.drops.list);
@@ -389,7 +382,7 @@ impl Controller {
                 self.game.sit_tick(&*w, self.keys.shift);
                 self.world_tick(w, fx);
                 let aim = self.interact.hit().map(|h| h.pos);
-                let (before, ground) = self.game.body_tick(w, self.keys, &self.opts, alive, aim, &mut self.interact.note);
+                let (before, ground) = self.game.body_tick(w, self.keys, &self.opts, alive, aim);
                 {
                     let p = &mut self.game.player;
                     let jumped = ground && !p.on_ground && p.delta.y > 0.0;
@@ -407,12 +400,12 @@ impl Controller {
                 self.game.butcher_tick();
                 fx.loops(&self.game.player);
                 fx.after_move(&*w, &self.game.player, self.game.player.pos - before);
-                let shaking = self.interact.eating.filter(|e| !e.off && e.total() == crate::interact::SHAKE);
+                let shaking = self.game.hands_on.eating.filter(|e| !e.off && e.total() == crate::interact::SHAKE);
                 self.hands.shake = shaking.map(|e| e.total() - e.left);
-                self.hands.shaker = self.interact.eating.filter(|e| !e.off && e.total() == crate::interact::SHAKER).map(|e| e.total() - e.left);
-                self.hands.spear = self.interact.eating.filter(|e| !e.off && e.total() == crate::interact::MOLOTOV).map(|e| e.total() - e.left);
-                self.hands.eating = self.interact.eating.filter(|e| !e.off && !e.soap() && shaking.is_none() && self.hands.shaker.is_none() && self.hands.spear.is_none()).map(|e| (e.left, e.total()));
-                self.hands.scoping = self.interact.scoping.is_some();
+                self.hands.shaker = self.game.hands_on.eating.filter(|e| !e.off && e.total() == crate::interact::SHAKER).map(|e| e.total() - e.left);
+                self.hands.spear = self.game.hands_on.eating.filter(|e| !e.off && e.total() == crate::interact::MOLOTOV).map(|e| e.total() - e.left);
+                self.hands.eating = self.game.hands_on.eating.filter(|e| !e.off && !e.soap() && shaking.is_none() && self.hands.shaker.is_none() && self.hands.spear.is_none()).map(|e| (e.left, e.total()));
+                self.hands.scoping = self.game.hands_on.scoping.is_some();
                 self.hands.tick(&self.game.player, self.game.inv.selected_stack().map(|s| s.id), self.game.inv.selected_stack().map_or(0, |s| s.tag));
                 let grab = self.game.player.mode != GameMode::Spectator && self.game.player.alive();
                 fx.world.tick(&*w, &self.game.player, self.game.lv.time);
@@ -434,7 +427,7 @@ impl Controller {
             self.acc = 0.0; // 卡太久就不追了
         }
         self.pt = (self.acc / TICK) as f32;
-        crate::warborn::zoom(&mut self.scope_zoom, self.interact.scoping.is_some(), self.pt);
+        crate::warborn::zoom(&mut self.scope_zoom, self.game.hands_on.scoping.is_some(), self.pt);
         self.game.player.parkour_frame(self.pt);
         // ParCool HideInBlock：藏着时强制第三人称（背后）
         if self.game.player.pk.hiding() {
@@ -575,7 +568,7 @@ impl Controller {
     /// 世界走一刻：`Game` 先走、先结算，再照事件表放声音和粒子。
     fn world_tick(&mut self, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
         let aim = self.interact.hit().map(|h| h.pos);
-        if let Some(looks) = self.game.world_tick(w, self.keys.shift, aim, &mut self.interact.note) {
+        if let Some(looks) = self.game.world_tick(w, self.keys.shift, aim) {
             crate::home::cc::set_looks(looks);
         }
         // 处理器交出的挥手命令（mod-interaction-events D10）

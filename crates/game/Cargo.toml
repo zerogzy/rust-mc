@@ -1,0 +1,12 @@
+[package]
+name = "game"
+version.workspace = true
+edition.workspace = true
+
+# 不许有图形、声音、窗口、界面和 client（openspec 变更 game-crate）；tests/no_graphics.rs 守着
+[dependencies]
+serde.workspace = true
+glam.workspace = true
+world.workspace = true
+sim.workspace = true
+computer = { path = "../computer" }

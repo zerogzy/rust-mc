@@ -1,13 +1,59 @@
 //! 升级卡每刻干的活（各 UpgradeWrapper.tick）和捡东西时先进背包（IPickupResponseUpgrade）。
 //! 原版每张卡把冷却时刻写在物品数据里；这里放在内存（不存档），重进游戏冷却从头算。
 
-use super::Where;
-use crate::game::drops::ItemEntity;
+use crate::drops::ItemEntity;
 use crate::inventory::{Inventory, Slot, Stack};
+use glam::IVec3;
 use sim::backpack::{self as bp, Active, Kind, flag, num};
 use sim::level::Level;
 use sim::player::Player;
 use std::collections::HashMap;
+
+/// 打开着的背包在哪。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Where {
+    /// 物品栏第几格（0..9 快捷栏，含手上拿着的）。
+    Main(usize),
+    Off,
+    /// 胸甲栏。
+    Chest,
+    /// 饰品的背饰格。
+    Back,
+    /// 放在地上的。
+    Block(IVec3),
+}
+
+impl Where {
+    /// 身上那一格（地上的不在身上）。
+    pub fn slot<'a>(&self, inv: &'a mut Inventory) -> Option<&'a mut Slot> {
+        Some(match *self {
+            Where::Main(i) => &mut inv.items[i],
+            Where::Off => &mut inv.offhand,
+            Where::Chest => &mut inv.armor[2],
+            Where::Back => &mut inv.curios.slots[crate::curio::BACK],
+            Where::Block(_) => return None,
+        })
+    }
+
+    pub fn get(&self, inv: &Inventory) -> Slot {
+        match *self {
+            Where::Main(i) => inv.items[i],
+            Where::Off => inv.offhand,
+            Where::Chest => inv.armor[2],
+            Where::Back => inv.curios.slots[crate::curio::BACK],
+            Where::Block(_) => None,
+        }
+    }
+}
+
+/// 装满液体的容器是什么液体。
+pub fn bucket_fluid(id: world::BlockId) -> Option<&'static str> {
+    match sim::item::name(id) {
+        "water_bucket" => Some("water"),
+        "lava_bucket" => Some("lava"),
+        _ => None,
+    }
+}
 
 #[derive(Default)]
 pub struct Work {
@@ -294,7 +340,7 @@ fn tank(lv: &mut Level, a: &Active) -> u64 {
     let mut did = false;
     let bucket = Stack::named("bucket", 1);
     if let (Some(s), Some(b)) = (u.slots[0], bucket)
-        && let Some(fl) = super::tabs::bucket_fluid(s.id)
+        && let Some(fl) = bucket_fluid(s.id)
     {
         let amount = u.num(num::TANK);
         let out_ok = u.slots[2].is_none_or(|o| o.same(&b) && o.count < o.max());
@@ -464,7 +510,7 @@ pub fn swap_for_mob(inv: &mut Inventory, lv: &mut Level) {
         if u.flag(flag::NO_SWAP_WEAPON) || !u.filter.matches(&main, false) {
             continue;
         }
-        let dmg = |s: &Stack| crate::interact::weapon(s.name()).0;
+        let dmg = |s: &Stack| crate::access::weapon(s.name()).0;
         let mut axe: Option<(Option<(usize, usize)>, f32)> = main.name().ends_with("_axe").then_some((None, dmg(&main)));
         let mut sword: Option<(Option<(usize, usize)>, f32)> = None;
         for j in chain {

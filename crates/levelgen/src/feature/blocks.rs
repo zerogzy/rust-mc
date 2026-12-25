@@ -180,7 +180,13 @@ impl State {
     /// 默认状态不写属性，别的写全部属性。
     pub fn name(self) -> String {
         let def = self.block().def();
-        if self.0 == def.default {
+        if self.0 == def.default { def.name.into() } else { self.full_name() }
+    }
+
+    /// 总是写全部属性。对到别的方块表时用它：两边的默认值不一定一样（引擎的方块默认都不含水，原版的珊瑚默认含水）。
+    pub fn full_name(self) -> String {
+        let def = self.block().def();
+        if def.properties.is_empty() {
             return def.name.into();
         }
         let values: Vec<String> = def.properties.iter().map(|p| format!("{}={}", p.name, self.value(p))).collect();
@@ -195,8 +201,9 @@ impl State {
         BlockState::of(&self.name())
     }
 
+    /// 编号，从 0 起连着排。
     #[inline]
-    pub(crate) fn index(self) -> usize {
+    pub fn index(self) -> usize {
         self.0 as usize
     }
 
@@ -408,7 +415,7 @@ macro_rules! known {
 known! {
     air void_air water lava bedrock ice packed_ice blue_ice snow_block snow vine bamboo podzol pale_moss_carpet pale_hanging_moss
     kelp kelp_plant cave_vines cave_vines_plant creaking_heart cocoa bee_nest big_dripleaf big_dripleaf_stem
-    shelf_mushroom barrier
+    shelf_mushroom barrier stone
 }
 
 #[cfg(test)]

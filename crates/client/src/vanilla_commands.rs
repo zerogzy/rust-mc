@@ -14,20 +14,8 @@ use sim::mob::Mobs;
 use sim::place::Edits;
 use sim::player::Player;
 use std::collections::HashMap;
-use std::sync::Arc;
 use world::BlockId;
 use world::climate::Climate;
-
-/// 命令引擎，和命令要改、但不归玩家控制器管的东西：攒着，由 `App` 每帧取走。
-#[derive(Default)]
-pub struct State {
-    pub engine: Commands,
-    /// 当前语言的文字（`Gui::words`），每帧换成最新的。
-    pub words: Arc<HashMap<String, String>>,
-    /// 聊天栏要多出来的几行（文字、颜色）。
-    pub chat: Vec<(String, u32)>,
-    pub titles: Vec<TitleCmd>,
-}
 
 /// 玩家执行一行（不带 `/`）。`say`、`tellraw` 的话留在 [`State::chat`] 里。
 pub fn execute(cmd: &str, level: PermissionLevel, c: &mut Controller, w: &mut impl EditWorld) -> Outcome {

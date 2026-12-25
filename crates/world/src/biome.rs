@@ -110,11 +110,17 @@ impl Biome {
 }
 
 impl Biomes {
+    /// 这个位置冷得能积雪、结冰（`Biome.coldEnoughToSnow`）。
+    pub fn freezes(&self, b: BiomeKey, x: i32, y: i32, z: i32) -> bool {
+        self.map.get(&b).is_some_and(|b| b.climate.cold_enough_to_snow(x, y, z, self.sea_level))
+    }
+
     /// 从官方 jar 读。`extra` 是模组 jar 里的群系标签，加在原版的后面。
     pub fn open(jar: &Path, data: &WorldgenData, sea_level: i32, extra: &Tags) -> Result<Self, String> {
         let fail = |e: &dyn std::fmt::Display| format!("读不了 {}：{e}", jar.display());
-        let file = std::fs::File::open(jar).map_err(|e| fail(&e))?;
-        let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file)).map_err(|e| fail(&e))?;
+        // 先整个读进内存：在磁盘上一个个跳着读慢得多
+        let jar_bytes = std::fs::read(jar).map_err(|e| fail(&e))?;
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(jar_bytes)).map_err(|e| fail(&e))?;
         let names: Vec<String> = zip.file_names().filter(|n| n.ends_with(".json") && (n.starts_with(BIOMES) || n.starts_with(TAGS))).map(str::to_owned).collect();
         let (mut map, mut tags) = (HashMap::new(), Tags::new());
         for name in names {

@@ -26,22 +26,33 @@ fn kind(h: Heightmap) -> (usize, u8) {
 /// 装饰时会跟着方块变的高度图；`_WG` 两种停在地形铺好的时候，照原版。
 const LIVE: [(usize, u8); 4] = [(2, 1), (3, 2), (4, 4), (5, 8)];
 
-/// 一个区块的方块状态和高度图。
+/// 写到存着的一段外面时多放大这么多，免得一格一格地长。
+const GROW: i32 = 16;
+
+/// 一个区块的方块状态和高度图。只存从 `low` 起的 `rows` 层：再往下到世界底都是石头，再往上到世界顶都是空气。
 #[derive(Clone)]
 pub struct FeatureChunk {
     cx: i32,
     cz: i32,
+    /// 世界的高度范围，不是存着的那一段。
     min_y: i32,
     height: i32,
-    /// 下标 y + (x + z*16)*height。
+    low: i32,
+    rows: i32,
+    /// 下标 (y − low) + (x + z*16)*rows。
     blocks: Vec<State>,
     /// 每列第一个空格的 y，下标 高度图*256 + x + z*16。
     heights: Vec<i32>,
 }
 
 impl FeatureChunk {
-    /// 从铺好地表的地形来。方块表里没有的方块报错。
+    /// 从铺好地表的整个区块来。方块表里没有的方块报错。
     pub fn new(data: &FeatureData, chunk: &Chunk) -> Result<Self, Error> {
+        Self::from_band(data, chunk, chunk.min_y(), chunk.height())
+    }
+
+    /// 从地表上下一段（[`crate::ChunkGenerator::generate_band_with`]）来，世界的高度范围另外给：段以下当作石头，段以上当作空气。
+    pub fn from_band(data: &FeatureData, chunk: &Chunk, min_y: i32, height: i32) -> Result<Self, Error> {
         let mut known: Vec<(crate::BlockState, State)> = Vec::new();
         let mut last = (crate::BlockState::AIR, State::AIR);
         let mut blocks = Vec::with_capacity(256 * chunk.height() as usize);
@@ -61,7 +72,7 @@ impl FeatureChunk {
                 blocks.push(last.1);
             }
         }
-        Ok(Self::from_blocks(data, [chunk.cx, chunk.cz], chunk.min_y(), chunk.height(), blocks))
+        Ok(Self::from_blocks(data, [chunk.cx, chunk.cz], [min_y, height], [chunk.min_y(), chunk.height()], blocks))
     }
 
     /// 直接给方块状态：`block(x, y, z)`，x、z 是区块内的 0..16，y 是世界坐标。
@@ -72,19 +83,20 @@ impl FeatureChunk {
                 blocks.push(block(i % 16, y, i / 16));
             }
         }
-        Self::from_blocks(data, [cx, cz], min_y, height, blocks)
+        Self::from_blocks(data, [cx, cz], [min_y, height], [min_y, height], blocks)
     }
 
-    fn from_blocks(data: &FeatureData, [cx, cz]: [i32; 2], min_y: i32, height: i32, blocks: Vec<State>) -> Self {
-        let mut heights = vec![min_y; HEIGHTMAPS * 256];
-        for (column, states) in blocks.chunks_exact(height as usize).enumerate() {
+    fn from_blocks(data: &FeatureData, [cx, cz]: [i32; 2], [min_y, height]: [i32; 2], [low, rows]: [i32; 2], blocks: Vec<State>) -> Self {
+        // 一段里全是空的：段以下是石头，第一个空格就是段底
+        let mut heights = vec![low; HEIGHTMAPS * 256];
+        for (column, states) in blocks.chunks_exact(rows as usize).enumerate() {
             let mut missing = 15;
             for (y, state) in states.iter().enumerate().rev() {
                 let found = data.heightmap_bits(*state) & missing;
                 if found != 0 {
                     for (i, bit) in [(0, 1), (1, 2)].into_iter().chain(LIVE) {
                         if found & bit != 0 {
-                            heights[i * 256 + column] = min_y + y as i32 + 1;
+                            heights[i * 256 + column] = low + y as i32 + 1;
                         }
                     }
                     missing &= !found;
@@ -94,25 +106,59 @@ impl FeatureChunk {
                 }
             }
         }
-        Self { cx, cz, min_y, height, blocks, heights }
+        Self { cx, cz, min_y, height, low, rows, blocks, heights }
     }
 
     pub fn pos(&self) -> [i32; 2] {
         [self.cx, self.cz]
     }
 
+    /// 存着的最低一层和层数。
+    pub fn band(&self) -> [i32; 2] {
+        [self.low, self.rows]
+    }
+
     fn index(&self, x: i32, y: i32, z: i32) -> Option<usize> {
-        let dy = y - self.min_y;
-        (dy >= 0 && dy < self.height).then(|| (dy + ((x & 15) + (z & 15) * 16) * self.height) as usize)
+        let dy = y - self.low;
+        (dy >= 0 && dy < self.rows).then(|| (dy + ((x & 15) + (z & 15) * 16) * self.rows) as usize)
+    }
+
+    fn inside(&self, y: i32) -> bool {
+        y >= self.min_y && y < self.min_y + self.height
     }
 
     /// 世界坐标，只看 x、z 的低 4 位。高度范围以外是虚空空气。
     pub fn get(&self, x: i32, y: i32, z: i32) -> State {
-        self.index(x, y, z).map_or_else(|| B.void_air.default_state(), |i| self.blocks[i])
+        match self.index(x, y, z) {
+            Some(i) => self.blocks[i],
+            None if !self.inside(y) => B.void_air.default_state(),
+            None if y < self.low => B.stone.default_state(),
+            None => State::AIR,
+        }
+    }
+
+    /// 放大存着的一段，盖住 `y`（要在世界的高度范围里）。
+    fn grow(&mut self, y: i32) {
+        let low = if y < self.low { (y - GROW).max(self.min_y) } else { self.low };
+        let high = if y >= self.low + self.rows { (y + 1 + GROW).min(self.min_y + self.height) } else { self.low + self.rows };
+        let (rows, below) = (high - low, (self.low - low) as usize);
+        let mut blocks = Vec::with_capacity(256 * rows as usize);
+        for column in self.blocks.chunks_exact(self.rows as usize) {
+            blocks.extend(std::iter::repeat_n(B.stone.default_state(), below));
+            blocks.extend_from_slice(column);
+            blocks.resize(blocks.len() + rows as usize - below - column.len(), State::AIR);
+        }
+        (self.low, self.rows, self.blocks) = (low, rows, blocks);
     }
 
     /// 放一个方块，更新高度图。高度范围以外的不放。
     pub fn set(&mut self, data: &FeatureData, x: i32, y: i32, z: i32, state: State) {
+        if !self.inside(y) {
+            return;
+        }
+        if self.index(x, y, z).is_none() {
+            self.grow(y);
+        }
         let Some(i) = self.index(x, y, z) else { return };
         self.blocks[i] = state;
         let column = ((x & 15) + (z & 15) * 16) as usize;
@@ -127,9 +173,9 @@ impl FeatureChunk {
                     self.heights[map * 256 + column] = y + 1;
                 }
             } else if first - 1 == y {
-                let states = &self.blocks[column * self.height as usize..][..(y - self.min_y) as usize];
+                let states = &self.blocks[column * self.rows as usize..][..(y - self.low) as usize];
                 let top = states.iter().rposition(|s| data.heightmap_bits(*s) & bit != 0);
-                self.heights[map * 256 + column] = self.min_y + top.map_or(0, |t| t as i32 + 1);
+                self.heights[map * 256 + column] = self.low + top.map_or(0, |t| t as i32 + 1);
             }
         }
     }
@@ -151,7 +197,18 @@ pub struct Region<'a> {
     /// 四分之一格坐标的群系。
     noise_biome: &'a (dyn Fn(i32, i32, i32) -> BiomeKey + 'a),
     random: RandomSource,
-    touched: Vec<BlockPos>,
+    /// 正在放的是第几个装饰步骤。
+    step: u8,
+    touched: Vec<(BlockPos, u8)>,
+}
+
+/// 装饰时改动的一格。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Change {
+    pub pos: BlockPos,
+    pub state: State,
+    /// 最后改它的是第几个装饰步骤（`GenerationStep.Decoration` 的序号）。
+    pub step: u8,
 }
 
 impl<'a> Region<'a> {
@@ -171,7 +228,7 @@ impl<'a> Region<'a> {
         let world = RandomSource::xoroshiro(seed).fork_positional();
         let random = world.from_hash_of("minecraft:worldgen_region_random").fork_positional().at(center.cx * 16, 0, center.cz * 16);
         let zoom_seed = biome::zoom_seed(seed);
-        Self { data, before: chunks.clone(), chunks, seed, sea_level, zoom_seed, noise_biome, random, touched: Vec::new() }
+        Self { data, before: chunks.clone(), chunks, seed, sea_level, zoom_seed, noise_biome, random, step: 0, touched: Vec::new() }
     }
 
     /// 换掉 `level.getRandom()` 的随机数，对照测试用。
@@ -188,13 +245,19 @@ impl<'a> Region<'a> {
 
     /// 和开始时不一样的方块，按 x、z、y 排。
     pub fn changes(&self) -> Vec<(BlockPos, State)> {
+        self.changes_by_step().into_iter().map(|c| (c.pos, c.state)).collect()
+    }
+
+    /// 同 [`Region::changes`]，带上是哪个步骤改的。
+    pub fn changes_by_step(&self) -> Vec<Change> {
         let mut touched = self.touched.clone();
-        touched.sort_unstable_by_key(|p| (p.x, p.z, p.y));
-        touched.dedup();
-        let changed = |p: BlockPos| {
-            let i = self.chunk(p.x, p.z)?;
-            let now = self.chunks[i].get(p.x, p.y, p.z);
-            (now != self.before[i].get(p.x, p.y, p.z)).then_some((p, now))
+        // 同一格最后一次改的步骤最大，排在最前面留下
+        touched.sort_unstable_by_key(|&(p, step)| (p.x, p.z, p.y, std::cmp::Reverse(step)));
+        touched.dedup_by_key(|t| t.0);
+        let changed = |(pos, step): (BlockPos, u8)| {
+            let i = self.chunk(pos.x, pos.z)?;
+            let state = self.chunks[i].get(pos.x, pos.y, pos.z);
+            (state != self.before[i].get(pos.x, pos.y, pos.z)).then_some(Change { pos, state, step })
         };
         touched.into_iter().filter_map(changed).collect()
     }
@@ -231,7 +294,7 @@ impl WorldGenLevel for Region<'_> {
         let Some(i) = self.chunk(p.x, p.z) else { return false };
         if p.y >= self.min_y() && p.y < self.min_y() + self.height() {
             Arc::make_mut(&mut self.chunks[i]).set(self.data, p.x, p.y, p.z, state);
-            self.touched.push(p);
+            self.touched.push((p, self.step));
         }
         true
     }
@@ -248,5 +311,95 @@ impl WorldGenLevel for Region<'_> {
 
     fn random(&mut self) -> &mut RandomSource {
         &mut self.random
+    }
+
+    fn begin_step(&mut self, step: usize) {
+        self.step = step as u8;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn data() -> FeatureData {
+        let tag = |list: &str| format!(r#"{{"values":[{list}]}}"#).into_bytes();
+        let (solid, leaves) = (tag(r#""minecraft:stone","minecraft:oak_log""#), tag(r#""minecraft:stone","minecraft:oak_log","minecraft:oak_leaves""#));
+        FeatureData::from_files([
+            ("data/minecraft/tags/block/blocks_motion_in_heightmap_no_leaves.json", &solid[..]),
+            ("data/minecraft/tags/block/blocks_motion_in_heightmap.json", &leaves[..]),
+        ])
+        .unwrap()
+    }
+
+    fn state(name: &str) -> State {
+        State::by_name(name).unwrap()
+    }
+
+    /// 只存一段的区块，读写的结果和存整列的一样，写到段外面也一样。
+    #[test]
+    fn band_behaves_like_the_whole_chunk() {
+        let data = data();
+        let ground = |x: i32, z: i32| 60 + (x * 3 + z * 5) % 11;
+        let block = |x: i32, y: i32, z: i32| if y <= ground(x, z) { state("minecraft:stone") } else { State::AIR };
+        let mut whole = FeatureChunk::from_fn(&data, [2, -1], -64, 384, block);
+        let mut blocks = Vec::new();
+        for i in 0..256 {
+            blocks.extend((48..80).map(|y| block(i % 16, y, i / 16)));
+        }
+        let mut band = FeatureChunk::from_blocks(&data, [2, -1], [-64, 384], [48, 32], blocks);
+        let same = |a: &FeatureChunk, b: &FeatureChunk, when: &str| {
+            for i in 0..256 {
+                let (x, z) = (i % 16, i / 16);
+                assert!((-70..330).all(|y| a.get(x, y, z) == b.get(x, y, z)), "{when}：({x}, {z}) 的方块");
+            }
+            assert!(a.heights == b.heights, "{when}：高度图");
+        };
+        same(&band, &whole, "刚建好");
+        let writes = [
+            (3, 70, 4, "minecraft:oak_log"),
+            (3, 90, 4, "minecraft:oak_leaves"),  // 段上面
+            (3, 319, 4, "minecraft:oak_leaves"), // 世界最高一层
+            (3, 320, 4, "minecraft:stone"),      // 世界外面，不写
+            (3, 319, 4, "minecraft:air"),
+            (5, 20, 6, "minecraft:water"), // 段下面
+            (5, -64, 6, "minecraft:air"),
+            (5, -65, 6, "minecraft:stone"),
+        ];
+        for (x, y, z, name) in writes {
+            whole.set(&data, x, y, z, state(name));
+            band.set(&data, x, y, z, state(name));
+            same(&band, &whole, &format!("写了 ({x}, {y}, {z}) {name}"));
+        }
+        // 一列从上往下挖空到段底以下，第一个空格跟着往下走
+        for y in (30..=ground(0, 0)).rev() {
+            whole.set(&data, 0, y, 0, State::AIR);
+            band.set(&data, 0, y, 0, State::AIR);
+        }
+        same(&band, &whole, "挖穿段底");
+        assert_eq!(band.surface(Heightmap::MotionBlocking, 0, 0), 30);
+    }
+
+    /// 改动带着步骤；同一格改了几次记最后一次的，改回原样的不算。
+    #[test]
+    fn changes_know_their_step() {
+        let data = data();
+        let chunks = std::array::from_fn(|i| {
+            let at = [i as i32 % 3 - 1, i as i32 / 3 - 1];
+            Arc::new(FeatureChunk::from_fn(&data, at, 0, 32, |_, y, _| if y < 8 { state("minecraft:stone") } else { State::AIR }))
+        });
+        let biome = |_: i32, _: i32, _: i32| BiomeKey::of("minecraft:plains");
+        let mut r = Region::new(&data, chunks, 0, 63, &biome);
+        let (log, leaves) = (state("minecraft:oak_log"), state("minecraft:oak_leaves"));
+        let (a, b, c) = (BlockPos::new(1, 8, 1), BlockPos::new(-3, 9, 2), BlockPos::new(2, 8, 2));
+        r.set_block(a, log);
+        r.begin_step(4);
+        r.set_block(b, log);
+        r.set_block(c, log);
+        r.begin_step(9);
+        r.set_block(a, leaves);
+        r.set_block(c, State::AIR);
+        assert_eq!(r.changes_by_step(), [Change { pos: b, state: log, step: 4 }, Change { pos: a, state: leaves, step: 9 }]);
+        assert_eq!(r.changes(), [(b, log), (a, leaves)]);
     }
 }

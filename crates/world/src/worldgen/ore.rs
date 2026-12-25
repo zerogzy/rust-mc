@@ -168,7 +168,6 @@ fn skip_air_check(r: &mut RandomSource, discard: f32) -> bool {
 
 fn near_air(g: Option<&Grounds>, p: IVec3) -> bool {
     g.is_some_and(|g| [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_Z].into_iter().any(|d| {
-        let q = p + d;
-        g.at(q.x, q.z).is_some_and(|c| c.block_from(g.height.min_y(), q.y) == AIR)
+        g.block(p + d) == Some(AIR)
     }))
 }

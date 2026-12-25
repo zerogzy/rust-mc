@@ -32,6 +32,33 @@ pub fn nobody(mobs: &mut sim::mob::Mobs) -> Beasts<'_> {
     Beasts { mobs, env, ride: None }
 }
 
+/// 交互的两半放在一起：按键和准星（直接取字段），权威的一半在 `hands`。
+#[derive(Default)]
+pub struct Interact {
+    own: crate::interact::Interact,
+    pub hands: crate::interact::Hands,
+}
+
+impl Interact {
+    #[allow(clippy::too_many_arguments)]
+    pub fn tick(&mut self, p: &mut sim::player::Player, shift: bool, inv: &mut crate::inventory::Inventory, w: &mut impl crate::interact::EditWorld, lv: &mut sim::level::Level, b: &mut crate::interact::Beasts) {
+        self.own.tick(&mut self.hands, p, shift, inv, w, lv, b);
+    }
+}
+
+impl std::ops::Deref for Interact {
+    type Target = crate::interact::Interact;
+    fn deref(&self) -> &Self::Target {
+        &self.own
+    }
+}
+
+impl std::ops::DerefMut for Interact {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.own
+    }
+}
+
 /// 交互场景的测试台（mod-interaction-events）：一个玩家、物品栏、测试世界（y < 64 是石头）、`Level`、`Mobs`、
 /// 交互状态和掉落物。`Level` 和 `Mobs` 装上同一套事件总线。玩家站在 (0.5, 64, 0.5) 的石头上，朝 +Z（`y_rot` = 0）。
 ///
@@ -42,7 +69,7 @@ pub struct Rig {
     pub w: Flat,
     pub lv: sim::level::Level,
     pub mobs: sim::mob::Mobs,
-    pub it: crate::interact::Interact,
+    pub it: Interact,
     /// 掉落物（丢出、捡起用）。
     pub items: crate::game::Drops,
     /// 这一刻按着潜行。
