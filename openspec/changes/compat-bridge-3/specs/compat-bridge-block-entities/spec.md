@@ -80,7 +80,7 @@ Java 代码经 `Container` 读到的 SHALL 是引擎里现在的东西，写的 
 
 ### Requirement: 物品能力
 
-模组给方块实体类型登记的物品能力（`Capabilities.Item.BLOCK`），处理器是大小和格子数相同的 `ItemStacksResourceHandler` 时 SHALL 对到引擎，漏斗能放进去、能抽出来。别的处理器 SHALL 写一条含类型 id 的警告，模组照常装上。
+方块实体是 `Container` 时，漏斗 SHALL 直接存取它的格子，能放进去、能抽出来，不管模组有没有登记物品能力（`Capabilities.Item.BLOCK`）。这和 NeoForge 26.3 一样：漏斗先看 `Container`，没有才问能力。不是 `Container` 的方块实体登记了物品能力时，SHALL 写一条含类型 id 的警告，漏斗碰不到它，模组照常装上。
 
 #### Scenario: 漏斗放进去
 

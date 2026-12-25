@@ -32,7 +32,7 @@
 | `Player.openMenu` 给别的菜单 | `BlockCtx::open_menu`，见 D5 |
 | `MenuType`、`AbstractContainerMenu`、`Slot` | `Registrar::menu_type`，带 `MenuLogic` |
 | `RegisterMenuScreensEvent`、`AbstractContainerScreen` | `MenuScreenRegistrar::menu_screen`，带 `MenuPainter`，见 D6 |
-| `RegisterCapabilitiesEvent`、`Capabilities.Item.BLOCK` | `Registrar::item_handler_block_entity`，见 D4 |
+| `RegisterCapabilitiesEvent`、`Capabilities.Item.BLOCK` | 收下；漏斗直接存取 `Container` 的格子，见 D4 |
 | `Entity` 的子类、`addFreshEntity`、`startRiding` | 留在 Java，坐下对到 `Did`，见 D7 |
 | `EntityRenderersEvent`、`EntityRenderers.register` | 收下不用，见 D7 |
 
@@ -68,7 +68,7 @@
 
 - 每刻：有 `getTicker` 的类型用同一个 `TickerFn`，每个方块实体每刻进一次 JVM；没有的不进。引擎的 `ticker` 是裸函数指针，桥按方块状态找回模组，不改引擎。
 - 开关：原版由菜单的构造函数调 `startOpen`、由 `removed` 调 `stopOpen`。桥照样由 Java 的 `ChestMenu` 调，声音因此由 jar 的 `ContainerOpenersCounter` 放。引擎类型的 `on_open` 不登记，`on_close` 用来调 Java 菜单的 `removed`。
-- 能力：注册时用问类型的那个对象调一次登记的提供者。返回 `ItemStacksResourceHandler`、大小和格子数一样的，对到引擎默认的 `ItemStacksHandler`；别的处理器还不支持，写一条警告、不登记。家具的处理器读写的就是同一份格子，正好是默认的行为。
+- 能力：是 `Container` 的，登记收下、不用。NeoForge 26.3 的漏斗（`HopperBlockEntity.getContainerOrHandlerAt`）先看 `Container`，有就直接存取格子，不问能力；引擎的漏斗也是这个先后。家具的 `StorageTileEntity` 是 `Container`，所以漏斗存取的就是界面里那 27 格。它登记的处理器重写的是 `getStack`、`setStack`，26.3 的 `StacksResourceHandler` 没有这两个方法，没人调；处理器另有一份自己的格子，漏斗用不到，只有别的模组的管道会碰到，照原样不管。不是 `Container` 的，处理器里的格子是模组自己的数据，和引擎的 `items` 不是一份，还不支持：写一条警告、不登记，记 `debt.md`。
 - 比较器：`hasAnalogOutputSignal` 在注册时按状态算好；`getAnalogOutputSignal`（26.3 的四个参数）重写了的回调 Java，没重写的是 0。家具的是旧签名，所以读数是 0，照原样。`getSignal` 一类不在这一步。
 
 ### D5 菜单

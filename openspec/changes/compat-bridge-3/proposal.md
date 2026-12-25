@@ -10,7 +10,7 @@
 - 菜单：`AbstractContainerMenu`、`MenuType`、`Slot`、`SimpleContainer`、`ChestMenu`、`ContainerLevelAccess`、`Player.openMenu`；Shift 点击、收不收、每格上限、还能不能开着，都跑 jar 里的 Java 代码。
 - 界面：`AbstractContainerScreen` 的子类由 Java 画，画的东西落到引擎的界面上；`GuiGraphicsExtractor` 没接的画法链接得上，调到了写一条警告。
 - 座位实体：jar 里 `Entity` 的子类能加进世界、能骑、能下来，没人坐就消失；对到引擎现有的"坐下"。
-- 物品能力：`RegisterCapabilitiesEvent` 登记的方块实体物品能力，漏斗能用。
+- 漏斗：是 `Container` 的方块实体能存取；`RegisterCapabilitiesEvent` 登记的物品能力收下，不是 `Container` 的写一条警告。
 - 比较器：走桥的方块重写的 `hasAnalogOutputSignal`、`getAnalogOutputSignal` 起作用。
 - 家具 jar 的链接检查清零，或者剩下的逐条写明为什么不影响。
 - 试玩视图 `bridge-play:furniture`、`bridge-play:seat`、`bridge-play:chest-screen`。
