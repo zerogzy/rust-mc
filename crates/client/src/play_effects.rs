@@ -85,48 +85,48 @@ impl App {
             _ => (What::Show, false),
         };
         let c = &mut self.camera;
-        c.inv.items = [None; 36];
-        c.inv.offhand = None;
-        c.inv.selected = 0;
-        c.player.vitals.effects.clear();
+        c.game.inv.items = [None; 36];
+        c.game.inv.offhand = None;
+        c.game.inv.selected = 0;
+        c.game.player.vitals.effects.clear();
         let mut p = EffectsPlay { what, tick: 0, since: None, done: None, eaten: 0, health: 0.0, feet: IVec3::ZERO, seen: Vec::new(), checked: false, shot: false, errors: 0 };
         if !known {
             p.fail(&format!("不认得步骤 {mode}（只有 show、cookie、cake、steak、bowl）"));
         }
         if what == What::Show {
-            c.mobs = sim::mob::Mobs::new(5);
-            c.mobs.set_hooks(crate::hooks::shared());
-            c.player.set_mode(GameMode::Creative);
-            c.player.flying = true;
-            c.player.pos = DVec3::new(0.5, 65.0, 0.5);
-            c.player.old_pos = c.player.pos;
-            (c.player.y_rot, c.player.x_rot) = (0.0, 0.0);
-            let hen = c.mobs.spawn(sim::mob::Kind::Chicken, DVec3::new(2.5, 64.0, 4.0), false, false);
+            c.game.mobs = sim::mob::Mobs::new(5);
+            c.game.mobs.set_hooks(crate::hooks::shared());
+            c.game.player.set_mode(GameMode::Creative);
+            c.game.player.flying = true;
+            c.game.player.pos = DVec3::new(0.5, 65.0, 0.5);
+            c.game.player.old_pos = c.game.player.pos;
+            (c.game.player.y_rot, c.game.player.x_rot) = (0.0, 0.0);
+            let hen = c.game.mobs.spawn(sim::mob::Kind::Chicken, DVec3::new(2.5, 64.0, 4.0), false, false);
             for e in [Effect::Glowing, Effect::Speed] {
-                c.lv.events.push(Event::Cmd(Cmd::AddMobEffect { mob: hen, effect: MobEffectInstance::new(e, 6000, 0) }));
+                c.game.lv.events.push(Event::Cmd(Cmd::AddMobEffect { mob: hen, effect: MobEffectInstance::new(e, 6000, 0) }));
             }
             for e in [MobEffectInstance::new(Effect::Haste, 6000, 0), MobEffectInstance::new(Effect::Strength, 6000, 0).show_icon(false), MobEffectInstance::new(Effect::Weakness, 6000, 0)] {
-                c.lv.events.push(Event::Cmd(Cmd::AddEffect(e)));
+                c.game.lv.events.push(Event::Cmd(Cmd::AddEffect(e)));
             }
         } else {
-            c.player.set_mode(GameMode::Survival);
-            c.player.flying = false;
+            c.game.player.set_mode(GameMode::Survival);
+            c.game.player.flying = false;
             // 低头看脚前的地：看得到坑、鸡和脚底的粒子（草地没有右键动作，不挡着吃）
-            c.player.x_rot = 55.0;
-            c.player.vitals.food = 6;
-            c.player.vitals.saturation = 0.0;
-            c.inv.items[0] = food(what);
-            if c.inv.items[0].is_none() {
+            c.game.player.x_rot = 55.0;
+            c.game.player.vitals.food = 6;
+            c.game.player.vitals.saturation = 0.0;
+            c.game.inv.items[0] = food(what);
+            if c.game.inv.items[0].is_none() {
                 p.fail("没有要吃的物品（Spooky Foods 没装？）");
             }
-            p.seen = c.mobs.list.iter().map(|m| m.id).collect();
+            p.seen = c.game.mobs.list.iter().map(|m| m.id).collect();
         }
         self.effects_play = Some(p);
     }
 
     /// 每帧调一次；一刻只走一步。
     pub(crate) fn effects_play(&mut self) {
-        let t = self.camera.ticks;
+        let t = self.camera.game.ticks;
         let Some(mut p) = self.effects_play.take_if(|p| p.tick != t) else { return };
         p.tick = t;
         if self.load_done.is_some() {
@@ -149,7 +149,7 @@ impl App {
                 if let Some(k) = BIG.iter().position(|n| *n == id.path()) {
                     at = eye + DVec3::new(9.0 - 6.0 * k as f64, 0.5, 18.0);
                 }
-                self.camera.lv.events.push(Event::Cmd(Cmd::add_particle(id, at, DVec3::ZERO)));
+                self.camera.game.lv.events.push(Event::Cmd(Cmd::add_particle(id, at, DVec3::ZERO)));
             }
         }
         // 放完第 9 轮，等命令执行了（下一刻）就截
@@ -162,8 +162,8 @@ impl App {
             if kinds.len() < 30 {
                 p.fail("放出来的粒子不到 30 种");
             }
-            for e in &self.camera.player.vitals.effects {
-                println!("效果视图 身上 {:?} 图标 {}", e.0, self.camera.player.vitals.effect_flags(e.0).show_icon);
+            for e in &self.camera.game.player.vitals.effects {
+                println!("效果视图 身上 {:?} 图标 {}", e.0, self.camera.game.player.vitals.effect_flags(e.0).show_icon);
             }
             self.renderer.as_mut().unwrap().want_shot();
         }
@@ -177,12 +177,12 @@ impl App {
     fn effects_eat_tick(&mut self, p: &mut EffectsPlay) {
         let t = p.tick;
         let c = &mut self.camera;
-        let count = c.inv.items[0].map_or(0, |s| s.count);
+        let count = c.game.inv.items[0].map_or(0, |s| s.count);
         let (Some(since), done) = (p.since, p.done) else {
             // 等进了世界几刻再按下（第 20 刻）
             if t >= 20 {
-                p.health = c.player.vitals.health;
-                p.feet = c.player.pos.floor().as_ivec3();
+                p.health = c.game.player.vitals.health;
+                p.feet = c.game.player.pos.floor().as_ivec3();
                 self.hold_use(true);
                 p.since = Some(t);
             }
@@ -203,7 +203,7 @@ impl App {
         if p.shot {
             return;
         }
-        let v = &c.player.vitals;
+        let v = &c.game.player.vitals;
         // 吃完过几刻看结果、截图
         let ready = match p.what {
             What::Show => false,
@@ -224,8 +224,8 @@ impl App {
             What::Cake => t >= done + 20,
             What::Steak => t >= done + 4,
             What::Bowl => {
-                let hen = c.mobs.list.iter().find(|m| m.kind == sim::mob::Kind::Chicken && !p.seen.contains(&m.id) && m.pos.distance(c.player.pos) < 2.0).map(|m| m.id);
-                p.seen.extend(c.mobs.list.iter().map(|m| m.id));
+                let hen = c.game.mobs.list.iter().find(|m| m.kind == sim::mob::Kind::Chicken && !p.seen.contains(&m.id) && m.pos.distance(c.game.player.pos) < 2.0).map(|m| m.id);
+                p.seen.extend(c.game.mobs.list.iter().map(|m| m.id));
                 if let Some(id) = hen {
                     println!("效果试玩 吃了 {} 个出来一只鸡（编号 {id}）", p.eaten);
                     true
@@ -234,9 +234,9 @@ impl App {
                 } else if p.errors > 0 {
                     true
                 } else if p.eaten < BOWLS {
-                    c.inv.items[0] = food(p.what);
+                    c.game.inv.items[0] = food(p.what);
                     // 吃饱了就吃不动了
-                    c.player.vitals.food = 6;
+                    c.game.player.vitals.food = 6;
                     self.hold_use(true);
                     (p.since, p.done) = (Some(t), None);
                     return;
@@ -251,7 +251,7 @@ impl App {
         }
         p.shot = true;
         let c = &self.camera;
-        let v = &c.player.vitals;
+        let v = &c.game.player.vitals;
         for (e, ticks, amp) in &v.effects {
             println!("效果试玩 效果 {e:?} 剩 {ticks} 刻 amplifier {amp}");
         }

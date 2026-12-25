@@ -47,7 +47,7 @@ impl App {
             one("minecraft:chat")
         } else if g.sign.is_some() {
             one("minecraft:sign")
-        } else if self.camera.sleep.is_some() && self.in_world {
+        } else if self.camera.game.sleep.is_some() && self.in_world {
             one("minecraft:in_bed_chat")
         } else if let Some(p) = &g.page {
             use crate::guns::ui::Page::*;
@@ -74,7 +74,7 @@ impl App {
 
     /// 现在用的事件总线：在世界里是世界的，标题画面是启动时装好的那份。
     pub(crate) fn live_hooks(&self) -> std::sync::Arc<sim::hooks::Hooks> {
-        if self.in_world { self.camera.lv.hooks.clone() } else { crate::hooks::shared() }
+        if self.in_world { self.camera.game.lv.hooks.clone() } else { crate::hooks::shared() }
     }
 
     /// 有没有哪个界面开着（内置的或者模组的）。
@@ -217,7 +217,7 @@ impl App {
             self.ui_acc -= TICK;
             if !self.in_world || paused {
                 let hooks = self.live_hooks();
-                idle_tick(ClientBus::of(&hooks), self.in_world.then(|| (&self.camera.player, &self.camera.inv)), &mut self.ui);
+                idle_tick(ClientBus::of(&hooks), self.in_world.then(|| (&self.camera.game.player, &self.camera.game.inv)), &mut self.ui);
             } else {
                 self.ui.tick();
             }

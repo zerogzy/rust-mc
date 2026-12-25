@@ -72,9 +72,12 @@ impl Play {
     fn carrying_chest(drop_when_hit: bool) -> Self {
         let hooks = hooks_with(drop_when_hit);
         let mut c = Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        c.lv.set_hooks(hooks.clone());
-        c.mobs.set_hooks(hooks);
-        c.place(DVec3::new(0.5, 64.0, 0.5), 0.0, 0.0);
+        c.game.lv.set_hooks(hooks.clone());
+        c.game.mobs.set_hooks(hooks);
+        c.game.place(DVec3::new(0.5, 64.0, 0.5), 0.0, 0.0);
+        // 中午
+        c.game.time.set(6000.0);
+        c.game.time.paused = true;
         // 没有资源索引，也不开声卡
         let fx = crate::fx::Fx::new(crate::sound::Sounds::without_device(None));
         let mut g = Self { c, w: Flat::default(), fx };
@@ -82,14 +85,14 @@ impl Play {
 
         let chest = reg().default_of("chest").expect("应有箱子");
         g.w.apply(&[(CHEST.to_array(), chest)]);
-        g.c.lv.restore(CHEST, BeKind::Chest, BlockEntity::default());
+        g.c.game.lv.restore(CHEST, BeKind::Chest, BlockEntity::default());
         assert_eq!(g.chests(), vec![CHEST], "前提：箱子放好了");
 
         // 潜行空手右键
-        assert!(g.c.inv.items[g.c.inv.selected].is_none() && g.c.inv.offhand.is_none(), "前提：两手空着");
+        assert!(g.c.game.inv.items[g.c.game.inv.selected].is_none() && g.c.game.inv.offhand.is_none(), "前提：两手空着");
         g.c.keys.shift = true;
-        let d = CHEST.as_dvec3() + 0.5 - (g.c.player.pos + DVec3::Y * g.c.player.eye_height_target() as f64);
-        g.c.player.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
+        let d = CHEST.as_dvec3() + 0.5 - (g.c.game.player.pos + DVec3::Y * g.c.game.player.eye_height_target() as f64);
+        g.c.game.player.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
         assert!(g.c.act(Act::Use, true), "前提：使用键归 Controller 管");
         g.tick();
         g.c.act(Act::Use, false);
@@ -99,15 +102,15 @@ impl Play {
 
         assert!(g.carries_chest(), "前提：玩家正搬着箱子，实际：{}", g.carry_desc());
         assert!(g.chests().is_empty(), "前提：搬起以后世界里没有箱子：{:?}", g.chests());
-        assert_eq!(g.c.player.vitals.health, 20.0, "前提：血量 20");
+        assert_eq!(g.c.game.player.vitals.health, 20.0, "前提：血量 20");
         g
     }
 
     /// 走一刻。
     fn tick(&mut self) {
-        let n = self.c.ticks;
-        self.c.frame(0.05, 6000.0, &mut self.w, &mut self.fx);
-        assert_eq!(self.c.ticks, n + 1, "前提：一次正好走一刻");
+        let n = self.c.game.ticks;
+        self.c.frame(0.05, &mut self.w, &mut self.fx);
+        assert_eq!(self.c.game.ticks, n + 1, "前提：一次正好走一刻");
     }
 
     fn ticks(&mut self, n: u32) {
@@ -118,16 +121,16 @@ impl Play {
 
     /// 玩家受 1 点 `cause` 的伤害（要真的受了伤），再走 2 刻。
     fn hurt_then_two_ticks(&mut self, cause: Cause) {
-        assert!(self.c.player.hurt_in(&Sight(&self.w), cause, 1.0), "前提：玩家真的受了伤");
+        assert!(self.c.game.player.hurt_in(&Sight(&self.w), cause, 1.0), "前提：玩家真的受了伤");
         self.ticks(2);
     }
 
     fn carries_chest(&self) -> bool {
-        matches!(self.c.inv.carry.as_deref(), Some(Load::Block { id, .. }) if reg().block(*id).name == "chest")
+        matches!(self.c.game.inv.carry.as_deref(), Some(Load::Block { id, .. }) if reg().block(*id).name == "chest")
     }
 
     fn carry_desc(&self) -> String {
-        match self.c.inv.carry.as_deref() {
+        match self.c.game.inv.carry.as_deref() {
             None => "没有搬东西".into(),
             Some(Load::Block { id, .. }) => format!("方块 {}", reg().block(*id).name),
             Some(Load::Beast(m)) => format!("动物 {:?}", m.kind),
@@ -148,12 +151,12 @@ fn drops_chest_when_hit_if_enabled() {
     let mut g = Play::carrying_chest(true);
     g.hurt_then_two_ticks(Cause::Cactus);
 
-    assert!(g.c.inv.carry.is_none(), "手上不应再搬着东西，实际：{}", g.carry_desc());
+    assert!(g.c.game.inv.carry.is_none(), "手上不应再搬着东西，实际：{}", g.carry_desc());
     let at = g.chests();
     assert_eq!(at.len(), 1, "世界里应正好有 1 个箱子：{at:?}");
     assert!((at[0] - FEET).abs().max_element() <= 3, "箱子应在玩家旁边（3 格以内），实际在 {}", at[0]);
     assert!(at[0] != FEET && at[0] != FEET + IVec3::Y, "箱子不应放在玩家身上，实际在 {}", at[0]);
-    assert_eq!(g.c.player.vitals.health, 19.0, "伤害照常：血量应是 19");
+    assert_eq!(g.c.game.player.vitals.health, 19.0, "伤害照常：血量应是 19");
 }
 
 // mod-damage-events / Carry On 受伤时放下 / 默认不放下
@@ -171,5 +174,5 @@ fn always_drops_chest_when_in_wall() {
     let mut g = Play::carrying_chest(false);
     g.hurt_then_two_ticks(Cause::InWall);
 
-    assert!(g.c.inv.carry.is_none(), "卡在墙里受伤，手上不应再搬着东西，实际：{}", g.carry_desc());
+    assert!(g.c.game.inv.carry.is_none(), "卡在墙里受伤，手上不应再搬着东西，实际：{}", g.carry_desc());
 }

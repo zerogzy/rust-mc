@@ -50,14 +50,14 @@ impl App {
             at.y -= UP; // 试玩要站在地上
         }
         println!("原版地形 {kind}：种子 {}，站在 {:.0} {:.0} {:.0}，朝向 {yaw} {pitch}", self.seed, at.x, at.y, at.z);
-        self.camera.place(at, yaw, pitch);
+        self.camera.game.place(at, yaw, pitch);
         Ok(())
     }
 
     /// 截图时周围的地物够不够；不够的写到标准错误，返回 false。
     pub(crate) fn terrain_view_ok(&self) -> bool {
         let Some(kind) = self.args.ui_test.as_deref().and_then(|t| t.strip_prefix("terrain:")) else { return true };
-        let at = self.camera.player.pos.floor().as_ivec3();
+        let at = self.camera.game.player.pos.floor().as_ivec3();
         let mut ok = true;
         for &(name, least) in expected(kind) {
             let cols = (0..25).filter_map(|i| self.streamer.column((at.x >> 4) + i % 5 - 2, (at.z >> 4) + i / 5 - 2));

@@ -1,7 +1,7 @@
 //! client 层的捡起、丢出物品事件场景测试（openspec 变更 mod-interaction-events，specs/interaction-events/spec.md
 //! 「捡起物品事件」「丢出物品事件」，design.md D1、D2、D7、D14）。
 //!
-//! 掉落物用 `testkit::Rig` 的 `items`（`entities::World`）：放在玩家脚边，每刻直接调 `World::tick`。
+//! 掉落物用 `testkit::Rig` 的 `items`（`game::Drops`）：放在玩家脚边，每刻直接调 `Drops::tick`。
 //! 丢弃键走 `hooks::drop_held`；界面拖到外面走真的物品栏界面（`gui::screen::Screen`）点出 `Action::Throw`，
 //! 再像 main.rs 那样交给 `hooks::toss`。
 //!
@@ -110,11 +110,11 @@ fn rig(mods: &[&ModDef]) -> Rig {
     Rig::new(hooks_of(mods), GameMode::Survival)
 }
 
-/// 在玩家脚边放一叠掉落物（不动），返回它在 `items.items` 里的下标。
+/// 在玩家脚边放一叠掉落物（不动），返回它在 `items.list` 里的下标。
 fn drop_at_feet(g: &mut Rig, s: Stack, pickup_delay: u32) -> usize {
     let feet = g.p.pos;
     g.items.spawn_item(feet, DVec3::ZERO, s, pickup_delay);
-    g.items.items.len() - 1
+    g.items.list.len() - 1
 }
 
 /// 掉落物走一刻（玩家活着，不是创造模式）。
@@ -124,7 +124,7 @@ fn tick_items(g: &mut Rig) {
 
 /// 地上还没被捡走的某种物品一共几个。
 fn on_ground(g: &Rig, name: &str) -> u32 {
-    g.items.items.iter().filter(|e| e.picked.is_none() && e.stack.count > 0 && e.stack.name() == name).map(|e| e.stack.count as u32).sum()
+    g.items.list.iter().filter(|e| e.picked.is_none() && e.stack.count > 0 && e.stack.name() == name).map(|e| e.stack.count as u32).sum()
 }
 
 /// 物品栏 36 格里某种物品的总数。
@@ -134,7 +134,7 @@ fn held_total(g: &Rig, name: &str) -> u32 {
 
 /// 新出现的（下标 `from` 起）掉落物。
 fn new_drops(g: &Rig, from: usize) -> Vec<Stack> {
-    g.items.items[from.min(g.items.items.len())..].iter().map(|e| e.stack).collect()
+    g.items.list[from.min(g.items.list.len())..].iter().map(|e| e.stack).collect()
 }
 
 fn names(list: &[Stack]) -> Vec<(String, u8)> {
@@ -180,7 +180,7 @@ fn pickup_allowed_ignores_delay() {
     clear_all();
     let mut g = rig(&[&ALLOW_PICKUP]);
     let k = drop_at_feet(&mut g, stack("cobblestone", 3), 40);
-    assert_eq!(g.items.items[k].pickup_delay, 40, "前提：捡起延迟还剩 40 刻");
+    assert_eq!(g.items.list[k].pickup_delay, 40, "前提：捡起延迟还剩 40 刻");
     tick_items(&mut g);
     assert_eq!(held_total(&g, "cobblestone"), 3, "推进 1 刻后物品栏里应有 3 个圆石");
 }
@@ -213,7 +213,7 @@ fn toss_by_drop_key() {
     let mut g = rig(&[&WATCH_TOSS]);
     let sel = g.inv.selected;
     g.inv.items[sel] = Some(stack("cobblestone", 5));
-    let before = g.items.items.len();
+    let before = g.items.list.len();
     hooks::drop_held(&mut g.items, &mut g.lv, &g.w, &g.p, &mut g.inv, 1);
     let t = tossed();
     assert_eq!(names(&t), vec![("cobblestone".to_string(), 1)], "处理器应收到 1 次，这叠是 1 个圆石");
@@ -228,7 +228,7 @@ fn toss_cancelled_item_gone() {
     let mut g = rig(&[&CANCEL_TOSS]);
     let sel = g.inv.selected;
     g.inv.items[sel] = Some(stack("cobblestone", 5));
-    let before = g.items.items.len();
+    let before = g.items.list.len();
     hooks::drop_held(&mut g.items, &mut g.lv, &g.w, &g.p, &mut g.inv, 1);
     assert_eq!(tossed().len(), 1, "取消的处理器应收到 1 次");
     assert_eq!(g.inv.items[sel].map(|s| (s.name(), s.count)), Some(("cobblestone", 4)), "主手应剩 4 个圆石（拿走的不还回来）");
