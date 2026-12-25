@@ -210,6 +210,7 @@ mod glass;
 mod outline;
 mod hand;
 mod live;
+mod display_entities;
 mod map;
 mod lids;
 mod home;
@@ -1787,6 +1788,9 @@ impl App {
                 }), |x, y, z| st.light_at(x, y, z));
                 modblockentity::emit(&mut entities, &self.camera.game.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 live::thrown(&mut entities, &self.camera.game.lv, cam_pos, pt, |x, y, z| st.light_at(x, y, z));
+                // 命令的展示实体（commands-entity-data design.md D8）
+                let shown = display_entities::collect(self.camera.game.cmd.engine.things(), (p.y_rot, p.x_rot));
+                display_entities::emit(&mut entities, &shown, g, cam_pos, |x, y, z| st.light_at(x, y, z));
                 // 沉浸原油 ProjectorItem.ClientRenderHandler：快捷栏 / 副手上的投影仪
                 {
                     let target = self.camera.interact.hit().map(|h| (h.pos, if h.normal.y > 0 { sim::place::UP } else { 0 }));
