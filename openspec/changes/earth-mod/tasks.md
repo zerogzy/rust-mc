@@ -22,8 +22,8 @@
 
 先读 `docs/review-and-testing.md`「审查循环」的稳定性能审查必查项。
 
-- [ ] 3.1 合 `origin/main`。写一个临时程序，用本机缓存的地球数据记下几个地方的列、远景网格、颜色图、地图图块的哈希，写进 `review.md`。验证：跑两遍一样。
-- [ ] 3.2 `cover` 传改过的地表，`climate_tint`、`forest`、`loading`、`spawn_angle`；远景、染色、地图、`main.rs`、`session.rs` 不再用 `planet()`；`Visuals::tints` 去掉。验证：3.1 的哈希不变，`cargo test -p world`，单元测试对照每种气候的颜色和烘焙的一样。
+- [x] 3.1 合 `origin/main`。写一个临时程序，用本机缓存的地球数据记下几个地方的列、远景网格、颜色图、地图图块的哈希，写进 `review.md`。验证：跑两遍一样。
+- [x] 3.2 `cover` 传改过的地表，`climate_tint`、`forest`、`loading`、`spawn_angle`；远景、染色、地图、`main.rs`、`session.rs` 不再用 `planet()`；`Visuals::tints` 去掉。验证：3.1 的哈希不变，`cargo test -p world`，单元测试对照每种气候的颜色和烘焙的一样。
 
 不写场景测试：行为不变，由哈希和已有测试守着。
 

@@ -134,8 +134,8 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         camera.game.place(w.player.pos.into(), w.player.yaw, w.player.pitch);
         camera.game.player.flying = w.player.flying;
         w.player.restore_vitals(&mut camera.game.player);
-    } else if earth.is_some() {
-        camera.game.player.y_rot = 90.0; // 朝西：默认地点的雪山在那边
+    } else if let Some(angle) = terrain.spawn_angle() {
+        camera.game.player.y_rot = angle;
     }
     // 模组挂在玩家上的数据：跳到指定位置（--start、跑分）时也要恢复
     if let Some(w) = &saved {

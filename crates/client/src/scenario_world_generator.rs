@@ -357,7 +357,7 @@ fn old_saves_open_as_before() {
 
         g.reopen();
         assert_eq!(g.preset(), preset, "{terrain}：应当作这种世界打开");
-        assert_eq!(g.opened().terrain.planet().is_some(), earth.is_some(), "{terrain}：是不是真实地球");
+        assert_eq!(g.opened().terrain.stem().generator.as_str() == "rmc:earth", earth.is_some(), "{terrain}：是不是真实地球");
         assert_eq!(g.opened().earth, earth.is_some().then(|| EarthData::new(46.5, 8.0)), "{terrain}：选地");
         assert_eq!(g.opened().seed, 7, "{terrain}：种子");
         assert_eq!(g.height(), (0, 2048), "{terrain}：最低高度和总高");

@@ -158,7 +158,12 @@ impl Tiles {
         }
     }
 
-    /// 世界的数据来源。
+    /// 地形的数据要下载、现在又连不上网。
+    pub fn offline(&self) -> bool {
+        self.baker.terrain.loading().is_some_and(|l| l.offline)
+    }
+
+    /// 地图的数据来源，见 [`Baker::source`]。
     pub fn source(&self) -> Option<&Arc<dyn MapSource>> {
         self.baker.source.as_ref()
     }

@@ -133,14 +133,13 @@ impl Tints {
         if let Some(c) = world::tint::biome_area(t, origin, fine, TINTS, TINTS) {
             return Self { origin, texel: fine as f64, c: c.iter().map(|c| c.map(rgb)).collect() };
         }
-        match t.planet() {
+        let origin = [rx * size - 12 * texel, rz * size - 12 * texel];
+        match t.climate_tint(origin, texel, TINTS) {
             None => {
                 let p = world::visual::visuals().plains;
                 Self { origin: [0, 0], texel: 1.0, c: vec![[rgb(p[0]), rgb(p[1]), rgb(0xe4763f)]] }
             }
-            Some(e) => {
-                let origin = [rx * size - 12 * texel, rz * size - 12 * texel];
-                let c = world::tint::area::<TINTS>(&e.earth, origin, texel);
+            Some(c) => {
                 Self { origin, texel: texel as f64, c: c.iter().map(|c| std::array::from_fn(|i| std::array::from_fn(|b| linear(c[i * 3 + b] / 255.0)))).collect() }
             }
         }
@@ -220,7 +219,7 @@ pub struct Baker {
     rough: Mutex<Lru<(i32, i32, i32), i32>>,
     tints: Mutex<Lru<(i32, i32, i32), Tints>>,
     tops: Mutex<Lru<(i32, i32), Tops>>,
-    groves: [OnceLock<Face>; 12],
+    groves: OnceLock<Option<Vec<Face>>>,
 }
 
 /// 照在一个面上的光。
@@ -524,11 +523,9 @@ impl Trace<'_> {
             }
             if t.missing.get() {
                 // 一次把这块图要的都叫上
-                if let Some(e) = b.terrain.planet() {
-                    let n = (cw[0].max(16) * 16) as usize;
-                    for z in (c0[1] * 16..=c1[1] * 16 + 15).step_by(n) {
-                        e.earth.want(c0[0] * 16 - 16, z - 16, 1, n + 32);
-                    }
+                let n = (cw[0].max(16) * 16) as usize;
+                for z in (c0[1] * 16..=c1[1] * 16 + 15).step_by(n) {
+                    b.terrain.prefetch(c0[0] * 16 - 16, z - 16, n + 32);
                 }
                 return None;
             }
@@ -937,8 +934,8 @@ impl Baker {
         let (looks, tints) = (self.looks(), self.tint(SQ as i32 * s, x0, z0));
         let n = SQ * 2;
         let mut g = self.terrain.sketch(x0, z0, s / 2, n)?;
-        // 真实地球的由 wooded 掺颜色
-        let crowns = if self.terrain.planet().is_none() { world::lod::canopy(&self.terrain, n, &mut g, s.ilog2() - 1, x0, z0, &Default::default()) } else { vec![(0, AIR); n * n] };
+        // 给了树林的由 wooded 掺颜色
+        let crowns = if self.groves().is_none() { world::lod::canopy(&self.terrain, n, &mut g, s.ilog2() - 1, x0, z0, &Default::default()) } else { vec![(0, AIR); n * n] };
         let mut q = Square::new();
         for j in 0..SQ {
             for i in 0..SQ {
@@ -985,8 +982,8 @@ impl Baker {
                 }
             }
         }
-        // 真实地球再远的由 wooded 掺颜色
-        let mut crowns = if level <= 3 || self.terrain.planet().is_none() { world::lod::canopy(&self.terrain, n, &mut ground, level as u32, gx, gz, &over) } else { vec![(0, AIR); n * n] };
+        // 给了树林的，再远由 wooded 掺颜色
+        let mut crowns = if level <= 3 || self.groves().is_none() { world::lod::canopy(&self.terrain, n, &mut ground, level as u32, gx, gz, &over) } else { vec![(0, AIR); n * n] };
         for (k, (y, id, count)) in cells {
             let g = &mut ground[k];
             // 只有零星几格改过、又没高出来的，看不出来
@@ -1006,9 +1003,9 @@ impl Baker {
                 let crown = crowns[j * n + i];
                 let mut c = spot(looks, g, crown, &t);
                 if level == 3 && crown.1 != AIR
-                    && let Some(e) = self.terrain.planet()
+                    && let Some(groves) = self.groves()
                 {
-                    c.2 = face(&self.grove(world::flora::zone(e.code(x, z)), g.cover == 95), 2, &t);
+                    c.2 = face(&groves[self.terrain.forest(x, z, g).0], 2, &t);
                 }
                 if level >= 4 {
                     c.2 = natural(self.wooded(g, x, z, &t, c.2), g, level);
@@ -1021,27 +1018,24 @@ impl Baker {
 
     /// 一格比树宽了：按疏密把树叶的颜色掺进去（树之间有影子，掺的是暗一点的）。
     fn wooded(&self, g: &Ground, x: i32, z: i32, tints: &[[f32; 3]; 3], c: [f32; 3]) -> [f32; 3] {
-        let Some(e) = self.terrain.planet() else { return c };
-        if g.water > g.top || g.cover == 0 || !(g.id == GRASS || g.cover == 95) {
+        let Some(groves) = self.groves() else { return c };
+        if g.water > g.top || g.cover == 0 {
             return c;
         }
-        let zone = world::flora::zone(e.code(x, z));
-        let d = (world::flora::density(g.cover, zone) * 1.15).min(0.95);
+        let (kind, density) = self.terrain.forest(x, z, g);
+        let d = (density * 1.15).min(0.95);
         if d < 0.02 {
             return c;
         }
-        let leaf = face(&self.grove(zone, g.cover == 95), 2, tints);
+        let leaf = face(&groves[kind], 2, tints);
         std::array::from_fn(|i| c[i] + (leaf[i] * 0.8 - c[i]) * d)
     }
 
-    /// 这种气候的树林平均是什么颜色（各种树按比例混）。
-    fn grove(&self, zone: world::flora::Zone, mangrove: bool) -> Face {
-        *self.groves[if mangrove { 11 } else { zone as usize }].get_or_init(|| {
+    /// 生成器给的每种树林平均是什么颜色（各种树按比例混）；没给是 None。
+    fn groves(&self) -> Option<&[Face]> {
+        let mix = |kinds: Vec<world::trees::Kind>| {
             let (mut f, mut sum) = (Face::default(), 0.0);
-            const N: i32 = 400;
-            for i in 0..N {
-                let h = world::trees::hash01(i, 7, 302);
-                let kind = world::flora::species(zone, if mangrove { 95 } else { 10 }, i * 211, i * 97, h);
+            for kind in kinds {
                 let shape = world::trees::shape(kind, world::trees::STAGES, 0);
                 let l = &self.looks().of[shape.cells[shape.branches].1 as usize];
                 // 橙的杨树、粉的樱花比绿叶亮得多，照实平均整片林子会变成棕色，所以少算一点
@@ -1053,7 +1047,8 @@ impl Baker {
                 sum += w;
             }
             Face { plain: f.plain.map(|v| v / sum), tinted: f.tinted.map(|v| v / sum) }
-        })
+        };
+        self.groves.get_or_init(|| Some(self.terrain.forests()?.into_iter().map(mix).collect())).as_deref()
     }
 
     fn field(&self, level: i32, tu: i32, tv: i32) -> Option<Tile> {

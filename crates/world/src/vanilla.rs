@@ -22,7 +22,7 @@ mod cache;
 mod decor;
 mod far;
 
-use crate::lod::Crown;
+use crate::lod::{Crown, TopOverrides, is_leaf};
 use cache::Cache;
 pub use decor::{SURFACE_FEATURES, Write, write_all};
 use decor::Decor;
@@ -384,8 +384,21 @@ impl ChunkGenerator for NoiseBasedChunkGenerator {
         Some(self.noise.surface_points(x & !3, z & !3, step, n).iter().map(|p| self.ground(p.top, self.block(p.block))).collect())
     }
 
-    fn cover(&self, x0: i32, z0: i32, step: i32, n: usize, ground: &mut [Ground]) -> Option<Vec<Crown>> {
-        Some(if self.decorate { self.cover_of(x0, z0, step, n, ground) } else { vec![Crown::NONE; n * n] })
+    fn cover(&self, x0: i32, z0: i32, step: i32, n: usize, ground: &mut [Ground], overrides: &TopOverrides) -> Option<Vec<Crown>> {
+        if !self.decorate {
+            return None;
+        }
+        let mut crowns = self.cover_of(x0, z0, step, n, ground);
+        // 玩家改过、现在最高的不是树叶：原来的树没了
+        if !overrides.is_empty() {
+            for (k, c) in crowns.iter_mut().enumerate() {
+                let at = (x0 + (k % n) as i32 * step + step / 2, z0 + (k / n) as i32 * step + step / 2);
+                if overrides.get(&at).is_some_and(|o| !is_leaf(o.1)) {
+                    *c = Crown::NONE;
+                }
+            }
+        }
+        Some(crowns)
     }
 
     fn climate(&self, cx: i32, cz: i32) -> Climate {

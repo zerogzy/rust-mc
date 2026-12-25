@@ -571,7 +571,7 @@ impl Screen {
         // 提示、加载情况
         let t = if tiles.missing == 0 {
             "拖动平移 · 滚轮缩放 · 右键查看选项".to_string()
-        } else if earth::net::OFFLINE.load(std::sync::atomic::Ordering::Relaxed) {
+        } else if tiles.offline() {
             "没有网络，没下载过的地方只有大图".into()
         } else {
             "正在加载细节…".into()

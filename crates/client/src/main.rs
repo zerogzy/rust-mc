@@ -811,7 +811,7 @@ impl App {
 
     /// 飞得快时，把前面几秒要经过的地方的地形数据先下好。
     fn fetch_ahead(&self, pos: glam::DVec3, v: glam::DVec3) {
-        if self.earth.is_none() || v.length() < 40.0 {
+        if v.length() < 40.0 {
             return;
         }
         let terrain = self.streamer.terrain().clone();
@@ -4704,12 +4704,14 @@ impl App {
                 if self.in_world && !walk && !spectator && self.camera.game.sleep.is_none() {
                     g.screen_effects(&mut cv, p, self.camera.camera_type == camera::CameraType::FirstPerson);
                 }
-                if self.in_world && self.earth.is_some() && !sim::Blocks::open(&WorldEdit(&mut self.streamer, &self.lod), p.pos) {
-                    use std::sync::atomic::Ordering::Relaxed;
-                    let t = if earth::net::OFFLINE.load(Relaxed) {
+                if self.in_world
+                    && !sim::Blocks::open(&WorldEdit(&mut self.streamer, &self.lod), p.pos)
+                    && let Some(l) = self.streamer.terrain().loading()
+                {
+                    let t = if l.offline {
                         "下载不了地形数据，请检查网络（会自动重试）".to_string()
                     } else {
-                        format!("正在下载地形数据… 还有 {} 个文件", earth::net::pending())
+                        format!("正在下载地形数据… 还有 {} 个文件", l.pending)
                     };
                     let (w, h) = g.size;
                     let tw = g.text_width(&t);

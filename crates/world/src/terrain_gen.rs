@@ -5,7 +5,7 @@
 //! 地底整块都是石头的区段全世界共用一份，既省内存，网格化和光照也能一眼跳过。
 //! 矿（ore.rs）只放进露得出来的区段；共用的那些等挖到附近再放（`Terrain::unearth`）。
 
-use crate::generator::{ChunkGenerator, DimensionType, GeneratorContext, LevelStem, earth_id, flat_id};
+use crate::generator::{ChunkGenerator, DimensionType, GeneratorContext, LevelStem, Loading, earth_id, flat_id};
 use crate::trees::{STAGES, hash, shape};
 use crate::worldgen::VEGETAL;
 use crate::*;
@@ -500,8 +500,37 @@ impl ChunkGenerator for Planet {
         self.rules.as_ref().map(|r| r.set()).unwrap_or_default()
     }
 
-    fn planet(&self) -> Option<&Planet> {
-        Some(self)
+    fn cover(&self, x0: i32, z0: i32, step: i32, n: usize, ground: &mut [Ground], overrides: &crate::lod::TopOverrides) -> Option<Vec<crate::lod::Crown>> {
+        let mut crowns = vec![crate::lod::Crown::NONE; n * n];
+        crate::lod::forest(self, n, ground, &mut crowns, step.ilog2(), x0, z0, overrides);
+        Some(crowns)
+    }
+
+    /// 每类气候一种树林，按 [`flora::Zone`] 的次序，最后是红树林。
+    fn forests(&self) -> Option<Vec<Vec<crate::trees::Kind>>> {
+        let sample = |zone: flora::Zone, cover: u8| (0..400).map(|i| flora::species(zone, cover, i * 211, i * 97, crate::trees::hash01(i, 7, 302))).collect();
+        let mut v: Vec<Vec<_>> = flora::Zone::ALL.iter().map(|&z| sample(z, 10)).collect();
+        v.push(sample(flora::Zone::Rain, 95));
+        Some(v)
+    }
+
+    fn forest(&self, x: i32, z: i32, g: &Ground) -> (usize, f32) {
+        let zone = flora::zone(self.code(x, z));
+        let grows = g.water <= g.top && (g.id == GRASS || g.cover == 95);
+        (if g.cover == 95 { flora::Zone::ALL.len() } else { zone as usize }, if grows { flora::density(g.cover, zone) } else { 0.0 })
+    }
+
+    fn loading(&self) -> Option<Loading> {
+        self.stub.is_none().then(|| Loading { offline: earth::net::OFFLINE.load(std::sync::atomic::Ordering::Relaxed), pending: earth::net::pending() })
+    }
+
+    /// 朝西：默认地点的雪山在那边。
+    fn spawn_angle(&self) -> Option<f32> {
+        Some(90.0)
+    }
+
+    fn climate_tint(&self, origin: [i32; 2], texel: i32, size: usize) -> Option<Vec<[f32; 9]>> {
+        Some(crate::tint::area(&self.earth, origin, texel, size))
     }
 
     fn biomes(&self, x: i32, z: i32) -> Option<u16> {
@@ -569,11 +598,6 @@ impl Terrain {
         &self.stem
     }
 
-    /// 真实地球专有的数据；别的世界没有。
-    pub fn planet(&self) -> Option<&Planet> {
-        self.generator.planet()
-    }
-
     /// 世界从哪一层到哪一层。
     pub fn height(&self) -> LevelHeight {
         self.stem.dimension.height
@@ -627,8 +651,33 @@ impl Terrain {
     }
 
     /// 见 [`ChunkGenerator::cover`]。
-    pub fn cover(&self, x0: i32, z0: i32, step: i32, n: usize, ground: &mut [Ground]) -> Option<Vec<crate::lod::Crown>> {
-        self.generator.cover(x0, z0, step, n, ground)
+    pub fn cover(&self, x0: i32, z0: i32, step: i32, n: usize, ground: &mut [Ground], overrides: &crate::lod::TopOverrides) -> Option<Vec<crate::lod::Crown>> {
+        self.generator.cover(x0, z0, step, n, ground, overrides)
+    }
+
+    /// 见 [`ChunkGenerator::forests`]。
+    pub fn forests(&self) -> Option<Vec<Vec<crate::trees::Kind>>> {
+        self.generator.forests()
+    }
+
+    /// 见 [`ChunkGenerator::forest`]。
+    pub fn forest(&self, x: i32, z: i32, ground: &Ground) -> (usize, f32) {
+        self.generator.forest(x, z, ground)
+    }
+
+    /// 见 [`ChunkGenerator::loading`]。
+    pub fn loading(&self) -> Option<Loading> {
+        self.generator.loading()
+    }
+
+    /// 见 [`ChunkGenerator::spawn_angle`]。
+    pub fn spawn_angle(&self) -> Option<f32> {
+        self.generator.spawn_angle()
+    }
+
+    /// 见 [`ChunkGenerator::climate_tint`]。
+    pub fn climate_tint(&self, origin: [i32; 2], texel: i32, size: usize) -> Option<Vec<[f32; 9]>> {
+        self.generator.climate_tint(origin, texel, size)
     }
 
     /// 叫人先去准备这一片完整方块要用的数据（边长 n 格）。

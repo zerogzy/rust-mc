@@ -67,30 +67,13 @@ impl Crown {
     }
 }
 
-/// n×n 格上的树冠，cell = 一格宽 2^cell。生成器自己会给的用它的，真实地球按植被长。
+/// n×n 格上的树冠，cell = 一格宽 2^cell。
 fn crowns(terrain: &Terrain, n: usize, ground: &mut [Ground], cell: u32, x0: i32, z0: i32, overrides: &TopOverrides) -> Vec<Crown> {
-    let s = 1i32 << cell;
-    if let Some(mut crowns) = terrain.cover(x0, z0, s, n, ground) {
-        // 玩家改过、现在最高的不是树叶：原来的树没了
-        if !overrides.is_empty() {
-            for (k, c) in crowns.iter_mut().enumerate() {
-                let at = (x0 + (k % n) as i32 * s + s / 2, z0 + (k / n) as i32 * s + s / 2);
-                if overrides.get(&at).is_some_and(|o| !is_leaf(o.1)) {
-                    *c = Crown::NONE;
-                }
-            }
-        }
-        return crowns;
-    }
-    let mut crowns = vec![Crown::NONE; n * n];
-    if let Some(e) = terrain.planet() {
-        forest(e, n, ground, &mut crowns, cell, x0, z0, overrides);
-    }
-    crowns
+    terrain.cover(x0, z0, 1 << cell, n, ground, overrides).unwrap_or_else(|| vec![Crown::NONE; n * n])
 }
 
-/// n×n 格上的树，cell = 一格宽 2^cell。前三级（1、2、4 格）和近处是同一棵树（按坐标算，位置、种类都一样）；再远的一格比一棵树还宽，按疏密铺树冠。
-fn forest(e: &Planet, n: usize, ground: &[Ground], crowns: &mut [Crown], cell: u32, x0: i32, z0: i32, overrides: &TopOverrides) {
+/// 真实地球：n×n 格上的树，cell = 一格宽 2^cell。前三级（1、2、4 格）和近处是同一棵树（按坐标算，位置、种类都一样）；再远的一格比一棵树还宽，按疏密铺树冠。
+pub(crate) fn forest(e: &Planet, n: usize, ground: &[Ground], crowns: &mut [Crown], cell: u32, x0: i32, z0: i32, overrides: &TopOverrides) {
     if ground.iter().all(|g| g.cover == 0) {
         return;
     }

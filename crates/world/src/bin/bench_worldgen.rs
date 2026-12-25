@@ -103,7 +103,7 @@ fn crowns(jar: &std::path::Path) {
                     let mut leaves = std::collections::HashMap::<_, i32>::new();
                     for &(cx, cz) in chunks {
                         let mut ground = w.grounds(cx * 16, cz * 16, 1, 16).unwrap();
-                        let crowns = w.cover(cx * 16, cz * 16, 1, 16, &mut ground).unwrap();
+                        let crowns = w.cover(cx * 16, cz * 16, 1, 16, &mut ground, &Default::default()).unwrap();
                         for (g, c) in ground.iter().zip(&crowns) {
                             n += 1;
                             if !c.is_none() {
@@ -178,7 +178,7 @@ fn vanilla(jar: &std::path::Path) {
     for step in [1, 2, 4, 16] {
         let (m, a, b) = median((0..5).map(|k| {
             let mut g = w.grounds(k * 5000, 9000, step, 34).unwrap();
-            ms(&mut || drop(std::hint::black_box(w.cover(k * 5000, 9000, step, 34, &mut g))))
+            ms(&mut || drop(std::hint::black_box(w.cover(k * 5000, 9000, step, 34, &mut g, &Default::default()))))
         }).collect());
         println!("上面的树和雪，每点 {step} 格：{m:.1} ms（最小 {a:.1}，最大 {b:.1}）");
     }

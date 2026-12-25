@@ -84,7 +84,7 @@ fn main() {
         for step in [16, 256] {
             rest.add(format!("{:?}", wait(name, || t.sketch(-512, -512, step, 32))).bytes());
         }
-        let (origin, tints) = world::tint::build(&t.planet().expect("真实地球").earth, 0.0, 0.0);
+        let (origin, tints) = world::tint::build(&t, 0.0, 0.0).expect("真实地球有颜色图");
         let mut tint = Hash::new();
         tint.add(origin.iter().flat_map(|v| v.to_le_bytes()));
         tint.add(tints.iter().flatten().flat_map(|v| v.to_le_bytes()));

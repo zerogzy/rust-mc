@@ -38,6 +38,11 @@ pub enum Zone {
     Polar,
 }
 
+impl Zone {
+    /// 全部，按定义的次序。
+    pub const ALL: [Zone; 11] = [Zone::Rain, Zone::Savanna, Zone::Hot, Zone::Steppe, Zone::Dry, Zone::Warm, Zone::Mild, Zone::Cool, Zone::Cold, Zone::Taiga, Zone::Polar];
+}
+
 pub fn zone(code: &str) -> Zone {
     match code {
         "Af" | "Am" => Zone::Rain,

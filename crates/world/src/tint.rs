@@ -24,12 +24,13 @@ fn sea_water(lat: f64) -> [f32; 3] {
     std::array::from_fn(|k| a.1[k] as f32 + (b.1[k] as f32 - a.1[k] as f32) * t)
 }
 
-/// 以 (cx, cz) 为中心的颜色图：左上角的方块坐标，和每个点的 (草, 树叶, 水)，sRGB 0xBBGGRR。
-pub fn build(e: &Earth, cx: f64, cz: f64) -> ([i32; 2], Vec<[u32; 3]>) {
+/// 按气候带的世界：以 (cx, cz) 为中心的颜色图：左上角的方块坐标，和每个点的 (草, 树叶, 水)，sRGB 0xBBGGRR。
+/// 颜色到处一样的世界是 None。
+pub fn build(t: &Terrain, cx: f64, cz: f64) -> Option<([i32; 2], Vec<[u32; 3]>)> {
     let corner = |c: f64| (c as i32).div_euclid(TEXEL) * TEXEL - SIZE as i32 / 2 * TEXEL;
     let origin = [corner(cx), corner(cz)];
-    let c = area::<SIZE>(e, origin, TEXEL);
-    (origin, c.iter().map(|c| std::array::from_fn(|i| (0..3).fold(0, |v, b| v | (c[i * 3 + b].round().clamp(0.0, 255.0) as u32) << (8 * b)))).collect())
+    let c = t.climate_tint(origin, TEXEL, SIZE)?;
+    Some((origin, c.iter().map(|c| std::array::from_fn(|i| (0..3).fold(0, |v, b| v | (c[i * 3 + b].round().clamp(0.0, 255.0) as u32) << (8 * b)))).collect()))
 }
 
 /// 原版世界的格距：群系只有几百格宽，128 格一点看不出来。512 点盖 16384 格。
@@ -68,14 +69,30 @@ pub fn biome_area(t: &Terrain, origin: [i32; 2], texel: i32, nx: usize, nz: usiz
     Some(keys.iter().enumerate().map(color).collect())
 }
 
-/// 从 origin 起 SIZE×SIZE 个点、每点 texel 格的 (草, 树叶, 水) 颜色，sRGB 0..255。靠边十来个点不准（要看旁边）。
-pub fn area<const SIZE: usize>(e: &Earth, origin: [i32; 2], texel: i32) -> Vec<[f32; 9]> {
+/// 各种柯本气候（earth::KOPPEN 的顺序）的草、树叶颜色，sRGB 0xBBGGRR，从颜色图（0xRRGGBB）上取。没有颜色图时是空的。
+pub fn koppen_plants(maps: &[Vec<u32>; 2]) -> Vec<[u32; 2]> {
+    if maps.iter().any(|m| m.len() < 256 * 256) {
+        return Vec::new();
+    }
+    let pick = |code: &&str| {
+        let (t, d) = climate::vegetation(code);
+        let t = t.clamp(0.0, 1.0);
+        let d = d.clamp(0.0, 1.0) * t;
+        let i = ((1.0 - d) * 255.0) as usize * 256 + ((1.0 - t) * 255.0) as usize;
+        [0, 1].map(|k| maps[k][i]).map(|c| (c & 255) << 16 | c & 0xFF00 | c >> 16)
+    };
+    climate::KOPPEN.iter().map(pick).collect()
+}
+
+/// 真实地球：从 origin 起 size×size 个点、每点 texel 格的 (草, 树叶, 水) 颜色，sRGB 0..255。靠边十来个点不准（要看旁边）。
+pub(crate) fn area(e: &Earth, origin: [i32; 2], texel: i32, size: usize) -> Vec<[f32; 9]> {
     let vis = visuals();
+    let tints = koppen_plants(&vis.colormaps);
     let at = |i: usize, o: i32| o as f64 + (i as f64 + 0.5) * texel as f64;
-    let mut code: Vec<u8> = (0..SIZE * SIZE).map(|k| e.climate_index(at(k % SIZE, origin[0]), at(k / SIZE, origin[1]))).collect();
-    let mut c: Vec<[f32; 9]> = vec![[0.0; 9]; SIZE * SIZE];
+    let mut code: Vec<u8> = (0..size * size).map(|k| e.climate_index(at(k % size, origin[0]), at(k / size, origin[1]))).collect();
+    let mut c: Vec<[f32; 9]> = vec![[0.0; 9]; size * size];
     for (k, c) in c.iter_mut().enumerate() {
-        let w = if code[k] == 0 { sea_water(e.lonlat(at(k % SIZE, origin[0]), at(k / SIZE, origin[1])).1) } else { climate::water(code[k]).unwrap_or(WATER) };
+        let w = if code[k] == 0 { sea_water(e.lonlat(at(k % size, origin[0]), at(k / size, origin[1])).1) } else { climate::water(code[k]).unwrap_or(WATER) };
         c[6..].copy_from_slice(&w);
     }
     // 海上没有气候记录：拿最近的陆地的，岸边的草才不会变色
@@ -84,31 +101,31 @@ pub fn area<const SIZE: usize>(e: &Earth, origin: [i32; 2], texel: i32) -> Vec<[
             code[k] = from.into_iter().flatten().map(|q| code[q]).find(|v| *v != 0).unwrap_or(0);
         }
     };
-    for k in 0..SIZE * SIZE {
-        near(&mut code, k, [(k % SIZE > 0).then(|| k - 1), k.checked_sub(SIZE)]);
+    for k in 0..size * size {
+        near(&mut code, k, [(k % size > 0).then(|| k - 1), k.checked_sub(size)]);
     }
-    for k in (0..SIZE * SIZE).rev() {
-        near(&mut code, k, [(k % SIZE < SIZE - 1).then_some(k + 1), (k + SIZE < SIZE * SIZE).then_some(k + SIZE)]);
+    for k in (0..size * size).rev() {
+        near(&mut code, k, [(k % size < size - 1).then_some(k + 1), (k + size < size * size).then_some(k + size)]);
     }
     for (c, code) in c.iter_mut().zip(&code) {
-        let t = vis.tints.get(*code as usize).copied().unwrap_or(vis.plains);
+        let t = tints.get(*code as usize).copied().unwrap_or(vis.plains);
         for (i, v) in t.iter().enumerate() {
             (0..3).for_each(|b| c[i * 3 + b] = (v >> (8 * b) & 255) as f32);
         }
     }
     // 气候带之间慢慢过渡
     for _ in 0..2 {
-        for (step, row) in [(1, SIZE), (SIZE, 1)] {
-            let mut line = vec![[0f32; 9]; SIZE];
+        for (step, row) in [(1, size), (size, 1)] {
+            let mut line = vec![[0f32; 9]; size];
             const R: usize = 4;
-            for a in 0..SIZE {
-                (0..SIZE).for_each(|b| line[b] = c[a * row + b * step]);
-                let get = |b: i64| &line[b.clamp(0, SIZE as i64 - 1) as usize];
+            for a in 0..size {
+                (0..size).for_each(|b| line[b] = c[a * row + b * step]);
+                let get = |b: i64| &line[b.clamp(0, size as i64 - 1) as usize];
                 let mut sum = [0f32; 9];
                 for b in -(R as i64)..=R as i64 {
                     sum.iter_mut().zip(get(b)).for_each(|(s, v)| *s += v);
                 }
-                for b in 0..SIZE {
+                for b in 0..size {
                     c[a * row + b * step] = sum.map(|s| s / (2 * R + 1) as f32);
                     let (i, o) = (get((b + R + 1) as i64), get(b as i64 - R as i64));
                     (0..9).for_each(|k| sum[k] += i[k] - o[k]);
