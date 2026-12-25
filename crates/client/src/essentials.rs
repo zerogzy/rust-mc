@@ -5,55 +5,9 @@
 use crate::gui::chat::{AQUA, GOLD, RED, WHITE};
 use crate::inventory::Stack;
 use glam::{DVec3, IVec3};
-use serde::{Deserialize, Serialize};
+pub use ::game::stored::{Ess, Kit, Spot};
 use sim::player::GameMode;
 use std::time::Instant;
-
-/// 一个能回去的地方。
-#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
-pub struct Spot {
-    pub name: String,
-    pub pos: [f64; 3],
-    pub yaw: f32,
-    pub pitch: f32,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
-#[serde(default)]
-pub struct Kit {
-    pub name: String,
-    pub items: Vec<crate::save::Item>,
-    /// 秒；-1 = 只能领一次。
-    pub cooldown: i64,
-    pub auto: bool,
-}
-
-/// 存在世界里的：家、路径点、/back 的记录、开关、套件。
-#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
-#[serde(default)]
-pub struct Ess {
-    pub homes: Vec<Spot>,
-    pub warps: Vec<Spot>,
-    pub back: Vec<Spot>,
-    pub god: bool,
-    pub fly: bool,
-    /// /speed 的百分比。
-    pub speed: i32,
-    pub kits: Vec<Kit>,
-    /// 套件上次领的时间（Unix 秒，FTB 也是按现实时间算）。
-    pub taken: Vec<(String, u64)>,
-    /// 各种传送上次用的时候（back、home、spawn、rtp、warp）。不存。
-    #[serde(skip)]
-    last: [Option<Instant>; 5],
-}
-
-impl Ess {
-    pub fn is_empty(&self) -> bool {
-        let mut a = self.clone();
-        a.last = Default::default();
-        a == Ess::default()
-    }
-}
 
 const BACK: usize = 0;
 const HOME: usize = 1;

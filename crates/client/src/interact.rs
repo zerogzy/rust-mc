@@ -12,6 +12,7 @@
 //! 动手的事（敲击、挥手、打开界面）记进 events；方块碎了、掉东西、响声在 Level::events 里。
 
 use crate::inventory::{Inventory, Stack};
+pub use ::game::body::Seat;
 pub use ::game::access::{EditWorld, Sight, edit, fluid_at};
 use ::game::access::weapon;
 use glam::{DVec3, IVec3};
@@ -68,14 +69,6 @@ pub enum Event {
     Happy,
     /// 快捷栏上面的提示（翻译键）。
     Say(&'static str, Vec<sim::uses::Arg>),
-}
-
-/// 坐着的地方：哪件家具、屁股在哪、脸朝哪（None = 随便转）。
-#[derive(Clone, Copy, Debug)]
-pub struct Seat {
-    pub pos: IVec3,
-    pub at: DVec3,
-    pub yaw: Option<f32>,
 }
 
 /// 扳手指着的：接线点，或者一根电线。

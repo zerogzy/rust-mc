@@ -272,13 +272,10 @@ mod source {
         }
     }
 
-    /// `game.rs` 和 `game/` 下全部源码：(路径, 内容)。
+    /// `crates/game/src` 下全部源码：(路径, 内容)。
     pub fn read() -> Vec<(PathBuf, String)> {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut files = vec![src.join("game.rs")];
-        if src.join("game").is_dir() {
-            walk(&src.join("game"), &mut files);
-        }
+        let mut files = Vec::new();
+        walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../game/src"), &mut files);
         files
             .into_iter()
             .map(|p| {

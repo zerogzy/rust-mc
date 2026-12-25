@@ -17,6 +17,7 @@
 //!   client --ui-test <页面>     直接打开某个菜单页面（title、options、video、keys…；in:pause 这样写是在世界里打开），截图检查用
 //!   编译时加 `--features tracy` 可以用 Tracy 看函数级耗时。
 
+extern crate game;
 mod boxes;
 mod ships;
 mod cc_hand;
@@ -25,7 +26,6 @@ mod bplines;
 mod ieanim;
 mod ieoverlay;
 mod camera;
-mod game;
 mod conveyor;
 mod pipe;
 mod coresample;
@@ -170,7 +170,7 @@ mod scenario_game_authority_save;
 mod scenario_game_authority_trace;
 mod modkeys;
 mod sound;
-use ::game::{cc_jobs, inventory};
+use game::inventory;
 mod curio;
 mod warborn;
 mod options;
