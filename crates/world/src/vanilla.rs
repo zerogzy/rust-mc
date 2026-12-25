@@ -21,6 +21,8 @@ use std::sync::{Arc, Mutex};
 mod cache;
 mod decor;
 mod far;
+#[cfg(test)]
+mod scenario_feature_borders;
 
 use crate::lod::{Crown, TopOverrides, is_leaf};
 use cache::Cache;
@@ -188,7 +190,8 @@ impl NoiseBasedChunkGenerator {
 
     /// 没装饰过的地形，留着给自己和周围的列共用。
     fn bare(&self, cx: i32, cz: i32) -> Arc<FeatureChunk> {
-        self.bare.get(cx, cz, || {            let band = self.band(cx, cz);
+        self.bare.get(cx, cz, || {
+            let band = self.band(cx, cz);
             FeatureChunk::from_band(&self.features, &band, self.height.min_y(), self.height.height()).expect("建生成器时查过每种方块都有")
         })
     }

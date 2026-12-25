@@ -1,7 +1,9 @@
 //! 场景测试：原版世界里的地表地物（openspec 变更 terrain-features，specs/vanilla-features/spec.md，一个场景一个测试）。
 //!
-//! - 对照（[`Reference`]）是测试自己用 `levelgen` 算 5×5 个整列地形和九张清单，再照规格「清单怎么叠」的文字叠起来，
-//!   不经过 `world::vanilla`；能不能替换取 `levelgen` 的方块表，`#minecraft:replaceable_by_trees` 取官方 jar。
+//! - 对照（[`Reference`]）是测试自己用 `levelgen` 算周围的整列地形、九张清单和它们各自排在前面的邻居的清单（[`Direct`]），
+//!   照规格「边界上的树不长在邻居的树冠底下」的文字去掉该去掉的树（openspec 变更 feature-borders），
+//!   再照规格「清单怎么叠」的文字叠起来，不经过 `world::vanilla`；
+//!   能不能替换取 `levelgen` 的方块表，`#minecraft:replaceable_by_trees` 取官方 jar。
 //! - 森林、丛林、雪原这些地方由测试用 `levelgen` 的群系自己找，找到的先核对前提；找不到就失败。
 //! - 要本机的官方 26.3 jar，没有就失败。
 //! - 模组地物用 `worldgen::Builder` 直接拼表，不装测试模组。
@@ -9,7 +11,7 @@
 //! 「存了再开」、远景、别的预设和视图不在这里。
 
 use glam::IVec3;
-use levelgen::feature::{BlockSet, Decorator, FeatureChunk, FeatureData, Region, State};
+use levelgen::feature::{BlockPos, BlockSet, Change, Decorator, FeatureChunk, FeatureData, Region, State};
 use levelgen::{BiomeKey, Chunk, ChunkBiomes, MultiNoiseBiomeSource, WorldgenData};
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -179,6 +181,150 @@ fn other_half(a: State, b: State) -> bool {
     upper(a).is_some() && a.block() == b.block() && upper(b) == upper(a).map(|u| !u)
 }
 
+/// 八个线程分着算，结果的次序同 `list`。
+fn spread<T: Sync, R: Send>(list: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    if list.is_empty() {
+        return Vec::new();
+    }
+    let f = &f;
+    std::thread::scope(|s| {
+        let threads: Vec<_> = list.chunks(list.len().div_ceil(8)).map(|part| s.spawn(move || part.iter().map(f).collect::<Vec<R>>())).collect();
+        threads.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    })
+}
+
+/// 清单次序（先 z 后 x）排在一个区块前面的四个邻居：(dx, dz)。
+const BEFORE: [At; 4] = [(-1, -1), (0, -1), (1, -1), (-1, 0)];
+
+/// 藤蔓能贴的五个方向：属性名和那一格在哪边 (dx, dy, dz)。几个方向都贴着树时取排在前面的。
+const SIDES: [(&str, [i32; 3]); 5] = [("up", [0, 1, 0]), ("north", [0, 0, -1]), ("south", [0, 0, 1]), ("west", [-1, 0, 0]), ("east", [1, 0, 0])];
+
+/// 这些区块，加上各自排在前面的四个邻居（判断树去不去掉要它们的清单）。有重复的。
+fn with_earlier(list: impl IntoIterator<Item = At>) -> Vec<At> {
+    list.into_iter().flat_map(|(x, z)| std::iter::once((x, z)).chain(BEFORE.into_iter().map(move |(dx, dz)| (x + dx, z + dz)))).collect()
+}
+
+/// 一个区块直接用 `levelgen` 装饰出来的清单：全部改动（连落在邻居区块里的），和每棵树的树干底。
+struct Listing {
+    /// `Region::changes_by_step()`：一格只有一条。
+    changes: Vec<Change>,
+    /// `Region::plants()`：[`Change::plant`] 减一是这里的下标。
+    plants: Vec<BlockPos>,
+    /// 位置 [x, y, z] → `changes` 的下标。
+    index: HashMap<[i32; 3], usize>,
+    /// 每一列（世界 x、z）最高的挡 `OCEAN_FLOOR` 高度图的改动的 y；没有的列不在里面。
+    cover: HashMap<At, i32>,
+}
+
+impl Listing {
+    fn new(changes: Vec<Change>, plants: Vec<BlockPos>) -> Self {
+        let data = DECORATOR.data();
+        let index = changes.iter().enumerate().map(|(i, c)| ([c.pos.x, c.pos.y, c.pos.z], i)).collect();
+        let mut cover: HashMap<At, i32> = HashMap::new();
+        for c in changes.iter().filter(|c| data.blocks_motion(c.state)) {
+            let top = cover.entry((c.pos.x, c.pos.z)).or_insert(c.pos.y);
+            *top = (*top).max(c.pos.y);
+        }
+        Self { changes, plants, index, cover }
+    }
+
+    /// 这张清单在这一格的改动。
+    fn change(&self, x: i32, y: i32, z: i32) -> Option<&Change> {
+        self.index.get(&[x, y, z]).map(|&i| &self.changes[i])
+    }
+
+    /// 每条改动算哪棵树的（树的编号，0 = 不算哪棵的），次序同 `changes`。
+    /// 规格「边界上的树不长在邻居的树冠底下」：树自己写的格子算它的；别的地物写的雪层，正下方那一格是树写的，跟那棵树；
+    /// 藤蔓贴着的那一格是树写的，跟那棵树。只看树自己写的格子，不连环。
+    fn owners(&self) -> Vec<u16> {
+        let tree_at = |x: i32, y: i32, z: i32| self.change(x, y, z).map_or(0, |c| c.plant);
+        let owner = |c: &Change| {
+            let p = c.pos;
+            if c.plant != 0 {
+                return c.plant;
+            }
+            match c.state.block().name() {
+                "minecraft:snow" => tree_at(p.x, p.y - 1, p.z),
+                "minecraft:vine" => {
+                    let stuck = SIDES.iter().filter(|s| c.state.get(s.0) == Some("true"));
+                    stuck.map(|s| tree_at(p.x + s.1[0], p.y + s.1[1], p.z + s.1[2])).find(|&k| k != 0).unwrap_or(0)
+                }
+                _ => 0,
+            }
+        };
+        self.changes.iter().map(owner).collect()
+    }
+}
+
+/// 直接用 `levelgen` 算的地形和清单，按区块记着，同一个区块只算一次。
+#[derive(Default)]
+struct Direct {
+    /// 放地物之前的整列地形。
+    ground: HashMap<At, Arc<FeatureChunk>>,
+    biomes: HashMap<At, Arc<ChunkBiomes>>,
+    lists: HashMap<At, Arc<Listing>>,
+}
+
+impl Direct {
+    /// 算出这些区块的清单（已经有的不重算），连同每张清单要的周围 3×3 的地形和群系。八个线程分着算。
+    fn prepare(&mut self, want: impl IntoIterator<Item = At>) {
+        let mut lists: Vec<At> = want.into_iter().filter(|c| !self.lists.contains_key(c)).collect();
+        lists.sort();
+        lists.dedup();
+        let around = |&(x, z): &At| (0..9).map(move |k| (x + k % 3 - 1, z + k / 3 - 1));
+        let mut bare: Vec<At> = lists.iter().flat_map(around).filter(|c| !self.ground.contains_key(c)).collect();
+        bare.sort();
+        bare.dedup();
+        let data = DECORATOR.data();
+        let made = spread(&bare, |&(x, z)| (Arc::new(FeatureChunk::new(data, &DIRECT.generate(x, z)).unwrap()), Arc::new(DIRECT.chunk_biomes(x, z))));
+        for (c, (ground, biomes)) in bare.into_iter().zip(made) {
+            self.ground.insert(c, ground);
+            self.biomes.insert(c, biomes);
+        }
+        let made = spread(&lists, |&c| self.decorate(c));
+        for (c, list) in lists.into_iter().zip(made) {
+            self.lists.insert(c, Arc::new(list));
+        }
+    }
+
+    /// 在没装饰过的地形上装饰区块 (ax, az) 一遍。周围 3×3 的地形和群系要已经算好。
+    fn decorate(&self, (ax, az): At) -> Listing {
+        let near = |k: i32| (ax + k % 3 - 1, az + k / 3 - 1);
+        // 四分之一格坐标的群系；放大以后最多往外查一格，落在九个区块以外的取最近的
+        let biome = |x: i32, y: i32, z: i32| {
+            let (x, z) = (x.clamp(ax * 4 - 4, ax * 4 + 7), z.clamp(az * 4 - 4, az * 4 + 7));
+            self.biomes[&(x >> 2, z >> 2)].get(x, y, z)
+        };
+        let mut region = Region::new(DECORATOR.data(), std::array::from_fn(|k| self.ground[&near(k as i32)].clone()), SEED, 63, &biome);
+        DECORATOR.decorate(&mut region, ax, az, (0..9).flat_map(|k| self.biomes[&near(k)].distinct()));
+        Listing::new(region.changes_by_step(), region.plants().to_vec())
+    }
+
+    /// 区块 `c` 的清单；要先 [`Direct::prepare`]。
+    fn list(&self, c: At) -> &Listing {
+        self.lists.get(&c).unwrap_or_else(|| panic!("区块 {c:?} 的清单还没算"))
+    }
+
+    /// 区块 `a` 的清单里每棵树该不该整棵不写，下标是树的编号减一。
+    /// 规格「边界上的树不长在邻居的树冠底下」：树干底在自己区块里、离某个排在前面的邻居的共同边界不超过 8 格，
+    /// 而且那个邻居的清单（不管它自己的树去没去掉）在树干底这一列、不低于树干底的地方写了挡 `OCEAN_FLOOR` 高度图的方块。
+    /// `a` 和它排在前面的四个邻居的清单要已经算好。
+    fn dropped(&self, a: At) -> Vec<bool> {
+        let gone = |p: &BlockPos| {
+            if (p.x >> 4, p.z >> 4) != a {
+                return false;
+            }
+            let (x, z) = (p.x & 15, p.z & 15);
+            BEFORE.iter().any(|&(dx, dz)| {
+                // 邻居在西边看离西边界，在东边看离东边界，在北边看离北边界；斜的两条都要
+                let close = (dx != -1 || x < 8) && (dx != 1 || x >= 8) && (dz != -1 || z < 8);
+                close && self.list((a.0 + dx, a.1 + dz)).cover.get(&(p.x, p.z)).is_some_and(|&top| top >= p.y)
+            })
+        };
+        self.list(a).plants.iter().map(gone).collect()
+    }
+}
+
 /// 手算的一列。下标 (y + 64) + (x + z*16)*384。
 struct Reference {
     /// 放地物之前的地形。
@@ -194,24 +340,21 @@ fn at(x: i32, y: i32, z: i32) -> usize {
 
 impl Reference {
     fn new((cx, cz): At) -> Self {
-        let data = DECORATOR.data();
-        // 5×5 个区块的整列地形和群系
-        let around = |i: i32| (cx + i % 5 - 2, cz + i / 5 - 2);
-        let ground: Vec<Arc<FeatureChunk>> = (0..25).map(around).map(|(x, z)| Arc::new(FeatureChunk::new(data, &DIRECT.generate(x, z)).unwrap())).collect();
-        let biomes: Vec<ChunkBiomes> = (0..25).map(around).map(|(x, z)| DIRECT.chunk_biomes(x, z)).collect();
+        // 周围九个区块的清单，和它们各自排在前面的邻居的清单（相对这一列 dx −2..=2、dz −2..=1，一共 20 张）；
+        // 每张清单要它周围 3×3 的地形和群系（dx −3..=3、dz −3..=2）
+        let nine: Vec<At> = (0..9).map(|i| (cx + i % 3 - 1, cz + i / 3 - 1)).collect();
+        let mut direct = Direct::default();
+        direct.prepare(with_earlier(nine.iter().copied()));
 
-        // 九张清单里落在这一列的：(步骤, 清单的 z、x, 列内的 x、z、y, 方块)
+        // 九张清单里落在这一列的：(步骤, 清单的 z、x, 列内的 x、z、y, 方块)；该整棵不写的树连同跟着它的雪层、藤蔓不在里面
         let mut writes: Vec<(u8, i32, i32, i32, i32, i32, State)> = Vec::new();
-        for i in 0..9 {
-            let (ax, az) = (cx + i % 3 - 1, cz + i / 3 - 1);
-            let near = |k: i32| ((ax - cx + 2 + k % 3 - 1) + (az - cz + 2 + k / 3 - 1) * 5) as usize;
-            let biome = |x: i32, y: i32, z: i32| {
-                let (x, z) = (x.clamp(ax * 4 - 4, ax * 4 + 7), z.clamp(az * 4 - 4, az * 4 + 7));
-                biomes[((x >> 2) - cx + 2 + ((z >> 2) - cz + 2) * 5) as usize].get(x, y, z)
-            };
-            let mut region = Region::new(data, std::array::from_fn(|k| ground[near(k as i32)].clone()), SEED, 63, &biome);
-            DECORATOR.decorate(&mut region, ax, az, (0..9).flat_map(|k| biomes[near(k)].distinct()));
-            for c in region.changes_by_step() {
+        for &(ax, az) in &nine {
+            let list = direct.list((ax, az));
+            let gone = direct.dropped((ax, az));
+            for (c, tree) in list.changes.iter().zip(list.owners()) {
+                if tree != 0 && gone[tree as usize - 1] {
+                    continue;
+                }
                 if (c.pos.x >> 4, c.pos.z >> 4) == (cx, cz) {
                     writes.push((c.step, az, ax, c.pos.x & 15, c.pos.z & 15, c.pos.y, c.state));
                 }
@@ -220,9 +363,10 @@ impl Reference {
         // 先按步骤，再按清单的 z、x；同一张清单里从下往上，下半株先写
         writes.sort_by_key(|&(step, az, ax, x, z, y, _)| (step, az, ax, x, z, y));
 
+        let ground = &direct.ground[&(cx, cz)];
         let mut base = vec![State::AIR; 256 * ROWS];
         for (x, y, z) in cells() {
-            base[at(x as i32, y, z as i32)] = ground[12].get(x as i32, y, z as i32);
+            base[at(x as i32, y, z as i32)] = ground.get(x as i32, y, z as i32);
         }
         let mut r = Self { now: base.clone(), base, orphans: 0 };
         let mut written = vec![false; 256 * ROWS];
@@ -324,6 +468,43 @@ fn whole_chunks(biome: &'static str, n: usize) -> Vec<At> {
     let list: Vec<At> = near(biome).filter(|&c| whole(c, biome)).take(n).collect();
     assert_eq!(list.len(), n, "前提：种子 {SEED} 在原点附近要有 {n} 个整个是 {biome} 的区块");
     list
+}
+
+/// 一片的边长（区块）。
+const PATCH: i32 = 12;
+
+/// 12×12 个区块、基本都是这种群系的一片，给西北角的区块。
+/// 先粗看：中心和周围隔 4 个区块的 3×3 个点都是这种群系；再数 144 个区块中心（y = 64）有几个是。
+/// 粗看过了的前 24 处里，取第一处 144 个全是的，没有就取最多的；不到四分之三（108 个）就失败。
+fn patch(biome: &'static str) -> At {
+    let key = BiomeKey::of(biome);
+    let is = |cx: i32, cz: i32| DIRECT.noise_biome(cx * 4 + 2, 16, cz * 4 + 2) == key;
+    let coarse = |&(cx, cz): &At| (0..9).all(|i| is(cx + (i % 3 - 1) * 4, cz + (i / 3 - 1) * 4));
+    let score = |(cx, cz): At| (0..PATCH * PATCH).filter(|&i| is(cx - PATCH / 2 + i % PATCH, cz - PATCH / 2 + i / PATCH)).count();
+    let mut best: Option<(usize, At)> = None;
+    for c in near(biome).chain(beyond(biome)).filter(coarse).take(24) {
+        let n = score(c);
+        match best {
+            Some((most, _)) if most >= n => {}
+            _ => best = Some((n, c)),
+        }
+        if n == (PATCH * PATCH) as usize {
+            break;
+        }
+    }
+    let (n, (cx, cz)) = best.unwrap_or_else(|| panic!("前提：种子 {SEED} 找不到 {PATCH}×{PATCH} 个区块的 {biome}"));
+    assert!(n >= 108, "前提：种子 {SEED} 最好的一片 {PATCH}×{PATCH} 里只有 {n} 个区块的中心是 {biome}");
+    (cx - PATCH / 2, cz - PATCH / 2)
+}
+
+/// 森林的一片，见 [`patch`]。
+static FOREST_PATCH: LazyLock<At> = LazyLock::new(|| patch("minecraft:forest"));
+/// 丛林的一片。
+static JUNGLE_PATCH: LazyLock<At> = LazyLock::new(|| patch("minecraft:jungle"));
+
+/// 西北角在 (ox, oz) 的一片里的区块，先 z 后 x。
+fn patch_chunks((ox, oz): At) -> Vec<At> {
+    (0..PATCH * PATCH).map(|i| (ox + i % PATCH, oz + i / PATCH)).collect()
 }
 
 struct Site {
@@ -530,6 +711,68 @@ fn no_half_plants() {
     assert!(plants >= 20, "前提：这一片里两格高的植物只有 {plants} 株");
 }
 
+// ---------------- 边界上的树不长在邻居的树冠底下 ----------------
+
+/// vanilla-features / 边界上的树不长在邻居的树冠底下 / 整片里没有长在前面邻居树冠底下的树
+#[test]
+fn no_trees_under_earlier_canopies() {
+    for (what, (ox, oz)) in [("森林", *FOREST_PATCH), ("丛林", *JUNGLE_PATCH)] {
+        let area = patch_chunks((ox, oz));
+        let inside = |c: At| (ox..ox + PATCH).contains(&c.0) && (oz..oz + PATCH).contains(&c.1);
+        // 这片和片外一圈的清单：判断去不去掉要排在前面的邻居的，查同一格有没有别的清单写过要树干底周围九张
+        let mut direct = Direct::default();
+        direct.prepare((0..(PATCH + 2) * (PATCH + 2)).map(|i| (ox - 1 + i % (PATCH + 2), oz - 1 + i / (PATCH + 2))));
+        let made: HashMap<At, Arc<Column>> = area.iter().copied().zip(columns(&TERRAIN, &area)).collect();
+
+        // 看的树：树干底在这片以内，树干底那一格在清单里是它自己写的
+        // total 看的树；removed 该去掉的，其中 same 棵别的清单在树干底写了一样的方块（不查）；
+        // kept 不该去掉而且查了的；shared 不该去掉、但别的清单也写了树干底那一格的（不查）
+        let (mut total, mut removed, mut same, mut kept, mut shared) = (0usize, 0usize, 0usize, 0usize, 0usize);
+        for &a in &area {
+            let list = direct.list(a);
+            let gone = direct.dropped(a);
+            assert_eq!(gone.len(), list.plants.len());
+            for (k, p) in list.plants.iter().enumerate() {
+                let home = (p.x >> 4, p.z >> 4);
+                if !inside(home) {
+                    continue;
+                }
+                let Some(own) = list.change(p.x, p.y, p.z).filter(|c| c.plant as usize == k + 1) else { continue };
+                total += 1;
+                let (x, z) = ((p.x & 15) as usize, (p.z & 15) as usize);
+                let got = made[&home].get(x, p.y, z);
+                // 树干底所在区块周围九张清单里，别的清单在这一格的改动
+                let mut others = (0..9).map(|i| (home.0 + i % 3 - 1, home.1 + i / 3 - 1)).filter(|&b| b != a).filter_map(|b| direct.list(b).change(p.x, p.y, p.z));
+                let tree = format!("{what}：区块 {a:?} 的清单里第 {} 棵树，树干底 ({}, {}, {}) 写的是 {}，列里是 {}", k + 1, p.x, p.y, p.z, own.state.name(), world::name_of(got));
+                if gone[k] {
+                    removed += 1;
+                    // 别的清单在这一格写了一样的方块，列里有它不说明这棵树没去掉
+                    if others.any(|c| c.state == own.state) {
+                        same += 1;
+                        continue;
+                    }
+                    assert!(!matches(own.state, got), "{tree}：该去掉的树还在");
+                } else {
+                    // 别的清单在这一格写了不能被替换的方块（另一棵树的树干），照「清单怎么叠」留下的不一定是它；
+                    // 写的是草、落叶、雪这些能被替换的，顶不掉树干，照查
+                    if others.any(|c| !c.state.can_be_replaced()) {
+                        shared += 1;
+                        continue;
+                    }
+                    assert!(matches(own.state, got), "{tree}：不该去掉的树不在");
+                    kept += 1;
+                }
+            }
+        }
+        println!("{what} 西北角 ({ox}, {oz}) 的 {PATCH}×{PATCH} 个区块：看了 {total} 棵树，该去掉的 {removed} 棵（{same} 棵没法查），不该去掉的查了 {kept} 棵、跳过 {shared} 棵");
+        assert!(total >= 50, "前提：{what}这一片里看的树只有 {total} 棵");
+        assert!(removed - same >= 2, "{what}这一片里该去掉、查过的树要不止一棵，只有 {} 棵（另有 {same} 棵没法查）", removed - same);
+        assert!(kept >= 2, "{what}这一片里不该去掉、查过的树要不止一棵，只有 {kept} 棵");
+        assert!(shared * 10 <= kept + shared, "{what}这一片里不该去掉的树跳过了 {shared} 棵，超过一成（查了 {kept} 棵）");
+        assert!(same * 10 <= removed, "{what}这一片里该去掉的树有 {same} 棵没法查，超过一成（一共 {removed} 棵）");
+    }
+}
+
 // ---------------- 地物的结果确定 ----------------
 
 /// vanilla-features / 地物的结果确定 / 换次序和线程
@@ -582,6 +825,43 @@ fn same_after_eviction() {
         columns(&t, &list);
     }
     assert_same(&before, &column(&t, (cx, cz)), "挤掉以后重算的森林区块");
+}
+
+/// vanilla-features / 地物的结果确定 / 一个线程和全部线程
+#[test]
+fn one_thread_and_all_threads() {
+    let list = patch_chunks(*JUNGLE_PATCH);
+
+    let first = new_terrain();
+    let single: Vec<Arc<Column>> = list.iter().map(|&c| column(&first, c)).collect();
+    drop(first);
+    assert!(single.iter().filter(|c| count(c, is_log) > 0).count() >= list.len() / 2, "前提：这一片要有一半以上的区块有树干");
+
+    let threads = std::thread::available_parallelism().expect("问不到机器有几个线程").get();
+    assert!(threads >= 2, "前提：这台机器要有不止一个线程，只有 {threads} 个");
+    let second = new_terrain();
+    let (next, start) = (AtomicUsize::new(0), Barrier::new(threads));
+    // 各线程从同一个计数器领列
+    let all: HashMap<usize, Arc<Column>> = std::thread::scope(|scope| {
+        let work = || {
+            start.wait();
+            let mut done = Vec::new();
+            loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                if i >= list.len() {
+                    return done;
+                }
+                done.push((i, column(&second, list[i])));
+            }
+        };
+        let running: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
+        running.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    });
+    println!("丛林西北角 {:?} 的 {PATCH}×{PATCH} 个区块：一个线程和 {threads} 个线程", *JUNGLE_PATCH);
+    assert_eq!(all.len(), list.len(), "每个区块都要生成到");
+    for (i, a) in single.iter().enumerate() {
+        assert_same(a, &all[&i], &format!("区块 {:?}", list[i]));
+    }
 }
 
 // ---------------- 去过的地方不长树 ----------------
