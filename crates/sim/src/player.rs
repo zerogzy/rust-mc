@@ -206,6 +206,8 @@ pub struct Player {
     pub wings: bool,
     pub god: bool,
     pub quick: f32,
+    /// 世界的规则和难度里玩家要用的（`Level::brief` 每刻抄来；默认是原版默认值）。
+    pub world: crate::gamerules::ForPlayer,
     /// 举着望远镜（WarBorn，UseAnim.SPYGLASS）：0 没有、1 右手、2 左手。
     pub scoping: u8,
     /// 摇着雪克杯（森罗酒馆 ShakerAnimation.SHAKING）：0 没有、1 右手、2 左手。
@@ -313,6 +315,7 @@ impl Player {
             wings: false,
             god: false,
             quick: 1.0,
+            world: Default::default(),
             scoping: 0,
             shaking: 0,
             throwing: 0,

@@ -129,7 +129,7 @@ impl Mobs {
         for g in bees {
             self.let_out(v, p, g, true);
         }
-        if !env.prey {
+        if !self.can_hit(env) {
             return;
         }
         let c = p.as_dvec3() + 0.5;
@@ -263,7 +263,7 @@ impl Mobs {
         }
         if m.target != 0 {
             let foe = if m.target == PLAYER {
-                (env.prey && env.pos.distance(m.pos) < 32.0).then_some((env.pos, 0.6, 1.8))
+                (self.can_hit(env) && env.pos.distance(m.pos) < 32.0).then_some((env.pos, 0.6, 1.8))
             } else {
                 self.get(m.target).filter(|o| o.alive() && o.pos.distance(m.pos) < 32.0).map(|o| (o.pos, o.width(), o.height()))
             };

@@ -129,6 +129,15 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         camera.game.ess = w.ess.clone();
     }
     camera.game.spawn = saved.as_ref().and_then(|w| w.level.spawn).map(|(p, y)| (p.into(), y));
+    // 规则、难度、默认游戏模式、出生点的朝向（openspec 变更 commands-rules）；新世界的默认模式是建世界时选的
+    camera.game.lv.default_mode = mode;
+    if let Some(w) = &saved {
+        camera.game.spawn_forced = w.spawn_forced.filter(|_| camera.game.spawn.is_some());
+        camera.game.world_spawn_angle = w.world_spawn_angle.unwrap_or_default();
+        if let Some(v) = &w.game_rules {
+            sim::gamerules::restore(&mut camera.game.lv, v);
+        }
+    }
     // 新世界现找世界出生点，进过的用存下来的
     camera.game.world_spawn = match &saved {
         Some(w) => w.world_spawn.map(Into::into),
@@ -233,6 +242,11 @@ pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, cam
     data.set_terrain(streamer.terrain());
     data.bare = info.bare.to_vec();
     data.world_spawn = camera.game.world_spawn.map(|p| p.to_array());
+    data.world_spawn_angle = Some(camera.game.world_spawn_angle).filter(|a| *a != [0.0; 2]);
+    data.spawn_forced = camera.game.spawn_forced;
+    // 和没有这一项读出来的一样时不写，旧存档读进来再存不变
+    let plain = sim::gamerules::is_default(&camera.game.lv, camera.game.player.mode);
+    data.game_rules = (!plain).then(|| sim::gamerules::save(&camera.game.lv));
     data.ess = camera.game.ess.clone();
     data.commands = Some(crate::vanilla_commands::save(camera));
     // 和“没有这一项”读出来的一样时不写（见 `WorldData::allows_commands`）
