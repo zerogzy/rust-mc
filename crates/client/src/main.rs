@@ -6385,8 +6385,23 @@ impl App {
         self.hold_pressed();
     }
 
+    /// 界面里改过的写回方块。
+    fn store_screen(&mut self, sc: &gui::screen::Screen, block: world::BlockId) {
+        let mut changed = sc.store(&mut self.camera.game.lv, block);
+        // 手上的工具箱：东西写回那件物品（ComponentItemHandler 直接改物品的 GENERIC_ITEMS）
+        if changed.contains(&sim::tech::toolbox::HAND) {
+            changed.retain(|&p| p != sim::tech::toolbox::HAND);
+            toolbox_writeback(&mut self.camera, self.toolbox_hand);
+        }
+        if !changed.is_empty() {
+            interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| changed.iter().for_each(|&p| e.inventory_changed(p)));
+        }
+    }
+
     fn screen_actions(&mut self, sc: &mut gui::screen::Screen) {
         for a in std::mem::take(&mut sc.actions) {
+            // 这三样改的是界面里那份格子，办完要再写回一次，不然方块里的还是原来的
+            let again = matches!(a, gui::screen::Action::HotMerge(_) | gui::screen::Action::Toolbox(_) | gui::screen::Action::Lunch(_));
             match a {
                 gui::screen::Action::Home(d) => {
                     let mail = matches!(d, home::Do::Mail(..));
@@ -6431,6 +6446,10 @@ impl App {
                         }
                     }
                 }
+            }
+            if again && let Some(p) = sc.menu.map(|m| m.pos()) {
+                let block = menu_block(&WorldView(&self.streamer), p);
+                self.store_screen(sc, block);
             }
         }
     }
@@ -6614,18 +6633,16 @@ impl App {
         if let Some(b) = &sc.book {
             self.options.recipe_book[b.kind] = [b.open, b.filter];
         }
-        if menu.is_some() {
-            let mut changed = sc.store(&mut self.camera.game.lv, block);
-            // 手上的工具箱：东西写回那件物品（ComponentItemHandler 直接改物品的 GENERIC_ITEMS）
-            if changed.contains(&sim::tech::toolbox::HAND) {
-                changed.retain(|&p| p != sim::tech::toolbox::HAND);
-                toolbox_writeback(&mut self.camera, self.toolbox_hand);
-            }
-            if !changed.is_empty() {
-                interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| changed.iter().for_each(|&p| e.inventory_changed(p)));
+        g.screen = Some(sc);
+        // 先写回再办事：办的事里有直接改方块的
+        if menu.is_some()
+            && let Some(sc) = self.gui.as_mut().and_then(|g| g.screen.take())
+        {
+            self.store_screen(&sc, block);
+            if let Some(g) = self.gui.as_mut() {
+                g.screen = Some(sc);
             }
         }
-        g.screen = Some(sc);
         // 丢出的东西
         if let Some(mut sc2) = self.gui.as_mut().and_then(|g| g.screen.take()) {
             self.screen_actions(&mut sc2);

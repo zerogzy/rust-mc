@@ -115,15 +115,20 @@ impl Table {
         sc.update(&self.gui, &self.g.inv);
         f(sc, &mut self.gui, &mut self.g.inv);
         sc.update(&self.gui, &self.g.inv);
+        self.store(sc, block);
+        self.actions(sc);
+    }
+
+    fn store(&mut self, sc: &Screen, block: BlockId) {
         if sc.menu.is_some() {
             let changed = sc.store(&mut self.g.lv, block);
             edit(&mut self.w, &mut self.g.lv, |e| changed.iter().for_each(|&p| e.inventory_changed(p)));
         }
-        self.actions(sc);
     }
 
     fn actions(&mut self, sc: &mut Screen) {
         for a in std::mem::take(&mut sc.actions) {
+            let again = matches!(a, Action::HotMerge(_) | Action::Toolbox(_) | Action::Lunch(_));
             let g = &mut self.g;
             match a {
                 Action::Home(d) => {
@@ -153,6 +158,10 @@ impl Table {
                         }
                     }
                 }
+            }
+            if again && let Some(p) = sc.menu.map(|m| m.pos()) {
+                let block = self.w.block(p.x, p.y, p.z);
+                self.store(sc, block);
             }
         }
     }
@@ -504,4 +513,34 @@ fn 乱点精妙背包每步结果相同() {
     same(&a, &packs().0, "精妙背包");
     println!("{seen:?}");
     assert!(seen.moved > 1000 && seen.thrown > 5, "前提：乱点应有各种结果 {seen:?}");
+}
+
+/// 右键能往里装的东西（便当袋、工具箱）对着箱子和物品栏乱点，还有 Caps Lock 并热食。
+fn bags() -> (Vec<String>, Seen, u32) {
+    let mut t = Table::new(false);
+    let mut d = Dice(7005);
+    let small: Vec<BlockId> = ["transmutation_lunch_bag", "transmutation_lunch_bag", "transmutation_lunch_bag", "toolbox", "toolbox", "bread", "apple", "cooked_beef", "iron_pickaxe", "copper_wire_coil", "torch"].iter().filter_map(|n| reg().item(n)).collect();
+    assert!(small.len() > 8, "前提：要用的东西大多要有，只有 {}", small.len());
+    let mut packed = 0;
+    for name in ["chest", "barrel", "chest"] {
+        packed += t.g.lv.packs.len() as u32;
+        t.put(reg().default_of(name).unwrap());
+        let m = t.open().unwrap_or_else(|| panic!("{name} 应打得开"));
+        let mut sc = Screen::try_block(m, t.w.block(0, 64, 2), &t.g.lv, GUI, &[[false; 2]; 4]).unwrap();
+        t.play(&mut d, &mut sc, name, 1000, &small);
+    }
+    let mut sc = Screen::open(false, Tab::Inventory, GUI, &[[false; 2]; 4]);
+    t.play(&mut d, &mut sc, "own", 1000, &small);
+    packed += t.g.lv.packs.len() as u32;
+    let (out, seen) = finish(t, "bags");
+    (out, seen, packed)
+}
+
+// game-authority / 界面代码不直接改背包和世界 / 同一串按键结果相同
+#[test]
+fn 乱点装东西的物品每步结果相同() {
+    let (a, seen, packed) = bags();
+    same(&a, &bags().0, "便当袋、工具箱");
+    println!("{seen:?} 打过 {packed} 个包");
+    assert!(packed > 20 && seen.moved > 500, "前提：应往便当袋、工具箱里装过东西 {seen:?} {packed}");
 }
