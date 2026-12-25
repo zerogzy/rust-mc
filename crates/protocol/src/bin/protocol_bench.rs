@@ -19,6 +19,8 @@ use world::id::Identifier;
 const USAGE: &str = "用法：protocol_bench <命令> [--选项 值]...
   codec     常见包的编码、解码速度
               --millis 每格测多久（200）
+  packets   游戏阶段每种包的例子（game::samples）的大小和编码、解码速度
+              --millis 每格测多久（20）
   registry  注册表同步：每种包多少字节，编码、解码、压缩后各多少
               --rounds 次数（20）
   join      从连上到两端都进游戏的时间，内存、QUIC、WebSocket，有没有注册表各一份
@@ -50,6 +52,7 @@ fn main() -> ExitCode {
     let cmd = it.next().unwrap_or_default();
     let r = match cmd.as_str() {
         "codec" => Args::parse(&["millis"], it).map(|a| codec(&a)),
+        "packets" => Args::parse(&["millis"], it).map(|a| packets(&a)),
         "registry" => Args::parse(&["rounds"], it).map(|a| registry(&a)),
         "join" => Args::parse(&["rounds", "tick", "frame"], it).map(|a| join(&a)),
         "" => Err("没有给命令".into()),
@@ -193,6 +196,27 @@ fn codec(a: &Args) {
         let encode = measure(limit, || drop(black_box(play.encode(&*p))));
         let decode = measure(limit, || drop(black_box(play.decode(&bytes))));
         println!("| {name} | {} | {encode:.0} | {decode:.0} |", bytes.len());
+    }
+}
+
+/// 游戏阶段的包：每种取第一个例子。
+fn packets(a: &Args) {
+    let limit = Duration::from_millis(a.get("millis", 20));
+    let all = Protocols::game(Arc::default()).expect("包表");
+    let mut seen = std::collections::HashSet::new();
+    println!("| 方向 | 包 | 字节 | 编码 ns | 解码 ns |\n|---|---|---|---|---|");
+    for sample in protocol::game::samples() {
+        let info = all.get(ConnectionProtocol::Play, sample.flow).bind(None);
+        let bytes = info.encode(&*sample.packet).expect("编码");
+        // 包号是开头的 VarInt。
+        let number = protocol::buf::ByteReader::new(&bytes).read_var_int().expect("包号") as usize;
+        if !seen.insert((sample.flow, number)) {
+            continue;
+        }
+        let name = info.list_packets().find(|(n, ..)| *n == number).map(|(_, ty, _)| ty.id).unwrap_or("?");
+        let encode = measure(limit, || drop(black_box(info.encode(&*sample.packet))));
+        let decode = measure(limit, || drop(black_box(info.decode(&bytes))));
+        println!("| {} | {} | {} | {encode:.0} | {decode:.0} |", sample.flow.id(), name.trim_start_matches("minecraft:"), bytes.len());
     }
 }
 
