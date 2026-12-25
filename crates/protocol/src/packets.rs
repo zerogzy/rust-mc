@@ -549,6 +549,11 @@ impl Protocols {
         })
     }
 
+    /// 带上 [`crate::game`] 里全部游戏阶段的包。两端都用它。
+    pub fn game(payloads: Arc<NetworkRegistry>) -> Result<Protocols, ProtocolError> {
+        Protocols::new(payloads, crate::game::clientbound, crate::game::serverbound)
+    }
+
     /// 某个阶段某个方向的包表。
     pub fn get(&self, protocol: ConnectionProtocol, flow: PacketFlow) -> &UnboundProtocol {
         let tables = match protocol {

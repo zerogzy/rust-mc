@@ -1190,31 +1190,31 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
 }
 
 impl Save {
-    /// 把改动交给后台线程写。主线程只复制引用，不等磁盘。
-    pub fn submit(&mut self, streamer: &mut world::stream::Streamer, world: WorldData) {
+    /// 把改动交给后台线程写。主线程只复制引用，不等磁盘。只碰区块数据那一半。
+    pub fn submit(&mut self, store: &mut world::chunks::ChunkStore, world: WorldData) {
         self.error = false;
-        self.poll(streamer);
-        let dirty = std::mem::take(&mut streamer.dirty_regions);
+        self.poll(store);
+        let dirty = std::mem::take(&mut store.dirty_regions);
         let mut regions: HashMap<Region, Vec<(Col, Arc<ColumnEdits>)>> = dirty.iter().map(|&r| (r, Vec::new())).collect();
         if !dirty.is_empty() {
-            for (&c, e) in streamer.edits() {
+            for (&c, e) in store.edits() {
                 if let Some(v) = regions.get_mut(&region_of(c)) {
                     v.push((c, e.clone()));
                 }
             }
         }
-        let generated = std::mem::take(&mut streamer.generated.dirty).then(|| streamer.generated.clone());
+        let generated = std::mem::take(&mut store.generated.dirty).then(|| store.generated.clone());
         if let Some(tx) = &self.tx {
             let _ = tx.send(Job { regions: regions.into_iter().collect(), world, generated });
         }
     }
 
     /// 收上次的写入结果：没写成的区域重新标记，下次再试。
-    pub fn poll(&mut self, streamer: &mut world::stream::Streamer) {
+    pub fn poll(&mut self, store: &mut world::chunks::ChunkStore) {
         while let Ok((bad, unrecorded)) = self.failed.try_recv() {
             self.error = true;
-            streamer.dirty_regions.extend(bad);
-            streamer.generated.dirty |= unrecorded;
+            store.dirty_regions.extend(bad);
+            store.generated.dirty |= unrecorded;
         }
     }
 
