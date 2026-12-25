@@ -1425,7 +1425,6 @@ impl Terrain {
     }
 }
 
-/// 从 view-proj 矩阵提取视锥平面（反向 Z、无限远，所以只用左右上下近 5 个）。
 /// 裁剪矩阵里算深度的那一行换成 `gl`（OpenGL 的深度范围，有远平面）反过来的深度。
 /// 引擎的投影没有远平面，两种深度差一截（约 近平面 / 远平面），直接比会什么都剔不掉。
 fn with_depth_of(clip: Mat4, gl: Mat4) -> Mat4 {
@@ -1435,6 +1434,7 @@ fn with_depth_of(clip: Mat4, gl: Mat4) -> Mat4 {
     Mat4::from_cols(clip.row(0), clip.row(1), depth, clip.row(3)).transpose()
 }
 
+/// 从 view-proj 矩阵提取视锥平面（反向 Z、无限远，所以只用左右上下近 5 个）。
 fn frustum_planes(m: Mat4) -> [[f32; 4]; 6] {
     let (r0, r1, r2, r3) = (m.row(0), m.row(1), m.row(2), m.row(3));
     let norm = |p: Vec4| {
