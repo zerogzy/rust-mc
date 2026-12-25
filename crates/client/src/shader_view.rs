@@ -151,6 +151,9 @@ impl App {
             for x in -3..=3 {
                 list.extend((3..=9).map(|z| ((feet + IVec3::new(x, -1, z)).to_array(), water)));
             }
+            // 池子后面一排箱子：64×64 的大图
+            let chest = block(&["chest"]);
+            list.extend((-3..=3).map(|x| ((feet + IVec3::new(x, 0, 10)).to_array(), chest)));
             self.camera.game.player.y_rot = 0.0;
             self.camera.game.player.x_rot = 15.0;
         } else if scene == "indoor" {
@@ -357,6 +360,14 @@ fn check(s: &gfx::Shot) -> Vec<String> {
         if got.iter().zip(c).any(|(a, b)| a.abs_diff(b) > 2) {
             out.push(format!("{what} 应是 {c:?}，画出来是 {got:?}"));
         }
+    }
+    // 色块条以上
+    let above = &s.rgb[..s.width as usize * (s.height as usize * 89 / 100) * 3];
+    let count = |c: [u8; 3]| above.chunks_exact(3).filter(|p| p.iter().zip(c).all(|(a, b)| a.abs_diff(b) <= 2)).count();
+    let (chest, blank) = (count([102, 102, 0]), count([255, 0, 0]));
+    println!("测试包 箱子：{chest} 个像素，图集缩小的级是空的：{blank} 个");
+    if chest < 1000 || blank > 0 {
+        out.push(format!("箱子只有 {chest} 个像素（至少 1000），图集缩小的级是空的 {blank} 个（应是 0）"));
     }
     out
 }
