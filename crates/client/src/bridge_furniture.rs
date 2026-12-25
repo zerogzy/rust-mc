@@ -5,7 +5,7 @@
 //!   界面开着截图；
 //! - `--ui-test bridge-play:seat`：放下椅子和沙发，右键椅子坐下，按潜行起来，再坐沙发，坐着截图；
 //! - `--ui-test bridge-play:chest-screen`：打开 `mcwfurnitures:example_chest`，界面由 jar 的 Java 代码画，开着截图。jar 里没有方块打开
-//!   它；它的 `stillValid` 认的是 (0, 0, 0) 的橡木抽屉，所以在那里铺一层石头、放一个抽屉、站在旁边。
+//!   它；它的 `stillValid` 认的是 (0, 0, 0) 的橡木抽屉，所以在那里放一个抽屉、上面挖一间小室、人站进去。
 //!
 //! 每一步核对结果，出过错时配 `--out` 截完图以退出码 1 退出。
 
@@ -20,6 +20,8 @@ const COUNTER: IVec3 = IVec3::new(0, 64, 0);
 const CHAIR: IVec3 = IVec3::new(0, 64, 0);
 const COUCH: IVec3 = IVec3::new(3, 64, 0);
 const DRAWER: IVec3 = IVec3::ZERO;
+/// 抽屉旁边的小室里，人站的地方。
+const CELLAR: DVec3 = DVec3::new(0.5, 1.0, 2.5);
 /// 一步最多等几刻。
 const LIMIT: u64 = 40;
 
@@ -43,7 +45,7 @@ enum Step {
     Sneak(bool),
     /// 应该没坐着。
     Stood,
-    /// 在 (0, 0, 0) 放一个抽屉，人站到旁边。测试世界的地面下面是空的，要先铺一层石头，不然人会掉下去。
+    /// 在 (0, 0, 0) 放一个抽屉，上面挖一间小室，人站进去。这个世界最低就是 y = 0，这一层要留着当地面，挖掉人就掉出世界。
     Cellar,
     /// 直接打开 `example_chest`。
     ShowChest,
@@ -158,14 +160,13 @@ impl App {
             Step::Sneak(on) => _ = c.act(Act::Sneak, on),
             Step::Cellar => {
                 let mut list = Vec::new();
-                for (x, y, z) in (-2..=2).flat_map(|x| (-1..=3).flat_map(move |y| (-1..=4).map(move |z| (x, y, z)))) {
-                    list.push(([x, y, z], if y < 0 { world::STONE } else { world::AIR }));
+                for (x, y, z) in (-2..=2).flat_map(|x| (0..=4).flat_map(move |y| (-1..=4).map(move |z| (x, y, z)))) {
+                    list.push(([x, y, z], if y == 0 { world::STONE } else { world::AIR }));
                 }
                 if let Some(id) = world::blocks::reg().default_of("mcwfurnitures:oak_drawer") {
                     list.push((DRAWER.to_array(), id));
                 }
-                aim(c, DVec3::new(0.5, 0.0, 2.5), DVec3::new(0.5, 0.5, 0.5));
-                c.game.player.flying = true;
+                aim(c, CELLAR, DVec3::new(0.5, 1.0, 0.5));
                 self.streamer.set_blocks(&list);
             }
             Step::ShowChest => {
@@ -213,7 +214,7 @@ impl App {
             Step::Stood => game.seat.is_none(),
             Step::Cellar => {
                 let id = self.streamer.block(DRAWER.x, DRAWER.y, DRAWER.z).unwrap_or(world::AIR);
-                waited >= 10 && world::blocks::reg().block_ident(id).as_str() == "mcwfurnitures:oak_drawer" && game.player.pos.distance(DVec3::new(0.5, 0.0, 2.5)) < 0.5
+                waited >= 10 && world::blocks::reg().block_ident(id).as_str() == "mcwfurnitures:oak_drawer" && game.player.pos.distance(CELLAR) < 0.1
             }
             Step::ShowChest => screen.is_some_and(|s| matches!(s.menu, Some(Menu::Mod(DRAWER, _)))),
             Step::ChestStays(n) => match screen {
