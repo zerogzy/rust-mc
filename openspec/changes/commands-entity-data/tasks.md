@@ -21,12 +21,12 @@
 
 ## 5. 客户端
 
-- [ ] 5.1 `vanilla_commands.rs` 实现新的宿主方法；存档带上新的命令数据。
-- [ ] 5.2 `display_entities.rs`：画展示实体；`interaction` 的点击。测试数据包 `rmc_demo` 加一个 `block_display`、一个 `text_display`、一个掉落物的用法，视图 `commands:show` 跑一次看截图。
-- [ ] 5.3 场景测试（子代理）：「展示实体的画面」里能在 client 测的部分、存档。验证：`cargo test -p client scenario_vanilla_commands`。
+- [x] 5.1 `vanilla_commands.rs` 实现新的宿主方法；存档带上新的命令数据。
+- [x] 5.2 `display_entities.rs`：画展示实体；`interaction` 的点击。测试数据包 `rmc_demo` 加一个 `block_display`、一个 `text_display`、一个掉落物的用法，视图 `commands:show` 跑一次看截图。
+- [x] 5.3 场景测试（子代理）：「展示实体的画面」里能在 client 测的部分、存档。验证：`cargo test -p client scenario_vanilla_commands`。
 
 ## 6. 收尾
 
-- [ ] 6.1 自查一次，写 `review.md`、`debt.md`；Factory Mechanics 的缺口清单重新生成。
+- [x] 6.1 自查一次，写 `review.md`、`debt.md`；Factory Mechanics 的缺口清单重新生成。
 - [ ] 6.2 合 origin/main，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过。
 - [ ] 6.3 拿 `merge.lock`，归档，合回 main，推送，删分支；留言板和收尾说明。
