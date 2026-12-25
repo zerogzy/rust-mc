@@ -38,6 +38,8 @@ pub struct MobModels {
 /// 一次绘制：哪些面、哪几只。
 #[derive(Clone, Copy, Debug)]
 pub struct MobDraw {
+    /// 模型名（`cow`、`sheep_wool`），光影包按它查编号；模组的留空。
+    pub name: &'static str,
     pub first_quad: u32,
     pub quads: u32,
     pub first: u32,

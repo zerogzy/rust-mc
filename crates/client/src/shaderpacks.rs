@@ -57,7 +57,7 @@ fn shaderc() -> Option<&'static shaderpack::Shaderc> {
 }
 
 /// 读一个包、翻译、排好一帧。`screen` 只用来查"几个目标一样大"。
-fn load(dir: &Path, name: &str, gpu: &str, geometry: bool, screen: [u32; 2]) -> Result<PackSource, String> {
+fn load(dir: &Path, name: &str, gpu: &str, geometry: bool, screen: [u32; 2]) -> Result<(PackSource, Held), String> {
     let start = Instant::now();
     let source = {
         let path = dir.join(name);
@@ -98,7 +98,8 @@ fn load(dir: &Path, name: &str, gpu: &str, geometry: bool, screen: [u32; 2]) -> 
     }
     let cached = if status == CacheStatus::Hit { "翻译用了缓存" } else { "重新翻译" };
     println!("光影包 {name}：读好了，{cached}，{} 毫秒", start.elapsed().as_millis());
-    Ok(PackSource {
+    let held = Held { items: pack.ids.items.clone(), old: pack.properties.flag("oldHandLight", true) };
+    let source = PackSource {
         name: name.into(),
         plan,
         values: FrameValues::new(&set.directives, pack.custom_uniforms()),
@@ -109,7 +110,8 @@ fn load(dir: &Path, name: &str, gpu: &str, geometry: bool, screen: [u32; 2]) -> 
         ids,
         celestial: std::fs::read(crate::paths::shaders().join("vanilla").join("celestial.png")).ok().and_then(|b| assets::decode_png(&b).ok()).map(|i| ([i.width, i.height], i.pixels)),
         stars: crate::stars::generate().iter().map(star).collect(),
-    })
+    };
+    Ok((source, held))
 }
 
 /// 自定义贴图的内容。
@@ -145,7 +147,7 @@ fn star(s: &crate::stars::Star) -> [[f32; 3]; 4] {
 fn block_ids(pack: &Pack) -> (BlockIds, usize) {
     let r = world::blocks::reg();
     let v = world::visual::visuals();
-    let mut out = BlockIds { materials: vec![NONE; v.materials.len()], quads: vec![NONE; v.quads.len()], water: NONE, lava: NONE };
+    let mut out = BlockIds { materials: vec![NONE; v.materials.len()], quads: vec![NONE; v.quads.len()], water: NONE, lava: NONE, entities: pack.ids.entities.clone() };
     let mut clashes = std::collections::BTreeSet::new();
     for s in 0..r.states.len() as BlockId {
         let block = r.block(s);
@@ -206,7 +208,26 @@ pub fn clock(scene: &mut Scene) {
     }
 }
 
-type Built = Result<(PackSource, gfx::pack::Programs), String>;
+/// 手里的东西怎么告诉光影包：物品编号表，和要不要把副手更亮的那个算到主手上（`oldHandLight`，默认要）。
+#[derive(Default)]
+pub struct Held {
+    items: BTreeMap<String, i32>,
+    old: bool,
+}
+
+impl Held {
+    /// [主手, 副手] 的（编号, 发光）。没有编号的、空手是 -1（IdMapUniforms.HeldItemSupplier）。
+    pub fn values(&self, hands: [Option<(&str, i32)>; 2]) -> [(i32, i32); 2] {
+        let mut out = hands.map(|h| h.map_or((-1, 0), |(name, light)| (self.items.get(&format!("minecraft:{name}")).copied().unwrap_or(-1), light)));
+        // 主手空着也一样取副手的（applyOldHandLighting）
+        if self.old {
+            out[0].1 = out[0].1.max(out[1].1);
+        }
+        out
+    }
+}
+
+type Built = Result<(PackSource, gfx::pack::Programs, Held), String>;
 
 struct Job {
     name: String,
@@ -219,7 +240,7 @@ impl Job {
     /// 叫停，等它放开显卡；做好了没人要的销毁掉。
     fn cancel(self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Ok(Some(Ok((_, p)))) = self.rx.recv() {
+        if let Ok(Some(Ok((_, p, _)))) = self.rx.recv() {
             self.device.discard(&p);
         }
     }
@@ -233,6 +254,8 @@ pub struct Loader {
     job: Option<Job>,
     /// 叫停了还没停下的
     stopping: Vec<std::thread::JoinHandle<()>>,
+    /// 正在用的包的
+    pub held: Held,
 }
 
 /// 选了以后等这么久没再改才开始：设置里是一下一下换的，路过的包不编。
@@ -271,7 +294,10 @@ impl Loader {
         };
         let name = self.job.take().map(|j| j.name).unwrap_or_default();
         match got.unwrap_or_else(|| Err("后台线程没有给出结果".into())) {
-            Ok(new) => switch(r, Some(new)),
+            Ok((source, programs, held)) => {
+                self.held = held;
+                switch(r, Some((source, programs)))
+            }
             Err(e) => {
                 println!("光影包 {name} 用不了，改用内置的画法：{e}");
                 r.pack_name().is_some() && switch(r, None)
@@ -318,7 +344,7 @@ fn start(name: String, r: &gfx::Renderer) -> Job {
         let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(&n, &gpu, geometry, [size.0, size.1], &d, &s)))
             .unwrap_or_else(|_| Some(Err("读包的代码崩了".into())));
         // 没人收了就自己销毁
-        if let Err(SendError(Some(Ok((_, p))))) = tx.send(made) {
+        if let Err(SendError(Some(Ok((_, p, _))))) = tx.send(made) {
             d.discard(&p);
         }
     });
@@ -330,7 +356,7 @@ fn start(name: String, r: &gfx::Renderer) -> Job {
 
 /// `None` 是中途叫停了。
 fn build(name: &str, gpu: &str, geometry: bool, screen: [u32; 2], device: &gfx::pack::Builder, stop: &AtomicBool) -> Option<Built> {
-    let source = match load(&dir(), name, gpu, geometry, screen) {
+    let (source, held) = match load(&dir(), name, gpu, geometry, screen) {
         Ok(s) => s,
         Err(e) => return Some(Err(e)),
     };
@@ -350,7 +376,7 @@ fn build(name: &str, gpu: &str, geometry: bool, screen: [u32; 2], device: &gfx::
             {
                 println!("光影包 {name}：管线缓存没存上：{e}");
             }
-            Some(Ok((source, p)))
+            Some(Ok((source, p, held)))
         }
         Ok(None) => None,
         Err(e) => Some(Err(format!("建管线失败：{e}"))),

@@ -55,3 +55,12 @@ fn 坏包() {
     let e = load(&d.0, "坏的", "", false, [64, 64]).err().expect("final 有语法错误还能用");
     assert!(e.contains("final") && e.len() > "final".len() + 4, "要写明是 final 和错误的内容：{e}");
 }
+
+#[test]
+fn 手里的东西() {
+    let held = |old| Held { items: BTreeMap::from([("minecraft:torch".into(), 50)]), old };
+    let hands = [Some(("stone", 0)), Some(("torch", 14))];
+    assert_eq!(held(true).values(hands), [(-1, 14), (50, 14)], "默认副手更亮时主手也按它算");
+    assert_eq!(held(false).values(hands), [(-1, 0), (50, 14)]);
+    assert_eq!(held(true).values([None, None]), [(-1, 0), (-1, 0)]);
+}

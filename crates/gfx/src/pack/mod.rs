@@ -52,6 +52,8 @@ pub struct BlockIds {
     pub quads: Vec<u32>,
     pub water: u32,
     pub lava: u32,
+    /// 实体的编号，名字带命名空间
+    pub entities: BTreeMap<String, i32>,
 }
 
 /// 编好的一整套，后台线程做好交进来。
@@ -586,7 +588,7 @@ impl PackRenderer {
         profile::zone!("pack_record");
         let dev = &gpu.device;
         self.sky_buffer(gpu, scene.far);
-        let batches = self.entities.prepare(dev, cmd, frame, input, &self.atlas, others.mobs.skins().1);
+        let batches = self.entities.prepare(dev, cmd, frame, input, &self.atlas, others.mobs.skins().1, scene.screen.map(|v| v as f32));
         if let Err(e) = self.entity_sets(gpu, cmd, terrain, others, &batches) {
             eprintln!("光影包：实体的贴图备不齐（{e}）");
         }
@@ -644,7 +646,7 @@ impl PackRenderer {
             let views: Vec<_> = d.writes.iter().map(|n| s.color[n][flags(g).contains(n) as usize].write()).collect();
             self.begin(dev, cmd, &views, Some((depth_view, wipe.then_some(0.0))), s.extent);
             self.bind(dev, cmd, frame, &d.program, s.geometry_sets[&g], 0, Some(set));
-            self.push(dev, cmd, &d.program, atlas, d.alpha, stage);
+            self.push(dev, cmd, &d.program, atlas, d.alpha, stage, 0);
             draw();
             unsafe { dev.cmd_end_rendering(cmd) };
             barrier(dev, cmd);
@@ -661,7 +663,7 @@ impl PackRenderer {
         );
         {
             use Geometry::*;
-            self.draw_entities(dev, cmd, frame, s, terrain, &batches, &[Entities, Block, Particles]);
+            self.draw_entities(dev, cmd, frame, s, terrain, &batches, &[Entities, Block, DamagedBlock, Line, Particles]);
         }
         mark(5);
 
@@ -784,6 +786,8 @@ impl PackRenderer {
             let (depth, extent) = if shadow { (self.shadow.depth[0].view, self.shadow.depth[0].extent) } else { (terrain.depth_view(), s.extent) };
             let stage = match g {
                 Block | BlockTranslucent | ShadowBlock => 12,
+                DamagedBlock => 13,
+                Line => 14,
                 Particles | ParticlesTranslucent => 19,
                 Weather => 21,
                 Hand => 16,
@@ -800,7 +804,7 @@ impl PackRenderer {
                 };
                 self.bind(dev, cmd, frame, &d.program, set, transform, None);
                 let size = if b.skin == entity::Skin::Atlas { self.atlas.size } else { [0; 2] };
-                self.push(dev, cmd, &d.program, size, d.alpha, stage);
+                self.push(dev, cmd, &d.program, size, d.alpha, stage, entity::id(&self.source.ids.entities, b.name));
                 self.entities.draw(dev, cmd, terrain.index_buffer(), (self.quad.handle, CONSTANT_AT), b.source);
             }
             unsafe { dev.cmd_end_rendering(cmd) };
@@ -841,7 +845,7 @@ impl PackRenderer {
             let views: Vec<_> = d.writes.iter().map(|n| s.color[n][self.source.plan.opaque.contains(n) as usize].write()).collect();
             self.begin(dev, cmd, &views, None, s.extent);
             self.bind(dev, cmd, frame, &d.program, s.geometry_sets[&g], transform, None);
-            self.push(dev, cmd, &d.program, [0; 2], d.alpha, item.stage);
+            self.push(dev, cmd, &d.program, [0; 2], d.alpha, item.stage, 0);
             unsafe {
                 dev.cmd_bind_vertex_buffers(cmd, 0, &[buffer.handle, self.quad.handle], &[0, CONSTANT_AT]);
                 dev.cmd_draw(cmd, item.vertices.len() as u32, 1, item.vertices.start, 0);
@@ -875,7 +879,7 @@ impl PackRenderer {
             let views: Vec<_> = p.writes.iter().map(|n| self.shadow.color[n][0].write()).collect();
             self.begin(dev, cmd, &views, Some((self.shadow.depth[0].view, None)), extent);
             self.bind(dev, cmd, frame, &p.program, s.geometry_sets[&g], 1, Some(set));
-            self.push(dev, cmd, &p.program, self.atlas.size, p.alpha, stage);
+            self.push(dev, cmd, &p.program, self.atlas.size, p.alpha, stage, 0);
             draw();
             unsafe { dev.cmd_end_rendering(cmd) };
             barrier(dev, cmd);
@@ -977,7 +981,7 @@ impl PackRenderer {
             unsafe {
                 dev.cmd_set_viewport(cmd, 0, &[view]);
                 self.bind(dev, cmd, frame, &p.program, s.pass_sets[i], 2, None);
-                self.push(dev, cmd, &p.program, [0; 2], 0.0, 0);
+                self.push(dev, cmd, &p.program, [0; 2], 0.0, 0, 0);
                 dev.cmd_bind_vertex_buffers(cmd, 0, &[self.quad.handle; 2], &[0, CONSTANT_AT]);
                 dev.cmd_draw(cmd, 6, 1, 0, 0);
                 dev.cmd_end_rendering(cmd);
@@ -1028,9 +1032,10 @@ impl PackRenderer {
     }
 
     /// 排法见 shaderpack::translate::push_layout。
-    fn push(&self, dev: &ash::Device, cmd: vk::CommandBuffer, p: &Program, atlas: [u32; 2], alpha: f32, stage: i32) {
+    #[allow(clippy::too_many_arguments)]
+    fn push(&self, dev: &ash::Device, cmd: vk::CommandBuffer, p: &Program, atlas: [u32; 2], alpha: f32, stage: i32, entity: i32) {
         let mut b = Vec::with_capacity(PUSH_BYTES as usize);
-        for w in [atlas[0], atlas[1], 0, alpha.to_bits(), stage as u32, 0, 0] {
+        for w in [atlas[0], atlas[1], entity as u32, alpha.to_bits(), stage as u32, 0, 0] {
             b.extend(w.to_le_bytes());
         }
         b.resize(PUSH_BYTES as usize, 0);

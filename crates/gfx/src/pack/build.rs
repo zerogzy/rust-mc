@@ -293,6 +293,9 @@ pub const TRANSLUCENT: BlendMode =
 /// 原版 BlendFunction.OVERLAY：太阳、月亮、星星。
 pub const ADD: BlendMode = BlendMode { src: BlendFactor::SrcAlpha, dst: BlendFactor::One, src_alpha: BlendFactor::One, dst_alpha: BlendFactor::Zero };
 
+/// 原版 BlendFunction.CRUMBLING：破坏裂纹。
+pub const CRUMBLING: BlendMode = BlendMode { src: BlendFactor::DstColor, dst: BlendFactor::SrcColor, src_alpha: BlendFactor::One, dst_alpha: BlendFactor::Zero };
+
 /// 顶点怎么来。
 pub enum Vertices<'a> {
     /// 顶点着色器自己取（地形）

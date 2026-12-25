@@ -1,6 +1,6 @@
 //! 一个光影包的全部管线。只碰设备，不碰队列和引擎的资源，可以在后台线程上建。
 
-use super::build::{self, Format, Program, R, Recipe, Vertices};
+use super::build::{self, CRUMBLING, Format, Program, R, Recipe, Vertices};
 use super::{ADD, FullPass, PackSource, TRANSLUCENT, compiled, entity, sky, stem};
 use ash::vk;
 use shaderpack::BlendMode;
@@ -144,12 +144,12 @@ fn recipes(source: &PackSource, layouts: [vk::DescriptorSetLayout; 3]) -> (Vec<(
     for (&g, path) in &plan.geometry {
         use Geometry::*;
         // 天空在后面；还没接的几何体不建管线
-        if matches!(g, SkyBasic | SkyTextured | Clouds | Line | Basic | DamagedBlock | DhTerrain | DhWater | DhShadow) || g.is_shadow() && !plan.shadow {
+        if matches!(g, SkyBasic | SkyTextured | Clouds | Basic | DhTerrain | DhWater | DhShadow) || g.is_shadow() && !plan.shadow {
             continue;
         }
         let pulled = matches!(g, TerrainSolid | TerrainCutout | Water | ShadowSolid | ShadowCutout | ShadowWater);
         let water = matches!(g, Water | ShadowWater);
-        let blended = water || matches!(g, BlockTranslucent | EntitiesTranslucent | HandWater | ParticlesTranslucent | Weather);
+        let blended = water || matches!(g, BlockTranslucent | EntitiesTranslucent | HandWater | ParticlesTranslucent | Weather | Line);
         let program = compiled(&source.translated, path);
         let vertices = match &program.terrain {
             _ if !pulled => Vertices::Buffer(entity::STRIDE, &entity::LAYOUT),
@@ -158,13 +158,13 @@ fn recipes(source: &PackSource, layouts: [vk::DescriptorSetLayout; 3]) -> (Vec<(
         };
         let name = stem(path);
         let writes = source.draw_buffers(path);
-        let default = blended.then_some(TRANSLUCENT);
+        let default = if g == DamagedBlock { Some(CRUMBLING) } else { blended.then_some(TRANSLUCENT) };
         let recipe = Recipe {
             program,
             vertices,
             layouts,
             targets: writes.iter().map(|n| (if g.is_shadow() { shadow_formats[n] } else { formats[n] }, blend(name, n, default))).collect(),
-            depth: Some(true),
+            depth: Some(g != DamagedBlock),
             // 阴影不剔除背面，和 Iris 一样
             cull: if water || !pulled || g.is_shadow() { vk::CullModeFlags::NONE } else { vk::CullModeFlags::BACK },
         };

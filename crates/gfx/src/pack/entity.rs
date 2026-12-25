@@ -58,6 +58,8 @@ pub enum Source {
 pub struct Batch {
     pub geometry: Geometry,
     pub skin: Skin,
+    /// 哪种实体（模型名）；不知道的留空
+    pub name: &'static str,
     /// 第一人称的手，用自己的投影
     pub hand: bool,
     pub source: Source,
@@ -77,6 +79,20 @@ fn atlas_uv(header: &[u32; 16], kind: u32, layer: u32, uv: [f32; 2]) -> [f32; 2]
         _ => ([layer % cols, layer / cols], 16.0, uv),
     };
     std::array::from_fn(|i| (cell[i] as f32 * 16.0 + q[i] * edge) / header[1 + i] as f32)
+}
+
+/// 实体的编号。模型名后面可以多几节（`sheep_wool`），一节一节去掉再找；没写到的是 -1（IdMap.java）。
+pub fn id(ids: &BTreeMap<String, i32>, name: &str) -> i32 {
+    let mut name = name;
+    loop {
+        if let Some(id) = ids.get(&format!("minecraft:{name}")) {
+            return *id;
+        }
+        match name.rsplit_once('_') {
+            Some((shorter, _)) => name = shorter,
+            None => return -1,
+        }
+    }
 }
 
 /// 归哪个程序、哪张贴图；`None` 是光影包里不画的。
@@ -128,6 +144,50 @@ fn convert(list: &[EntityVertex], translucent: bool, header: &[u32; 16], view: M
             words.extend([snorm([n.x, n.y, n.z, 0.0]), snorm([t.x, t.y, t.z, side]), mid.x.to_bits(), mid.y.to_bits()]);
         }
     }
+}
+
+/// 选中框的棱展成朝着相机的四边形（Iris 的 iris_widen_lines、26.3 的 rendertype_lines）。线宽照 26.3 `Window.getAppropriateLineWidth`。
+fn lines(edges: &[[[f32; 3]; 2]], fov_y: f32, screen: [f32; 2]) -> Vec<EntityVertex> {
+    // 离相机 1 格远的半个线宽
+    let half = (screen[0] / 1920.0 * 2.5).max(2.5) * (fov_y * 0.5).tan() / screen[1];
+    let mut out = Vec::with_capacity(edges.len() * 6);
+    for edge in edges {
+        let [a, b] = edge.map(Vec3::from);
+        let Some(along) = (b - a).try_normalize() else { continue };
+        let side = |p: Vec3| p.cross(along).normalize_or_zero() * p.length() * half;
+        let corners = [a - side(a), b - side(b), b + side(b), a + side(a)];
+        for i in [0, 1, 2, 0, 2, 3] {
+            // 原版 BLOCK_OUTLINE 的颜色：黑，不透明度 0x66
+            out.push(EntityVertex { pos: corners[i].into(), normal: along.into(), color: [0.0, 0.0, 0.0, 0.4], light: [1.0; 2], info: [4, 0, 0, 0], ..Default::default() });
+        }
+    }
+    out
+}
+
+/// 正在挖的方块外面套一个盒子，贴裂纹。盒子照选中框的大小；没有选中框的按整格。
+fn crack(block: Vec3, layer: u32, edges: &[[[f32; 3]; 2]]) -> Vec<EntityVertex> {
+    let ends = || edges.iter().flatten().map(|p| Vec3::from(*p) - block).filter(|p| p.cmpge(Vec3::splat(-0.01)).all() && p.cmple(Vec3::splat(1.01)).all());
+    let (lo, hi) = if ends().next().is_some() { (ends().fold(Vec3::MAX, Vec3::min), ends().fold(Vec3::MIN, Vec3::max)) } else { (Vec3::ZERO, Vec3::ONE) };
+    // 比方块大一点点，免得和它的面抢深度
+    let (lo, hi) = (lo.max(Vec3::ZERO) - 0.002, hi.min(Vec3::ONE) + 0.002);
+    let mut out = Vec::with_capacity(36);
+    for axis in 0..3 {
+        // 看着这一面时的左右、上下
+        let (u, v) = [(2, 1), (0, 2), (0, 1)][axis];
+        for (at, sign) in [(lo, -1.0), (hi, 1.0)] {
+            for i in [0, 1, 2, 0, 2, 3] {
+                let (s, t) = [(0, 0), (1, 0), (1, 1), (0, 1)][i];
+                let mut p = at;
+                p[u] = [lo, hi][s][u];
+                p[v] = [lo, hi][t][v];
+                let mut normal = [0.0; 3];
+                normal[axis] = sign;
+                let uv = [p[u].clamp(0.0, 1.0), 1.0 - p[v].clamp(0.0, 1.0)];
+                out.push(EntityVertex { pos: (block + p).into(), uv, normal, color: [1.0; 4], light: [1.0; 2], info: [1, layer, 0, 0] });
+            }
+        }
+    }
+    out
 }
 
 /// 要展开的一次：第几个四边形起、几个、第几个实例起、几个，写到哪。
@@ -190,12 +250,24 @@ impl Entities {
     }
 
     /// 写这一帧的顶点、录展开，返回要画的批次。`scale`：生物皮肤坐标乘多少。
-    pub fn prepare(&self, dev: &ash::Device, cmd: vk::CommandBuffer, frame: usize, input: &crate::terrain::FrameInput, atlas: &Atlas, scale: [f32; 2]) -> Vec<Batch> {
+    pub fn prepare(&self, dev: &ash::Device, cmd: vk::CommandBuffer, frame: usize, input: &crate::terrain::FrameInput, atlas: &Atlas, scale: [f32; 2], screen: [f32; 2]) -> Vec<Batch> {
         let mut out = Vec::new();
         let mut sorted = BTreeMap::new();
         let view = input.camera.view;
         convert(&input.entities, false, &atlas.header, view, &mut sorted);
         convert(&input.glass_entities, true, &atlas.header, view, &mut sorted);
+        let mut extra = |list: Vec<EntityVertex>, g| {
+            let mut one = BTreeMap::new();
+            convert(&list, false, &atlas.header, view, &mut one);
+            sorted.extend(one.into_values().map(|words| ((g, Skin::Atlas, false), words)));
+        };
+        if !input.outline.is_empty() {
+            extra(lines(&input.outline, input.camera.fov_y, screen), Geometry::Line);
+        }
+        if let Some((block, layer)) = input.crack {
+            let cam = &input.camera;
+            extra(crack((glam::IVec3::from(block) - cam.block).as_vec3() - cam.frac, layer, &input.outline), Geometry::DamagedBlock);
+        }
         let mut casters = BTreeMap::new();
         // 粒子、雨雪不投影子；别处另给的（自己的身体）只进阴影
         let solid = input.entities.iter().any(|v| v.info[3] == 0);
@@ -205,6 +277,7 @@ impl Entities {
         }
         convert(&input.shadow_entities, false, &atlas.header, view, &mut casters);
 
+        let person = |s: Skin| if s == Skin::Player { "player" } else { "" };
         let base = frame * MAX_VERTICES;
         let mut at = 0;
         let mut put = |words: &[u32]| -> Option<Source> {
@@ -218,32 +291,32 @@ impl Entities {
             Some(Source::Vertices((base + at - n) as u32, n as u32))
         };
         for (&(geometry, skin, hand), words) in &sorted {
-            out.extend(put(words).map(|source| Batch { geometry, skin, hand, source }));
+            out.extend(put(words).map(|source| Batch { geometry, skin, name: person(skin), hand, source }));
         }
         for (&(g, skin, _), words) in &casters {
             let geometry = if g == Geometry::Block { Geometry::ShadowBlock } else { Geometry::ShadowEntities };
-            out.extend(put(words).map(|source| Batch { geometry, skin, hand: false, source }));
+            out.extend(put(words).map(|source| Batch { geometry, skin, name: person(skin), hand: false, source }));
         }
 
         let mut jobs: Vec<Expand> = Vec::new();
         let mut used = 0;
-        let mut expand = |geometry, skin, hand, models, [first_quad, quads, first, count]: [u32; 4]| {
+        let mut expand = |geometry, skin, name, hand, models, [first_quad, quads, first, count]: [u32; 4]| {
             let n = quads * count;
             if n == 0 || used + n > MAX_QUADS {
                 return;
             }
             jobs.push(Expand { models, first_quad, quads, first, count, to: used });
-            out.push(Batch { geometry, skin, hand, source: Source::Quads(used, n) });
+            out.push(Batch { geometry, skin, name, hand, source: Source::Quads(used, n) });
             used += n;
         };
         for (list, g) in [(&input.mobs.draws, Geometry::Entities), (&input.mobs.casters, Geometry::ShadowEntities)] {
             for d in list {
-                expand(g, Skin::Mobs, false, false, [d.first_quad, d.quads, d.first, d.count]);
+                expand(g, Skin::Mobs, d.name, false, false, [d.first_quad, d.quads, d.first, d.count]);
             }
         }
         for (list, g, hand) in [(&input.models.world, Geometry::Entities, false), (&input.models.hands, Geometry::Hand, true), (&input.models.casters, Geometry::ShadowEntities, false)] {
             for d in list {
-                expand(g, Skin::Model(d.texture), hand, true, [d.first_quad, d.quads, d.instance, 1]);
+                expand(g, Skin::Model(d.texture), "", hand, true, [d.first_quad, d.quads, d.instance, 1]);
             }
         }
         if jobs.is_empty() {
@@ -330,6 +403,37 @@ mod tests {
         // 第 65 张大图在第 24 行第 4 格起
         assert_eq!(atlas_uv(&h, 2, 65, [0.5, 0.0]), [(64.0 + 32.0) / 4096.0, 384.0 / 1024.0]);
         assert_eq!(atlas_uv(&h, 4, 0, [9.0, 9.0]), [(5000 % 256 * 16 + 8) as f32 / 4096.0, (5000 / 256 * 16 + 8) as f32 / 1024.0]);
+    }
+
+    #[test]
+    fn entity_ids_follow_the_model_name() {
+        let ids = BTreeMap::from([("minecraft:sheep".to_string(), 7), ("minecraft:ender_pearl".into(), 9)]);
+        assert_eq!(["sheep", "sheep_wool", "ender_pearl", "cow", ""].map(|n| id(&ids, n)), [7, 7, 9, -1, -1]);
+    }
+
+    #[test]
+    fn outlines_are_as_wide_as_vanilla() {
+        // 正前方 10 格处一条横线，1920×1080、竖直视野 90 度：宽 2.5 像素
+        let v = lines(&[[[-1.0, 0.0, -10.0], [1.0, 0.0, -10.0]]], std::f32::consts::FRAC_PI_2, [1920.0, 1080.0]);
+        assert_eq!(v.len(), 6);
+        let y = |i: usize| v[i].pos[1] / -v[i].pos[2] * 540.0;
+        let (lo, hi) = (0..6).map(y).fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(y), b.max(y)));
+        assert!((hi - lo - 2.5).abs() < 0.03, "{lo} {hi}");
+    }
+
+    #[test]
+    fn cracks_fit_the_outline() {
+        let at = Vec3::new(2.0, -1.0, 3.0);
+        let span = |v: &[EntityVertex], k: usize| v.iter().map(|v| v.pos[k] - at[k]).fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(y), b.max(y)));
+        let close = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 0.004 && (a.1 - b.1).abs() < 0.004;
+        let full = crack(at, 7, &[]);
+        assert_eq!(full.len(), 36);
+        assert!((0..3).all(|k| close(span(&full, k), (0.0, 1.0))));
+        // 半砖：高只有一半，贴图也只取下半张
+        let slab = crack(at, 7, &[[[2.0, -1.0, 3.0], [3.0, -0.5, 4.0]]]);
+        assert!(close(span(&slab, 1), (0.0, 0.5)));
+        let side = slab.iter().filter(|v| v.normal[1] == 0.0).map(|v| v.uv[1]).fold(f32::MAX, f32::min);
+        assert!((side - 0.5).abs() < 0.004, "{side}");
     }
 
     #[test]

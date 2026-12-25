@@ -2146,6 +2146,9 @@ impl App {
             brightness: self.options.gamma,
             ..Default::default()
         };
+        let inv = &self.camera.inv;
+        let hands = [inv.selected_stack(), inv.offhand].map(|h| h.map(|h| (h.name(), world::reg().state(h.id).light as i32)));
+        s.held = self.packs.held.values(hands);
         shaderpacks::clock(&mut s);
         s
     }
