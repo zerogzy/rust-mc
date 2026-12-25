@@ -77,8 +77,8 @@
 
 #### Scenario: 前后缀和说明
 
-- **WHEN** `suffix.D= 倍`、`option.D.comment=说明文字`，D 是 2
-- **THEN** D 的值显示 `2 倍`；鼠标停在 D 上，提示里有 D 的名字和「说明文字」
+- **WHEN** `prefix.D=约`、`suffix.D=倍`、`option.D.comment=说明文字`，D 是 2
+- **THEN** D 的值显示 `约2倍`；鼠标停在 D 上，提示里有 D 的名字和「说明文字」
 
 ### Requirement: 应用、取消、重置
 
