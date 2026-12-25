@@ -12,6 +12,8 @@ mod goals;
 mod selector;
 
 pub use ctx::{EntityRef, EntityView, GoalCtx, TargetType, WalkTarget};
+/// 照登记的一条建一份跑起来的（包着内置 Goal 的自定义 Goal 用，compat-bridge-4 design.md D4）。
+pub use goals::build as build_goal;
 pub use selector::{GoalSelector, RunningGoal};
 
 use super::types::{self, EntityClass};

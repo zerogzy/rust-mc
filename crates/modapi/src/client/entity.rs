@@ -184,10 +184,13 @@ impl<'a> EntityRendererContext<'a> {
 /// 造渲染器的函数（`EntityRendererProvider`）。能带数据（比如模组的配置）。
 pub type RendererFactory = std::sync::Arc<dyn Fn(&mut EntityRendererContext) -> Result<Box<dyn EntityRenderer>, String> + Send + Sync>;
 
+/// 模型层的供应函数（`Supplier<LayerDefinition>`）；收闭包是为了兼容桥能带上 Java 那边算好的数据。
+pub type LayerFn = std::sync::Arc<dyn Fn() -> LayerDefinition + Send + Sync>;
+
 /// 登记在扩展槽里的模型层和渲染器（按登记顺序；同名、同类型的后一次盖掉前一次，查的时候取最后一个）。
 #[derive(Default)]
 pub struct EntityRenderContent {
-    pub layers: Vec<(ModelLayerLocation, fn() -> LayerDefinition)>,
+    pub layers: Vec<(ModelLayerLocation, LayerFn)>,
     pub renderers: Vec<(EntityKey, RendererFactory)>,
 }
 
@@ -197,8 +200,8 @@ impl EntityRenderContent {
         hooks.ext::<EntityRenderContent>()
     }
     /// 层名对应的定义（最后登记的那个）。
-    pub fn layer(&self, at: &ModelLayerLocation) -> Option<fn() -> LayerDefinition> {
-        self.layers.iter().rev().find(|l| l.0 == *at).map(|l| l.1)
+    pub fn layer(&self, at: &ModelLayerLocation) -> Option<LayerFn> {
+        self.layers.iter().rev().find(|l| l.0 == *at).map(|l| l.1.clone())
     }
     /// 类型对应的渲染器建法（最后登记的那个）。
     pub fn renderer(&self, ty: EntityKey) -> Option<RendererFactory> {
@@ -209,14 +212,14 @@ impl EntityRenderContent {
 /// 模组在 `init` 里登记模型层和渲染器：`use modapi::client::entity::EntityRenderersRegistrar;`。
 pub trait EntityRenderersRegistrar {
     /// `registerLayerDefinition(location, supplier)`。
-    fn register_layer_definition(&mut self, at: ModelLayerLocation, f: fn() -> LayerDefinition);
+    fn register_layer_definition(&mut self, at: ModelLayerLocation, f: impl Fn() -> LayerDefinition + Send + Sync + 'static);
     /// `registerEntityRenderer(type, provider)`。
     fn register_entity_renderer(&mut self, ty: EntityKey, f: impl Fn(&mut EntityRendererContext) -> Result<Box<dyn EntityRenderer>, String> + Send + Sync + 'static);
 }
 
 impl EntityRenderersRegistrar for Registrar<'_> {
-    fn register_layer_definition(&mut self, at: ModelLayerLocation, f: fn() -> LayerDefinition) {
-        self.ext::<EntityRenderContent>().layers.push((at, f));
+    fn register_layer_definition(&mut self, at: ModelLayerLocation, f: impl Fn() -> LayerDefinition + Send + Sync + 'static) {
+        self.ext::<EntityRenderContent>().layers.push((at, std::sync::Arc::new(f)));
     }
     fn register_entity_renderer(&mut self, ty: EntityKey, f: impl Fn(&mut EntityRendererContext) -> Result<Box<dyn EntityRenderer>, String> + Send + Sync + 'static) {
         self.ext::<EntityRenderContent>().renderers.push((ty, std::sync::Arc::new(f)));

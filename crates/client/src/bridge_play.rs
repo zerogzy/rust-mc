@@ -129,6 +129,10 @@ impl App {
     }
 
     pub(crate) fn bridge_play_start(&mut self, step: &str) {
+        // 企鹅的几步用 `entities-play` 那一套走（compat-bridge-4，`bridge_penguin.rs`）
+        if crate::bridge_penguin::mine(step) {
+            return self.bridge_penguin_start(step);
+        }
         if bridge_furniture::mine(step) {
             let f = self.furniture_start(step);
             let mut p = BridgePlay::new(Vec::new(), None, f.errors);

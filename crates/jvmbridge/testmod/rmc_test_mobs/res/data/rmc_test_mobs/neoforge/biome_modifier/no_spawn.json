@@ -1,0 +1,4 @@
+{
+  "type": "rmc_test_mobs:add_spawn",
+  "biomes": "#minecraft:is_forest"
+}

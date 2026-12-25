@@ -8,7 +8,7 @@ import net.minecraft.tags.TagKey;
 import net.rmc.Extra;
 import net.rmc.Tags;
 
-public sealed interface Holder<T> permits Holder.Direct, Holder.Reference {
+public sealed interface Holder<T> extends net.neoforged.neoforge.common.extensions.IHolderExtension<T> permits Holder.Direct, Holder.Reference {
     T value();
 
     boolean isBound();

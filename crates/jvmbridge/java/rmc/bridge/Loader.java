@@ -27,6 +27,36 @@ public final class Loader extends ClassLoader {
         return defineClass(name, b, 0, b.length);
     }
 
+    /**
+     * 全部模组 jar 里叫这个名字的资源（如 META-INF/services/com.example.Service），每个 jar 里有的各一份，按装的先后；
+     * 一份也没有是 null 或空数组。模组用 java.util.ServiceLoader 找实现时靠它。
+     */
+    private static native byte[][] resourceBytes(String name);
+
+    @Override
+    protected java.net.URL findResource(String name) {
+        java.util.Enumeration<java.net.URL> all = this.findResources(name);
+        return all.hasMoreElements() ? all.nextElement() : null;
+    }
+
+    @Override
+    protected java.util.Enumeration<java.net.URL> findResources(String name) {
+        byte[][] all = resourceBytes(name);
+        java.util.List<java.net.URL> out = new java.util.ArrayList<>();
+        if (all != null && all.length > 0) {
+            try {
+                // 这个类看不到经它装入的类（见类上的说明），也不能有内部类，所以按名字找 net.rmc.BytesUrl 来包 URL
+                java.lang.reflect.Method of = Class.forName("net.rmc.BytesUrl", true, this).getMethod("of", String.class, int.class, byte[].class);
+                for (int i = 0; i < all.length; i++) {
+                    out.add((java.net.URL) of.invoke(null, name, i, all[i]));
+                }
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("资源 " + name + " 包不成 URL", e);
+            }
+        }
+        return java.util.Collections.enumeration(out);
+    }
+
     /** 桥里没有的 NeoForge 事件类：给一个空的顶上，不然监听类的方法都反射不了（compat-bridge-2 design.md D3）。 */
     private static boolean isEvent(String name) {
         return name.startsWith("net.neoforged.") && (name.endsWith("Event") || name.contains("Event$"));

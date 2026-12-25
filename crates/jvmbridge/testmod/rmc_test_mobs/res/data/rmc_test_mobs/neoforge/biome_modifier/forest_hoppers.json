@@ -1,0 +1,9 @@
+{
+  "type": "rmc_test_mobs:add_spawn",
+  "biomes": "#minecraft:is_forest",
+  "spawn": {
+    "type": "rmc_test_mobs:hopper",
+    "weight": 5,
+    "count": { "type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 3 }
+  }
+}

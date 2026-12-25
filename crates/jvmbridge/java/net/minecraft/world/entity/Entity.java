@@ -36,10 +36,20 @@ public abstract class Entity implements Nameable, TypedInstance<EntityType<?>> {
     @Extra
     public static final int NO_TARGET = -2;
 
+    /** 引擎里的玩家和生物（快照）是 null。 */
+    protected final SynchedEntityData entityData;
     private final EntityType<?> type;
     /** 模组自己的实体的编号；别的是 0，不用。 */
     private final int ownId;
     private Vec3 position = Vec3.ZERO;
+    /** 上一刻的位置。走桥的生物每次进 Java 前由引擎填（compat-bridge-4 design.md D3），别的实体一直是 0。 */
+    public double xo;
+    public double yo;
+    public double zo;
+    /** 进世界以后过了几刻；走桥的生物由引擎填。 */
+    public int tickCount;
+    private boolean inWater;
+    private boolean onGround;
     public boolean noPhysics;
     private float yRot;
     private float xRot;
@@ -52,12 +62,16 @@ public abstract class Entity implements Nameable, TypedInstance<EntityType<?>> {
     protected Entity() {
         this.type = null;
         this.ownId = 0;
+        this.entityData = null;
     }
 
     /** 模组自己的实体。 */
     public Entity(EntityType<?> type, Level level) {
         this.type = type;
         this.ownId = Entities.newId();
+        SynchedEntityData.Builder data = new SynchedEntityData.Builder();
+        this.defineSynchedData(data);
+        this.entityData = data.build();
     }
 
     /** 命令作用在谁身上：生物的编号，或者上面两个。 */
@@ -96,6 +110,37 @@ public abstract class Entity implements Nameable, TypedInstance<EntityType<?>> {
 
     public final void setPos(Vec3 pos) {
         this.setPos(pos.x, pos.y, pos.z);
+    }
+
+    /**
+     * 引擎把这只生物现在的样子填进来。
+     *
+     * @param v 位置 3 个、上一刻的位置 3 个、身体朝向、俯仰、进世界几刻、在不在水里、落没落地
+     */
+    @Extra
+    public void rmcFill(double[] v) {
+        this.position = new Vec3(v[0], v[1], v[2]);
+        this.xo = v[3];
+        this.yo = v[4];
+        this.zo = v[5];
+        this.yRot = (float) v[6];
+        this.xRot = (float) v[7];
+        this.tickCount = (int) v[8];
+        this.inWater = v[9] != 0.0;
+        this.onGround = v[10] != 0.0;
+    }
+
+    /** 引擎的生物不会着火（compat-bridge-4 design.md D3）。 */
+    public boolean isOnFire() {
+        return false;
+    }
+
+    public boolean isInWater() {
+        return this.inWater;
+    }
+
+    public boolean onGround() {
+        return this.onGround;
     }
 
     public BlockPos blockPosition() {
@@ -184,13 +229,27 @@ public abstract class Entity implements Nameable, TypedInstance<EntityType<?>> {
     /** 原版 baseTick 里的火、水、传送门这些没有。 */
     public void tick() {}
 
-    /** 同步数据：单机里不用（见 {@link SynchedEntityData}），桥不调它。 */
+    /** 同步数据：只有一份，不用同步，就是实体上的一张表（见 {@link SynchedEntityData}）。构造函数里调一次，和原版一样。 */
     protected void defineSynchedData(SynchedEntityData.Builder entityData) {}
 
-    /** 存档：模组自己的实体还不存（compat-bridge-3 debt.md），桥不调这两个。 */
+    public SynchedEntityData getEntityData() {
+        return this.entityData;
+    }
+
+    /** 存档：走桥的生物在存档、读档时调（compat-bridge-4 design.md D3）；只在 Java 这边有的实体还不存。 */
     protected void readAdditionalSaveData(ValueInput input) {}
 
     protected void addAdditionalSaveData(ValueOutput output) {}
+
+    @Extra
+    public final void rmcLoad(ValueInput input) {
+        this.readAdditionalSaveData(input);
+    }
+
+    @Extra
+    public final void rmcSave(ValueOutput output) {
+        this.addAdditionalSaveData(output);
+    }
 
     // ---- 骑乘 ----
 

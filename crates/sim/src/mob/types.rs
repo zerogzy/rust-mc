@@ -146,6 +146,8 @@ pub enum Goal {
     HurtByTarget { ignore: &'static [&'static str], alert_others: bool },
     /// 模组自己写的 Goal：类名，和给一只生物建一份的函数（`new XxxGoal(this)`）。
     Custom { name: &'static str, new: fn() -> Box<dyn GoalBehaviour> },
+    /// 和 `Custom` 一样，建的时候带一个登记时给的数（兼容桥用它分清是哪个类的第几条，compat-bridge-4 design.md D4）。
+    CustomWith { name: &'static str, arg: u32, new: fn(u32) -> Box<dyn GoalBehaviour> },
     /// 别的 Goal，只有类名（引擎没有，写警告）。
     Other(&'static str),
 }
@@ -166,7 +168,7 @@ impl Goal {
             Goal::MeleeAttack { .. } => "MeleeAttackGoal",
             Goal::NearestAttackableTarget { .. } => "NearestAttackableTargetGoal",
             Goal::HurtByTarget { .. } => "HurtByTargetGoal",
-            Goal::Custom { name, .. } => name,
+            Goal::Custom { name, .. } | Goal::CustomWith { name, .. } => name,
             Goal::Other(n) => n,
         }
     }
@@ -472,10 +474,31 @@ pub struct SpawnCtx<'a> {
     pub below: BlockId,
     /// 这一格的亮度（天空光、方块光取大的）。
     pub light: u8,
-    pub(crate) _p: std::marker::PhantomData<&'a ()>,
+    /// 要生成的种类。
+    pub kind: Kind,
+    /// 要站的那一格。
+    pub pos: glam::IVec3,
+    pub(crate) view: &'a dyn crate::level::View,
 }
 
-impl SpawnCtx<'_> {
+impl<'a> SpawnCtx<'a> {
+    /// 这一格的生成位置规则看到的东西：脚下的方块和这一格的亮度从 `view` 取。
+    pub fn new(kind: Kind, pos: glam::IVec3, view: &'a dyn crate::level::View) -> Self {
+        let [sky, block] = view.light(pos);
+        Self { below: view.block(pos - glam::IVec3::Y), light: sky.max(block), kind, pos, view }
+    }
+
+    /// 读一格方块（`LevelReader.getBlockState`）。
+    pub fn block(&self, p: glam::IVec3) -> BlockId {
+        self.view.block(p)
+    }
+
+    /// 一格的亮度，天空光、方块光取大的（`getRawBrightness(pos, 0)`）。
+    pub fn light_at(&self, p: glam::IVec3) -> u8 {
+        let [sky, block] = self.view.light(p);
+        sky.max(block)
+    }
+
     /// 脚下的方块在不在方块标签 `tag`（不带 `#`）里。
     pub fn below_is(&self, tag: &str) -> bool {
         world::blocks::reg().tag(self.below, tag)
