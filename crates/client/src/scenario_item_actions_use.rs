@@ -76,7 +76,7 @@ fn aim_sky(r: &mut Rig) {
 
 /// 到现在为止挥了几次手（界面事件里的，加上命令交出的）。
 fn swings(r: &Rig) -> usize {
-    r.it.events.iter().filter(|e| matches!(e, Ui::Swing)).count() + r.lv.events.iter().filter(|e| matches!(e, Ev::Swing { .. })).count()
+    r.it.hands.events.iter().filter(|e| matches!(e, Ui::Swing)).count() + r.lv.events.iter().filter(|e| matches!(e, Ev::Swing { .. })).count()
 }
 
 /// 到现在为止世界里响过的 `entity.item.break`，各在哪。
@@ -96,7 +96,7 @@ fn hold_use(r: &mut Rig, n: u32) -> bool {
     r.it.use_down = true;
     for _ in 0..n {
         r.tick();
-        ate |= r.it.eating.is_some();
+        ate |= r.it.hands.eating.is_some();
     }
     r.it.use_down = false;
     r.tick();
@@ -319,7 +319,7 @@ fn saddled_pig_reacts_first() {
         r.mobs.list[i].set(flag::SADDLE, true);
         assert!(!r.mobs.list[i].baby(), "前提：猪应是成年的");
         click_mob(&mut r, pig);
-        let rides: Vec<u32> = r.it.events.iter().filter_map(|e| if let Ui::Ride(id) = e { Some(*id) } else { None }).collect();
+        let rides: Vec<u32> = r.it.hands.events.iter().filter_map(|e| if let Ui::Ride(id) = e { Some(*id) } else { None }).collect();
         assert_eq!(rides, [pig], "玩家应骑上这只猪");
         assert!(action_calls().is_empty(), "interact_living_entity 不应被调：{:?}", action_calls());
     });

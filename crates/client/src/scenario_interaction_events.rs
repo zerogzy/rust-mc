@@ -142,7 +142,7 @@ fn tame(r: &mut Rig, id: u32) {
 
 /// 攻击冷却蓄满（新建 `Rig` 时就是满的，这里守一下前提）。
 fn assert_full_strength(r: &Rig) {
-    assert!(r.it.attack_strength() >= 20, "前提：攻击冷却应是蓄满的，实际 {}", r.it.attack_strength());
+    assert!(r.it.hands.attack_strength() >= 20, "前提：攻击冷却应是蓄满的，实际 {}", r.it.hands.attack_strength());
 }
 
 // ---------------- 没有处理器时行为不变 ----------------
@@ -312,7 +312,7 @@ fn 攻击实体_取消后冷却照样重置() {
     r.left_click();
     assert_eq!(attacks().len(), 1, "处理器应在第一下收到 1 次");
     // 处理器读不到冷却：在第二下之前断言冷却不是满的（第二下收到时冷却就是这时的值）
-    assert!(r.it.attack_strength() < 20, "取消后攻击冷却应照样重置，实际蓄了 {} 刻", r.it.attack_strength());
+    assert!(r.it.hands.attack_strength() < 20, "取消后攻击冷却应照样重置，实际蓄了 {} 刻", r.it.hands.attack_strength());
     r.left_click();
     assert_eq!(attacks().len(), 2, "处理器应在第二下又收到 1 次");
 }

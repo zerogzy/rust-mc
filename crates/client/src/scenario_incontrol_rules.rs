@@ -13,7 +13,8 @@
 //! - "第 1 格"是 `inv.items[0]`；期望值一律来自规格。
 
 use crate::hooks;
-use crate::interact::{EditWorld, Interact};
+use crate::interact::{EditWorld};
+use crate::testkit::Interact;
 use crate::inventory::{Inventory, Stack};
 use crate::testkit::{Flat, nobody};
 use glam::{DVec3, IVec3};
@@ -264,7 +265,7 @@ fn controller(h: &Arc<Hooks>) -> crate::camera::Controller {
 
 /// 对 `Controller` 走一刻玩家每刻事件（client 每刻的真实路径，交出的命令当场执行），之后把 `lv.events` 挪进 `log`。
 fn ctl_tick(c: &mut crate::camera::Controller, w: &mut Flat, n: u64, log: &mut Vec<Event>) {
-    hooks::player_tick(n, &mut c.game.player, &mut c.game.inv, w, &mut c.game.lv, &mut c.interact.note);
+    hooks::player_tick(n, &mut c.game.player, &mut c.game.inv, w, &mut c.game.lv, &mut c.game.hands_on.note);
     log.extend(c.game.lv.events.drain(..));
 }
 

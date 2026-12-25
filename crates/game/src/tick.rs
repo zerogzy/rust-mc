@@ -4,8 +4,8 @@ use glam::{DVec3, IVec3};
 use sim::collide::Blocks;
 use sim::player::{GameMode, Keys, Options};
 
-use super::{Game, Out};
-use crate::interact::EditWorld;
+use crate::{Game, Out};
+use crate::access::EditWorld;
 
 /// 骑在驯鹿、猪背上，脚比它的脚高多少。
 fn seat(k: sim::mob::Kind) -> f64 {
@@ -138,10 +138,10 @@ impl Game {
     }
 
     /// 放出来的鸡、孵出来的小鸡、要说的话：从事件里挑出来。
-    fn hear(&mut self, w: &mut impl EditWorld, note: &mut Option<String>) {
+    fn hear(&mut self, w: &mut impl EditWorld) {
         use sim::level::Event as E;
         // 生物、爆炸这些事件交出的命令
-        crate::hooks::drain(&mut self.player, &mut self.inv, w, &mut self.lv, note);
+        crate::bus::drain(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         let at = self.player.pos;
         for e in std::mem::take(&mut self.lv.events) {
             match e {
@@ -164,8 +164,8 @@ impl Game {
         let env = self.mob_env();
         // 处理器交出的生物拿走、放回（mod-interaction-events D11），在生物更新之前
         self.mobs.run_level_cmds(&mut self.lv);
-        self.mobs.run_effect_cmds(&crate::interact::Sight(&*w), &env, &mut self.lv);
-        self.mobs.tick(&crate::interact::Sight(&*w), &env);
+        self.mobs.run_effect_cmds(&crate::access::Sight(&*w), &env, &mut self.lv);
+        self.mobs.tick(&crate::access::Sight(&*w), &env);
         // 沉浸工程：动物碰到带电的裸线
         if !self.lv.wirenet.is_empty() {
             for i in 0..self.mobs.list.len() {
@@ -176,9 +176,9 @@ impl Game {
                 let (body, pos) = (m.bbox(), m.pos);
                 let (yaw, pitch) = (m.yaw.to_radians() as f64, m.pitch.to_radians() as f64);
                 let look = glam::DVec3::new(-yaw.sin() * pitch.cos(), 0.0, yaw.cos() * pitch.cos());
-                for d in crate::interact::edit(w, &mut self.lv, |e| e.ie_shock(body)) {
+                for d in crate::access::edit(w, &mut self.lv, |e| e.ie_shock(body)) {
                     // 无敌时间里没扣血也照样被推开（原版 knockbackNoSource 不看 hurt 的结果）
-                    if !self.mobs.hurt_from(&crate::interact::Sight(&*w), i, d, sim::vitals::Cause::WireShock, 0, Some(pos + look), d as f64 / 10.0) {
+                    if !self.mobs.hurt_from(&crate::access::Sight(&*w), i, d, sim::vitals::Cause::WireShock, 0, Some(pos + look), d as f64 / 10.0) {
                         let m = &mut self.mobs.list[i];
                         let (v, k) = (m.vel, d as f64 / 10.0);
                         m.vel = glam::DVec3::new(v.x / 2.0 - look.x * k, if m.on_ground { (v.y / 2.0 + k).min(0.4) } else { v.y }, v.z / 2.0 - look.z * k);
@@ -189,7 +189,7 @@ impl Game {
         // 沉浸工程：通了电的刀片刺网（insertEnergy）电那一片里的活物；动物碰到刺网（onEntityCollision）水平速度 /5、扎一下
         let shocks = std::mem::take(&mut self.lv.razor_shocks);
         if !shocks.is_empty() && self.player.alive() && self.player.mortal() && shocks.iter().any(|a| a.intersects(&self.player.bbox())) {
-            self.player.hurt_in(&crate::interact::Sight(&*w), sim::vitals::Cause::RazorShock, sim::tech::razor::SHOCK);
+            self.player.hurt_in(&crate::access::Sight(&*w), sim::vitals::Cause::RazorShock, sim::tech::razor::SHOCK);
         }
         for i in 0..self.mobs.list.len() {
             let m = &self.mobs.list[i];
@@ -202,10 +202,10 @@ impl Game {
                 let m = &mut self.mobs.list[i];
                 m.vel.x /= 5.0;
                 m.vel.z /= 5.0;
-                self.mobs.hurt_from(&crate::interact::Sight(&*w), i, sim::tech::razor::damage(0), sim::vitals::Cause::RazorWire, 0, None, 0.0);
+                self.mobs.hurt_from(&crate::access::Sight(&*w), i, sim::tech::razor::damage(0), sim::vitals::Cause::RazorWire, 0, None, 0.0);
             }
             if shocked {
-                self.mobs.hurt_from(&crate::interact::Sight(&*w), i, sim::tech::razor::SHOCK, sim::vitals::Cause::RazorShock, 0, None, 0.0);
+                self.mobs.hurt_from(&crate::access::Sight(&*w), i, sim::tech::razor::SHOCK, sim::vitals::Cause::RazorShock, 0, None, 0.0);
             }
         }
         // 沉浸工程：动物掉进粉碎机
@@ -215,14 +215,14 @@ impl Game {
                 continue;
             }
             let body = m.bbox();
-            if let Some((c, d)) = crate::interact::edit(w, &mut self.lv, |e| e.mb_hurt(&body)) {
-                self.mobs.hurt_from(&crate::interact::Sight(&*w), i, d, c, 0, None, 0.0);
+            if let Some((c, d)) = crate::access::edit(w, &mut self.lv, |e| e.mb_hurt(&body)) {
+                self.mobs.hurt_from(&crate::access::Sight(&*w), i, d, c, 0, None, 0.0);
             }
         }
         let out = std::mem::take(&mut self.mobs.out);
         self.lv.events.extend(out.events);
         if !out.blocks.is_empty() {
-            crate::interact::edit(w, &mut self.lv, |e| {
+            crate::access::edit(w, &mut self.lv, |e| {
                 for (p, id) in out.blocks {
                     e.set(p.into(), id);
                 }
@@ -242,13 +242,13 @@ impl Game {
             }
         }
         if !(out.pilfer.is_empty() && out.crush.is_empty()) {
-            crate::interact::edit(w, &mut self.lv, |e| {
+            crate::access::edit(w, &mut self.lv, |e| {
                 out.pilfer.into_iter().for_each(|p| e.pilfer(p));
                 out.crush.into_iter().for_each(|p| e.crush_egg(p));
             });
         }
         for (kind, damage, from) in out.hits {
-            if self.player.hurt_in(&crate::interact::Sight(&*w), sim::vitals::Cause::Mob(kind), damage) {
+            if self.player.hurt_in(&crate::access::Sight(&*w), sim::vitals::Cause::Mob(kind), damage) {
                 if kind == sim::mob::Kind::Bee {
                     self.player.affect(sim::vitals::Effect::Poison, 200, 0);
                 }
@@ -266,9 +266,9 @@ impl Game {
         }
     }
 
-    /// 世界自己走一刻，发生的事留在 `lv.events` 里等 [`Game::settle`]。`aim` = 准星指着哪一格，`note` = 快捷栏上方的提示。
+    /// 世界自己走一刻，发生的事留在 `lv.events` 里等 [`Game::settle`]。`aim` = 准星指着哪一格。
     /// 返回身上的口袋电脑现在的样子（编号 → 1 开着、2 光标在闪；没有电脑是 None）。
-    pub fn world_tick(&mut self, w: &mut impl EditWorld, shift: bool, aim: Option<IVec3>, note: &mut Option<String>) -> Option<Vec<(u32, u8)>> {
+    pub fn world_tick(&mut self, w: &mut impl EditWorld, shift: bool, aim: Option<IVec3>) -> Option<Vec<(u32, u8)>> {
         let day = self.time.now();
         self.mob_tick(w, aim);
         sim::food::kc::drive_mills(&mut self.mobs, &mut self.lv, &|q| w.block(q.x, q.y, q.z));
@@ -298,7 +298,7 @@ impl Game {
             }
         }
         let looks = (!looks.is_empty() || lv.cc.is_some()).then_some(looks);
-        let list = lv.tick(&crate::interact::Sight(&*w), p.pos.floor().as_ivec3(), self.sim_radius);
+        let list = lv.tick(&crate::access::Sight(&*w), p.pos.floor().as_ivec3(), self.sim_radius);
         crate::cc_jobs::run(lv, p, &self.mobs);
         if !list.is_empty() {
             w.apply(&list);
@@ -324,10 +324,10 @@ impl Game {
         });
         // 处理器的命令、延后到时间的命令（mod-effects-particles D6、D8）：在下面算爆炸伤生物之前执行，命令引起的爆炸才算得到
         self.lv.events.append(&mut self.mobs.out.events);
-        crate::hooks::drain(&mut self.player, &mut self.inv, w, &mut self.lv, note);
+        crate::bus::drain(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         let due = self.lv.release_later();
         if !due.is_empty() {
-            crate::hooks::apply(due, &mut self.player, &mut self.inv, w, &mut self.lv, note);
+            crate::bus::apply(due, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         }
         for e in &self.lv.events {
             use sim::level::Event as E;
@@ -343,7 +343,7 @@ impl Game {
                     }
                 }
                 E::Zap { body } if body > 0 && body <= self.mobs.list.len() => {
-                    self.mobs.hurt_from(&crate::interact::Sight(&*w), body - 1, 5.0, Cause::Lightning, 0, None, 0.0);
+                    self.mobs.hurt_from(&crate::access::Sight(&*w), body - 1, 5.0, Cause::Lightning, 0, None, 0.0);
                 }
                 E::Crush { body, damage } | E::Burst { body, damage } | E::Slice { body, damage } | E::Flare { body, damage } | E::Harm { body, damage, .. } if body > 0 && body <= self.mobs.list.len() => {
                     // 原因和玩家那边一样（`fx.rs`）
@@ -354,14 +354,14 @@ impl Game {
                         E::Harm { cause, .. } => cause,
                         _ => Cause::Flarestack,
                     };
-                    self.mobs.hurt_from(&crate::interact::Sight(&*w), body - 1, damage, cause, 0, None, 0.0);
+                    self.mobs.hurt_from(&crate::access::Sight(&*w), body - 1, damage, cause, 0, None, 0.0);
                 }
                 E::Explode { pos, power, .. } => {
                     for i in 0..self.mobs.list.len() {
                         let d = self.mobs.list[i].pos.distance(pos) / (power as f64 * 2.0);
                         if d <= 1.0 {
                             let k = 1.0 - d;
-                            self.mobs.hurt_from(&crate::interact::Sight(&*w), i, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32, Cause::Explosion, 0, Some(pos), k);
+                            self.mobs.hurt_from(&crate::access::Sight(&*w), i, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32, Cause::Explosion, 0, Some(pos), k);
                         }
                     }
                 }
@@ -371,10 +371,10 @@ impl Game {
         let angry: Vec<IVec3> = self.lv.events.iter().filter_map(|e| if let sim::level::Event::Rouse { pos } = e { Some(*pos) } else { None }).collect();
         for p in angry {
             let env = self.mob_env();
-            self.mobs.rouse(&crate::interact::Sight(&*w), &env, p);
+            self.mobs.rouse(&crate::access::Sight(&*w), &env, p);
         }
         self.lv.events.append(&mut self.mobs.out.events);
-        self.hear(w, note);
+        self.hear(w);
         looks
     }
 
@@ -413,7 +413,7 @@ impl Game {
                         let mut idx = vec![i];
                         idx.extend((0..items.len()).filter(|&j| j != i && items[j].picked.is_none() && items[j].stack.count > 0 && items[j].bbox().intersects(&cell)));
                         let mut stacks: Vec<_> = idx.iter().map(|&j| items[j].stack).collect();
-                        if crate::interact::edit(w, &mut self.lv, |e| e.mb_collide_items(p, &mut stacks, &bb)) {
+                        if crate::access::edit(w, &mut self.lv, |e| e.mb_collide_items(p, &mut stacks, &bb)) {
                             for (&j, s) in idx.iter().zip(&stacks) {
                                 items[j].stack.count = s.count;
                             }
@@ -463,7 +463,7 @@ impl Game {
         if !items.iter().any(|it| it.on_belt.is_some()) {
             return;
         }
-        crate::interact::edit(w, &mut self.lv, |e| {
+        crate::access::edit(w, &mut self.lv, |e| {
             for it in items.iter_mut() {
                 let Some(f) = it.on_belt.take() else { continue };
                 let bb = it.bbox().deflate(1.0e-5);
@@ -518,7 +518,7 @@ impl Game {
     }
 
     /// 玩家的身体走一刻：睡觉、移动、碰到的机器、落地、鞘翅磨损。`aim` = 准星指着哪一格。返回（移动前在哪，移动前在不在地上）。
-    pub fn body_tick(&mut self, w: &mut impl EditWorld, keys: Keys, opts: &Options, alive: bool, aim: Option<IVec3>, note: &mut Option<String>) -> (DVec3, bool) {
+    pub fn body_tick(&mut self, w: &mut impl EditWorld, keys: Keys, opts: &Options, alive: bool, aim: Option<IVec3>) -> (DVec3, bool) {
         self.sleep_tick(w);
         let before = self.player.pos;
         let ground = self.player.on_ground;
@@ -544,13 +544,13 @@ impl Game {
         // 身上的效果交出的命令（mod-effects-particles D2）
         if !self.player.fx_cmds.is_empty() {
             let cmds = std::mem::take(&mut self.player.fx_cmds);
-            crate::hooks::apply(cmds, &mut self.player, &mut self.inv, w, &mut self.lv, note);
+            crate::bus::apply(cmds, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         }
         // 沉浸工程：碰到带电的裸线（创造不电）
         if alive && self.player.mortal() && self.lv.wirenet.touches(&self.player.bbox()) {
             let body = self.player.bbox();
-            for d in crate::interact::edit(w, &mut self.lv, |e| e.ie_shock(body)) {
-                self.player.hurt_in(&crate::interact::Sight(&*w), sim::vitals::Cause::WireShock, d);
+            for d in crate::access::edit(w, &mut self.lv, |e| e.ie_shock(body)) {
+                self.player.hurt_in(&crate::access::Sight(&*w), sim::vitals::Cause::WireShock, d);
                 // ApiUtils.knockbackNoSource：朝看的反方向推，力度 = 伤害 / 10
                 let p = &mut self.player;
                 let look = p.look_vector().as_dvec3().with_y(0.0).normalize_or_zero() * (d as f64 / 10.0);
@@ -559,7 +559,7 @@ impl Game {
             }
         }
         // 沉浸工程：站在传送带上被带着走（ConveyorBlock.entityInside）；摩擦在下一刻 travel 里乘，这里先按脚下的摩擦折一下
-        if alive && self.sleep.is_none() && self.ride.is_none() && self.seat.is_none() && crate::game::drops::on_belt(&*w, &self.player.bbox()) {
+        if alive && self.sleep.is_none() && self.ride.is_none() && self.seat.is_none() && crate::drops::on_belt(&*w, &self.player.bbox()) {
             let p = &mut self.player;
             let bb = p.bbox().deflate(1.0e-5);
             let (lo, hi) = (bb.min.floor().as_ivec3(), bb.max.floor().as_ivec3());
@@ -585,7 +585,7 @@ impl Game {
                 split: &mut split,
                 chute: self.belt_chute,
             };
-            crate::interact::edit(w, &mut self.lv, |e| {
+            crate::access::edit(w, &mut self.lv, |e| {
                 for x in lo.x..=hi.x {
                     for y in lo.y..=hi.y {
                         for z in lo.z..=hi.z {
@@ -608,8 +608,8 @@ impl Game {
         // 沉浸工程：掉进转着的粉碎机（创造不伤）
         if alive && self.player.mortal() && touches_machine(&*w, &self.player.bbox()) {
             let body = self.player.bbox();
-            if let Some((c, d)) = crate::interact::edit(w, &mut self.lv, |e| e.mb_hurt(&body)) {
-                self.player.hurt_in(&crate::interact::Sight(&*w), c, d);
+            if let Some((c, d)) = crate::access::edit(w, &mut self.lv, |e| e.mb_hurt(&body)) {
+                self.player.hurt_in(&crate::access::Sight(&*w), c, d);
             }
         }
         if self.sleep.is_some() && self.player.vitals.hurt_time == 10 {
@@ -617,12 +617,12 @@ impl Game {
         }
         if let Some((at, d)) = self.player.landed.take() {
             // 踩坏耕地；摔进森罗的垃圾桶就坐在里面
-            let sit = crate::interact::edit(w, &mut self.lv, |e| e.fall_on(at, d));
+            let sit = crate::access::edit(w, &mut self.lv, |e| e.fall_on(at, d));
             if let Some(sim::uses::Did::Sit { pos, at, yaw }) = sit
                 && self.seat.is_none()
                 && self.ride.is_none()
             {
-                self.seat = Some(crate::interact::Seat { pos, at, yaw });
+                self.seat = Some(crate::body::Seat { pos, at, yaw });
             }
         }
         // 飞一秒磨损一点
@@ -645,7 +645,7 @@ impl Game {
         }
         for s in [self.inv.selected_stack(), self.inv.offhand].into_iter().chain(self.inv.curios.slots).flatten().filter(|s| s.name() == "filled_map") {
             if let Some(m) = self.lv.maps.get_mut((s.tag as usize).wrapping_sub(1)) {
-                m.update(&crate::interact::Sight(w), self.player.pos);
+                m.update(&crate::access::Sight(w), self.player.pos);
             }
         }
     }

@@ -8,18 +8,9 @@ use world::BlockId;
 use crate::blockitem::{Solid, Verts};
 use crate::gui::{Gui, canvas::Canvas};
 use crate::guns::data::gun_of;
-use crate::inventory::{Inventory, Slot, Stack};
+use crate::inventory::Inventory;
+pub use ::game::curio::*;
 use crate::things::{Maps, SPAWN};
-
-pub const BACK: usize = 0;
-pub const BELT: usize = 1;
-pub const CHARM: std::ops::Range<usize> = 2..5;
-pub const ARMS: usize = 5;
-pub const LEGS: usize = 6;
-pub const HOOD: usize = 7;
-pub const TOP: usize = 8;
-pub const PANTS: usize = 9;
-pub const COUNT: usize = 10;
 
 /// 格子的名字（贴图、文字都用它）。
 pub fn name(k: usize) -> &'static str {
@@ -39,23 +30,6 @@ pub fn spot(k: usize) -> (f32, f32) {
 /// 面板最左边（相对界面左上角）。
 pub fn left() -> f32 {
     -33.0 - (COLUMNS as f32 - 1.0) * 18.0
-}
-
-#[derive(Clone)]
-pub struct Curios {
-    pub slots: [Slot; COUNT],
-    /// 小眼睛关掉的：戴着但不显示。
-    pub hidden: [bool; COUNT],
-}
-
-impl Default for Curios {
-    fn default() -> Self {
-        Self { slots: [None; COUNT], hidden: [false; COUNT] }
-    }
-}
-
-fn elytra(s: &Stack) -> bool {
-    s.name() == "elytra"
 }
 
 pub fn fits(k: usize, id: BlockId) -> bool {
@@ -113,41 +87,24 @@ pub struct Gear {
     pub butcher: [Option<BlockId>; 4],
 }
 
-impl Inventory {
-    /// 飞的时候用的那副鞘翅：背饰格优先，坏了就看胸口那格。
-    pub fn wings(&mut self) -> Option<&mut Slot> {
-        let good = |s: &Slot| s.is_some_and(|s| elytra(&s) && !s.broken());
-        [&mut self.curios.slots[BACK], &mut self.armor[2]].into_iter().find(|s| good(s))
-    }
+/// 物品栏里和枪有关的（枪的数据还在 client）。
+pub trait Worn {
+    /// 身上看得见的。
+    fn gear(&self) -> Gear;
+    /// 手里的和第 k 格的枪对调：拔出来 / 收回去。手里是别的东西就先找个空的快捷格，没有就把它塞回背包。
+    /// 返回 false = 没地方放。
+    fn draw(&mut self, k: usize) -> bool;
+}
 
-    pub fn gear(&self) -> Gear {
+impl Worn for Inventory {
+    fn gear(&self) -> Gear {
         let c = &self.curios;
         let gun = |k: usize| c.slots[k].filter(|s| !c.hidden[k] && gun_of(s.id).is_some()).map(|s| (s.id, s.tag));
         let back = c.slots[BACK].is_some_and(|s| elytra(&s) && !c.hidden[BACK]);
         Gear { wings: back || self.armor[2].is_some_and(|s| elytra(&s)), guns: [gun(BACK), gun(BELT)], backpack: self.worn_backpack(), warborn: crate::warborn::wear(self), nvg_age: 1e6, hat: self.armor[3].and_then(|s| crate::warborn::straw_hat(s.id)), lights: self.armor[2].map(|s| s.id).filter(|&id| crate::warborn::string_lights(id)), butcher: self.armor.map(|s| s.map(|s| s.id)) }
     }
 
-    /// 背上画哪个背包（PlayerInventoryProvider.getBackpackFromRendered：先饰品栏，再胸甲栏）。
-    /// 饰品栏的背包，胸口又穿着东西就离背远一点（BackpackLayerRenderer：−0.35，平常 −0.3）。
-    pub fn worn_backpack(&self) -> Option<(BlockId, u32, f32)> {
-        let c = &self.curios;
-        let pack = |s: &Slot| s.filter(|s| sim::backpack::is_backpack(s.id));
-        if let Some(s) = pack(&c.slots[BACK]).filter(|_| !c.hidden[BACK]) {
-            return Some((s.id, s.tag, if self.armor[2].is_some() { -0.35 } else { -0.3 }));
-        }
-        pack(&self.armor[2]).map(|s| (s.id, s.tag, -0.3))
-    }
-
-    /// 右键穿鞘翅：背上空着（或者就是鞘翅）就戴背上，背着枪就穿胸口。返回换下来的。
-    pub fn wear_wings(&mut self, s: Stack) -> Slot {
-        let back = &mut self.curios.slots[BACK];
-        let to = if back.is_none_or(|b| elytra(&b)) { back } else { &mut self.armor[2] };
-        to.replace(s)
-    }
-
-    /// 手里的和第 k 格的枪对调：拔出来 / 收回去。手里是别的东西就先找个空的快捷格，没有就把它塞回背包。
-    /// 返回 false = 没地方放。
-    pub fn draw(&mut self, k: usize) -> bool {
+    fn draw(&mut self, k: usize) -> bool {
         let held = self.items[self.selected];
         let gun = held.is_some_and(|s| fits(k, s.id) && gun_of(s.id).is_some());
         if gun || held.is_none() {
@@ -239,6 +196,7 @@ pub fn hud(g: &mut Gui, cv: &mut Canvas, inv: &Inventory, now: f64, lv: &sim::le
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::inventory::Stack;
 
     #[test]
     fn slots_and_wings() {

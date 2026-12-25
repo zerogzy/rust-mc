@@ -195,7 +195,7 @@ fn run(cmds: Vec<sim::hooks::Cmd>, streamer: &mut Streamer, lod: &LodStreamer, c
     }
     let mut edit = crate::WorldEdit(streamer, lod);
     let c = camera;
-    crate::hooks::apply(cmds, &mut c.game.player, &mut c.game.inv, &mut edit, &mut c.game.lv, &mut c.interact.note);
+    crate::hooks::apply(cmds, &mut c.game.player, &mut c.game.inv, &mut edit, &mut c.game.lv, &mut c.game.hands_on.note);
 }
 
 /// 存档里世界的名字、种子这些。

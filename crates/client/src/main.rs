@@ -17,17 +17,16 @@
 //!   client --ui-test <页面>     直接打开某个菜单页面（title、options、video、keys…；in:pause 这样写是在世界里打开），截图检查用
 //!   编译时加 `--features tracy` 可以用 Tracy 看函数级耗时。
 
+extern crate game;
 mod boxes;
 mod shaderpacks;
 mod ships;
 mod cc_hand;
 mod cc_audio;
-mod cc_jobs;
 mod bplines;
 mod ieanim;
 mod ieoverlay;
 mod camera;
-mod game;
 mod conveyor;
 mod pipe;
 mod coresample;
@@ -168,9 +167,11 @@ mod scenario_mod_recipes;
 mod scenario_game_authority;
 #[cfg(test)]
 mod scenario_game_authority_save;
+#[cfg(test)]
+mod scenario_game_authority_trace;
 mod modkeys;
 mod sound;
-mod inventory;
+use game::inventory;
 mod curio;
 mod warborn;
 mod options;
@@ -1653,7 +1654,7 @@ impl App {
             }
             g.message = (t, 60);
         }
-        if let (Some(t), Some(g)) = (self.camera.interact.note.take(), self.gui.as_mut()) {
+        if let (Some(t), Some(g)) = (self.camera.game.hands_on.note.take(), self.gui.as_mut()) {
             g.message = (t, 60);
         }
         if let Some(g) = self.gui.as_mut() {
@@ -1761,7 +1762,7 @@ impl App {
                     turn: glam::Quat::from_mat4(&camera.view).conjugate(), aimed: self.camera.interact.mob(), held: [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand].map(|s| s.map(|s| s.name())) };
             scene.emit(&mut entities, g, &mut self.maps, |x, y, z| st.light_at(x, y, z));
                 if interact::wrench(&self.camera.game.inv) && !self.hide_gui {
-                    let i = &self.camera.interact;
+                    let i = &self.camera.game.hands_on;
                     let eye = pp + glam::DVec3::Y * p.eye_height_target() as f64;
                     home::wires::emit(&mut entities, &self.camera.game.lv, i.wire, i.linking, cam_pos, eye, p.look_vector().as_dvec3(), self.app_start.elapsed().as_secs_f64());
                 }
@@ -1967,7 +1968,7 @@ impl App {
                 let (w, h) = self.renderer.as_ref().map(|r| r.extent()).unwrap_or((16, 9));
                 glam::Mat4::perspective_infinite_reverse_rh(hand_fov, w as f32 / h.max(1) as f32, 0.05)
             },
-            crack: self.camera.interact.crack().map(|(p, stage)| (p.to_array(), CRACK_LAYER + stage)),
+            crack: self.camera.game.hands_on.crack().map(|(p, stage)| (p.to_array(), CRACK_LAYER + stage)),
             bodies,
             dry_uploads,
             point_lights,
@@ -1999,7 +2000,7 @@ impl App {
                 flags |= 4;
             }
             // 位 8..10 WarBorn 屏幕效果（夜视仪 / 望远镜；原版不分第几人称）
-            flags |= crate::warborn::vision(&self.camera.game.inv, self.camera.interact.scoping.is_some()) << 8;
+            flags |= crate::warborn::vision(&self.camera.game.inv, self.camera.game.hands_on.scoping.is_some()) << 8;
             let mut wide = None;
             if first_person && !self.hide_gui && self.camera.game.player.mode != GameMode::Spectator {
                 if self.camera.guns.operable().is_some() {
@@ -4710,7 +4711,7 @@ impl App {
                         g.draw_hud_layers(&mut cv, p, &self.camera.game.inv, content, self.camera.pt(), self.hide_gui);
                     }
                     if !spectator && g.screen.is_none() && g.page.is_none() {
-                        let i = &self.camera.interact;
+                        let i = &self.camera.game.hands_on;
                         let aimed = self.camera.frame_hit(&WorldView(&self.streamer)).map(|h| h.pos);
                         home::wires::hud(g, &mut cv, &self.camera.game.lv, interact::wrench(&self.camera.game.inv), i.wire, i.linking, aimed);
                         iewire::hud(g, &mut cv, self.camera.game.inv.selected_stack(), aimed, p.pos);

@@ -12,7 +12,8 @@
 //!   不能指定目录，而本机的 `run/mods/` 里可能放着 jar。装全局注册表、全局 jar 表，所以也在子进程里跑。
 //! - 临时目录（规则目录、模组目录）都是系统临时目录下的 `rmc-test-*`，测完删掉。
 
-use crate::interact::{EditWorld, Interact};
+use crate::interact::{EditWorld};
+use crate::testkit::Interact;
 use crate::inventory::{Inventory, Stack};
 use crate::testkit::{Flat, in_child, nobody};
 use glam::{DVec3, IVec3};

@@ -12,7 +12,7 @@ use crate::effortless::pattern::Axis;
 use crate::effortless::{Snapshot, Transform};
 use crate::gui::Gui;
 use crate::gui::screen::stack_lines;
-use crate::interact::Interact;
+use crate::testkit::Interact;
 use crate::inventory::{Inventory, Slot, Stack};
 use crate::testkit::{Flat, nobody, with_test_mods};
 use glam::{DVec3, IVec3};
@@ -69,7 +69,7 @@ impl Rig {
         let mut prev: Option<u32> = None;
         for t in 1..=80 {
             self.tick();
-            let now = self.it.eating.map(|e| e.left);
+            let now = self.it.hands.eating.map(|e| e.left);
             if let Some(l) = prev
                 && now.is_none_or(|n| n > l)
             {
@@ -79,7 +79,7 @@ impl Rig {
             }
             prev = now;
         }
-        panic!("按住 80 刻没吃完，手里是 {:?}，正在吃：{:?}", self.hand(), self.it.eating);
+        panic!("按住 80 刻没吃完，手里是 {:?}，正在吃：{:?}", self.hand(), self.it.hands.eating);
     }
 }
 

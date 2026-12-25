@@ -6,47 +6,11 @@
 pub mod screen;
 pub mod settings;
 pub mod tabs;
-pub mod work;
+
+pub use ::game::pack_work as work;
+pub use ::game::pack_work::Where;
 
 use crate::inventory::{Inventory, Slot};
-use glam::IVec3;
-
-/// 打开着的背包在哪。
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Where {
-    /// 物品栏第几格（0..9 快捷栏，含手上拿着的）。
-    Main(usize),
-    Off,
-    /// 胸甲栏。
-    Chest,
-    /// 饰品的背饰格。
-    Back,
-    /// 放在地上的。
-    Block(IVec3),
-}
-
-impl Where {
-    /// 身上那一格（地上的不在身上）。
-    pub fn slot<'a>(&self, inv: &'a mut Inventory) -> Option<&'a mut Slot> {
-        Some(match *self {
-            Where::Main(i) => &mut inv.items[i],
-            Where::Off => &mut inv.offhand,
-            Where::Chest => &mut inv.armor[2],
-            Where::Back => &mut inv.curios.slots[crate::curio::BACK],
-            Where::Block(_) => return None,
-        })
-    }
-
-    pub fn get(&self, inv: &Inventory) -> Slot {
-        match *self {
-            Where::Main(i) => inv.items[i],
-            Where::Off => inv.offhand,
-            Where::Chest => inv.armor[2],
-            Where::Back => inv.curios.slots[crate::curio::BACK],
-            Where::Block(_) => None,
-        }
-    }
-}
 
 /// 按 K 打开哪个（PlayerInventoryProvider 的顺序：饰品 → 盔甲 → 副手 → 物品栏）。
 pub fn first(inv: &Inventory) -> Option<Where> {
