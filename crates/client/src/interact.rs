@@ -75,6 +75,8 @@ pub struct Seat {
     pub pos: IVec3,
     pub at: DVec3,
     pub yaw: Option<f32>,
+    /// 坐的是模组自己管的实体（`Did::Ride`）时它的编号。
+    pub entity: Option<i32>,
 }
 
 /// 扳手指着的：接线点，或者一根电线。
@@ -2065,7 +2067,8 @@ impl Interact {
                 Some(Did::Pass) => continue,
                 Some(Did::Open(m)) => self.events.push(Event::Open(m)),
                 Some(Did::Bed(head)) => self.events.push(Event::Bed(head)),
-                Some(Did::Sit { pos, at, yaw }) => self.events.push(Event::Sit(Seat { pos, at, yaw })),
+                Some(Did::Sit { pos, at, yaw }) => self.events.push(Event::Sit(Seat { pos, at, yaw, entity: None })),
+                Some(Did::Ride { entity, pos, at }) => self.events.push(Event::Sit(Seat { pos, at, yaw: None, entity: Some(entity) })),
                 Some(Did::Done) => {}
             }
             if let Some((pos, id)) = placed {

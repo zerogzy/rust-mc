@@ -138,6 +138,16 @@ impl BlockCtx<'_, '_> {
         self.e.inventory_changed(pos);
         true
     }
+
+    /// `pos` 这一格的东西变了，通知旁边的比较器（`BlockEntity.setChanged` 里的 `updateNeighbourForOutputSignal`）。
+    pub fn inventory_changed(&mut self, pos: IVec3) {
+        self.e.inventory_changed(pos);
+    }
+
+    /// `pos` 这一格方块实体的自定义名字（`Nameable.getCustomName`）；没起名是 None。
+    pub fn custom_name(&self, pos: IVec3) -> Option<&'static str> {
+        self.e.lv.entities.get(&pos).filter(|b| b.title != 0).map(|b| crate::item::title_text(b.title))
+    }
 }
 
 #[cfg(test)]
