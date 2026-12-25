@@ -4,7 +4,7 @@
 
 use crate::shader_props::CustomDef;
 use std::collections::{BTreeMap, HashMap};
-use std::rc::Rc;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ValueType {
@@ -327,10 +327,10 @@ enum Typed {
     Const(Value),
     Var(String, T),
     /// 整数到浮点
-    Cast(Rc<Typed>),
-    Call(String, Vec<Rc<Typed>>, T),
+    Cast(Arc<Typed>),
+    Call(String, Vec<Arc<Typed>>, T),
     /// 目标、变大时的时间、变小时的时间；编号指向 [`Smooth`]
-    Smooth(usize, Rc<Typed>, Rc<Typed>, Rc<Typed>),
+    Smooth(usize, Arc<Typed>, Arc<Typed>, Arc<Typed>),
 }
 
 /// 认得的函数名，写错名字和参数对不上报不同的错。
@@ -395,13 +395,13 @@ struct Resolver<'a> {
     nodes: &'a [Node],
     types: &'a dyn Fn(&str) -> Option<T>,
     /// 同一个节点按同样的要求只算一次，否则嵌套深了是指数时间
-    memo: HashMap<(usize, T, bool, bool), Option<Rc<Typed>>>,
+    memo: HashMap<(usize, T, bool, bool), Option<Arc<Typed>>>,
     smooth: &'a mut usize,
 }
 
 impl Resolver<'_> {
     /// ExpressionResolver.resolveExpressionInternal。`direct`、`implicit`：准不准不带、带隐式转换。
-    fn get(&mut self, ty: T, node: usize, direct: bool, implicit: bool) -> Res<Option<Rc<Typed>>> {
+    fn get(&mut self, ty: T, node: usize, direct: bool, implicit: bool) -> Res<Option<Arc<Typed>>> {
         let key = (node, ty, direct, implicit);
         if let Some(r) = self.memo.get(&key) {
             return Ok(r.clone());
@@ -422,9 +422,9 @@ impl Resolver<'_> {
             }
         };
         let r = if have == ty {
-            Some(Rc::new(e))
+            Some(Arc::new(e))
         } else if implicit && have == T::Int && ty == T::Float {
-            Some(Rc::new(Typed::Cast(Rc::new(e))))
+            Some(Arc::new(Typed::Cast(Arc::new(e))))
         } else {
             None
         };
@@ -432,7 +432,7 @@ impl Resolver<'_> {
         Ok(r)
     }
 
-    fn call(&mut self, ty: T, name: &str, args: &[usize], direct: bool, implicit: bool) -> Res<Option<Rc<Typed>>> {
+    fn call(&mut self, ty: T, name: &str, args: &[usize], direct: bool, implicit: bool) -> Res<Option<Arc<Typed>>> {
         if direct && let Some(r) = self.overload(ty, name, args, false)? {
             return Ok(Some(r));
         }
@@ -440,12 +440,12 @@ impl Resolver<'_> {
             return Ok(None);
         }
         if ty == T::Float && let Some(r) = self.call(T::Int, name, args, true, true)? {
-            return Ok(Some(Rc::new(Typed::Cast(r))));
+            return Ok(Some(Arc::new(Typed::Cast(r))));
         }
         self.overload(ty, name, args, true)
     }
 
-    fn overload(&mut self, ty: T, name: &str, args: &[usize], implicit: bool) -> Res<Option<Rc<Typed>>> {
+    fn overload(&mut self, ty: T, name: &str, args: &[usize], implicit: bool) -> Res<Option<Arc<Typed>>> {
         if !NAMES.contains(&name) && !name.starts_with('<') {
             return Err(format!("没有函数 {name}"));
         }
@@ -464,17 +464,17 @@ impl Resolver<'_> {
         }
         let Some(mut a) = found else { return Ok(None) };
         if name != "smooth" {
-            return Ok(Some(Rc::new(Typed::Call(name.into(), a, ty))));
+            return Ok(Some(Arc::new(Typed::Call(name.into(), a, ty))));
         }
         // 开头是写死的数时当编号，不用（为了和 OptiFine 兼容）；只有一个参数时是目标
         if a.len() > 1 && matches!(self.nodes[args[0]], Node::Number(_)) {
             a.remove(0);
         }
-        let one = Rc::new(Typed::Const(Value::Float(1.0)));
+        let one = Arc::new(Typed::Const(Value::Float(1.0)));
         let up = a.get(1).unwrap_or(&one).clone();
         let down = a.get(2).unwrap_or(&up).clone();
         *self.smooth += 1;
-        Ok(Some(Rc::new(Typed::Smooth(*self.smooth - 1, a[0].clone(), up, down))))
+        Ok(Some(Arc::new(Typed::Smooth(*self.smooth - 1, a[0].clone(), up, down))))
     }
 }
 
@@ -688,7 +688,7 @@ impl Run<'_> {
 /// 编译好的全部自定义 uniform，按依赖先后。
 #[derive(Default)]
 pub struct CustomUniforms {
-    order: Vec<(String, Rc<Typed>)>,
+    order: Vec<(String, Arc<Typed>)>,
     smooth: Vec<Smooth>,
     values: BTreeMap<String, Value>,
     random: u64,
@@ -714,7 +714,7 @@ impl CustomUniforms {
             warnings.push(format!("自定义 uniform {}：{bad}", d.name));
         }
         let lookup = |n: &str| types.get(n).copied().or_else(|| standard(n));
-        let mut exprs: Vec<(String, Rc<Typed>, Vec<String>)> = Vec::new();
+        let mut exprs: Vec<(String, Arc<Typed>, Vec<String>)> = Vec::new();
         let mut smooth = 0;
         for (d, t) in list {
             let mut p = Parser { rest: &d.expr, nodes: Vec::new(), depth: 0 };
@@ -759,6 +759,11 @@ impl CustomUniforms {
             self.values.insert(name.clone(), v);
         }
         &self.values
+    }
+
+    /// 上一次求值的结果。
+    pub fn value(&self, name: &str) -> Option<Value> {
+        self.values.get(name).copied()
     }
 
     /// 能求值的名字，按求值的先后。

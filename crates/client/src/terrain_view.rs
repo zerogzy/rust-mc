@@ -33,7 +33,7 @@ impl App {
 }
 
 /// 站在哪、朝哪看。
-fn find(t: &Terrain, kind: &str) -> Result<(DVec3, f32, f32), String> {
+pub(crate) fn find(t: &Terrain, kind: &str) -> Result<(DVec3, f32, f32), String> {
     let half = STEP * N as i32 / 2;
     let (Some(keys), Some(data)) = (t.surface_biomes(-half, -half, STEP, N, N), t.biome_data()) else { return Err("这个世界没有群系".into()) };
     let is = |i: i32, j: i32, name: &str| (0..N as i32).contains(&i) && (0..N as i32).contains(&j) && data.is(keys[(j * N as i32 + i) as usize], name);

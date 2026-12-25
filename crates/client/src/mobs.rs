@@ -101,6 +101,7 @@ struct Joint {
 }
 
 struct Rig {
+    name: &'static str,
     joints: Vec<Joint>,
     roles: [u8; NAMES.len()],
     poses: Vec<(String, Vec<(u8, Vec3)>)>,
@@ -299,6 +300,8 @@ impl Herd {
         for k in 0..r.u16() {
             let name = r.text();
             let is_hen = name == "chicken";
+            // 只在启动时读一次，留着不放
+            let kept: &'static str = name.clone().leak();
             names.insert(name, k as usize);
             let mut bones = Vec::new();
             let mut joints = Vec::new();
@@ -320,7 +323,7 @@ impl Herd {
                 hen.0 = faces;
             }
             let roles = NAMES.map(|list| list.iter().find_map(|n| bones.iter().position(|b| b == n)).map_or(255, |i| i as u8));
-            rigs.push(Rig { joints, roles, poses, first_quad, quads });
+            rigs.push(Rig { name: kept, joints, roles, poses, first_quad, quads });
         }
         let img = assets::decode_png(include_bytes!("../data/mobs.png")).expect("mobs.png 坏了");
         let buckets = rigs.iter().map(|_| Default::default()).collect();
@@ -415,7 +418,7 @@ impl Herd {
             let first = out.mobs.len() as u32;
             out.mobs.extend_from_slice(near);
             out.mobs.extend_from_slice(far);
-            let draw = MobDraw { first_quad: rig.first_quad, quads: rig.quads, first, count: (near.len() + far.len()) as u32 };
+            let draw = MobDraw { name: rig.name, first_quad: rig.first_quad, quads: rig.quads, first, count: (near.len() + far.len()) as u32 };
             out.draws.push(draw);
             if !near.is_empty() {
                 out.casters.push(MobDraw { count: near.len() as u32, ..draw });

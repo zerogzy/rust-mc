@@ -198,6 +198,7 @@ impl Menu {
                 use Opt::*;
                 b.options(&[
                     Row::Buttons(&[(Do::ShaderPanel, "光影设置…", self.in_world)]),
+                    Row::Big(ShaderPack),
                     Row::Header("options.video.display.header"),
                     Row::Small(&[FramerateLimit, Vsync, InactivityFps, GuiScale, Fullscreen, Gamma]),
                     Row::Header("options.video.quality.header"),

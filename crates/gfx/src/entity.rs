@@ -44,6 +44,7 @@ pub struct EntityRenderer {
     memory: vk::DeviceMemory,
     view: vk::ImageView,
     sampler: vk::Sampler,
+    extent: vk::Extent2D,
     set_layout: vk::DescriptorSetLayout,
     pool: vk::DescriptorPool,
     sets: [vk::DescriptorSet; 2],
@@ -72,7 +73,7 @@ impl EntityRenderer {
                     .array_layers(1)
                     .samples(vk::SampleCountFlags::TYPE_1)
                     .tiling(vk::ImageTiling::OPTIMAL)
-                    .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST),
+                    .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::TRANSFER_SRC),
                 None,
             )?;
             let req = dev.get_image_memory_requirements(image);
@@ -170,8 +171,13 @@ impl EntityRenderer {
             let layout = dev.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[set_layout]), None)?;
             let pipeline = create_pipeline(dev, layout, depth_format, false)?;
             let glass = create_pipeline(dev, layout, depth_format, true)?;
-            Ok(Self { vertices, uniforms, image, memory, view, sampler, set_layout, pool, sets, layout, pipeline, glass })
+            Ok(Self { vertices, uniforms, image, memory, view, sampler, extent: vk::Extent2D { width: skin.width, height: skin.height }, set_layout, pool, sets, layout, pipeline, glass })
         }
+    }
+
+    /// 皮肤贴图。
+    pub fn skin(&self) -> (vk::Image, vk::Extent2D) {
+        (self.image, self.extent)
     }
 
     /// 不透明物体的深度图换了（窗口尺寸变化）。

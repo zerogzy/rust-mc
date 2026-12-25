@@ -18,7 +18,7 @@ struct Frame {
     cull_frac: vec4<f32>,
     // x,y = Hi-Z 第 0 级尺寸，z = 级数
     hiz_size: vec4<f32>,
-    // x = 槽位上限，y = 每份最多绘制数，z = 标志（bit0 遮挡剔除，bit1 有的地方该画的那级还没到）
+    // x = 槽位上限，y = 每份最多绘制数，z = 标志（bit0 遮挡剔除，bit1 有的地方该画的那级还没到，bit2 画面是上下颠倒的）
     params: vec4<u32>,
     // rgb = 天空颜色
     sky: vec4<f32>,
@@ -114,7 +114,9 @@ fn occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {
             return false; // 跨过近平面，当作可见
         }
         let ndc = clip.xyz / clip.w;
-        let uv = vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+        // 标志 bit2：光影包的画面第 0 行在最下面
+        let down = select(-0.5, 0.5, (frame.params.z & 4u) != 0u);
+        let uv = vec2(ndc.x * 0.5 + 0.5, 0.5 + ndc.y * down);
         uv0 = min(uv0, uv);
         uv1 = max(uv1, uv);
         zmax = max(zmax, ndc.z);

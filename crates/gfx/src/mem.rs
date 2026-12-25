@@ -18,7 +18,7 @@ pub enum Location {
     Readback,
 }
 
-fn find_memory(gpu: &Gpu, bits: u32, want: &[vk::MemoryPropertyFlags]) -> Option<u32> {
+pub fn find_memory(gpu: &Gpu, bits: u32, want: &[vk::MemoryPropertyFlags]) -> Option<u32> {
     let props = unsafe { gpu.instance.get_physical_device_memory_properties(gpu.physical) };
     for &flags in want {
         for i in 0..props.memory_type_count {

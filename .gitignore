@@ -27,6 +27,8 @@ __pycache__/
 /run/screenshots/
 /run/presets/上次.json
 /run/config/
+/run/shaderpacks/
+/run/cache/
 /crates/phys/bench-results/
 *.log
 
