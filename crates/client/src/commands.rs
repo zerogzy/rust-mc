@@ -27,27 +27,27 @@ pub fn say(line: &str, c: &mut Controller, w: &mut impl EditWorld, tr: &dyn Fn(&
     let cmd = line.strip_prefix('/').unwrap_or(line).trim_start();
     let Some(name) = cmd.split_whitespace().next() else { return Reply::Lines(Vec::new()) };
     if name == "help" {
-        return Reply::Lines(vec![(help(&c.lv.hooks), YELLOW)]);
+        return Reply::Lines(vec![(help(&c.game.lv.hooks), YELLOW)]);
     }
-    if !c.player.alive() {
+    if !c.game.player.alive() {
         return Reply::Lines(Vec::new());
     }
     if name == "heal" {
-        essentials::heal(&mut c.player);
+        essentials::heal(&mut c.game.player);
         return Reply::Lines(Vec::new());
     }
     if essentials::COMMANDS.contains(&name) {
         return Reply::Builtin;
     }
-    let feedback = if c.lv.hooks.commands().is_some_and(|d| d.roots().contains(&name)) {
+    let feedback = if c.game.lv.hooks.commands().is_some_and(|d| d.roots().contains(&name)) {
         run(cmd, c, w)
-    } else if c.cmd.engine.has_command(name, LEVEL) {
+    } else if c.game.cmd.engine.has_command(name, LEVEL) {
         crate::vanilla_commands::execute(cmd, LEVEL, c, w).feedback
     } else {
         return Reply::Lines(vec![(tr("command.unknown.command", &[]), RED), (format!("{line}<--[HERE]"), RED)]);
     };
     // 命令自己说的话（say、tellraw）在反馈前面
-    let mut lines = std::mem::take(&mut c.cmd.chat);
+    let mut lines = std::mem::take(&mut c.game.cmd.chat);
     lines.extend(feedback.iter().map(|f| match f {
         Feedback::Success(t) => (t.render(tr), WHITE),
         Feedback::Failure(t) => (t.render(tr), RED),
@@ -57,35 +57,35 @@ pub fn say(line: &str, c: &mut Controller, w: &mut impl EditWorld, tr: &dyn Fn(&
 
 /// 执行一行模组指令（不带 `/`），交出的命令当场执行。返回反馈。
 fn run(cmd: &str, c: &mut Controller, w: &mut impl EditWorld) -> Vec<Feedback> {
-    let hooks = c.lv.hooks.clone();
+    let hooks = c.game.lv.hooks.clone();
     let Some(d) = hooks.commands() else { return Vec::new() };
     let (out, cmds) = {
-        let actor = crate::hooks::actor(&c.player, &c.inv);
+        let actor = crate::hooks::actor(&c.game.player, &c.game.inv);
         let source = CommandSource { actor: &actor, name: PLAYER_NAME, level: LEVEL };
-        c.lv.with_ctx(&Sight(&*w), &actor, |ctx: &mut Ctx| d.execute(cmd, &source, ctx, c.inv.carry.as_deref()))
+        c.game.lv.with_ctx(&Sight(&*w), &actor, |ctx: &mut Ctx| d.execute(cmd, &source, ctx, c.game.inv.carry.as_deref()))
     };
-    crate::hooks::apply(cmds, &mut c.player, &mut c.inv, w, &mut c.lv, &mut c.interact.note);
+    crate::hooks::apply(cmds, &mut c.game.player, &mut c.game.inv, w, &mut c.game.lv, &mut c.interact.note);
     out.feedback
 }
 
 /// 输入框的补全候选：`before` = 已经打完的前几个词（不带 `/`）。
 pub fn hints(before: &str, c: &Controller) -> Vec<String> {
-    let mut v = essentials::hints(before, &c.ess);
+    let mut v = essentials::hints(before, &c.game.ess);
     let first = before.split_whitespace().next();
     if first.is_some_and(|n| essentials::COMMANDS.contains(&n)) {
         return v;
     }
     let input = if first.is_some() { format!("{before} ") } else { String::new() };
-    let mods = c.lv.hooks.commands();
+    let mods = c.game.lv.hooks.commands();
     let mut more = Vec::new();
     if let Some(d) = mods {
-        let actor = crate::hooks::actor(&c.player, &c.inv);
+        let actor = crate::hooks::actor(&c.game.player, &c.game.inv);
         let source = CommandSource { actor: &actor, name: PLAYER_NAME, level: LEVEL };
         more = d.suggest(&input, &source);
     }
     // 和模组指令重名的归模组
     if !first.is_some_and(|n| mods.is_some_and(|d| d.roots().contains(&n))) {
-        more.extend(c.cmd.engine.suggest(&input, LEVEL));
+        more.extend(c.game.cmd.engine.suggest(&input, LEVEL));
     }
     for s in more {
         if !v.contains(&s) {

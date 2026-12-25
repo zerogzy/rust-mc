@@ -1,12 +1,7 @@
-//! 掉落物和方块粒子（照原版 26.3）。
+//! 方块粒子，和掉落物的画法（照原版 26.3）。
 //!
-//! 掉落物（ItemEntity）：
-//! - Block.popResource：方块中心 ±0.25 随机，往下挪半个实体高（0.125）；初速 (±0.1, 0.2, ±0.1)；拾取冷却 10 刻；
-//! - tick：重力 0.04；在地上且水平几乎不动时每 4 刻才动一次；摩擦 水平 0.98（着地 × 方块滑度 0.6）、竖直 0.98；
-//!   着地往下的速度反弹 × −0.5；每 2 / 40 刻和附近同种掉落物合并；6000 刻消失；
-//! - 玩家碰撞箱外扩 (1, 0.5, 1) 碰到、冷却结束、物品栏放得下 → 捡起（声音 entity.item.pickup，0.2，音调 ((r−r)×0.7+1)×2）；
-//! - 画法（ItemEntityRenderer）：上下浮动 sin((刻+插值)/10 + 偏移)×0.1+0.1，绕 Y 转 (刻+插值)/20 + 偏移；
-//!   方块按 display.ground（缩放 0.25、上移 3/16）；数量越多画越多份（1 / 2 / 3 / 4 / 5 份）。
+//! 掉落物自己在 `game/drops.rs`，这里只有画法（ItemEntityRenderer）：上下浮动 sin((刻+插值)/10 + 偏移)×0.1+0.1，
+//! 绕 Y 转 (刻+插值)/20 + 偏移；方块按 display.ground（缩放 0.25、上移 3/16）；数量越多画越多份（1 / 2 / 3 / 4 / 5 份）。
 //!
 //! 方块粒子（TerrainParticle）：
 //! - 破坏：形状里每 1/4 格一个，速度朝外 (相对位置 − 0.5) 加随机；挖掘中每刻在点中那一面敲出 1 个（power 0.2，大小 × 0.6）；
@@ -14,92 +9,14 @@
 //!   寿命 4/(r×0.9+0.1) 刻；重力 1（每刻 −0.04）；摩擦 0.98，着地水平再 × 0.7；有碰撞（0.2 格的盒子）。
 
 use glam::{DVec3, IVec3, Vec3};
-use sim::collide::{Aabb, Blocks, Ctx, collect, collide_with_shapes};
+use sim::collide::Aabb;
 use world::BlockId;
 
 use crate::blockitem::{self, Verts};
-use crate::inventory::{Inventory, Stack};
+use crate::game::drops::{ItemEntity, Rng, move_box};
+use crate::inventory::Stack;
 use world::blocks::reg;
 use world::visual::visuals;
-
-pub struct Rng(u64);
-
-impl Rng {
-    pub fn new(seed: u64) -> Self {
-        Self(seed | 1)
-    }
-    pub fn f(&mut self) -> f32 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 40) as f32 / (1u64 << 24) as f32
-    }
-    pub fn d(&mut self) -> f64 {
-        self.f() as f64
-    }
-    /// 正态分布。
-    pub fn normal(&mut self) -> f64 {
-        (-2.0 * self.d().max(1e-6).ln()).sqrt() * (std::f64::consts::TAU * self.d()).cos()
-    }
-}
-
-/// Entity.move 的简化版（只和方块碰撞）：返回 (实际位移, 着地, 水平 x 撞了, 水平 z 撞了)。
-fn move_box(w: &impl Blocks, bb: &Aabb, m: DVec3) -> (DVec3, bool, bool, bool) {
-    let mut boxes = Vec::new();
-    collect(w, &bb.expand_towards(m), Ctx::default(), &mut boxes);
-    let r = collide_with_shapes(m, bb, &boxes);
-    let on_ground = m.y != r.y && m.y < 0.0;
-    (r, on_ground, m.x != r.x, m.z != r.z)
-}
-
-/// 碰箱压着传送带没有（Entity.checkInsideBlocks 的范围）。
-pub fn on_belt(w: &impl Blocks, bb: &Aabb) -> bool {
-    let b = bb.deflate(1.0e-5);
-    let (lo, hi) = (b.min.floor().as_ivec3(), b.max.floor().as_ivec3());
-    (lo.x..=hi.x).any(|x| (lo.y..=hi.y).any(|y| (lo.z..=hi.z).any(|z| sim::tech::conveyor::touches(w.block(x, y, z)))))
-}
-
-pub struct ItemEntity {
-    pub pos: DVec3,
-    pub old: DVec3,
-    pub delta: DVec3,
-    pub stack: Stack,
-    pub age: u32,
-    pub pickup_delay: u32,
-    pub bob_offs: f32,
-    pub on_ground: bool,
-    pub id: u32,
-    pub tick_count: u32,
-    /// 正被捡起：飞向玩家的动画（ItemPickupParticle，3 刻）。
-    pub picked: Option<u32>,
-    crossed: bool,
-    /// 这一刻挪完碰到了传送带：还没乘的摩擦（地面摩擦系数），等传送带改完速度再乘（Entity.move 里 checkInsideBlocks 在摩擦前）。
-    pub on_belt: Option<f64>,
-    /// 上一刻的 y。
-    pub old_y: f64,
-    pub fall: f32,
-    /// PreventRemoteMovement：传送带上别被磁铁吸。
-    pub no_magnet: bool,
-    /// 分流带给它定的方向（persistentData conveyorDir）。
-    pub split: Vec<(glam::IVec3, u8)>,
-    /// 溜槽（chutePos / chuteTime / chuteGlitched）。
-    pub chute: (Option<glam::IVec3>, u64, u64),
-    /// 电磁铁（magnet_source = 哪个磁铁在吸、magnet_last_pulled = 吸到跟前那刻的 tickCount）。
-    pub magnet: (Option<glam::IVec3>, u32),
-}
-
-const ITEM_W: f64 = 0.25;
-const ITEM_H: f64 = 0.25;
-
-impl ItemEntity {
-    pub fn bbox(&self) -> Aabb {
-        Aabb::at_feet(self.pos, ITEM_W, ITEM_H)
-    }
-
-    pub fn pos_at(&self, pt: f64) -> DVec3 {
-        self.old.lerp(self.pos, pt)
-    }
-}
 
 #[derive(Clone)]
 pub struct Particle {
@@ -407,12 +324,10 @@ impl Particle {
 }
 
 pub struct World {
-    pub items: Vec<ItemEntity>,
     pub particles: Vec<Particle>,
     /// 新粒子先排队，这一刻末尾才加进去（加进去的那一刻不 tick）。
     pending: Vec<Particle>,
     pub rng: Rng,
-    next_id: u32,
     /// 滴水石锥的水滴落地了：(在哪, 岩浆)。
     pub drips: Vec<(DVec3, bool)>,
     /// 蜂蜜滴落地了。
@@ -431,22 +346,7 @@ pub struct World {
 
 impl World {
     pub fn new() -> Self {
-        Self { items: Vec::new(), particles: Vec::new(), pending: Vec::new(), rng: Rng::new(0x9E37_79B9_7F4A_7C15), next_id: 1, drips: Vec::new(), honey: Vec::new(), shows: Vec::new(), rain_sound: 0, leaves: Default::default(), wind: [0.0; 2], climate: None, fx: Default::default() }
-    }
-
-    /// Block.popResource（生存破坏方块掉落）。
-    pub fn pop_resource(&mut self, pos: IVec3, stack: Stack) {
-        let r = &mut self.rng;
-        let mut nd = |a: f64, b: f64| a + r.d() * (b - a);
-        let p = DVec3::new(pos.x as f64 + 0.5 + nd(-0.25, 0.25), pos.y as f64 + 0.5 + nd(-0.25, 0.25) - ITEM_H / 2.0, pos.z as f64 + 0.5 + nd(-0.25, 0.25));
-        let delta = DVec3::new(self.rng.d() * 0.2 - 0.1, 0.2, self.rng.d() * 0.2 - 0.1);
-        self.spawn_item(p, delta, stack, 10);
-    }
-
-    pub fn spawn_item(&mut self, pos: DVec3, delta: DVec3, stack: Stack, pickup_delay: u32) {
-        let bob_offs = self.rng.f() * std::f32::consts::PI * 2.0;
-        self.items.push(ItemEntity { pos, old: pos, delta, stack, age: 0, pickup_delay, bob_offs, on_ground: false, id: self.next_id, tick_count: 0, picked: None, crossed: false, on_belt: None, old_y: pos.y, fall: 0.0, no_magnet: false, split: Vec::new(), chute: (None, 0, 0), magnet: (None, 0) });
-        self.next_id += 1;
+        Self { particles: Vec::new(), pending: Vec::new(), rng: Rng::new(0x9E37_79B9_7F4A_7C15), drips: Vec::new(), honey: Vec::new(), shows: Vec::new(), rain_sound: 0, leaves: Default::default(), wind: [0.0; 2], climate: None, fx: Default::default() }
     }
 
     fn terrain_particle(&mut self, pos: DVec3, xa: f64, ya: f64, za: f64, id: BlockId) -> Particle {
@@ -821,40 +721,15 @@ impl World {
         }
     }
 
-    /// Player.die → Inventory.dropAll：往四周随便撒。
-    /// 起点 `pos` 是死的那一刻玩家眼睛下 0.3 处（`sim::level::Event::Scatter` 带着，处理时玩家可能已经重生了）。
-    pub fn scatter_from(&mut self, pos: DVec3, stack: Stack) {
-        let (k, a) = (self.rng.d() * 0.5, self.rng.d() * std::f64::consts::TAU);
-        self.spawn_item(pos, DVec3::new(-a.sin() * k, 0.2, a.cos() * k), stack, 40);
-    }
-
-    /// Player.drop（Q / Ctrl+Q / 界面里丢出）：从眼睛下 0.3 处朝视线扔出，拾取冷却 40。
-    pub fn throw(&mut self, p: &sim::player::Player, stack: Stack) {
-        let eye_y = p.pos.y + p.eye_height_target() as f64;
-        let pos = DVec3::new(p.pos.x, eye_y - 0.3, p.pos.z);
-        let (yaw, pitch) = ((p.y_rot as f64).to_radians(), (p.x_rot as f64).to_radians());
-        let dir = self.rng.d() * std::f64::consts::PI * 2.0;
-        let p2 = 0.02 * self.rng.d();
-        let (r1, r2) = (self.rng.d(), self.rng.d());
-        let delta = DVec3::new(
-            -yaw.sin() * pitch.cos() * 0.3 + dir.cos() * p2,
-            -pitch.sin() * 0.3 + 0.1 + (r1 - r2) * 0.1,
-            yaw.cos() * pitch.cos() * 0.3 + dir.sin() * p2,
-        );
-        self.spawn_item(pos, delta, stack, 40);
-    }
-
-    /// 每游戏刻。返回这一刻捡起来的东西（播声音用）。
-    /// `p` 是玩家（碰撞箱、捡起事件里的玩家，mod-interaction-events design.md D7）。
-    pub fn tick(&mut self, w: &impl crate::interact::EditWorld, p: &sim::player::Player, player_alive: bool, inv: &mut Inventory, lv: &mut sim::level::Level, infinite: bool) -> Vec<DVec3> {
-        let player_box = &p.bbox();
-        let mut picked = Vec::new();
-        let feet = DVec3::new((player_box.min.x + player_box.max.x) / 2.0, player_box.min.y, (player_box.min.z + player_box.max.z) / 2.0);
+    /// 每游戏刻。`time` 是世界的游戏刻（风向用）。
+    pub fn tick(&mut self, w: &impl crate::interact::EditWorld, p: &sim::player::Player, time: u64) {
+        let feet = p.bbox();
+        let feet = DVec3::new((feet.min.x + feet.max.x) / 2.0, feet.min.y, (feet.min.z + feet.max.z) / 2.0);
         self.leaves.tick(w, &mut self.rng, feet, self.wind);
         self.fx.tick(w, (p.pos, p.delta), p.pos + DVec3::Y * p.eye_height_target() as f64);
         // 粒子
         let (pending, rng, drips, honey) = (&mut self.pending, &mut self.rng, &mut self.drips, &mut self.honey);
-        let wind = flare_wind(lv.time);
+        let wind = flare_wind(time);
         self.particles.retain_mut(|p| {
             p.old = p.pos;
             let a = p.age;
@@ -1031,143 +906,6 @@ impl World {
             self.particles.push(p);
         }
 
-        // 掉落物
-        for it in &mut self.items {
-            // 所在的列还没加载：原地等着（不然读档时会掉进虚空）
-            if !w.column_loaded(it.pos.x.floor() as i32, it.pos.z.floor() as i32) {
-                it.old = it.pos;
-                continue;
-            }
-            it.old = it.pos;
-            it.old_y = it.pos.y;
-            it.tick_count += 1;
-            it.crossed = false;
-            it.on_belt = None;
-            if let Some(t) = &mut it.picked {
-                *t += 1;
-                continue;
-            }
-            if it.pickup_delay > 0 && it.pickup_delay != 32767 {
-                it.pickup_delay -= 1;
-            }
-            // 水、岩浆里漂着（ItemEntity.setUnderwaterMovement / setUnderLavaMovement），顺着水流走
-            let cell = it.pos.floor().as_ivec3();
-            let get = |p: IVec3| w.block(p.x, p.y, p.z);
-            let wet = sim::fluid::fluid_of(get(cell)).filter(|_| cell.y as f64 + sim::fluid::height(&get, cell) as f64 - it.pos.y > 0.1);
-            if let Some(f) = wet {
-                let k = if f.lava() { 0.95 } else { 0.99 };
-                it.delta.x *= k;
-                it.delta.z *= k;
-                if it.delta.y < 0.06 {
-                    it.delta.y += 5.0e-4;
-                }
-                it.delta += sim::fluid::flow(&get, cell) * if f.lava() { 0.007 / 3.0 } else { 0.014 };
-            } else {
-                it.delta.y -= 0.04;
-            }
-            let hd = it.delta.x * it.delta.x + it.delta.z * it.delta.z;
-            if !it.on_ground || hd > 1e-5 || (it.tick_count + it.id) % 4 == 0 {
-                let (m, ground, hx, hz) = move_box(w, &it.bbox(), it.delta);
-                let before = it.pos.floor();
-                it.pos += m;
-                it.crossed = it.pos.floor() != before;
-                if hx {
-                    it.delta.x = 0.0;
-                }
-                if hz {
-                    it.delta.z = 0.0;
-                }
-                if m.y != it.delta.y {
-                    // Block.updateEntityMovementAfterFallOn：竖直速度清零
-                    it.delta.y = 0.0;
-                }
-                it.on_ground = ground;
-                if it.on_ground {
-                    it.fall = 0.0;
-                } else if m.y < 0.0 {
-                    it.fall -= m.y as f32;
-                }
-                let below = (it.pos - DVec3::new(0.0, 0.999_999, 0.0)).floor().as_ivec3();
-                let f = if it.on_ground { reg().block(w.block(below.x, below.y, below.z)).friction as f64 * 0.98 } else { 0.98 };
-                // 压着传送带：先让传送带改速度（camera 的 belt_items），摩擦那时候再乘
-                if on_belt(w, &it.bbox()) {
-                    it.on_belt = Some(f);
-                    it.age += 1;
-                    continue;
-                }
-                it.delta.x *= f;
-                it.delta.y *= 0.98;
-                it.delta.z *= f;
-                if it.on_ground && it.delta.y < 0.0 {
-                    it.delta.y *= -0.5;
-                }
-            }
-            it.age += 1;
-        }
-        // 合并（ItemEntity.mergeWithNeighbours：周围 0.5 格，同种、合起来不超过 64）
-        let n = self.items.len();
-        for i in 0..n {
-            let period = if self.items[i].crossed { 2 } else { 40 };
-            if self.items[i].picked.is_some() || self.items[i].stack.count >= self.items[i].stack.max() || (self.items[i].tick_count % period) != 0 {
-                continue;
-            }
-            for j in 0..n {
-                if i == j || self.items[j].picked.is_some() || self.items[j].stack.count == 0 || self.items[i].stack.count == 0 {
-                    continue;
-                }
-                let (a, b) = (self.items[i].bbox().inflate(DVec3::new(0.5, 0.0, 0.5)), self.items[j].bbox());
-                if !a.intersects(&b) || !self.items[i].stack.same(&self.items[j].stack) {
-                    continue;
-                }
-                let total = self.items[i].stack.count as u32 + self.items[j].stack.count as u32;
-                if total > self.items[i].stack.max() as u32 {
-                    continue;
-                }
-                // 少的并进多的里。
-                let (keep, gone) = if self.items[i].stack.count >= self.items[j].stack.count { (i, j) } else { (j, i) };
-                self.items[keep].stack.count = total as u8;
-                self.items[keep].pickup_delay = self.items[keep].pickup_delay.max(self.items[gone].pickup_delay);
-                self.items[keep].age = self.items[keep].age.min(self.items[gone].age);
-                self.items[gone].stack.count = 0;
-            }
-        }
-        // 玩家拾取（Player.aiStep → touch → ItemEntity.playerTouch）
-        if player_alive {
-            let reach = player_box.inflate(DVec3::new(1.0, 0.5, 1.0));
-            // 捡起事件（mod-interaction-events D7，照 NeoForge ItemEntity.playerTouch）：碰到了就先问 Pre，延迟没到也问
-            let ask = lv.hooks.has::<sim::hooks::ItemEntityPickupPre>();
-            for it in &mut self.items {
-                if it.picked.is_some() || it.stack.count == 0 || !ask && it.pickup_delay > 0 || !reach.intersects(&it.bbox()) {
-                    continue;
-                }
-                if ask {
-                    match crate::hooks::pickup_pre(lv, w, p, inv, it.stack) {
-                        sim::hooks::TriState::False => continue,
-                        sim::hooks::TriState::Default if it.pickup_delay > 0 => continue,
-                        _ => {}
-                    }
-                }
-                let (before, original) = (it.stack.count, it.stack);
-                // 精妙背包：拾取 / 磁铁升级先收
-                let kept = crate::backpack::work::pickup(inv, lv, it.stack);
-                let left = match it.stack.with(kept) {
-                    Some(rest) => inv.add(rest, infinite),
-                    None => 0,
-                };
-                if left < before {
-                    picked.push(it.pos);
-                    if left == 0 {
-                        it.picked = Some(0);
-                    } else {
-                        it.stack.count = left;
-                    }
-                    crate::hooks::pickup_post(lv, w, p, inv, original, crate::inventory::Stack { count: left, ..original });
-                }
-            }
-        }
-        // 精妙背包的永恒升级：背包掉在地上不消失
-        self.items.retain(|it| it.stack.count > 0 && (it.age < 6000 || sim::backpack::is_backpack(it.stack.id) && sim::backpack::look(it.stack.tag).forever) && it.picked.is_none_or(|t| t < 3));
-        picked
     }
 }
 
@@ -1269,7 +1007,7 @@ pub fn rendered_amount(count: u8) -> u32 {
 impl World {
     /// 生成掉落物和粒子的顶点（相对相机）。`light(x, y, z)` 返回那一格的 (天空, 方块) 等级；
     /// `cam_q` = 相机旋转（原版 Camera.rotation，粒子朝向用）；`pickup_target` = 玩家 (x, (y+眼高)/2, z)（插值后）。
-    pub fn emit(&self, out: &mut Verts, cam_pos: DVec3, pt: f32, cam_q: glam::Quat, pickup_target: DVec3, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
+    pub fn emit(&self, items: &[ItemEntity], out: &mut Verts, cam_pos: DVec3, pt: f32, cam_q: glam::Quat, pickup_target: DVec3, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
         use glam::Mat4;
         let lv = |p: DVec3| {
             let (s, b) = light(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
@@ -1278,7 +1016,7 @@ impl World {
         self.leaves.emit(out, cam_pos, pt, cam_q, lv);
         self.fx.emit(out, cam_pos, pt, cam_q, lv);
         // 掉落物（ItemEntityRenderer）
-        for it in &self.items {
+        for it in items {
             let mut pos = it.pos_at(pt as f64);
             if let Some(life) = it.picked {
                 let t = ((life as f64 + pt as f64) / 3.0).powi(2);

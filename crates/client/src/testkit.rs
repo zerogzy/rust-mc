@@ -43,8 +43,8 @@ pub struct Rig {
     pub lv: sim::level::Level,
     pub mobs: sim::mob::Mobs,
     pub it: crate::interact::Interact,
-    /// 掉落物和粒子（丢出、捡起用）。
-    pub items: crate::entities::World,
+    /// 掉落物（丢出、捡起用）。
+    pub items: crate::game::Drops,
     /// 这一刻按着潜行。
     pub shift: bool,
 }
@@ -57,7 +57,7 @@ impl Rig {
         mobs.set_hooks(hooks);
         let mut p = sim::player::Player::new(DVec3::new(0.5, 64.0, 0.5), mode);
         (p.y_rot, p.x_rot, p.on_ground) = (0.0, 0.0, true);
-        Self { p, inv: Default::default(), w: Flat::default(), lv, mobs, it: Default::default(), items: crate::entities::World::new(), shift: false }
+        Self { p, inv: Default::default(), w: Flat::default(), lv, mobs, it: Default::default(), items: crate::game::Drops::new(), shift: false }
     }
 
     /// 在玩家正前方 2 格（脚底 (0.5, 64, 2.5)）放一只生物，准星对准它的身体中间。返回它的编号。

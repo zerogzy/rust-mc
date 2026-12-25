@@ -49,13 +49,11 @@ pub struct Opened {
     pub streamer: Streamer,
     pub lod: LodStreamer,
     pub camera: Controller,
-    /// 世界的时刻。
-    pub time: f64,
 }
 
-/// 打开一个世界：建地形、`Level`（先装事件总线再读档）、生物、玩家；掉落物和放不下的东西放进 `ents`。
+/// 打开一个世界：建地形、`Level`（先装事件总线再读档）、生物、玩家、掉落物。
 /// `loaded` = None：不读写存档（基准、自测）。地形建不出来（没有官方 jar、设置不对）时说明原因，什么也不写。
-pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, dir: &str, ents: &mut crate::entities::World) -> Result<Opened, String> {
+pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, dir: &str) -> Result<Opened, String> {
     let loaded_or_new = loaded.is_some() || new.is_some();
     let (sv, saved, edits, old_regions, mut generated) = match loaded {
         Some(l) => (Some(l.save), l.world, l.edits, l.old_regions, l.generated),
@@ -119,44 +117,45 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     };
     let mut camera = Controller::new(DVec3::new(0.5, 150.0, 0.5), mode);
     camera.apply_options(cfg.options);
-    camera.lv = lv;
-    camera.mobs = sim::mob::Mobs::new(seed as u64);
-    camera.mobs.set_hooks(cfg.hooks.clone());
+    camera.game.lv = lv;
+    camera.game.mobs = sim::mob::Mobs::new(seed as u64);
+    camera.game.mobs.set_hooks(cfg.hooks.clone());
     // 数据包：世界的 datapacks 目录和模组 jar；不存档的自测世界只有模组的
-    camera.cmd.engine = sim::commands::Commands::new(loaded_or_new.then(|| cfg.root.join(dir).join("datapacks")), &cfg.hooks);
+    camera.game.cmd.engine = sim::commands::Commands::new(loaded_or_new.then(|| cfg.root.join(dir).join("datapacks")), &cfg.hooks);
     if let Some(w) = &saved {
-        let ids = w.restore_mobs(&mut camera.mobs);
+        let ids = w.restore_mobs(&mut camera.game.mobs);
         if let Some(v) = &w.commands {
-            camera.cmd.engine.restore(v, &ids, camera.lv.time);
+            camera.game.cmd.engine.restore(v, &ids, camera.game.lv.time);
         }
-        camera.told = w.told();
-        camera.ess = w.ess.clone();
+        camera.game.told = w.told();
+        camera.game.ess = w.ess.clone();
     }
-    camera.spawn = saved.as_ref().and_then(|w| w.level.spawn).map(|(p, y)| (p.into(), y));
+    camera.game.spawn = saved.as_ref().and_then(|w| w.level.spawn).map(|(p, y)| (p.into(), y));
     if let Some([x, y, z, yaw, pitch]) = cfg.start {
-        camera.place(DVec3::new(x, y, z), yaw as f32, pitch as f32);
+        camera.game.place(DVec3::new(x, y, z), yaw as f32, pitch as f32);
     } else if let Some(y) = bench_y {
-        camera.place(DVec3::new(0.5, y, 0.5), 0.0, 20.0);
+        camera.game.place(DVec3::new(0.5, y, 0.5), 0.0, 20.0);
     } else if let Some(w) = &saved {
-        camera.place(w.player.pos.into(), w.player.yaw, w.player.pitch);
-        camera.player.flying = w.player.flying;
-        w.player.restore_vitals(&mut camera.player);
+        camera.game.place(w.player.pos.into(), w.player.yaw, w.player.pitch);
+        camera.game.player.flying = w.player.flying;
+        w.player.restore_vitals(&mut camera.game.player);
     } else if earth.is_some() {
-        camera.player.y_rot = 90.0; // 朝西：默认地点的雪山在那边
+        camera.game.player.y_rot = 90.0; // 朝西：默认地点的雪山在那边
     }
     // 模组挂在玩家上的数据：跳到指定位置（--start、跑分）时也要恢复
     if let Some(w) = &saved {
-        w.player.restore_attachments(&mut camera.player, &cfg.hooks);
+        w.player.restore_attachments(&mut camera.game.player, &cfg.hooks);
     }
     if let Some(w) = &saved {
-        for s in w.player.restore(&mut camera.inv, &cfg.hooks) {
-            ents.spawn_item(w.player.pos.into(), DVec3::ZERO, s, 10);
+        for s in w.player.restore(&mut camera.game.inv, &cfg.hooks) {
+            camera.game.drops.spawn_item(w.player.pos.into(), DVec3::ZERO, s, 10);
         }
-        w.restore_drops(ents);
+        w.restore_drops(&mut camera.game.drops);
     }
     let time = cfg.time.or(saved.as_ref().map(|w| w.time)).unwrap_or(if new.is_some() { 0.0 } else { 3000.0 });
-    let mut o = Opened { save: sv, seed, name, earth, bare, terrain, streamer, lod, camera, time };
-    if o.camera.lv.hooks.has::<sim::hooks::LevelLoad>() {
+    camera.game.time.set(time);
+    let mut o = Opened { save: sv, seed, name, earth, bare, terrain, streamer, lod, camera };
+    if o.camera.game.lv.hooks.has::<sim::hooks::LevelLoad>() {
         fire_load(&mut o);
     }
     Ok(o)
@@ -184,7 +183,7 @@ fn fire_load(o: &mut Opened) {
     let Opened { streamer, lod, camera, .. } = o;
     let cmds = {
         let edit = crate::WorldEdit(streamer, lod);
-        camera.lv.fire_world::<sim::hooks::LevelLoad>(&crate::interact::Sight(&edit), |level| sim::hooks::LevelLoad { level })
+        camera.game.lv.fire_world::<sim::hooks::LevelLoad>(&crate::interact::Sight(&edit), |level| sim::hooks::LevelLoad { level })
     };
     run(cmds, streamer, lod, camera);
 }
@@ -196,7 +195,7 @@ fn run(cmds: Vec<sim::hooks::Cmd>, streamer: &mut Streamer, lod: &LodStreamer, c
     }
     let mut edit = crate::WorldEdit(streamer, lod);
     let c = camera;
-    crate::hooks::apply(cmds, &mut c.player, &mut c.inv, &mut edit, &mut c.lv, &mut c.interact.note);
+    crate::hooks::apply(cmds, &mut c.game.player, &mut c.game.inv, &mut edit, &mut c.game.lv, &mut c.interact.note);
 }
 
 /// 存档里世界的名字、种子这些。
@@ -204,28 +203,26 @@ pub struct Info<'a> {
     pub name: &'a str,
     pub seed: u32,
     pub earth: Option<save::EarthData>,
-    /// 世界的时刻。
-    pub time: f64,
     pub bare: &'a [(i32, i32)],
 }
 
 /// 保存世界：取好这次要写的内容，交给后台线程写（主线程只复制引用，不等磁盘）。
-pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, camera: &mut Controller, ents: &crate::entities::World, info: Info) {
+pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, camera: &mut Controller, info: Info) {
     {
         // 通用机械的网：缓冲写回各段再存
         let edit = crate::WorldEdit(streamer, lod);
         let v = crate::interact::Sight(&edit);
-        sim::place::Edits::new(&v, &mut camera.lv).mek_net_flush();
+        sim::place::Edits::new(&v, &mut camera.game.lv).mek_net_flush();
     }
-    let player = save::PlayerData::capture(&camera.player, &camera.inv);
-    let level = save::LevelData::capture(&camera.lv, camera.spawn);
-    let mut data = save::WorldData::capture(info.name, info.seed, info.earth, info.time, player, ents, level, &camera.mobs, &camera.told);
+    let player = save::PlayerData::capture(&camera.game.player, &camera.game.inv);
+    let level = save::LevelData::capture(&camera.game.lv, camera.game.spawn);
+    let mut data = save::WorldData::capture(info.name, info.seed, info.earth, camera.game.time.now(), player, &camera.game.drops, level, &camera.game.mobs, &camera.game.told);
     data.set_terrain(streamer.terrain());
     data.bare = info.bare.to_vec();
-    data.ess = camera.ess.clone();
+    data.ess = camera.game.ess.clone();
     data.commands = Some(crate::vanilla_commands::save(camera));
     sv.submit(streamer, data);
-    if camera.lv.hooks.has::<sim::hooks::LevelSave>() {
+    if camera.game.lv.hooks.has::<sim::hooks::LevelSave>() {
         fire_save(streamer, lod, camera);
     }
 }
@@ -234,29 +231,29 @@ pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, cam
 fn fire_save(streamer: &mut Streamer, lod: &LodStreamer, camera: &mut Controller) {
     let cmds = {
         let edit = crate::WorldEdit(streamer, lod);
-        camera.lv.fire_world::<sim::hooks::LevelSave>(&crate::interact::Sight(&edit), |level| sim::hooks::LevelSave { level })
+        camera.game.lv.fire_world::<sim::hooks::LevelSave>(&crate::interact::Sight(&edit), |level| sim::hooks::LevelSave { level })
     };
     run(cmds, streamer, lod, camera);
 }
 
 /// 关闭世界：最后保存一次（有存档时），等后台线程写完。回到标题画面和在世界里退出游戏都调它。
-pub fn close(sv: &mut Option<save::Save>, streamer: &mut Streamer, lod: &LodStreamer, camera: &mut Controller, ents: &crate::entities::World, info: Info) {
+pub fn close(sv: &mut Option<save::Save>, streamer: &mut Streamer, lod: &LodStreamer, camera: &mut Controller, info: Info) {
     if let Some(s) = sv.as_mut() {
-        save(s, streamer, lod, camera, ents, info);
+        save(s, streamer, lod, camera, info);
     }
     if let Some(mut s) = sv.take() {
         s.finish();
     }
-    if camera.lv.hooks.has::<sim::hooks::LevelUnload>() {
+    if camera.game.lv.hooks.has::<sim::hooks::LevelUnload>() {
         fire_unload(streamer, lod, camera);
     }
     // 还没送达的客户端消息丢掉，不带进下一个世界（事件总线各个世界共用；mod-interaction-events D12）
-    camera.lv.hooks.clear_payloads();
+    camera.game.lv.hooks.clear_payloads();
 }
 
 /// 世界卸载事件：最后一次保存以后触发，交出的命令丢掉。
 fn fire_unload(streamer: &mut Streamer, lod: &LodStreamer, camera: &mut Controller) {
     let edit = crate::WorldEdit(streamer, lod);
     // 照 LevelEvent.Unload：之后世界不再保存，交出的命令丢掉
-    let _ = camera.lv.fire_world::<sim::hooks::LevelUnload>(&crate::interact::Sight(&edit), |level| sim::hooks::LevelUnload { level });
+    let _ = camera.game.lv.fire_world::<sim::hooks::LevelUnload>(&crate::interact::Sight(&edit), |level| sim::hooks::LevelUnload { level });
 }

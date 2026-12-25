@@ -1,0 +1,258 @@
+{
+  "version": 3,
+  "name": "authority",
+  "seed": 7,
+  "terrain": "flat-1",
+  "time": 13000.375,
+  "player": {
+    "pos": [
+      3.5,
+      64.0,
+      -2.25
+    ],
+    "yaw": 45.0,
+    "pitch": 10.0,
+    "mode": "survival",
+    "flying": false,
+    "selected": 0,
+    "items": [
+      {
+        "id": "minecraft:stone",
+        "count": 32
+      },
+      null,
+      null,
+      null,
+      null,
+      {
+        "id": "minecraft:iron_pickaxe",
+        "count": 1,
+        "damage": 7
+      },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "armor": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "offhand": null,
+    "curios": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "hidden": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "loose": [],
+    "vitals": {
+      "health": 13.0,
+      "absorption": 0.0,
+      "food": 20,
+      "saturation": 5.0,
+      "exhaustion": 0.0,
+      "food_timer": 0,
+      "air": 300,
+      "fire": -20,
+      "frozen": 0,
+      "fall": 0.0,
+      "effects": [],
+      "dead": null
+    }
+  },
+  "drops": [
+    {
+      "pos": [
+        1.25,
+        64.0,
+        5.5
+      ],
+      "delta": [
+        0.1,
+        0.2,
+        0.0
+      ],
+      "item": {
+        "id": "minecraft:dirt",
+        "count": 3
+      },
+      "age": 0,
+      "pickup_delay": 10
+    },
+    {
+      "pos": [
+        -4.0,
+        65.5,
+        5.5
+      ],
+      "delta": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "item": {
+        "id": "minecraft:diamond",
+        "count": 1
+      },
+      "age": 1234,
+      "pickup_delay": 40
+    }
+  ],
+  "level": {
+    "time": 0,
+    "blocks": [],
+    "ticks": [],
+    "tick_types": true,
+    "packs": [],
+    "backpacks": [],
+    "upgrades": [],
+    "ender": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "falling": [],
+    "tnt": [],
+    "tnt_barrel": [],
+    "moving": [],
+    "spawn": [
+      [
+        2,
+        64,
+        2
+      ],
+      90.0
+    ],
+    "weather": {
+      "raining": false,
+      "thundering": false,
+      "rain_time": 0,
+      "thunder_time": 0
+    },
+    "frames": [],
+    "stands": [],
+    "maps": []
+  },
+  "mobs": [
+    {
+      "kind": "cow",
+      "pos": [
+        6.5,
+        64.0,
+        1.5
+      ],
+      "yaw": 177.64023,
+      "health": 10.0,
+      "age": 0,
+      "love": 0,
+      "variant": 0,
+      "color": 14,
+      "flags": 0,
+      "care": {
+        "food": 0,
+        "body": 0,
+        "hunger": 6000,
+        "starve": 6000,
+        "milk": 0,
+        "taken": 0,
+        "egg": 0,
+        "truffle": 0
+      }
+    }
+  ],
+  "ranch": {
+    "pails": [],
+    "feeders": [],
+    "spent": [],
+    "told": [
+      "test.tip"
+    ]
+  },
+  "commands": {
+    "random": {
+      "salt": 0,
+      "sequence_id": true,
+      "states": {},
+      "world_seed": true
+    },
+    "schedule": [],
+    "scoreboard": {
+      "objectives": {},
+      "scores": {},
+      "slots": {}
+    },
+    "storage": {},
+    "tags": {}
+  }
+}

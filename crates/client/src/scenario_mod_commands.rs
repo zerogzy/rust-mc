@@ -85,7 +85,7 @@ fn controller(mods: &[&ModDef]) -> Controller {
     take_calls();
     let hooks = build(mods, &Env::default()).unwrap_or_else(|e| panic!("建事件总线应当成功，却报错：{e}"));
     let mut c = Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-    c.lv.set_hooks(Arc::new(hooks));
+    c.game.lv.set_hooks(Arc::new(hooks));
     c
 }
 
@@ -132,14 +132,14 @@ fn parse_error_shows_two_red_lines() {
 #[test]
 fn builtin_command_wins() {
     let mut c = controller(&[&HEAL]);
-    let roots = c.lv.hooks.commands().expect("注册过指令，应有分发器").roots();
+    let roots = c.game.lv.hooks.commands().expect("注册过指令，应有分发器").roots();
     assert_eq!(roots, vec!["heal"], "前提：模组的 /heal 确实注册上了");
-    let max = c.player.vitals.max_health();
-    c.player.vitals.health = 3.0;
-    assert!(c.player.vitals.health < max, "前提：玩家受了伤");
+    let max = c.game.player.vitals.max_health();
+    c.game.player.vitals.health = 3.0;
+    assert!(c.game.player.vitals.health < max, "前提：玩家受了伤");
 
     say("/heal", &mut c, &mut Flat::default(), &tr);
-    assert_eq!(c.player.vitals.health, max, "写死的 /heal 应把血回满");
+    assert_eq!(c.game.player.vitals.health, max, "写死的 /heal 应把血回满");
     assert!(take_calls().is_empty(), "模组的 /heal 不应执行");
 }
 
@@ -147,11 +147,11 @@ fn builtin_command_wins() {
 #[test]
 fn unknown_command_same_as_without_mods() {
     let mut plain = controller(&[]);
-    assert!(plain.lv.hooks.commands().is_none(), "前提：对照的一份没有模组指令");
+    assert!(plain.game.lv.hooks.commands().is_none(), "前提：对照的一份没有模组指令");
     let before = lines(&mut plain, "/nosuchcommand");
 
     let mut c = controller(&[&BASE]);
-    assert!(c.lv.hooks.commands().is_some(), "前提：这一份有模组指令");
+    assert!(c.game.lv.hooks.commands().is_some(), "前提：这一份有模组指令");
     let out = lines(&mut c, "/nosuchcommand");
     let want = tr("command.unknown.command", &[]);
     assert!(out.iter().any(|(s, _)| *s == want), "应显示 {want}，实际是 {out:?}");
@@ -193,8 +193,8 @@ fn dead_player_does_not_run() {
     say("/rmctest ping", &mut c, &mut Flat::default(), &tr);
     assert_eq!(take_calls(), vec!["ping"], "前提：活着时会执行");
 
-    c.player.vitals.health = 0.0;
-    c.player.vitals.dead = Some("death.attack.generic".to_string());
+    c.game.player.vitals.health = 0.0;
+    c.game.player.vitals.dead = Some("death.attack.generic".to_string());
     say("/rmctest ping", &mut c, &mut Flat::default(), &tr);
     assert!(take_calls().is_empty(), "死着时不应调执行函数");
 }

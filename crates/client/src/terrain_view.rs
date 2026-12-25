@@ -27,7 +27,7 @@ impl App {
             at.y -= UP; // 试玩要站在地上
         }
         println!("原版地形 {kind}：种子 {}，站在 {:.0} {:.0} {:.0}，朝向 {yaw} {pitch}", self.seed, at.x, at.y, at.z);
-        self.camera.place(at, yaw, pitch);
+        self.camera.game.place(at, yaw, pitch);
         Ok(())
     }
 }

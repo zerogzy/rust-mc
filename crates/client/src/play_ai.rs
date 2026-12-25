@@ -40,9 +40,9 @@ pub(crate) fn test_mods() -> &'static [&'static ModDef] {
 
 /// 只转头，不挪位置。
 fn look(c: &mut Controller, target: DVec3) {
-    let d = target - (c.player.pos + DVec3::Y * c.player.eye_height_target() as f64);
-    c.player.y_rot = (-d.x).atan2(d.z).to_degrees() as f32;
-    c.player.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
+    let d = target - (c.game.player.pos + DVec3::Y * c.game.player.eye_height_target() as f64);
+    c.game.player.y_rot = (-d.x).atan2(d.z).to_degrees() as f32;
+    c.game.player.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
 }
 
 impl App {
@@ -60,20 +60,20 @@ impl App {
             errors += 1;
         }
         let c = &mut self.camera;
-        c.inv.items = [None; 36];
-        c.inv.offhand = None;
-        c.inv.items[0] = sim::item::Stack::named("iron_sword", 1);
-        c.inv.selected = 0;
-        c.player.set_mode(GameMode::Survival);
-        c.player.flying = false;
-        self.fx.world.items.clear();
+        c.game.inv.items = [None; 36];
+        c.game.inv.offhand = None;
+        c.game.inv.items[0] = sim::item::Stack::named("iron_sword", 1);
+        c.game.inv.selected = 0;
+        c.game.player.set_mode(GameMode::Survival);
+        c.game.player.flying = false;
+        self.camera.game.drops.list.clear();
         self.ai_play = Some(AiPlay { chase, kind, id: 0, from: DVec3::ZERO, before: 0.0, step: 0, next: 0, start: 0, swung: 0, last: u64::MAX, shot: false, errors });
     }
 
     /// 每帧调：刻数变了就走一步。
     pub(crate) fn ai_play(&mut self) {
         let Some(mut p) = self.ai_play.take() else { return };
-        let t = self.camera.ticks;
+        let t = self.camera.game.ticks;
         if t != p.last && self.load_done.is_some() && !p.shot && t >= p.next {
             p.last = t;
             self.ai_play_tick(&mut p, t);
@@ -86,24 +86,24 @@ impl App {
         if p.step == 0 {
             let c = &mut self.camera;
             let stand = DVec3::new(0.5, 64.0, 0.5);
-            (c.player.pos, c.player.old_pos) = (stand, stand);
+            (c.game.player.pos, c.game.player.old_pos) = (stand, stand);
             p.from = stand + DVec3::new(0.0, 0.0, if p.chase { 10.0 } else { 2.0 });
-            p.id = c.mobs.spawn(kind, p.from, false, false);
+            p.id = c.game.mobs.spawn(kind, p.from, false, false);
             look(c, p.from + DVec3::Y);
-            p.before = c.player.vitals.health;
+            p.before = c.game.player.vitals.health;
             // guard：等攻击冷却满再打
             (p.step, p.start, p.next) = (1, t, t + if p.chase { 1 } else { 30 });
             return;
         }
-        let Some(m) = self.camera.mobs.find(p.id).map(|i| &self.camera.mobs.list[i]) else {
+        let Some(m) = self.camera.game.mobs.find(p.id).map(|i| &self.camera.game.mobs.list[i]) else {
             return self.ai_play_fail(p, "生物不见了");
         };
         let (at, health, falling) = (m.pos, m.health, m.death > 0);
-        let me = self.camera.player.pos;
+        let me = self.camera.game.player.pos;
         match (p.chase, p.step) {
             // 等它自己走过来打中玩家
             (true, 1) => {
-                let now = self.camera.player.vitals.health;
+                let now = self.camera.game.player.vitals.health;
                 look(&mut self.camera, at + DVec3::Y);
                 if now < p.before {
                     println!("生物试玩 chase：{} 刻后从 10 格外走到 {:.1} 格，打掉玩家 {} 点血", t - p.start, at.distance(me), p.before - now);
@@ -119,7 +119,7 @@ impl App {
             (true, 2) => {
                 look(&mut self.camera, at + DVec3::Y);
                 if falling {
-                    println!("生物试玩 chase：还手 {} 刻后打死了，玩家剩 {} 点血", t - p.start, self.camera.player.vitals.health);
+                    println!("生物试玩 chase：还手 {} 刻后打死了，玩家剩 {} 点血", t - p.start, self.camera.game.player.vitals.health);
                     (p.step, p.next) = (3, t + 5);
                 } else if t > p.start + 600 {
                     self.ai_play_fail(p, &format!("600 刻没打死，它还有 {health} 点血"));

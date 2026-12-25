@@ -105,16 +105,16 @@ impl App {
         }
         let (at, yaw, pitch) = terrain_view::find(self.streamer.terrain(), if scene == "water" { "coast" } else { "mountain" })?;
         println!("光影包视图 {scene}：站在 {:.0} {:.0} {:.0}，朝向 {yaw} {pitch}", at.x, at.y, at.z);
-        self.camera.place(at, yaw, pitch);
+        self.camera.game.place(at, yaw, pitch);
         Ok(())
     }
 
     /// 周围加载好以后调一次：摆方块。
     pub(crate) fn shader_view_scene(&mut self) {
         let Some((pack, scene)) = self.args.ui_test.as_deref().and_then(split) else { return };
-        self.fx.world.items.clear();
+        self.camera.game.drops.list.clear();
         self.hide_gui = scene != "dig";
-        let feet = self.camera.player.pos.floor().as_ivec3();
+        let feet = self.camera.game.player.pos.floor().as_ivec3();
         let mut list: Vec<([i32; 3], BlockId)> = Vec::new();
         if pack == "switch" {
             let broken = std::env::temp_dir().join(format!("rmc-test-{}-broken-pack", std::process::id()));
@@ -123,7 +123,7 @@ impl App {
             let fragment = "#version 330 compatibility\nvoid main() { gl_FragData[0] = vec4(没写完; }\n";
             let made = std::fs::create_dir_all(&shaders).and_then(|()| std::fs::write(shaders.join("final.vsh"), vertex)).and_then(|()| std::fs::write(shaders.join("final.fsh"), fragment));
             let errors = made.inspect_err(|e| eprintln!("写不了坏包：{e}")).is_err() as u32;
-            self.shader_switch = Some(Switch { step: Step::Idle, since: self.camera.ticks, last: Instant::now(), idle: 0.0, busy: 0.0, broken, shot: false, errors });
+            self.shader_switch = Some(Switch { step: Step::Idle, since: self.camera.game.ticks, last: Instant::now(), idle: 0.0, busy: 0.0, broken, shot: false, errors });
             return;
         }
         if pack == "test" {
@@ -132,21 +132,21 @@ impl App {
             for x in -3..=3 {
                 list.extend((3..=9).map(|z| ((feet + IVec3::new(x, -1, z)).to_array(), water)));
             }
-            self.camera.player.y_rot = 0.0;
-            self.camera.player.x_rot = 15.0;
+            self.camera.game.player.y_rot = 0.0;
+            self.camera.game.player.x_rot = 15.0;
         } else if scene == "indoor" {
             room(feet, &mut list);
-            self.camera.player.y_rot = 20.0;
-            self.camera.player.x_rot = 8.0;
+            self.camera.game.player.y_rot = 20.0;
+            self.camera.game.player.x_rot = 8.0;
         } else if scene == "dig" {
             // 空手挖要 500 刻，截图时裂到一半
             list.push(((feet + IVec3::new(0, 0, 2)).to_array(), block(&["iron_block"])));
             list.push(((feet + IVec3::new(1, 0, 3)).to_array(), block(&["oak_planks"])));
-            self.camera.player.y_rot = 0.0;
-            self.camera.player.x_rot = 32.0;
-            self.camera.player.set_mode(sim::player::GameMode::Survival);
-            let at = self.camera.inv.selected;
-            self.camera.inv.items[at] = sim::item::Stack::named("torch", 1);
+            self.camera.game.player.y_rot = 0.0;
+            self.camera.game.player.x_rot = 32.0;
+            self.camera.game.player.set_mode(sim::player::GameMode::Survival);
+            let at = self.camera.game.inv.selected;
+            self.camera.game.inv.items[at] = sim::item::Stack::named("torch", 1);
         }
         if !list.is_empty() && !self.streamer.set_blocks(&list) {
             eprintln!("光影包视图：方块没摆上");
@@ -161,7 +161,7 @@ impl App {
         let Some(mut s) = self.shader_switch.take() else { return };
         let ms = s.last.elapsed().as_secs_f32() * 1000.0;
         s.last = Instant::now();
-        let ticks = self.camera.ticks;
+        let ticks = self.camera.game.ticks;
         let waited = ticks.saturating_sub(s.since);
         let name = self.renderer.as_ref().and_then(|r| r.pack_name()).map(str::to_string);
         let ready = !self.packs.busy() && self.streamer.settled();

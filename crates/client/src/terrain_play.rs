@@ -54,13 +54,13 @@ fn planks() -> BlockId {
 impl App {
     /// 进了世界以后调一次。
     pub(crate) fn terrain_play_start(&mut self) {
-        self.fx.world.items.clear();
+        self.camera.game.drops.list.clear();
         let c = &mut self.camera;
-        c.player.set_mode(GameMode::Creative);
-        c.player.flying = false;
-        c.inv.items = [None; 36];
-        c.inv.selected = 0;
-        c.inv.items[0] = sim::item::Stack::named("oak_planks", 4);
+        c.game.player.set_mode(GameMode::Creative);
+        c.game.player.flying = false;
+        c.game.inv.items = [None; 36];
+        c.game.inv.selected = 0;
+        c.game.inv.items[0] = sim::item::Stack::named("oak_planks", 4);
         self.terrain_play = Some(TerrainPlay { step: Step::Start, since: 0, shot: false, errors: 0 });
     }
 
@@ -75,7 +75,7 @@ impl App {
                 p.step = Step::Done;
             }
             if p.step != old {
-                p.since = self.camera.ticks;
+                p.since = self.camera.game.ticks;
             }
         }
         self.terrain_play = Some(p);
@@ -87,23 +87,23 @@ impl App {
     }
 
     fn terrain_step(&mut self, p: &mut TerrainPlay) -> Result<(), String> {
-        let t = self.camera.ticks;
+        let t = self.camera.game.ticks;
         // 重新打开世界以后刻数从头数
         p.since = p.since.min(t);
         let waited = t - p.since;
         let block = |s: &Self, q: IVec3| s.streamer.block(q.x, q.y, q.z);
         let late = |what: &str| if waited > LIMIT { Err(format!("{LIMIT} 刻还没{what}")) } else { Ok(()) };
         match p.step {
-            Step::Start if self.camera.player.on_ground && waited > 20 => {
+            Step::Start if self.camera.game.player.on_ground && waited > 20 => {
                 self.terrain_key(Act::Forward, true);
                 self.terrain_key(Act::Jump, true);
-                p.step = Step::Walk { from: self.camera.player.pos };
+                p.step = Step::Walk { from: self.camera.game.player.pos };
             }
             Step::Start => late("落地")?,
             Step::Walk { from } if waited >= WALK => {
                 self.terrain_key(Act::Forward, false);
                 self.terrain_key(Act::Jump, false);
-                let to = self.camera.player.pos;
+                let to = self.camera.game.player.pos;
                 let far = (to - from).with_y(0.0).length();
                 println!("原版地形试玩 从 {from:.1} 走到 {to:.1}，走了 {far:.1} 格");
                 if far < 8.0 {
@@ -153,7 +153,7 @@ impl App {
             Step::DigSecond { .. } => late("挖掉第二格")?,
             Step::Reopened { cell } if waited >= 40 => {
                 let seen = [cell, cell + IVec3::X, cell + IVec3::NEG_X].map(|q| block(self, q));
-                println!("原版地形试玩 再打开以后，{cell} 和两边是 {seen:?}，人在 {:.1}，世界最低 {}", self.camera.player.pos, self.streamer.terrain().height().min_y());
+                println!("原版地形试玩 再打开以后，{cell} 和两边是 {seen:?}，人在 {:.1}，世界最低 {}", self.camera.game.player.pos, self.streamer.terrain().height().min_y());
                 if seen != [Some(planks()), Some(AIR), Some(STONE)] {
                     return Err("和存之前不一样".into());
                 }
@@ -202,8 +202,8 @@ impl App {
     /// 站在小室中间，看着墙上的 `target`；`cell` 是正中那格。
     fn terrain_look(&mut self, cell: IVec3, target: IVec3) {
         let stand = cell.as_dvec3() + DVec3::new(0.5, -1.0, 3.5);
-        let d = target.as_dvec3() + DVec3::new(0.5, 0.5, 1.0) - (stand + DVec3::Y * self.camera.player.eye_height_target() as f64);
-        self.camera.place(stand, (-d.x).atan2(d.z).to_degrees() as f32, (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32);
+        let d = target.as_dvec3() + DVec3::new(0.5, 0.5, 1.0) - (stand + DVec3::Y * self.camera.game.player.eye_height_target() as f64);
+        self.camera.game.place(stand, (-d.x).atan2(d.z).to_degrees() as f32, (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32);
     }
 }
 
