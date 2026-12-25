@@ -132,11 +132,11 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     }
     camera.game.spawn = saved.as_ref().and_then(|w| w.level.spawn).map(|(p, y)| (p.into(), y));
     if let Some([x, y, z, yaw, pitch]) = cfg.start {
-        camera.place(DVec3::new(x, y, z), yaw as f32, pitch as f32);
+        camera.game.place(DVec3::new(x, y, z), yaw as f32, pitch as f32);
     } else if let Some(y) = bench_y {
-        camera.place(DVec3::new(0.5, y, 0.5), 0.0, 20.0);
+        camera.game.place(DVec3::new(0.5, y, 0.5), 0.0, 20.0);
     } else if let Some(w) = &saved {
-        camera.place(w.player.pos.into(), w.player.yaw, w.player.pitch);
+        camera.game.place(w.player.pos.into(), w.player.yaw, w.player.pitch);
         camera.game.player.flying = w.player.flying;
         w.player.restore_vitals(&mut camera.game.player);
     } else if earth.is_some() {

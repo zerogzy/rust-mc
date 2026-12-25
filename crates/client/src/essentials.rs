@@ -178,7 +178,7 @@ impl crate::App {
         } else {
             self.remember_back();
         }
-        self.camera.teleport(x, y, z);
+        self.camera.game.teleport(x, y, z);
         if let Some((yaw, pitch)) = look {
             let p = &mut self.camera.game.player;
             (p.y_rot, p.x_rot) = (yaw, pitch);
@@ -342,7 +342,7 @@ impl crate::App {
                 }
                 drop(w);
                 self.remember_back();
-                self.camera.teleport(q.x as f64 + 0.5, Some(q.y as f64), q.z as f64 + 0.5);
+                self.camera.game.teleport(q.x as f64 + 0.5, Some(q.y as f64), q.z as f64 + 0.5);
             }
             // ---------- 作弊 ----------
             "feed" => {

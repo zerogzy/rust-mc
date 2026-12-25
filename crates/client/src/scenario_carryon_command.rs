@@ -132,7 +132,7 @@ fn clear_removes_carried_chest() {
     for when in ["执行后", "再过 1 刻"] {
         assert!(chests(&w).is_empty(), "{when}：世界里不应有新的箱子：{:?}", chests(&w));
         assert!(drops(&c).is_empty(), "{when}：不应有新的掉落物：{:?}", drops(&c));
-        c.carry_tick(&mut w);
+        c.game.carry_tick(&mut w);
     }
     assert!(chests(&w).is_empty() && drops(&c).is_empty(), "东西应直接消失");
 }
@@ -156,7 +156,7 @@ fn place_puts_chest_near_player() {
     slow_down(&mut c);
 
     assert_eq!(chat(&mut c, &mut w, "/carryon place"), white("Placed 1 Item!"));
-    c.carry_tick(&mut w);
+    c.game.carry_tick(&mut w);
     assert!(c.game.inv.carry.is_none(), "手上不应再搬着东西");
     assert!(!slowed(&c), "缓慢效果应去掉了");
     let at = chests(&w);
@@ -181,7 +181,7 @@ fn place_without_room_drops_items() {
     carry_chest(&mut c);
 
     chat(&mut c, &mut w, "/carryon place");
-    c.carry_tick(&mut w);
+    c.game.carry_tick(&mut w);
     assert!(c.game.inv.carry.is_none(), "手上不应再搬着东西");
     assert_eq!(drops(&c), BTreeMap::from([("chest", 1), ("cobblestone", 3)]), "掉落物应是 1 个箱子和 3 个圆石");
     assert!(chests(&w).is_empty(), "掉成了物品就不应再放出箱子：{:?}", chests(&w));

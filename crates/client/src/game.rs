@@ -2,8 +2,10 @@
 //!
 //! 本地的那一半（相机、按键、手的动画、待打开的界面）在 `camera::Controller`，它拿着一个 `Game`。
 
+mod body;
 pub mod drops;
 pub mod show;
+mod tick;
 pub mod time;
 
 use glam::{DVec3, IVec3};
@@ -16,6 +18,17 @@ pub use time::Time;
 pub const TICK: f64 = 0.05;
 /// 睡觉时时间快多少倍（BetterDays 的 sleepSpeedMax）：一整晚大约五秒。
 pub const SLEEP_SPEED: f64 = 110.0;
+
+/// 要本地一侧显示的提示。
+#[derive(Clone, Debug)]
+pub enum Out {
+    /// 快捷栏上方的一行字（语言文件里的键、依次填的东西）。
+    Say(&'static str, Vec<sim::uses::Arg>),
+    /// 带参数的提示。
+    Note(&'static str, Vec<String>),
+    /// 头一次遇到某件事的提示。
+    Tip(&'static str),
+}
 
 pub struct Game {
     pub player: Player,
@@ -64,6 +77,8 @@ pub struct Game {
     pub life: sim::hooks::Life,
     /// 原版命令和函数文件（openspec 变更 vanilla-commands）。
     pub cmd: crate::vanilla_commands::State,
+    /// 等本地一侧取走的提示。
+    pub out: Vec<Out>,
 }
 
 impl Game {
@@ -95,6 +110,7 @@ impl Game {
             told: Default::default(),
             life: Default::default(),
             cmd: Default::default(),
+            out: Vec::new(),
         }
     }
 

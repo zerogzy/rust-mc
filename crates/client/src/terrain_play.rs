@@ -203,7 +203,7 @@ impl App {
     fn terrain_look(&mut self, cell: IVec3, target: IVec3) {
         let stand = cell.as_dvec3() + DVec3::new(0.5, -1.0, 3.5);
         let d = target.as_dvec3() + DVec3::new(0.5, 0.5, 1.0) - (stand + DVec3::Y * self.camera.game.player.eye_height_target() as f64);
-        self.camera.place(stand, (-d.x).atan2(d.z).to_degrees() as f32, (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32);
+        self.camera.game.place(stand, (-d.x).atan2(d.z).to_degrees() as f32, (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32);
     }
 }
 

@@ -175,6 +175,6 @@ impl App {
 
     fn worldgen_aim(&mut self, stand: DVec3, target: DVec3) {
         let d = target - (stand + DVec3::Y * self.camera.game.player.eye_height_target() as f64);
-        self.camera.place(stand, (-d.x).atan2(d.z).to_degrees() as f32, (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32);
+        self.camera.game.place(stand, (-d.x).atan2(d.z).to_degrees() as f32, (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32);
     }
 }

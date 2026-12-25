@@ -292,7 +292,7 @@ mod saved {
     fn old_save_without_command_data_opens() {
         let mut g = Game::new("commands-old");
         g.create();
-        g.camera().place(DVec3::new(3.5, 90.0, 4.5), 0.0, 0.0);
+        g.camera().game.place(DVec3::new(3.5, 90.0, 4.5), 0.0, 0.0);
         g.ok("scoreboard objectives add t dummy");
         g.ok("scoreboard players set a t 5");
         g.ok("data merge storage x:y {v:1b}");

@@ -63,7 +63,7 @@ impl Play {
         let mut c = Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
         c.game.lv.set_hooks(hooks.clone());
         c.game.mobs.set_hooks(hooks);
-        c.place(DVec3::new(0.5, 64.0, 0.5), 0.0, 0.0);
+        c.game.place(DVec3::new(0.5, 64.0, 0.5), 0.0, 0.0);
         // 中午
         c.game.time.set(6000.0);
         c.game.time.paused = true;

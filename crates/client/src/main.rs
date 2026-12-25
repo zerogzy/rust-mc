@@ -164,6 +164,8 @@ mod scenario_mod_fluids;
 #[cfg(test)]
 mod scenario_mod_recipes;
 #[cfg(test)]
+mod scenario_game_authority;
+#[cfg(test)]
 mod scenario_game_authority_save;
 mod modkeys;
 mod sound;
@@ -1322,7 +1324,7 @@ impl App {
                         self.map.points.list.clear();
                     }
                     if what == "go" {
-                        self.camera.teleport(-4_090_000.0, None, -220_000.0);
+                        self.camera.game.teleport(-4_090_000.0, None, -220_000.0);
                     } else if what != "pins" {
                         self.open_map();
                         self.map.test(what);
@@ -5244,7 +5246,7 @@ impl App {
                     return true;
                 }
                 Cmd::Teleport(x, y, z) => {
-                    self.camera.teleport(x, y, z);
+                    self.camera.game.teleport(x, y, z);
                     self.close_map();
                     return true;
                 }
@@ -6319,7 +6321,7 @@ impl App {
             let over = (0.0..200.0).contains(&x) && (0.0..20.0).contains(&y);
             let click = over && matches!(event, WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. });
             if esc || click {
-                self.camera.wake(&mut WorldEdit(&mut self.streamer, &self.lod));
+                self.camera.game.wake(&mut WorldEdit(&mut self.streamer, &self.lod));
                 self.set_grab(true);
             }
             return matches!(event, WindowEvent::KeyboardInput { .. } | WindowEvent::MouseInput { .. } | WindowEvent::CursorMoved { .. } | WindowEvent::MouseWheel { .. });

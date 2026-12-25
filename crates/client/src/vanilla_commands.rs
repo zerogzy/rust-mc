@@ -156,7 +156,7 @@ impl<W: EditWorld> Host for Game<'_, W> {
         self.c.game.inv.add(s, false)
     }
     fn teleported(&mut self) {
-        self.c.moved();
+        self.c.game.moved();
     }
     fn message(&mut self, text: String, color: Option<u32>) {
         self.c.game.cmd.chat.push((text, color.map_or(WHITE, |c| 0xFF00_0000 | c)));
@@ -193,6 +193,6 @@ impl crate::App {
             eprintln!("测试数据包的函数 {id} 用到了还没有的：{}", what.join("、"));
         }
         c.game.player.set_mode(sim::player::GameMode::Creative);
-        c.place(DVec3::new(0.5, 66.0, 0.5), 0.0, 8.0);
+        c.game.place(DVec3::new(0.5, 66.0, 0.5), 0.0, 8.0);
     }
 }
