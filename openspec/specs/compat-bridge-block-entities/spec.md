@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change compat-bridge-3. Update Purpose after archive.
+走兼容桥的 NeoForge 26.3 模组 jar 的方块实体：类型怎么注册，格子和引擎怎么保持同一份，自己的数据怎么存档，每刻回调、物品能力（漏斗）、比较器读数怎么接，出错时怎么处理。
 
 ## Requirements
 

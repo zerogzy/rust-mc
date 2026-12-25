@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change compat-bridge-3. Update Purpose after archive.
+走兼容桥的 NeoForge 26.3 模组 jar 里只用来坐的实体（椅子、沙发的座位）：玩家怎么坐上去、实体每刻和什么时候消失、怎么起来、实体出错时怎么处理。
 
 ## Requirements
 
