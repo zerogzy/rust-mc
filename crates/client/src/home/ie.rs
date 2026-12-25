@@ -322,7 +322,7 @@ impl IeGui {
     /// 这一格放得进 id 吗（Slot.mayPlace）。
     pub fn may_place(&self, k: usize, id: BlockId) -> bool {
         if self.derrick.is_some() {
-            return world::blocks::reg().block(id).name == "fluid_pipe";
+            return sim::item::name(id) == "fluid_pipe";
         }
         if let Some(r) = &self.refining {
             return r.may_place(k, id);
