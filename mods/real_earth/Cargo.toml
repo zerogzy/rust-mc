@@ -1,0 +1,10 @@
+[package]
+name = "real_earth"
+version.workspace = true
+edition.workspace = true
+
+# 真实地球的地形（openspec 变更 earth-mod）。底层只认 modapi 里的口子。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+earth = { path = "../../crates/earth" }

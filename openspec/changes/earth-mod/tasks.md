@@ -8,9 +8,9 @@
 
 ## 1. 新建世界的选项
 
-- [ ] 1.1 `modapi::client::preset_editor`：`PresetEditor`、`EditScreen`、控件、`register_preset_editor`。`mods/real_earth` 建起来（先依赖 `crates/earth`），进 `modlist`。
-- [ ] 1.2 派子代理写场景测试 `crates/client/src/scenario_earth_mod.rs`：「新建世界的选项」四个场景。预设的名字这一步还是 `rmc:earth`，第 5 组换。验证：能编译，因为没有实现而失败。
-- [ ] 1.3 界面改用编辑器，选地点搬进模组；`NewWorld` 换成预设加设置。验证：对应场景，`cargo test -p client --bins gui::menu`、`scenario_world_generator`。
+- [x] 1.1 `modapi::client::preset_editor`：`PresetEditor`、`EditScreen`、控件、`register_preset_editor`。`mods/real_earth` 建起来（先依赖 `crates/earth`），进 `modlist`。
+- [x] 1.2 派子代理写场景测试 `crates/client/src/scenario_earth_mod.rs`：「新建世界的选项」四个场景。预设的名字这一步还是 `rmc:earth`，第 5 组换。验证：能编译，因为没有实现而失败。
+- [x] 1.3 界面改用编辑器，选地点搬进模组；`NewWorld` 换成预设加设置。验证：对应场景，`cargo test -p client --bins gui::menu`、`scenario_world_generator`。
 
 ## 2. 地图的数据来源
 

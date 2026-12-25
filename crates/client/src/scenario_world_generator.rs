@@ -98,7 +98,7 @@ impl Ui {
 
     /// 现在选中的预设：按创建看交出去的是哪个（界面留在原处，可以接着点）。
     fn chosen(&mut self) -> String {
-        self.create().preset.expect("界面建的世界应写明预设")
+        self.create().preset
     }
 }
 
@@ -245,7 +245,7 @@ impl Drop for Rig {
 
 /// 用预设 `preset` 的新世界，种子 12345。
 fn new_world(preset: &str, earth: Option<EarthData>) -> NewWorld {
-    NewWorld { name: WORLD.into(), seed: 12345, creative: true, earth, preset: Some(preset.into()) }
+    NewWorld { name: WORLD.into(), seed: 12345, creative: true, preset: preset.into(), settings: earth.and_then(|e| serde_json::to_value(e).ok()) }
 }
 
 /// 改动前的 `world.json`：超平坦，种子 7。先确认里面没有新字段、地形名是改动前的写法。
@@ -280,7 +280,7 @@ fn jar_create_with_chosen_preset() {
     ui.click("Field(Seed)");
     ui.m.ime("12345");
     let new = ui.create();
-    assert_eq!(new.preset.as_deref(), Some("minecraft:normal"), "前提：按两次选中 minecraft:normal");
+    assert_eq!(new.preset, "minecraft:normal","前提：按两次选中 minecraft:normal");
     assert_eq!(new.seed, 12345, "种子应是填的那个");
 
     let mut g = Rig::new("generator-chosen");

@@ -1950,6 +1950,7 @@ dependencies = [
  "modapi",
  "modtest",
  "mousetweaks",
+ "real_earth",
  "waddles",
 ]
 
@@ -2934,6 +2935,14 @@ dependencies = [
  "bytemuck",
  "font-types",
  "once_cell",
+]
+
+[[package]]
+name = "real_earth"
+version = "0.1.0"
+dependencies = [
+ "earth",
+ "modapi",
 ]
 
 [[package]]

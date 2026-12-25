@@ -113,7 +113,7 @@ impl Rig {
         save::stub_for_test(Stub::flat(TOP, world::STONE, "Cfb"), table);
         let l = save::open(&self.root, WORLD).unwrap_or_else(|e| panic!("世界应能打开：{e}"));
         assert_eq!(l.world.is_none(), fresh, "前提：只有新世界还没有 world.json");
-        let new = fresh.then(|| NewWorld { name: WORLD.into(), seed: 7, creative: true, earth: Some(EarthData::new(46.5, 8.0)), preset: None });
+        let new = fresh.then(|| NewWorld { name: WORLD.into(), seed: 7, creative: true, preset: "rmc:earth".into(), settings: serde_json::to_value(EarthData::new(46.5, 8.0)).ok() });
         let cfg = Config {
             root: &self.root,
             view: 2,

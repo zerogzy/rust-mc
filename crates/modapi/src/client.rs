@@ -415,6 +415,7 @@ pub struct ClientContent {
     mouse_scrolled: Vec<MouseScrollHandler>,
     gather_tooltip: Vec<TooltipHandler>,
     client_tick: Vec<TickHandler>,
+    preset_editors: preset_editor::PresetEditors,
 }
 
 impl Default for ClientContent {
@@ -431,6 +432,7 @@ impl Default for ClientContent {
             mouse_scrolled: Vec::new(),
             gather_tooltip: Vec::new(),
             client_tick: Vec::new(),
+            preset_editors: Default::default(),
         }
     }
 }
@@ -472,6 +474,11 @@ impl ClientContent {
 
     pub fn has_tick_handlers(&self) -> bool {
         !self.client_tick.is_empty()
+    }
+
+    /// 世界预设的选项（earth-mod design.md D4）。
+    pub fn preset_editors(&self) -> &preset_editor::PresetEditors {
+        &self.preset_editors
     }
 
     /// 加一个按键；同名的已经有了返回 `Err`（报错含名字）。
@@ -610,6 +617,8 @@ pub trait ClientRegistrar {
     fn on_gather_tooltip(&mut self, f: impl Fn(&mut GatherTooltip) + Send + Sync + 'static);
     /// 客户端每刻（照 `ClientTickEvent.Post`）。
     fn on_client_tick(&mut self, f: impl for<'a> Fn(&ClientTick<'a>) + Send + Sync + 'static);
+    /// 世界预设自己的新建世界选项（照 `RegisterPresetEditorsEvent.register`）。
+    fn register_preset_editor(&mut self, preset: world::Identifier, editor: impl preset_editor::PresetEditor + 'static);
 }
 
 impl ClientRegistrar for Registrar<'_> {
@@ -655,6 +664,10 @@ impl ClientRegistrar for Registrar<'_> {
     fn on_client_tick(&mut self, f: impl for<'a> Fn(&ClientTick<'a>) + Send + Sync + 'static) {
         self.ext::<ClientContent>().client_tick.push(Box::new(f));
     }
+
+    fn register_preset_editor(&mut self, preset: world::Identifier, editor: impl preset_editor::PresetEditor + 'static) {
+        self.ext::<ClientContent>().preset_editors.register(preset, Box::new(editor));
+    }
 }
 
 /// 流体的画面（mod-fluids design.md D6）。
@@ -679,6 +692,8 @@ pub mod key;
 pub mod gui_layer;
 /// 世界渲染阶段（mod-client-events design.md D8）。
 pub mod level_stage;
+/// 世界预设的新建世界选项（earth-mod design.md D4）。
+pub mod preset_editor;
 
 #[cfg(test)]
 mod tests {

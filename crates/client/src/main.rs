@@ -160,6 +160,8 @@ mod scenario_vanilla_commands;
 #[cfg(test)]
 mod scenario_world_generator;
 #[cfg(test)]
+mod scenario_earth_mod;
+#[cfg(test)]
 mod scenario_mod_fluids;
 #[cfg(test)]
 mod scenario_mod_recipes;

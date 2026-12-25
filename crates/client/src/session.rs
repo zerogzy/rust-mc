@@ -65,16 +65,12 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         (None, Some(n)) => n.name.clone(),
         _ => dir.into(),
     };
-    let earth = match (&saved, new) {
-        (Some(w), _) => w.earth,
-        (_, Some(n)) => n.earth,
-        _ => cfg.earth.map(|(a, o)| save::EarthData::new(a, o)),
-    };
-    // 真实地球、超平坦之外的地形
-    let generator = match (&saved, new) {
-        (Some(w), _) => w.generator.clone(),
-        (_, Some(n)) => preset(n.preset.as_deref())?,
-        _ => preset(cfg.preset)?,
+    // 真实地球的选地；真实地球、超平坦之外的地形
+    let (earth, generator) = match (&saved, new, cfg.preset) {
+        (Some(w), ..) => (w.earth, w.generator.clone()),
+        (_, Some(n), _) => choice(&n.preset, n.settings.as_ref())?,
+        (_, _, Some(id)) => choice(id, None)?,
+        _ => (cfg.earth.map(|(a, o)| save::EarthData::new(a, o)), None),
     };
     earth::net::cancel();
     let bare = saved.as_ref().map(|w| w.bare.clone()).unwrap_or_default();
@@ -161,18 +157,17 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     Ok(o)
 }
 
-/// 预设的生成器数据；真实地球、超平坦和没指定时是 None（按选地建）。没有这个预设时报错。
-fn preset(id: Option<&str>) -> Result<Option<save::GeneratorData>, String> {
-    let Some(id) = id else { return Ok(None) };
+/// 按预设建的新世界：真实地球是选地，别的是生成器数据，都是 None 就是超平坦。`settings` 没给用预设里的。没有这个预设时报错。
+fn choice(id: &str, settings: Option<&serde_json::Value>) -> Result<(Option<save::EarthData>, Option<save::GeneratorData>), String> {
     if world::generator::installed().preset(id).is_none() {
         return Err(format!("没有世界预设 {id}"));
     }
-    Ok(save::GeneratorData::of_preset(id))
+    Ok((save::EarthData::of_preset(id, settings)?, save::GeneratorData::of_preset(id, settings)))
 }
 
 /// 新世界的地形建不建得出来。在建存档目录之前问，免得留下空的世界。
 pub fn check_new(n: &NewWorld) -> Result<(), String> {
-    match preset(n.preset.as_deref())? {
+    match choice(&n.preset, n.settings.as_ref())?.1 {
         Some(g) => g.terrain(n.seed, &Default::default()).map(|_| ()),
         None => Ok(()),
     }

@@ -174,7 +174,7 @@ mod saved {
 
         /// 新建一个世界并打开（超平坦、生存模式）。
         fn create(&mut self) {
-            self.open(Some(&NewWorld { name: NAME.into(), seed: 7, creative: false, earth: None, preset: None }));
+            self.open(Some(&NewWorld { name: NAME.into(), seed: 7, creative: false, preset: "minecraft:flat".into(), settings: None }));
         }
 
         /// 读档打开之前保存过的世界。

@@ -66,10 +66,20 @@ impl GeneratorData {
         Self { preset: preset.as_str().into(), dimension: d.id.as_str().into(), min_y: d.height.min_y(), height: d.height.height(), generator }
     }
 
-    /// 选了这个预设的新世界要写的；真实地球和超平坦、没有这个预设时是 None。
-    pub fn of_preset(id: &str) -> Option<Self> {
-        let p = generator::installed().preset(id)?.clone();
+    /// 选了这个预设的新世界要写的，`settings` 没给用预设里的；真实地球和超平坦、没有这个预设时是 None。
+    pub fn of_preset(id: &str, settings: Option<&serde_json::Value>) -> Option<Self> {
+        let mut p = generator::installed().preset(id)?.clone();
+        if let Some(s) = settings {
+            p.overworld.settings = s.clone();
+        }
         (p.id != generator::earth_id() && p.id != generator::flat_id()).then(|| Self::new(p.id, &p.overworld))
+    }
+
+    /// 生成器的设置（不带类型）。
+    fn settings(&self) -> serde_json::Value {
+        let mut s = self.generator.clone();
+        s.remove("type");
+        s.into()
     }
 
     /// 这个地形要写的；真实地球和超平坦是 None。
@@ -113,6 +123,14 @@ pub struct EarthData {
 impl EarthData {
     pub fn new(lat: f64, lon: f64) -> Self {
         Self { lat, lon, scale: 5.0 }
+    }
+
+    /// 用预设 `id` 建的新世界的选地；不是真实地球是 None。`settings` 没给用预设里的。
+    pub fn of_preset(id: &str, settings: Option<&serde_json::Value>) -> Result<Option<Self>, String> {
+        let registry = generator::installed();
+        let Some(p) = registry.preset(id).filter(|p| p.id == generator::earth_id()) else { return Ok(None) };
+        let s = settings.unwrap_or(&p.overworld.settings);
+        serde_json::from_value(s.clone()).map(Some).map_err(|e| format!("预设 {id} 的设置不对：{e}"))
     }
 }
 
@@ -1249,9 +1267,10 @@ pub struct Info {
     pub dir: String,
     pub name: String,
     pub seed: u32,
-    pub earth: Option<EarthData>,
     /// 世界预设的 id。
     pub preset: String,
+    /// 生成器的设置（“重新创建”用）；超平坦是 None。
+    pub settings: Option<serde_json::Value>,
     pub mode: String,
     pub played: std::time::SystemTime,
     /// 读不了的原因。
@@ -1277,8 +1296,15 @@ pub fn list(root: &Path) -> Vec<Info> {
         // 缺生成器的也打不开，列表里就标出来（不然“重新创建”会换成别的预设）
         let got = got.and_then(|w| w.generator.as_ref().map_or(Ok(()), |g| g.check()).map(|()| w));
         out.push(match got {
-            Ok(w) => Info { name: if w.name.is_empty() { dir.clone() } else { w.name }, dir, seed: w.seed, earth: w.earth, preset: w.generator.map_or_else(|| if w.earth.is_some() { generator::earth_id() } else { generator::flat_id() }.as_str().into(), |g| g.preset), mode: w.player.mode, played, broken: None },
-            Err(e) => Info { name: dir.clone(), dir, seed: 0, earth: None, preset: String::new(), mode: String::new(), played, broken: Some(e) },
+            Ok(w) => {
+                let (preset, settings) = match (w.generator, w.earth) {
+                    (Some(g), _) => (g.preset.clone(), Some(g.settings())),
+                    (None, Some(e)) => (generator::earth_id().as_str().into(), serde_json::to_value(e).ok()),
+                    (None, None) => (generator::flat_id().as_str().into(), None),
+                };
+                Info { name: if w.name.is_empty() { dir.clone() } else { w.name }, dir, seed: w.seed, preset, settings, mode: w.player.mode, played, broken: None }
+            }
+            Err(e) => Info { name: dir.clone(), dir, seed: 0, preset: String::new(), settings: None, mode: String::new(), played, broken: Some(e) },
         });
     }
     out.sort_by(|a, b| b.played.cmp(&a.played));
