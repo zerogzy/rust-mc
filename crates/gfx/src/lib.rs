@@ -125,6 +125,8 @@ pub struct Renderer {
     backdrop: backdrop::BackdropRenderer,
     /// 选了光影包时用它画世界，和这一帧的情况
     pack: Option<Box<pack::PackRenderer>>,
+    /// 要销毁了；后台建管线的各拿着一份
+    closing: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pack_scene: pack::Scene,
     ui: egui_ash_renderer::Renderer<egui_ash_renderer::allocator::DefaultAllocator>,
     ui_pool: vk::CommandPool,
@@ -217,6 +219,7 @@ impl Renderer {
                 gui,
                 backdrop,
                 pack: None,
+                closing: Default::default(),
                 pack_scene: Default::default(),
                 ui,
                 ui_pool,
@@ -361,15 +364,20 @@ impl Renderer {
     }
 
     /// 换光影包；`None` 是关掉，回到内置光影。出错时原来的不动。
-    pub fn set_pack(&mut self, source: Option<pack::PackSource>) -> Result<(), vk::Result> {
+    pub fn set_pack(&mut self, source: Option<(pack::PackSource, pack::Programs)>) -> Result<(), vk::Result> {
         unsafe { self.gpu.device.device_wait_idle()? };
-        let new = source.map(|s| pack::PackRenderer::new(&self.gpu, &self.terrain, self.mobs.parts(), self.models.parts(), s)).transpose()?;
+        let new = source.map(|(s, p)| pack::PackRenderer::new(&self.gpu, &self.terrain, self.mobs.parts(), self.models.parts(), s, p)).transpose()?;
         if let Some(mut old) = std::mem::replace(&mut self.pack, new.map(Box::new)) {
             old.destroy(&self.gpu);
         }
         self.terrain.extra_depth_usage = if self.pack.is_some() { vk::ImageUsageFlags::TRANSFER_SRC } else { vk::ImageUsageFlags::empty() };
         self.terrain.resize(&self.gpu, self.swapchain.extent)?;
         self.rebuild_targets()
+    }
+
+    /// 在别的线程上建光影包的管线用。
+    pub fn pack_builder(&self) -> pack::Builder {
+        pack::Builder { device: self.gpu.device.clone(), terrain: self.terrain.set_layout(), closing: self.closing.clone() }
     }
 
     pub fn pack_name(&self) -> Option<&str> {
@@ -751,6 +759,11 @@ pub fn hand_front(proj: glam::Mat4) -> glam::Mat4 {
 
 impl Drop for Renderer {
     fn drop(&mut self) {
+        // 后台还在建光影包的管线：叫停，等它把设备放开（正在编的那一条编完才停得下）
+        self.closing.store(true, std::sync::atomic::Ordering::Relaxed);
+        while std::sync::Arc::strong_count(&self.closing) > 1 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         unsafe {
             let dev = &self.gpu.device;
             let _ = dev.device_wait_idle();

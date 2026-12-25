@@ -6,7 +6,10 @@ use shaderpack::pixels::Pixels;
 use shaderpack::{BlockState, CacheStatus, Env, Pack, RenderLayer, Source, Texture, TextureDim};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, SendError, TryRecvError, channel};
+use std::time::{Duration, Instant};
 use world::BlockId;
 use world::visual::Look;
 
@@ -18,6 +21,10 @@ pub fn dir() -> PathBuf {
     crate::paths::root().join("run").join("shaderpacks")
 }
 
+fn cache() -> PathBuf {
+    crate::paths::root().join("run").join("cache").join("shaderpack")
+}
+
 /// 现有的包，按名字排。
 pub fn list() -> Vec<String> {
     let ok = |p: &std::path::Path| p.join("shaders").is_dir() || p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
@@ -27,7 +34,7 @@ pub fn list() -> Vec<String> {
 }
 
 /// 读一个包、翻译、排好一帧。`screen` 只用来查"几个目标一样大"。
-pub fn load(name: &str, gpu: &str, screen: [u32; 2]) -> Result<PackSource, String> {
+fn load(name: &str, gpu: &str, screen: [u32; 2]) -> Result<PackSource, String> {
     let start = Instant::now();
     let source = Source::open(&dir().join(name)).map_err(|e| e.0)?;
     // 选项文件和包放在一起，名字是包名加 .txt（Iris 的写法）
@@ -40,7 +47,7 @@ pub fn load(name: &str, gpu: &str, screen: [u32; 2]) -> Result<PackSource, Strin
     let env = Env { vendor: gpu.into(), renderer: gpu.trim_start_matches("NVIDIA ").into(), distant_horizons: false, ..Env::default() };
     let pack = Pack::load(&source, &changed, &env).map_err(|e| e.0)?;
     let set = pack.dimension("minecraft:overworld").ok_or("包里没有主世界能用的程序")?;
-    let (translated, status) = shaderpack::translate_cached(&pack, &crate::paths::root().join("run").join("cache").join("shaderpack"));
+    let (translated, status) = shaderpack::translate_cached(&pack, &cache());
     let plan = shaderpack::plan::plan(&pack, set, &translated, screen).map_err(|e| e.0)?;
     for w in pack.warnings.iter().chain(&plan.notes) {
         println!("光影包 {name}：{w}");
@@ -167,5 +174,149 @@ pub fn clock(scene: &mut Scene) {
         scene.date = [y, m, d];
         scene.time = [h, min, s];
         scene.year = [past, days.iter().sum::<i32>() * 86400 - past];
+    }
+}
+
+type Built = Result<(PackSource, gfx::pack::Programs), String>;
+
+struct Job {
+    name: String,
+    stop: Arc<AtomicBool>,
+    rx: Receiver<Option<Built>>,
+    device: gfx::pack::Builder,
+}
+
+impl Job {
+    /// 叫停，等它放开显卡；做好了没人要的销毁掉。
+    fn cancel(self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Ok(Some(Ok((_, p)))) = self.rx.recv() {
+            self.device.discard(&p);
+        }
+    }
+}
+
+/// 后台读包、翻译、建管线，好了再换（design.md D6）。
+#[derive(Default)]
+pub struct Loader {
+    /// 想用的，和什么时候选的
+    want: Option<(Option<String>, Instant)>,
+    job: Option<Job>,
+    /// 叫停了还没停下的
+    stopping: Vec<std::thread::JoinHandle<()>>,
+}
+
+/// 选了以后等这么久没再改才开始：设置里是一下一下换的，路过的包不编。
+const SETTLE: Duration = Duration::from_millis(600);
+
+impl Loader {
+    pub fn choose(&mut self, name: Option<String>) {
+        self.want = Some((name, Instant::now()));
+    }
+
+    /// 每帧叫一次。返回真就是换了，网格要重做。`wait`：等它做完（自动测试，截图里必须已经是这个包）。
+    pub fn poll(&mut self, r: &mut gfx::Renderer, wait: bool) -> bool {
+        self.stopping.retain(|t| !t.is_finished());
+        if let Some((name, _)) = self.want.take_if(|w| wait || w.1.elapsed() >= SETTLE) {
+            if let Some(old) = self.job.take() {
+                self.stopping.push(std::thread::spawn(move || old.cancel()));
+            }
+            match name {
+                Some(name) => self.job = Some(start(name, r)),
+                None => return r.pack_name().is_some() && switch(r, None),
+            }
+        }
+        let Some(job) = &self.job else { return false };
+        let got = if wait {
+            job.rx.recv().unwrap_or(None)
+        } else {
+            match job.rx.try_recv() {
+                Err(TryRecvError::Empty) => return false,
+                x => x.unwrap_or(None),
+            }
+        };
+        let name = self.job.take().map(|j| j.name).unwrap_or_default();
+        match got.unwrap_or_else(|| Err("后台线程没有给出结果".into())) {
+            Ok(new) => switch(r, Some(new)),
+            Err(e) => {
+                println!("光影包 {name} 用不了，改用内置的画法：{e}");
+                r.pack_name().is_some() && switch(r, None)
+            }
+        }
+    }
+
+    /// 退出、换渲染器之前叫：把后台的停掉。
+    pub fn close(&mut self) {
+        self.want = None;
+        self.job.take().into_iter().for_each(Job::cancel);
+        for t in self.stopping.drain(..) {
+            let _ = t.join();
+        }
+    }
+}
+
+fn switch(r: &mut gfx::Renderer, new: Option<(PackSource, gfx::pack::Programs)>) -> bool {
+    let start = Instant::now();
+    let on = match r.set_pack(new) {
+        Ok(()) => r.pack_name().is_some(),
+        Err(e) => {
+            println!("光影包换不上，改用内置的画法：{e}");
+            if let Err(e) = r.set_pack(None) {
+                println!("内置的画法也换不回来：{e}");
+            }
+            false
+        }
+    };
+    println!("{}，换上用了 {} 毫秒", r.pack_name().map_or("光影包关了".into(), |n| format!("光影包 {n} 换上了")), start.elapsed().as_millis());
+    let changed = world::mesh::split() != on;
+    world::mesh::set_split(on);
+    changed
+}
+
+fn start(name: String, r: &gfx::Renderer) -> Job {
+    let (tx, rx) = channel();
+    let stop = Arc::new(AtomicBool::new(false));
+    let device = r.pack_builder();
+    let (gpu, size) = (r.gpu_name().to_string(), r.extent());
+    let (n, s, d) = (name.clone(), stop.clone(), device.clone());
+    // 源码是包给的，解析会递归，栈和翻译的线程给得一样大（只占地址）
+    let spawned = std::thread::Builder::new().name("光影包".into()).stack_size(256 << 20).spawn(move || {
+        let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(&n, &gpu, [size.0, size.1], &d, &s)))
+            .unwrap_or_else(|_| Some(Err("读包的代码崩了".into())));
+        // 没人收了就自己销毁
+        if let Err(SendError(Some(Ok((_, p))))) = tx.send(made) {
+            d.discard(&p);
+        }
+    });
+    if let Err(e) = spawned {
+        println!("光影包 {name}：开不了后台线程：{e}");
+    }
+    Job { name, stop, rx, device }
+}
+
+/// `None` 是中途叫停了。
+fn build(name: &str, gpu: &str, screen: [u32; 2], device: &gfx::pack::Builder, stop: &AtomicBool) -> Option<Built> {
+    let source = match load(name, gpu, screen) {
+        Ok(s) => s,
+        Err(e) => return Some(Err(e)),
+    };
+    let start = Instant::now();
+    let safe: String = name.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
+    let file = cache().join(format!("{safe}.vkcache"));
+    let old = shaderpack::cache::load_blob(&file);
+    // 留一半核给游戏
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get() / 2);
+    match device.build(&source, &old, threads, stop) {
+        Ok(Some((p, new))) => {
+            println!("光影包 {name}：管线建好了，{} 毫秒（{}）", start.elapsed().as_millis(), if old.is_empty() { "没有缓存" } else { "有缓存" });
+            if new != old
+                && let Err(e) = shaderpack::cache::store_blob(&file, &new)
+            {
+                println!("光影包 {name}：管线缓存没存上：{e}");
+            }
+            Some(Ok((source, p)))
+        }
+        Ok(None) => None,
+        Err(e) => Some(Err(format!("建管线失败：{e}"))),
     }
 }

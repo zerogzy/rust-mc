@@ -391,6 +391,7 @@ struct App {
     options: Options,
     /// 基准、自测、屏幕外运行：不读写设置和存档、不限帧、不自动暂停。
     automated: bool,
+    packs: shaderpacks::Loader,
     pools: Arc<jobs::Pools>,
     /// 现在的视距和远景级数（设置里的，命令行可以盖过）。
     view: i32,
@@ -604,6 +605,9 @@ impl App {
             self.fetch_ahead(pos, d);
         }
         self.streamer.set_forced(self.camera.lv.forced_columns());
+        if self.renderer.as_mut().is_some_and(|r| self.packs.poll(r, false)) {
+            self.streamer.remesh();
+        }
         self.streamer.update(cam_col, speed);
         self.streamer.far_tops(if self.lod_levels > 0 { self.lod_reach() as i32 } else { 0 });
         self.move_light_window();
@@ -4844,6 +4848,10 @@ impl App {
 
         self.page_shot();
         let Some(renderer) = self.renderer.as_mut() else { return };
+        // 在菜单里也接着编光影包（在世界里的在 stream 那边换）
+        if scene.is_none() && self.packs.poll(renderer, false) {
+            self.streamer.remesh();
+        }
         // 光影面板。
         let ui = match (self.panel_open, self.egui_state.as_mut(), self.window.as_ref()) {
             (true, Some(state), Some(window)) => {
@@ -5373,6 +5381,7 @@ impl App {
             }
             Opt::Volume(_) => self.fx.sounds.set_volumes(&self.options),
             Opt::SoundDevice => self.fx.sounds.open_device(&self.options),
+            Opt::ShaderPack => self.packs.choose(self.options.shader_pack.clone()),
             Opt::ModelPart(_) => player_model::OUTER_LAYERS.store(self.options.model_mask(), std::sync::atomic::Ordering::Relaxed),
             _ => self.camera.apply_options(&self.options),
         }
@@ -6821,13 +6830,11 @@ impl ApplicationHandler for App {
                         eprintln!("光影模块 {} 编译出错：\n{e}", m.file);
                     }
                 }
-                if let Some(name) = &self.args.shaderpack {
-                    let (w, h) = r.extent();
-                    let done = shaderpacks::load(name, r.gpu_name(), [w, h]).and_then(|s| r.set_pack(Some(s)).map_err(|e| format!("建管线失败：{e}")));
-                    match done {
-                        // 世界还没开始加载，网格从头就照光影包要的做
-                        Ok(()) => world::mesh::set_split(true),
-                        Err(e) => eprintln!("光影包 {name} 用不了：{e}"),
+                if let Some(name) = self.args.shaderpack.clone().or_else(|| self.options.shader_pack.clone()) {
+                    self.packs.choose(Some(name));
+                    // 自动测试等它编好再开始；世界还没加载，网格从头就照光影包要的做
+                    if self.automated {
+                        self.packs.poll(&mut r, true);
                     }
                 }
                 panel::install_cjk_font(&self.egui_ctx);
@@ -7024,6 +7031,7 @@ impl ApplicationHandler for App {
         {
             save_last_preset(&paths::presets(), self.automated, self.args.preset.as_deref(), &s);
         }
+        self.packs.close();
         self.renderer = None;
         self.window = None;
     }
@@ -7550,6 +7558,7 @@ fn main() {
         args,
         options,
         automated,
+        packs: Default::default(),
         pools,
         view,
         lod_levels,

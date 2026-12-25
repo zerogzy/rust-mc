@@ -6,6 +6,7 @@
 mod atlas;
 mod build;
 mod entity;
+mod programs;
 mod shadow;
 mod sky;
 
@@ -13,7 +14,9 @@ use crate::context::Gpu;
 use crate::mem::{Buffer, Image, Location, immediate};
 use crate::terrain::{DEPTH_FORMAT, FrameInput, Terrain};
 use ash::vk;
-use build::{ADD, Color, Filter, Format, Program, R, Recipe, TRANSLUCENT, Texture, Vertices, barrier, transition};
+use build::{ADD, Color, Filter, Program, R, TRANSLUCENT, Texture, barrier, transition};
+pub use programs::{Builder, Programs};
+use programs::Draw;
 use glam::Mat4;
 use shaderpack::directives::buffer_index;
 use shaderpack::pixels::Pixels;
@@ -101,13 +104,6 @@ struct FullPass {
     program: Program,
 }
 
-struct Draw {
-    program: Program,
-    writes: Vec<u32>,
-    /// 传给 alpha 测试的参考值
-    alpha: f32,
-}
-
 /// 跟着窗口大小走的。
 struct Sized {
     color: BTreeMap<u32, [Color; 2]>,
@@ -140,12 +136,7 @@ struct Blit {
 pub struct PackRenderer {
     source: PackSource,
     /// begin、shadowcomp、prepare、deferred、composite、final，依次接在一起
-    passes: Vec<FullPass>,
-    /// 每个阶段在 `passes` 里到哪里为止
-    ends: [usize; 6],
-    geometry: BTreeMap<Geometry, Draw>,
-    /// 和 [`sky::KINDS`] 对应
-    sky_draws: Vec<Option<Draw>>,
+    built: Programs,
     /// 顶点缓冲和按多远的视距做的
     sky: Option<(sky::Sky, Buffer, f32)>,
     celestial: Texture,
@@ -153,7 +144,6 @@ pub struct PackRenderer {
     /// 引擎的皮肤是 sRGB 格式，读出来是线性的；光影包要原来的数值，各抄一份
     skins: BTreeMap<entity::Skin, Image>,
     overlay: Texture,
-    layouts: [vk::DescriptorSetLayout; 3],
     pool: vk::DescriptorPool,
     frame_sets: [vk::DescriptorSet; FRAMES],
     table_set: vk::DescriptorSet,
@@ -223,7 +213,8 @@ enum For<'a> {
 }
 
 impl PackRenderer {
-    pub fn new(gpu: &Gpu, terrain: &Terrain, mobs: Parts, models: Parts, mut source: PackSource) -> R<PackRenderer> {
+    /// `built` 是照同一个 `source` 建的（[`Builder::build`]）。
+    pub fn new(gpu: &Gpu, terrain: &Terrain, mobs: Parts, models: Parts, mut source: PackSource, built: Programs) -> R<PackRenderer> {
         use vk::BufferUsageFlags as U;
         use vk::DescriptorType as T;
         let dev = &gpu.device;
@@ -248,14 +239,7 @@ impl PackRenderer {
         })?;
         staging.destroy(gpu);
 
-        let set_layout = |list: &[(u32, T)]| {
-            let b: Vec<_> = list
-                .iter()
-                .map(|&(b, t)| vk::DescriptorSetLayoutBinding::default().binding(b).descriptor_type(t).descriptor_count(1).stage_flags(vk::ShaderStageFlags::ALL_GRAPHICS))
-                .collect();
-            unsafe { dev.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(&b), None) }
-        };
-        let layouts = [set_layout(&[(0, T::UNIFORM_BUFFER), (1, T::UNIFORM_BUFFER_DYNAMIC)])?, terrain.set_layout(), set_layout(&[(0, T::STORAGE_BUFFER)])?];
+        let layouts = built.layouts;
         let n = FRAMES as u32;
         let size = |ty, descriptor_count| vk::DescriptorPoolSize { ty, descriptor_count };
         let sizes = [size(T::UNIFORM_BUFFER, n), size(T::UNIFORM_BUFFER_DYNAMIC, n), size(T::STORAGE_BUFFER, 1)];
@@ -274,120 +258,9 @@ impl PackRenderer {
         let t = info(&table, 0, vk::WHOLE_SIZE);
         unsafe { dev.update_descriptor_sets(&[vk::WriteDescriptorSet::default().dst_set(sets[FRAMES]).dst_binding(0).descriptor_type(T::STORAGE_BUFFER).buffer_info(&t)], &[]) };
 
-        // 全屏程序
-        let cache = unsafe { dev.create_pipeline_cache(&vk::PipelineCacheCreateInfo::default(), None)? };
-        let quad_layout = [("iris_Position", vk::Format::R32G32B32_SFLOAT, 0), ("iris_UV0", vk::Format::R32G32_SFLOAT, 12)];
-        let formats: BTreeMap<u32, Format> = plan.targets.iter().map(|(n, t)| (*n, build::format(&t.format))).collect();
-        let shadow_formats: BTreeMap<u32, Format> = plan.shadow_targets.iter().map(|(n, t)| (*n, build::format(&t.format))).collect();
-        let mut passes = Vec::new();
-        let mut ends = [0; 6];
-        let last: Vec<Pass> = plan.last.iter().cloned().collect();
-        for (k, stage) in [&plan.begin, &plan.shadowcomp, &plan.prepare, &plan.deferred, &plan.composite, &last].into_iter().enumerate() {
-            let formats = if k == 1 { &shadow_formats } else { &formats };
-            for pass in stage {
-                let mut targets: Vec<_> = pass
-                    .writes
-                    .iter()
-                    .map(|w| (formats[&w.target], pass.buffer_blend.get(&w.target).copied().or(pass.blend).flatten()))
-                    .collect();
-                if k == 5 {
-                    targets = vec![(build::format("RGBA8"), pass.blend.flatten())];
-                }
-                let recipe = Recipe {
-                    program: compiled(&source.translated, &pass.program),
-                    vertices: Vertices::Buffer(20, &quad_layout),
-                    layouts,
-                    targets,
-                    depth: None,
-                    cull: vk::CullModeFlags::NONE,
-                };
-                passes.push(FullPass { pass: pass.clone(), program: Program::new(gpu, cache, &recipe)? });
-            }
-            ends[k] = passes.len();
-        }
-
-        // 几何体
-        let mut geometry = BTreeMap::new();
-        for (&g, path) in &plan.geometry {
-            use Geometry::*;
-            // 还没接的几何体不建管线
-            if matches!(g, SkyBasic | SkyTextured | Clouds | Line | Basic | DamagedBlock | DhTerrain | DhWater | DhShadow) || g.is_shadow() && !plan.shadow {
-                continue;
-            }
-            let pulled = matches!(g, TerrainSolid | TerrainCutout | Water | ShadowSolid | ShadowCutout | ShadowWater);
-            let water = matches!(g, Water | ShadowWater);
-            let blended = water || matches!(g, BlockTranslucent | EntitiesTranslucent | HandWater | ParticlesTranslucent | Weather);
-            let program = compiled(&source.translated, path);
-            let vertices = match &program.terrain {
-                _ if !pulled => Vertices::Buffer(entity::STRIDE, &entity::LAYOUT),
-                Some(Ok(pull)) => Vertices::Pull(pull),
-                _ => continue,
-            };
-            let name = stem(path);
-            let writes = source.draw_buffers(path);
-            let props = &source.properties;
-            let default = blended.then_some(TRANSLUCENT);
-            let each = props.buffer_blend.get(name);
-            let blend = |n: &u32| -> Option<BlendMode> {
-                each.and_then(|e| e.get(n)).copied().unwrap_or_else(|| props.blend.get(name).copied().unwrap_or(default))
-            };
-            let recipe = Recipe {
-                program,
-                vertices,
-                layouts,
-                targets: writes.iter().map(|n| (if g.is_shadow() { shadow_formats[n] } else { formats[n] }, blend(n))).collect(),
-                depth: Some(true),
-                // 阴影不剔除背面，和 Iris 一样
-                cull: if water || !pulled || g.is_shadow() { vk::CullModeFlags::NONE } else { vk::CullModeFlags::BACK },
-            };
-            let alpha = props.alpha_test.get(name).map_or(
-                match g {
-                    // 参考值取负数，"大于"总成立
-                    TerrainSolid | ShadowSolid => -1.0,
-                    TerrainCutout | ShadowCutout => 0.5,
-                    Water | ShadowWater => 0.0001,
-                    _ => 0.1,
-                },
-                |a| a.reference,
-            );
-            geometry.insert(g, Draw { program: Program::new(gpu, cache, &recipe)?, writes, alpha });
-        }
-        // 天空：一个程序按混合方式分几条管线
-        let sky_layout = [("iris_Position", vk::Format::R32G32B32_SFLOAT, 0), ("iris_Color", vk::Format::R32G32B32A32_SFLOAT, 12), ("iris_UV0", vk::Format::R32G32_SFLOAT, 28)];
-        let mut sky_draws = Vec::new();
-        for kind in sky::KINDS {
-            let (g, default) = match kind {
-                sky::Kind::Plain => (Geometry::SkyBasic, None),
-                sky::Kind::Sunset => (Geometry::SkyBasic, Some(TRANSLUCENT)),
-                sky::Kind::Stars => (Geometry::SkyBasic, Some(ADD)),
-                sky::Kind::Celestial => (Geometry::SkyTextured, Some(ADD)),
-            };
-            let Some(path) = plan.geometry.get(&g) else {
-                sky_draws.push(None);
-                continue;
-            };
-            let props = &source.properties;
-            let name = stem(path);
-            let writes = source.draw_buffers(path);
-            let blend = |n: &u32| -> Option<BlendMode> {
-                props.buffer_blend.get(name).and_then(|e| e.get(n)).copied().unwrap_or_else(|| props.blend.get(name).copied().unwrap_or(default))
-            };
-            let recipe = Recipe {
-                program: compiled(&source.translated, path),
-                vertices: Vertices::Buffer(sky::STRIDE, &sky_layout),
-                layouts,
-                targets: writes.iter().map(|n| (formats[n], blend(n))).collect(),
-                depth: None,
-                cull: vk::CullModeFlags::NONE,
-            };
-            let alpha = props.alpha_test.get(name).map_or(-1.0, |a| a.reference);
-            sky_draws.push(Some(Draw { program: Program::new(gpu, cache, &recipe)?, writes, alpha }));
-        }
-        unsafe { dev.destroy_pipeline_cache(cache, None) };
-
         // 顶替用的贴图
         let mut blanks = BTreeMap::new();
-        let used = passes.iter().map(|p| &p.program).chain(geometry.values().chain(sky_draws.iter().flatten()).map(|g| &g.program)).flat_map(|p| &p.samplers);
+        let used = built.all().flat_map(|p| &p.samplers);
         for s in used {
             let (kind, format) = match s.kind {
                 SamplerKind::Int => (1, vk::Format::R8G8B8A8_SINT),
@@ -420,7 +293,7 @@ impl PackRenderer {
             })
             .collect::<R<Vec<_>>>()?;
         let peek = std::env::var("RMC_PACK_VIEW").ok().and_then(|v| {
-            let (n, at) = v.split_once('@').map_or((v.as_str(), None), |(n, p)| (n, passes.iter().position(|x| x.pass.program.ends_with(&format!("/{p}")))));
+            let (n, at) = v.split_once('@').map_or((v.as_str(), None), |(n, p)| (n, built.passes.iter().position(|x| x.pass.program.ends_with(&format!("/{p}")))));
             Some((n.parse().ok()?, at))
         });
         let overlay = Texture::new(gpu, 2, false, [16, 16, 1], rgba, &entity::overlay())?;
@@ -447,7 +320,7 @@ impl PackRenderer {
         let mut color = BTreeMap::new();
         for n in plan.shadow_targets.keys() {
             let mip = source.directives.shadow.color.get(*n as usize).is_some_and(|c| c.mipmap);
-            let make = || Color::new(gpu, [edge; 2], shadow_formats[n], mip);
+            let make = || Color::new(gpu, [edge; 2], build::format(&plan.shadow_targets[n].format), mip);
             color.insert(*n, [make()?, make()?]);
         }
         let cull = if plan.shadow { Some(shadow::Cull::new(gpu, terrain)?) } else { None };
@@ -470,17 +343,13 @@ impl PackRenderer {
 
         let blit = Blit::new(gpu, peek.is_some())?;
         Ok(PackRenderer {
-            passes,
-            ends,
-            geometry,
-            sky_draws,
+            built,
             sky: None,
             celestial,
             custom,
             entities,
             skins: BTreeMap::new(),
             overlay,
-            layouts,
             pool,
             frame_sets: std::array::from_fn(|i| sets[i]),
             table_set: sets[FRAMES],
@@ -519,7 +388,7 @@ impl PackRenderer {
         let dev = &gpu.device;
         let plan = &self.source.plan;
         let mipped: BTreeSet<u32> =
-            self.passes.iter().enumerate().filter(|(i, _)| !(self.ends[0]..self.ends[1]).contains(i)).flat_map(|(_, p)| &p.pass.mipmaps).copied().collect();
+            self.built.passes.iter().enumerate().filter(|(i, _)| !(self.built.ends[0]..self.built.ends[1]).contains(i)).flat_map(|(_, p)| &p.pass.mipmaps).copied().collect();
         let screen = [extent.width, extent.height];
         let mut color = BTreeMap::new();
         for (n, t) in &plan.targets {
@@ -537,9 +406,9 @@ impl PackRenderer {
             transition(dev, cmd, &all.chain(depths).collect::<Vec<_>>());
         })?;
 
-        let drawn = || self.geometry.values().chain(self.sky_draws.iter().flatten()).map(|g| &g.program);
-        let sets = self.passes.len() + self.geometry.len() + 2;
-        let images: usize = self.passes.iter().map(|p| &p.program).chain(drawn()).map(|p| p.samplers.len()).sum();
+        let drawn = || self.built.geometry.values().chain(self.built.sky_draws.iter().flatten()).map(|g| &g.program);
+        let sets = self.built.passes.len() + self.built.geometry.len() + 2;
+        let images: usize = self.built.passes.iter().map(|p| &p.program).chain(drawn()).map(|p| p.samplers.len()).sum();
         let size = |ty, n: usize| vk::DescriptorPoolSize { ty, descriptor_count: n as u32 + 2 };
         let sizes = [size(vk::DescriptorType::SAMPLED_IMAGE, images), size(vk::DescriptorType::SAMPLER, images)];
         let pool = unsafe { dev.create_descriptor_pool(&vk::DescriptorPoolCreateInfo::default().max_sets(sets as u32 + 1).pool_sizes(&sizes), None)? };
@@ -547,14 +416,14 @@ impl PackRenderer {
             unsafe { Ok(dev.allocate_descriptor_sets(&vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&[layout]))?[0]) }
         };
         let blit_set = make(self.blit.set_layout)?;
-        let most = self.geometry.values().map(|g| g.program.samplers.len() as u32).max().unwrap_or(0).max(1) * ENTITY_SETS;
+        let most = self.built.geometry.values().map(|g| g.program.samplers.len() as u32).max().unwrap_or(0).max(1) * ENTITY_SETS;
         let sizes = [vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: most }, vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLER, descriptor_count: most }];
         let entity_pool = unsafe { dev.create_descriptor_pool(&vk::DescriptorPoolCreateInfo::default().max_sets(ENTITY_SETS).pool_sizes(&sizes), None)? };
         let from = if plan.last.is_some() { &output } else { &color[&0][plan.copy_alt as usize] };
         let peeked = self.peek.and_then(|(n, at)| {
             // 那个程序跑完以后，正在读的是哪一张
             let alt = at.map_or(plan.swaps.contains(&n), |i| {
-                let p = &self.passes[i].pass;
+                let p = &self.built.passes[i].pass;
                 p.reads.contains(&n) != p.writes.iter().any(|w| w.target == n)
             });
             Some(&color.get(&n)?[alt as usize])
@@ -566,19 +435,19 @@ impl PackRenderer {
             unsafe { dev.update_descriptor_sets(&[w], &[]) };
         }
         let mut s = Sized { color, depth, output, pool, pass_sets: Vec::new(), geometry_sets: BTreeMap::new(), blit_set, entity_pool, entity_sets: BTreeMap::new(), extent };
-        for (i, p) in self.passes.iter().enumerate() {
+        for (i, p) in self.built.passes.iter().enumerate() {
             let set = make(p.program.set_layout)?;
-            self.fill(dev, &s, terrain, set, &p.program.samplers, For::Pass(&p.pass, (self.ends[0]..self.ends[1]).contains(&i)), None);
+            self.fill(dev, &s, terrain, set, &p.program.samplers, For::Pass(&p.pass, (self.built.ends[0]..self.built.ends[1]).contains(&i)), None);
             s.pass_sets.push(set);
         }
-        for (&g, d) in &self.geometry {
+        for (&g, d) in &self.built.geometry {
             let set = make(d.program.set_layout)?;
             self.fill(dev, &s, terrain, set, &d.program.samplers, For::Geometry(g), None);
             s.geometry_sets.insert(g, set);
         }
         // 同一个程序的几条管线布局一样，共用一份
         for (g, k) in [(Geometry::SkyBasic, 0), (Geometry::SkyTextured, 3)] {
-            if let Some(d) = &self.sky_draws[k] {
+            if let Some(d) = &self.built.sky_draws[k] {
                 let set = make(d.program.set_layout)?;
                 self.fill(dev, &s, terrain, set, &d.program.samplers, For::Geometry(g), None);
                 s.geometry_sets.insert(g, set);
@@ -765,7 +634,7 @@ impl PackRenderer {
         let depth_view = terrain.depth_view();
         // 开始渲染、绑好一种几何体的管线，画完收尾
         let swap = |g: Geometry, stage: i32, wipe: bool, set: vk::DescriptorSet, draw: &dyn Fn()| {
-            let Some(d) = self.geometry.get(&g) else {
+            let Some(d) = self.built.geometry.get(&g) else {
                 // 没有程序也要把深度清掉
                 if wipe {
                     self.begin(dev, cmd, &[], Some((depth_view, Some(0.0))), s.extent);
@@ -859,7 +728,7 @@ impl PackRenderer {
             if s.entity_sets.contains_key(&key) || s.entity_sets.len() >= ENTITY_SETS as usize {
                 return Ok(());
             }
-            let Some(d) = self.geometry.get(&b.geometry) else { return Ok(()) };
+            let Some(d) = self.built.geometry.get(&b.geometry) else { return Ok(()) };
             let from = match b.skin {
                 Skin::Player => others.entities.map(|e| e.skin()),
                 Skin::Mobs => {
@@ -908,7 +777,7 @@ impl PackRenderer {
         let plan = &self.source.plan;
         for &g in kinds {
             let list: Vec<_> = batches.iter().filter_map(|b| Some((b, *s.entity_sets.get(&(g, b.skin)).filter(|_| b.geometry == g)?))).collect();
-            let Some(d) = self.geometry.get(&g).filter(|_| !list.is_empty()) else { continue };
+            let Some(d) = self.built.geometry.get(&g).filter(|_| !list.is_empty()) else { continue };
             let shadow = g.is_shadow();
             let late = matches!(g, BlockTranslucent | EntitiesTranslucent | HandWater | ParticlesTranslucent | Weather);
             let flipped = if late { &plan.translucent } else { &plan.opaque };
@@ -942,7 +811,7 @@ impl PackRenderer {
 
     /// 天空的顶点缓冲，视距变了重做。
     fn sky_buffer(&mut self, gpu: &Gpu, far: f32) {
-        if self.sky.as_ref().is_some_and(|s| s.2 == far) || self.sky_draws.iter().all(|d| d.is_none()) {
+        if self.sky.as_ref().is_some_and(|s| s.2 == far) || self.built.sky_draws.iter().all(|d| d.is_none()) {
             return;
         }
         let sky = sky::build(far, &self.source.stars);
@@ -965,7 +834,7 @@ impl PackRenderer {
     fn draw_sky(&self, dev: &ash::Device, cmd: vk::CommandBuffer, frame: usize, s: &Sized, items: &[sky::Item], first: u64) {
         let Some((_, buffer, _)) = &self.sky else { return };
         for (i, item) in items.iter().enumerate() {
-            let Some(d) = &self.sky_draws[item.kind as usize] else { continue };
+            let Some(d) = &self.built.sky_draws[item.kind as usize] else { continue };
             let g = if item.kind == sky::Kind::Celestial { Geometry::SkyTextured } else { Geometry::SkyBasic };
             let transform = SKY_TRANSFORM + first + i as u64;
             let block = transform_block(item.view, self.source.values.matrices().projection, Mat4::IDENTITY, item.color);
@@ -1003,7 +872,7 @@ impl PackRenderer {
         self.begin(dev, cmd, &[], Some((self.shadow.depth[0].view, Some(1.0))), extent);
         unsafe { dev.cmd_end_rendering(cmd) };
         let draw = |g: Geometry, stage: i32, set: vk::DescriptorSet, draw: &dyn Fn()| {
-            let Some(p) = self.geometry.get(&g) else { return };
+            let Some(p) = self.built.geometry.get(&g) else { return };
             let views: Vec<_> = p.writes.iter().map(|n| self.shadow.color[n][0].write()).collect();
             self.begin(dev, cmd, &views, Some((self.shadow.depth[0].view, None)), extent);
             self.bind(dev, cmd, frame, &p.program, s.geometry_sets[&g], 1, Some(set));
@@ -1087,12 +956,12 @@ impl PackRenderer {
 
     /// 跑一个阶段的全部全屏程序；`k` 是在 [`PackRenderer::ends`] 里的下标。
     fn stage(&self, dev: &ash::Device, cmd: vk::CommandBuffer, frame: usize, s: &Sized, k: usize) {
-        let from = if k == 0 { 0 } else { self.ends[k - 1] };
-        for i in from..self.ends[k] {
+        let from = if k == 0 { 0 } else { self.built.ends[k - 1] };
+        for i in from..self.built.ends[k] {
             if self.peek.is_some_and(|(_, at)| at.is_some_and(|at| i > at)) {
                 return;
             }
-            let p = &self.passes[i];
+            let p = &self.built.passes[i];
             let color = if k == 1 { &self.shadow.color } else { &s.color };
             for n in &p.pass.mipmaps {
                 if let Some(c) = color.get(n) {
@@ -1173,7 +1042,7 @@ impl PackRenderer {
         if let Some(s) = self.sized.take() {
             s.destroy(gpu);
         }
-        self.passes.iter().map(|p| &p.program).chain(self.geometry.values().chain(self.sky_draws.iter().flatten()).map(|g| &g.program)).for_each(|p| p.destroy(gpu));
+        self.built.destroy(&gpu.device);
         if let Some((_, b, _)) = self.sky.take() {
             b.destroy(gpu);
         }
@@ -1196,8 +1065,6 @@ impl PackRenderer {
             let dev = &gpu.device;
             self.samplers.values().for_each(|s| dev.destroy_sampler(*s, None));
             dev.destroy_descriptor_pool(self.pool, None);
-            dev.destroy_descriptor_set_layout(self.layouts[0], None);
-            dev.destroy_descriptor_set_layout(self.layouts[2], None);
             dev.destroy_pipeline(self.blit.pipeline, None);
             dev.destroy_pipeline_layout(self.blit.layout, None);
             dev.destroy_descriptor_set_layout(self.blit.set_layout, None);

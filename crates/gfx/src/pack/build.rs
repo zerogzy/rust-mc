@@ -339,8 +339,7 @@ fn attribute_format(ty: &str) -> vk::Format {
 }
 
 impl Program {
-    pub fn new(gpu: &Gpu, cache: vk::PipelineCache, r: &Recipe) -> R<Program> {
-        let dev = &gpu.device;
+    pub fn new(dev: &ash::Device, cache: vk::PipelineCache, r: &Recipe) -> R<Program> {
         let m = &r.program.manifest;
         let bindings: Vec<_> = m
             .samplers
@@ -428,11 +427,11 @@ impl Program {
         }
     }
 
-    pub fn destroy(&self, gpu: &Gpu) {
+    pub fn destroy(&self, dev: &ash::Device) {
         unsafe {
-            gpu.device.destroy_pipeline(self.pipeline, None);
-            gpu.device.destroy_pipeline_layout(self.layout, None);
-            gpu.device.destroy_descriptor_set_layout(self.set_layout, None);
+            dev.destroy_pipeline(self.pipeline, None);
+            dev.destroy_pipeline_layout(self.layout, None);
+            dev.destroy_descriptor_set_layout(self.set_layout, None);
         }
     }
 }
