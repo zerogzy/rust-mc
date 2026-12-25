@@ -17,6 +17,8 @@ pub const MAX_SLOTS: u32 = 196_608;
 pub const BUCKETS: usize = 9;
 /// 每遍的绘制命令分几份（见 cull.wgsl）：前面的是实心面，从近到远；最后一份要挖洞。
 const LISTS: u32 = 5;
+/// 选了光影包时，远景的在第一遍的这一份里（cull.wgsl 的 FAR）。
+const FAR: u64 = 3;
 /// 每份最多多少条。
 pub const MAX_DRAWS: u32 = 200_000;
 /// 面缓冲容量：5600 万个面（448 MB）。视距 32 + 7 级远景要 4400 万。
@@ -80,8 +82,25 @@ pub const NORMAL_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 /// G-buffer 第三张：r 天空光，g 方块光，b 环境光遮蔽（都已平滑），a = 1。
 pub const LIGHT_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 
-/// 光影包画地形：收 (镂空的、清不清深度、地形的描述符集、画)，自己开始渲染、绑管线，中间调用"画"。
-pub type Swap<'a> = &'a dyn Fn(bool, bool, vk::DescriptorSet, &dyn Fn());
+/// 光影包画地形：收 (哪一部分、清不清深度、地形的描述符集、画)，自己开始渲染、绑管线，中间调用"画"。
+pub type Swap<'a> = &'a dyn Fn(Part, bool, vk::DescriptorSet, &dyn Fn());
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Part {
+    /// 远景，有自己的深度图，最先画
+    Distant,
+    Solid,
+    Cutout,
+    Glass,
+}
+
+/// 光影包怎么换掉地形的画法。
+#[derive(Clone, Copy)]
+pub struct Take<'a> {
+    pub draw: Swap<'a>,
+    /// 包的投影（OpenGL 的深度范围）：遮挡剔除要拿同样的深度比
+    pub projection: Mat4,
+}
 
 /// 一个区段的网格（来自世界线程）。
 pub struct TerrainMesh {
@@ -1103,7 +1122,7 @@ impl Terrain {
             self.glass_faces.write(frame as u64 * MAX_GLASS * 8, bytes);
         }
         if let Some(s) = swap {
-            return s(true, false, self.glass_sets[frame], &|| self.draw_glass_sections(dev, cmd, frame, input, n));
+            return s(Part::Glass, false, self.glass_sets[frame], &|| self.draw_glass_sections(dev, cmd, frame, input, n));
         }
         unsafe {
             dev.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, self.draw_glass);
@@ -1134,6 +1153,18 @@ impl Terrain {
         }
     }
 
+    /// 光影包再画一次远景（水在 deferred 以后）。用 record_frame 出的绘制命令。
+    pub fn record_distant(&self, dev: &ash::Device, cmd: vk::CommandBuffer, frame: usize, swap: Swap) {
+        swap(Part::Distant, false, self.sets[frame], &|| self.draw_list(dev, cmd, FAR));
+    }
+
+    fn draw_list(&self, dev: &ash::Device, cmd: vk::CommandBuffer, list: u64) {
+        unsafe {
+            dev.cmd_bind_index_buffer(cmd, self.index.handle, 0, vk::IndexType::UINT32);
+            dev.cmd_draw_indexed_indirect_count(cmd, self.draws.handle, list * MAX_DRAWS as u64 * 20, self.counters.handle, list * 4, MAX_DRAWS, 20);
+        }
+    }
+
     pub fn depth_view(&self) -> vk::ImageView {
         self.size.as_ref().map(|s| s.depth.view).unwrap_or_default()
     }
@@ -1156,11 +1187,12 @@ impl Terrain {
         color_view: (vk::ImageView, vk::ImageView, vk::ImageView),
         extent: vk::Extent2D,
         input: &FrameInput,
-        swap: Option<Swap>,
+        take: Option<Take>,
         mark: impl Fn(u32),
     ) {
         profile::zone!("terrain_record");
         let size = self.size.as_ref().expect("先调用 resize");
+        let swap = take.map(|t| t.draw);
         let aspect = extent.width as f32 / extent.height.max(1) as f32;
 
         // 帧参数。
@@ -1174,7 +1206,7 @@ impl Terrain {
         let occlusion = input.occlusion && input.cull_camera.is_none();
         let u = FrameUniform {
             view_proj: vp.to_cols_array(),
-            cull_view_proj: cull_vp.to_cols_array(),
+            cull_view_proj: take.map_or(cull_vp, |t| with_depth_of(cull_vp, t.projection)).to_cols_array(),
             planes,
             cam_block: cam.block.extend(input.min_y).to_array(),
             cam_frac: cam.frac.extend(0.0).to_array(),
@@ -1322,11 +1354,14 @@ impl Terrain {
         let last = LISTS as u64 - 1;
         if let Some(s) = swap {
             let index = || unsafe { dev.cmd_bind_index_buffer(cmd, self.index.handle, 0, vk::IndexType::UINT32) };
-            s(false, clear, set, &|| {
+            if phase == 0 {
+                s(Part::Distant, true, set, &|| self.draw_list(dev, cmd, FAR));
+            }
+            s(Part::Solid, clear, set, &|| {
                 index();
-                (0..last).for_each(draw);
+                (0..FAR).for_each(draw);
             });
-            s(true, false, set, &|| {
+            s(Part::Cutout, false, set, &|| {
                 index();
                 draw(last);
             });
@@ -1388,6 +1423,15 @@ impl Terrain {
         self.big.destroy(gpu);
         self.light.destroy(gpu);
     }
+}
+
+/// 裁剪矩阵里算深度的那一行换成 `gl`（OpenGL 的深度范围，有远平面）反过来的深度。
+/// 引擎的投影没有远平面，两种深度差一截（约 近平面 / 远平面），直接比会什么都剔不掉。
+fn with_depth_of(clip: Mat4, gl: Mat4) -> Mat4 {
+    let (a, b) = (gl.z_axis.z, gl.w_axis.z);
+    // 1 - (z/w * 0.5 + 0.5)，其中 z = a * 视图 z + b，w = -视图 z
+    let depth = clip.row(3) * 0.5 * (1.0 + a) - Vec4::new(0.0, 0.0, 0.0, 0.5 * b);
+    Mat4::from_cols(clip.row(0), clip.row(1), depth, clip.row(3)).transpose()
 }
 
 /// 从 view-proj 矩阵提取视锥平面（反向 Z、无限远，所以只用左右上下近 5 个）。

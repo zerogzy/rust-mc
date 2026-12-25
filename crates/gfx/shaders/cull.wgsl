@@ -6,6 +6,7 @@
 // 每个区段按 6 个朝向 + “一直画”“近处细节”“远处替身”三个桶分开出命令，背对相机的朝向不画，后两个二选一。
 // 绘制命令每遍分 LISTS 份：前几份是不挖洞、不用裁圈的实心面，按远近分开，从近到远画，挡住的像素不用算；
 // 最后一份是要逐像素挖洞的（斜面、镂空、细节）和跨在两级交界上的区段。
+// 选了光影包时（标志 bit2）远景的区段全在第一遍的 FAR 那份里，它们赶在近处前面画，不做遮挡剔除。
 // counters: [0..LISTS)=第一遍各份命令数 [LISTS..2×LISTS)=第二遍 [10]=第一遍面数 [11]=第二遍面数 [12]=视锥内区段 [13]=被遮挡区段
 
 struct Frame {
@@ -38,6 +39,7 @@ struct Frame {
 @group(0) @binding(6) var hiz: texture_2d<f32>;
 
 const LISTS: u32 = 5u;
+const FAR: u32 = 3u;
 
 // 物体（船）的变换，见 terrain.wgsl 的 Body。区段元数据第 14 字 = 物体编号 + 1。
 struct Body {
@@ -145,6 +147,11 @@ fn occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {
     return zmax < far - 1e-7;
 }
 
+// 光影包单独画的远景区段。
+fn apart(slot: u32) -> bool {
+    return (frame.params.z & 4u) != 0u && (metas[slot * 16u + 13u] >> 16u) != 0u;
+}
+
 fn radius(level: u32) -> f32 {
     return frame.radii[level / 4u][level % 4u];
 }
@@ -184,7 +191,12 @@ fn emit(slot: u32, phase: u32, mn: vec3<f32>, mx: vec3<f32>, whole: bool) {
     let near = detailed(mn, mx) && (metas[m + 11u] > 0u || metas[m + 12u] == 0u);
     var facing = array<bool, 9>((fmn.x < 0.0), (fmx.x > 0.0), (fmn.y < 0.0), (fmx.y > 0.0), (fmn.z < 0.0), (fmx.z > 0.0), true, near, !near);
     let gap = length(max(max(mn, -mx), vec3(0.0)));
-    let solid = select(LISTS - 1u, select(select(select(3u, 2u, gap < 900.0), 1u, gap < 256.0), 0u, gap < 72.0), whole);
+    var solid = select(LISTS - 1u, select(select(select(3u, 2u, gap < 900.0), 1u, gap < 256.0), 0u, gap < 72.0), whole);
+    let packed = (frame.params.z & 4u) != 0u;
+    let far = apart(slot);
+    if packed && solid == FAR {
+        solid = FAR - 1u;
+    }
     var off = metas[m + 3u];
     var faces = 0u;
     // 紧挨着的几桶并成一条命令；实心的（0..6）和后面的不混
@@ -200,7 +212,7 @@ fn emit(slot: u32, phase: u32, mn: vec3<f32>, mx: vec3<f32>, whole: bool) {
         }
         off += c;
         if run > 0u && (d == 5u || d == 8u || !facing[d] && c > 0u) {
-            let list = phase * LISTS + select(LISTS - 1u, solid, d < 6u);
+            let list = phase * LISTS + select(select(LISTS - 1u, solid, d < 6u), FAR, far);
             let k = atomicAdd(&counters[list], 1u);
             if k < frame.params.y {
                 let b = (list * frame.params.y + k) * 5u;
@@ -222,7 +234,7 @@ fn emit(slot: u32, phase: u32, mn: vec3<f32>, mx: vec3<f32>, whole: bool) {
 @compute @workgroup_size(64)
 fn cs_phase1(@builtin(global_invocation_id) id: vec3<u32>) {
     let slot = id.x;
-    if slot >= frame.params.x || visible[slot] == 0u || total_faces(slot) == 0u {
+    if slot >= frame.params.x || (visible[slot] == 0u && !apart(slot)) || total_faces(slot) == 0u {
         return;
     }
     var mn = rel_min(slot);
@@ -247,6 +259,10 @@ fn cs_phase2(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     if total_faces(slot) == 0u {
         visible[slot] = 0u;
+        return;
+    }
+    if apart(slot) {
+        visible[slot] = 1u;
         return;
     }
     var mn = rel_min(slot);

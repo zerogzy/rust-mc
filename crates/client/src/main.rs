@@ -2094,6 +2094,8 @@ impl App {
             fov_y: cam.fov_y,
             screen: [screen.0, screen.1],
             far: (self.view * 16) as f32,
+            dh_far: if self.lod_levels > 0 { self.lod_reach() } else { 0.0 },
+            dh_close: self.lod.gaps(),
             dt: env.dt,
             sun_angle: a[8][0],
             moon_angle: a[8][1],
@@ -5396,6 +5398,7 @@ impl App {
                 (self.view, self.lod_levels) = (self.options.render_distance, self.options.lod_levels);
                 self.streamer.set_view(self.view);
                 self.lod.configure(((self.view - 1) * 16) as f32, self.lod_levels);
+                self.packs.set_distant(self.lod_levels > 0);
             }
             Opt::Vsync => {
                 if let Some(r) = self.renderer.as_mut() {
@@ -6884,6 +6887,7 @@ impl ApplicationHandler for App {
                     }
                 }
                 if let Some(name) = self.args.shaderpack.clone().or_else(|| self.options.shader_pack.clone()) {
+                    self.packs.set_distant(self.lod_levels > 0);
                     self.packs.choose(Some(name));
                     // 自动测试等它编好再开始；世界还没加载，网格从头就照光影包要的做
                     if self.automated {

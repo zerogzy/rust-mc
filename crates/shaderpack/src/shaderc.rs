@@ -109,6 +109,7 @@ impl Shaderc {
         let kind = match stage {
             Stage::Vertex => 0,
             Stage::Fragment => 1,
+            Stage::Compute => 2,
             Stage::Geometry => 3,
             _ => return Err("没有接这个阶段".into()),
         };

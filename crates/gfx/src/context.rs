@@ -19,6 +19,8 @@ pub struct Gpu {
     /// 一个时间戳刻度是多少纳秒；`None` 表示这个队列不支持时间戳。
     pub timestamp_ns: Option<f64>,
     pub geometry_shader: bool,
+    /// 计算着色器能往全部颜色格式的图像里写
+    pub storage_formats: bool,
     pub name: String,
     pub driver: String,
 }
@@ -119,8 +121,11 @@ impl Gpu {
                 .scalar_block_layout(true);
             let mut f13 = vk::PhysicalDeviceVulkan13Features::default().dynamic_rendering(true).synchronization2(true).maintenance4(true);
             // 光影包的几何着色器；有就开
-            let geometry_shader = instance.get_physical_device_features(physical).geometry_shader == vk::TRUE;
-            let core = vk::PhysicalDeviceFeatures::default().geometry_shader(geometry_shader).multi_draw_indirect(true).draw_indirect_first_instance(true).sampler_anisotropy(true).independent_blend(true);
+            let have = instance.get_physical_device_features(physical);
+            let geometry_shader = have.geometry_shader == vk::TRUE;
+            // 光影包的计算着色器往 r11f_g11f_b10f 一类的图像里写要这个；有就开
+            let formats = have.shader_storage_image_extended_formats == vk::TRUE;
+            let core = vk::PhysicalDeviceFeatures::default().geometry_shader(geometry_shader).shader_storage_image_extended_formats(formats).multi_draw_indirect(true).draw_indirect_first_instance(true).sampler_anisotropy(true).independent_blend(true);
 
             let prio = [1.0f32];
             let qinfo = [vk::DeviceQueueCreateInfo::default().queue_family_index(queue_family).queue_priorities(&prio)];
@@ -149,6 +154,7 @@ impl Gpu {
                 swapchain_fn,
                 timestamp_ns,
                 geometry_shader,
+                storage_formats: formats,
                 name,
                 driver,
             })
