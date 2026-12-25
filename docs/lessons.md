@@ -627,3 +627,9 @@
 - 现象：feature-borders 把区块边界上被邻居树冠盖住的树去掉以后，`cargo test -p world`、`-p levelgen` 全过，本机那一半全量却失败：`crates/game/tests/scenario_vanilla_spawn.rs` 的 `jar_世界出生点和原版对得上` 报种子 8、123 不对。这个测试有一张例外表，写死了"引擎的出生点和原版差在哪"；改完以后这两个种子和原版一样了，例外表里的值就不成立了。多跑了一轮两半全量。
 - 原因：只跑了改动的两个 crate 的测试。生成结果变了，依赖生成结果的测试不只在 `world` 里：`game` 的出生点对照要读本机的 jar，CI 上不跑，`cargo test -p world` 也碰不到，只有本机全量才跑到。
 - 做法：改原版世界生成结果（地形、地物、叠法）的变更，实施那一组里就搜 `crates mods` 下所有建 `minecraft:normal` 世界的测试（搜 `minecraft:normal`、`terrain(`、`world_spawn`），连同写死了坐标、方块数、例外表的一起跑一遍：`cargo test -p game --test scenario_vanilla_spawn` 至少要跑。例外表里的条目变得和原版一样时把它拿掉（测试自己会查"和原版一样的不该列在例外里"），不改成新的值凑数。
+
+## 2026-12-26 新加的读 jar 的单元测试没对上本机清单，两半都没测到它，还把失败的 CI 报成了通过
+
+- 现象：terrain-structures 在 `levelgen/src/chunk.rs` 加了两个 `jar_` 开头的单元测试。本机那一半"全部通过"，CI 却因为没有官方 jar 失败。等 CI 用的是 `gh run watch … --exit-status | tail -4`，后台任务退出码 0，就当成通过报了，还拿了合回锁；拿锁时顺手查 `conclusion` 才发现是 `failure`。
+- 原因：清单里早有一条 `chunk::tests::jar_band`，看着像已经登记了这个文件，其实只对上名字以 `jar_band` 开头的两个。本机那一半只跑清单里的，漏登记的测试在本机不会报错，也不会出现在输出里，所以"本机全部通过"说明不了新测试跑过。退出码是管道最后一个命令 `tail` 的，不是 `gh` 的。
+- 做法：过滤串写到 `模块::tests::jar_` 为止，不写到具体测试名。加了读 jar 的测试以后，在本机全量的输出里按测试名搜一遍，确认新测试真的跑了（单元测试也要搜，不只看集成测试文件）。CI 过没过一律用 `gh run view <id> --json conclusion,headSha` 看，等 CI 的命令后面不接管道。

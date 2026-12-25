@@ -116,11 +116,91 @@ pub trait ChunkGenerator: Send + Sync {
         None
     }
 
+    /// 这一列里的结构：有结构和没结构差在哪些格子、结构带来哪些生物（openspec 变更 terrain-structures，design.md D1、D2）。
+    /// [`Self::column`] 给的是没结构的；一列第一次生成时把这里的差别当改动记下。None = 这一列碰不到结构。
+    fn structures(&self, _cx: i32, _cz: i32) -> Option<Baked> {
+        None
+    }
+
+    /// 现在启用的结构集（记进 `generated.json`）。
+    fn structure_sets(&self) -> Set {
+        Vec::new()
+    }
+
+    /// 起点在这个区块的结构，照结构集在注册表里的次序（26.3 `ChunkGenerator.createStructures`）。
+    fn structure_starts(&self, _cx: i32, _cz: i32) -> Vec<Arc<structure::StructureStart>> {
+        Vec::new()
+    }
+
+    /// 读进来的结构数据（命令要查结构、标签、模板池、模板）；不读结构的生成器没有。
+    fn structure_data(&self) -> Option<&structure::StructureData> {
+        None
+    }
+
+    /// `/locate structure`：离 `from` 最近的 `wanted` 里的结构，(结构 id, 报的位置)；最多找 `radius` 圈
+    /// （26.3 `ChunkGenerator.findNearestMapStructure`）。
+    fn locate_structure(&self, _wanted: &[&str], _from: [i32; 3], _radius: i32) -> Option<(String, [i32; 3])> {
+        None
+    }
+
+    /// `/place structure`：在 `pos` 所在的区块拼出结构 `id`。None = 拼不出来。
+    fn place_structure(&self, _id: &str, _pos: [i32; 3]) -> Option<Placed> {
+        None
+    }
+
+    /// `/place jigsaw`：从模板池 `pool` 挑中心片，名字是 `target` 的接口对到 `pos` 上，往外接 `max_depth` 层。
+    fn place_jigsaw(&self, _pool: &str, _target: &str, _max_depth: i32, _pos: [i32; 3]) -> Option<Placed> {
+        None
+    }
+
+    /// 模板没转时的尺寸；没有这个模板时 None。
+    fn template_size(&self, _id: &str) -> Option<[i32; 3]> {
+        None
+    }
+
+    /// `/place template`：`rotation` 是顺时针转几个 90°；`integrity` 小于 1 时照种子随机去掉一些方块。
+    fn place_template(&self, _id: &str, _pos: [i32; 3], _rotation: u8, _integrity: f32, _seed: i64) -> Option<Placed> {
+        None
+    }
+
+    /// 结构里没放的东西和次数：引擎没有的方块（方块名）、`list` 里的地物（`地物 <名字>`）。
+    fn structure_skipped(&self) -> Vec<(String, u64)> {
+        Vec::new()
+    }
+
     /// 出生区块（26.3 `ChunkGenerator.getOrigin`），新建世界时绕着它找世界出生点。
     /// None = 没有世界出生点，玩家从原点往外找干地（openspec 变更 vanilla-spawn，design.md D1）。
     fn origin(&self) -> Option<(i32, i32)> {
         None
     }
+}
+
+/// 一列里结构带来的东西（[`ChunkGenerator::structures`]）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Baked {
+    /// 和没结构的那一列不一样的格子：列内的位置（[`crate::height::cell`]）和有结构时的方块。
+    pub blocks: Vec<(u32, crate::BlockId)>,
+    pub mobs: Vec<Mob>,
+}
+
+/// 命令要放进世界的一个结构（[`ChunkGenerator::place_structure`] 等）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Placed {
+    /// 占的范围，两头都含；放之前这个范围里的区块都要加载着。
+    pub min: [i32; 3],
+    pub max: [i32; 3],
+    /// 世界坐标，照放的先后（后面的盖前面的）。
+    pub blocks: Vec<([i32; 3], crate::BlockId)>,
+    pub mobs: Vec<Mob>,
+}
+
+/// 结构模板里的一个实体。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mob {
+    /// 原版的实体 id，比如 `minecraft:cat`。
+    pub id: String,
+    /// 世界坐标。
+    pub pos: [f64; 3],
 }
 
 /// 生成器的下载情况（[`ChunkGenerator::loading`]）。
@@ -193,6 +273,9 @@ pub struct GeneratorContext<'a> {
     pub table: Option<Arc<crate::worldgen::Table>>,
     /// 模组 jar 里的群系标签。[`Registry::create`] 会换成注册表里的。
     pub biome_tags: &'a Tags,
+    /// 数据包和模组 jar（目录、zip、jar），次序是加载的次序，后面的盖掉前面的。原版地形从里面读拼图式结构
+    /// （openspec 变更 terrain-structures，design.md D9）；空的就什么都不读。
+    pub packs: &'a [std::path::PathBuf],
 }
 
 /// 造一个生成器。失败时说明原因，世界就打不开。

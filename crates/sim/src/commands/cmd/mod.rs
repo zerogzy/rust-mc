@@ -7,6 +7,7 @@ mod output;
 mod player;
 pub(super) mod random;
 mod scoreboard;
+mod structure;
 mod tag;
 mod time;
 mod world;
@@ -50,7 +51,6 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("jfr", Owners),
         ("kick", Admins),
         ("list", All),
-        ("locate", Gamemasters),
         ("loot", Gamemasters),
         ("me", All),
         ("msg", All),
@@ -58,7 +58,6 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("pardon", Admins),
         ("pardon-ip", Admins),
         ("perf", Owners),
-        ("place", Gamemasters),
         ("posteffect", Gamemasters),
         ("publish", Owners),
         ("recipe", Gamemasters),
@@ -106,6 +105,7 @@ pub(super) fn commands() -> Vec<Node> {
     ];
     all.extend(function::nodes());
     all.extend(world::nodes());
+    all.extend(structure::nodes());
     all.extend(player::nodes());
     all.extend(output::nodes());
     for n in &mut all {

@@ -72,6 +72,8 @@ pub struct Game {
     pub pack_work: crate::pack_work::Work,
     /// 说过的提示。
     pub told: std::collections::BTreeSet<String>,
+    /// 结构模板里带的、引擎没有的实体种类，各跳过了几只（openspec 变更 terrain-structures，design.md D7；不存档）。
+    pub absent_mobs: std::collections::BTreeMap<String, u32>,
     /// 受伤、死亡、重生事件的每刻分发用：上一刻活没活着、刚重生留下的旧玩家（mod-interaction-events design.md D6；不存档）。
     pub life: sim::hooks::Life,
     /// 原版命令和函数文件（openspec 变更 vanilla-commands）。
@@ -124,6 +126,7 @@ impl Game {
             ess: Default::default(),
             pack_work: Default::default(),
             told: Default::default(),
+            absent_mobs: Default::default(),
             life: Default::default(),
             cmd: Default::default(),
             allow_commands: mode == GameMode::Creative,

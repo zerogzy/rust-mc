@@ -9,6 +9,8 @@ serde_json.workspace = true
 jobs.workspace = true
 # 原版主世界的地形（vanilla.rs、biome.rs）
 levelgen = { path = "../levelgen" }
+# 数据包和模组 jar 里的拼图式结构（vanilla/structures.rs）
+structure = { path = "../structure" }
 profile.workspace = true
 zip.workspace = true
 

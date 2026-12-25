@@ -1,0 +1,19 @@
+{
+ "structures": [
+  {
+   "structure": "ws:mix_a",
+   "weight": 3
+  },
+  {
+   "structure": "ws:mix_b",
+   "weight": 1
+  }
+ ],
+ "placement": {
+  "type": "minecraft:random_spread",
+  "spacing": 24,
+  "separation": 12,
+  "salt": 1008,
+  "spread_type": "linear"
+ }
+}
