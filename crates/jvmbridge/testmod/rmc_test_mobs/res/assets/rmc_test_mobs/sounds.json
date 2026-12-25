@@ -1,0 +1,5 @@
+{
+  "hopper.say": { "sounds": ["rmc_test_mobs:hopper/say"] },
+  "hopper.baby": { "sounds": ["rmc_test_mobs:hopper/baby"] },
+  "hopper.hurt": { "sounds": ["rmc_test_mobs:hopper/hurt"] }
+}
