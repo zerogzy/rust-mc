@@ -42,7 +42,12 @@
 
 ### Requirement: 远景的深度
 
-包 SHALL 能从 `dhDepthTex0`（同 `dhDepthTex`）读到远景的深度，从 `dhDepthTex1` 读到画水之前的；没有远景的像素是 1。包没有 `dh_terrain` 时这几个名字 SHALL 给主画面的深度。
+包 SHALL 能从 `dhDepthTex0`（同 `dhDepthTex`）读到远景的深度，从 `dhDepthTex1` 读到画水之前的；没有远景的像素是 1。包没有 `dh_terrain` 时这几个名字 SHALL 给主画面的深度。用 `texelFetch` 读近处或远景的深度、位置在画面外时 SHALL 得到 0，和 OpenGL 下一样。
+
+#### Scenario: 读到画外
+
+- **WHEN** 包用 `texelFetch` 读深度，位置在画面里、左边外、右边外、上边外各一次
+- **THEN** 画面里的是换算过的深度，其余三个是 0
 
 #### Scenario: 用深度还原位置
 
