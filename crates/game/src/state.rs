@@ -55,6 +55,8 @@ pub struct Game {
     pub morning: bool,
     /// 骑着谁。
     pub ride: Option<u32>,
+    /// 手：挖到哪了、吃着什么。
+    pub hands_on: crate::interact::Interact,
     /// 坐在哪件家具上。
     pub seat: Option<crate::body::Seat>,
     /// 分流带给玩家定的方向（persistentData conveyorDir）。
@@ -95,6 +97,7 @@ impl Game {
             sleep_timer: 0,
             morning: false,
             ride: None,
+            hands_on: Default::default(),
             seat: None,
             belt_split: Vec::new(),
             belt_chute: (None, 0, 0),

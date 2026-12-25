@@ -59,13 +59,13 @@ fn 原本不挥手的操作() {
     {
         let mut r = Rig::new(hooks_of(&[]), GameMode::Survival);
         stone_ahead(&mut r);
-        r.it.events.clear();
+        r.it.hands.events.clear();
         r.right_click();
         assert!(swing_events(&r).is_empty(), "没有处理器时空手右键石头，世界事件里不应有挥手：{:?}", swing_events(&r));
         assert!(
-            !r.it.events.iter().any(|e| matches!(e, crate::interact::Event::Swing)),
+            !r.it.hands.events.iter().any(|e| matches!(e, crate::interact::Event::Swing)),
             "没有处理器时空手右键石头原本不挥手，交互事件里不应有挥手：{:?}",
-            r.it.events
+            r.it.hands.events
         );
     }
 

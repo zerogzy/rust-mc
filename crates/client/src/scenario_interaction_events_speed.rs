@@ -84,7 +84,7 @@ fn dig_dirt(mods: &[&ModDef]) -> DigTicks {
             progress += 1;
             break;
         }
-        let (_, p) = g.it.digging();
+        let (_, p) = g.it.hands.digging();
         if p > last {
             progress += 1;
         } else {

@@ -71,7 +71,7 @@ fn trace(seed: u64, mode: GameMode) -> (Vec<String>, [u32; 7]) {
             furnish(&mut rig);
         }
         // 正用着东西时少动，够时间吃完
-        let busy = rig.it.eating.is_some();
+        let busy = rig.it.hands.eating.is_some();
         if k.chance(if busy { 1 } else { 6 }) {
             // 第 9 格是空的，多选几次：空手才搬得起东西
             rig.inv.selected = k.below(13).min(8) as usize;
@@ -110,11 +110,11 @@ fn trace(seed: u64, mode: GameMode) -> (Vec<String>, [u32; 7]) {
         let p = &rig.p;
         write!(s, " 玩家{:?}{:?} 血{} 饱{} 用{} 火{}", p.pos, p.delta, p.vitals.health, p.vitals.food, p.vitals.using, p.vitals.fire).unwrap();
         write!(s, " 背包{:?} 副手{:?} 甲{:?} 抱{}", rig.inv.items, rig.inv.offhand, rig.inv.armor, rig.inv.carry.is_some()).unwrap();
-        write!(s, " 裂纹{:?} 吃{:?} 准星{:?} 动物{}", rig.it.crack(), rig.it.eating.map(|e| (e.off, e.left)), rig.it.hit(), rig.it.mob()).unwrap();
+        write!(s, " 裂纹{:?} 吃{:?} 准星{:?} 动物{}", rig.it.hands.crack(), rig.it.hands.eating.map(|e| (e.off, e.left)), rig.it.hit(), rig.it.mob()).unwrap();
         for m in &rig.mobs.list {
             write!(s, " {:?}{:?}血{}", m.kind, m.pos, m.health).unwrap();
         }
-        let events = std::mem::take(&mut rig.it.events);
+        let events = std::mem::take(&mut rig.it.hands.events);
         let world = std::mem::take(&mut rig.lv.events);
         write!(s, " 事件{events:?} 世界{world:?} 方块{blocks:?}").unwrap();
 

@@ -138,10 +138,10 @@ impl Game {
     }
 
     /// 放出来的鸡、孵出来的小鸡、要说的话：从事件里挑出来。
-    fn hear(&mut self, w: &mut impl EditWorld, note: &mut Option<String>) {
+    fn hear(&mut self, w: &mut impl EditWorld) {
         use sim::level::Event as E;
         // 生物、爆炸这些事件交出的命令
-        crate::bus::drain(&mut self.player, &mut self.inv, w, &mut self.lv, note);
+        crate::bus::drain(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         let at = self.player.pos;
         for e in std::mem::take(&mut self.lv.events) {
             match e {
@@ -266,9 +266,9 @@ impl Game {
         }
     }
 
-    /// 世界自己走一刻，发生的事留在 `lv.events` 里等 [`Game::settle`]。`aim` = 准星指着哪一格，`note` = 快捷栏上方的提示。
+    /// 世界自己走一刻，发生的事留在 `lv.events` 里等 [`Game::settle`]。`aim` = 准星指着哪一格。
     /// 返回身上的口袋电脑现在的样子（编号 → 1 开着、2 光标在闪；没有电脑是 None）。
-    pub fn world_tick(&mut self, w: &mut impl EditWorld, shift: bool, aim: Option<IVec3>, note: &mut Option<String>) -> Option<Vec<(u32, u8)>> {
+    pub fn world_tick(&mut self, w: &mut impl EditWorld, shift: bool, aim: Option<IVec3>) -> Option<Vec<(u32, u8)>> {
         let day = self.time.now();
         self.mob_tick(w, aim);
         sim::food::kc::drive_mills(&mut self.mobs, &mut self.lv, &|q| w.block(q.x, q.y, q.z));
@@ -324,10 +324,10 @@ impl Game {
         });
         // 处理器的命令、延后到时间的命令（mod-effects-particles D6、D8）：在下面算爆炸伤生物之前执行，命令引起的爆炸才算得到
         self.lv.events.append(&mut self.mobs.out.events);
-        crate::bus::drain(&mut self.player, &mut self.inv, w, &mut self.lv, note);
+        crate::bus::drain(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         let due = self.lv.release_later();
         if !due.is_empty() {
-            crate::bus::apply(due, &mut self.player, &mut self.inv, w, &mut self.lv, note);
+            crate::bus::apply(due, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         }
         for e in &self.lv.events {
             use sim::level::Event as E;
@@ -374,7 +374,7 @@ impl Game {
             self.mobs.rouse(&crate::access::Sight(&*w), &env, p);
         }
         self.lv.events.append(&mut self.mobs.out.events);
-        self.hear(w, note);
+        self.hear(w);
         looks
     }
 
@@ -518,7 +518,7 @@ impl Game {
     }
 
     /// 玩家的身体走一刻：睡觉、移动、碰到的机器、落地、鞘翅磨损。`aim` = 准星指着哪一格。返回（移动前在哪，移动前在不在地上）。
-    pub fn body_tick(&mut self, w: &mut impl EditWorld, keys: Keys, opts: &Options, alive: bool, aim: Option<IVec3>, note: &mut Option<String>) -> (DVec3, bool) {
+    pub fn body_tick(&mut self, w: &mut impl EditWorld, keys: Keys, opts: &Options, alive: bool, aim: Option<IVec3>) -> (DVec3, bool) {
         self.sleep_tick(w);
         let before = self.player.pos;
         let ground = self.player.on_ground;
@@ -544,7 +544,7 @@ impl Game {
         // 身上的效果交出的命令（mod-effects-particles D2）
         if !self.player.fx_cmds.is_empty() {
             let cmds = std::mem::take(&mut self.player.fx_cmds);
-            crate::bus::apply(cmds, &mut self.player, &mut self.inv, w, &mut self.lv, note);
+            crate::bus::apply(cmds, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         }
         // 沉浸工程：碰到带电的裸线（创造不电）
         if alive && self.player.mortal() && self.lv.wirenet.touches(&self.player.bbox()) {

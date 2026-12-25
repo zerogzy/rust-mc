@@ -465,9 +465,9 @@ fn hit_cow(held: Option<Stack>, weak: bool) -> f32 {
     let cow = r.mob_ahead(Kind::Cow, false);
     let before = r.mob(cow).expect("牛在").health;
     assert_eq!(before, 10.0, "前提：满血的牛是 10 点血");
-    assert!(r.it.attack_strength() >= 20, "前提：蓄满力");
+    assert!(r.it.hands.attack_strength() >= 20, "前提：蓄满力");
     r.left_click();
-    assert!(r.it.attack_strength() < 20, "前提：这一下真的打出去了");
+    assert!(r.it.hands.attack_strength() < 20, "前提：这一下真的打出去了");
     before - r.mob(cow).expect("牛还在").health
 }
 
