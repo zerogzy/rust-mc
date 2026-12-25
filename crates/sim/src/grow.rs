@@ -26,33 +26,38 @@ pub(crate) fn max_age(id: BlockId) -> u32 {
     }
 }
 
+/// 几个中心（格子）周围 `radius` 个区块的并集，每个区块一次：先走第一个中心的方块范围，再走第二个里没走过的。
+pub(crate) fn columns(centers: &[IVec3], radius: i32) -> impl Iterator<Item = (i32, i32)> + '_ {
+    let near = move |c: IVec3, x: i32, z: i32| ((c.x >> 4) - x).abs() <= radius && ((c.z >> 4) - z).abs() <= radius;
+    centers.iter().enumerate().flat_map(move |(n, c)| {
+        let square = (-radius..=radius).flat_map(move |dz| (-radius..=radius).map(move |dx| ((c.x >> 4) + dx, (c.z >> 4) + dz)));
+        square.filter(move |&(x, z)| !centers[..n].iter().any(|&o| near(o, x, z)))
+    })
+}
+
 impl Edits<'_> {
     fn air(&self, p: IVec3) -> bool {
         self.get(p) == AIR && self.height.contains(p.y)
     }
 
-    /// 每个区段随机挑 3 格。`Level::tick` 每刻调；`pub` 只为基准程序（bench_hooks）单独量它。
-    pub fn random_ticks(&mut self, center: IVec3, radius: i32) {
-        let (cx, cz) = (center.x >> 4, center.z >> 4);
-        for dz in -radius..=radius {
-            for dx in -radius..=radius {
-                let (x, z) = (cx + dx, cz + dz);
-                let mask = self.world.growing(x, z);
-                if mask == 0 || !self.world.loaded(x, z) {
+    /// `centers` 周围的区块里每个区段随机挑 3 格。`Level::tick_all` 每刻调；`pub` 只为基准程序（bench_hooks）单独量它。
+    pub fn random_ticks(&mut self, centers: &[IVec3], radius: i32) {
+        for (x, z) in columns(centers, radius) {
+            let mask = self.world.growing(x, z);
+            if mask == 0 || !self.world.loaded(x, z) {
+                continue;
+            }
+            for i in 0..self.height.sections() {
+                if mask >> i & 1 == 0 {
                     continue;
                 }
-                for i in 0..self.height.sections() {
-                    if mask >> i & 1 == 0 {
-                        continue;
-                    }
-                    let sy = self.height.section_y(i);
-                    for _ in 0..3 {
-                        let r = self.lv.random();
-                        let p = IVec3::new(x * 16 + (r & 15) as i32, sy * 16 + (r >> 4 & 15) as i32, z * 16 + (r >> 8 & 15) as i32);
-                        let id = self.get(p);
-                        if reg().state(id).flag(flag::RANDOM_TICK) {
-                            self.random_tick(p, id);
-                        }
+                let sy = self.height.section_y(i);
+                for _ in 0..3 {
+                    let r = self.lv.random();
+                    let p = IVec3::new(x * 16 + (r & 15) as i32, sy * 16 + (r >> 4 & 15) as i32, z * 16 + (r >> 8 & 15) as i32);
+                    let id = self.get(p);
+                    if reg().state(id).flag(flag::RANDOM_TICK) {
+                        self.random_tick(p, id);
                     }
                 }
             }

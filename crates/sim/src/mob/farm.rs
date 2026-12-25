@@ -6,7 +6,7 @@
 //! - 找饲料、找窝、找庄稼要看一大片方块，所有动物合起来一刻最多看一次（Mobs::scan）；
 //! - 地上的桶在牛肚子下面时不是实体，只是 Mobs.pails 里的一项。
 
-use super::{Act, Env, Event, Kind, Land, Mob, Mobs, PLAYER, Used, flag, path};
+use super::{Act, Env, Event, Kind, Land, Mob, Mobs, Used, flag, path};
 use crate::collide::{Aabb, Blocks};
 use crate::farm::{self, CHICKEN_FULL, HUNGER, SEEDS, STARVE};
 use crate::level::{self, View};
@@ -301,7 +301,7 @@ impl Mobs {
 
     /// 牛被惹火了：先瞪一秒，再追着顶。返回 true = 在忙这个。
     pub(super) fn rage(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, step: u16, away: f64) -> bool {
-        if m.kind != Kind::Cow || m.target != PLAYER {
+        if m.kind != Kind::Cow || m.target != env.who {
             return false;
         }
         if m.has(flag::TRUST) || m.baby() || !env.prey || away > 24.0 || m.grudge == 0 {
@@ -331,7 +331,7 @@ impl Mobs {
             m.stop();
             if m.cooldown == 0 {
                 m.cooldown = 20;
-                self.out.hits.push((Kind::Cow, 5.0, m.pos));
+                self.out.hits.push((Kind::Cow, 5.0, m.pos, env.who));
             }
         }
         true
@@ -627,7 +627,7 @@ impl Mobs {
         let m = &mut self.list[i];
         if !m.kept() {
             if env.prey {
-                (m.target, m.grudge, m.care.warn, m.care.roar) = (PLAYER, 420, 20, 0);
+                (m.target, m.grudge, m.care.warn, m.care.roar) = (env.who, 420, 20, 0);
                 m.set(flag::KEEP, true);
                 self.out.cry(pos, "entity.cow.hurt", 0.4, 1.0);
                 self.note("farm.msg.cow_milk_wild_warning", Vec::new());
@@ -682,7 +682,7 @@ impl Mobs {
             }
             let m = &mut self.list[i];
             if m.pos.distance_squared(env.pos) <= 9.0 && env.prey {
-                self.out.hits.push((Kind::Cow, 2.0, pos));
+                self.out.hits.push((Kind::Cow, 2.0, pos, env.who));
             }
             let d = (m.pos - env.pos).with_y(0.0).try_normalize().unwrap_or(DVec3::X);
             m.order = Some((m.pos + d * 4.0, 1.25));
@@ -899,13 +899,9 @@ impl Mobs {
 
     // ---------------- 夜袭、打鸣 ----------------
 
-    /// 夜里闻着味来的狼群和狐狸。
+    /// 夜里闻着味来的狼群和狐狸（夜里隔 80 刻，每个玩家看一次）。
     pub(super) fn raid(&mut self, v: &impl View, env: &Env) {
-        if !env.night() {
-            self.raided.clear();
-            return;
-        }
-        if self.tick % 80 != 0 || !env.seen {
+        if !env.seen {
             return;
         }
         for (prey, hunter, odds) in [(Kind::Sheep, Kind::Wolf, 0.22), (Kind::Chicken, Kind::Fox, 0.25)] {
@@ -933,7 +929,7 @@ impl Mobs {
             let n = if hunter == Kind::Wolf { 2 + self.n(3) } else { 1 };
             let mut howl = None;
             for k in 0..n {
-                let Some(p) = self.lair(v, env, center, k as f32 * 3.0) else { continue };
+                let Some(p) = self.lair(v, center, k as f32 * 3.0) else { continue };
                 let cold = v.climate(p.x, p.z).cold(p.y);
                 self.spawn(hunter, foot(p), false, cold);
                 let m = self.list.last_mut().unwrap();
@@ -947,7 +943,7 @@ impl Mobs {
         }
     }
 
-    fn lair(&mut self, v: &impl View, env: &Env, center: DVec3, turn: f32) -> Option<IVec3> {
+    fn lair(&mut self, v: &impl View, center: DVec3, turn: f32) -> Option<IVec3> {
         for _ in 0..12 {
             let a = (self.f() * std::f32::consts::TAU + turn) as f64;
             let d = 20.0 + self.f() as f64 * 12.0;
@@ -957,7 +953,7 @@ impl Mobs {
             }
             let p = IVec3::new(x, v.roof(x, z), z);
             let soil = matches!(reg().block(v.block(p - IVec3::Y)).name, "grass_block" | "snow_block" | "coarse_dirt" | "podzol");
-            if soil && [p, p + IVec3::Y].iter().all(|q| reg().collision(v.block(*q)).is_empty() && reg().state(v.block(*q)).fluid == 0) && foot(p).distance_squared(env.pos) >= 256.0 {
+            if soil && [p, p + IVec3::Y].iter().all(|q| reg().collision(v.block(*q)).is_empty() && reg().state(v.block(*q)).fluid == 0) && self.reach2(foot(p)) >= 256.0 {
                 return Some(p);
             }
         }
@@ -965,13 +961,13 @@ impl Mobs {
     }
 
     /// 天刚亮：最近的一两只鸡打鸣。
-    pub(super) fn crow(&mut self, env: &Env) {
+    pub(super) fn crow(&mut self, day: f64) {
         let now = self.tick;
         for p in self.crows.extract_if(.., |c| c.0 <= now).collect::<Vec<_>>() {
             let pitch = 0.95 + self.f() * 0.1;
             self.out.cry(p.1, "entity.chicken.crow", 1.5, pitch);
         }
-        if env.day > 1000.0 {
+        if day > 1000.0 {
             self.crowed = false;
             return;
         }
@@ -979,11 +975,11 @@ impl Mobs {
             return;
         }
         let hens = self.list.iter().filter(|m| m.kind == Kind::Chicken && m.alive() && !m.baby()).map(|m| m.pos);
-        let mut all: Vec<DVec3> = hens.chain(self.cages.iter().map(|p| p.as_dvec3() + 0.5)).filter(|p| p.distance_squared(env.pos) <= 2304.0).collect();
+        let mut all: Vec<DVec3> = hens.chain(self.cages.iter().map(|p| p.as_dvec3() + 0.5)).filter(|p| self.reach2(*p) <= 2304.0).collect();
         if all.is_empty() {
             return;
         }
-        all.sort_by(|a, b| a.distance_squared(env.pos).total_cmp(&b.distance_squared(env.pos)));
+        all.sort_by(|a, b| self.reach2(*a).total_cmp(&self.reach2(*b)));
         self.crowed = true;
         self.crows.push((now, all[0]));
         if self.n(2) == 1

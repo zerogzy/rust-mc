@@ -894,7 +894,7 @@ impl WorldData {
         let alive: Vec<&Mob> = mobs.list.iter().filter(|m| m.alive()).collect();
         let tie = |t: Tie| {
             Some(match t {
-                Tie::Player => TieData::Player,
+                Tie::Hand(_) => TieData::Player,
                 Tie::Post(p) => TieData::Post(p.to_array()),
                 Tie::Mob(id) => TieData::Mob(alive.iter().position(|m| m.id == id)? as u32),
             })

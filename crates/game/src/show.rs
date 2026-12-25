@@ -110,6 +110,7 @@ impl Game {
                 // levelEvent 2002：碎瓶声、瓶子渣、一大团药水粒子；玩家在 4 格里按远近吃到效果
                 Lv::Splash { pos, stack, direct } => {
                     out.push(Show::LevelEvent { event: POTION_SPLASH, pos, data: stack.id });
+                    let direct = direct == Some(0);
                     let d = p.pos - pos;
                     let near = d.x.abs() <= 4.3 && d.z.abs() <= 4.3 && d.y <= 2.0 && d.y >= -3.8;
                     if direct || near && d.length_squared() < 16.0 {
@@ -123,7 +124,7 @@ impl Game {
                         p.delta[d as usize / 2] = if d % 2 == 0 { 1.0 } else { -1.0 };
                     }
                 }
-                Lv::Squash { damage } => {
+                Lv::Squash { body: 0, damage } => {
                     p.hurt_in(w, Cause::Anvil, damage);
                 }
                 Lv::Explode { pos, power, seen, loud } => {
@@ -133,7 +134,7 @@ impl Game {
                         let d = (p.pos - pos).length() / (power as f64 * 2.0);
                         let dir = p.pos + DVec3::new(0.0, p.eye_height_target() as f64, 0.0) - pos;
                         if d <= 1.0 {
-                            let k = (1.0 - d) * seen as f64;
+                            let k = (1.0 - d) * seen.first().copied().unwrap_or(0.0) as f64;
                             p.hurt_in(w, Cause::Explosion, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32);
                             if !p.flying {
                                 p.delta += dir.normalize_or_zero() * k;
@@ -176,7 +177,7 @@ impl Game {
                     out.extend(gone.map(|i| Show::Flushed { pos: i.pos, stack: i.stack }));
                 }
                 // 动物的那几样在 `Game::hear` 里已经挑走了
-                Lv::Hen { .. } | Lv::Chick { .. } | Lv::Note { .. } | Lv::Tip { .. } | Lv::Push { .. } | Lv::Zap { .. } | Lv::Crush { .. } | Lv::Burst { .. } | Lv::Slice { .. } | Lv::Flare { .. } | Lv::Harm { .. } | Lv::Cmd(_) => {}
+                Lv::Hen { .. } | Lv::Chick { .. } | Lv::Note { .. } | Lv::Tip { .. } | Lv::Push { .. } | Lv::Squash { .. } | Lv::Zap { .. } | Lv::Crush { .. } | Lv::Burst { .. } | Lv::Slice { .. } | Lv::Flare { .. } | Lv::Harm { .. } | Lv::Cmd(_) => {}
             }
         }
         if let Some(high) = p.sprung.take() {

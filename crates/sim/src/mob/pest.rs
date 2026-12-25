@@ -1,7 +1,7 @@
 //! 农夫琐事2 来捣乱的：老鼠翻箱子、啃庄稼；麻雀啄熟麦子；狐狸踩蛋。还有赶麻雀的稻草人。
 
 use super::farm::{Nibble, beside, foot, nearest};
-use super::{Act, Env, Event, Kind, Land, Mob, Mobs, PLAYER, flag, path};
+use super::{Act, Env, Event, Kind, Land, Mob, Mobs, flag, is_player, path};
 use crate::collide::Blocks;
 use crate::farm;
 use crate::level::{self, View};
@@ -30,7 +30,9 @@ impl Mobs {
 
     pub(super) fn rat(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, step: u16, d2: f64) {
         // 躲猫、躲人
-        let mut from = (env.prey && env.pos.distance_squared(m.pos) < 64.0).then_some((env.pos, 1.55));
+        let rival = self.rival(m);
+        let foe = rival.as_ref().unwrap_or(env);
+        let mut from = (foe.prey && foe.pos.distance_squared(m.pos) < 64.0).then_some((foe.pos, 1.55));
         if from.is_none() && (self.tick + m.id as u64) % 4 < step as u64 {
             from = self.closest(m, &[(Kind::Cat, 6.0)]).map(|p| (p, 1.5));
         }
@@ -337,7 +339,7 @@ impl Mobs {
     pub fn hit_crow(&mut self, i: usize, by: u32, hard: bool, drop: bool) {
         let now = self.tick;
         let m = &mut self.list[i];
-        if !hard && by == PLAYER && (m.struck == 0 || now.saturating_sub(m.struck) > 5) {
+        if !hard && is_player(by) && (m.struck == 0 || now.saturating_sub(m.struck) > 5) {
             m.struck = now.max(1);
             let p = m.pos;
             return self.out.cry(p, "entity.armor_stand.hit", 0.3, 1.0);
@@ -354,7 +356,7 @@ impl Mobs {
     }
 
     /// 老鼠只出在人家附近：箱子、木桶旁边的草地上。
-    pub(super) fn infest(&mut self, v: &impl View, env: &Env) {
+    pub(super) fn infest(&mut self, v: &impl View) {
         if self.tick % 1200 != 600 || self.homes.is_empty() || self.n(2) == 0 {
             return;
         }
@@ -370,7 +372,7 @@ impl Mobs {
             }
             let grass = |q: IVec3| reg().block(v.block(q - IVec3::Y)).name == "grass_block" && reg().collision(v.block(q)).is_empty() && reg().state(v.block(q)).fluid == 0;
             let spot = (-3..=3).map(|k| p + IVec3::Y * k).find(|q| grass(*q));
-            if let Some(q) = spot.filter(|q| foot(*q).distance_squared(env.pos) > 256.0) {
+            if let Some(q) = spot.filter(|q| self.reach2(foot(*q)) > 256.0) {
                 self.spawn(Kind::Rat, foot(q), false, false);
             }
         }

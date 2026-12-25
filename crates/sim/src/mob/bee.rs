@@ -4,7 +4,7 @@
 //! 夜里和下雨天待在巢里。惹了就一起来蜇，蜇完自己活不久。
 //! 蜂巢不单独存成方块实体：Mobs.hives 记着每个巢里有几只、什么时候出来，离得远的不算。
 
-use super::{Act, Env, Kind, Land, Mob, Mobs, PLAYER, flag, turn};
+use super::{Act, Env, Kind, Land, Mob, Mobs, flag, flat2, nearest, turn};
 use crate::collide::{self, Blocks, Ctx};
 use crate::level::{self, View};
 use crate::place::{facing_of, num, vec, with};
@@ -123,7 +123,7 @@ impl Mobs {
         }
     }
 
-    /// 惹了这个巢：里面的全出来，附近的也来。
+    /// 玩家 env 惹了这个巢：里面的全出来，附近的也来。
     pub fn rouse(&mut self, v: &impl View, env: &Env, p: IVec3) {
         let bees = self.hives.get_mut(&p).map_or(Vec::new(), |h| std::mem::take(&mut h.bees));
         for g in bees {
@@ -136,7 +136,7 @@ impl Mobs {
         for m in self.list.iter_mut().filter(|m| m.kind == Kind::Bee) {
             let d = (m.pos - c).abs();
             if d.x < 8.0 && d.y < 6.0 && d.z < 8.0 && !m.has(flag::STUNG) && !m.baby() && m.leash.is_none() {
-                (m.target, m.grudge) = (PLAYER, 400 + (m.id % 8) as u16 * 50);
+                (m.target, m.grudge) = (env.who, 400 + (m.id % 8) as u16 * 50);
             }
         }
     }
@@ -156,14 +156,14 @@ impl Mobs {
         self.out.cry(pos, "block.beehive.exit", 1.0, 1.0);
     }
 
-    pub(super) fn tick_hives(&mut self, w: &Land<impl View>, env: &Env, radius: f64) {
+    pub(super) fn tick_hives(&mut self, w: &Land<impl View>, players: &[Env], radius: f64) {
         if self.hives.is_empty() {
             return;
         }
-        let inside = env.night() || env.rain;
+        let inside = players[0].night() || players[0].rain;
         let mut todo = Vec::new();
         for (&p, h) in &mut self.hives {
-            if p.as_dvec3().with_y(0.0).distance_squared(env.pos.with_y(0.0)) > radius * radius || !w.column_loaded(p.x, p.z) {
+            if flat2(players, p.as_dvec3()) > radius * radius || !w.column_loaded(p.x, p.z) {
                 continue;
             }
             let mut ready = false;
@@ -185,8 +185,9 @@ impl Mobs {
         for p in todo {
             let id = w.block(p.x, p.y, p.z);
             if !is_hive(id) {
-                // 被拆了
-                self.rouse(w.0, env, p);
+                // 被拆了：算在最近的玩家头上
+                let by = nearest(players, p.as_dvec3(), |e| e.prey).unwrap_or(&players[0]);
+                self.rouse(w.0, by, p);
                 self.hives.remove(&p);
                 continue;
             }
@@ -200,7 +201,7 @@ impl Mobs {
             }
             h.honey = honey;
             let starved = own && h.ration == 0;
-            if !self.hives[&p].bees.is_empty() && self.n(20) == 0 && env.pos.distance_squared(p.as_dvec3()) < 256.0 {
+            if !self.hives[&p].bees.is_empty() && self.n(20) == 0 && self.reach2(p.as_dvec3()) < 256.0 {
                 self.out.cry(p.as_dvec3() + 0.5, "block.beehive.work", 1.0, 1.0);
             }
             let front = p + vec(facing_of(id));
@@ -262,7 +263,7 @@ impl Mobs {
             m.target = 0;
         }
         if m.target != 0 {
-            let foe = if m.target == PLAYER {
+            let foe = if m.target == env.who {
                 (env.prey && env.pos.distance(m.pos) < 32.0).then_some((env.pos, 0.6, 1.8))
             } else {
                 self.get(m.target).filter(|o| o.alive() && o.pos.distance(m.pos) < 32.0).map(|o| (o.pos, o.width(), o.height()))
@@ -273,8 +274,8 @@ impl Mobs {
                 m.goal = Some(at);
                 let d = at - m.pos;
                 if d.with_y(0.0).length() < (width + m.width()) * 0.5 + 0.35 && d.y.abs() < height * 0.7 {
-                    if m.target == PLAYER {
-                        self.out.hits.push((Kind::Bee, 2.0, m.pos));
+                    if m.target == env.who {
+                        self.out.hits.push((Kind::Bee, 2.0, m.pos, env.who));
                     } else if let Some(j) = self.find(m.target) {
                         self.hurt_from(w.0, j, 2.0, Cause::Mob(m.kind), m.id, Some(m.pos), 0.2);
                     }
@@ -561,9 +562,9 @@ impl Mobs {
     }
 
     /// 飞一刻。
-    pub(super) fn fly(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob) {
+    pub(super) fn fly(&mut self, w: &Land<impl View>, m: &mut Mob) {
         if m.alive() && (self.tick + m.id as u64) % 2 == 0 {
-            self.crowd(env, m, false);
+            self.crowd(m, false);
         }
         let c = m.cell();
         m.wet = reg().state(w.block(c.x, c.y, c.z)).fluid != 0;

@@ -313,6 +313,7 @@ fn walk_builtin() -> Vec<([u64; 3], u32, u32)> {
     let mut mobs = Mobs::new(20_261_224);
     let player = DVec3::new(0.5, 64.0, 0.5);
     let env = sim::mob::Env {
+        who: sim::mob::PLAYER,
         pos: player,
         eye: player + DVec3::new(0.0, 1.62, 0.0),
         bbox: sim::Aabb::at_feet(player, 0.6, 1.8),

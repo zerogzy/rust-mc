@@ -1,6 +1,6 @@
 //! 玩家对动物做的事：喂、剪毛、染色、挤奶、驯服、让坐下、骑。
 
-use super::{DYES, Env, Kind, Mobs, PLAYER, flag};
+use super::{DYES, Env, Kind, Mobs, flag};
 use glam::{DVec3, IVec3};
 use world::BlockId;
 
@@ -72,7 +72,7 @@ impl Mobs {
             }
             self.out.cry(pos, "entity.player.attack.sweep", 1.0, 1.0);
             self.butcher = Some(t);
-            self.hurt(&get, i, 99999.0, PLAYER, None, 0.0);
+            self.hurt(&get, i, 99999.0, env.who, None, 0.0);
             self.butcher = None;
             return Used::Done;
         }
