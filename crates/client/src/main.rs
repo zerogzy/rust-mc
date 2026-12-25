@@ -162,6 +162,8 @@ mod scenario_world_generator;
 mod scenario_mod_fluids;
 #[cfg(test)]
 mod scenario_mod_recipes;
+#[cfg(test)]
+mod scenario_game_authority_save;
 mod modkeys;
 mod sound;
 mod inventory;
