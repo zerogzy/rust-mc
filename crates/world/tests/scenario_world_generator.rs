@@ -1,7 +1,7 @@
 //! 场景测试：生成器和世界预设的登记（openspec 变更 vanilla-terrain，specs/world-generator/spec.md 的「注册生成器和世界预设」
 //! 「现有两种世界不变」，一个场景一个测试）。
 //!
-//! 这里直接用 [`Registry`]，不经过模组的登记入口。「真实地球的代码」在 terrain_unchanged.rs。
+//! 这里直接用 [`Registry`]，不经过模组的登记入口。「真实地球的代码」在 mods/real_earth/tests/terrain_unchanged.rs。
 
 use serde_json::json;
 use std::path::Path;
@@ -71,7 +71,7 @@ fn create(r: &Registry, name: &str, jar: Option<&Path>) -> Terrain {
 fn builtin_presets() {
     let r = Registry::builtin();
     let ids: Vec<&str> = r.presets().iter().map(|p| p.id.as_str()).collect();
-    assert_eq!(ids, ["rmc:earth", "minecraft:flat", "minecraft:normal"], "自带的预设和次序（第一个是默认的）");
+    assert_eq!(ids, ["minecraft:normal", "minecraft:flat"], "自带的预设和次序（第一个是默认的）");
     assert_eq!(r.check(), Vec::<String>::new(), "自带的预设用的生成器都要登记过");
 }
 

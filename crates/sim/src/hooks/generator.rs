@@ -4,8 +4,10 @@
 //! |---|---|
 //! | [`Registrar::chunk_generator`] | `DeferredRegister.create(Registries.CHUNK_GENERATOR, …)` |
 //! | [`Registrar::world_preset`] | 26.3 数据包的 `worldgen/world_preset/*.json`（这里在代码里登记，数据包的写法还不读） |
+//! | [`Registrar::chunk_generator_alias`]、[`Registrar::world_preset_alias`] | NeoForge `DeferredRegister.addAlias` |
 
 use super::Registrar;
+use world::Identifier;
 use world::generator::{GeneratorFactory, LevelStem, WorldPreset};
 
 impl Registrar<'_> {
@@ -22,6 +24,21 @@ impl Registrar<'_> {
     pub fn world_preset(&mut self, path: &str, name: &str, overworld: LevelStem) {
         let Some(id) = self.own_id("世界预设", path) else { return };
         if let Err(e) = self.generators.add_preset(WorldPreset { id, name: name.into(), overworld }) {
+            self.errors.push(format!("模组 {}：{e}", self.mod_id));
+        }
+    }
+
+    /// 给生成器类型登记别名（NeoForge `DeferredRegister.addAlias`）：以前叫 `from` 的现在叫 `to`，老世界照样打得开。
+    /// 同一个 `from` 指向两个名字、绕成圈由 `build` 报错。
+    pub fn chunk_generator_alias(&mut self, from: Identifier, to: Identifier) {
+        if let Err(e) = self.generators.add_generator_alias(from, to) {
+            self.errors.push(format!("模组 {}：{e}", self.mod_id));
+        }
+    }
+
+    /// 给世界预设登记别名，同 [`Self::chunk_generator_alias`]。
+    pub fn world_preset_alias(&mut self, from: Identifier, to: Identifier) {
+        if let Err(e) = self.generators.add_preset_alias(from, to) {
             self.errors.push(format!("模组 {}：{e}", self.mod_id));
         }
     }

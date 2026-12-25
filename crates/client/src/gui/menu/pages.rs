@@ -389,16 +389,19 @@ impl Menu {
                     let kind = tr(&self.preset().name);
                     let t = format(&tr("options.generic_value"), &[&tr("selectWorld.mapType"), &kind]);
                     b.add(Do::MapType, Kind::Button, t, cx - 155.0, y, 150.0, 20.0);
-                    if self.is_earth() {
-                        let t = self.known_place().map_or("自己填的地点", |i| earth::PLACES[i].0);
-                        b.add(Do::Place, Kind::Button, format!("出生点：{t}"), cx + 5.0, y, 150.0, 20.0);
-                        let ok = self.place().is_some();
-                        b.text("纬度（北纬为正）".into(), cx - 155.0, y + 28.0, GRAY, Align::Left);
-                        b.add(Do::Field(Field::Lat), Kind::Edit(Field::Lat), "30.9".into(), cx - 154.0, y + 41.0, 148.0, 20.0);
-                        b.text("经度（东经为正）".into(), cx + 5.0, y + 28.0, GRAY, Align::Left);
-                        b.add(Do::Field(Field::Lon), Kind::Edit(Field::Lon), "103.6".into(), cx + 6.0, y + 41.0, 148.0, 20.0);
-                        let t = if ok { "1 格 = 5 米。地形边走边下载，需要联网；下过的地方断网也能玩。" } else { "纬度填 -80 到 80，经度填 -180 到 180。" };
-                        b.text(t.into(), cx - 155.0, y + 70.0, if ok { GRAY } else { 0xFFFF_5555 }, Align::Left);
+                    if let Some(f) = self.form() {
+                        for wd in f.screen.widgets() {
+                            match wd {
+                                EditWidget::Button { id, text, x, y: dy, width } => {
+                                    b.add(Do::Preset(id), Kind::Button, text, cx + x, y + dy, width, 20.0);
+                                }
+                                EditWidget::EditBox { id, hint, x, y: dy, width, .. } => {
+                                    let f = Field::Preset(id);
+                                    b.add(Do::Field(f), Kind::Edit(f), hint, cx + x, y + dy, width, 20.0);
+                                }
+                                EditWidget::Text { text, error, x, y: dy } => b.text(text, cx + x, y + dy, if error { 0xFFFF_5555 } else { GRAY }, Align::Left),
+                            }
+                        }
                     } else {
                     b.button(Do::None, "selectWorld.customizeType", cx + 5.0, y, 150.0).active = false;
                     let t = tr("selectWorld.enterSeed");

@@ -47,7 +47,7 @@ impl Rig {
             options: Options::default(),
             root: temp_root(tag),
         };
-        g.open(Some(&NewWorld { name: WORLD.into(), seed: SEED, creative: true, earth: None, preset: preset.map(Into::into) }));
+        g.open(Some(&NewWorld { name: WORLD.into(), seed: SEED, creative: true, preset: preset.unwrap_or("minecraft:flat").into(), settings: None }));
         g
     }
 
@@ -65,8 +65,8 @@ impl Rig {
             pools: self.pools.clone(),
             options: &self.options,
             seed: 999,
-            earth: None,
-            preset: None,
+            preset: "minecraft:flat",
+            settings: None,
             bench: false,
             eye: 0.0,
             start: None,
@@ -84,7 +84,7 @@ impl Rig {
     /// 保存关闭（等写盘线程写完）。
     fn close(&mut self) {
         let mut o = self.o.take().expect("世界没打开");
-        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, bare: &o.bare });
     }
 
     fn game(&mut self) -> &mut ::game::Game {

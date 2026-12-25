@@ -163,6 +163,10 @@ mod scenario_vanilla_commands;
 #[cfg(test)]
 mod scenario_world_generator;
 #[cfg(test)]
+mod scenario_earth_mod;
+#[cfg(test)]
+mod scenario_earth_map;
+#[cfg(test)]
 mod scenario_vanilla_features;
 #[cfg(test)]
 mod scenario_vanilla_spawn;
@@ -295,6 +299,17 @@ struct Args {
     phys_sea: bool,
     /// 用 run/shaderpacks/ 里的哪个光影包。
     shaderpack: Option<String>,
+}
+
+impl Args {
+    /// 不读存档、也不是新建时的世界预设和它的设置：`--world-preset`，其次 `--earth`，都没有是超平坦。
+    fn world(&self) -> (&str, Option<serde_json::Value>) {
+        match (&self.world_preset, self.earth) {
+            (Some(id), _) => (id, None),
+            (None, Some((lat, lon))) => ("rmc:earth", Some(serde_json::json!({ "lat": lat, "lon": lon, "scale": 5.0 }))),
+            (None, None) => ("minecraft:flat", None),
+        }
+    }
 }
 
 /// `--mods <id,id,…>`：只装这些模组（跑分、测试对照"不装某个模组"用，specs/mod-loading）。要在装模组之前读，
@@ -498,8 +513,6 @@ struct App {
     pending_lights: VecDeque<gfx::LightColumn>,
     /// 显卡上的光照从哪个高度起（往上 256 格）。
     light_window: i32,
-    /// 这个世界的真实地球选地；None = 超平坦。
-    earth: Option<save::EarthData>,
     stats: FrameStats,
     turn_acc: (f64, f64, f64, f64, u32, u32),
     last_frame: Option<Instant>,
@@ -805,7 +818,7 @@ impl App {
 
     /// 飞得快时，把前面几秒要经过的地方的地形数据先下好。
     fn fetch_ahead(&self, pos: glam::DVec3, v: glam::DVec3) {
-        if self.earth.is_none() || v.length() < 40.0 {
+        if v.length() < 40.0 {
             return;
         }
         let terrain = self.streamer.terrain().clone();
@@ -4707,12 +4720,14 @@ impl App {
                 if self.in_world && !walk && !spectator && self.camera.game.sleep.is_none() {
                     g.screen_effects(&mut cv, p, self.camera.camera_type == camera::CameraType::FirstPerson);
                 }
-                if self.in_world && self.earth.is_some() && !sim::Blocks::open(&WorldEdit(&mut self.streamer, &self.lod), p.pos) {
-                    use std::sync::atomic::Ordering::Relaxed;
-                    let t = if earth::net::OFFLINE.load(Relaxed) {
+                if self.in_world
+                    && !sim::Blocks::open(&WorldEdit(&mut self.streamer, &self.lod), p.pos)
+                    && let Some(l) = self.streamer.terrain().loading()
+                {
+                    let t = if l.offline {
                         "下载不了地形数据，请检查网络（会自动重试）".to_string()
                     } else {
-                        format!("正在下载地形数据… 还有 {} 个文件", earth::net::pending())
+                        format!("正在下载地形数据… 还有 {} 个文件", l.pending)
                     };
                     let (w, h) = g.size;
                     let tw = g.text_width(&t);
@@ -5151,7 +5166,7 @@ impl App {
     fn save_world(&mut self) {
         let Some(sv) = self.save.as_mut() else { return };
         self.last_save = Instant::now();
-        let info = session::Info { name: &self.world_name, seed: self.seed, earth: self.earth, bare: &self.bare };
+        let info = session::Info { name: &self.world_name, seed: self.seed, bare: &self.bare };
         session::save(sv, &mut self.streamer, &self.lod, &mut self.camera, info);
     }
 
@@ -5201,6 +5216,7 @@ impl App {
         }
         self.fx.reset();
         let root = paths::saves();
+        let (preset, settings) = self.args.world();
         let cfg = session::Config {
             root: &root,
             view: self.view,
@@ -5208,8 +5224,8 @@ impl App {
             pools: self.pools.clone(),
             options: &self.options,
             seed: self.args.seed,
-            earth: self.args.earth,
-            preset: self.args.world_preset.as_deref(),
+            preset,
+            settings,
             bench: self.args.bench.is_some(),
             eye: self.args.eye,
             start: self.args.start,
@@ -5218,7 +5234,7 @@ impl App {
         };
         let o = session::open(&cfg, loaded, new.as_ref(), dir)?;
         let sv = o.save;
-        (self.seed, self.world_name, self.earth, self.bare) = (o.seed, o.name, o.earth, o.bare);
+        (self.seed, self.world_name, self.bare) = (o.seed, o.name, o.bare);
         self.tint = tint::ClimateTint::new(&o.terrain);
         (self.streamer, self.lod) = (o.streamer, o.lod);
         // 面板上的倍速换世界不变
@@ -5267,7 +5283,7 @@ impl App {
         if !self.in_world {
             return;
         }
-        let info = session::Info { name: &self.world_name, seed: self.seed, earth: self.earth, bare: &self.bare };
+        let info = session::Info { name: &self.world_name, seed: self.seed, bare: &self.bare };
         session::close(&mut self.save, &mut self.streamer, &self.lod, &mut self.camera, info);
     }
 
@@ -5277,8 +5293,8 @@ impl App {
         self.map.reset(None);
         self.end_session();
         let old = (
-            std::mem::replace(&mut self.streamer, Streamer::new(save::terrain(None, &[]), self.view, self.pools.clone())),
-            std::mem::replace(&mut self.lod, LodStreamer::new(save::terrain(None, &[]), ((self.view - 1) * 16) as f32, self.lod_levels, self.pools.clone())),
+            std::mem::replace(&mut self.streamer, Streamer::new(Arc::new(world::terrain_gen::Terrain::flat()), self.view, self.pools.clone())),
+            std::mem::replace(&mut self.lod, LodStreamer::new(Arc::new(world::terrain_gen::Terrain::flat()), ((self.view - 1) * 16) as f32, self.lod_levels, self.pools.clone())),
             std::mem::take(&mut self.pending_meshes),
             std::mem::take(&mut self.pending_lights),
         );
@@ -7366,8 +7382,8 @@ fn main() {
     if !direct || !automated {
         load_panorama(asset_index.clone(), ptx);
     }
-    let streamer = Streamer::new(save::terrain(None, &[]), view, pools.clone());
-    let lod = LodStreamer::new(save::terrain(None, &[]), ((view - 1) * 16) as f32, lod_levels, pools.clone());
+    let streamer = Streamer::new(Arc::new(world::terrain_gen::Terrain::flat()), view, pools.clone());
+    let lod = LodStreamer::new(Arc::new(world::terrain_gen::Terrain::flat()), ((view - 1) * 16) as f32, lod_levels, pools.clone());
     let fx = fx::Fx::new(sound::Sounds::new(asset_index, &options));
     let occlusion = args.occlusion;
     let bench = args.bench.is_some();
@@ -7430,7 +7446,6 @@ fn main() {
         last_col: (i32::MIN, 0),
         pending_lights: VecDeque::new(),
         light_window: 0,
-        earth: None,
         stats: FrameStats::with_capacity(if bench { 200_000 } else { 0 }),
         turn_acc: (0.0, 0.0, 0.0, 0.0, 0, 0),
         last_frame: None,
