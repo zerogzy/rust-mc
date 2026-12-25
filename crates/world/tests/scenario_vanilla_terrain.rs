@@ -40,12 +40,14 @@ static DIRECT: LazyLock<levelgen::ChunkGenerator> = LazyLock::new(|| {
     levelgen::ChunkGenerator::new(&data, settings, MultiNoiseBiomeSource::overworld(), SEED).unwrap()
 });
 
-/// 被测的：游戏按预设 `minecraft:normal` 建的地形。
+/// 被测的：游戏按预设 `minecraft:normal` 建的地形，不放地物（这份规格说的是放地物之前的样子，
+/// 地物的场景在 `scenario_vanilla_features.rs`）。
 static TERRAIN: LazyLock<Terrain> = LazyLock::new(new_terrain);
 
 fn new_terrain() -> Terrain {
     let r = Registry::builtin();
-    let p = r.preset("minecraft:normal").expect("没有预设 minecraft:normal");
+    let mut p = r.preset("minecraft:normal").expect("没有预设 minecraft:normal").clone();
+    p.overworld.settings["features"] = false.into();
     let generated = Default::default();
     let ctx = GeneratorContext {
         seed: SEED,

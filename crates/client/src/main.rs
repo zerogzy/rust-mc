@@ -163,6 +163,8 @@ mod scenario_vanilla_commands;
 #[cfg(test)]
 mod scenario_world_generator;
 #[cfg(test)]
+mod scenario_vanilla_features;
+#[cfg(test)]
 mod scenario_mod_fluids;
 #[cfg(test)]
 mod scenario_mod_recipes;
@@ -4929,6 +4931,7 @@ impl App {
                     || self.bridge_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.worldgen_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.terrain_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || !self.terrain_view_ok()
                     || self.shader_switch.as_ref().is_some_and(|p| p.errors > 0)
                     || !self.shader_view_ok(&shot)
                 {
