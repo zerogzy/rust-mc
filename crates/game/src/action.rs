@@ -1,12 +1,15 @@
 //! 玩家的动作：本地一侧交给权威一侧的东西。名字和字段照 26.3 `network/protocol/game` 的上行包（openspec 变更 game-crate D2）。
 //!
-//! 这一块只有交互；换快捷栏、容器和界面的以后再加。
+//! 容器和界面的（openspec 变更 menu-actions D2）：`ServerboundContainerClickPacket` 的 `stateId`、`changedSlots`、`carriedItem`
+//! 是走网络以后对账用的，现在两半在一个进程里，不写。
 
 use crate::interact::Look;
+use crate::inventory::Slot;
+use crate::menu::{ContainerInput, UiAct};
 use glam::{DVec3, IVec3};
 use sim::collide::BlockHit;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum Action {
     /// ServerboundPlayerActionPacket。放弃、松开时 `pos`、`direction` 不看。
     PlayerAction { action: PlayerAct, pos: IVec3, direction: IVec3 },
@@ -27,6 +30,33 @@ pub enum Action {
     /// ServerboundPlayerInputPacket，变了才发。`carry` = 按着搬东西的键（Carry On 自己的包）；
     /// `look` = 镜头不在眼睛上时从哪看（Real Camera；舀水、遥控器这些从镜头射出去）。
     PlayerInput { shift: bool, carry: bool, look: Option<Look> },
+    /// ServerboundContainerClickPacket。`slot_num` = 格子编号，-999 = 界面外面。编号和开着的对不上就不理，下面几个一样。
+    ContainerClick { container_id: i32, slot_num: i16, button_num: u8, input: ContainerInput },
+    /// ServerboundContainerClosePacket
+    ContainerClose { container_id: i32 },
+    /// ServerboundContainerButtonClickPacket：切石机选第几个配方、货架翻面。
+    ContainerButtonClick { container_id: i32, button_id: i32 },
+    /// ServerboundPlaceRecipePacket。`recipe` 见 [`crate::menu::recipe::by_id`]。
+    PlaceRecipe { container_id: i32, recipe: u32, use_max_items: bool },
+    /// ServerboundRenameItemPacket：铁砧起的名字（空的 = 不起名），木箱的名字也用它。
+    RenameItem { name: String },
+    /// ServerboundContainerSlotStateChangedPacket：合成器停用、启用一格。
+    ContainerSlotStateChanged { slot_id: i32, container_id: i32, new_state: bool },
+    /// ServerboundSetCreativeModeSlotPacket。`slot_num` 是自己物品栏的格子编号，负数 = 丢出去。
+    SetCreativeModeSlot { slot_num: i16, item: Slot },
+    /// ServerboundSetCarriedItemPacket：换到快捷栏第几格。
+    SetCarriedItem { slot: i16 },
+    /// 还没有逐个设计包的老界面。
+    Ui(UiAct),
+}
+
+impl Action {
+    /// 容器和界面的动作（归 `menu` 管）。
+    pub(crate) fn is_menu(&self) -> bool {
+        use Action::*;
+        matches!(self, ContainerClick { .. } | ContainerClose { .. } | ContainerButtonClick { .. } | PlaceRecipe { .. } | RenameItem { .. } | ContainerSlotStateChanged { .. } | SetCreativeModeSlot { .. } | SetCarriedItem { .. } | Ui(_))
+            || matches!(self, PlayerAction { action: PlayerAct::DropItem | PlayerAct::DropAllItems | PlayerAct::SwapItemWithOffhand, .. })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +68,11 @@ pub enum PlayerAct {
     AbortDestroyBlock,
     /// 松开右键。
     ReleaseUseItem,
+    /// 丢手上的：一个、一整组。
+    DropItem,
+    DropAllItems,
+    /// 主副手交换。
+    SwapItemWithOffhand,
 }
 
 /// 准星指着的、不是方块的东西。展示框、盔甲架、绳结、奶桶在原版是实体，在引擎里不是，没有实体编号，各用各的。

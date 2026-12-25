@@ -10,13 +10,11 @@ tracy = ["profile/tracy"]
 testmods = []
 
 [dependencies]
-image-webp = "0.2"
 gfx.workspace = true
 shaderpack.workspace = true
 audio = { path = "../audio" }
 geo = { path = "../geo" }
 world.workspace = true
-earth = { path = "../earth" }
 assets.workspace = true
 sim.workspace = true
 # 权威一侧的逻辑，不带图形
@@ -43,6 +41,10 @@ rayon.workspace = true
 # 测试模组：测试用 rmc_test_a、rmc_test_b（design.md D13，在子进程里跑，见 testkit::with_test_mods）；游戏里只有
 # `--ui-test fluids*` 装 rmc_test_fluid（mod-fluids design.md D7）
 modtest = { path = "../modtest" }
+
+[dev-dependencies]
+# 真实地球的平地替身（openspec 变更 earth-mod，design.md D10）；游戏里只经 modlist 装它
+real_earth = { path = "../../mods/real_earth" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_System_Time"] }

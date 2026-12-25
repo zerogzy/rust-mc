@@ -3,7 +3,7 @@
 //! 能点的东西画的时候顺便记下来（hot），点击按后画的优先去找，不用另外算一遍位置。
 
 use super::bake::{BASE, K, KINDS};
-use super::places::{self, Hit, PLACES};
+use super::places::{self, Hit};
 use super::tiles::{Tiles, View};
 use super::waypoints::{COLORS, Point, Points};
 use super::{Config, Scene, arrow, distance, pins};
@@ -11,6 +11,8 @@ use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
 use crate::gui::menu::edit::{Edit, Reply};
 use glam::DVec3;
+use modapi::client::map_source::{MapSource, PlaceKind};
+use std::sync::Arc;
 use winit::keyboard::KeyCode;
 
 /// 最近：一格 16 个像素。
@@ -19,8 +21,6 @@ const STEP: f64 = 1.25;
 const BAR: f32 = 26.0;
 const PANEL: f32 = 180.0;
 const ROW: f32 = 22.0;
-/// 地球赤道一圈多少米（WGS84）。
-const AROUND: f64 = 40_075_016.7;
 
 type Rect = [f32; 4];
 
@@ -146,7 +146,8 @@ pub struct Screen {
     hot: Vec<(Rect, Spot)>,
     me: DVec3,
     creative: bool,
-    earth: Option<[f64; 4]>,
+    /// 世界的数据来源；没有登记的世界没有边界、经纬度和地名。
+    source: Option<Arc<dyn MapSource>>,
     /// 鼠标下面：高度、地貌。
     under: Option<(i32, u8)>,
     pub changed: bool,
@@ -155,20 +156,6 @@ pub struct Screen {
 
 fn inside(r: Rect, m: (f32, f32)) -> bool {
     m.0 >= r[0] && m.1 >= r[1] && m.0 < r[0] + r[2] && m.1 < r[1] + r[3]
-}
-
-/// 墨卡托：v 在世界里的位置 → 纬度。
-fn latlon(e: &[f64; 4], x: f64, z: f64) -> (f64, f64) {
-    let size = e[2] - e[0];
-    let lon = (x - e[0]) / size * 360.0 - 180.0;
-    let m = std::f64::consts::PI * (1.0 - 2.0 * (z - e[1]) / size);
-    (m.sinh().atan().to_degrees(), lon)
-}
-
-fn block_of(e: &[f64; 4], lat: f64, lon: f64) -> (f64, f64) {
-    let size = e[2] - e[0];
-    let m = lat.clamp(-85.05, 85.05).to_radians().tan().asinh();
-    (e[0] + (lon + 180.0) / 360.0 * size, e[1] + (1.0 - m / std::f64::consts::PI) / 2.0 * size)
 }
 
 fn degrees((lat, lon): (f64, f64)) -> String {
@@ -195,7 +182,7 @@ impl Screen {
             hot: Vec::new(),
             me: pos,
             creative: false,
-            earth: None,
+            source: None,
             under: None,
             changed: false,
             cmds: Vec::new(),
@@ -218,8 +205,57 @@ impl Screen {
             s => {
                 self.focus = Some(Field::Search);
                 self.search = Edit::new(s, 40);
-                self.results = places::search(s, &[], true, 8);
+                self.results = places::search(s, &[], self.source.as_deref(), 8);
             }
+        }
+    }
+
+    /// 测试用：换成这个世界的数据来源（平时画的时候从图块那里拿）。
+    #[cfg(test)]
+    pub fn test_source(&mut self, s: Option<Arc<dyn MapSource>>) {
+        self.source = s;
+    }
+
+    /// 测试用：在搜索框里打上 `q`，返回结果每一行的字。
+    #[cfg(test)]
+    pub fn test_search(&mut self, q: &str) -> Vec<String> {
+        self.test(q);
+        self.results.iter().map(|h| self.row(h, &[]).0).collect()
+    }
+
+    /// 测试用：[`Self::test_search`] 的结果每一行右边写的种类。
+    #[cfg(test)]
+    pub fn test_kinds(&mut self) -> Vec<&'static str> {
+        self.results.iter().map(|h| self.row(h, &[]).1).collect()
+    }
+
+    /// 测试用：打开设置，返回底下写的数据出处。
+    #[cfg(test)]
+    pub fn test_settings(&mut self) -> Vec<String> {
+        self.test("settings");
+        self.credits().into_iter().map(String::from).collect()
+    }
+
+    /// 世界的四条边（西、北、东、南）。
+    fn edges(&self) -> Option<[f64; 4]> {
+        self.source.as_ref().map(|s| s.edges())
+    }
+
+    /// 设置底下写的数据出处。
+    fn credits(&self) -> Vec<&str> {
+        self.source.as_ref().map_or_else(Vec::new, |s| s.credits().to_vec())
+    }
+
+    /// 搜索结果的一行：字、种类。
+    fn row(&self, hit: &Hit, points: &[Point]) -> (String, &'static str) {
+        match hit {
+            Hit::Point(i) => (points.get(*i).map(|p| p.name.clone()).unwrap_or_default(), "路标"),
+            Hit::Place(i) => match self.source.as_ref().and_then(|s| s.places().get(*i)) {
+                Some(p) => (if p.name == p.english { p.name.clone() } else { format!("{}  {}", p.name, p.english) }, places::kind_name(p.kind)),
+                None => Default::default(),
+            },
+            Hit::Block(a, b) => (format!("X {a:.0}  Z {b:.0}"), "坐标"),
+            Hit::Degrees(a, b) => (degrees((*a, *b)), "经纬度"),
         }
     }
 
@@ -254,7 +290,7 @@ impl Screen {
 
     fn furthest(&self) -> f64 {
         let r = self.view.rect;
-        match self.earth {
+        match self.edges() {
             Some(e) => ((r[2] - r[0]) as f64).min((r[3] - r[1]) as f64) / (e[2] - e[0]),
             None => 1.0 / 64.0,
         }
@@ -281,6 +317,7 @@ impl Screen {
     fn step(&mut self, dt: f32) {
         let k = 1.0 - (-14.0 * dt as f64).exp();
         self.target = self.target.clamp(self.furthest(), NEAREST);
+        let edges = self.edges();
         let v = &mut self.view;
         let l = v.zoom.log2() + (self.target.log2() - v.zoom.log2()) * k;
         v.zoom = if (l - self.target.log2()).abs() < 0.002 { self.target } else { l.exp2() };
@@ -301,7 +338,7 @@ impl Screen {
             }
         }
         // 不许拖出世界
-        if let Some(e) = self.earth {
+        if let Some(e) = edges {
             let fit = |at: f64, a: f64, b: f64, half: f64| if b - a <= half * 2.0 { (a + b) / 2.0 } else { at.clamp(a + half, b - half) };
             let (hw, hh) = ((v.rect[2] - v.rect[0]) as f64 / 2.0 / v.zoom, (v.rect[3] - v.rect[1]) as f64 / 2.0 / (v.zoom * View::squash(v.zoom)));
             v.u = fit(v.u, e[0], e[2], hw);
@@ -311,7 +348,7 @@ impl Screen {
 
     /// 在不在世界里（缩到最小时两边是空的）。
     fn within(&self, x: i32, z: i32) -> bool {
-        self.earth.is_none_or(|e| (e[0]..e[2]).contains(&(x as f64)) && (e[1]..e[3]).contains(&(z as f64)))
+        self.edges().is_none_or(|e| (e[0]..e[2]).contains(&(x as f64)) && (e[1]..e[3]).contains(&(z as f64)))
     }
 
     /// 地图上这一点在世界里的位置；第二个 = 高度知不知道。
@@ -328,15 +365,22 @@ impl Screen {
         let (w, h) = g.size;
         let k = cv.scale;
         self.view.rect = [0.0, 0.0, w * k, h * k];
-        (self.me, self.creative, self.earth) = (s.pos, s.creative, tiles.edges());
+        (self.me, self.creative) = (s.pos, s.creative);
+        if self.source.is_none()
+            && let Some(src) = tiles.source()
+        {
+            self.source = Some(src.clone());
+            // 第一次画之前就搜过的，补上地名
+            self.results = places::search(&self.search.text(), &points.list, self.source.as_deref(), 8);
+        }
         self.step(s.dt);
         self.hot.clear();
         self.field = None;
         tiles.draw(cv, &self.view, true);
         let [u, v] = self.view.to_map(self.mouse[0], self.mouse[1]);
         self.under = tiles.pick(&self.view, u, v);
-        if s.config.places && self.earth.is_some() {
-            self.draw_places(g, cv, tiles);
+        if s.config.places && let Some(src) = self.source.clone() {
+            self.draw_places(g, cv, tiles, &*src);
         }
         // 路标：下面的盖住上面的
         let mut order: Vec<usize> = (0..points.list.len()).filter(|&i| !points.list[i].hidden).collect();
@@ -372,8 +416,8 @@ impl Screen {
         self.draw_hint(g, cv, points);
     }
 
-    fn draw_places(&mut self, g: &mut Gui, cv: &mut Canvas, tiles: &Tiles) {
-        let Some(e) = self.earth else { return };
+    fn draw_places(&mut self, g: &mut Gui, cv: &mut Canvas, tiles: &Tiles, src: &dyn MapSource) {
+        let e = src.edges();
         let k = cv.scale;
         // 相当于网络地图的第几级
         let z = ((e[2] - e[0]) * self.view.zoom / k as f64 / 256.0).log2() as f32;
@@ -381,18 +425,18 @@ impl Screen {
         // 先占住界面上写字、放按钮的地方
         let mut used: Vec<Rect> = vec![[0.0, h - 26.0, 110.0, 26.0], [w / 2.0 - 80.0, h - 17.0, 160.0, 17.0], [w - 28.0, h - 92.0, 28.0, 92.0], [w / 2.0 - 70.0, 0.0, 140.0, BAR + 14.0]];
         let steep = self.view.zoom > 1.0 / 64.0;
-        for p in PLACES.iter().take_while(|p| p.rank <= z + 1.0) {
+        for p in src.places().iter().take_while(|p| p.rank <= z + 1.0) {
             // 大的地名放近了就不写（已经在它里面了）
             let gone = match p.kind {
-                b'K' => 3.5,
-                b'O' => p.rank + 4.0,
-                b'B' | b'M' | b'D' | b'I' => p.rank + 5.0,
+                PlaceKind::Continent => 3.5,
+                PlaceKind::Ocean => p.rank + 4.0,
+                PlaceKind::Bay | PlaceKind::Range | PlaceKind::Plain | PlaceKind::Island => p.rank + 5.0,
                 _ => 99.0,
             };
-            if z > gone || p.kind == b'C' && p.rank > z + 0.3 {
+            if z > gone || p.kind == PlaceKind::City && p.rank > z + 0.3 {
                 continue;
             }
-            let (x, zz) = block_of(&e, p.lat, p.lon);
+            let (x, zz) = src.block_of(p.lat, p.lon);
             let mut at = self.view.to_screen(x, zz).map(|v| v / k);
             if at[0] < -60.0 || at[0] > w + 60.0 || at[1] < -300.0 || at[1] > h + 300.0 {
                 continue;
@@ -402,27 +446,27 @@ impl Screen {
                 at = self.view.project(DVec3::new(x, high, zz)).map(|v| v / k);
             }
             let (x, y) = (at[0].round(), at[1].round());
-            let tw = g.text_width(p.zh);
-            let dot = matches!(p.kind, b'A' | b'C' | b'P');
+            let tw = g.text_width(&p.name);
+            let dot = matches!(p.kind, PlaceKind::Metropolis | PlaceKind::City | PlaceKind::Peak);
             let r = if dot { [x - 3.0, y - 5.0, tw + 10.0, 10.0] } else { [x - (tw / 2.0).floor(), y - 5.0, tw, 10.0] };
             if r[1] < BAR || r[1] > h || used.iter().any(|o| r[0] < o[0] + o[2] + 4.0 && o[0] < r[0] + r[2] + 4.0 && r[1] < o[1] + o[3] + 2.0 && o[1] < r[1] + r[3] + 2.0) {
                 continue;
             }
             used.push(r);
             let color = match p.kind {
-                b'O' | b'B' => 0xFFA9_D4FF,
-                b'M' | b'P' => 0xFFFF_E2B8,
-                b'K' => 0xFFFF_F3A0,
-                b'D' | b'I' => 0xFFE6_E6D0,
+                PlaceKind::Ocean | PlaceKind::Bay => 0xFFA9_D4FF,
+                PlaceKind::Range | PlaceKind::Peak => 0xFFFF_E2B8,
+                PlaceKind::Continent => 0xFFFF_F3A0,
+                PlaceKind::Plain | PlaceKind::Island => 0xFFE6_E6D0,
                 _ => 0xFFFF_FFFF,
             };
             if dot {
-                let (a, c) = (1.5, if p.kind == b'P' { 0xFFFF_E2B8 } else { 0xFFFF_FFFF });
+                let (a, c) = (1.5, if p.kind == PlaceKind::Peak { 0xFFFF_E2B8 } else { 0xFFFF_FFFF });
                 cv.fill(x - a - 0.5, y - a - 0.5, x + a + 0.5, y + a + 0.5, 0xFF10_1418);
                 cv.fill(x - a + 0.5, y - a + 0.5, x + a - 0.5, y + a - 0.5, c);
-                g.text(cv, p.zh, x + 5.0, y - 4.0, color, true);
+                g.text(cv, &p.name, x + 5.0,y - 4.0, color, true);
             } else {
-                g.text(cv, p.zh, r[0], y - 4.0, color, true);
+                g.text(cv, &p.name, r[0],y - 4.0, color, true);
             }
             if used.len() > 160 {
                 break;
@@ -448,7 +492,7 @@ impl Screen {
         self.hot.push(([0.0, 0.0, w, BAR], Spot::Wall));
         let r = [5.0, 4.0, 124.0, 18.0];
         let on = self.focus == Some(Field::Search) && self.form.is_none();
-        self.search.draw(g, cv, r, on, if self.earth.is_some() { "搜索地名、坐标" } else { "搜索路标、坐标" });
+        self.search.draw(g, cv, r, on, if self.source.is_some() { "搜索地名、坐标" } else { "搜索路标、坐标" });
         self.hot.push((r, Spot::Field(Field::Search)));
         if on {
             self.field = Some(r);
@@ -465,14 +509,14 @@ impl Screen {
         let ([x, y, z], known) = self.ground(tiles, self.mouse[0], self.mouse[1]);
         let mut parts = vec![format!("X {x}  Z {z}")];
         if let (true, Some((_, kind))) = (known, self.under) {
-            parts.push(match self.earth {
-                Some(_) => format!("海拔 {:.0} 米", (y - 64) as f64 * tiles.meters()),
+            parts.push(match &self.source {
+                Some(s) => format!("海拔 {:.0} 米", (y - 64) as f64 * s.meters()),
                 None => format!("高度 {}", y - 1),
             });
             parts.push(KINDS.get(kind as usize).copied().unwrap_or("").into());
         }
-        if let Some(e) = &self.earth {
-            parts.push(degrees(latlon(e, x as f64, z as f64)));
+        if let Some(s) = &self.source {
+            parts.push(degrees(s.lat_lon(x as f64, z as f64)));
         }
         parts.retain(|p| !p.is_empty());
         if !self.within(x, z) {
@@ -481,7 +525,7 @@ impl Screen {
         let room = w - 94.0 - 135.0;
         let mut t = parts.join("  ");
         // 一行放不下：经纬度挪到横条下面
-        if g.text_width(&t) > room && parts.len() > 1 && self.earth.is_some() {
+        if g.text_width(&t) > room && parts.len() > 1 && self.source.is_some() {
             let below = parts.pop().unwrap();
             let tw = g.text_width(&below);
             let x = ((w - tw) / 2.0).floor();
@@ -505,10 +549,9 @@ impl Screen {
         }
         // 比例尺
         let per = cv.scale as f64 / self.view.zoom; // 一个 GUI 像素多少格
-        let (unit, word, far) = match &self.earth {
-            Some(e) => {
-                let [x, z] = [self.view.u, self.view.v];
-                let m = AROUND * latlon(e, x, z).0.to_radians().cos() / (e[2] - e[0]);
+        let (unit, word, far) = match &self.source {
+            Some(s) => {
+                let m = s.ground_meters(self.view.u, self.view.v);
                 if per * m * 90.0 >= 1000.0 { (m / 1000.0, "公里", true) } else { (m, "米", true) }
             }
             None => (1.0, "格", false),
@@ -528,7 +571,7 @@ impl Screen {
         // 提示、加载情况
         let t = if tiles.missing == 0 {
             "拖动平移 · 滚轮缩放 · 右键查看选项".to_string()
-        } else if earth::net::OFFLINE.load(std::sync::atomic::Ordering::Relaxed) {
+        } else if tiles.offline() {
             "没有网络，没下载过的地方只有大图".into()
         } else {
             "正在加载细节…".into()
@@ -553,15 +596,7 @@ impl Screen {
             if inside(r, g.mouse) {
                 cv.fill(r[0] + 1.0, r[1], r[0] + w - 1.0, r[1] + 14.0, 0xFF2D_3A4E);
             }
-            let (name, kind) = match hit {
-                Hit::Point(i) => (points.list.get(*i).map(|p| p.name.clone()).unwrap_or_default(), "路标"),
-                Hit::Place(i) => {
-                    let p = &PLACES[*i];
-                    (if p.zh == p.en { p.zh.to_string() } else { format!("{}  {}", p.zh, p.en) }, places::kind_name(p.kind))
-                }
-                Hit::Block(a, b) => (format!("X {a:.0}  Z {b:.0}"), "坐标"),
-                Hit::Degrees(a, b) => (degrees((*a, *b)), "经纬度"),
-            };
+            let (name, kind) = self.row(hit, &points.list);
             let kw = g.text_width(kind);
             let old = cv.clip(x, r[1], x + w - kw - 10.0, r[1] + 14.0);
             g.text(cv, &name, x + 5.0, r[1] + 3.0, 0xFFFF_FFFF, false);
@@ -642,7 +677,7 @@ impl Screen {
             self.hot.push((r, Spot::Set(s)));
             y += 23.0;
         }
-        for t in ["数据：Mapterhorn、ESA WorldCover", "AWS Terrain Tiles、Natural Earth"] {
+        for t in self.credits() {
             g.text(cv, t, x, y + 4.0, 0xFF6C_747E, false);
             y += 10.0;
         }
@@ -779,7 +814,7 @@ impl Screen {
     }
 
     fn searched(&mut self, points: &Points) {
-        self.results = places::search(&self.search.text(), &points.list, self.earth.is_some(), 8);
+        self.results = places::search(&self.search.text(), &points.list, self.source.as_deref(), 8);
     }
 
     pub fn input(&mut self, g: &mut Gui, map: &mut super::Parts, e: In) -> Vec<Cmd> {
@@ -935,7 +970,7 @@ impl Screen {
             Spot::Result(i) => {
                 let Some(hit) = self.results.get(i).cloned() else { return };
                 self.focus = None;
-                let to = |s: &Self, a, b| s.earth.map_or((b, a), |e| block_of(&e, a, b));
+                let to = |s: &Self, a, b| s.source.as_ref().map_or((b, a), |s| s.block_of(a, b));
                 match hit {
                     Hit::Point(i) => return self.act(g, points, config, Spot::Row(i)),
                     Hit::Block(x, z) => self.fly(x, None, z, Some(self.target.max(0.5))),
@@ -944,13 +979,13 @@ impl Screen {
                         self.fly(x, None, z, Some(self.target.max(0.02)));
                     }
                     Hit::Place(i) => {
-                        let p = &PLACES[i];
-                        let (x, z) = to(self, p.lat, p.lon);
+                        let Some((lat, lon, kind, rank)) = self.source.as_ref().and_then(|s| s.places().get(i)).map(|p| (p.lat, p.lon, p.kind, p.rank)) else { return };
+                        let (x, z) = to(self, lat, lon);
                         // 让它正好看得全：大洋看一大片，城市看近一点
-                        let size = self.earth.map_or(1.0, |e| e[2] - e[0]);
-                        let z0 = match p.kind {
-                            b'A' | b'C' | b'P' => 10.0,
-                            _ => (p.rank + 2.0).clamp(2.0, 8.0),
+                        let size = self.edges().map_or(1.0, |e| e[2] - e[0]);
+                        let z0 = match kind {
+                            PlaceKind::Metropolis | PlaceKind::City | PlaceKind::Peak => 10.0,
+                            _ => (rank + 2.0).clamp(2.0, 8.0),
                         };
                         self.fly(x, None, z, Some(256.0 * g.scale as f64 * (z0 as f64).exp2() / size));
                     }
@@ -1037,24 +1072,6 @@ impl Screen {
                 self.focus = None;
             }
             Spot::Wall | Spot::Field(_) => {}
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn same_numbers_as_the_terrain() {
-        let e = earth::Earth::new(earth::Params { lat: 31.04, lon: 109.57, scale: 5.0 });
-        let edges = e.edges();
-        for (x, z) in [(0.0, 0.0), (12_345.0, -67_890.0), (-1_000_000.0, 500_000.0)] {
-            let (lon, lat) = e.lonlat(x, z);
-            let got = latlon(&edges, x, z);
-            assert!((got.0 - lat).abs() < 1e-6 && (got.1 - lon).abs() < 1e-6);
-            let (bx, bz) = block_of(&edges, lat, lon);
-            assert!((bx - x).abs() < 0.01 && (bz - z).abs() < 0.01);
         }
     }
 }

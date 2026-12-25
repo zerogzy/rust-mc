@@ -8,6 +8,7 @@
 use game::spawn::{RADIUS, Search, world_spawn};
 use game::{Game, Out};
 use glam::{DVec3, IVec3};
+use real_earth::stub::{self, Stub};
 use sim::Blocks;
 use sim::collide::{Aabb, no_collision, solid_boxes};
 use sim::player::GameMode;
@@ -18,7 +19,7 @@ use std::sync::LazyLock;
 use world::blocks::flag;
 use world::generated::Generated;
 use world::generator::{GeneratorContext, Registry};
-use world::terrain_gen::{Stub, Terrain, water};
+use world::terrain_gen::{Terrain, water};
 use world::{AIR, BlockId, GRASS, LevelHeight, STONE, id_of, name_of, reg};
 
 // ---------------- 和原版对照 ----------------
@@ -261,7 +262,7 @@ fn land(g: &mut Game, w: &impl Blocks) -> DVec3 {
 #[test]
 fn 别的预设没有世界出生点() {
     // 真实地球用不下载数据的平地，走的是同一个生成器
-    let earth = Terrain::stub(Stub::flat(63, GRASS, "Cfa"), None, &Generated::default());
+    let earth = stub::terrain(Stub::flat(63, GRASS, "Cfa"), None, &Generated::default());
     for t in [terrain("minecraft:flat", 12345, None), earth] {
         assert_eq!((t.origin(), world_spawn(&t)), (None, None), "{}", t.preset());
     }

@@ -63,7 +63,7 @@ const WORLD_B: &str = "rmc-test-world-b";
 
 /// 打开世界用的设置：视距取小值，其余照游戏里没有命令行参数时的样子。
 fn config<'a>(root: &'a Path, options: &'a Options, pools: &Arc<jobs::Pools>, hooks: &Arc<Hooks>) -> Config<'a> {
-    Config { root, view: 2, lod_levels: 1, pools: pools.clone(), options, seed: 7, earth: None, preset: None, bench: false, eye: 0.0, start: None, time: None, hooks: hooks.clone() }
+    Config { root, view: 2, lod_levels: 1, pools: pools.clone(), options, seed: 7, preset: "minecraft:flat", settings: None, bench: false, eye: 0.0, start: None, time: None, hooks: hooks.clone() }
 }
 
 /// 一个临时存档根目录、这一局的事件总线（各个世界共用）和打开着的世界（可能没打开）。
@@ -92,7 +92,7 @@ impl Rig {
         assert!(self.o.is_none(), "已经有打开的世界");
         let l = save::open(&self.root, name).unwrap_or_else(|e| panic!("建存档失败：{e}"));
         assert!(l.world.is_none(), "前提：新世界 {name} 还没有 world.json");
-        let new = NewWorld { name: name.into(), seed: 7, creative: false, allow_commands: false, earth: None, preset: None };
+        let new = NewWorld { name: name.into(), seed: 7, creative: false, allow_commands: false, preset: "minecraft:flat".into(), settings: None };
         let cfg = config(&self.root, &self.options, &self.pools, &self.hooks);
         self.o = Some(session::open(&cfg, Some(l), Some(&new), name).expect("打开世界"));
     }
@@ -100,7 +100,7 @@ impl Rig {
     /// 退出世界（`session::close`）：回到标题画面和在世界里退出游戏在 client 里都调它。
     fn close(&mut self) {
         let mut o = self.o.take().expect("世界没打开");
-        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, bare: &o.bare });
     }
 
     /// 世界推进 1 刻：照 `Controller::frame` 每刻里的先后，先送达消息（`hooks::payload_tick`），再走玩家每刻事件。

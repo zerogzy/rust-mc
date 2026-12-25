@@ -7,7 +7,7 @@ use super::recipes::{Part, Place, Role, table};
 use super::{BAR, GRAY, Hit, Look, R, RED, WHITE, center, item, nine, sprite};
 use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
-use crate::gui::recipe_book::{assign, stock};
+use ::game::menu::recipe::{assign, stock};
 use crate::gui::screen::Station;
 use crate::inventory::{Slot as Cell, Stack};
 use crate::options::format;

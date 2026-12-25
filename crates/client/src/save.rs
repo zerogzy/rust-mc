@@ -67,15 +67,25 @@ impl GeneratorData {
         Self { preset: preset.as_str().into(), dimension: d.id.as_str().into(), min_y: d.height.min_y(), height: d.height.height(), generator }
     }
 
-    /// 选了这个预设的新世界要写的；真实地球和超平坦、没有这个预设时是 None。
-    pub fn of_preset(id: &str) -> Option<Self> {
-        let p = generator::installed().preset(id)?.clone();
-        (p.id != generator::earth_id() && p.id != generator::flat_id()).then(|| Self::new(p.id, &p.overworld))
+    /// 用预设 `id`（名字或别名）建的新世界，`settings` 没给用预设里的。
+    pub fn of_preset(id: &str, settings: Option<&serde_json::Value>) -> Result<Self, String> {
+        let mut p = generator::installed().preset(id).ok_or_else(|| format!("没有世界预设 {id}"))?.clone();
+        if let Some(s) = settings {
+            p.overworld.settings = s.clone();
+        }
+        Ok(Self::new(p.id, &p.overworld))
     }
 
-    /// 这个地形要写的；真实地球和超平坦是 None。
-    pub fn of(t: &world::terrain_gen::Terrain) -> Option<Self> {
-        (t.preset() != generator::earth_id() && t.preset() != generator::flat_id()).then(|| Self::new(t.preset(), t.stem()))
+    /// 不写 `generator` 的两种世界：预设和生成器同名，都是 0 到 2047。
+    fn tall(id: Identifier, settings: serde_json::Value) -> Self {
+        Self::new(id, &LevelStem { dimension: DimensionType::tall(), generator: id, settings })
+    }
+
+    /// 生成器的设置（不带类型）。
+    fn settings(&self) -> serde_json::Value {
+        let mut s = self.generator.clone();
+        s.remove("type");
+        s.into()
     }
 
     fn stem(&self) -> Result<LevelStem, String> {
@@ -87,69 +97,38 @@ impl GeneratorData {
 
     /// 能不能打开：名字、高度对不对，生成器类型有没有登记。
     fn check(&self) -> Result<(), String> {
-        let stem = self.stem()?;
-        if generator::installed().has_generator(stem.generator) { Ok(()) } else { Err(generator::missing(stem.generator)) }
+        let id = self.stem()?.generator;
+        if generator::installed().has_generator(id) {
+            return Ok(());
+        }
+        // 老世界里没写它是哪个模组的，这里说明白
+        Err(if id == old_earth() { "这是真实地球的世界，要装模组 real_earth 才能打开".into() } else { generator::missing(id) })
     }
 
-    /// 建地形。
-    pub fn terrain(&self, seed: i64, generated: &Generated) -> Result<Arc<world::terrain_gen::Terrain>, String> {
+    /// 建地形。`bare` = 不长自然植被的列，`generated` = 以前生成过的列（里面只放那时候有的模组地物，mod-worldgen design.md D6）。
+    pub fn terrain(&self, seed: i64, bare: &[Col], generated: &Generated) -> Result<Arc<world::terrain_gen::Terrain>, String> {
         let stem = self.stem()?;
         let preset = Identifier::parse(&self.preset).map_err(|e| format!("存档里的预设 {} 不合法：{}", self.preset, e.0))?;
         let jar = crate::paths::jar();
         let (settings, dimension) = (stem.settings.clone(), stem.dimension);
-        let ctx = GeneratorContext { seed, settings: &settings, dimension: &dimension, jar: jar.as_deref(), bare: &[], generated, table: world::worldgen::installed(), biome_tags: &Default::default() };
+        let ctx = GeneratorContext { seed, settings: &settings, dimension: &dimension, jar: jar.as_deref(), bare, generated, table: world::worldgen::installed(), biome_tags: &Default::default() };
         generator::installed().create(preset, stem, &ctx).map(Arc::new)
     }
 }
 
-/// 真实地球世界的选地。
+/// 真实地球搬成模组 `real_earth` 以前的名字，现在是模组登记的别名。它的世界不写 `generator`，写 `earth-2` 和选地，
+/// 旧版游戏也打得开（openspec 变更 earth-mod，design.md D3）。
+fn old_earth() -> Identifier {
+    Identifier::of("rmc", "earth").expect("合法的名字")
+}
+
+/// `world.json` 的 `earth`：真实地球世界的选地。
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
-pub struct EarthData {
-    pub lat: f64,
-    pub lon: f64,
+struct EarthData {
+    lat: f64,
+    lon: f64,
     /// 一格几米。
-    pub scale: f64,
-}
-
-impl EarthData {
-    pub fn new(lat: f64, lon: f64) -> Self {
-        Self { lat, lon, scale: 5.0 }
-    }
-}
-
-/// 按选地建地形；None = 超平坦。bare = 不长自然植被的列。
-pub fn terrain(e: Option<EarthData>, bare: &[Col]) -> Arc<world::terrain_gen::Terrain> {
-    terrain_with(e, bare, &Default::default())
-}
-
-/// 同 [`terrain`]，`generated` = 哪些列以前生成过，里面只放那时候有的模组地物（mod-worldgen design.md D6）。
-pub fn terrain_with(e: Option<EarthData>, bare: &[Col], generated: &Generated) -> Arc<world::terrain_gen::Terrain> {
-    use world::terrain_gen::Terrain;
-    #[cfg(test)]
-    if e.is_some()
-        && let Some((stub, table)) = STUB.with(|s| s.borrow().clone())
-    {
-        return Arc::new(Terrain::stub(stub, table, generated));
-    }
-    Arc::new(match e {
-        Some(e) => {
-            let earth = earth::Earth::new(earth::Params { lat: e.lat, lon: e.lon, scale: e.scale });
-            Terrain::with_features(earth, bare.iter().copied(), world::worldgen::installed(), generated)
-        }
-        None => Terrain::flat(),
-    })
-}
-
-#[cfg(test)]
-thread_local! {
-    /// 测试用：[`terrain`] 建真实地球时换成这个平地和地物表，不下载数据（mod-worldgen design.md D8）。
-    static STUB: std::cell::RefCell<Option<(world::terrain_gen::Stub, Option<Arc<world::worldgen::Table>>)>> = const { std::cell::RefCell::new(None) };
-}
-
-/// 本线程之后打开的真实地球世界都用这个平地和地物表（None = 没装带地物的模组）。
-#[cfg(test)]
-pub fn stub_for_test(stub: world::terrain_gen::Stub, table: Option<Arc<world::worldgen::Table>>) {
-    STUB.with(|s| *s.borrow_mut() = Some((stub, table)));
+    scale: f64,
 }
 
 type Col = (i32, i32);
@@ -633,11 +612,12 @@ pub struct WorldData {
     /// 64 位有符号数（26.3 `WorldOptions.seed`）；以前是 0 到 2³²−1，读成同一个数。
     pub seed: i64,
     terrain: String,
+    /// 真实地球的世界写它，其余看 [`Self::origin`]。
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub earth: Option<EarthData>,
+    earth: Option<EarthData>,
     /// 真实地球、超平坦的世界不写。
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub generator: Option<GeneratorData>,
+    generator: Option<GeneratorData>,
     /// 有树和花草以前就动过的列：那里不长，免得戳穿盖好的东西。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bare: Vec<(i32, i32)>,
@@ -909,7 +889,8 @@ impl PlayerData {
 }
 
 impl WorldData {
-    pub fn capture(name: &str, seed: i64, earth: Option<EarthData>, time: f64, player: PlayerData, drops: &Drops, level: LevelData, mobs: &sim::mob::Mobs, told: &std::collections::BTreeSet<String>) -> Self {
+    /// 地形先记成超平坦，别的由 [`Self::set_terrain`] 写。
+    pub fn capture(name: &str, seed: i64, time: f64, player: PlayerData, drops: &Drops, level: LevelData, mobs: &sim::mob::Mobs, told: &std::collections::BTreeSet<String>) -> Self {
         let alive: Vec<&Mob> = mobs.list.iter().filter(|m| m.alive()).collect();
         let tie = |t: Tie| {
             Some(match t {
@@ -945,7 +926,7 @@ impl WorldData {
                 Some(Drop { pos: i.pos.to_array(), delta: i.delta.to_array(), item: pack(Some(i.stack))?, age: i.age, pickup_delay: i.pickup_delay })
             })
             .collect();
-        Self { version: VERSION, name: name.into(), seed, terrain: if earth.is_some() { EARTH } else { FLAT }.into(), earth, generator: None, bare: Vec::new(), time, player, drops, level, mobs: Some(mobs), hives, ranch, ess: Default::default(), commands: None, allow_commands: None, world_spawn: None }
+        Self { version: VERSION, name: name.into(), seed, terrain: FLAT.into(), earth: None, generator: None, bare: Vec::new(), time, player, drops, level, mobs: Some(mobs), hives, ranch, ess: Default::default(), commands: None, allow_commands: None, world_spawn: None }
     }
 
     /// 允不允许作弊。没记的按玩家的游戏模式：创造允许，其余不允许（26.3 `LevelSettings.parse`）。
@@ -953,12 +934,39 @@ impl WorldData {
         self.allow_commands.unwrap_or(self.player.game_mode() == sim::player::GameMode::Creative)
     }
 
-    /// 记下这个世界的地形从哪来（真实地球和超平坦不记，照旧）。
+    /// 记下这个世界的地形从哪来：超平坦、真实地球照以前的写法，其余写 `generator`。
     pub fn set_terrain(&mut self, t: &world::terrain_gen::Terrain) {
-        self.generator = GeneratorData::of(t);
-        if self.generator.is_some() {
-            self.terrain = GENERATED.into();
+        let r = generator::installed();
+        let is = |id| t.preset() == r.resolve_preset(id) && t.stem().generator == r.resolve_generator(id) && t.stem().dimension == DimensionType::tall();
+        let place = is(old_earth()).then(|| serde_json::from_value(t.stem().settings.clone()).ok()).flatten();
+        let (terrain, generator) = match place {
+            Some(_) => (EARTH, None),
+            None if is(generator::flat_id()) => (FLAT, None),
+            None => (GENERATED, Some(GeneratorData::new(t.preset(), t.stem()))),
+        };
+        (self.terrain, self.earth, self.generator) = (terrain.into(), place, generator);
+    }
+
+    /// 地形从哪来。没写 `generator` 的是真实地球（写了选地）或超平坦，换成同样的写法。
+    pub fn origin(&self) -> GeneratorData {
+        match (&self.generator, self.earth) {
+            (Some(g), _) => g.clone(),
+            (None, Some(e)) => GeneratorData::tall(old_earth(), serde_json::json!({ "lat": e.lat, "lon": e.lon, "scale": e.scale })),
+            (None, None) => GeneratorData::tall(generator::flat_id(), serde_json::json!({})),
         }
+    }
+
+    /// 地形认不认得、生成器装没装。
+    fn check(&self) -> Result<(), String> {
+        let known: &[&str] = match (&self.generator, self.earth) {
+            (Some(_), _) => &[GENERATED],
+            (None, Some(_)) => &[EARTH, EARTH_BARE],
+            (None, None) => &[FLAT],
+        };
+        if !known.contains(&self.terrain.as_str()) {
+            return Err(format!("不认识这个世界的地形（{}）", self.terrain));
+        }
+        self.origin().check()
     }
 
     /// 说过的提示。
@@ -1091,23 +1099,18 @@ pub struct Loaded {
 pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
     let dir = root.join(name);
     let rdir = dir.join("regions");
+    let wpath = dir.join("world.json");
+    // 打不开的世界什么都不写，连 lock 也不建
+    if let Some(w) = fs::read(&wpath).ok().and_then(|b| parse_world(&b).ok()) {
+        w.check()?;
+    }
     fs::create_dir_all(&rdir).map_err(|e| format!("建不了存档目录 {}：{e}", dir.display()))?;
     let lock = lock(&dir.join("lock")).map_err(|_| "这个世界正被另一个窗口打开".to_string())?;
 
-    let wpath = dir.join("world.json");
+    // 上面看的是正式文件，这里可能换成了备份，再查一次
     let mut world = read(&wpath, parse_world)?;
     if let Some(w) = &world {
-        let known: &[&str] = match (&w.generator, w.earth) {
-            (Some(_), _) => &[GENERATED],
-            (None, Some(_)) => &[EARTH, EARTH_BARE],
-            (None, None) => &[FLAT],
-        };
-        if !known.contains(&w.terrain.as_str()) {
-            return Err(format!("不认识这个世界的地形（{}）", w.terrain));
-        }
-        if let Some(g) = &w.generator {
-            g.check()?;
-        }
+        w.check()?;
     }
     let mut edits = HashMap::new();
     let mut old_regions = Vec::new();
@@ -1223,9 +1226,10 @@ pub struct Info {
     pub dir: String,
     pub name: String,
     pub seed: i64,
-    pub earth: Option<EarthData>,
     /// 世界预设的 id。
     pub preset: String,
+    /// 生成器的设置（“重新创建”用）；超平坦是 None。
+    pub settings: Option<serde_json::Value>,
     pub mode: String,
     pub allow_commands: bool,
     pub played: std::time::SystemTime,
@@ -1250,10 +1254,16 @@ pub fn list(root: &Path) -> Vec<Info> {
             Ok(w) => Ok(w),
         };
         // 缺生成器的也打不开，列表里就标出来（不然“重新创建”会换成别的预设）
-        let got = got.and_then(|w| w.generator.as_ref().map_or(Ok(()), |g| g.check()).map(|()| w));
+        let got = got.and_then(|w| w.origin().check().map(|()| w));
         out.push(match got {
-            Ok(w) => Info { allow_commands: w.allows_commands(), name: if w.name.is_empty() { dir.clone() } else { w.name }, dir, seed: w.seed, earth: w.earth, preset: w.generator.map_or_else(|| if w.earth.is_some() { generator::earth_id() } else { generator::flat_id() }.as_str().into(), |g| g.preset), mode: w.player.mode, played, broken: None },
-            Err(e) => Info { name: dir.clone(), dir, seed: 0, earth: None, preset: String::new(), mode: String::new(), allow_commands: false, played, broken: Some(e) },
+            Ok(w) => {
+                let g = w.origin();
+                let settings = (g.preset != generator::flat_id().as_str()).then(|| g.settings());
+                // 别名换成登记的名字，“重新创建”按它选预设
+                let preset = generator::installed().preset(&g.preset).map_or(g.preset, |p| p.id.as_str().into());
+                Info { allow_commands: w.allows_commands(), name: if w.name.is_empty() { dir.clone() } else { w.name }, dir, seed: w.seed, preset, settings, mode: w.player.mode, played, broken: None }
+            }
+            Err(e) => Info { name: dir.clone(), dir, seed: 0, preset: String::new(), settings: None, mode: String::new(), allow_commands: false, played, broken: Some(e) },
         });
     }
     out.sort_by(|a, b| b.played.cmp(&a.played));
@@ -1620,10 +1630,19 @@ pub(crate) mod testkit {
         Arc::make_mut(e).insert((p.x & 15) as u32 | ((p.z & 15) as u32) << 4 | (p.y as u32) << 8, id);
     }
 
+    /// 本线程当作装了 `real_earth`：注册表换成只装它的，真实地球换成平地 `stub` 和地物表 `table`，不下载数据
+    /// （openspec 变更 earth-mod，design.md D10）。没调过的线程里只有自带的预设，等于没装模组。
+    pub fn real_earth(stub: real_earth::stub::Stub, table: Option<Arc<world::worldgen::Table>>) {
+        let mods = modlist::selected(Some(&["real_earth"])).expect("模组名单里有 real_earth");
+        let built = sim::hooks::build_all(&mods, &Default::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
+        generator::set_for_thread(Some(Arc::new(built.generators)));
+        real_earth::stub::set(stub, table);
+    }
+
     /// 一个空白世界：平坦地形，种子 7，生存模式的玩家站在原点，物品栏 `inv`，方块实体等在 `level` 里。
     pub fn world(inv: &Inventory, level: LevelData) -> WorldData {
         let p = sim::player::Player::new(glam::DVec3::new(0.5, 65.0, 0.5), sim::player::GameMode::Survival);
-        WorldData::capture("rmc-test", 7, None, 0.0, PlayerData::capture(&p, inv), &Drops::new(), level, &sim::mob::Mobs::new(7), &Default::default())
+        WorldData::capture("rmc-test", 7, 0.0, PlayerData::capture(&p, inv), &Drops::new(), level, &sim::mob::Mobs::new(7), &Default::default())
     }
 
     /// 系统临时目录下一个新的 `rmc-test-<标签>-<进程号>-<序号>` 目录（已建好，里面是空的）；用完调 `fs::remove_dir_all`。
@@ -1782,7 +1801,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("mcsv-list-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let p = sim::player::Player::new(glam::DVec3::ZERO, sim::player::GameMode::Survival);
-        let w = WorldData::capture("", 7, None, 0.0, PlayerData::capture(&p, &Inventory::default()), &Drops::new(), LevelData::default(), &sim::mob::Mobs::new(1), &Default::default());
+        let w = WorldData::capture("", 7, 0.0, PlayerData::capture(&p, &Inventory::default()), &Drops::new(), LevelData::default(), &sim::mob::Mobs::new(1),&Default::default());
         // 老存档没有 name、level
         let mut v = serde_json::to_value(&w).unwrap();
         v.as_object_mut().unwrap().remove("name");
@@ -1904,7 +1923,7 @@ mod tests {
         mobs.spent.insert(post, 900);
         let told = std::collections::BTreeSet::from(["x".to_string()]);
         let p = sim::player::Player::new(at, sim::player::GameMode::Survival);
-        let w = WorldData::capture("", 7, None, 0.0, PlayerData::capture(&p, &Inventory::default()), &Drops::new(), LevelData::default(), &mobs, &told);
+        let w = WorldData::capture("", 7, 0.0, PlayerData::capture(&p, &Inventory::default()), &Drops::new(), LevelData::default(), &mobs, &told);
         let old = serde_json::to_string(&w).unwrap();
         let w: WorldData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
         let mut n = sim::mob::Mobs::new(1);

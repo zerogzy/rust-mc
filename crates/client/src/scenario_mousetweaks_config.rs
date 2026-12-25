@@ -11,6 +11,7 @@
 //!   （`Main.onMouseDrag`、`onMouseScrolled`、`otherInventoryIsAbove`、`findPullSlot`，`Config.read`，各枚举的 `fromId`）。
 
 use crate::gui::Gui;
+use crate::testkit::with_port;
 use crate::gui::modscreen::{ModScreen, MouseIn, dispatch};
 use crate::gui::screen::{Screen, SlotRef};
 use crate::inventory::Inventory;
@@ -65,6 +66,7 @@ struct Rig {
     g: Gui,
     sc: Screen,
     inv: Inventory,
+    lv: sim::level::Level,
 }
 
 impl Rig {
@@ -90,7 +92,7 @@ impl Rig {
         let block = world::id_of("chest").expect("有箱子");
         let sc = Screen::block(sim::uses::Menu::Chest(pos, None), block, &lv, UI, &[[false; 2]; 4]);
         assert_eq!(sc.chest_rows(), 3, "前提：开的是 27 格的箱子界面");
-        let mut r = Self { hooks, g, sc, inv: Inventory::default() };
+        let mut r = Self { hooks, g, sc, inv: Inventory::default(), lv };
         for &(k, s) in chest {
             assert_eq!(r.stack(SlotRef::Box(k)), s, "前提：箱子第 {k} 格里是放进去的东西");
         }
@@ -109,8 +111,8 @@ impl Rig {
 
     fn send_shift(&mut self, r: SlotRef, shift: bool, input: MouseIn) {
         let (x, y) = self.sc.test_slot_center(self.slot(r));
-        let Self { hooks, g, sc, inv } = self;
-        dispatch(ClientContent::of(hooks), sc, g, inv, x, y, shift, false, input);
+        let Self { hooks, g, sc, inv, lv } = self;
+        with_port(sc, inv, lv, |sc, port| dispatch(ClientContent::of(hooks), sc, g, port, x, y, shift, input));
     }
 
     /// 按住左键从箱子第 0 格划到第 1、2 格，松开；`shift` 为真时一直按着 Shift。返回界面里每一格的内容和手上的。
@@ -136,25 +138,29 @@ impl Rig {
     /// 和 [`Self::wheel`] 同样的滚轮事件，直接发给模组，返回模组点了哪些格子（格子, 键, Shift）。点击照样生效。
     fn wheel_clicks(&mut self, r: SlotRef, dy: f32) -> Vec<(usize, i32, bool)> {
         let (x, y) = self.sc.test_slot_center(self.slot(r));
-        let Self { hooks, sc, inv, .. } = self;
-        let mut rec = Recorder { inner: ModScreen { sc, inv }, clicks: Vec::new() };
-        ClientContent::of(hooks).fire_mouse_scrolled(&mut MouseScrollEvent { x: x as f64, y: y as f64, scroll_y: dy as f64, shift: false }, &mut rec);
-        rec.clicks
+        let Self { hooks, sc, inv, lv, .. } = self;
+        with_port(sc, inv, lv, |sc, port| {
+            let mut rec = Recorder { inner: ModScreen { sc, port }, clicks: Vec::new() };
+            ClientContent::of(hooks).fire_mouse_scrolled(&mut MouseScrollEvent { x: x as f64, y: y as f64, scroll_y: dy as f64, shift: false }, &mut rec);
+            rec.clicks
+        })
     }
 
     /// `r` 那一格里的东西（经容器界面接口读）。
     fn stack(&mut self, r: SlotRef) -> Slot {
         let i = self.slot(r);
-        ModScreen { sc: &mut self.sc, inv: &mut self.inv }.stack(i)
+        with_port(&mut self.sc, &mut self.inv, &mut self.lv, |sc, port| ModScreen { sc, port }.stack(i))
     }
 
     /// 界面里每一格的内容，最后是手上拿着的。
     fn all(&mut self) -> Vec<Slot> {
-        let ms = ModScreen { sc: &mut self.sc, inv: &mut self.inv };
-        let mut v: Vec<Slot> = (0..ms.slot_count()).map(|i| ms.stack(i)).collect();
-        assert_eq!(v.len(), 27 + 36, "前提：箱子界面有箱子的 27 格和玩家的 36 格");
-        v.push(ms.carried());
-        v
+        with_port(&mut self.sc, &mut self.inv, &mut self.lv, |sc, port| {
+            let ms = ModScreen { sc, port };
+            let mut v: Vec<Slot> = (0..ms.slot_count()).map(|i| ms.stack(i)).collect();
+            assert_eq!(v.len(), 27 + 36, "前提：箱子界面有箱子的 27 格和玩家的 36 格");
+            v.push(ms.carried());
+            v
+        })
     }
 
     /// 按住右键从箱子第 0 格划到第 1、2 格，再划回第 1 格，松开。返回这三格的内容。
@@ -170,12 +176,12 @@ impl Rig {
 }
 
 /// 包着真实界面，多记一份模组点过的格子。
-struct Recorder<'a> {
-    inner: ModScreen<'a>,
+struct Recorder<'a, 'b> {
+    inner: ModScreen<'a, 'b>,
     clicks: Vec<(usize, i32, bool)>,
 }
 
-impl ContainerScreen for Recorder<'_> {
+impl ContainerScreen for Recorder<'_, '_> {
     fn slot_count(&self) -> usize {
         self.inner.slot_count()
     }

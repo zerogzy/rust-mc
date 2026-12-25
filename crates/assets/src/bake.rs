@@ -1159,7 +1159,6 @@ pub fn bake_with_fluids(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Opti
     let colormaps = [0, 1].map(|i| maps[i].pixels.chunks_exact(4).map(|p| (p[0] as u32) << 16 | (p[1] as u32) << 8 | p[2] as u32).collect());
     let plant = |(t, d): (f32, f32)| [0, 1].map(|i| pack_rgb(crate::grass_color(&maps[i], t, d)));
     let plains = plant((0.8, 0.4));
-    let tints = world::climate::KOPPEN.iter().map(|c| plant(world::climate::vegetation(c))).collect();
     let dry = j.texture("colormap/dry_foliage").map_or(WHITE, |c| pack_rgb(crate::grass_color(&c, 0.8, 0.4)));
     let colors = Colors { grass: plains[0], foliage: plains[1], dry };
 
@@ -1466,7 +1465,6 @@ pub fn bake_with_fluids(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Opti
     let visuals = Visuals {
         far_water: out.material(Material { base: WATER_LAYER, overlay: u32::MAX, flags: mflag::TINT_BASE | mflag::FAR_WATER | 3 << mflag::CLIMATE, tint: linear(0xe4763f) }),
         fluids: fluid_looks,
-        tints,
         plains,
         colormaps,
         quads: out.quads,

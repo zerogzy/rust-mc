@@ -10,3 +10,7 @@ glam.workspace = true
 world.workspace = true
 sim.workspace = true
 computer = { path = "../computer" }
+
+[dev-dependencies]
+# 场景测试 scenario_vanilla_spawn 用它的平地替身（earth-mod design.md D10）
+real_earth = { path = "../../mods/real_earth" }

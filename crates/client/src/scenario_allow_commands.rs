@@ -106,8 +106,8 @@ impl Rig {
             pools: self.pools.clone(),
             options: &self.options,
             seed: 7,
-            earth: None,
-            preset: None,
+            preset: "minecraft:flat",
+            settings: None,
             bench: false,
             eye: 0.0,
             start: None,
@@ -121,7 +121,7 @@ impl Rig {
 
     /// 新建一个超平坦世界并打开，目录名和世界名都是 `name`。
     fn create(&mut self, name: &str, creative: bool, allow_commands: bool) -> &mut Opened {
-        let o = self.open(name, Some(&NewWorld { name: name.into(), seed: 7, creative, allow_commands, earth: None, preset: None }));
+        let o = self.open(name, Some(&NewWorld { name: name.into(), seed: 7, creative, allow_commands, preset: "minecraft:flat".into(), settings: None }));
         assert_eq!(o.camera.game.player.mode, mode(creative), "前提：{name} 的游戏模式");
         o
     }
@@ -129,7 +129,7 @@ impl Rig {
     /// 保存并关闭，等写完。
     fn close(&mut self) {
         let mut o = self.o.take().expect("世界没打开");
-        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, bare: &o.bare });
     }
 
     /// 把关掉的世界变成旧存档：从 `world.json` 里去掉 `allow_commands`，备份也不留。`was` 是去掉之前应有的值。
@@ -430,7 +430,7 @@ fn created_world_keeps_switch() {
         ui.click("Tab(1)");
         ui.click("MapType");
         let (dir, new) = ui.create();
-        assert_eq!(new.preset.as_deref(), Some("minecraft:flat"), "前提：按一次地图类型选中超平坦");
+        assert_eq!(new.preset, "minecraft:flat","前提：按一次地图类型选中超平坦");
 
         let game = &g.open(&dir, Some(&new)).camera.game;
         assert_eq!(game.player.mode, GameMode::Survival, "新世界应是生存模式");

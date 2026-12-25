@@ -75,7 +75,7 @@ fn mod_adds_a_preset() {
     let r = &built.generators;
 
     let ids: Vec<&str> = r.presets().iter().map(|p| p.id.as_str()).collect();
-    assert_eq!(ids, ["rmc:earth", "minecraft:flat", "minecraft:normal", "rmc_test_gen:slab_world"], "模组的预设排在自带的后面");
+    assert_eq!(ids, ["minecraft:normal", "minecraft:flat", "rmc_test_gen:slab_world"], "模组的预设排在自带的后面");
 
     let p = r.preset("rmc_test_gen:slab_world").expect("刚查过有这个预设");
     let generated = Default::default();
@@ -139,6 +139,117 @@ fn preset_with_unknown_generator_fails_startup() {
     for e in errors(&test_mod(init_lost_world)) {
         for name in ["nobody:gen", "rmc_test_gen:lost_world"] {
             assert!(e.contains(name), "报错里没有 {name}：{e}");
+        }
+    }
+}
+
+// ---------------- 预设和生成器的别名（openspec 变更 earth-mod，specs/world-generator/spec.md） ----------------
+
+fn init_alias_chain(r: &mut Registrar) {
+    // 别名先登记，指向的名字后登记：和先后无关
+    r.world_preset_alias(id("old:a"), id("old:b"));
+    r.world_preset_alias(id("old:b"), id("rmc_test_gen:slab_world"));
+    r.chunk_generator_alias(id("old:a"), id("old:b"));
+    r.chunk_generator_alias(id("old:b"), id("rmc_test_gen:slab"));
+    init_slab_world(r);
+}
+
+/// world-generator / 预设和生成器的别名 / 按别名找
+#[test]
+fn alias_chain_resolves() {
+    let m = test_mod(init_alias_chain);
+    let built = build_all(&[&m], &Env::default()).unwrap_or_else(|e| panic!("rmc_test_gen 应通过启动检查：{e}"));
+    let r = &built.generators;
+    let a = id("old:a");
+    assert_eq!(r.preset("old:a").expect("按别名应查得到预设").id.as_str(), "rmc_test_gen:slab_world");
+    assert_eq!(r.resolve_preset(a).as_str(), "rmc_test_gen:slab_world");
+    assert!(r.has_generator(a), "按别名应查得到生成器");
+    assert_eq!(r.resolve_generator(a).as_str(), "rmc_test_gen:slab");
+
+    // design.md D2：按别名造出来的地形记的是新名字
+    let s = stem("old:a");
+    let generated = Default::default();
+    let ctx = GeneratorContext {
+        seed: 12345,
+        settings: &s.settings,
+        dimension: &s.dimension,
+        jar: None,
+        bare: &[],
+        generated: &generated,
+        table: None,
+        biome_tags: &r.biome_tags,
+    };
+    let t = r.create(a, s.clone(), &ctx).unwrap_or_else(|e| panic!("按别名建不了地形：{e}"));
+    assert_eq!((t.preset().as_str(), t.stem().generator.as_str()), ("rmc_test_gen:slab_world", "rmc_test_gen:slab"), "地形记的预设和生成器");
+}
+
+fn init_alias_of_known(r: &mut Registrar) {
+    init_slab_world(r);
+    r.world_preset_alias(id("minecraft:flat"), id("rmc_test_gen:slab_world"));
+    r.chunk_generator_alias(id("minecraft:flat"), id("rmc_test_gen:slab"));
+}
+
+/// world-generator / 预设和生成器的别名 / 名字本身登记过
+#[test]
+fn registered_name_beats_alias() {
+    let m = test_mod(init_alias_of_known);
+    let built = build_all(&[&m], &Env::default()).unwrap_or_else(|e| panic!("rmc_test_gen 应通过启动检查：{e}"));
+    let r = &built.generators;
+    let flat = id("minecraft:flat");
+    assert_eq!(r.preset("minecraft:flat").expect("自带的预设").id, flat);
+    assert_eq!(r.resolve_preset(flat), flat);
+    assert_eq!(r.resolve_generator(flat), flat, "生成器也一样");
+}
+
+fn init_preset_alias_twice(r: &mut Registrar) {
+    r.world_preset_alias(id("old:a"), id("minecraft:flat"));
+    r.world_preset_alias(id("old:a"), id("minecraft:normal"));
+}
+
+fn init_generator_alias_twice(r: &mut Registrar) {
+    r.chunk_generator_alias(id("old:a"), id("minecraft:flat"));
+    r.chunk_generator_alias(id("old:a"), id("minecraft:noise"));
+}
+
+fn init_same_alias_again(r: &mut Registrar) {
+    for _ in 0..2 {
+        r.world_preset_alias(id("old:a"), id("minecraft:flat"));
+        r.chunk_generator_alias(id("old:a"), id("minecraft:flat"));
+    }
+}
+
+/// world-generator / 预设和生成器的别名 / 指向两个名字
+#[test]
+fn alias_to_two_names_fails_startup() {
+    for init in [init_preset_alias_twice, init_generator_alias_twice] as [fn(&mut Registrar); 2] {
+        for e in errors(&test_mod(init)) {
+            assert!(e.contains("old:a"), "报错里没有 old:a：{e}");
+        }
+    }
+    // 对照：两次指向同一个名字不算错，上面报错是因为名字不同
+    if let Err(e) = build(&[&test_mod(init_same_alias_again)], &Env::default()) {
+        panic!("两次指向同一个名字应通过：{e}");
+    }
+}
+
+fn init_preset_alias_loop(r: &mut Registrar) {
+    r.world_preset_alias(id("old:a"), id("old:b"));
+    r.world_preset_alias(id("old:b"), id("old:a"));
+}
+
+fn init_generator_alias_loop(r: &mut Registrar) {
+    r.chunk_generator_alias(id("old:a"), id("old:b"));
+    r.chunk_generator_alias(id("old:b"), id("old:a"));
+}
+
+/// world-generator / 预设和生成器的别名 / 绕成圈
+#[test]
+fn alias_loop_fails_startup() {
+    for init in [init_preset_alias_loop, init_generator_alias_loop] as [fn(&mut Registrar); 2] {
+        for e in errors(&test_mod(init)) {
+            for name in ["old:a", "old:b"] {
+                assert!(e.contains(name), "报错里没有 {name}：{e}");
+            }
         }
     }
 }

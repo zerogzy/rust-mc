@@ -22,10 +22,10 @@ pub struct Config<'a> {
     pub options: &'a Options,
     /// 没有存档、不是新建时的种子（`--seed`）。
     pub seed: i64,
-    /// 没有存档、不是新建时用真实地球（`--earth`）。
-    pub earth: Option<(f64, f64)>,
-    /// 没有存档、不是新建时用这个世界预设（`--world-preset`）；None 时看 `earth`。
-    pub preset: Option<&'a str>,
+    /// 没有存档、不是新建时用这个世界预设（`--world-preset`、`--earth`）。
+    pub preset: &'a str,
+    /// 上面那个预设的生成器设置；None 用预设里的。
+    pub settings: Option<serde_json::Value>,
     /// 跑分（`--bench`）：旁观模式，镜头放在原点地面上方 `eye` 格。
     pub bench: bool,
     pub eye: f64,
@@ -43,7 +43,6 @@ pub struct Opened {
     pub save: Option<save::Save>,
     pub seed: i64,
     pub name: String,
-    pub earth: Option<save::EarthData>,
     pub bare: Vec<(i32, i32)>,
     pub terrain: Arc<world::terrain_gen::Terrain>,
     pub streamer: Streamer,
@@ -65,25 +64,15 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         (None, Some(n)) => n.name.clone(),
         _ => dir.into(),
     };
-    let earth = match (&saved, new) {
-        (Some(w), _) => w.earth,
-        (_, Some(n)) => n.earth,
-        _ => cfg.earth.map(|(a, o)| save::EarthData::new(a, o)),
-    };
-    // 真实地球、超平坦之外的地形
     let generator = match (&saved, new) {
-        (Some(w), _) => w.generator.clone(),
-        (_, Some(n)) => preset(n.preset.as_deref())?,
-        _ => preset(cfg.preset)?,
+        (Some(w), _) => w.origin(),
+        (_, Some(n)) => save::GeneratorData::of_preset(&n.preset, n.settings.as_ref())?,
+        _ => save::GeneratorData::of_preset(cfg.preset, cfg.settings.as_ref())?,
     };
-    earth::net::cancel();
     let bare = saved.as_ref().map(|w| w.bare.clone()).unwrap_or_default();
-    let terrain = match &generator {
-        Some(g) => g.terrain(seed, &generated)?,
-        None => save::terrain_with(earth, &bare, &generated),
-    };
+    let terrain = generator.terrain(seed, &bare, &generated)?;
     // 从现在起新生成的列算现在这组地物；超平坦没有地物，不记（mod-worldgen design.md D6）
-    if earth.is_some() || generator.is_some() {
+    if terrain.stem().generator != world::generator::flat_id() {
         generated.set_current(terrain.feature_set());
     }
     // 跑分：等数据下到，镜头放在地面上方
@@ -155,8 +144,8 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         camera.game.place(w.player.pos.into(), w.player.yaw, w.player.pitch);
         camera.game.player.flying = w.player.flying;
         w.player.restore_vitals(&mut camera.game.player);
-    } else if earth.is_some() {
-        camera.game.player.y_rot = 90.0; // 朝西：默认地点的雪山在那边
+    } else if let Some(angle) = terrain.spawn_angle() {
+        camera.game.player.y_rot = angle;
     }
     // 模组挂在玩家上的数据：跳到指定位置（--start、跑分）时也要恢复
     if let Some(w) = &saved {
@@ -170,28 +159,16 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     }
     let time = cfg.time.or(saved.as_ref().map(|w| w.time)).unwrap_or(if new.is_some() { 0.0 } else { 3000.0 });
     camera.game.time.set(time);
-    let mut o = Opened { save: sv, seed, name, earth, bare, terrain, streamer, lod, camera };
+    let mut o = Opened { save: sv, seed, name, bare, terrain, streamer, lod, camera };
     if o.camera.game.lv.hooks.has::<sim::hooks::LevelLoad>() {
         fire_load(&mut o);
     }
     Ok(o)
 }
 
-/// 预设的生成器数据；真实地球、超平坦和没指定时是 None（按选地建）。没有这个预设时报错。
-fn preset(id: Option<&str>) -> Result<Option<save::GeneratorData>, String> {
-    let Some(id) = id else { return Ok(None) };
-    if world::generator::installed().preset(id).is_none() {
-        return Err(format!("没有世界预设 {id}"));
-    }
-    Ok(save::GeneratorData::of_preset(id))
-}
-
 /// 新世界的地形建不建得出来。在建存档目录之前问，免得留下空的世界。
 pub fn check_new(n: &NewWorld) -> Result<(), String> {
-    match preset(n.preset.as_deref())? {
-        Some(g) => g.terrain(n.seed, &Default::default()).map(|_| ()),
-        None => Ok(()),
-    }
+    save::GeneratorData::of_preset(&n.preset, n.settings.as_ref())?.terrain(n.seed, &[], &Default::default()).map(|_| ())
 }
 
 /// 世界加载事件（design.md D8）：恢复完以后、第一刻之前触发，交出的命令照常执行。
@@ -218,7 +195,6 @@ fn run(cmds: Vec<sim::hooks::Cmd>, streamer: &mut Streamer, lod: &LodStreamer, c
 pub struct Info<'a> {
     pub name: &'a str,
     pub seed: i64,
-    pub earth: Option<save::EarthData>,
     pub bare: &'a [(i32, i32)],
 }
 
@@ -232,7 +208,7 @@ pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, cam
     }
     let player = save::PlayerData::capture(&camera.game.player, &camera.game.inv);
     let level = save::LevelData::capture(&camera.game.lv, camera.game.spawn);
-    let mut data = save::WorldData::capture(info.name, info.seed, info.earth, camera.game.time.now(), player, &camera.game.drops, level, &camera.game.mobs, &camera.game.told);
+    let mut data = save::WorldData::capture(info.name, info.seed, camera.game.time.now(), player, &camera.game.drops, level, &camera.game.mobs, &camera.game.told);
     data.set_terrain(streamer.terrain());
     data.bare = info.bare.to_vec();
     data.world_spawn = camera.game.world_spawn.map(|p| p.to_array());

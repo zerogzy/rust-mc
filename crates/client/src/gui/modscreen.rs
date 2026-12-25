@@ -1,22 +1,22 @@
 //! 容器界面的鼠标事件和容器界面接口（openspec 变更 mod-client-ui，design.md D5）。
 //!
-//! - [`ModScreen`]：[`modapi::client::ContainerScreen`] 的客户端实现，包着 `Screen` 和物品栏。
+//! - [`ModScreen`]：[`modapi::client::ContainerScreen`] 的客户端实现，包着 `Screen` 和发动作的口子。
 //! - [`dispatch`]：鼠标的按下、松开、移动、滚轮先给模组（照 NeoForge `ScreenEvent.MouseButtonPressed.Pre`、`Released.Pre`、
 //!   `MouseDragged.Pre`、`MouseScrolled.Post`），再给界面。不依赖窗口，`main.rs` 和测试都调它。
 
 use super::Gui;
 use super::screen::{Screen, SlotRef};
-use crate::inventory::Inventory;
+use ::game::menu::Port;
 use modapi::Stack;
 use modapi::client::{ClientContent, ContainerScreen, MouseButtonEvent, MouseScrollEvent};
 
-/// 包着这一下要用的界面和物品栏。
-pub struct ModScreen<'a> {
+/// 包着这一下要用的界面和发动作的口子。
+pub struct ModScreen<'a, 'b> {
     pub sc: &'a mut Screen,
-    pub inv: &'a mut Inventory,
+    pub port: &'a mut Port<'b>,
 }
 
-impl ContainerScreen for ModScreen<'_> {
+impl ContainerScreen for ModScreen<'_, '_> {
     fn slot_count(&self) -> usize {
         self.sc.slot_count()
     }
@@ -30,11 +30,11 @@ impl ContainerScreen for ModScreen<'_> {
     }
 
     fn stack(&self, slot: usize) -> Option<Stack> {
-        self.sc.slot_stack(self.inv, slot)
+        self.sc.slot_stack(self.port.inv(), slot)
     }
 
     fn carried(&self) -> Option<Stack> {
-        self.inv.carried
+        self.port.inv().carried
     }
 
     fn max_stack_size(&self, slot: usize, stack: &Stack) -> i32 {
@@ -62,7 +62,7 @@ impl ContainerScreen for ModScreen<'_> {
 
     fn click_slot(&mut self, slot: usize, button: i32, shift: bool) {
         if let Ok(b) = u8::try_from(button) {
-            self.sc.click_slot(self.inv, slot, b, shift);
+            self.sc.click_slot(self.port, slot, b, shift);
         }
     }
 
@@ -94,7 +94,7 @@ fn event_button(b: u8) -> i32 {
 /// 容器界面开着时的一次鼠标输入：按下、松开、按着键移动先发给模组，没取消才交给界面；滚轮先给界面，界面没用掉才发给模组。
 /// 拖动事件的键是最早按下、还没松开的那个（照 `MouseHandler` 的 `activeButton`，记在 `g.mod_mouse_held`）。
 #[allow(clippy::too_many_arguments)]
-pub fn dispatch(content: &ClientContent, sc: &mut Screen, g: &mut Gui, inv: &mut Inventory, mx: f32, my: f32, shift: bool, creative: bool, input: MouseIn) {
+pub fn dispatch(content: &ClientContent, sc: &mut Screen, g: &mut Gui, port: &mut Port, mx: f32, my: f32, shift: bool, input: MouseIn) {
     let mods = content.has_mouse_handlers();
     let (x, y) = (mx as f64, my as f64);
     match input {
@@ -102,32 +102,32 @@ pub fn dispatch(content: &ClientContent, sc: &mut Screen, g: &mut Gui, inv: &mut
             if g.mod_mouse_held.is_none() {
                 g.mod_mouse_held = Some(b);
             }
-            if mods && content.fire_mouse_pressed(&mut MouseButtonEvent::new(x, y, event_button(b), shift), &mut ModScreen { sc, inv }) {
+            if mods && content.fire_mouse_pressed(&mut MouseButtonEvent::new(x, y, event_button(b), shift), &mut ModScreen { sc, port }) {
                 return;
             }
-            sc.mouse_down(g, inv, mx, my, b, shift, creative);
+            sc.mouse_down(g, port, mx, my, b, shift);
         }
         MouseIn::Up(b) => {
             if g.mod_mouse_held == Some(b) {
                 g.mod_mouse_held = None;
             }
-            if mods && content.fire_mouse_released(&mut MouseButtonEvent::new(x, y, event_button(b), shift), &mut ModScreen { sc, inv }) {
+            if mods && content.fire_mouse_released(&mut MouseButtonEvent::new(x, y, event_button(b), shift), &mut ModScreen { sc, port }) {
                 return;
             }
-            sc.mouse_up(g, inv, mx, my, b, shift);
+            sc.mouse_up(g, port, mx, my, b, shift);
         }
         MouseIn::Move => {
             if let Some(b) = g.mod_mouse_held.filter(|_| mods)
-                && content.fire_mouse_dragged(&mut MouseButtonEvent::new(x, y, event_button(b), shift), &mut ModScreen { sc, inv })
+                && content.fire_mouse_dragged(&mut MouseButtonEvent::new(x, y, event_button(b), shift), &mut ModScreen { sc, port })
             {
                 return;
             }
-            sc.mouse_move(inv, mx, my, shift);
+            sc.mouse_move(port, mx, my, shift);
         }
         MouseIn::Wheel(dy) => {
-            g.wheel_used = sc.wheel(inv, mx, my, dy);
+            g.wheel_used = sc.wheel(mx, my, dy);
             if !g.wheel_used && mods {
-                content.fire_mouse_scrolled(&mut MouseScrollEvent { x, y, scroll_y: dy as f64, shift }, &mut ModScreen { sc, inv });
+                content.fire_mouse_scrolled(&mut MouseScrollEvent { x, y, scroll_y: dy as f64, shift }, &mut ModScreen { sc, port });
             }
         }
     }

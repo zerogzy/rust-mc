@@ -13,6 +13,7 @@ ls_spooky_foods = { path = "../../mods/ls_spooky_foods" }
 mcwfurnitures = { path = "../../mods/mcwfurnitures" }
 waddles = { path = "../../mods/waddles" }
 carryon = { path = "../../mods/carryon" }
+real_earth = { path = "../../mods/real_earth" }
 
 [dev-dependencies]
 modtest = { path = "../modtest" }

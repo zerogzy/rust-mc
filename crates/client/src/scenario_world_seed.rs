@@ -68,8 +68,8 @@ impl Rig {
             pools: self.pools.clone(),
             options: &self.options,
             seed: 999,
-            earth: None,
-            preset: None,
+            preset: "minecraft:flat",
+            settings: None,
             bench: false,
             eye: 0.0,
             start: None,
@@ -83,13 +83,13 @@ impl Rig {
 
     /// 新建一个超平坦世界并打开，目录名和世界名都是 [`WORLD`]。
     fn create_flat(&mut self, seed: i64) -> &Opened {
-        self.open(WORLD, Some(&NewWorld { name: WORLD.into(), seed, creative: true, allow_commands: true, earth: None, preset: None }))
+        self.open(WORLD, Some(&NewWorld { name: WORLD.into(), seed, creative: true, allow_commands: true, preset: "minecraft:flat".into(), settings: None }))
     }
 
     /// 保存并关闭，等写完。
     fn close(&mut self) {
         let mut o = self.o.take().expect("世界没打开");
-        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, bare: &o.bare });
     }
 
     /// 改关掉的世界的 `world.json`，备份也不留。
@@ -261,7 +261,7 @@ fn jar_big_seed_terrain_matches_vanilla() {
         ui.click("Field(Seed)");
         ui.m.ime(&SEED.to_string());
         let (dir, new) = ui.create();
-        assert_eq!(new.preset.as_deref(), Some("minecraft:normal"), "前提：按两次地图类型选中 minecraft:normal");
+        assert_eq!(new.preset, "minecraft:normal","前提：按两次地图类型选中 minecraft:normal");
         assert_eq!(new.seed, SEED, "界面交出去的种子");
 
         let o = g.open(&dir, Some(&new));

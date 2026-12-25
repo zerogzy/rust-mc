@@ -266,3 +266,29 @@ mod with_mods_tests {
         });
     }
 }
+/// 界面测试用：把散着的物品栏、`Level` 装成一局游戏交给界面，做完装回去。开着的那个方块放在它的位置上。
+pub fn with_port<R>(sc: &mut crate::gui::screen::Screen, inv: &mut crate::inventory::Inventory, lv: &mut sim::level::Level, f: impl FnOnce(&mut crate::gui::screen::Screen, &mut ::game::menu::Port) -> R) -> R {
+    with_mode(sc.creative, sc, inv, lv, f)
+}
+
+/// 同 [`with_port`]，玩家是不是创造模式另给。
+pub fn with_mode<R>(creative: bool, sc: &mut crate::gui::screen::Screen, inv: &mut crate::inventory::Inventory, lv: &mut sim::level::Level, f: impl FnOnce(&mut crate::gui::screen::Screen, &mut ::game::menu::Port) -> R) -> R {
+    let mode = if creative { sim::player::GameMode::Creative } else { sim::player::GameMode::Survival };
+    let mut g = ::game::Game { guns: crate::curio::gun_fits, ..::game::Game::new(DVec3::ZERO, mode) };
+    let mut w = Flat::default();
+    if let Some(m) = sc.menu {
+        w.apply(&[(m.pos().to_array(), sc.c.state)]);
+    }
+    g.menu = sc.c.clone();
+    std::mem::swap(&mut g.inv, inv);
+    std::mem::swap(&mut g.lv, lv);
+    let r = f(sc, &mut ::game::menu::Port::new(&mut g, &mut w));
+    std::mem::swap(&mut g.inv, inv);
+    std::mem::swap(&mut g.lv, lv);
+    r
+}
+
+/// 同 [`with_port`]，方块里没有东西的界面用。
+pub fn with_inv<R>(sc: &mut crate::gui::screen::Screen, inv: &mut crate::inventory::Inventory, f: impl FnOnce(&mut crate::gui::screen::Screen, &mut ::game::menu::Port) -> R) -> R {
+    with_port(sc, inv, &mut sim::level::Level::new(1), f)
+}

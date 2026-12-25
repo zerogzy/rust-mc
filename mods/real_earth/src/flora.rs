@@ -1,9 +1,8 @@
 //! 哪里长什么树、什么花草：疏密看卫星地表图，种类看柯本气候，其余按坐标算随机数，所以远近、先后生成都一致。
 
-use crate::terrain_gen::Ground;
-use crate::trees::{Kind, STAGES, VARIANTS, hash, hash01};
-use crate::{AIR, BlockId, GRASS, SAND, reg};
-use glam::IVec3;
+use modapi::generator::trees::{Kind, STAGES, VARIANTS, hash, hash01};
+use modapi::generator::{DIRT, GRASS, Ground, SAND, trees};
+use modapi::{AIR, BlockId, IVec3, reg};
 use std::sync::LazyLock;
 
 /// 每 5×5 格里最多一棵树。
@@ -36,6 +35,11 @@ pub enum Zone {
     Taiga,
     /// 苔原、冰原。
     Polar,
+}
+
+impl Zone {
+    /// 全部，按定义的次序。
+    pub const ALL: [Zone; 11] = [Zone::Rain, Zone::Savanna, Zone::Hot, Zone::Steppe, Zone::Dry, Zone::Warm, Zone::Mild, Zone::Cool, Zone::Cold, Zone::Taiga, Zone::Polar];
 }
 
 pub fn zone(code: &str) -> Zone {
@@ -90,15 +94,15 @@ impl Tree {
         if most == 0 {
             return Vec::new();
         }
-        let s = crate::trees::shape(self.kind, self.stage, self.variant);
+        let s = trees::shape(self.kind, self.stage, self.variant);
         let taken: std::collections::HashSet<IVec3> = s.cells.iter().map(|c| c.0).collect();
         let air = |p: IVec3| p.y >= 0 && !taken.contains(&p);
         let mut leaves: Vec<IVec3> = s.cells[s.branches..].iter().map(|c| c.0).collect();
         leaves.sort_by_key(|p| p.y);
         let mut n = 0u32;
-        let mut r = crate::trees::hash(self.x, self.z, 131);
+        let mut r = trees::hash(self.x, self.z, 131);
         let mut next = || {
-            r = crate::trees::hash(r as i32, self.y, 132);
+            r = trees::hash(r as i32, self.y, 132);
             r
         };
         let want = next() % most as u32 + 1;
@@ -128,7 +132,7 @@ impl Tree {
         if !self.nest {
             return None;
         }
-        let s = crate::trees::shape(self.kind, self.stage, self.variant);
+        let s = trees::shape(self.kind, self.stage, self.variant);
         let wood = |p: IVec3| s.cells[..s.branches].iter().any(|c| c.0 == p);
         let q = (2..s.low.max(3)).rev().map(|y| IVec3::new(0, y, 1)).find(|&q| !wood(q) && wood(q - IVec3::Z))?;
         Some(IVec3::new(self.x, self.y, self.z) + q)
@@ -307,7 +311,7 @@ pub fn plants(x: i32, z: i32, g: &Ground, zone: Zone, shore: bool, mut put: impl
         }
         return;
     }
-    if shore && warm && matches!(g.id, GRASS | SAND | crate::DIRT) && zone != Zone::Polar && noise(x, z, 13.0, 213) > 0.5 && r < 0.75 {
+    if shore && warm && matches!(g.id, GRASS | SAND | DIRT) && zone != Zone::Polar && noise(x, z, 13.0, 213) > 0.5 && r < 0.75 {
         for k in 1..=1 + (h >> 10) as i32 % 3 {
             put(k, i.cane);
         }
