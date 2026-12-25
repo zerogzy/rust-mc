@@ -80,3 +80,45 @@ fn decode(b: &[u8]) -> Option<Translated> {
     }
     serde_json::from_slice(body).ok()
 }
+
+/// 存一块别的数据（显卡驱动的管线缓存），带校验；写坏、写一半的读出来是空的。
+pub fn store_blob(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let done = std::fs::write(&temp, [Sha256::digest(data).as_slice(), data].concat()).and_then(|()| std::fs::rename(&temp, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    done
+}
+
+pub fn load_blob(path: &Path) -> Vec<u8> {
+    let Ok(all) = std::fs::read(path) else { return Vec::new() };
+    match all.split_at_checked(32) {
+        Some((sum, data)) if sum == Sha256::digest(data).as_slice() => data.to_vec(),
+        _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_damaged_blob_reads_as_empty() {
+        let dir = std::env::temp_dir().join(format!("rmc-test-blob-{}", std::process::id()));
+        let path = dir.join("a.bin");
+        assert!(load_blob(&path).is_empty());
+        store_blob(&path, b"hello").unwrap();
+        assert_eq!(load_blob(&path), b"hello");
+        let mut b = std::fs::read(&path).unwrap();
+        *b.last_mut().unwrap() ^= 1;
+        std::fs::write(&path, &b).unwrap();
+        assert!(load_blob(&path).is_empty());
+        std::fs::write(&path, &b[..10]).unwrap();
+        assert!(load_blob(&path).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
