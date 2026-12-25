@@ -360,6 +360,11 @@ pub fn save(lv: &Level) -> Value {
     json!({ "game_rules": lv.game_rules.save(), "difficulty": lv.difficulty.name(), "game_type": mode_name(lv.default_mode) })
 }
 
+/// 和存档里没有这一项时读出来的一样：规则全是默认值、难度普通、默认游戏模式就是玩家的模式 `mode`。这时不用写进存档。
+pub fn is_default(lv: &Level, mode: GameMode) -> bool {
+    lv.difficulty == Difficulty::default() && lv.default_mode == mode && Rule::all().all(|r| lv.game_rules.get(r) == r.def().default)
+}
+
 /// 读 [`save`] 存的；没有的、读不懂的用默认值（默认游戏模式不动）。
 pub fn restore(lv: &mut Level, v: &Value) {
     lv.game_rules = GameRules::restore(v.get("game_rules").unwrap_or(&Value::Null));

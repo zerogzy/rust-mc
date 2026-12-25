@@ -223,7 +223,9 @@ pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, cam
     data.world_spawn = camera.game.world_spawn.map(|p| p.to_array());
     data.world_spawn_angle = Some(camera.game.world_spawn_angle).filter(|a| *a != [0.0; 2]);
     data.spawn_forced = camera.game.spawn_forced;
-    data.game_rules = Some(sim::gamerules::save(&camera.game.lv));
+    // 和没有这一项读出来的一样时不写，旧存档读进来再存不变
+    let plain = sim::gamerules::is_default(&camera.game.lv, camera.game.player.mode);
+    data.game_rules = (!plain).then(|| sim::gamerules::save(&camera.game.lv));
     data.ess = camera.game.ess.clone();
     data.commands = Some(crate::vanilla_commands::save(camera));
     // 和“没有这一项”读出来的一样时不写（见 `WorldData::allows_commands`）

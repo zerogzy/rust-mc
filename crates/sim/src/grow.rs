@@ -916,7 +916,7 @@ impl Edits<'_> {
         if !self.lv.fire_spreads_at(p) {
             return;
         }
-        let hot =|e: &Self, q: IVec3| reg().state(e.get(q)).flag(flag::LAVA_IGNITES);
+        let hot = |e: &Self, q: IVec3| reg().state(e.get(q)).flag(flag::LAVA_IGNITES);
         let n = self.int(3);
         if n > 0 {
             let mut q = p;

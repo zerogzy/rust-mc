@@ -18,6 +18,8 @@ pub struct State {
     owed: f64,
     /// 这一刻开始的时间（量耗时用）。
     began: Option<Instant>,
+    /// 这一刻算在冲刺的刻数里。
+    counted: bool,
 }
 
 impl Controller {
@@ -25,6 +27,8 @@ impl Controller {
     pub(crate) fn rate_begin(&mut self) -> bool {
         self.rate.began = Some(Instant::now());
         let t = &mut self.game.lv.tick;
+        // 冲刺当中这一刻也是冲刺的一刻，要算进去（`MinecraftServer.runServer`：每个服务端刻之前问一次）
+        self.rate.counted = t.is_sprinting() && t.sprint_this_tick();
         t.tick();
         t.runs()
     }
@@ -32,7 +36,11 @@ impl Controller {
     /// 一个游戏刻末尾：记下这一刻花了多久（`tick query` 用）。
     pub(crate) fn rate_end(&mut self) {
         if let Some(t) = self.rate.began.take() {
-            self.game.lv.tick.record(t.elapsed().as_nanos() as u64);
+            let spent = t.elapsed().as_nanos() as u64;
+            self.game.lv.tick.record(spent);
+            if std::mem::take(&mut self.rate.counted) {
+                self.game.lv.tick.end_sprint_tick(spent);
+            }
         }
     }
 
@@ -45,14 +53,18 @@ impl Controller {
             // 尽量快地跑，跑完或这一帧的时间用完为止（`MinecraftServer.runServer` 冲刺时不等）
             while self.game.lv.tick.is_sprinting() && start.elapsed() < BUDGET {
                 let began = Instant::now();
-                self.game.lv.tick.tick();
-                if !self.game.lv.tick.sprint_this_tick() {
+                // 冻结着开始冲刺时，头一刻世界照走但不算数：问的时候上一刻还是不走的（`checkShouldSprintThisTick` 看 `runGameElements`）
+                let counted = self.game.lv.tick.sprint_this_tick();
+                if !self.game.lv.tick.is_sprinting() {
                     break;
                 }
+                self.game.lv.tick.tick();
                 self.world_only_tick(w, fx);
                 let spent = began.elapsed().as_nanos() as u64;
                 let t = &mut self.game.lv.tick;
-                t.end_sprint_tick(spent);
+                if counted {
+                    t.end_sprint_tick(spent);
+                }
                 t.record(spent);
             }
         } else {
@@ -65,6 +77,9 @@ impl Controller {
                 self.game.lv.tick.tick();
                 if self.game.lv.tick.runs() {
                     self.world_only_tick(w, fx);
+                } else {
+                    // 冻结着函数照跑，也照刻速跑（`MinecraftServer.tickChildren`）
+                    crate::vanilla_commands::tick(self, w);
                 }
                 self.game.lv.tick.record(began.elapsed().as_nanos() as u64);
             }
