@@ -73,7 +73,7 @@ impl App {
 }
 
 /// 站在哪、朝哪看。
-fn find(t: &Terrain, kind: &str) -> Result<(DVec3, f32, f32), String> {
+pub(crate) fn find(t: &Terrain, kind: &str) -> Result<(DVec3, f32, f32), String> {
     if !KINDS.contains(&kind) {
         return Err(format!("不认得 {kind}（只有 {}）", KINDS.join("、")));
     }

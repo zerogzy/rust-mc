@@ -8,6 +8,7 @@ ash.workspace = true
 ash-window.workspace = true
 raw-window-handle.workspace = true
 profile.workspace = true
+shaderpack.workspace = true
 glam.workspace = true
 naga.workspace = true
 serde.workspace = true

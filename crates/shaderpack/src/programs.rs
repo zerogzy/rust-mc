@@ -103,6 +103,11 @@ pub fn numbered(name: &str) -> Option<(&'static str, u32)> {
     })
 }
 
+/// 回退链上的下一个。
+pub fn fallback(name: &str) -> Option<&'static str> {
+    SINGLE.iter().find(|s| s.0 == name).map(|s| s.1).filter(|n| !n.is_empty())
+}
+
 /// 是不是程序的名字。
 pub fn known(name: &str) -> bool {
     SINGLE.iter().any(|s| s.0 == name) || numbered(name).is_some()

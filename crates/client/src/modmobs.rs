@@ -221,7 +221,7 @@ impl ModMobs {
             let first = out.mobs.len() as u32;
             out.mobs.extend_from_slice(near);
             out.mobs.extend_from_slice(far);
-            let draw = MobDraw { first_quad: l.first_quad, quads: l.quads, first, count: (near.len() + far.len()) as u32 };
+            let draw = MobDraw { name: "", first_quad: l.first_quad, quads: l.quads, first, count: (near.len() + far.len()) as u32 };
             out.draws.push(draw);
             if !near.is_empty() {
                 out.casters.push(MobDraw { count: near.len() as u32, ..draw });

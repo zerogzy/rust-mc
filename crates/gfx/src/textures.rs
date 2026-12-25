@@ -99,7 +99,7 @@ impl TextureArray {
                     .array_layers(count)
                     .samples(vk::SampleCountFlags::TYPE_1)
                     .tiling(vk::ImageTiling::OPTIMAL)
-                    .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST),
+                    .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::TRANSFER_SRC),
                 None,
             )?;
             let req = dev.get_image_memory_requirements(image);
@@ -147,6 +147,19 @@ impl TextureArray {
             )?;
             Ok(Part { image, memory, view, layers: count })
         }
+    }
+
+    pub fn layers(&self) -> u32 {
+        self.layers
+    }
+
+    pub fn mips(&self) -> u32 {
+        self.mips
+    }
+
+    /// 第几层在哪张图的第几层。
+    pub fn locate(&self, layer: u32) -> (vk::Image, u32) {
+        (self.parts[(layer / PART_LAYERS) as usize].image, layer % PART_LAYERS)
     }
 
     /// 换掉几层的内容（动画贴图）。数据写进 `staging` 的 `offset` 处，返回用掉的字节数。

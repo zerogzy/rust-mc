@@ -1214,7 +1214,7 @@ fn translate_in_time(label: &str, fsh: Vec<u8>) -> Translated {
         let files = [("final.vsh", VSH.as_bytes().to_vec()), ("final.fsh", fsh)];
         let pack = Pack::load(&Source::from_files("t", files), &BTreeMap::new(), &env());
         let pack = pack.unwrap_or_else(|e| panic!("坏的着色器让整个包读不进：{e}"));
-        let _ = send.send(shaderpack::translate_with(&pack, 1));
+        let _ = send.send(shaderpack::translate_with(&pack, 1, None));
     });
     match recv.recv_timeout(Duration::from_secs(5)) {
         Ok(t) => t,
@@ -1383,10 +1383,10 @@ fn all_ok(t: &Translated, count: usize) {
 #[test]
 fn result_does_not_depend_on_thread_count() {
     let files = cached_files();
-    let one = shaderpack::translate_with(&load_owned(&files, &[], &env()), 1);
+    let one = shaderpack::translate_with(&load_owned(&files, &[], &env()), 1, None);
     all_ok(&one, 12);
     for _ in 0..3 {
-        let eight = shaderpack::translate_with(&load_owned(&files, &[], &env()), 8);
+        let eight = shaderpack::translate_with(&load_owned(&files, &[], &env()), 8, None);
         assert_eq!(one.frame, eight.frame);
         for (path, o) in &one.programs {
             assert!(eight.programs.get(path) == Some(o), "{path} 和单线程的结果不同");
@@ -1419,7 +1419,7 @@ impl Drop for TempDir {
 }
 
 fn cached(pack: &Pack, dir: &Path, want: CacheStatus, what: &str) -> Translated {
-    let (t, status) = shaderpack::translate_cached(pack, dir);
+    let (t, status) = shaderpack::translate_cached(pack, dir, None);
     assert_eq!(status, want, "{what}");
     t
 }
