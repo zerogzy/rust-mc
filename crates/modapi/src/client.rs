@@ -182,6 +182,11 @@ pub trait GuiGraphics {
     fn text_width(&mut self, s: &str) -> i32;
     /// 色块，从 (x0, y0) 到 (x1, y1)（照 `fill`）。
     fn fill(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, color: u32);
+    /// 翻译键 → 现在的语言里的字，`args` 依次填进 `%s`（照 `Component.translatable`）。没有这个键时返回键。
+    fn translate(&mut self, key: &str, args: &[&str]) -> String {
+        let _ = args;
+        key.to_owned()
+    }
 }
 
 /// 把 0..1 的不透明度乘进白色（照 `ARGB.white(float)`）。

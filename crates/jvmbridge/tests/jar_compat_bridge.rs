@@ -28,6 +28,7 @@ use world::{AIR, BlockId, STONE};
 const WINDOWS_JAR: &str = "mcw-windows-2.4.3-mc26.3neoforge.jar";
 const TRAPDOORS_JAR: &str = "mcw-trapdoors-1.1.5-mc26.3neoforge.jar";
 const PATHS_JAR: &str = "mcw-paths-1.1.1-mc26.3neoforge.jar";
+const FURNITURE_JAR: &str = "mcw-furniture-3.4.2-mc26.3neoforge.jar";
 
 // ---------------- 文件和目录 ----------------
 
@@ -765,7 +766,7 @@ fn vanilla_jar() -> PathBuf {
     list.iter().find(|p| p.is_file()).cloned().unwrap_or_else(|| panic!("找不到原版 26.3 的客户端 jar，找过 {list:?}"))
 }
 
-// compat-bridge / 链接检查 / 试点 jar 不缺
+// compat-bridge / 链接检查 / 试点 jar 不缺；compat-bridge-furniture / 家具 jar 装得上 / 链接检查
 #[test]
 fn pilot_jars_link() {
     let places = jvmbridge::java_home::places(&root());
@@ -784,10 +785,10 @@ fn pilot_jars_link() {
         .arg(vanilla_jar())
         .arg("--neoforge")
         .arg(reference("NeoForge-26.3"))
-        .args([WINDOWS_JAR, TRAPDOORS_JAR, PATHS_JAR].map(mod_jar))
+        .args([WINDOWS_JAR, TRAPDOORS_JAR, PATHS_JAR, FURNITURE_JAR].map(mod_jar))
         .stdin(Stdio::null())
         .output()
         .expect("跑不起 java");
     let (o, e) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    assert_eq!(out.status.code(), Some(0), "三个试点 jar 应一个不缺（1 是有缺的，2 是没查成）\n{o}\n{e}");
+    assert_eq!(out.status.code(), Some(0), "四个试点 jar 应一个不缺（1 是有缺的，2 是没查成）\n{o}\n{e}");
 }

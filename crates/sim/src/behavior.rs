@@ -339,6 +339,15 @@ impl BlockCtx<'_, '_> {
         }
     }
 
+    /// 让右键的玩家骑上模组自己管的实体（`Entity.startRiding`），`at` 是实体的位置。只在右键方块的处理里有用，
+    /// 别处返回 false。
+    pub fn ride(&mut self, entity: i32, at: DVec3) -> bool {
+        if self.e.using.is_some() {
+            self.e.ride = Some((entity, at));
+        }
+        self.e.using.is_some()
+    }
+
     /// 右键的玩家是不是创造模式。
     pub fn creative(&self) -> bool {
         self.e.using.as_ref().is_some_and(|u| u.creative)
@@ -676,6 +685,7 @@ impl Edits<'_> {
         let hit = Hit { pos: u.pos, face: u.face, point: u.point, inside: u.inside };
         let player = Player { crouching: u.shift };
         self.open_menu = None;
+        self.ride = None;
         // 类链是原版类的，没重写的那个方法走原版类的行为（compat-bridge design.md D8）
         let engine = crate::level::kind(id) != crate::level::Kind::Mod;
         let calls = |bit| !engine || overridden(id, bit);
@@ -691,9 +701,13 @@ impl Edits<'_> {
             *h.held = done.held;
             h.give.extend(done.give);
         }
-        // 行为调了 open_container、open_menu（Player.openMenu）
+        // 行为调了 ride（Entity.startRiding）、open_container、open_menu（Player.openMenu）
+        let ride = self.ride.take();
         if let Some(m) = self.open_menu.take() {
             return Did::Open(m);
+        }
+        if let Some((entity, at)) = ride {
+            return Did::Ride { entity, pos: u.pos, at };
         }
         if r.consumes_action() { Did::Done } else { Did::Pass }
     }

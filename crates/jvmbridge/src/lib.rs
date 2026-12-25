@@ -7,6 +7,7 @@
 //! - 两边只传编号（design.md D1）；Java 调 Rust 的方法都在 `rmc.bridge.Native`（[`native`]）。
 
 mod act;
+mod be;
 mod block;
 mod classes;
 mod config;
@@ -14,8 +15,10 @@ mod context;
 mod event;
 mod item;
 pub mod java_home;
+mod menu;
 mod native;
 mod register;
+mod seat;
 mod select;
 mod vm;
 
@@ -24,6 +27,8 @@ use sim::hooks::ModDef;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+pub use menu::show_menu;
+pub use seat::{riding, set_riding};
 pub use vm::Info;
 
 /// [`load`] 的选项。

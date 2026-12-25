@@ -181,6 +181,11 @@ impl ComparatorCtx<'_, '_> {
     pub fn data<T: 'static>(&self, pos: IVec3) -> Option<&T> {
         self.e.lv.entities.get(&pos)?.extra.get()
     }
+
+    /// `pos` 这一格方块实体的格子；没有方块实体时是空的。
+    pub fn items(&self, pos: IVec3) -> &[Slot] {
+        self.e.lv.entities.get(&pos).map_or(&[], |b| &b.items)
+    }
 }
 
 impl Edits<'_> {

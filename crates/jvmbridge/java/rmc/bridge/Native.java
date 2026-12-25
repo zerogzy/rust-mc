@@ -73,6 +73,11 @@ public final class Native {
 
     static native void registerTab(String path, String title, int icon, int[] items);
 
+    /** blocks 是带它的方块的第一个状态。 */
+    static native void registerBlockEntity(String path, String title, int slots, boolean container, boolean ticker, int[] blocks);
+
+    static native void registerMenu(String path);
+
     // ---- 世界（只在回调里） ----
     public static native int getBlock(int x, int y, int z);
 
@@ -121,6 +126,62 @@ public final class Native {
     public static native boolean creative();
 
     public static native boolean sneaking();
+
+    // ---- 方块实体（compat-bridge-3 design.md D3），只有能写世界的回调里行 ----
+    /**
+     * 这一格走桥的方块实体：[编号, 每格五个数：物品或 -1、数量、磨损、tag、title, …]。编号在方块重放以后会变。
+     * 没有、不是走桥的是 null；这种回调里读不了时也是 null，写一条警告。
+     */
+    public static native int[] beRead(int x, int y, int z);
+
+    /** 存的数据，一个 json 对象；没有时是 "{}"。 */
+    static native String beData(int x, int y, int z);
+
+    /** 换掉一格，通知比较器。 */
+    static native void beSlot(int x, int y, int z, int slot, int item, int count, int damage, int tag, int title);
+
+    /** 换掉存的数据，通知比较器。 */
+    static native void beSave(int x, int y, int z, String json);
+
+    /** 通知比较器。 */
+    public static native void beChanged(int x, int y, int z);
+
+    /** 铁砧起的名字，没有是 null。 */
+    public static native String blockEntityName(int x, int y, int z);
+
+    /** Stack.title 的文字。 */
+    public static native String titleText(int title);
+
+    // ---- 菜单（compat-bridge-3 design.md D5），只有右键的回调里行，别处返回 false ----
+    /** 用引擎的箱子界面打开这一格。 */
+    static native boolean openContainer(int x, int y, int z);
+
+    /** 打开注册过的菜单，type 是完整 id。 */
+    static native boolean openMenu(int x, int y, int z, String type);
+
+    // ---- 界面（compat-bridge-3 design.md D6），只有 Callbacks.screenPaint 里行；颜色是 ARGB ----
+    public static native void guiBlit(
+            String texture, int x, int y, float u, float v, int width, int height, int textureWidth, int textureHeight, int color);
+
+    public static native void guiSprite(String sprite, int x, int y, int width, int height, int color);
+
+    public static native void guiFill(int x0, int y0, int x1, int y1, int color);
+
+    /** parts 见 Texts.parts。 */
+    public static native void guiText(String[] parts, int x, int y, int color, boolean shadow);
+
+    /** 轮到画格子了。 */
+    public static native void guiSlots();
+
+    /** 文字的宽，不在画界面时是 -1。 */
+    public static native int guiWidth(String[] parts);
+
+    // ---- 座位（compat-bridge-3 design.md D7） ----
+    /** 做这件事的玩家坐到 (x, y, z)，entity 是 Java 实体的编号。不在右键的回调里时返回 false。 */
+    public static native boolean ride(int entity, double x, double y, double z);
+
+    /** Java 的实体表里有东西了：从下一刻起每刻调 Callbacks.entitiesTick，直到它说空了。 */
+    static native void entityAdded();
 
     // ---- 命令（compat-bridge-2 design.md D8），引擎在回调做完以后按先后执行 ----
     /** LivingEntity.addEffect。target：-1 是玩家，别的是生物的编号。引擎没有这个效果时返回 false。 */
