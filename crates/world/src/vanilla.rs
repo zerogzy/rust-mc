@@ -101,6 +101,8 @@ pub struct NoiseBasedChunkGenerator {
     tops: Cache<Tops>,
     /// 装饰完的地面，细的远景用。
     far: Cache<far::Top>,
+    /// 天然的蜂巢，生成一列时记下。游戏刻里要问，那时不能现算一列；很小，比别的多留些。
+    nests: Cache<Vec<IVec3>>,
     features: Arc<FeatureData>,
     decor: Decor,
     /// 放不放原版的地物。
@@ -162,8 +164,10 @@ impl NoiseBasedChunkGenerator {
             biomes: data.biomes.clone(),
             chunk_biomes: Cache::new(4096),
             bare: Cache::new(2048),
-            tops: Cache::new(4096),
-            far: Cache::new(2048),
+            // 细的两级远景盖住约 14000 个区块；小了，人一动就反复重算
+            tops: Cache::new(16384),
+            far: Cache::new(16384),
+            nests: Cache::new(32768),
             features: data.features.clone(),
             decor: Decor::new(&data)?,
             decorate: true,
@@ -184,8 +188,7 @@ impl NoiseBasedChunkGenerator {
 
     /// 没装饰过的地形，留着给自己和周围的列共用。
     fn bare(&self, cx: i32, cz: i32) -> Arc<FeatureChunk> {
-        self.bare.get(cx, cz, || {
-            let band = self.band(cx, cz);
+        self.bare.get(cx, cz, || {            let band = self.band(cx, cz);
             FeatureChunk::from_band(&self.features, &band, self.height.min_y(), self.height.height()).expect("建生成器时查过每种方块都有")
         })
     }
@@ -292,6 +295,30 @@ impl NoiseBasedChunkGenerator {
         now.into_iter().map(|(step, cell, block)| Write { step, cell, block, always: true }).collect()
     }
 
+    /// 放完地物的一列。
+    fn decorated(&self, cx: i32, cz: i32, open: u128) -> Column {
+        let mut col = self.build(cx, cz);
+        self.tops.get(cx, cz, || self.tops_of(&col));
+        let mods = self.rules.as_ref().map(|r| self.mod_features(r, &mut col, (cx, cz), open));
+        // 同一步骤里原版的在前
+        let mut writes = if self.grown(cx, cz) { self.decor.writes(self, (cx, cz), |x, z| self.grown(x, z)) } else { Vec::new() };
+        writes.extend(mods.into_iter().flatten());
+        write_all(&mut col, &mut writes);
+        col
+    }
+
+    /// 刚生成的一列里的蜂巢，世界坐标。
+    fn nests_in(&self, col: &Column, cx: i32, cz: i32) -> Vec<IVec3> {
+        let hive = |id: BlockId| id != AIR && reg().block(id).name == "bee_nest";
+        let mut out = Vec::new();
+        for (i, s) in col.sections.iter().enumerate() {
+            let Some(s) = s.as_ref().filter(|s| s.palette().iter().any(|&id| hive(id))) else { continue };
+            let y0 = self.height.section_y(i) * 16;
+            out.extend((0..4096usize).filter(|&k| hive(s[k])).map(|k| IVec3::new(cx * 16 + (k & 15) as i32, y0 + (k >> 8) as i32, cz * 16 + (k >> 4 & 15) as i32)));
+        }
+        out
+    }
+
     /// 地面上的群系。不能用固定的高度问：高山底下是洞穴的群系。
     fn surface_biome(&self, x: i32, z: i32) -> BiomeKey {
         self.noise.surface_biomes(x & !3, z & !3, 4, 1, 1)[0]
@@ -306,13 +333,8 @@ impl NoiseBasedChunkGenerator {
 impl ChunkGenerator for NoiseBasedChunkGenerator {
     fn column(&self, cx: i32, cz: i32, open: u128) -> Option<Arc<Column>> {
         profile::zone!("vanilla_column");
-        let mut col = self.build(cx, cz);
-        self.tops.get(cx, cz, || self.tops_of(&col));
-        let mods = self.rules.as_ref().map(|r| self.mod_features(r, &mut col, (cx, cz), open));
-        // 同一步骤里原版的在前
-        let mut writes = if self.grown(cx, cz) { self.decor.writes(self, (cx, cz), |x, z| self.grown(x, z)) } else { Vec::new() };
-        writes.extend(mods.into_iter().flatten());
-        write_all(&mut col, &mut writes);
+        let col = self.decorated(cx, cz, open);
+        self.nests.get(cx, cz, || self.nests_in(&col, cx, cz));
         Some(Arc::new(col))
     }
 
@@ -339,17 +361,7 @@ impl ChunkGenerator for NoiseBasedChunkGenerator {
         if !self.grown(cx, cz) {
             return Vec::new();
         }
-        let r = reg();
-        let hive = |id: BlockId| r.block(id).name == "bee_nest";
-        let mut cells: Vec<u32> = self.decor.writes(self, (cx, cz), |x, z| self.grown(x, z)).iter().filter(|w| hive(w.block)).map(|w| w.cell).collect();
-        if cells.is_empty() {
-            return Vec::new();
-        }
-        cells.sort_unstable();
-        cells.dedup();
-        // 清单里有的不一定留得下，看叠完的一列
-        let Some(col) = self.column(cx, cz, 0) else { return Vec::new() };
-        cells.into_iter().map(uncell).filter(|&(x, y, z)| hive(col.get(x, y, z))).map(|(x, y, z)| IVec3::new(cx * 16 + x as i32, y, cz * 16 + z as i32)).collect()
+        self.nests.get(cx, cz, || self.nests_in(&self.decorated(cx, cz, 0), cx, cz)).to_vec()
     }
 
     /// 一格不到 4 格宽时取真正生成的列；再宽的只问格点上的密度（design.md D8）。
@@ -447,6 +459,15 @@ mod tests {
     }
 
     /// 放开的区段不再算没动过的地底（不然光照和网格会跳过它），方块不变，没点名的不动。
+    #[test]
+    fn jar_nests_are_kept_with_the_column() {
+        let jar = assets::find_jar(None).expect("找不到官方 26.3 jar");
+        let g = NoiseBasedChunkGenerator::new(&jar, 12345, DimensionType::overworld().height, &Tags::new()).unwrap();
+        g.column(3, -7, 0).unwrap();
+        // 游戏刻里问的时候别的缓存可能早就挤掉了，这里要是现算就会卡住画面
+        g.nests.get(3, -7, || panic!("生成过的一列，蜂巢应该已经记下了"));
+    }
+
     #[test]
     fn opened_sections_are_not_buried() {
         let mut col = Column::with_height(DimensionType::overworld().height);
