@@ -156,10 +156,10 @@ impl App {
     /// `--ui-test ui-demo`：往世界的事件总线上装演示模组。
     pub(crate) fn ui_demo_start(&mut self) {
         match modapi::build(&[&DEMO], &modapi::Env::default()) {
-            Ok(h) => self.camera.lv.set_hooks(std::sync::Arc::new(h)),
+            Ok(h) => self.camera.game.lv.set_hooks(std::sync::Arc::new(h)),
             Err(e) => eprintln!("演示模组装不上：{e}"),
         }
-        let p = &mut self.camera.player;
+        let p = &mut self.camera.game.player;
         p.set_mode(sim::player::GameMode::Survival);
         (p.y_rot, p.x_rot) = (0.0, 15.0);
     }

@@ -12,7 +12,7 @@
 //! 中途断电最多丢这一次保存：读的时候正式文件缺失或校验不过就用 `.bak`。
 //! 两个都坏了会把坏文件改名留着，不会覆盖。
 
-use crate::entities::World as Entities;
+use crate::game::Drops;
 use crate::inventory::{Inventory, Slot, Stack};
 use glam::IVec3;
 use serde::{Deserialize, Serialize};
@@ -940,7 +940,7 @@ impl PlayerData {
 }
 
 impl WorldData {
-    pub fn capture(name: &str, seed: u32, earth: Option<EarthData>, time: f64, player: PlayerData, ents: &Entities, level: LevelData, mobs: &sim::mob::Mobs, told: &std::collections::BTreeSet<String>) -> Self {
+    pub fn capture(name: &str, seed: u32, earth: Option<EarthData>, time: f64, player: PlayerData, drops: &Drops, level: LevelData, mobs: &sim::mob::Mobs, told: &std::collections::BTreeSet<String>) -> Self {
         let alive: Vec<&Mob> = mobs.list.iter().filter(|m| m.alive()).collect();
         let tie = |t: Tie| {
             Some(match t {
@@ -968,8 +968,8 @@ impl WorldData {
             .iter()
             .map(|m| MobData { leash: m.leash.and_then(tie), on: (m.on != 0).then(|| alive.iter().position(|o| o.id == m.on)).flatten().map(|i| i as u32), ..MobData::of(m) })
             .collect();
-        let drops = ents
-            .items
+        let drops = drops
+            .list
             .iter()
             .filter(|i| i.picked.is_none())
             .filter_map(|i| {
@@ -1071,11 +1071,11 @@ impl MobData {
 }
 
 impl WorldData {
-    pub fn restore_drops(&self, ents: &mut Entities) {
+    pub fn restore_drops(&self, drops: &mut Drops) {
         for d in &self.drops {
             if let Some(s) = unpack(&Some(d.item.clone())) {
-                ents.spawn_item(d.pos.into(), d.delta.into(), s, d.pickup_delay);
-                if let Some(i) = ents.items.last_mut() {
+                drops.spawn_item(d.pos.into(), d.delta.into(), s, d.pickup_delay);
+                if let Some(i) = drops.list.last_mut() {
                     i.age = d.age;
                 }
             }
@@ -1658,7 +1658,7 @@ pub(crate) mod testkit {
     /// 一个空白世界：平坦地形，种子 7，生存模式的玩家站在原点，物品栏 `inv`，方块实体等在 `level` 里。
     pub fn world(inv: &Inventory, level: LevelData) -> WorldData {
         let p = sim::player::Player::new(glam::DVec3::new(0.5, 65.0, 0.5), sim::player::GameMode::Survival);
-        WorldData::capture("rmc-test", 7, None, 0.0, PlayerData::capture(&p, inv), &Entities::new(), level, &sim::mob::Mobs::new(7), &Default::default())
+        WorldData::capture("rmc-test", 7, None, 0.0, PlayerData::capture(&p, inv), &Drops::new(), level, &sim::mob::Mobs::new(7), &Default::default())
     }
 
     /// 系统临时目录下一个新的 `rmc-test-<标签>-<进程号>-<序号>` 目录（已建好，里面是空的）；用完调 `fs::remove_dir_all`。
@@ -1817,7 +1817,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("mcsv-list-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let p = sim::player::Player::new(glam::DVec3::ZERO, sim::player::GameMode::Survival);
-        let w = WorldData::capture("", 7, None, 0.0, PlayerData::capture(&p, &Inventory::default()), &Entities::new(), LevelData::default(), &sim::mob::Mobs::new(1), &Default::default());
+        let w = WorldData::capture("", 7, None, 0.0, PlayerData::capture(&p, &Inventory::default()), &Drops::new(), LevelData::default(), &sim::mob::Mobs::new(1), &Default::default());
         // 老存档没有 name、level
         let mut v = serde_json::to_value(&w).unwrap();
         v.as_object_mut().unwrap().remove("name");
@@ -1939,7 +1939,7 @@ mod tests {
         mobs.spent.insert(post, 900);
         let told = std::collections::BTreeSet::from(["x".to_string()]);
         let p = sim::player::Player::new(at, sim::player::GameMode::Survival);
-        let w = WorldData::capture("", 7, None, 0.0, PlayerData::capture(&p, &Inventory::default()), &Entities::new(), LevelData::default(), &mobs, &told);
+        let w = WorldData::capture("", 7, None, 0.0, PlayerData::capture(&p, &Inventory::default()), &Drops::new(), LevelData::default(), &mobs, &told);
         let old = serde_json::to_string(&w).unwrap();
         let w: WorldData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
         let mut n = sim::mob::Mobs::new(1);

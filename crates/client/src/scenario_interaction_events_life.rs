@@ -111,26 +111,26 @@ struct Rig {
 impl Rig {
     fn new(m: &ModDef, pos: DVec3) -> Self {
         let mut c = Controller::new(pos, GameMode::Survival);
-        c.lv.set_hooks(Arc::new(build(&[m], &Env::default()).unwrap_or_else(|e| panic!("测试模组应通过启动检查：{e}"))));
+        c.game.lv.set_hooks(Arc::new(build(&[m], &Env::default()).unwrap_or_else(|e| panic!("测试模组应通过启动检查：{e}"))));
         Self { c, w: Flat::default(), note: None, n: 0 }
     }
 
     /// 世界推进一刻：先受伤、死亡、重生的分发，再玩家每刻事件（client 每刻的先后）。
     fn tick(&mut self) {
         let c = &mut self.c;
-        hooks::life_tick(&mut c.life, &mut c.player, &mut c.inv, &mut self.w, &mut c.lv, &mut self.note);
-        hooks::player_tick(self.n, &mut c.player, &mut c.inv, &mut self.w, &mut c.lv, &mut self.note);
+        hooks::life_tick(&mut c.game.life, &mut c.game.player, &mut c.game.inv, &mut self.w, &mut c.game.lv, &mut self.note);
+        hooks::player_tick(self.n, &mut c.game.player, &mut c.game.inv, &mut self.w, &mut c.game.lv, &mut self.note);
         self.n += 1;
     }
 
     /// 已推进过 1 刻（活着时被看过）以后，玩家受魔法伤害致死，推进 1 刻（死亡被看到），点重生，再推进 1 刻。
     fn die_and_respawn(&mut self) {
         self.tick();
-        self.c.player.hurt(Cause::Magic, f32::MAX);
-        assert!(!self.c.player.alive(), "前提：玩家已死");
+        self.c.game.player.hurt(Cause::Magic, f32::MAX);
+        assert!(!self.c.game.player.alive(), "前提：玩家已死");
         self.tick();
         self.c.respawn();
-        assert!(self.c.player.alive(), "前提：重生后玩家活着");
+        assert!(self.c.game.player.alive(), "前提：重生后玩家活着");
         self.tick();
     }
 }
@@ -141,8 +141,8 @@ const DEATH_POS: DVec3 = DVec3::new(10.5, 70.0, 10.5);
 /// 用 `m` 建一个站在 `DEATH_POS` 的玩家。
 fn at_death_pos(m: &ModDef) -> Rig {
     let mut r = Rig::new(m, DEATH_POS);
-    r.c.player.pos = DEATH_POS;
-    r.c.player.old_pos = DEATH_POS;
+    r.c.game.player.pos = DEATH_POS;
+    r.c.game.player.old_pos = DEATH_POS;
     r
 }
 
@@ -181,8 +181,8 @@ fn 带着旧位置() {
 fn 读得到没保留的旧附件() {
     clear_all();
     let mut r = at_death_pos(&CLONE_RECORD);
-    let k = r.c.lv.hooks.attachment::<i32>("rmc_test_a:counter").expect("事件总线里应有 rmc_test_a:counter");
-    r.c.player.attachments.set_data(k, 5);
+    let k = r.c.game.lv.hooks.attachment::<i32>("rmc_test_a:counter").expect("事件总线里应有 rmc_test_a:counter");
+    r.c.game.player.attachments.set_data(k, 5);
     r.die_and_respawn();
     let got = clones();
     assert_eq!(got.len(), 1, "重生事件应收到 1 次：{got:?}");
@@ -196,8 +196,8 @@ fn 读得到没保留的旧附件() {
 fn 用命令把数据带到新玩家身上() {
     clear_all();
     let mut r = at_death_pos(&CLONE_CARRY);
-    let k = r.c.lv.hooks.attachment::<i32>("rmc_test_a:counter").expect("事件总线里应有 rmc_test_a:counter");
-    r.c.player.attachments.set_data(k, 5);
+    let k = r.c.game.lv.hooks.attachment::<i32>("rmc_test_a:counter").expect("事件总线里应有 rmc_test_a:counter");
+    r.c.game.player.attachments.set_data(k, 5);
     r.die_and_respawn();
-    assert_eq!(r.c.player.attachments.get(k).copied(), Some(5), "重生并推进 1 刻以后，玩家的 rmc_test_a:counter 应是 5");
+    assert_eq!(r.c.game.player.attachments.get(k).copied(), Some(5), "重生并推进 1 刻以后，玩家的 rmc_test_a:counter 应是 5");
 }

@@ -27,8 +27,6 @@ pub struct State {
     /// 聊天栏要多出来的几行（文字、颜色）。
     pub chat: Vec<(String, u32)>,
     pub titles: Vec<TitleCmd>,
-    /// 命令定的时刻。
-    pub clock: Option<i64>,
 }
 
 /// 玩家执行一行（不带 `/`）。`say`、`tellraw` 的话留在 [`State::chat`] 里。
@@ -43,16 +41,16 @@ pub fn tick(c: &mut Controller, w: &mut impl EditWorld) {
 
 fn with_engine<W: EditWorld, R>(c: &mut Controller, w: &mut W, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {
     // 宿主要借整个控制器，引擎先拿出来
-    let mut engine = std::mem::take(&mut c.cmd.engine);
+    let mut engine = std::mem::take(&mut c.game.cmd.engine);
     let r = f(&mut engine, &mut Game { c, w: World(w) });
-    c.cmd.engine = engine;
+    c.game.cmd.engine = engine;
     r
 }
 
 /// 存进 `world.json` 的命令数据。生物的次序同 `WorldData::capture`：活着的，照 `Mobs::list`。
 pub fn save(c: &Controller) -> Value {
-    let mobs: Vec<u32> = c.mobs.list.iter().filter(|m| m.alive()).map(|m| m.id).collect();
-    c.cmd.engine.save(&mobs, c.lv.time)
+    let mobs: Vec<u32> = c.game.mobs.list.iter().filter(|m| m.alive()).map(|m| m.id).collect();
+    c.game.cmd.engine.save(&mobs, c.game.lv.time)
 }
 
 /// 语言表里的字填上参数；没有这个键就是键本身。
@@ -104,37 +102,38 @@ struct Game<'a, W> {
 
 impl<W: EditWorld> Host for Game<'_, W> {
     fn level(&self) -> &Level {
-        &self.c.lv
+        &self.c.game.lv
     }
     fn level_mut(&mut self) -> &mut Level {
-        &mut self.c.lv
+        &mut self.c.game.lv
     }
     fn view(&self) -> &dyn View {
         &self.w
     }
     fn player(&self) -> &Player {
-        &self.c.player
+        &self.c.game.player
     }
     fn player_mut(&mut self) -> &mut Player {
-        &mut self.c.player
+        &mut self.c.game.player
     }
     fn mobs(&self) -> &Mobs {
-        &self.c.mobs
+        &self.c.game.mobs
     }
     fn with_mobs(&mut self, f: &mut dyn FnMut(&mut Mobs, &dyn View)) {
-        f(&mut self.c.mobs, &self.w)
+        f(&mut self.c.game.mobs, &self.w)
     }
     fn edit(&mut self, f: &mut dyn FnMut(&mut Edits)) {
-        crate::interact::edit(self.w.0, &mut self.c.lv, |e| f(e));
+        crate::interact::edit(self.w.0, &mut self.c.game.lv, |e| f(e));
     }
     fn clock(&self) -> i64 {
-        self.c.lv.clock
+        self.c.game.lv.clock
     }
     fn set_clock(&mut self, t: i64) {
-        (self.c.lv.clock, self.c.cmd.clock) = (t, Some(t));
+        self.c.game.lv.clock = t;
+        self.c.game.time.set(t as f64);
     }
     fn slot(&self, i: usize) -> Slot {
-        let inv = &self.c.inv;
+        let inv = &self.c.game.inv;
         match i {
             OFFHAND_SLOT => inv.offhand,
             // Inventory::armor 是脚、腿、胸、头
@@ -143,7 +142,7 @@ impl<W: EditWorld> Host for Game<'_, W> {
         }
     }
     fn set_slot(&mut self, i: usize, s: Slot) {
-        let inv = &mut self.c.inv;
+        let inv = &mut self.c.game.inv;
         match i {
             OFFHAND_SLOT => inv.offhand = s,
             ARMOR_SLOT.. => inv.armor[ARMOR_SLOT + 3 - i] = s,
@@ -151,25 +150,25 @@ impl<W: EditWorld> Host for Game<'_, W> {
         }
     }
     fn selected(&self) -> usize {
-        self.c.inv.selected
+        self.c.game.inv.selected
     }
     fn give(&mut self, s: Stack) -> u8 {
-        self.c.inv.add(s, false)
+        self.c.game.inv.add(s, false)
     }
     fn teleported(&mut self) {
-        self.c.moved();
+        self.c.game.moved();
     }
     fn message(&mut self, text: String, color: Option<u32>) {
-        self.c.cmd.chat.push((text, color.map_or(WHITE, |c| 0xFF00_0000 | c)));
+        self.c.game.cmd.chat.push((text, color.map_or(WHITE, |c| 0xFF00_0000 | c)));
     }
     fn title(&mut self, t: TitleCmd) {
-        self.c.cmd.titles.push(t);
+        self.c.game.cmd.titles.push(t);
     }
     fn translate(&self, key: &str, args: &[String]) -> String {
-        translate(&self.c.cmd.words, key, args)
+        translate(&self.c.game.cmd.words, key, args)
     }
     fn item_name(&self, id: BlockId) -> String {
-        crate::gui::item_name_in(&self.c.cmd.words, id)
+        crate::gui::item_name_in(&self.c.game.cmd.words, id)
     }
     /// 世界重生点同 `/spawn`：原点那一列的地面。
     fn spawn_point(&self) -> DVec3 {
@@ -186,14 +185,14 @@ impl crate::App {
     pub(crate) fn commands_show(&mut self) {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/datapacks");
         let c = &mut self.camera;
-        c.cmd.engine = Commands::new(Some(dir), &c.lv.hooks);
-        for (id, why) in c.cmd.engine.failed() {
+        c.game.cmd.engine = Commands::new(Some(dir), &c.game.lv.hooks);
+        for (id, why) in c.game.cmd.engine.failed() {
             eprintln!("测试数据包的函数 {id} 没有载入：{why}");
         }
-        for (id, what) in c.cmd.engine.gaps() {
+        for (id, what) in c.game.cmd.engine.gaps() {
             eprintln!("测试数据包的函数 {id} 用到了还没有的：{}", what.join("、"));
         }
-        c.player.set_mode(sim::player::GameMode::Creative);
-        c.place(DVec3::new(0.5, 66.0, 0.5), 0.0, 8.0);
+        c.game.player.set_mode(sim::player::GameMode::Creative);
+        c.game.place(DVec3::new(0.5, 66.0, 0.5), 0.0, 8.0);
     }
 }

@@ -60,10 +60,10 @@ pub(crate) struct FluidPlay {
 
 /// 玩家站到 `stand`，看向 `target`。
 fn aim(c: &mut crate::Controller, stand: DVec3, target: DVec3) {
-    c.player.pos = stand;
-    let d = target - (stand + DVec3::Y * c.player.eye_height_target() as f64);
-    c.player.y_rot = (-d.x).atan2(d.z).to_degrees() as f32;
-    c.player.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
+    c.game.player.pos = stand;
+    let d = target - (stand + DVec3::Y * c.game.player.eye_height_target() as f64);
+    c.game.player.y_rot = (-d.x).atan2(d.z).to_degrees() as f32;
+    c.game.player.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
 }
 
 impl App {
@@ -88,24 +88,24 @@ impl App {
         }
         list.push(([0, 66, -7], r.default_of("glass").unwrap_or(AIR))); // 垫脚，机位不会掉下去
         self.streamer.set_blocks(&list);
-        self.fx.world.items.clear(); // 测试世界开局撒在地上的
+        self.camera.game.drops.list.clear(); // 测试世界开局撒在地上的
         let c = &mut self.camera;
-        c.player.set_mode(GameMode::Creative);
-        c.player.flying = true;
+        c.game.player.set_mode(GameMode::Creative);
+        c.game.player.flying = true;
         aim(c, DVec3::new(0.5, 67.0, -6.5), DVec3::new(0.5, 64.0, 4.5));
     }
 
     pub(crate) fn fluid_play_start(&mut self, step: &str) {
         let mut errors = 0;
-        self.fx.world.items.clear();
+        self.camera.game.drops.list.clear();
         let c = &mut self.camera;
-        c.player.set_mode(GameMode::Survival);
-        c.player.flying = false;
-        c.inv.items = [None; 36];
-        c.inv.offhand = None;
-        c.inv.selected = 0;
-        c.inv.items[0] = Stack::named(BUCKET, 1);
-        if c.inv.items[0].is_none() {
+        c.game.player.set_mode(GameMode::Survival);
+        c.game.player.flying = false;
+        c.game.inv.items = [None; 36];
+        c.game.inv.offhand = None;
+        c.game.inv.selected = 0;
+        c.game.inv.items[0] = Stack::named(BUCKET, 1);
+        if c.game.inv.items[0].is_none() {
             eprintln!("流体试玩：没有物品 {BUCKET}");
             errors += 1;
         }
@@ -152,7 +152,7 @@ impl App {
     /// 试玩每刻走一步（见文件开头）。
     pub(crate) fn fluid_play(&mut self) {
         let Some(mut p) = self.fluid_play.take() else { return };
-        let t = self.camera.ticks;
+        let t = self.camera.game.ticks;
         if t != p.last {
             p.last = t;
             self.fluid_play_tick(&mut p, t);
@@ -184,10 +184,10 @@ impl App {
                     self.press(Act::Use, false);
                 }
                 Step::Walk => {
-                    c.player.pos = DVec3::new(0.5, 62.0, 1.8);
-                    (c.player.y_rot, c.player.x_rot) = (0.0, 25.0);
+                    c.game.player.pos = DVec3::new(0.5, 62.0, 1.8);
+                    (c.game.player.y_rot, c.game.player.x_rot) = (0.0, 25.0);
                     c.camera_type = CameraType::ThirdBack;
-                    p.from = c.player.pos;
+                    p.from = c.game.player.pos;
                     self.press(Act::Forward, true);
                 }
             }
@@ -202,7 +202,7 @@ impl App {
                 return;
             }
             self.press(Act::Forward, false);
-            let d = (self.camera.player.pos - p.from).with_y(0.0).length();
+            let d = (self.camera.game.player.pos - p.from).with_y(0.0).length();
             // 平地上每刻走 0.2158 格
             check(d > 0.0 && d < 0.2158 * WALK as f64 / 3.0, format!("在糖浆里 {WALK} 刻走了 {d:.2} 格"));
             p.at += 1;
@@ -211,7 +211,7 @@ impl App {
         if t < acted + SETTLE {
             return;
         }
-        let held = self.camera.inv.items[0].map_or("空", |s| s.name());
+        let held = self.camera.game.inv.items[0].map_or("空", |s| s.name());
         let (source, side) = (self.cell(AT), self.cell(AT + IVec3::X));
         if step == Step::Pour {
             check(source.starts_with(SYRUP) && held == "bucket", format!("倒出来：{AT} 是 {source}，手里是 {held}"));
