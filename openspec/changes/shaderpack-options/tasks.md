@@ -31,5 +31,5 @@
 
 - [x] 5.1 自查写 `review.md`、`debt.md`；每个场景对上测试
 - [x] 5.2 没选包的 16 个视图和 main 逐张比
-- [ ] 5.3 合最新的 main，全量测试两半（CI、本机 `tools/ci/test.ps1 -Local`）
-- [ ] 5.4 归档、合回、收尾说明
+- [x] 5.3 合最新的 main，全量测试两半（CI、本机 `tools/ci/test.ps1 -Local`）：都在 `83e5d772` 上通过
+- [x] 5.4 归档、合回、收尾说明
