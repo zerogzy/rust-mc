@@ -6,6 +6,7 @@ use glam::{DVec3, EulerRot, IVec3, Mat4, Quat, Vec3};
 use sim::collide::{Blocks, raycast};
 use sim::player::{GameMode, Keys, Options, Player};
 
+use crate::game::Game;
 use crate::guns::{Press, shoot::Field};
 use crate::options::Act;
 
@@ -52,7 +53,8 @@ impl<W: Blocks> Blocks for Solid<'_, W> {
 pub const SLEEP_SPEED: f64 = 110.0;
 
 pub struct Controller {
-    pub player: Player,
+    /// 权威状态（以后归服务端）；下面的都是本地的。
+    pub game: Game,
     pub camera_type: CameraType,
     /// 藏进方块时强制成了第三人称（出来时切回第一人称）。
     hide_cam: bool,
@@ -74,43 +76,16 @@ pub struct Controller {
     mouse: (f64, f64),
     acc: f64,
     pt: f32,
-    spawned: bool,
-    /// 刚从存档放下来：要是埋在地里（地形变过），挪到地面上。
-    settle: bool,
-    /// 从什么时候开始找能落脚的陆地。
-    search: Option<std::time::Instant>,
-    /// 一共跑了多少物理 tick（测试用）。
-    pub ticks: u64,
     /// 放置 / 破坏方块。
     pub interact: crate::interact::Interact,
-    pub inv: crate::inventory::Inventory,
     pub hands: crate::hand::Hands,
-    /// 世界里自己会动的东西：红石、水、庄稼、箱子里的东西……
-    pub lv: sim::level::Level,
-    /// 模拟多远（区块）。
-    pub sim_radius: i32,
-    /// 床上躺着：(床头, 躺了几刻)。
-    pub sleep: Option<(IVec3, u32)>,
-    /// 分流带给玩家定的方向（persistentData conveyorDir）。
-    pub belt_split: Vec<(IVec3, u8)>,
-    pub belt_chute: (Option<IVec3>, u64, u64),
-    /// FTB Essentials 的存档部分。
-    pub ess: crate::essentials::Ess,
-    /// 画面黑到哪了（Player.sleepCounter：醒来后 100..110 淡出）。
-    pub sleep_timer: u32,
-    /// 睡够了，该跳到早上。
-    pub morning: bool,
-    /// 重生点：床头、朝向。
-    pub spawn: Option<(IVec3, f32)>,
     /// 这一刻要打开的界面、要显示的提示。
     pub open: Option<sim::uses::Menu>,
-    /// 要打开的背包。
-    /// 精妙背包升级的冷却。
-    pub pack_work: crate::backpack::work::Work,
     /// WarBorn：护甲换装声音、夜视仪动画。
     pub warborn: crate::warborn::State,
     /// 望远镜拉近的倍数（1 = 没拉）。
     scope_zoom: f32,
+    /// 要打开的背包。
     pub pack: Option<crate::backpack::Where>,
     /// 要开手上工具箱的界面（None = 副手）。
     pub toolbox: Option<Option<usize>>,
@@ -124,17 +99,10 @@ pub struct Controller {
     pub say: Option<&'static str>,
     /// say 里 %s / %d 依次填的东西。
     pub say_args: Vec<sim::uses::Arg>,
-    /// 带参数的提示（后来的盖掉前面的）、头一次遇到的事的提示（排队）；说过的都记着。
+    /// 带参数的提示（后来的盖掉前面的）、头一次遇到的事的提示（排队）。
     pub note: Option<(&'static str, Vec<String>)>,
     pub tips: Vec<&'static str>,
-    pub told: std::collections::BTreeSet<String>,
-    /// 点了重生，等重生点那一列加载好。
-    respawning: bool,
-    pub mobs: sim::mob::Mobs,
-    /// 骑着谁；空格按了几刻、松开时跳多高。
-    pub ride: Option<u32>,
-    /// 坐在哪件家具上。
-    pub seat: Option<crate::interact::Seat>,
+    /// 骑着的时候空格按了几刻、松开时跳多高。
     charge: u32,
     /// 指南针、时钟的指针：(转到哪, 速度)。
     needle: [(f32, f32); 2],
@@ -149,16 +117,12 @@ pub struct Controller {
     pub eff_cfg: crate::effortless::Config,
     eff_clicks: Vec<crate::effortless::Click>,
     eff_held: [bool; 2],
-    /// 受伤、死亡、重生事件的每刻分发用：上一刻活没活着、刚重生留下的旧玩家（mod-interaction-events design.md D6；不存档）。
-    pub life: sim::hooks::Life,
-    /// 原版命令和函数文件（openspec 变更 vanilla-commands）。
-    pub cmd: crate::vanilla_commands::State,
 }
 
 impl Controller {
     pub fn new(pos: DVec3, mode: GameMode) -> Self {
         Self {
-            player: Player::new(pos, mode),
+            game: Game::new(pos, mode),
             camera_type: CameraType::FirstPerson,
             hide_cam: false,
             opts: Options::default(),
@@ -173,22 +137,8 @@ impl Controller {
             mouse: (0.0, 0.0),
             acc: 0.0,
             pt: 0.0,
-            spawned: false,
-            settle: false,
-            search: None,
-            ticks: 0,
             interact: Default::default(),
-            inv: Default::default(),
             hands: Default::default(),
-            lv: sim::level::Level::new(1),
-            sim_radius: 8,
-            sleep: None,
-            belt_split: Vec::new(),
-            belt_chute: (None, 0, 0),
-            ess: Default::default(),
-            sleep_timer: 0,
-            morning: false,
-            spawn: None,
             open: None,
             pack: None,
             toolbox: None,
@@ -196,18 +146,12 @@ impl Controller {
             pocket: None,
             survey: None,
             projector: None,
-            pack_work: Default::default(),
             warborn: Default::default(),
             scope_zoom: 1.0,
             say: None,
             say_args: Vec::new(),
             note: None,
             tips: Vec::new(),
-            told: Default::default(),
-            respawning: false,
-            mobs: sim::mob::Mobs::new(1),
-            ride: None,
-            seat: None,
             charge: 0,
             needle: [(0.5, 0.0), (0.0, 0.0)],
             real: Default::default(),
@@ -217,39 +161,37 @@ impl Controller {
             eff_cfg: Default::default(),
             eff_clicks: Vec::new(),
             eff_held: [false; 2],
-            life: Default::default(),
-            cmd: Default::default(),
         }
     }
 
     /// 直接放到指定位置（不落地）。
     pub fn place(&mut self, pos: DVec3, y_rot: f32, x_rot: f32) {
-        self.player.pos = pos;
-        self.player.old_pos = pos;
-        self.player.y_rot = y_rot;
-        self.player.x_rot = x_rot;
-        self.player.y_body_rot = y_rot;
-        self.player.y_body_rot_o = y_rot;
-        self.spawned = true;
-        self.settle = true;
-        if self.player.may_fly() {
-            self.player.flying = true;
+        self.game.player.pos = pos;
+        self.game.player.old_pos = pos;
+        self.game.player.y_rot = y_rot;
+        self.game.player.x_rot = x_rot;
+        self.game.player.y_body_rot = y_rot;
+        self.game.player.y_body_rot_o = y_rot;
+        self.game.spawned = true;
+        self.game.settle = true;
+        if self.game.player.may_fly() {
+            self.game.player.flying = true;
         }
     }
 
     /// 传送。y = None：等那里的地形下载好，落在地面上（下面是水就找最近的陆地）。
     pub fn teleport(&mut self, x: f64, y: Option<f64>, z: f64) {
-        let p = &mut self.player;
+        let p = &mut self.game.player;
         (p.pos, p.delta, p.fall_distance) = (DVec3::new(x, y.unwrap_or(150.0), z), DVec3::ZERO, 0.0);
         p.old_pos = p.pos;
-        (self.ride, self.seat, self.search) = (None, None, None);
-        (self.spawned, self.settle) = (y.is_some(), y.is_some());
+        (self.game.ride, self.game.seat, self.game.search) = (None, None, None);
+        (self.game.spawned, self.game.settle) = (y.is_some(), y.is_some());
     }
 
     /// 被命令传送了，位置已经改好：下来、起床，不再找落脚的地方。
     pub fn moved(&mut self) {
-        (self.ride, self.seat, self.sleep, self.search) = (None, None, None, None);
-        (self.spawned, self.settle) = (true, false);
+        (self.game.ride, self.game.seat, self.game.sleep, self.game.search) = (None, None, None, None);
+        (self.game.spawned, self.game.settle) = (true, false);
     }
 
     /// 从设置里取和操作有关的。
@@ -282,14 +224,14 @@ impl Controller {
         let [sneak, sprint, crawl, attack, use_] = self.toggles;
         let (k, it) = (&mut self.keys, &mut self.interact);
         // 拿着枪：左右键归枪管，对着方块用东西改按 G
-        if matches!(a, Act::Attack | Act::Use) && self.guns.armed(&self.inv) {
+        if matches!(a, Act::Attack | Act::Use) && self.guns.armed(&self.game.inv) {
             let left = a == Act::Attack;
             self.guns.press(if left { Press::Left(down) } else { Press::Right(down) });
             *(if left { &mut it.attack_down } else { &mut it.use_down }) = false;
             return true;
         }
         // 拿着枪：R 只换弹，不躲闪 / 受身 / 横向跑墙
-        if matches!(a, Act::Dodge | Act::Breakfall | Act::HWallRun) && self.guns.armed(&self.inv) {
+        if matches!(a, Act::Dodge | Act::Breakfall | Act::HWallRun) && self.guns.armed(&self.game.inv) {
             (k.dodge, k.breakfall, k.hwall) = (false, false, false);
             return true;
         }
@@ -304,7 +246,7 @@ impl Controller {
                 self.eff_held[i] = false;
                 return true;
             }
-            if down && self.eff.active(&self.eff_cfg) && self.player.mode != GameMode::Spectator && self.inv.carry.is_none() {
+            if down && self.eff.active(&self.eff_cfg) && self.game.player.mode != GameMode::Spectator && self.game.inv.carry.is_none() {
                 self.eff_held[i] = true;
                 self.eff_clicks.push(if i == 0 { crate::effortless::Click::Attack } else { crate::effortless::Click::Use });
                 return true;
@@ -345,7 +287,7 @@ impl Controller {
             }
             Act::Pick if down => it.press_pick(),
             Act::Pick => {}
-            Act::Interact if self.guns.armed(&self.inv) => {
+            Act::Interact if self.guns.armed(&self.game.inv) => {
                 if down {
                     it.press_use();
                 }
@@ -396,12 +338,12 @@ impl Controller {
     }
 
     pub fn cycle_mode(&mut self) {
-        let next = match self.player.mode {
+        let next = match self.game.player.mode {
             GameMode::Survival => GameMode::Creative,
             GameMode::Creative => GameMode::Spectator,
             GameMode::Spectator => GameMode::Survival,
         };
-        self.player.set_mode(next);
+        self.game.player.set_mode(next);
     }
 
     pub fn mouse(&mut self, dx: f64, dy: f64) {
@@ -412,26 +354,26 @@ impl Controller {
     /// 每帧调用：转向、补跑物理 tick、算插值系数。
     pub fn frame(&mut self, dt: f64, mut day: f64, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
         // 聊天栏里的命令刚定的时刻，`App` 还没拿走
-        day = self.cmd.clock.map_or(day, |t| t as f64);
+        day = self.game.cmd.clock.map_or(day, |t| t as f64);
         // MouseHandler.turnPlayer
         let ss = self.sensitivity * if self.guns.careful() { 0.24 } else { 0.6 } + 0.2;
         let sens = ss * ss * ss * 8.0;
         let (dx, dy) = std::mem::take(&mut self.mouse);
         if dx != 0.0 || dy != 0.0 {
             let (ix, iy) = self.invert;
-            self.player.turn(if ix { -dx } else { dx } * sens, if iy { -dy } else { dy } * sens);
+            self.game.player.turn(if ix { -dx } else { dx } * sens, if iy { -dy } else { dy } * sens);
         }
         // Seat.clampPassengerYaw：坐着往两边最多转 120 度
-        if let Some(yaw) = self.seat.and_then(|s| s.yaw) {
-            let d = (self.player.y_rot - yaw + 180.0).rem_euclid(360.0) - 180.0;
-            self.player.y_rot += d.clamp(-120.0, 120.0) - d;
+        if let Some(yaw) = self.game.seat.and_then(|s| s.yaw) {
+            let d = (self.game.player.y_rot - yaw + 180.0).rem_euclid(360.0) - 180.0;
+            self.game.player.y_rot += d.clamp(-120.0, 120.0) - d;
         }
 
-        if self.respawning && !self.find_bed(w) {
+        if self.game.respawning && !self.find_bed(w) {
             return;
         }
-        if !self.spawned {
-            let (x, z) = (self.player.pos.x.floor() as i32, self.player.pos.z.floor() as i32);
+        if !self.game.spawned {
+            let (x, z) = (self.game.player.pos.x.floor() as i32, self.game.player.pos.z.floor() as i32);
             let top = |x, z| w.height().ys().rev().find(|&y| w.solid(x, y, z)).unwrap_or(64);
             // 脚下是水就一圈圈往外找最近的陆地；300 格内都没有就落在水里
             let mut at = None;
@@ -447,7 +389,7 @@ impl Controller {
                     let (x, z) = (x + dx * 8, z + dz * 8);
                     if !w.column_loaded(x, z) {
                         // 视距小的话外圈永远不会加载，等几秒就不等了
-                        if r < 12 || self.search.get_or_insert_with(std::time::Instant::now).elapsed().as_secs() < 8 {
+                        if r < 12 || self.game.search.get_or_insert_with(std::time::Instant::now).elapsed().as_secs() < 8 {
                             return;
                         }
                         break 'find;
@@ -459,54 +401,54 @@ impl Controller {
                     }
                 }
             }
-            self.search = None;
+            self.game.search = None;
             let (x, y, z) = at.unwrap_or_else(|| {
                 // 落在水面上，不要沉到海底
                 let wet = |y: &i32| world::reg().state(w.block(x, *y, z)).fluid != 0;
                 (x, w.height().ys().rev().find(wet).unwrap_or(64) - 1, z)
             });
-            self.player.pos = DVec3::new(x as f64 + 0.5, y as f64 + 1.0, z as f64 + 0.5);
-            self.player.old_pos = self.player.pos;
-            self.spawned = true;
+            self.game.player.pos = DVec3::new(x as f64 + 0.5, y as f64 + 1.0, z as f64 + 0.5);
+            self.game.player.old_pos = self.game.player.pos;
+            self.game.spawned = true;
         }
 
         // 脚下的列还没加载时不跑物理（读档开始那几帧），不然会掉下去。
-        if !w.open(self.player.pos) && self.player.mode != GameMode::Spectator {
+        if !w.open(self.game.player.pos) && self.game.player.mode != GameMode::Spectator {
             return;
         }
-        if self.settle && w.column_loaded(self.player.pos.x.floor() as i32, self.player.pos.z.floor() as i32) {
-            self.settle = false;
-            let p = self.player.pos.floor().as_ivec3();
+        if self.game.settle && w.column_loaded(self.game.player.pos.x.floor() as i32, self.game.player.pos.z.floor() as i32) {
+            self.game.settle = false;
+            let p = self.game.player.pos.floor().as_ivec3();
             if w.solid(p.x, p.y, p.z) && w.solid(p.x, p.y + 1, p.z) {
                 let top = w.height().ys().rev().find(|&y| w.solid(p.x, y, p.z)).unwrap_or(p.y);
-                self.player.pos.y = top as f64 + 1.0;
-                self.player.old_pos = self.player.pos;
+                self.game.player.pos.y = top as f64 + 1.0;
+                self.game.player.old_pos = self.game.player.pos;
             }
         }
         self.acc += dt;
         let mut n = 0;
-        self.interact.look = self.real.look(&self.player, 1.0);
-        if self.guns.armed(&self.inv) {
+        self.interact.look = self.real.look(&self.game.player, 1.0);
+        if self.guns.armed(&self.game.inv) {
             (self.interact.attack_down, self.interact.use_down) = (false, false);
         }
         while self.acc >= TICK {
             self.acc -= TICK;
             if n < 10 {
-                crate::modclient::world_tick::<modapi::client::event::ClientTickPre>(&self.player, &self.inv, &self.lv);
+                crate::modclient::world_tick::<modapi::client::event::ClientTickPre>(&self.game.player, &self.game.inv, &self.game.lv);
                 // Minecraft.tick：先处理按键（交互），再跑世界（玩家、掉落物、粒子）。
-                let alive = self.player.alive();
-                self.player.vitals.asleep = self.sleep.is_some();
+                let alive = self.game.player.alive();
+                self.game.player.vitals.asleep = self.game.sleep.is_some();
                 // 模组事件的世界信息：这一刻开始时的时刻和每种生物的数量
-                self.lv.clock = day.floor() as i64;
-                self.mobs.take_census(&mut self.lv);
+                self.game.lv.clock = day.floor() as i64;
+                self.game.mobs.take_census(&mut self.game.lv);
                 if !alive {
-                    self.interact.stop_eating(&mut self.player);
-                } else if self.sleep.is_none() {
+                    self.interact.stop_eating(&mut self.game.player);
+                } else if self.game.sleep.is_none() {
                     let env = self.mob_env(day);
-                    let shift = self.keys.shift && self.ride.is_none() && self.seat.is_none();
+                    let shift = self.keys.shift && self.game.ride.is_none() && self.game.seat.is_none();
                     self.eff_clicks_tick(shift, w);
-                    let mut b = crate::interact::Beasts { mobs: &mut self.mobs, env, ride: self.ride };
-                    self.interact.tick(&mut self.player, shift, &mut self.inv, w, &mut self.lv, &mut b);
+                    let mut b = crate::interact::Beasts { mobs: &mut self.game.mobs, env, ride: self.game.ride };
+                    self.interact.tick(&mut self.game.player, shift, &mut self.game.inv, w, &mut self.game.lv, &mut b);
                 }
                 self.eff_preview(w);
                 for e in std::mem::take(&mut self.interact.events) {
@@ -521,92 +463,92 @@ impl Controller {
                         crate::interact::Event::Pocket(id) => self.pocket = Some(id),
                         crate::interact::Event::Survey(t) => self.survey = Some(t),
                         crate::interact::Event::Projector(off) => self.projector = Some(off),
-                        crate::interact::Event::Sit(s) => (self.seat, self.ride) = (Some(s), None),
+                        crate::interact::Event::Sit(s) => (self.game.seat, self.game.ride) = (Some(s), None),
                         crate::interact::Event::Bed(head) => {
-                            (self.ride, self.seat) = (None, None);
+                            (self.game.ride, self.game.seat) = (None, None);
                             self.lie_down(head, w);
                         }
-                        crate::interact::Event::Ride(id) => (self.ride, self.seat) = (Some(id), None),
+                        crate::interact::Event::Ride(id) => (self.game.ride, self.game.seat) = (Some(id), None),
                         crate::interact::Event::Say(k, ref a) => (self.say, self.say_args) = (Some(k), a.clone()),
-                        crate::interact::Event::Placed { pos, id } if sim::level::kind(id) == sim::level::Kind::Beehive => self.mobs.add_hive(pos),
+                        crate::interact::Event::Placed { pos, id } if sim::level::kind(id) == sim::level::Kind::Beehive => self.game.mobs.add_hive(pos),
                         crate::interact::Event::Placed { pos, id } if sim::level::kind(id) == sim::level::Kind::Feeder => {
-                            self.mobs.feeders.insert(pos);
+                            self.game.mobs.feeders.insert(pos);
                         }
                         _ => {}
                     }
                     if let crate::interact::Event::Happy = e {
-                        fx.world.puff("happy", self.player.pos + glam::DVec3::Y, glam::DVec3::new(0.25, 0.35, 0.25), 12);
+                        fx.world.puff("happy", self.game.player.pos + glam::DVec3::Y, glam::DVec3::new(0.25, 0.35, 0.25), 12);
                     }
                     if let crate::interact::Event::Crumbs { id, count } = e {
-                        fx.world.crumbs(&self.player, id, count);
+                        fx.world.crumbs(&self.game.player, id, count);
                     }
                     fx.event(&e);
                 }
                 // 受伤、死亡、重生事件（mod-interaction-events D6），排在玩家每刻事件之前
-                crate::hooks::life_tick(&mut self.life, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
+                crate::hooks::life_tick(&mut self.game.life, &mut self.game.player, &mut self.game.inv, w, &mut self.game.lv, &mut self.interact.note);
                 // 客户端发给服务端的消息（mod-interaction-events D12），也在玩家每刻事件之前
-                crate::hooks::payload_tick(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
+                crate::hooks::payload_tick(&mut self.game.player, &mut self.game.inv, w, &mut self.game.lv, &mut self.interact.note);
                 // 玩家每刻事件，再客户端每刻事件（mod-client-ui）
-                crate::modclient::after_tick(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
+                crate::modclient::after_tick(self.game.ticks, &mut self.game.player, &mut self.game.inv, w, &mut self.game.lv, &mut self.interact.note);
                 // 函数文件在世界更新之前（vanilla-commands D7）；命令定的时刻从这一刻起算
                 crate::vanilla_commands::tick(self, w);
-                day = self.cmd.clock.map_or(day, |t| t as f64);
-                crate::backpack::work::tick(&mut self.pack_work, self.ticks, &mut self.player, &mut self.inv, &mut self.lv, &mut fx.world.items);
-                self.warborn.tick(&mut self.player, &self.inv, self.ticks);
+                day = self.game.cmd.clock.map_or(day, |t| t as f64);
+                crate::backpack::work::tick(&mut self.game.pack_work, self.game.ticks, &mut self.game.player, &mut self.game.inv, &mut self.game.lv, &mut fx.world.items);
+                self.warborn.tick(&mut self.game.player, &self.game.inv, self.game.ticks);
                 self.carry_tick(w);
                 // Carry On：抱着东西慢（创造也慢，slownessInCreative 能关）
-                (self.player.wings, self.player.god) = (self.ess.fly, self.ess.god);
-                self.player.quick = (1.0 + self.ess.speed as f32 / 100.0).max(0.0);
-                self.player.burden = self.inv.carry.as_ref().map_or(1.0, |l| l.burden_by(&sim::haul::rules(&self.lv.hooks), self.player.mode == GameMode::Creative));
+                (self.game.player.wings, self.game.player.god) = (self.game.ess.fly, self.game.ess.god);
+                self.game.player.quick = (1.0 + self.game.ess.speed as f32 / 100.0).max(0.0);
+                self.game.player.burden = self.game.inv.carry.as_ref().map_or(1.0, |l| l.burden_by(&sim::haul::rules(&self.game.lv.hooks), self.game.player.mode == GameMode::Creative));
                 self.hands.swing.tick();
                 self.steer();
                 self.sit_tick(&*w);
                 self.world_tick(day, w, fx);
                 self.sleep_tick(w);
-                let before = self.player.pos;
-                let ground = self.player.on_ground;
-                self.player.elytra = self.inv.wings().is_some();
-                self.player.boost = self.lv.rockets.iter().filter(|r| r.attached).count() as u32;
+                let before = self.game.player.pos;
+                let ground = self.game.player.on_ground;
+                self.game.player.elytra = self.game.inv.wings().is_some();
+                self.game.player.boost = self.game.lv.rockets.iter().filter(|r| r.attached).count() as u32;
                 {
-                    let solid = Solid { w: &*w, moving: &self.lv.moving };
+                    let solid = Solid { w: &*w, moving: &self.game.lv.moving };
                     // 坐着的人屁股比脚高 0.6（Avatar.DEFAULT_VEHICLE_ATTACHMENT）
-                    let chair = self.seat.map(|s| s.at - DVec3::Y * 0.6);
-                    let seat = self.ride.and_then(|id| self.mobs.get(id)).filter(|m| m.alive()).map(|m| m.pos + DVec3::Y * seat(m.kind));
+                    let chair = self.game.seat.map(|s| s.at - DVec3::Y * 0.6);
+                    let seat = self.game.ride.and_then(|id| self.game.mobs.get(id)).filter(|m| m.alive()).map(|m| m.pos + DVec3::Y * seat(m.kind));
                     if let Some(seat) = seat.or(chair).filter(|_| alive) {
-                        self.player.ride(&solid, seat);
-                    } else if self.sleep.is_none() {
-                        self.ride = None;
+                        self.game.player.ride(&solid, seat);
+                    } else if self.game.sleep.is_none() {
+                        self.game.ride = None;
                         let keys = if alive { self.keys } else { Keys::default() };
-                        self.player.pk.look_at = self.interact.hit().map(|h| h.pos);
-                        self.player.tick(&solid, keys, &self.opts);
+                        self.game.player.pk.look_at = self.interact.hit().map(|h| h.pos);
+                        self.game.player.tick(&solid, keys, &self.opts);
                     } else {
-                        (self.player.old_pos, self.player.delta) = (before, DVec3::ZERO);
+                        (self.game.player.old_pos, self.game.player.delta) = (before, DVec3::ZERO);
                     }
-                    self.player.live(&solid);
+                    self.game.player.live(&solid);
                 }
                 // 身上的效果交出的命令（mod-effects-particles D2）
-                if !self.player.fx_cmds.is_empty() {
-                    let cmds = std::mem::take(&mut self.player.fx_cmds);
-                    crate::hooks::apply(cmds, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
+                if !self.game.player.fx_cmds.is_empty() {
+                    let cmds = std::mem::take(&mut self.game.player.fx_cmds);
+                    crate::hooks::apply(cmds, &mut self.game.player, &mut self.game.inv, w, &mut self.game.lv, &mut self.interact.note);
                 }
                 // 沉浸工程：碰到带电的裸线（创造不电）
-                if alive && self.player.mortal() && self.lv.wirenet.touches(&self.player.bbox()) {
-                    let body = self.player.bbox();
-                    for d in crate::interact::edit(w, &mut self.lv, |e| e.ie_shock(body)) {
-                        self.player.hurt_in(&crate::interact::Sight(&*w), sim::vitals::Cause::WireShock, d);
+                if alive && self.game.player.mortal() && self.game.lv.wirenet.touches(&self.game.player.bbox()) {
+                    let body = self.game.player.bbox();
+                    for d in crate::interact::edit(w, &mut self.game.lv, |e| e.ie_shock(body)) {
+                        self.game.player.hurt_in(&crate::interact::Sight(&*w), sim::vitals::Cause::WireShock, d);
                         // ApiUtils.knockbackNoSource：朝看的反方向推，力度 = 伤害 / 10
-                        let p = &mut self.player;
+                        let p = &mut self.game.player;
                         let look = p.look_vector().as_dvec3().with_y(0.0).normalize_or_zero() * (d as f64 / 10.0);
                         let v = p.delta;
                         p.delta = glam::DVec3::new(v.x / 2.0 - look.x, if p.on_ground { (v.y / 2.0 + d as f64 / 10.0).min(0.4) } else { v.y }, v.z / 2.0 - look.z);
                     }
                 }
                 // 沉浸工程：站在传送带上被带着走（ConveyorBlock.entityInside）；摩擦在下一刻 travel 里乘，这里先按脚下的摩擦折一下
-                if alive && self.sleep.is_none() && self.ride.is_none() && self.seat.is_none() && crate::entities::on_belt(&*w, &self.player.bbox()) {
-                    let p = &mut self.player;
+                if alive && self.game.sleep.is_none() && self.game.ride.is_none() && self.game.seat.is_none() && crate::entities::on_belt(&*w, &self.game.player.bbox()) {
+                    let p = &mut self.game.player;
                     let bb = p.bbox().deflate(1.0e-5);
                     let (lo, hi) = (bb.min.floor().as_ivec3(), bb.max.floor().as_ivec3());
-                    let mut split = std::mem::take(&mut self.belt_split);
+                    let mut split = std::mem::take(&mut self.game.belt_split);
                     let mut body = sim::tech::conveyor::Body {
                         id: 0xF_FFFF,
                         pos: p.pos,
@@ -626,9 +568,9 @@ impl Controller {
                         pickup_delay: 0,
                         no_magnet: false,
                         split: &mut split,
-                        chute: self.belt_chute,
+                        chute: self.game.belt_chute,
                     };
-                    crate::interact::edit(w, &mut self.lv, |e| {
+                    crate::interact::edit(w, &mut self.game.lv, |e| {
                         for x in lo.x..=hi.x {
                             for y in lo.y..=hi.y {
                                 for z in lo.z..=hi.z {
@@ -645,72 +587,72 @@ impl Controller {
                         p.on_ground = body.on_ground;
                         p.fall_distance = body.fall as f64;
                     }
-                    self.belt_chute = body.chute;
-                    self.belt_split = split;
+                    self.game.belt_chute = body.chute;
+                    self.game.belt_split = split;
                 }
                 // 沉浸工程：掉进转着的粉碎机（创造不伤）
-                if alive && self.player.mortal() && touches_machine(&*w, &self.player.bbox()) {
-                    let body = self.player.bbox();
-                    if let Some((c, d)) = crate::interact::edit(w, &mut self.lv, |e| e.mb_hurt(&body)) {
-                        self.player.hurt_in(&crate::interact::Sight(&*w), c, d);
+                if alive && self.game.player.mortal() && touches_machine(&*w, &self.game.player.bbox()) {
+                    let body = self.game.player.bbox();
+                    if let Some((c, d)) = crate::interact::edit(w, &mut self.game.lv, |e| e.mb_hurt(&body)) {
+                        self.game.player.hurt_in(&crate::interact::Sight(&*w), c, d);
                     }
                 }
-                if self.sleep.is_some() && self.player.vitals.hurt_time == 10 {
+                if self.game.sleep.is_some() && self.game.player.vitals.hurt_time == 10 {
                     self.wake(w);
                 }
-                if let Some((at, d)) = self.player.landed.take() {
+                if let Some((at, d)) = self.game.player.landed.take() {
                     // 踩坏耕地；摔进森罗的垃圾桶就坐在里面
-                    let sit = crate::interact::edit(w, &mut self.lv, |e| e.fall_on(at, d));
+                    let sit = crate::interact::edit(w, &mut self.game.lv, |e| e.fall_on(at, d));
                     if let Some(sim::uses::Did::Sit { pos, at, yaw }) = sit
-                        && self.seat.is_none()
-                        && self.ride.is_none()
+                        && self.game.seat.is_none()
+                        && self.game.ride.is_none()
                     {
-                        self.seat = Some(crate::interact::Seat { pos, at, yaw });
+                        self.game.seat = Some(crate::interact::Seat { pos, at, yaw });
                     }
                 }
                 // 飞一秒磨损一点
-                if self.player.gliding > 0 && self.player.gliding % 20 == 0 && self.player.mortal() {
-                    let worn = self.inv.wings().is_some_and(|w| {
+                if self.game.player.gliding > 0 && self.game.player.gliding % 20 == 0 && self.game.player.mortal() {
+                    let worn = self.game.inv.wings().is_some_and(|w| {
                         *w = w.and_then(|s| s.wear(1));
                         w.is_some_and(|s| s.broken())
                     });
                     if worn {
-                        self.player.sound("entity.item.break", 0.8, 1.0, 0.2);
+                        self.game.player.sound("entity.item.break", 0.8, 1.0, 0.2);
                     }
                 }
                 {
-                    let p = &mut self.player;
+                    let p = &mut self.game.player;
                     let jumped = ground && !p.on_ground && p.delta.y > 0.0;
                     let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
-                    let mut f = Field { w: &mut *w, lv: &mut self.lv, mobs: &mut self.mobs, fx: &mut *fx, ride: self.ride, eye, reach: self.reach };
-                    self.guns.tick(p, &mut self.inv, &mut f, jumped);
+                    let mut f = Field { w: &mut *w, lv: &mut self.game.lv, mobs: &mut self.game.mobs, fx: &mut *fx, ride: self.game.ride, eye, reach: self.reach };
+                    self.guns.tick(p, &mut self.game.inv, &mut f, jumped);
                 }
                 let now = self.guns.now;
-                self.guns.printers.tick(now, &self.lv, &*w, &self.player);
+                self.guns.printers.tick(now, &self.game.lv, &*w, &self.game.player);
                 if self.guns.printers.working() {
                     fx.sounds.hold(2, crate::options::SND_PLAYER, "guns.crafting_in_progress", None, 1.0, 1.0);
                 }
                 self.hold_things(&*w, day, fx);
                 self.butcher_tick();
-                fx.loops(&self.player);
-                fx.after_move(&*w, &self.player, self.player.pos - before);
+                fx.loops(&self.game.player);
+                fx.after_move(&*w, &self.game.player, self.game.player.pos - before);
                 let shaking = self.interact.eating.filter(|e| !e.off && e.total() == crate::interact::SHAKE);
                 self.hands.shake = shaking.map(|e| e.total() - e.left);
                 self.hands.shaker = self.interact.eating.filter(|e| !e.off && e.total() == crate::interact::SHAKER).map(|e| e.total() - e.left);
                 self.hands.spear = self.interact.eating.filter(|e| !e.off && e.total() == crate::interact::MOLOTOV).map(|e| e.total() - e.left);
                 self.hands.eating = self.interact.eating.filter(|e| !e.off && !e.soap() && shaking.is_none() && self.hands.shaker.is_none() && self.hands.spear.is_none()).map(|e| (e.left, e.total()));
                 self.hands.scoping = self.interact.scoping.is_some();
-                self.hands.tick(&self.player, self.inv.selected_stack().map(|s| s.id), self.inv.selected_stack().map_or(0, |s| s.tag));
-                let grab = self.player.mode != GameMode::Spectator && self.player.alive();
-                let picked = fx.world.tick(&*w, &self.player, grab, &mut self.inv, &mut self.lv, self.player.mode == GameMode::Creative);
+                self.hands.tick(&self.game.player, self.game.inv.selected_stack().map(|s| s.id), self.game.inv.selected_stack().map_or(0, |s| s.tag));
+                let grab = self.game.player.mode != GameMode::Spectator && self.game.player.alive();
+                let picked = fx.world.tick(&*w, &self.game.player, grab, &mut self.game.inv, &mut self.game.lv, self.game.player.mode == GameMode::Creative);
                 fx.picked(picked);
                 self.machine_items(w, fx);
-                self.inv.tick();
+                self.game.inv.tick();
                 self.tick_nausea();
                 // 这一刻里不管怎么死的，物品栏都在这一刻掉出去（26.3 `ServerPlayer.die` 当场掉，vanilla-parity design.md D3）
-                crate::hooks::settle_death(&self.player, &mut self.inv, &mut self.lv);
-                crate::modclient::world_tick::<modapi::client::event::ClientTickPost>(&self.player, &self.inv, &self.lv);
-                self.ticks += 1;
+                crate::hooks::settle_death(&self.game.player, &mut self.game.inv, &mut self.game.lv);
+                crate::modclient::world_tick::<modapi::client::event::ClientTickPost>(&self.game.player, &self.game.inv, &self.game.lv);
+                self.game.ticks += 1;
             }
             n += 1;
         }
@@ -719,9 +661,9 @@ impl Controller {
         }
         self.pt = (self.acc / TICK) as f32;
         crate::warborn::zoom(&mut self.scope_zoom, self.interact.scoping.is_some(), self.pt);
-        self.player.parkour_frame(self.pt);
+        self.game.player.parkour_frame(self.pt);
         // ParCool HideInBlock：藏着时强制第三人称（背后）
-        if self.player.pk.hiding() {
+        if self.game.player.pk.hiding() {
             if self.camera_type == CameraType::FirstPerson {
                 (self.camera_type, self.hide_cam) = (CameraType::ThirdBack, true);
             }
@@ -729,10 +671,10 @@ impl Controller {
             self.camera_type = CameraType::FirstPerson;
         }
         {
-            let p = &mut self.player;
+            let p = &mut self.game.player;
             let eye = p.pos_at(self.pt as f64) + DVec3::Y * p.eye_height_at(self.pt) as f64;
-            let mut f = Field { w: &mut *w, lv: &mut self.lv, mobs: &mut self.mobs, fx: &mut *fx, ride: self.ride, eye, reach: self.reach };
-            self.guns.frame(dt, self.keys, p, &mut self.inv, &mut f, self.camera_type == CameraType::FirstPerson);
+            let mut f = Field { w: &mut *w, lv: &mut self.game.lv, mobs: &mut self.game.mobs, fx: &mut *fx, ride: self.game.ride, eye, reach: self.reach };
+            self.guns.frame(dt, self.keys, p, &mut self.game.inv, &mut f, self.camera_type == CameraType::FirstPerson);
             self.guns.pose(p, self.pt);
             let now = self.guns.now;
             for (at, name) in self.guns.printers.frame(now) {
@@ -740,8 +682,8 @@ impl Controller {
                 fx.sounds.play(crate::options::SND_BLOCK, &format!("guns.{name}"), Some(at), 2.0, k * 0.7);
             }
         }
-        let scene = crate::realcam::Scene { player: &self.player, pt: self.pt, attack: self.attack(), held: [self.inv.selected_stack(), self.inv.offhand].map(|s| s.map(|s| s.id)), fov: self.fov };
-        self.real.update(self.camera_type == CameraType::FirstPerson && self.sleep.is_none() && !self.guns.takes_hands(), &*w, &scene);
+        let scene = crate::realcam::Scene { player: &self.game.player, pt: self.pt, attack: self.attack(), held: [self.game.inv.selected_stack(), self.game.inv.offhand].map(|s| s.map(|s| s.id)), fov: self.fov };
+        self.real.update(self.camera_type == CameraType::FirstPerson && self.game.sleep.is_none() && !self.guns.takes_hands(), &*w, &scene);
     }
 
     fn attack(&self) -> f32 {
@@ -750,7 +692,7 @@ impl Controller {
 
     /// Real Camera 正在管的镜头。
     fn real_view(&self) -> Option<&crate::realcam::View> {
-        self.real.view.as_ref().filter(|_| self.camera_type == CameraType::FirstPerson && self.sleep.is_none() && !self.guns.takes_hands())
+        self.real.view.as_ref().filter(|_| self.camera_type == CameraType::FirstPerson && self.game.sleep.is_none() && !self.guns.takes_hands())
     }
 
     /// 第一人称里画着自己的身体（就不画手了）。
@@ -761,14 +703,14 @@ impl Controller {
     /// 动态准星：视线落点在屏幕上离正中多远（−1..1，y 向上）。
     pub fn crosshair(&self, w: &impl Blocks, cam_pos: DVec3, cam: &gfx::Camera, aspect: f32) -> Option<[f32; 2]> {
         self.real_view().filter(|_| self.real.cfg.dynamic_crosshair)?;
-        let at = self.interact.look_at(w, &self.player, self.pt as f64);
+        let at = self.interact.look_at(w, &self.game.player, self.pt as f64);
         let v = cam.view.transform_point3((at - cam_pos).as_vec3());
         let t = (cam.fov_y * 0.5).tan();
         (v.z < -1e-3).then(|| [v.x / (-v.z * t * aspect), v.y / (-v.z * t)])
     }
 
     fn mob_env(&mut self, day: f64) -> sim::mob::Env {
-        let p = &self.player;
+        let p = &self.game.player;
         let here = p.alive() && p.mode != GameMode::Spectator;
         sim::mob::Env {
             pos: p.pos,
@@ -777,14 +719,14 @@ impl Controller {
             seen: here,
             prey: here && p.mode == GameMode::Survival,
             sneaking: p.crouching,
-            held: self.inv.selected_stack().map(|s| s.name()),
-            off: self.inv.offhand.map(|s| s.name()),
-            worn: self.inv.armor.map(|s| s.map(|s| s.name())),
-            staff: here && [self.inv.selected_stack(), self.inv.offhand].iter().flatten().any(|s| s.name() == "shepherd_staff"),
+            held: self.game.inv.selected_stack().map(|s| s.name()),
+            off: self.game.inv.offhand.map(|s| s.name()),
+            worn: self.game.inv.armor.map(|s| s.map(|s| s.name())),
+            staff: here && [self.game.inv.selected_stack(), self.game.inv.offhand].iter().flatten().any(|s| s.name() == "shepherd_staff"),
             day: day.rem_euclid(24000.0),
-            radius: self.sim_radius,
-            rain: self.lv.weather.is_raining(),
-            thunder: self.lv.weather.is_thundering(),
+            radius: self.game.sim_radius,
+            rain: self.game.lv.weather.is_raining(),
+            thunder: self.game.lv.weather.is_thundering(),
             clock: day.floor() as i64,
         }
     }
@@ -793,7 +735,7 @@ impl Controller {
     /// 身上带着口罩、手套、靴子、围裙就去掉对应的效果；血迹、血溅往下滴血。
     fn butcher_tick(&mut self) {
         use sim::vitals::Effect as E;
-        let (p, inv) = (&mut self.player, &mut self.inv);
+        let (p, inv) = (&mut self.game.player, &mut self.game.inv);
         if !p.alive() {
             return;
         }
@@ -820,28 +762,28 @@ impl Controller {
             }
         }
         if p.vitals.has(E::BloodTrail) {
-            self.lv.puff("falling_lava", p.pos - DVec3::Y * 0.25, DVec3::new(0.25, 0.5, 0.25), 3);
+            self.game.lv.puff("falling_lava", p.pos - DVec3::Y * 0.25, DVec3::new(0.25, 0.5, 0.25), 3);
         }
         if p.vitals.has(E::BloodSplatter) && p.vitals.rand() < 0.2 {
-            self.lv.puff("falling_lava", p.pos + DVec3::Y, DVec3::new(0.5, 0.5, 0.25), 1);
+            self.game.lv.puff("falling_lava", p.pos + DVec3::Y, DVec3::new(0.5, 0.5, 0.25), 1);
         }
     }
 
     /// 手里拿着的会自己动的东西：地图接着画，指南针和时钟转指针；附近蜜蜂的嗡嗡声。
     fn hold_things(&mut self, w: &impl crate::interact::EditWorld, day: f64, fx: &mut crate::fx::Fx) {
-        for s in self.inv.items.iter_mut().chain([&mut self.inv.offhand, &mut self.inv.carried]).chain(&mut self.inv.curios.slots) {
-            self.lv.settle_map(s);
+        for s in self.game.inv.items.iter_mut().chain([&mut self.game.inv.offhand, &mut self.game.inv.carried]).chain(&mut self.game.inv.curios.slots) {
+            self.game.lv.settle_map(s);
         }
-        for s in [self.inv.selected_stack(), self.inv.offhand].into_iter().chain(self.inv.curios.slots).flatten().filter(|s| s.name() == "filled_map") {
-            if let Some(m) = self.lv.maps.get_mut((s.tag as usize).wrapping_sub(1)) {
-                m.update(&crate::interact::Sight(w), self.player.pos);
+        for s in [self.game.inv.selected_stack(), self.game.inv.offhand].into_iter().chain(self.game.inv.curios.slots).flatten().filter(|s| s.name() == "filled_map") {
+            if let Some(m) = self.game.lv.maps.get_mut((s.tag as usize).wrapping_sub(1)) {
+                m.update(&crate::interact::Sight(w), self.game.player.pos);
             }
         }
         // NeedleDirectionHelper.standardWobbler
         let clock = (day.rem_euclid(24000.0) / 24000.0) as f32;
         let clock = (clock - 0.25).rem_euclid(1.0);
         let clock = clock + ((0.5 - (clock * std::f32::consts::PI).cos() / 2.0) - clock) / 3.0;
-        let to = [crate::things::compass(self.player.pos, self.player.y_rot, crate::things::SPAWN), clock];
+        let to = [crate::things::compass(self.game.player.pos, self.game.player.y_rot, crate::things::SPAWN), clock];
         for (n, (to, drag)) in self.needle.iter_mut().zip(to.into_iter().zip([0.8, 0.9])) {
             let d = (to - n.0 + 0.5).rem_euclid(1.0) - 0.5;
             n.1 = (n.1 + d * 0.1) * drag;
@@ -849,7 +791,7 @@ impl Controller {
         }
         world::visual::set_frames(crate::things::compass_frame(self.needle[0].0), (self.needle[1].0 * 64.0).round() as u32 % 64);
         // Bee.tick：带着花粉的时不时往下掉一点
-        for m in self.mobs.list.iter().filter(|m| m.has(sim::mob::flag::NECTAR) && m.alive() && m.pos.distance_squared(self.player.pos) < 1024.0) {
+        for m in self.game.mobs.list.iter().filter(|m| m.has(sim::mob::flag::NECTAR) && m.alive() && m.pos.distance_squared(self.game.player.pos) < 1024.0) {
             if fx.sounds.rand() < 0.05 {
                 for _ in 0..1 + (fx.sounds.rand() * 2.0) as u32 {
                     let (a, b) = (fx.sounds.rand() as f64, fx.sounds.rand() as f64);
@@ -859,8 +801,8 @@ impl Controller {
             }
         }
         // BeeSoundInstance：最近的四只
-        let at = self.player.pos;
-        let mut bees: Vec<_> = self.mobs.list.iter().filter(|m| m.kind == sim::mob::Kind::Bee && m.alive()).map(|m| (m.pos.distance_squared(at), m)).filter(|b| b.0 < 256.0).collect();
+        let at = self.game.player.pos;
+        let mut bees: Vec<_> = self.game.mobs.list.iter().filter(|m| m.kind == sim::mob::Kind::Bee && m.alive()).map(|m| (m.pos.distance_squared(at), m)).filter(|b| b.0 < 256.0).collect();
         bees.sort_by(|a, b| a.0.total_cmp(&b.0));
         for (_, m) in bees.into_iter().take(4) {
             let speed = (m.pos - m.old).with_y(0.0).length() as f32;
@@ -871,9 +813,9 @@ impl Controller {
 
     /// 骑着：移动键给坐骑，按住空格蓄力、松开起跳，潜行下来。
     fn steer(&mut self) {
-        let Some(id) = self.ride else { return };
+        let Some(id) = self.game.ride else { return };
         let k = self.keys;
-        let rod = [self.inv.selected_stack(), self.inv.offhand].iter().flatten().any(|s| s.name() == "carrot_on_a_stick");
+        let rod = [self.game.inv.selected_stack(), self.game.inv.offhand].iter().flatten().any(|s| s.name() == "carrot_on_a_stick");
         let axis = |a: bool, b: bool| a as i32 as f32 - b as i32 as f32;
         let jump = if k.jump {
             self.charge += 1;
@@ -884,51 +826,51 @@ impl Controller {
             let p = if n < 10.0 { n * 0.1 } else { 0.8 + 2.0 / (n - 9.0) * 0.1 };
             if n == 0.0 { 0.0 } else if p >= 0.9 { 1.0 } else { 0.4 + 0.4 * p / 0.9 }
         };
-        if k.shift || !self.player.alive() || !self.mobs.steer(id, self.player.y_rot, axis(k.left, k.right), axis(k.forward, k.backward), jump, rod) {
-            self.ride = None;
+        if k.shift || !self.game.player.alive() || !self.game.mobs.steer(id, self.game.player.y_rot, axis(k.left, k.right), axis(k.forward, k.backward), jump, rod) {
+            self.game.ride = None;
             // 下来站在旁边，别卡在坐骑身体里
-            if let Some(m) = self.mobs.get(id) {
-                let a = (self.player.y_rot as f64).to_radians();
+            if let Some(m) = self.game.mobs.get(id) {
+                let a = (self.game.player.y_rot as f64).to_radians();
                 let side = DVec3::new(a.cos(), 0.0, a.sin()) * (m.width() / 2.0 + 0.4);
-                self.player.pos = m.pos + side + DVec3::Y * 0.1;
-                self.player.old_pos = self.player.pos;
+                self.game.player.pos = m.pos + side + DVec3::Y * 0.1;
+                self.game.player.old_pos = self.game.player.pos;
             }
         }
     }
 
     /// 坐着：潜行、椅子没了就起来，站到前面或者旁边。
     fn sit_tick(&mut self, w: &impl crate::interact::EditWorld) {
-        let Some(s) = self.seat else { return };
+        let Some(s) = self.game.seat else { return };
         use sim::level::{Kind, kind};
         let get = |p: IVec3| w.block(p.x, p.y, p.z);
         let there = matches!(kind(get(s.pos)), Kind::Chair | Kind::Stool | Kind::Sofa | Kind::Toilet | Kind::KcStool | Kind::KcBench | Kind::KcChair | Kind::KcTrash);
-        if there && !self.keys.shift && self.player.alive() && self.sleep.is_none() && self.ride.is_none() {
+        if there && !self.keys.shift && self.game.player.alive() && self.game.sleep.is_none() && self.game.ride.is_none() {
             return;
         }
-        self.seat = None;
-        if self.sleep.is_some() || self.ride.is_some() {
+        self.game.seat = None;
+        if self.game.sleep.is_some() || self.game.ride.is_some() {
             return;
         }
-        let front = sim::place::from_yaw(s.yaw.unwrap_or(self.player.y_rot));
+        let front = sim::place::from_yaw(s.yaw.unwrap_or(self.game.player.y_rot));
         let fits = |p: DVec3| sim::collide::no_collision(w, &sim::Aabb::at_feet(p, 0.6, 1.8), Default::default());
         let out = sim::furniture::stand_up(&get, s.pos, front, &fits);
-        self.player.pos = out.unwrap_or(s.pos.as_dvec3() + DVec3::new(0.5, 1.01, 0.5));
-        self.player.old_pos = self.player.pos;
+        self.game.player.pos = out.unwrap_or(s.pos.as_dvec3() + DVec3::new(0.5, 1.01, 0.5));
+        self.game.player.old_pos = self.game.player.pos;
     }
 
     /// 隔一阵看一眼动物会在意的：地上能吃的、附近的箱子和鸡笼；准星指着的花还有没有蜜。
     fn survey(&mut self, w: &impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
         use sim::level::{Kind, kind};
-        let at = self.player.pos;
-        if self.ticks % 10 == 0 {
+        let at = self.game.player.pos;
+        if self.game.ticks % 10 == 0 {
             let food = fx.world.items.iter().filter(|i| i.picked.is_none() && sim::mob::farm::wanted(i.stack.name()));
-            self.mobs.crumbs.clear();
-            self.mobs.crumbs.extend(food.map(|i| (i.pos, i.stack.name())));
+            self.game.mobs.crumbs.clear();
+            self.game.mobs.crumbs.extend(food.map(|i| (i.pos, i.stack.name())));
         }
-        if self.ticks % 100 == 0 {
-            let m = &mut self.mobs;
+        if self.game.ticks % 100 == 0 {
+            let m = &mut self.game.mobs;
             [&mut m.homes, &mut m.stores, &mut m.cages].into_iter().for_each(|l| l.clear());
-            for (&p, be) in self.lv.entities.iter().filter(|(p, _)| p.as_dvec3().distance_squared(at) < 9216.0) {
+            for (&p, be) in self.game.lv.entities.iter().filter(|(p, _)| p.as_dvec3().distance_squared(at) < 9216.0) {
                 let id = w.block(p.x, p.y, p.z);
                 match kind(id) {
                     Kind::Chest | Kind::TrappedChest | Kind::Barrel => {
@@ -942,11 +884,11 @@ impl Controller {
                 }
             }
         }
-        if self.ticks % 20 == 0
+        if self.game.ticks % 20 == 0
             && let Some(p) = self.interact.hit().map(|h| h.pos)
             && let id = w.block(p.x, p.y, p.z)
             && world::blocks::reg().tag(id, "flowers")
-            && self.mobs.nectar(id, p)
+            && self.game.mobs.nectar(id, p)
             && fx.sounds.rand() < 0.25
         {
             let n = 1 + (fx.sounds.rand() * 2.0) as u32;
@@ -956,12 +898,12 @@ impl Controller {
 
     /// 准星指着要喂的蜂箱：(几只蜜蜂, 几格蜜, 几份口粮)。
     pub fn hive_care(&self, w: &impl Blocks) -> Option<[u32; 3]> {
-        let p = self.interact.hit().filter(|h| h.point.distance_squared(self.player.pos) <= 144.0)?.pos;
+        let p = self.interact.hit().filter(|h| h.point.distance_squared(self.game.player.pos) <= 144.0)?.pos;
         let id = w.block(p.x, p.y, p.z);
         if !sim::mob::bee::managed(id) {
             return None;
         }
-        let h = self.mobs.hives.get(&p);
+        let h = self.game.mobs.hives.get(&p);
         Some([h.map_or(0, |h| h.bees.len() as u32), sim::place::num(id, "honey_level"), h.map_or(sim::mob::bee::RATION, |h| h.ration) as u32])
     }
 
@@ -969,19 +911,19 @@ impl Controller {
     fn hear(&mut self, w: &mut impl crate::interact::EditWorld) {
         use sim::level::Event as E;
         // 生物、爆炸这些事件交出的命令
-        crate::hooks::drain(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
-        let at = self.player.pos;
-        for e in std::mem::take(&mut self.lv.events) {
+        crate::hooks::drain(&mut self.game.player, &mut self.game.inv, w, &mut self.game.lv, &mut self.interact.note);
+        let at = self.game.player.pos;
+        for e in std::mem::take(&mut self.game.lv.events) {
             match e {
-                E::Hen { pos, food, health } => self.mobs.add_hen(pos, false, food, health),
-                E::Chick { pos } => self.mobs.add_hen(pos, true, 0, 0.0),
+                E::Hen { pos, food, health } => self.game.mobs.add_hen(pos, false, food, health),
+                E::Chick { pos } => self.game.mobs.add_hen(pos, true, 0, 0.0),
                 E::Note { key, args } => self.note = Some((key, args)),
                 E::Tip { key, pos } => {
-                    if pos.is_none_or(|(p, r)| (p.as_dvec3() + 0.5).distance(at) <= r) && self.told.insert(key.into()) {
+                    if pos.is_none_or(|(p, r)| (p.as_dvec3() + 0.5).distance(at) <= r) && self.game.told.insert(key.into()) {
                         self.tips.push(key);
                     }
                 }
-                e => self.lv.events.push(e),
+                e => self.game.lv.events.push(e),
             }
         }
     }
@@ -1012,7 +954,7 @@ impl Controller {
                         let mut idx = vec![i];
                         idx.extend((0..items.len()).filter(|&j| j != i && items[j].picked.is_none() && items[j].stack.count > 0 && items[j].bbox().intersects(&cell)));
                         let mut stacks: Vec<_> = idx.iter().map(|&j| items[j].stack).collect();
-                        if crate::interact::edit(w, &mut self.lv, |e| e.mb_collide_items(p, &mut stacks, &bb)) {
+                        if crate::interact::edit(w, &mut self.game.lv, |e| e.mb_collide_items(p, &mut stacks, &bb)) {
                             for (&j, s) in idx.iter().zip(&stacks) {
                                 items[j].stack.count = s.count;
                             }
@@ -1030,23 +972,23 @@ impl Controller {
         self.survey(&*w, fx);
         let env = self.mob_env(day);
         // 处理器交出的生物拿走、放回（mod-interaction-events D11），在生物更新之前
-        self.mobs.run_level_cmds(&mut self.lv);
-        self.mobs.run_effect_cmds(&crate::interact::Sight(&*w), &env, &mut self.lv);
-        self.mobs.tick(&crate::interact::Sight(&*w), &env);
+        self.game.mobs.run_level_cmds(&mut self.game.lv);
+        self.game.mobs.run_effect_cmds(&crate::interact::Sight(&*w), &env, &mut self.game.lv);
+        self.game.mobs.tick(&crate::interact::Sight(&*w), &env);
         // 沉浸工程：动物碰到带电的裸线
-        if !self.lv.wirenet.is_empty() {
-            for i in 0..self.mobs.list.len() {
-                let m = &self.mobs.list[i];
-                if !m.alive() || !self.lv.wirenet.touches(&m.bbox()) {
+        if !self.game.lv.wirenet.is_empty() {
+            for i in 0..self.game.mobs.list.len() {
+                let m = &self.game.mobs.list[i];
+                if !m.alive() || !self.game.lv.wirenet.touches(&m.bbox()) {
                     continue;
                 }
                 let (body, pos) = (m.bbox(), m.pos);
                 let (yaw, pitch) = (m.yaw.to_radians() as f64, m.pitch.to_radians() as f64);
                 let look = glam::DVec3::new(-yaw.sin() * pitch.cos(), 0.0, yaw.cos() * pitch.cos());
-                for d in crate::interact::edit(w, &mut self.lv, |e| e.ie_shock(body)) {
+                for d in crate::interact::edit(w, &mut self.game.lv, |e| e.ie_shock(body)) {
                     // 无敌时间里没扣血也照样被推开（原版 knockbackNoSource 不看 hurt 的结果）
-                    if !self.mobs.hurt_from(&crate::interact::Sight(&*w), i, d, sim::vitals::Cause::WireShock, 0, Some(pos + look), d as f64 / 10.0) {
-                        let m = &mut self.mobs.list[i];
+                    if !self.game.mobs.hurt_from(&crate::interact::Sight(&*w), i, d, sim::vitals::Cause::WireShock, 0, Some(pos + look), d as f64 / 10.0) {
+                        let m = &mut self.game.mobs.list[i];
                         let (v, k) = (m.vel, d as f64 / 10.0);
                         m.vel = glam::DVec3::new(v.x / 2.0 - look.x * k, if m.on_ground { (v.y / 2.0 + k).min(0.4) } else { v.y }, v.z / 2.0 - look.z * k);
                     }
@@ -1054,42 +996,42 @@ impl Controller {
             }
         }
         // 沉浸工程：通了电的刀片刺网（insertEnergy）电那一片里的活物；动物碰到刺网（onEntityCollision）水平速度 /5、扎一下
-        let shocks = std::mem::take(&mut self.lv.razor_shocks);
-        if !shocks.is_empty() && self.player.alive() && self.player.mortal() && shocks.iter().any(|a| a.intersects(&self.player.bbox())) {
-            self.player.hurt_in(&crate::interact::Sight(&*w), sim::vitals::Cause::RazorShock, sim::tech::razor::SHOCK);
+        let shocks = std::mem::take(&mut self.game.lv.razor_shocks);
+        if !shocks.is_empty() && self.game.player.alive() && self.game.player.mortal() && shocks.iter().any(|a| a.intersects(&self.game.player.bbox())) {
+            self.game.player.hurt_in(&crate::interact::Sight(&*w), sim::vitals::Cause::RazorShock, sim::tech::razor::SHOCK);
         }
-        for i in 0..self.mobs.list.len() {
-            let m = &self.mobs.list[i];
+        for i in 0..self.game.mobs.list.len() {
+            let m = &self.game.mobs.list[i];
             if !m.alive() {
                 continue;
             }
             let body = m.bbox();
             let shocked = shocks.iter().any(|a| a.intersects(&body));
             if touches_razor(&*w, &body) {
-                let m = &mut self.mobs.list[i];
+                let m = &mut self.game.mobs.list[i];
                 m.vel.x /= 5.0;
                 m.vel.z /= 5.0;
-                self.mobs.hurt_from(&crate::interact::Sight(&*w), i, sim::tech::razor::damage(0), sim::vitals::Cause::RazorWire, 0, None, 0.0);
+                self.game.mobs.hurt_from(&crate::interact::Sight(&*w), i, sim::tech::razor::damage(0), sim::vitals::Cause::RazorWire, 0, None, 0.0);
             }
             if shocked {
-                self.mobs.hurt_from(&crate::interact::Sight(&*w), i, sim::tech::razor::SHOCK, sim::vitals::Cause::RazorShock, 0, None, 0.0);
+                self.game.mobs.hurt_from(&crate::interact::Sight(&*w), i, sim::tech::razor::SHOCK, sim::vitals::Cause::RazorShock, 0, None, 0.0);
             }
         }
         // 沉浸工程：动物掉进粉碎机
-        for i in 0..self.mobs.list.len() {
-            let m = &self.mobs.list[i];
+        for i in 0..self.game.mobs.list.len() {
+            let m = &self.game.mobs.list[i];
             if !m.alive() || !touches_machine(&*w, &m.bbox()) {
                 continue;
             }
             let body = m.bbox();
-            if let Some((c, d)) = crate::interact::edit(w, &mut self.lv, |e| e.mb_hurt(&body)) {
-                self.mobs.hurt_from(&crate::interact::Sight(&*w), i, d, c, 0, None, 0.0);
+            if let Some((c, d)) = crate::interact::edit(w, &mut self.game.lv, |e| e.mb_hurt(&body)) {
+                self.game.mobs.hurt_from(&crate::interact::Sight(&*w), i, d, c, 0, None, 0.0);
             }
         }
-        let out = std::mem::take(&mut self.mobs.out);
-        self.lv.events.extend(out.events);
+        let out = std::mem::take(&mut self.game.mobs.out);
+        self.game.lv.events.extend(out.events);
         if !out.blocks.is_empty() {
-            crate::interact::edit(w, &mut self.lv, |e| {
+            crate::interact::edit(w, &mut self.game.lv, |e| {
                 for (p, id) in out.blocks {
                     e.set(p.into(), id);
                 }
@@ -1109,51 +1051,51 @@ impl Controller {
             }
         }
         if !(out.pilfer.is_empty() && out.crush.is_empty()) {
-            crate::interact::edit(w, &mut self.lv, |e| {
+            crate::interact::edit(w, &mut self.game.lv, |e| {
                 out.pilfer.into_iter().for_each(|p| e.pilfer(p));
                 out.crush.into_iter().for_each(|p| e.crush_egg(p));
             });
         }
         for (kind, damage, from) in out.hits {
-            if self.player.hurt_in(&crate::interact::Sight(&*w), sim::vitals::Cause::Mob(kind), damage) {
+            if self.game.player.hurt_in(&crate::interact::Sight(&*w), sim::vitals::Cause::Mob(kind), damage) {
                 if kind == sim::mob::Kind::Bee {
-                    self.player.affect(sim::vitals::Effect::Poison, 200, 0);
+                    self.game.player.affect(sim::vitals::Effect::Poison, 200, 0);
                 }
                 // LivingEntity.knockback(0.4)：击退抗性（护甲材料）按比例减，减完没了就不动
-                let k = 0.4 * (1.0 - self.player.vitals.guard.knockback.clamp(0.0, 1.0) as f64);
+                let k = 0.4 * (1.0 - self.game.player.vitals.guard.knockback.clamp(0.0, 1.0) as f64);
                 if k > 0.0 {
-                    let d = (self.player.pos - from).with_y(0.0).normalize_or_zero() * k;
-                    let v = &mut self.player.delta;
-                    *v = DVec3::new(v.x / 2.0 + d.x, if self.player.on_ground { (v.y / 2.0 + k).min(0.4) } else { v.y }, v.z / 2.0 + d.z);
+                    let d = (self.game.player.pos - from).with_y(0.0).normalize_or_zero() * k;
+                    let v = &mut self.game.player.delta;
+                    *v = DVec3::new(v.x / 2.0 + d.x, if self.game.player.on_ground { (v.y / 2.0 + k).min(0.4) } else { v.y }, v.z / 2.0 + d.z);
                 }
             }
         }
-        if self.ride.is_none() && self.seat.is_none() && !self.player.flying {
-            self.player.delta += out.push.clamp_length_max(0.2);
+        if self.game.ride.is_none() && self.game.seat.is_none() && !self.game.player.flying {
+            self.game.player.delta += out.push.clamp_length_max(0.2);
         }
     }
 
     /// 世界自己走一刻，把发生的事交给 fx。
     fn world_tick(&mut self, day: f64, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
         self.mob_tick(day, w, fx);
-        sim::food::kc::drive_mills(&mut self.mobs, &mut self.lv, &|q| w.block(q.x, q.y, q.z));
+        sim::food::kc::drive_mills(&mut self.game.mobs, &mut self.game.lv, &|q| w.block(q.x, q.y, q.z));
         use sim::level::{Body, Loose};
-        let p = &self.player;
-        let lv = &mut self.lv;
+        let p = &self.game.player;
+        let lv = &mut self.game.lv;
         lv.day = day.rem_euclid(24000.0);
         lv.clock = day.floor() as i64;
         lv.bodies.clear();
         if p.mode != GameMode::Spectator {
             lv.bodies.push(Body { bbox: p.bbox(), living: true, shift: self.keys.shift, on_ground: p.on_ground, hen: false });
             // 动物排在玩家后面：踩压力板、被活塞推
-            lv.bodies.extend(self.mobs.list.iter().map(|m| Body { bbox: m.bbox(), living: m.alive(), shift: false, on_ground: m.on_ground, hen: m.kind == sim::mob::Kind::Chicken }));
+            lv.bodies.extend(self.game.mobs.list.iter().map(|m| Body { bbox: m.bbox(), living: m.alive(), shift: false, on_ground: m.on_ground, hen: m.kind == sim::mob::Kind::Chicken }));
         }
         let items = &mut fx.world.items;
         lv.loose.clear();
         lv.loose.extend(items.iter().map(|i| Loose { pos: i.pos, stack: i.picked.is_none().then_some(i.stack) }));
         // PocketComputerItem.inventoryTick：身上每台口袋电脑
         let mut looks = Vec::new();
-        for s in self.inv.items.iter_mut().chain(self.inv.armor.iter_mut()).chain([&mut self.inv.offhand]).flatten() {
+        for s in self.game.inv.items.iter_mut().chain(self.game.inv.armor.iter_mut()).chain([&mut self.game.inv.offhand]).flatten() {
             if s.name() == "system_pocket_computer" {
                 lv.cc_pocket(s, p.pos);
                 if let (Some(id), _) = sim::tech::cc::item_state(s) {
@@ -1165,8 +1107,8 @@ impl Controller {
         if !looks.is_empty() || lv.cc.is_some() {
             crate::home::cc::set_looks(looks);
         }
-        let list = lv.tick(&crate::interact::Sight(&*w), p.pos.floor().as_ivec3(), self.sim_radius);
-        crate::cc_jobs::run(lv, p, &self.mobs);
+        let list = lv.tick(&crate::interact::Sight(&*w), p.pos.floor().as_ivec3(), self.game.sim_radius);
+        crate::cc_jobs::run(lv, p, &self.game.mobs);
         if !list.is_empty() {
             w.apply(&list);
         }
@@ -1190,18 +1132,18 @@ impl Controller {
             }
         });
         // 处理器的命令、延后到时间的命令（mod-effects-particles D6、D8）：在下面算爆炸伤生物之前执行，命令引起的爆炸才算得到
-        self.lv.events.append(&mut self.mobs.out.events);
-        crate::hooks::drain(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
-        let due = self.lv.release_later();
+        self.game.lv.events.append(&mut self.game.mobs.out.events);
+        crate::hooks::drain(&mut self.game.player, &mut self.game.inv, w, &mut self.game.lv, &mut self.interact.note);
+        let due = self.game.lv.release_later();
         if !due.is_empty() {
-            crate::hooks::apply(due, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.interact.note);
+            crate::hooks::apply(due, &mut self.game.player, &mut self.game.inv, w, &mut self.game.lv, &mut self.interact.note);
         }
-        for e in &self.lv.events {
+        for e in &self.game.lv.events {
             use sim::level::Event as E;
             use sim::vitals::Cause;
             match *e {
                 E::Push { body, delta, launch } if body > 0 => {
-                    if let Some(m) = self.mobs.list.get_mut(body - 1) {
+                    if let Some(m) = self.game.mobs.list.get_mut(body - 1) {
                         m.pos += delta;
                         m.on_ground = false;
                         if let Some(d) = launch {
@@ -1209,10 +1151,10 @@ impl Controller {
                         }
                     }
                 }
-                E::Zap { body } if body > 0 && body <= self.mobs.list.len() => {
-                    self.mobs.hurt_from(&crate::interact::Sight(&*w), body - 1, 5.0, Cause::Lightning, 0, None, 0.0);
+                E::Zap { body } if body > 0 && body <= self.game.mobs.list.len() => {
+                    self.game.mobs.hurt_from(&crate::interact::Sight(&*w), body - 1, 5.0, Cause::Lightning, 0, None, 0.0);
                 }
-                E::Crush { body, damage } | E::Burst { body, damage } | E::Slice { body, damage } | E::Flare { body, damage } | E::Harm { body, damage, .. } if body > 0 && body <= self.mobs.list.len() => {
+                E::Crush { body, damage } | E::Burst { body, damage } | E::Slice { body, damage } | E::Flare { body, damage } | E::Harm { body, damage, .. } if body > 0 && body <= self.game.mobs.list.len() => {
                     // 原因和玩家那边一样（`fx.rs`）
                     let cause = match *e {
                         E::Crush { .. } => Cause::Anvil,
@@ -1221,45 +1163,45 @@ impl Controller {
                         E::Harm { cause, .. } => cause,
                         _ => Cause::Flarestack,
                     };
-                    self.mobs.hurt_from(&crate::interact::Sight(&*w), body - 1, damage, cause, 0, None, 0.0);
+                    self.game.mobs.hurt_from(&crate::interact::Sight(&*w), body - 1, damage, cause, 0, None, 0.0);
                 }
                 E::Explode { pos, power, .. } => {
-                    for i in 0..self.mobs.list.len() {
-                        let d = self.mobs.list[i].pos.distance(pos) / (power as f64 * 2.0);
+                    for i in 0..self.game.mobs.list.len() {
+                        let d = self.game.mobs.list[i].pos.distance(pos) / (power as f64 * 2.0);
                         if d <= 1.0 {
                             let k = 1.0 - d;
-                            self.mobs.hurt_from(&crate::interact::Sight(&*w), i, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32, Cause::Explosion, 0, Some(pos), k);
+                            self.game.mobs.hurt_from(&crate::interact::Sight(&*w), i, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32, Cause::Explosion, 0, Some(pos), k);
                         }
                     }
                 }
                 _ => {}
             }
         }
-        let angry: Vec<IVec3> = self.lv.events.iter().filter_map(|e| if let sim::level::Event::Rouse { pos } = e { Some(*pos) } else { None }).collect();
+        let angry: Vec<IVec3> = self.game.lv.events.iter().filter_map(|e| if let sim::level::Event::Rouse { pos } = e { Some(*pos) } else { None }).collect();
         for p in angry {
             let env = self.mob_env(day);
-            self.mobs.rouse(&crate::interact::Sight(&*w), &env, p);
+            self.game.mobs.rouse(&crate::interact::Sight(&*w), &env, p);
         }
-        self.lv.events.append(&mut self.mobs.out.events);
+        self.game.lv.events.append(&mut self.game.mobs.out.events);
         self.hear(w);
         // 处理器交出的挥手命令（mod-interaction-events D10）
-        crate::hooks::swing_cmds(&self.lv, &mut self.hands);
-        fx.level(&mut self.lv, &mut self.player, &crate::interact::Sight(&*w));
-        self.player.rained = self.lv.weather.is_raining() && {
-            let b = self.player.bbox();
-            let (x, z) = (self.player.pos.x.floor() as i32, self.player.pos.z.floor() as i32);
+        crate::hooks::swing_cmds(&self.game.lv, &mut self.hands);
+        fx.level(&mut self.game.lv, &mut self.game.player, &crate::interact::Sight(&*w));
+        self.game.player.rained = self.game.lv.weather.is_raining() && {
+            let b = self.game.player.bbox();
+            let (x, z) = (self.game.player.pos.x.floor() as i32, self.game.player.pos.z.floor() as i32);
             let (roof, c) = (w.roof(x, z), w.climate(x, z));
-            [b.min.y, b.max.y].iter().any(|y| sim::weather::rained(&self.lv.weather, c, roof, y.floor() as i32))
+            [b.min.y, b.max.y].iter().any(|y| sim::weather::rained(&self.game.lv.weather, c, roof, y.floor() as i32))
         };
         fx.lids.tick(|p| w.block(p.x, p.y, p.z));
-        fx.home.tick(&self.lv, |p| w.block(p.x, p.y, p.z), self.player.pos + DVec3::Y * self.player.eye_height_target() as f64, &mut fx.world, &mut fx.sounds);
-        crate::ambient::tick(&*w, &self.lv, &mut fx.world, &mut fx.sounds, self.player.pos.floor().as_ivec3());
-        crate::ieanim::tick(&self.lv, |p| w.block(p.x, p.y, p.z), &mut fx.world, &mut fx.sounds, self.player.pos + DVec3::Y * self.player.eye_height_target() as f64);
+        fx.home.tick(&self.game.lv, |p| w.block(p.x, p.y, p.z), self.game.player.pos + DVec3::Y * self.game.player.eye_height_target() as f64, &mut fx.world, &mut fx.sounds);
+        crate::ambient::tick(&*w, &self.game.lv, &mut fx.world, &mut fx.sounds, self.game.player.pos.floor().as_ivec3());
+        crate::ieanim::tick(&self.game.lv, |p| w.block(p.x, p.y, p.z), &mut fx.world, &mut fx.sounds, self.game.player.pos + DVec3::Y * self.game.player.eye_height_target() as f64);
     }
 
     /// 每刻：死了，或者执行过 `/carryon place`，就把抱着的东西放下。
     pub(crate) fn carry_tick(&mut self, w: &mut impl crate::interact::EditWorld) {
-        if std::mem::take(&mut self.inv.carry_place) || !self.player.alive() {
+        if std::mem::take(&mut self.game.inv.carry_place) || !self.game.player.alive() {
             self.drop_carry(w);
         }
     }
@@ -1268,11 +1210,11 @@ impl Controller {
     /// 没有空地就掉成物品（`dropAsItem`）：方块一个，里面的东西各自掉出来。
     fn drop_carry(&mut self, w: &mut impl crate::interact::EditWorld) {
         use sim::haul::Load;
-        let Some(load) = self.inv.carry.take() else { return };
+        let Some(load) = self.game.inv.carry.take() else { return };
         match *load {
-            Load::Beast(m) => _ = self.mobs.set_beast(*m, self.player.pos),
+            Load::Beast(m) => _ = self.game.mobs.set_beast(*m, self.game.player.pos),
             Load::Block { id, inside, hive } => {
-                let c = self.player.pos.floor().as_ivec3();
+                let c = self.game.player.pos.floor().as_ivec3();
                 let free = |q: IVec3| {
                     let id = w.block(q.x, q.y, q.z);
                     let s = world::blocks::reg().state(id);
@@ -1281,7 +1223,7 @@ impl Controller {
                 let mut near: Vec<IVec3> = (-3..=3).flat_map(|x| (-3..=3).flat_map(move |y| (-3..=3).map(move |z| IVec3::new(x, y, z)))).collect();
                 near.sort_by_key(|d| d.length_squared());
                 // getDeathPlacementPos：放上去站得住，也不和玩家、生物重叠（isUnobstructed）
-                let bodies: Vec<sim::Aabb> = self.mobs.list.iter().filter(|m| m.alive()).map(|m| m.bbox()).chain([self.player.bbox()]).collect();
+                let bodies: Vec<sim::Aabb> = self.game.mobs.list.iter().filter(|m| m.alive()).map(|m| m.bbox()).chain([self.game.player.bbox()]).collect();
                 let clear = |q: IVec3| {
                     sim::collide::solid_boxes(id).iter().all(|b| {
                         let at = |i: usize| q.as_dvec3() + DVec3::new(b[i] as f64, b[i + 1] as f64, b[i + 2] as f64);
@@ -1290,20 +1232,20 @@ impl Controller {
                     })
                 };
                 let spots: Vec<IVec3> = near.into_iter().map(|d| c + d).filter(|&q| free(q) && clear(q)).collect();
-                let Some(q) = crate::interact::edit(w, &mut self.lv, |e| spots.into_iter().find(|&q| e.survives(id, q))) else {
+                let Some(q) = crate::interact::edit(w, &mut self.game.lv, |e| spots.into_iter().find(|&q| e.survives(id, q))) else {
                     let block = world::blocks::reg().item_id(id).map(|i| sim::item::Stack::new(i, 1));
                     let inside = inside.into_iter().flat_map(|b| b.items).flatten();
-                    self.lv.events.extend(block.into_iter().chain(inside).map(|stack| sim::level::Event::Pop { pos: c, stack }));
+                    self.game.lv.events.extend(block.into_iter().chain(inside).map(|stack| sim::level::Event::Pop { pos: c, stack }));
                     return;
                 };
-                crate::interact::edit(w, &mut self.lv, |e| e.set_load(q, id, &inside));
+                crate::interact::edit(w, &mut self.game.lv, |e| e.set_load(q, id, &inside));
                 match hive {
-                    Some(h) => _ = self.mobs.hives.insert(q, h),
-                    None if sim::level::kind(id) == sim::level::Kind::Beehive => self.mobs.add_hive(q),
+                    Some(h) => _ = self.game.mobs.hives.insert(q, h),
+                    None if sim::level::kind(id) == sim::level::Kind::Beehive => self.game.mobs.add_hive(q),
                     None => {}
                 }
                 if sim::level::kind(id) == sim::level::Kind::Feeder {
-                    self.mobs.feeders.insert(q);
+                    self.game.mobs.feeders.insert(q);
                 }
             }
         }
@@ -1315,7 +1257,7 @@ impl Controller {
         let id = get(head);
         let r = world::blocks::reg();
         let foot = head - sim::place::vec(sim::place::facing_of(id));
-        let p = self.player.pos;
+        let p = self.game.player.pos;
         let near = |b: IVec3| (p.x - b.x as f64 - 0.5).abs() <= 3.0 && (p.y - b.y as f64).abs() <= 2.0 && (p.z - b.z as f64 - 0.5).abs() <= 3.0;
         if !near(head) && !near(foot) {
             self.say = Some("block.minecraft.bed.too_far_away");
@@ -1325,29 +1267,29 @@ impl Controller {
             self.say = Some("block.minecraft.bed.obstructed");
             return;
         }
-        let set = r.block(id).name != "straw_bed" && self.spawn.map(|s| s.0) != Some(head);
+        let set = r.block(id).name != "straw_bed" && self.game.spawn.map(|s| s.0) != Some(head);
         if set {
-            self.spawn = Some((head, self.player.y_rot));
+            self.game.spawn = Some((head, self.game.player.y_rot));
             self.say = Some("block.minecraft.set_spawn");
         }
-        if !self.lv.is_night() {
+        if !self.game.lv.is_night() {
             if !set {
                 self.say = Some("block.minecraft.bed.no_sleep");
             }
             return;
         }
-        self.sleep = Some((head, 0));
-        self.sleep_timer = 0;
-        self.player.flying = false;
-        self.player.sprinting = false;
-        self.player.pos = head.as_dvec3() + DVec3::new(0.5, 0.6875, 0.5);
-        self.player.old_pos = self.player.pos;
-        self.player.fall_distance = 0.0;
+        self.game.sleep = Some((head, 0));
+        self.game.sleep_timer = 0;
+        self.game.player.flying = false;
+        self.game.player.sprinting = false;
+        self.game.player.pos = head.as_dvec3() + DVec3::new(0.5, 0.6875, 0.5);
+        self.game.player.old_pos = self.game.player.pos;
+        self.game.player.fall_distance = 0.0;
     }
 
     /// 时间走多快（BetterDays）：睡着了飞快地过，平时看设置。`t` = 世界时间。
     pub fn time_rate(&self, t: f64, rate: [i32; 2]) -> f64 {
-        if self.sleep.is_some() {
+        if self.game.sleep.is_some() {
             return SLEEP_SPEED;
         }
         // 23500 天亮，12500 天黑
@@ -1356,27 +1298,27 @@ impl Controller {
     }
 
     fn sleep_tick(&mut self, w: &mut impl crate::interact::EditWorld) {
-        match &mut self.sleep {
+        match &mut self.game.sleep {
             Some((head, n)) => {
                 *n += 1;
-                self.sleep_timer = (*n).min(100);
+                self.game.sleep_timer = (*n).min(100);
                 let (head, n) = (*head, *n);
                 let gone = sim::level::kind(w.block(head.x, head.y, head.z)) != sim::level::Kind::Bed;
-                if std::mem::take(&mut self.morning) {
+                if std::mem::take(&mut self.game.morning) {
                     // TimeService.handleMorning
-                    self.lv.weather.reset();
+                    self.game.lv.weather.reset();
                     self.say = Some("Tempus fugit!");
                     self.wake(w);
                 } else if gone {
                     self.wake(w);
                 } else if n > 1 {
-                    self.lv.weather.pass(SLEEP_SPEED as i32 - 1);
+                    self.game.lv.weather.pass(SLEEP_SPEED as i32 - 1);
                 }
             }
-            None if self.sleep_timer > 0 => {
-                self.sleep_timer = self.sleep_timer.max(100) + 1;
-                if self.sleep_timer >= 110 {
-                    self.sleep_timer = 0;
+            None if self.game.sleep_timer > 0 => {
+                self.game.sleep_timer = self.game.sleep_timer.max(100) + 1;
+                if self.game.sleep_timer >= 110 {
+                    self.game.sleep_timer = 0;
                 }
             }
             None => {}
@@ -1385,46 +1327,46 @@ impl Controller {
 
     /// 起床：站到床边，面朝床。
     pub fn wake(&mut self, w: &mut impl crate::interact::EditWorld) {
-        let Some((head, _)) = self.sleep.take() else { return };
+        let Some((head, _)) = self.game.sleep.take() else { return };
         let get = |p: IVec3| w.block(p.x, p.y, p.z);
         let id = get(head);
         if sim::level::kind(id) != sim::level::Kind::Bed {
             return;
         }
-        let out = bed_side(w, head, self.player.y_rot).unwrap_or(head.as_dvec3() + DVec3::new(0.5, 1.1, 0.5));
+        let out = bed_side(w, head, self.game.player.y_rot).unwrap_or(head.as_dvec3() + DVec3::new(0.5, 1.1, 0.5));
         self.stand_by(head, out);
         // 草床只能睡一次
         if world::blocks::reg().block(id).name == "straw_bed" {
-            crate::interact::edit(w, &mut self.lv, |e| e.destroy(head, id, None, false));
+            crate::interact::edit(w, &mut self.game.lv, |e| e.destroy(head, id, None, false));
         }
     }
 
     /// 站到 out，面朝床。
     fn stand_by(&mut self, head: IVec3, out: DVec3) {
         let d = head.as_dvec3() + 0.5 - out;
-        let p = &mut self.player;
+        let p = &mut self.game.player;
         (p.pos, p.old_pos) = (out, out);
         (p.y_rot, p.x_rot) = ((d.z.atan2(d.x).to_degrees() - 90.0) as f32, 0.0);
     }
 
     /// 死亡界面点了重生：换一副新身体，等重生点加载好再站过去（PlayerList.respawn）。
     pub fn respawn(&mut self) {
-        let at = self.spawn.map_or(DVec3::new(0.5, 150.0, 0.5), |(p, _)| p.as_dvec3() + DVec3::new(0.5, 0.6, 0.5));
+        let at = self.game.spawn.map_or(DVec3::new(0.5, 150.0, 0.5), |(p, _)| p.as_dvec3() + DVec3::new(0.5, 0.6, 0.5));
         // 延后给旧身体的命令不给新身体（mod-effects-particles D6）
-        self.lv.forget_player_cmds();
+        self.game.lv.forget_player_cmds();
         // 附件只留标了 copyOnDeath 的（design.md D7）
-        let mut keep = std::mem::take(&mut self.player.attachments);
+        let mut keep = std::mem::take(&mut self.game.player.attachments);
         // 重生事件（mod-interaction-events D6）：筛之前留一份旧位置和旧附件，下一刻 life_tick 触发 PlayerClone
-        if self.lv.hooks.has::<sim::hooks::PlayerClone>() {
-            self.life.respawned(self.player.pos, keep.clone());
+        if self.game.lv.hooks.has::<sim::hooks::PlayerClone>() {
+            self.game.life.respawned(self.game.player.pos, keep.clone());
         }
         keep.on_death();
-        let spectator = self.player.mode == sim::player::GameMode::Spectator;
-        self.player = Player::new(at, self.player.mode);
-        self.player.attachments = keep;
+        let spectator = self.game.player.mode == sim::player::GameMode::Spectator;
+        self.game.player = Player::new(at, self.game.player.mode);
+        self.game.player.attachments = keep;
         // 不保留物品栏（没有 keepInventory）：新玩家是新的物品栏，全空、选中第 0 格，死着期间进去的东西也没了；
         // 旁观者整份留着（26.3 `ServerPlayer.restoreFrom`，vanilla-parity design.md D3）
-        let inv = &mut self.inv;
+        let inv = &mut self.game.inv;
         if !spectator {
             for s in inv.items.iter_mut().chain(&mut inv.armor).chain([&mut inv.offhand, &mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.curios.slots) {
                 *s = None;
@@ -1435,13 +1377,13 @@ impl Controller {
         self.hands = Default::default();
         self.interact = Default::default();
         self.guns.reset();
-        (self.sleep, self.sleep_timer, self.ride, self.seat) = (None, 0, None, None);
-        (self.spawned, self.respawning) = (false, true);
+        (self.game.sleep, self.game.sleep_timer, self.game.ride, self.game.seat) = (None, 0, None, None);
+        (self.game.spawned, self.game.respawning) = (false, true);
     }
 
     /// 床边站得下就去床边；床没了就回出生点。返回 false = 还没加载好。
     fn find_bed(&mut self, w: &impl Blocks) -> bool {
-        if let Some((head, yaw)) = self.spawn {
+        if let Some((head, yaw)) = self.game.spawn {
             if !w.column_loaded(head.x, head.z) {
                 return false;
             }
@@ -1449,39 +1391,39 @@ impl Controller {
             match bed.then(|| bed_side(w, head, yaw)).flatten() {
                 Some(out) => {
                     self.stand_by(head, out);
-                    self.spawned = true;
+                    self.game.spawned = true;
                 }
                 None => {
-                    self.spawn = None;
+                    self.game.spawn = None;
                     self.say = Some("block.minecraft.spawn.not_valid");
-                    self.player.pos = DVec3::new(0.5, 150.0, 0.5);
-                    self.player.old_pos = self.player.pos;
+                    self.game.player.pos = DVec3::new(0.5, 150.0, 0.5);
+                    self.game.player.old_pos = self.game.player.pos;
                 }
             }
         }
-        self.respawning = false;
+        self.game.respawning = false;
         true
     }
 
     /// 这一帧准星指着的方块（画选中框用；原版每帧也 pick 一次，用帧内插值的位置）。旁观模式不显示。
     pub fn frame_hit(&self, w: &impl Blocks) -> Option<sim::collide::BlockHit> {
-        if self.player.mode == GameMode::Spectator {
+        if self.game.player.mode == GameMode::Spectator {
             return None;
         }
-        crate::interact::pick(w, &self.player, self.pt as f64, self.real_view().and_then(|_| self.real.look(&self.player, self.pt))).filter(|_| !self.interact.off_block())
+        crate::interact::pick(w, &self.game.player, self.pt as f64, self.real_view().and_then(|_| self.real.look(&self.game.player, self.pt))).filter(|_| !self.interact.off_block())
     }
 
     pub fn column(&self) -> (i32, i32) {
-        ((self.player.pos.x.floor() as i32) >> 4, (self.player.pos.z.floor() as i32) >> 4)
+        ((self.game.player.pos.x.floor() as i32) >> 4, (self.game.player.pos.z.floor() as i32) >> 4)
     }
 
     /// 相机位置（世界坐标）和渲染用的相机。
     pub fn camera(&self, w: &impl Blocks) -> (DVec3, gfx::Camera) {
-        let p = &self.player;
+        let p = &self.game.player;
         let pt = self.pt;
         let mut pos = p.pos_at(pt as f64) + DVec3::new(0.0, p.eye_height_at(pt) as f64, 0.0);
         let (mut y_rot, mut x_rot) = (p.y_rot, p.x_rot);
-        if let Some((head, _)) = self.sleep {
+        if let Some((head, _)) = self.game.sleep {
             pos = head.as_dvec3() + DVec3::new(0.5, 1.1875, 0.5);
             let f = sim::place::facing_of(w.block(head.x, head.y, head.z));
             (y_rot, x_rot) = ([270.0, 90.0, 0.0, 0.0, 0.0, 180.0][f] - 180.0, 0.0);
@@ -1503,7 +1445,7 @@ impl Controller {
         if first {
             let s = self.guns.sight();
             // ParCool 的第一人称镜头动作（翻滚、后蹬墙跳、横向跑墙、挂杠）
-            let (x_rot, roll) = if self.sleep.is_none() { crate::parkour::camera(p, pt, x_rot) } else { (x_rot, 0.0) };
+            let (x_rot, roll) = if self.game.sleep.is_none() { crate::parkour::camera(p, pt, x_rot) } else { (x_rot, 0.0) };
             q = Quat::from_euler(EulerRot::YXZ, std::f32::consts::PI - (y_rot + s.yaw).to_radians(), -(x_rot + s.pitch).to_radians(), -(s.roll + roll + tipsy).to_radians());
         }
         if let Some(v) = self.real_view() {
@@ -1549,7 +1491,7 @@ impl Controller {
     /// 镜头晃动：受伤歪一下、死了倒下（bobHurt），再加走路摇晃。
     /// 反胃：效果的渐变（MobEffectInstance.BlendState，进 150 刻、出 20 刻、剩 60 刻就开始出）和转圈（7°/刻）。
     fn tick_nausea(&mut self) {
-        let left = self.player.vitals.effects.iter().find(|e| e.0 == sim::vitals::Effect::Nausea).map(|e| e.1);
+        let left = self.game.player.vitals.effects.iter().find(|e| e.0 == sim::vitals::Effect::Nausea).map(|e| e.1);
         let n = &mut self.nausea;
         n.0 = n.1;
         let on = left.is_some_and(|l| l > 60);
@@ -1572,7 +1514,7 @@ impl Controller {
     }
 
     fn shake(&self, pt: f32) -> Mat4 {
-        let v = &self.player.vitals;
+        let v = &self.game.player.vitals;
         let mut m = Mat4::IDENTITY;
         if v.dead.is_some() {
             let t = (v.death_time as f32 + pt).min(20.0);
@@ -1589,7 +1531,7 @@ impl Controller {
 
     /// GameRenderer.bobView：走路时镜头左右摇、上下点。
     pub fn bob_matrix(&self, pt: f32) -> Mat4 {
-        let p = &self.player;
+        let p = &self.game.player;
         let w = p.backwards_walk_dist_at(pt);
         let b = p.bob_at(pt);
         let pi = std::f32::consts::PI;
@@ -1600,7 +1542,7 @@ impl Controller {
 
     /// 现在拿着的：(物品, 附加信息)。
     fn held(&self) -> Option<(world::BlockId, u32)> {
-        self.inv.selected_stack().map(|s| (s.id, s.tag))
+        self.game.inv.selected_stack().map(|s| (s.id, s.tag))
     }
 
     /// 第三人称画自己；第一人称画手（旁观模式都不画手）。light = 眼睛那一格的 (天空, 方块) / 15。
@@ -1610,10 +1552,10 @@ impl Controller {
         use crate::realcam::Body;
         let attack = self.attack();
         let held = self.held();
-        let (p, pt) = (&self.player, self.pt);
+        let (p, pt) = (&self.game.player, self.pt);
         let body = self.real_view().map_or(Body::Hands, |v| v.body);
-        let me = crate::modclient::ClientPlayer::new(&self.player, &self.inv);
-        let mods = |layers| crate::modworld::ModRender { content: modapi::client::render::RenderContent::of(&self.lv.hooks), player: &me, layers };
+        let me = crate::modclient::ClientPlayer::new(&self.game.player, &self.game.inv);
+        let mods = |layers| crate::modworld::ModRender { content: modapi::client::render::RenderContent::of(&self.game.lv.hooks), player: &me, layers };
         if let Body::Bound { place, back, depth } = body {
             let mut own = crate::blockitem::Verts::default();
             build(&mut own, p, pt, p.pos_at(pt as f64), Show::Body, attack, held, None, self.gear(), light, p.y_rot, false, &mods(false));
@@ -1622,10 +1564,10 @@ impl Controller {
         }
         if self.camera_type == CameraType::FirstPerson && matches!(body, Body::Hands) {
             let gun = self.guns.main.is_some() || self.guns.bomb.is_some() || self.guns.off.is_some() && held.is_none();
-            if self.player.mode != GameMode::Spectator && self.sleep.is_none() && !gun {
-                let map = self.inv.selected_stack().filter(|s| matches!(s.name(), "filled_map" | "system_pocket_computer")).zip(gui);
-                let map = map.map(|(s, gui)| crate::hand::HeldMap { id: s.id, tag: s.tag, both: self.inv.offhand.is_none(), pocket: s.name() == "system_pocket_computer", lv: &self.lv, gui, maps });
-                self.hands.build(out, &self.player, self.pt, self.shake(self.pt), light, map, &mods(false));
+            if self.game.player.mode != GameMode::Spectator && self.game.sleep.is_none() && !gun {
+                let map = self.game.inv.selected_stack().filter(|s| matches!(s.name(), "filled_map" | "system_pocket_computer")).zip(gui);
+                let map = map.map(|(s, gui)| crate::hand::HeldMap { id: s.id, tag: s.tag, both: self.game.inv.offhand.is_none(), pocket: s.name() == "system_pocket_computer", lv: &self.game.lv, gui, maps });
+                self.hands.build(out, &self.game.player, self.pt, self.shake(self.pt), light, map, &mods(false));
             }
             return None;
         }
@@ -1643,10 +1585,10 @@ impl Controller {
         if clicks.is_empty() {
             return;
         }
-        let before = self.lv.events.len();
+        let before = self.game.lv.events.len();
         for c in clicks {
-            let (eff, cfg, p, inv) = (&mut self.eff, &self.eff_cfg, &self.player, &mut self.inv);
-            let took = crate::interact::edit(w, &mut self.lv, |e| eff.click(c, cfg, p, inv, shift, e));
+            let (eff, cfg, p, inv) = (&mut self.eff, &self.eff_cfg, &self.game.player, &mut self.game.inv);
+            let took = crate::interact::edit(w, &mut self.game.lv, |e| eff.click(c, cfg, p, inv, shift, e));
             if !took {
                 match c {
                     crate::effortless::Click::Attack => self.interact.press_attack(),
@@ -1654,16 +1596,16 @@ impl Controller {
                 }
             }
         }
-        thin_breaks(&mut self.lv.events, before);
+        thin_breaks(&mut self.game.lv.events, before);
     }
 
     /// 轻松建造的撤销 / 重做（会写回世界）。
     pub fn eff_history(&mut self, redo: bool, w: &mut impl crate::interact::EditWorld) {
-        let before = self.lv.events.len();
+        let before = self.game.lv.events.len();
         let shift = self.keys.shift;
-        let (eff, cfg, p, inv) = (&mut self.eff, &self.eff_cfg, &self.player, &mut self.inv);
-        crate::interact::edit(w, &mut self.lv, |e| if redo { eff.redo(cfg, p, inv, shift, e) } else { eff.undo(cfg, p, inv, shift, e) });
-        thin_breaks(&mut self.lv.events, before);
+        let (eff, cfg, p, inv) = (&mut self.eff, &self.eff_cfg, &self.game.player, &mut self.game.inv);
+        crate::interact::edit(w, &mut self.game.lv, |e| if redo { eff.redo(cfg, p, inv, shift, e) } else { eff.undo(cfg, p, inv, shift, e) });
+        thin_breaks(&mut self.game.lv.events, before);
     }
 
     /// 轻松建造的预览（只看不写）。
@@ -1671,37 +1613,37 @@ impl Controller {
         let held = self.eff_held[0] || self.eff_held[1] || self.interact.attack_down || self.interact.use_down;
         let shift = self.keys.shift;
         let v = crate::interact::Sight(&*w);
-        let before = self.lv.events.len();
+        let before = self.game.lv.events.len();
         {
-            let mut e = sim::place::Edits::new(&v, &mut self.lv);
-            self.eff.tick(&self.eff_cfg, &self.player, &self.inv, shift, held, &mut e);
+            let mut e = sim::place::Edits::new(&v, &mut self.game.lv);
+            self.eff.tick(&self.eff_cfg, &self.game.player, &self.game.inv, shift, held, &mut e);
         }
-        self.lv.events.truncate(before);
+        self.game.lv.events.truncate(before);
     }
 
     /// 第一人称时自己的身体只投影子（第三人称时身体本来就画出来了，不用另给）。
     pub fn own_shadow(&self, cam_pos: DVec3, out: &mut crate::blockitem::Verts) -> Option<[Mat4; 2]> {
-        if self.camera_type != CameraType::FirstPerson || self.player.mode == GameMode::Spectator {
+        if self.camera_type != CameraType::FirstPerson || self.game.player.mode == GameMode::Spectator {
             return None;
         }
         use crate::player_model::{Show, build};
         use crate::realcam::Body;
         let attack = self.attack();
         // 影子：姿势处理器照样走（影子里的手臂跟着变），层不调
-        let me = crate::modclient::ClientPlayer::new(&self.player, &self.inv);
-        let mods = crate::modworld::ModRender { content: modapi::client::render::RenderContent::of(&self.lv.hooks), player: &me, layers: false };
+        let me = crate::modclient::ClientPlayer::new(&self.game.player, &self.game.inv);
+        let mods = crate::modworld::ModRender { content: modapi::client::render::RenderContent::of(&self.game.lv.hooks), player: &me, layers: false };
         match self.real_view().map_or(Body::Hands, |v| v.body) {
             Body::Whole => return None,
             // 身体已经画了，只差没画出来的头
             Body::Bound { place, back, .. } => {
                 let mut head = crate::blockitem::Verts::default();
-                build(&mut head, &self.player, self.pt, self.player.pos_at(self.pt as f64), Show::Head, attack, None, None, Default::default(), [1.0, 0.0], 0.0, false, &mods);
+                build(&mut head, &self.game.player, self.pt, self.game.player.pos_at(self.pt as f64), Show::Head, attack, None, None, Default::default(), [1.0, 0.0], 0.0, false, &mods);
                 crate::realcam::attach(head, out, &place, back, f32::NEG_INFINITY);
                 return None;
             }
             Body::Hands => {}
         }
-        Some(build(out, &self.player, self.pt, cam_pos, Show::All, attack, self.held(), self.guns.grip(), self.gear(), [1.0, 0.0], 0.0, false, &mods))
+        Some(build(out, &self.game.player, self.pt, cam_pos, Show::All, attack, self.held(), self.guns.grip(), self.gear(), [1.0, 0.0], 0.0, false, &mods))
     }
 
     pub fn pt(&self) -> f32 {
@@ -1710,8 +1652,8 @@ impl Controller {
 
     /// 背上看得见的：鞘翅、枪。
     pub fn gear(&self) -> crate::curio::Gear {
-        let mut g = self.inv.gear();
-        g.nvg_age = self.warborn.age(self.ticks) + self.pt;
+        let mut g = self.game.inv.gear();
+        g.nvg_age = self.warborn.age(self.game.ticks) + self.pt;
         g
     }
 }
@@ -1755,44 +1697,44 @@ mod tests {
         let mut c = Controller::new(DVec3::new(2.5, 64.0, 0.5), GameMode::Survival);
         let bed = IVec3::new(0, 64, 0);
         // 白天：只设重生点
-        c.lv.day = 4000.0;
+        c.game.lv.day = 4000.0;
         c.lie_down(bed, &w);
-        assert!(c.sleep.is_none() && c.spawn.unwrap().0 == bed);
+        assert!(c.game.sleep.is_none() && c.game.spawn.unwrap().0 == bed);
         c.lie_down(bed, &w);
         assert_eq!(c.say, Some("block.minecraft.bed.no_sleep"));
         // 太远
-        c.player.pos.x = 9.5;
+        c.game.player.pos.x = 9.5;
         c.lie_down(bed, &w);
         assert_eq!(c.say, Some("block.minecraft.bed.too_far_away"));
         // 晚上：睡 100 刻到早上，站在床边、面朝床
-        c.player.pos.x = 2.5;
-        c.lv.day = 15000.0;
+        c.game.player.pos.x = 2.5;
+        c.game.lv.day = 15000.0;
         c.lie_down(bed, &w);
-        assert!(c.sleep.is_some());
+        assert!(c.game.sleep.is_some());
         let mut n = 0;
         // 时间飞快地过，外面看到过了 24000 就叫醒
         let mut t = 15000.0;
-        while c.sleep.is_some() && n < 200 {
+        while c.game.sleep.is_some() && n < 200 {
             t += c.time_rate(t, [100, 50]);
-            c.morning = t >= 24000.0;
+            c.game.morning = t >= 24000.0;
             c.sleep_tick(&mut w);
             n += 1;
         }
         assert_eq!(n, 82);
         assert_eq!([5000.0, 15000.0, 23600.0].map(|t| c.time_rate(t, [100, 50])), [1.0, 0.5, 1.0]);
-        let p = c.player.pos;
-        assert!(c.sleep.is_none() && p.y == 64.0 && (p.x - 0.5).abs() <= 1.0 && (p.z - 0.5).abs() <= 2.0, "{p}");
+        let p = c.game.player.pos;
+        assert!(c.game.sleep.is_none() && p.y == 64.0 && (p.x - 0.5).abs() <= 1.0 && (p.z - 0.5).abs() <= 2.0, "{p}");
         // 死了在床边重生；床没了回出生点
-        c.player.pos = DVec3::new(40.5, 64.0, 40.5);
-        c.player.hurt(sim::vitals::Cause::Void, 99.0);
-        assert!(!c.player.alive());
+        c.game.player.pos = DVec3::new(40.5, 64.0, 40.5);
+        c.game.player.hurt(sim::vitals::Cause::Void, 99.0);
+        assert!(!c.game.player.alive());
         c.respawn();
-        assert!(c.find_bed(&w) && c.spawned && c.player.alive() && c.player.vitals.health == 20.0);
-        assert!((c.player.pos - DVec3::new(0.5, 64.0, 0.5)).length() < 2.5, "{}", c.player.pos);
+        assert!(c.find_bed(&w) && c.game.spawned && c.game.player.alive() && c.game.player.vitals.health == 20.0);
+        assert!((c.game.player.pos - DVec3::new(0.5, 64.0, 0.5)).length() < 2.5, "{}", c.game.player.pos);
         let lone = Flat(HashMap::new());
         c.respawn();
-        assert!(c.find_bed(&lone) && !c.spawned && c.spawn.is_none());
-        (c.player.pos, c.spawned) = (DVec3::new(2.5, 64.0, 0.5), true);
+        assert!(c.find_bed(&lone) && !c.game.spawned && c.game.spawn.is_none());
+        (c.game.player.pos, c.game.spawned) = (DVec3::new(2.5, 64.0, 0.5), true);
         // 头顶堵着
         w.0.insert([0, 65, 0], world::STONE);
         c.lie_down(bed, &w);
@@ -1821,7 +1763,7 @@ fn thin_breaks(events: &mut Vec<sim::level::Event>, from: usize) {
 impl Controller {
     /// 电磁铁（ElectromagnetBlockEntity.tickServer → performMagnetAttraction）：这一刻吸的磁铁把范围里的掉落物往跟前拉。
     fn magnet_items(&mut self, fx: &mut crate::fx::Fx) {
-        let magnets = std::mem::take(&mut self.lv.magnets);
+        let magnets = std::mem::take(&mut self.game.lv.magnets);
         for m in &magnets {
             for it in fx.world.items.iter_mut() {
                 // MAGNET_SOURCE_PREDICATE：没在拾取冷却、刚吸到跟前的 40 刻里不吸、已经被别的磁铁吸着的不吸、传送带上的不吸
@@ -1837,7 +1779,7 @@ impl Controller {
                 if let Some(v) = sim::tech::magnet::pull(m, it.pos) {
                     if it.magnet.0.is_none() {
                         let vol = 0.125 + fx.world.rng.d() as f32 * 0.25;
-                        self.lv.sound_at(it.pos, "immersiveengineering:electromagnet", vol, 1.0);
+                        self.game.lv.sound_at(it.pos, "immersiveengineering:electromagnet", vol, 1.0);
                         it.magnet.0 = Some(m.key);
                     }
                     it.delta = v;
@@ -1855,7 +1797,7 @@ impl Controller {
         if !items.iter().any(|it| it.on_belt.is_some()) {
             return;
         }
-        crate::interact::edit(w, &mut self.lv, |e| {
+        crate::interact::edit(w, &mut self.game.lv, |e| {
             for it in items.iter_mut() {
                 let Some(f) = it.on_belt.take() else { continue };
                 let bb = it.bbox().deflate(1.0e-5);

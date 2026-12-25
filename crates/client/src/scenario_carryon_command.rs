@@ -43,9 +43,9 @@ fn controller() -> Controller {
     let mods = modlist::selected(Some(&["carryon"])).expect("模组列表里应有 carryon");
     let hooks = Arc::new(build(&mods, &Env::default()).unwrap_or_else(|e| panic!("模组列表 [carryon] 应通过启动检查：{e}")));
     let mut c = Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-    c.lv.set_hooks(hooks.clone());
-    c.mobs.set_hooks(hooks);
-    assert!(c.inv.carry.is_none(), "前提：手上没有搬着东西");
+    c.game.lv.set_hooks(hooks.clone());
+    c.game.mobs.set_hooks(hooks);
+    assert!(c.game.inv.carry.is_none(), "前提：手上没有搬着东西");
     assert!(drops(&c).is_empty(), "前提：没有掉落物");
     c
 }
@@ -55,16 +55,16 @@ fn carry_chest(c: &mut Controller) {
     let mut items = vec![None; 27];
     items[0] = Some(Stack::named("cobblestone", 3).expect("应有圆石"));
     let inside = BlockEntity { items, ..Default::default() };
-    c.inv.carry = Some(Box::new(Load::Block { id: chest(), inside: Some(inside), hive: None }));
+    c.game.inv.carry = Some(Box::new(Load::Block { id: chest(), inside: Some(inside), hive: None }));
 }
 
 fn slow_down(c: &mut Controller) {
-    c.player.affect(Effect::Slowness, 600, 0);
+    c.game.player.affect(Effect::Slowness, 600, 0);
     assert!(slowed(c), "前提：玩家有缓慢效果");
 }
 
 fn slowed(c: &Controller) -> bool {
-    c.player.vitals.amp(Effect::Slowness).is_some()
+    c.game.player.vitals.amp(Effect::Slowness).is_some()
 }
 
 /// 在聊天栏发一行，返回聊天栏多出来的几行（文字、颜色）。
@@ -82,11 +82,11 @@ fn white(s: &str) -> Vec<(String, u32)> {
 
 /// 以 `level` 级的执行者直接执行一行（不带斜杠），返回结果和交出的命令；命令不执行。
 fn run_as(c: &Controller, w: &Flat, level: PermissionLevel, line: &str) -> (CommandOutcome, Vec<Cmd>) {
-    let actor = crate::hooks::actor(&c.player, &c.inv);
+    let actor = crate::hooks::actor(&c.game.player, &c.game.inv);
     let source = CommandSource { actor: &actor, name: PLAYER_NAME, level };
     let view = Sight(w);
-    let mut ctx = Ctx::new(&view, c.lv.world_info(), &c.lv.census, 1, 1);
-    let out = c.lv.hooks.commands().expect("carryon 应注册了指令").execute(line, &source, &mut ctx, c.inv.carry.as_deref());
+    let mut ctx = Ctx::new(&view, c.game.lv.world_info(), &c.game.lv.census, 1, 1);
+    let out = c.game.lv.hooks.commands().expect("carryon 应注册了指令").execute(line, &source, &mut ctx, c.game.inv.carry.as_deref());
     (out, ctx.finish().1)
 }
 
@@ -100,7 +100,7 @@ fn count<'a>(stacks: impl Iterator<Item = &'a Stack>) -> BTreeMap<&'static str, 
 
 /// 掉出来的东西：名字 → 总个数。
 fn drops(c: &Controller) -> BTreeMap<&'static str, u32> {
-    count(c.lv.events.iter().filter_map(|e| match e {
+    count(c.game.lv.events.iter().filter_map(|e| match e {
         Event::Pop { stack, .. } | Event::Throw { stack, .. } => Some(stack),
         _ => None,
     }))
@@ -126,7 +126,7 @@ fn clear_removes_carried_chest() {
     slow_down(&mut c);
 
     assert_eq!(chat(&mut c, &mut w, "/carryon clear"), white("Cleared 1 Item!"));
-    assert!(c.inv.carry.is_none(), "手上不应再搬着东西");
+    assert!(c.game.inv.carry.is_none(), "手上不应再搬着东西");
     assert!(!slowed(&c), "缓慢效果应去掉了");
     // 当时没有，过 1 刻也没有
     for when in ["执行后", "再过 1 刻"] {
@@ -157,14 +157,14 @@ fn place_puts_chest_near_player() {
 
     assert_eq!(chat(&mut c, &mut w, "/carryon place"), white("Placed 1 Item!"));
     c.carry_tick(&mut w);
-    assert!(c.inv.carry.is_none(), "手上不应再搬着东西");
+    assert!(c.game.inv.carry.is_none(), "手上不应再搬着东西");
     assert!(!slowed(&c), "缓慢效果应去掉了");
     let at = chests(&w);
     assert_eq!(at.len(), 1, "世界里应正好有 1 个箱子：{at:?}");
     assert!(within_3().any(|p| p == at[0]), "箱子应在玩家 3 格以内，实际在 {}", at[0]);
     // 玩家站在 (0.5, 64, 0.5)，身体占着 FEET 和它上面一格
     assert!(at[0] != FEET && at[0] != FEET + IVec3::Y, "箱子不应放在玩家身上，实际在 {}", at[0]);
-    let be = c.lv.entities.get(&at[0]).expect("放下的箱子应有方块实体");
+    let be = c.game.lv.entities.get(&at[0]).expect("放下的箱子应有方块实体");
     assert_eq!(count(be.items.iter().flatten()), BTreeMap::from([("cobblestone", 3)]), "箱子里应有 3 个圆石");
     assert!(drops(&c).is_empty(), "放下了就不应再掉东西：{:?}", drops(&c));
 }
@@ -182,7 +182,7 @@ fn place_without_room_drops_items() {
 
     chat(&mut c, &mut w, "/carryon place");
     c.carry_tick(&mut w);
-    assert!(c.inv.carry.is_none(), "手上不应再搬着东西");
+    assert!(c.game.inv.carry.is_none(), "手上不应再搬着东西");
     assert_eq!(drops(&c), BTreeMap::from([("chest", 1), ("cobblestone", 3)]), "掉落物应是 1 个箱子和 3 个圆石");
     assert!(chests(&w).is_empty(), "掉成了物品就不应再放出箱子：{:?}", chests(&w));
 }

@@ -106,15 +106,15 @@ fn world_tick_order() {
     in_child(concat!(module_path!(), "::world_tick_order"), || {
         let hooks = hooks_of(&WORLD_MOD);
         let mut c = Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        c.lv.set_hooks(hooks.clone());
-        c.mobs.set_hooks(hooks);
+        c.game.lv.set_hooks(hooks.clone());
+        c.game.mobs.set_hooks(hooks);
         // 出生点已经定好，不去找陆地
         c.place(DVec3::new(0.5, 64.0, 0.5), 0.0, 0.0);
         // 没有资源索引，也不开声卡
         let mut fx = crate::fx::Fx::new(crate::sound::Sounds::without_device(None));
         // 0.05 秒正好一刻；6000 = 中午
         c.frame(0.05, 6000.0, &mut Flat::default(), &mut fx);
-        assert_eq!(c.ticks, 1, "前提：世界正好走了一刻");
+        assert_eq!(c.game.ticks, 1, "前提：世界正好走了一刻");
         assert_eq!(*WORLD_ORDER.lock().unwrap(), ["之前", "玩家每刻", "on_client_tick", "之后"]);
     });
 }

@@ -26,6 +26,7 @@ mod bplines;
 mod ieanim;
 mod ieoverlay;
 mod camera;
+mod game;
 mod conveyor;
 mod pipe;
 mod coresample;
@@ -585,7 +586,7 @@ fn light_upload(col: [i32; 2], l: std::sync::Arc<world::light::ColumnLight>, win
 impl App {
     /// 相机上下走远了：光照换一段高度，全部重传。
     fn move_light_window(&mut self) {
-        let y = self.camera.player.pos.y as i32;
+        let y = self.camera.game.player.pos.y as i32;
         let height = self.streamer.height();
         let (bottom, top) = (height.min_y(), height.end() - gfx::lightvol::HEIGHT as i32);
         if (112..240).contains(&(y - self.light_window)) || (self.light_window == bottom && y < bottom + 112) || (self.light_window == top && y >= top) {
@@ -606,9 +607,9 @@ impl App {
             self.lod.landed(|k| !waiting.contains(&k));
         }
         let cam_col = self.camera.column();
-        let pos = self.camera.player.pos;
+        let pos = self.camera.game.player.pos;
         // 水平速度（格/秒）：往前多加载。瞬移那一下不算
-        let d = (pos - self.camera.player.old_pos).with_y(0.0) * 20.0;
+        let d = (pos - self.camera.game.player.old_pos).with_y(0.0) * 20.0;
         let d = if d.length() < 4000.0 { d } else { glam::DVec3::ZERO };
         let speed = (d.x, d.z);
         if cam_col != self.last_col {
@@ -616,7 +617,7 @@ impl App {
             self.lod.moved_column();
             self.fetch_ahead(pos, d);
         }
-        self.streamer.set_forced(self.camera.lv.forced_columns());
+        self.streamer.set_forced(self.camera.game.lv.forced_columns());
         self.streamer.update(cam_col, speed);
         self.streamer.far_tops(if self.lod_levels > 0 { self.lod_reach() as i32 } else { 0 });
         self.move_light_window();
@@ -753,7 +754,7 @@ impl App {
     /// 飞行测试：匀速往前飞，记下前方加载到多远、脚下没加载的时间、帧时间。
     fn fly_test(&mut self, el: &ActiveEventLoop, now: Instant, dt: f32) {
         let Some(speed) = self.args.fly.filter(|_| self.load_done.is_some()) else { return };
-        let p = &mut self.camera.player;
+        let p = &mut self.camera.game.player;
         let f = self.flight.get_or_insert_with(|| Flight { from: now, ahead: 0.0, blind: 0.0, frames: Vec::new() });
         let dir = glam::DVec3::new(0.6, 0.0, -0.8);
         p.pos += dir * speed * dt as f64;
@@ -808,8 +809,8 @@ impl App {
         if let BenchPhase::Measuring(since) = self.bench {
             let t = (now - since).as_secs_f32();
             let snaps = (t / 0.5).floor();
-            self.camera.player.y_rot = 120.0 * t + snaps * 180.0;
-            self.camera.player.x_rot = 10.0 - (t * 1.7).sin() * 40.0;
+            self.camera.game.player.y_rot = 120.0 * t + snaps * 180.0;
+            self.camera.game.player.x_rot = 10.0 - (t * 1.7).sin() * 40.0;
         }
         // 界面自测：加载完以后塞些东西、打开界面（给截图检查用）。
         if let Some(mode) = self.args.ui_test.clone().filter(|m| Page::parse(m).is_none())
@@ -818,7 +819,7 @@ impl App {
         {
             self.edit_test.0 = 1;
             use inventory::Stack;
-            let inv = &mut self.camera.inv;
+            let inv = &mut self.camera.game.inv;
             inv.items[0] = Some(Stack::new(world::STONE, 64));
             inv.items[1] = Some(Stack::new(world::GRASS, 12));
             inv.items[2] = Some(Stack::new(world::DIRT, 1));
@@ -826,7 +827,7 @@ impl App {
             inv.items[20] = Some(Stack::new(world::BEDROCK, 5));
             inv.offhand = Some(Stack::new(world::BEDROCK, 1));
             inv.selected = 1;
-            let p = self.camera.player.pos;
+            let p = self.camera.game.player.pos;
             for k in 0..3 {
                 let p = if mode == "scene" { glam::DVec3::new(0.5, 64.0, 0.5) } else { p };
                 let at = glam::DVec3::new(p.x - 0.6 + k as f64 * 0.6, p.y + 1.0, p.z + 2.5);
@@ -836,7 +837,7 @@ impl App {
             match mode.as_str() {
                 // AppleSkin：appleskin:hud、appleskin:tooltip（开物品栏，鼠标停在快捷栏第 2 格的面包上）
                 m if m.starts_with("appleskin:") => {
-                    modclient::ui_test_appleskin(&mut self.camera.player, &mut self.camera.inv, m);
+                    modclient::ui_test_appleskin(&mut self.camera.game.player, &mut self.camera.game.inv, m);
                     if m == "appleskin:tooltip" {
                         self.open_inventory();
                         if let Some(g) = self.gui.as_mut() {
@@ -848,11 +849,11 @@ impl App {
                 // 搬运：carry:block / carry:beast，后面加 3 是背后看、加 5 是正面看
                 m if m.starts_with("carry:") => {
                     let c = &mut self.camera;
-                    (c.inv.items[1], c.inv.offhand) = (None, None);
-                    c.inv.carry = Some(Box::new(if m.contains("beast") {
-                        let id = c.mobs.spawn(sim::mob::Kind::Sheep, c.player.pos + glam::DVec3::X * 3.0, false, false);
-                        let i = c.mobs.find(id).unwrap();
-                        sim::haul::Load::Beast(Box::new(c.mobs.lift(i)))
+                    (c.game.inv.items[1], c.game.inv.offhand) = (None, None);
+                    c.game.inv.carry = Some(Box::new(if m.contains("beast") {
+                        let id = c.game.mobs.spawn(sim::mob::Kind::Sheep, c.game.player.pos + glam::DVec3::X * 3.0, false, false);
+                        let i = c.game.mobs.find(id).unwrap();
+                        sim::haul::Load::Beast(Box::new(c.game.mobs.lift(i)))
                     } else {
                         sim::haul::Load::Block { id: world::id_of("chest").unwrap(), inside: None, hive: None }
                     }));
@@ -864,23 +865,23 @@ impl App {
                 m if m.starts_with("eff:") => {
                     let what = &m[4..];
                     let c = &mut self.camera;
-                    c.player.set_mode(GameMode::Creative);
+                    c.game.player.set_mode(GameMode::Creative);
                     c.eff.set_mode(effortless::shape::Mode::Floor);
                     c.eff.pattern = effortless::pattern::Pattern {
                         enabled: true,
-                        transformers: vec![effortless::pattern::Transformer::Mirror { name: String::new(), position: [c.player.pos.x.floor() + 0.5, c.player.pos.y.floor(), c.player.pos.z.floor() + 0.5], axis: effortless::pattern::Axis::X, size: 16 }, effortless::pattern::Transformer::Array { name: String::new(), offset: [0, 2, 0], count: 2 }],
+                        transformers: vec![effortless::pattern::Transformer::Mirror { name: String::new(), position: [c.game.player.pos.x.floor() + 0.5, c.game.player.pos.y.floor(), c.game.player.pos.z.floor() + 0.5], axis: effortless::pattern::Axis::X, size: 16 }, effortless::pattern::Transformer::Array { name: String::new(), offset: [0, 2, 0], count: 2 }],
                     };
                     if what == "world" {
-                        c.player.x_rot = 40.0;
+                        c.game.player.x_rot = 40.0;
                         c.act(Act::Use, true);
                         c.act(Act::Use, false);
-                        self.eff_test = Some(c.ticks);
+                        self.eff_test = Some(c.game.ticks);
                     } else if what == "wheel" {
                         let view = self.eff_view();
                         self.open_page(guns::ui::Page::Wheel(Box::new(effortless::wheel::Wheel::new(KeyCode::AltLeft, view))));
                     } else if let Some(g) = self.gui.as_ref() {
                         let e = &self.camera.eff;
-                        let s = effortless::screens::Screen::test(g, what, &self.options.effortless, &e.pattern, self.camera.player.pos);
+                        let s = effortless::screens::Screen::test(g, what, &self.options.effortless, &e.pattern, self.camera.game.player.pos);
                         self.open_page(guns::ui::Page::Build(Box::new(s)));
                     }
                 }
@@ -892,16 +893,16 @@ impl App {
                     let parts: Vec<&str> = all.into_iter().filter(|p| !p.starts_with("set")).collect();
                     let c = &mut self.camera;
                     if let Some(mut s) = Stack::named(parts[0], 1)
-                        && let Some(i) = c.lv.pack_of(&mut s)
+                        && let Some(i) = c.game.lv.pack_of(&mut s)
                     {
                         let mut cards = Vec::new();
                         for n in &parts[1..] {
                             if let Some(mut u) = Stack::named(n, 1) {
-                                c.lv.upgrade_of(&mut u);
+                                c.game.lv.upgrade_of(&mut u);
                                 cards.push(u);
                             }
                         }
-                        let p = &mut c.lv.backpacks[i];
+                        let p = &mut c.game.lv.backpacks[i];
                         for (k, u) in cards.into_iter().enumerate().take(p.upgrades.len()) {
                             p.upgrades[k] = Some(u);
                         }
@@ -917,13 +918,13 @@ impl App {
                             p.display = vec![2];
                             p.display_rot = 1;
                         }
-                        c.inv.items[2] = Some(s);
-                        c.lv.refresh_look(i);
+                        c.game.inv.items[2] = Some(s);
+                        c.game.lv.refresh_look(i);
                         self.open_backpack(backpack::Where::Main(2));
                         if let (Some(t), Some(g)) = (set, self.gui.as_mut())
                             && let Some(guns::ui::Page::Pack(scr)) = g.page.as_mut()
                         {
-                            scr.test_settings(&self.camera.lv, t);
+                            scr.test_settings(&self.camera.game.lv, t);
                         }
                     }
                 }
@@ -931,18 +932,18 @@ impl App {
                 m if m == "packs" || m == "packs:near" => {
                     let near = m == "packs:near";
                     let c = &mut self.camera;
-                    c.player.y_rot = 0.0;
-                    c.player.x_rot = 30.0;
-                    let at = c.player.pos.floor().as_ivec3() + glam::IVec3::new(-2, 0, 3);
+                    c.game.player.y_rot = 0.0;
+                    c.game.player.x_rot = 30.0;
+                    let at = c.game.player.pos.floor().as_ivec3() + glam::IVec3::new(-2, 0, 3);
                     for (k, (n, ..)) in world::backpack::TIERS.iter().enumerate() {
                         let Some(mut s) = Stack::named(n, 1) else { continue };
                         // 正面展示：皮革草方块、铜剑转 45°、铁苹果往外挪、金空格记住的火把
                         let shown = [("grass_block", 0, 0), ("diamond_sword", 1, 0), ("apple", 0, 8), ("torch", 0, 0)];
                         if let Some(&(what, rot, z)) = shown.get(k)
-                            && let Some(i) = c.lv.pack_of(&mut s)
+                            && let Some(i) = c.game.lv.pack_of(&mut s)
                             && let Some(w) = Stack::named(what, 1)
                         {
-                            let p = &mut c.lv.backpacks[i];
+                            let p = &mut c.game.lv.backpacks[i];
                             if k == 3 {
                                 p.memory.push((0, w));
                             } else {
@@ -950,25 +951,25 @@ impl App {
                             }
                             p.display = vec![0];
                             (p.display_rot, p.display_z) = (rot, z);
-                            c.lv.refresh_look(i);
+                            c.game.lv.refresh_look(i);
                         }
                         if k == 4 {
                             s.tag = sim::backpack::with_colors(s.tag, [0xB02E26, 0xFED83D]);
-                            if let Some(i) = c.lv.pack_of(&mut s) {
+                            if let Some(i) = c.game.lv.pack_of(&mut s) {
                                 for slot in 0..2 {
                                     if let Some(mut t) = Stack::named("tank_upgrade", 1) {
-                                        let u = c.lv.upgrade_of(&mut t).unwrap();
-                                        c.lv.upgrades[u].text = if slot == 0 { "water" } else { "lava" }.into();
-                                        c.lv.upgrades[u].set_num(sim::backpack::num::TANK, 3000);
-                                        c.lv.backpacks[i].upgrades[slot] = Some(t);
+                                        let u = c.game.lv.upgrade_of(&mut t).unwrap();
+                                        c.game.lv.upgrades[u].text = if slot == 0 { "water" } else { "lava" }.into();
+                                        c.game.lv.upgrades[u].set_num(sim::backpack::num::TANK, 3000);
+                                        c.game.lv.backpacks[i].upgrades[slot] = Some(t);
                                     }
                                 }
-                                c.lv.refresh_look(i);
+                                c.game.lv.refresh_look(i);
                             }
                         }
                         let id = world::reg().with(world::reg().default_of(n).unwrap(), "facing", "north");
                         let q = at + glam::IVec3::X * k as i32;
-                        interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut c.lv, |e| {
+                        interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut c.game.lv, |e| {
                             e.set(q, id);
                             e.unpack(q, s);
                         });
@@ -976,9 +977,9 @@ impl App {
                     // 凑近看皮革和铜的两个（正面展示的东西）
                     if near {
                         let c = &mut self.camera;
-                        c.player.pos = (at.as_dvec3() + glam::DVec3::new(1.0, 0.0, -0.6)).with_y(c.player.pos.y - 0.6);
-                        c.player.old_pos = c.player.pos;
-                        c.player.x_rot = 25.0;
+                        c.game.player.pos = (at.as_dvec3() + glam::DVec3::new(1.0, 0.0, -0.6)).with_y(c.game.player.pos.y - 0.6);
+                        c.game.player.old_pos = c.game.player.pos;
+                        c.game.player.x_rot = 25.0;
                     }
                 }
                 // 指令：chat:<一串用 ; 隔开的指令>，最后一条留在输入框里
@@ -1023,15 +1024,15 @@ impl App {
                 // 下雨、打雷（每两秒劈一下避雷针）。
                 "rain" | "thunder" => {
                     self.lids_scene();
-                    let w = &mut self.camera.lv.weather;
+                    let w = &mut self.camera.game.lv.weather;
                     w.set(if mode == "rain" { 1 } else { 2 }, 1_000_000);
                     (w.rain, w.thunder, w.wet) = (1.0, w.thundering as u8 as f32, 1.0);
                 }
                 // 血条这些：受过伤、饿着、有效果、泡在水里；burn 着火；dead 死了；respawn 死了再重生；eat 正在吃。后面加 3 是第三人称。
                 "hurt" | "burn" | "burn3" | "dead" | "dead3" | "respawn" | "eat" => {
                     let c = &mut self.camera;
-                    c.player.set_mode(GameMode::Survival);
-                    let v = &mut c.player.vitals;
+                    c.game.player.set_mode(GameMode::Survival);
+                    let v = &mut c.game.player.vitals;
                     (v.health, v.food, v.saturation, v.air) = (7.0, 9, 0.0, 130);
                     if mode.ends_with('3') {
                         c.camera_type = camera::CameraType::ThirdBack;
@@ -1039,26 +1040,26 @@ impl App {
                     match mode.trim_end_matches('3') {
                         "burn" => v.fire = 4000,
                         "dead" | "respawn" => {
-                            c.player.hurt(sim::vitals::Cause::Cactus, 50.0);
+                            c.game.player.hurt(sim::vitals::Cause::Cactus, 50.0);
                         }
                         "eat" => {
-                            c.inv.items[1] = Stack::named("bread", 60);
+                            c.game.inv.items[1] = Stack::named("bread", 60);
                             c.interact.use_down = true;
                             c.interact.press_use();
                         }
                         _ => {
-                            c.player.consume("golden_apple", &sim::vitals::food("golden_apple").unwrap());
-                            c.player.consume("rotten_flesh", &sim::vitals::Food { effects: &[(sim::vitals::Effect::Hunger, 600, 0, 1.0)], ..sim::vitals::food("rotten_flesh").unwrap() });
+                            c.game.player.consume("golden_apple", &sim::vitals::food("golden_apple").unwrap());
+                            c.game.player.consume("rotten_flesh", &sim::vitals::Food { effects: &[(sim::vitals::Effect::Hunger, 600, 0, 1.0)], ..sim::vitals::food("rotten_flesh").unwrap() });
                         }
                     }
                 }
                 // 晚上躺在床上。
                 "sleep" => {
                     self.live_scene();
-                    self.camera.lv.day = 15000.0;
+                    self.camera.game.lv.day = 15000.0;
                     for z in 3..6 {
                         self.camera.lie_down(glam::IVec3::new(-4, 64, z), &WorldView(&self.streamer));
-                        if self.camera.sleep.is_some() {
+                        if self.camera.game.sleep.is_some() {
                             break;
                         }
                     }
@@ -1068,7 +1069,7 @@ impl App {
                     let at = glam::IVec3::new(1, 64, 2);
                     let id = world::blocks::reg().default_of(m.split_once(':').unwrap().1).unwrap_or(world::STONE);
                     self.streamer.set_block(at.x, at.y, at.z, id);
-                    let lv = &mut self.camera.lv;
+                    let lv = &mut self.camera.game.lv;
                     lv.adopt(at, id);
                     use sim::level::Kind;
                     use sim::uses::Menu as M;
@@ -1083,7 +1084,7 @@ impl App {
                             (be.data, be.items[2]) = ([900, 1600, 120, 200], None);
                         }
                     }
-                    let craft = &mut self.camera.inv.craft;
+                    let craft = &mut self.camera.game.inv.craft;
                     let menu = match k {
                         Kind::CraftingTable => {
                             [0, 1, 2].iter().for_each(|&i: &usize| craft[i] = Stack::named("iron_ingot", 3));
@@ -1107,12 +1108,12 @@ impl App {
                         Kind::Sign => M::Sign(at, false),
                         _ => M::Chest(at, None),
                     };
-                    self.camera.player.pos = glam::DVec3::new(0.5, 64.0, 0.5);
+                    self.camera.game.player.pos = glam::DVec3::new(0.5, 64.0, 0.5);
                     if m.starts_with("book:") {
                         self.options.recipe_book = [[true, false]; 4];
-                        self.camera.inv.craft = [None; 9];
-                        self.camera.inv.items[9] = Stack::named("oak_planks", 12);
-                        self.camera.inv.items[10] = Stack::named("stick", 12);
+                        self.camera.game.inv.craft = [None; 9];
+                        self.camera.game.inv.items[9] = Stack::named("oak_planks", 12);
+                        self.camera.game.inv.items[10] = Stack::named("stick", 12);
                     }
                     self.open_block(menu);
                     if m.starts_with("book:")
@@ -1120,24 +1121,24 @@ impl App {
                         && let Some(mut sc) = g.screen.take()
                     {
                         let (x, y) = (((g.size.0 - 147.0) / 2.0).floor() - 86.0, ((g.size.1 - 166.0) / 2.0).floor());
-                        sc.update(g, &self.camera.inv);
-                        sc.mouse_down(g, &mut self.camera.inv, x + 20.0, y + 40.0, 0, false, false);
-                        sc.mouse_down(g, &mut self.camera.inv, x + 95.0, y + 65.0, 1, false, false);
+                        sc.update(g, &self.camera.game.inv);
+                        sc.mouse_down(g, &mut self.camera.game.inv, x + 20.0, y + 40.0, 0, false, false);
+                        sc.mouse_down(g, &mut self.camera.game.inv, x + 95.0, y + 65.0, 1, false, false);
                         g.mouse = (x + 45.0, y + 40.0);
                         g.screen = Some(sc);
                     }
                 }
                 // JEI（截图检查用）：jei=搜索词、jei:out:物品（怎么做）、jei:in:物品（能做什么）；:craft 结尾 = 在工作台里。
                 m if m.starts_with("jei") => {
-                    self.camera.player.set_mode(GameMode::Survival);
-                    self.camera.inv.items[9] = Stack::named("oak_planks", 12);
-                    self.camera.inv.items[10] = Stack::named("stick", 12);
+                    self.camera.game.player.set_mode(GameMode::Survival);
+                    self.camera.game.inv.items[9] = Stack::named("oak_planks", 12);
+                    self.camera.game.inv.items[10] = Stack::named("stick", 12);
                     self.options.jei = gui::jei::Config { history: true, list: vec!["torch".into()], ..Default::default() };
                     let (m, table) = m.strip_suffix(":craft").map_or((m, false), |m| (m, true));
                     if table {
                         let at = glam::IVec3::new(0, 64, 3);
                         self.streamer.set_blocks(&[(at.to_array(), world::blocks::reg().default_of("crafting_table").unwrap())]);
-                        self.camera.player.pos = glam::DVec3::new(0.5, 64.0, 0.5);
+                        self.camera.game.player.pos = glam::DVec3::new(0.5, 64.0, 0.5);
                         self.open_block(sim::uses::Menu::Craft(at));
                     } else {
                         self.open_inventory();
@@ -1153,15 +1154,15 @@ impl App {
                 m if m.starts_with("mobs") => {
                     use sim::mob::{flag, kind::ALL};
                     let c = &mut self.camera;
-                    c.mobs = sim::mob::Mobs::new(5);
-                    c.mobs.set_hooks(hooks::shared());
-                    c.mobs.freeze = true;
+                    c.game.mobs = sim::mob::Mobs::new(5);
+                    c.game.mobs.set_hooks(hooks::shared());
+                    c.game.mobs.freeze = true;
                     for (i, k) in ALL.into_iter().enumerate() {
                         for row in 0..4 {
                             let at = glam::DVec3::new(i as f64 * 2.6 - 23.0, 64.0, 6.0 + row as f64 * 4.0);
-                            let id = c.mobs.spawn(k, at, row == 1, false);
-                            let n = c.mobs.find(id).unwrap();
-                            let m = &mut c.mobs.list[n];
+                            let id = c.game.mobs.spawn(k, at, row == 1, false);
+                            let n = c.game.mobs.find(id).unwrap();
+                            let m = &mut c.game.mobs.list[n];
                             m.on_ground = true;
                             (m.yaw, m.yaw_o, m.head, m.head_o) = (150.0, 150.0, 150.0, 150.0);
                             match row {
@@ -1192,7 +1193,7 @@ impl App {
                     let t = Instant::now();
                     self.streamer.set_blocks(&list);
                     println!("挖 {} 格 {:?}", list.len(), t.elapsed());
-                    let pl = &mut self.camera.player;
+                    let pl = &mut self.camera.game.player;
                     pl.set_mode(GameMode::Creative);
                     pl.pos += glam::DVec3::new(0.0, -deep, 8.0);
                     (pl.old_pos, pl.flying) = (pl.pos, true);
@@ -1205,9 +1206,9 @@ impl App {
                     for q in all.iter().take(5) {
                         println!("蜂巢 {q} {}", self.streamer.block(q.x, q.y, q.z).map_or("没加载", |id| world::blocks::reg().block(id).name));
                     }
-                    println!("附近 625 个区块里有 {} 个蜂巢，{} 只蜜蜂在巢里", all.len(), self.camera.mobs.hives.values().map(|h| h.bees.len()).sum::<usize>());
+                    println!("附近 625 个区块里有 {} 个蜂巢，{} 只蜜蜂在巢里", all.len(), self.camera.game.mobs.hives.values().map(|h| h.bees.len()).sum::<usize>());
                     if let Some(q) = all.first() {
-                        let pl = &mut self.camera.player;
+                        let pl = &mut self.camera.game.player;
                         pl.pos = q.as_dvec3() + glam::DVec3::new(0.5, -1.2, 3.5);
                         (pl.old_pos, pl.y_rot, pl.x_rot, pl.flying) = (pl.pos, 180.0, 0.0, true);
                     }
@@ -1228,14 +1229,14 @@ impl App {
                 // 第三人称骑着驯鹿往前走，旁边一群会动的。
                 "ride" => {
                     let c = &mut self.camera;
-                    c.player.set_mode(GameMode::Survival);
-                    c.player.flying = false;
-                    let at = c.player.pos;
-                    let id = c.mobs.spawn(sim::mob::Kind::Reindeer, at, false, false);
+                    c.game.player.set_mode(GameMode::Survival);
+                    c.game.player.flying = false;
+                    let at = c.game.player.pos;
+                    let id = c.game.mobs.spawn(sim::mob::Kind::Reindeer, at, false, false);
                     for k in sim::mob::kind::ALL {
-                        c.mobs.spawn(k, at + glam::DVec3::new(k.index() as f64 - 9.0, 0.0, 12.0), false, false);
+                        c.game.mobs.spawn(k, at + glam::DVec3::new(k.index() as f64 - 9.0, 0.0, 12.0), false, false);
                     }
-                    c.ride = Some(id);
+                    c.game.ride = Some(id);
                     c.camera_type = camera::CameraType::ThirdBack;
                     c.act(Act::Forward, true);
                 }
@@ -1286,7 +1287,7 @@ impl App {
                     self.streamer.set_blocks(&list);
                 }
                 m if m == "survival" || m.starts_with("creative") => {
-                    self.camera.player.set_mode(if mode == "survival" { GameMode::Survival } else { GameMode::Creative });
+                    self.camera.game.player.set_mode(if mode == "survival" { GameMode::Survival } else { GameMode::Creative });
                     self.open_inventory();
                     if let Some(g) = self.gui.as_mut() {
                         if mode != "survival" && mode != "creative-inv" {
@@ -1310,15 +1311,15 @@ impl App {
                 }
                 // 世界地图：map:纬度,经度,一格几个像素（或 map:x,z,像素,）；map:search、map:points、map:settings、map:new、map:pins。
                 m if m.starts_with("map") => {
-                    let here = self.camera.player.pos.floor().as_ivec3();
+                    let here = self.camera.game.player.pos.floor().as_ivec3();
                     for (i, (n, icon, dx, dz)) in [("家", "home", 12, 8), ("矿洞入口", "mine", -60, 30), ("Farm", "", 40, -35), ("远山", "danger", -800, -1200)].into_iter().enumerate() {
                         self.map.points.list.push(map::waypoints::Point { name: n.into(), pos: [here.x + dx, here.y, here.z + dz], icon: icon.into(), color: map::waypoints::COLORS[i * 2], hidden: false });
                     }
-                    self.map.points.died(self.camera.player.pos + glam::DVec3::new(-20.0, 0.0, -14.0), self.streamer.height().min_y());
+                    self.map.points.died(self.camera.game.player.pos + glam::DVec3::new(-20.0, 0.0, -14.0), self.streamer.height().min_y());
                     let what = m.split_once(':').map_or("", |m| m.1);
                     if what == "live" {
                         self.live_scene();
-                        self.camera.player.pos = glam::DVec3::new(0.5, 64.0, 0.5);
+                        self.camera.game.player.pos = glam::DVec3::new(0.5, 64.0, 0.5);
                         self.map.points.list.clear();
                     }
                     if what == "go" {
@@ -1346,15 +1347,15 @@ impl App {
                     rc.index = if kind.contains('2') { 2 } else { 0 };
                     self.camera.apply_options(&self.options);
                     let c = &mut self.camera;
-                    c.inv.items[1] = Stack::named("iron_sword", 1);
-                    c.player.set_mode(GameMode::Survival);
+                    c.game.inv.items[1] = Stack::named("iron_sword", 1);
+                    c.game.player.set_mode(GameMode::Survival);
                     match what {
-                        "look" => c.player.x_rot = 60.0,
-                        "feet" => c.player.x_rot = 85.0,
+                        "look" => c.game.player.x_rot = 60.0,
+                        "feet" => c.game.player.x_rot = 85.0,
                         "fly" => {
-                            c.inv.armor[2] = Stack::named("elytra", 1);
-                            c.player.pos.y += 150.0;
-                            (c.player.old_pos, c.player.gliding, c.player.on_ground, c.player.elytra) = (c.player.pos, 1, false, true);
+                            c.game.inv.armor[2] = Stack::named("elytra", 1);
+                            c.game.player.pos.y += 150.0;
+                            (c.game.player.old_pos, c.game.player.gliding, c.game.player.on_ground, c.game.player.elytra) = (c.game.player.pos, 1, false, true);
                         }
                         "sneak" => {
                             c.act(Act::Sneak, true);
@@ -1362,7 +1363,7 @@ impl App {
                         "crawl" => {
                             c.act(Act::Crawl, true);
                         }
-                        "map" => c.inv.items[1] = Stack::named("filled_map", 1),
+                        "map" => c.game.inv.items[1] = Stack::named("filled_map", 1),
                         _ => {}
                     }
                 }
@@ -1375,16 +1376,16 @@ impl App {
                             m.open(p, g, &self.options);
                         }
                     }
-                    None => self.camera.player.set_mode(GameMode::Survival),
+                    None => self.camera.game.player.set_mode(GameMode::Survival),
                 },
             }
         }
         self.show_fps |= self.args.ui_test.as_deref() == Some("fps");
         // 轻松建造自测：点下第一格 10 刻以后转一下头，好看到一片预览
-        if self.eff_test.is_some_and(|t| self.camera.ticks >= t + 10) {
+        if self.eff_test.is_some_and(|t| self.camera.game.ticks >= t + 10) {
             self.eff_test = None;
-            self.camera.player.y_rot += 30.0;
-            self.camera.player.x_rot = 55.0;
+            self.camera.game.player.y_rot += 30.0;
+            self.camera.game.player.x_rot = 55.0;
         }
         // 跑酷动作截图：parkour:<动作>:<第几刻>，从背后第三人称看，体力条一直在变（好让它显示）
         if let Some(m) = self.args.ui_test.as_deref().and_then(|m| m.strip_prefix("parkour:"))
@@ -1405,11 +1406,11 @@ impl App {
                 _ => Anim::JumpFromBar,
             };
             let c = &mut self.camera;
-            if c.camera_type == camera::CameraType::FirstPerson && c.ticks > 2 {
+            if c.camera_type == camera::CameraType::FirstPerson && c.game.ticks > 2 {
                 c.cycle_camera();
             }
-            c.player.pk.anim = Some(Animator { kind, tick: tick.parse().unwrap_or(5) });
-            c.player.pk.stamina.value = 1200 + (c.ticks % 2) as i32 * 40;
+            c.game.player.pk.anim = Some(Animator { kind, tick: tick.parse().unwrap_or(5) });
+            c.game.player.pk.stamina.value = 1200 + (c.game.ticks % 2) as i32 * 40;
         }
         // 窗户试玩每刻走一步，做完自己截图
         self.windows_play();
@@ -1430,14 +1431,14 @@ impl App {
             || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.ui_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
-            && self.camera.ticks >= if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
+            && self.camera.game.ticks >= if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
         {
             self.shot_asked = true;
             self.renderer.as_mut().unwrap().want_shot();
         }
-        if self.args.ui_test.as_deref() == Some("trees") && self.load_done.is_some() && matches!(self.camera.ticks, 100 | 180) && self.camera.ticks != self.walk_ticks {
-            self.walk_ticks = self.camera.ticks;
-            self.trees_scene(self.camera.ticks == 180);
+        if self.args.ui_test.as_deref() == Some("trees") && self.load_done.is_some() && matches!(self.camera.game.ticks, 100 | 180) && self.camera.game.ticks != self.walk_ticks {
+            self.walk_ticks = self.camera.game.ticks;
+            self.trees_scene(self.camera.game.ticks == 180);
         }
         if self.args.ui_test.as_deref() == Some("respawn")
             && let Some(g) = self.gui.as_mut()
@@ -1446,30 +1447,30 @@ impl App {
             g.death = None;
             self.camera.respawn();
         }
-        if self.args.ui_test.as_deref() == Some("thunder") && self.load_done.is_some() && self.camera.lv.bolts.is_empty() {
-            self.camera.lv.strike(glam::IVec3::new(8, 64, 40));
+        if self.args.ui_test.as_deref() == Some("thunder") && self.load_done.is_some() && self.camera.game.lv.bolts.is_empty() {
+            self.camera.game.lv.strike(glam::IVec3::new(8, 64, 40));
         }
         if self.args.ui_test.as_deref() == Some("things:fire")
             && self.edit_test.0 == 1
-            && self.camera.lv.rockets.len() < 3
-            && let Some(s) = self.camera.inv.items[3]
+            && self.camera.game.lv.rockets.len() < 3
+            && let Some(s) = self.camera.game.inv.items[3]
         {
-            let x = self.camera.ticks as f64 * 7.0 % 40.0 - 20.0;
-            self.camera.lv.launch(glam::DVec3::new(x, 64.0, 34.0), None, &s, false);
+            let x = self.camera.game.ticks as f64 * 7.0 % 40.0 - 20.0;
+            self.camera.game.lv.launch(glam::DVec3::new(x, 64.0, 34.0), None, &s, false);
         }
         // 有界面开着时模组按键都算松开（照 Minecraft.setScreen 里的 KeyMapping.releaseAll，mod-client-ui D3）
         if self.ui.modal() || self.menu.is_some() || self.map.screen.is_some() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.chat.open.is_some()) {
-            modkeys::release_all(modapi::client::ClientContent::of(&self.camera.lv.hooks));
+            modkeys::release_all(modapi::client::ClientContent::of(&self.camera.game.lv.hooks));
         }
         // 容器界面关着时没有拖动（界面开着时松开的键可能没送到，mod-client-ui D5）
         if let Some(g) = self.gui.as_mut().filter(|g| g.screen.is_none()) {
             g.mod_mouse_held = None;
         }
         if self.args.ui_test.as_deref() == Some("appleskin:hud") && self.load_done.is_some() {
-            modclient::ui_test_appleskin_tick(&mut self.camera.inv, self.camera.ticks);
+            modclient::ui_test_appleskin_tick(&mut self.camera.game.inv, self.camera.game.ticks);
         }
-        if self.args.ui_test.as_deref() == Some("hud") && self.load_done.is_some() && self.camera.ticks % 15 == 0 {
-            let p = self.camera.player.pos;
+        if self.args.ui_test.as_deref() == Some("hud") && self.load_done.is_some() && self.camera.game.ticks % 15 == 0 {
+            let p = self.camera.game.player.pos;
             self.fx.world.destroy_particles(glam::IVec3::new(p.x.floor() as i32 + 1, p.y.floor() as i32 + 1, p.z.floor() as i32 + 3), world::STONE);
             self.camera.hands.swing.start();
         }
@@ -1478,7 +1479,7 @@ impl App {
             let t = (now - f).as_secs_f32();
             if self.load_done.is_some() {
                 let n = self.edit_test.0;
-                let p = self.camera.player.pos.floor().as_ivec3();
+                let p = self.camera.game.player.pos.floor().as_ivec3();
                 let (dx, dz) = ((n % 9) as i32 - 4, ((n / 9) % 9) as i32 - 4);
                 let y = p.y - 1 - ((n / 81) % 3) as i32;
                 let id = if (n / 243) % 2 == 0 { world::AIR } else { world::STONE };
@@ -1507,26 +1508,26 @@ impl App {
             let walking = t > 2.0;
             self.camera.opts.auto_jump = true;
             self.camera.act(Act::Forward, walking);
-            if walking && !self.camera.player.sprinting {
-                self.camera.player.sprinting = true;
+            if walking && !self.camera.game.player.sprinting {
+                self.camera.game.player.sprinting = true;
             }
             if walking && self.walk_start.is_none() {
-                self.walk_start = Some((now, self.camera.player.pos));
-                self.walk_ticks = self.camera.ticks;
+                self.walk_start = Some((now, self.camera.game.player.pos));
+                self.walk_ticks = self.camera.game.ticks;
             }
             if let Some((t0, p0)) = self.walk_start
                 && (now - t0).as_secs_f32() >= 5.0
             {
-                let d = (self.camera.player.pos - p0).with_y(0.0).length();
+                let d = (self.camera.game.player.pos - p0).with_y(0.0).length();
                 println!(
                     "按住 W + Ctrl 5 秒：走了 {:.2} 格，{:.3} 格/秒；物理 tick {} 次（应 100），最长一帧 {:.1} ms，飞行 {}，潜行 {}，疾跑 {}",
                     d,
                     d / (now - t0).as_secs_f64(),
-                    self.camera.ticks - self.walk_ticks,
+                    self.camera.game.ticks - self.walk_ticks,
                     self.walk_max_dt * 1000.0,
-                    self.camera.player.flying,
-                    self.camera.player.crouching,
-                    self.camera.player.sprinting
+                    self.camera.game.player.flying,
+                    self.camera.game.player.crouching,
+                    self.camera.game.player.sprinting
                 );
                 el.exit();
             }
@@ -1537,16 +1538,16 @@ impl App {
         {
             self.guns_scene(m);
         }
-        if self.camera.ticks >= 60
+        if self.camera.game.ticks >= 60
             && let Some(m) = self.home_open.take()
         {
             self.open_block(m);
         }
         // foodkg:rackkey：按下厨具架的键，鼠标指着第二格
-        if self.camera.ticks == 40 && self.args.ui_test.as_deref() == Some("foodkg:rackkey") {
+        if self.camera.game.ticks == 40 && self.args.ui_test.as_deref() == Some("foodkg:rackkey") {
             self.do_act(Act::KgRack);
         }
-        if self.camera.ticks >= 40
+        if self.camera.game.ticks >= 40
             && self.args.ui_test.as_deref() == Some("foodkg:rackkey")
             && let Some(g) = self.gui.as_mut()
         {
@@ -1555,38 +1556,38 @@ impl App {
         }
         // home:computer0..3：开好机以后点开第几个程序
         if let Some(i) = self.args.ui_test.as_deref().and_then(|m| m.strip_prefix("home:computer")?.parse::<usize>().ok())
-            && matches!(self.camera.ticks, 120..125 | 150..155)
+            && matches!(self.camera.game.ticks, 120..125 | 150..155)
             && let Some(g) = self.gui.as_mut()
             && let Some(mut p) = g.page.take()
         {
             let [x, y] = home::page::center(g, 256.0, 150.0);
-            g.mouse = if self.camera.ticks < 130 { (x + 30.0 + i as f32 * 46.0, y + 30.0) } else { (x + 128.0, y + 78.0) };
+            g.mouse = if self.camera.game.ticks < 130 { (x + 30.0 + i as f32 * 46.0, y + 30.0) } else { (x + 128.0, y + 78.0) };
             let mut out = Vec::new();
-            if (i == 0) == (self.camera.ticks >= 130) || self.camera.ticks == 120 {
-                p.input(g, &mut self.camera.inv, guns::ui::In::Down(0, false), 0.0, &mut || None, &mut out);
+            if (i == 0) == (self.camera.game.ticks >= 130) || self.camera.game.ticks == 120 {
+                p.input(g, &mut self.camera.game.inv, guns::ui::In::Down(0, false), 0.0, &mut || None, &mut out);
             }
             g.page = Some(p);
         }
-        let ticks_before = self.camera.ticks;
-        self.camera.sim_radius = self.view.min(10);
+        let ticks_before = self.camera.game.ticks;
+        self.camera.game.sim_radius = self.view.min(10);
         {
-            let [rain, thunder] = self.camera.lv.weather.levels(self.camera.pt());
+            let [rain, thunder] = self.camera.game.lv.weather.levels(self.camera.pt());
             let t = self.app_start.elapsed().as_secs_f32();
             self.fx.world.wind = [t, 1.0 + rain * 0.5 + thunder * 0.8];
         }
-        let slept = self.camera.sleep.is_some();
+        let slept = self.camera.game.sleep.is_some();
         self.camera.reach = (self.view * 16) as f64;
         // 遗留：Carry On 的逻辑迁成模组以后删（mod-client-render D7）
-        self.camera.interact.carry_key = modkeys::carry_key_down(&self.options, modapi::client::ClientContent::of(&self.camera.lv.hooks));
+        self.camera.interact.carry_key = modkeys::carry_key_down(&self.options, modapi::client::ClientContent::of(&self.camera.game.lv.hooks));
             self.camera.frame(dt as f64, self.time.ticks, &mut WorldEdit(&mut self.streamer, &self.lod), &mut self.fx);
-        if let Some(t) = self.camera.cmd.clock.take() {
+        if let Some(t) = self.camera.game.cmd.clock.take() {
             self.time.ticks = t as f64;
         }
         for (p, hide) in self.fx.lids.changes.drain(..) {
             self.streamer.hide([p.x, p.y, p.z], hide);
         }
         // 躺下放开鼠标（要点“起床”），起来再收回去
-        if self.camera.sleep.is_some() != slept {
+        if self.camera.game.sleep.is_some() != slept {
             self.set_grab(slept);
             if slept {
                 self.hold_pressed();
@@ -1597,20 +1598,20 @@ impl App {
         }
         self.eff_out();
         if let Some(g) = self.gui.as_mut() {
-            let lv = &self.camera.lv.packs;
+            let lv = &self.camera.game.lv.packs;
             let mut packs = gui::PACKS.write().unwrap();
             if packs.len() > lv.len() {
                 packs.clear();
             }
             let n = packs.len();
             packs.extend_from_slice(&lv[n..]);
-            g.time = self.camera.lv.time;
+            g.time = self.camera.game.lv.time;
             gui::NOW.store(g.time, std::sync::atomic::Ordering::Relaxed);
-            self.camera.cmd.words = g.words();
-            for (s, color) in self.camera.cmd.chat.drain(..) {
-                g.chat.add(s, color, self.camera.ticks);
+            self.camera.game.cmd.words = g.words();
+            for (s, color) in self.camera.game.cmd.chat.drain(..) {
+                g.chat.add(s, color, self.camera.game.ticks);
             }
-            self.camera.cmd.titles.drain(..).for_each(|t| g.titles.apply(t));
+            self.camera.game.cmd.titles.drain(..).for_each(|t| g.titles.apply(t));
         }
         if let (Some(k), Some(g)) = (self.camera.say.take(), self.gui.as_mut()) {
             let mut t = g.tr(k);
@@ -1660,12 +1661,12 @@ impl App {
             self.open_manual();
         }
         if let Some(id) = self.camera.pocket.take() {
-            let host = self.camera.lv.cc().host.clone();
-            let at = self.camera.player.pos.floor().as_ivec3();
+            let host = self.camera.game.lv.cc().host.clone();
+            let at = self.camera.game.player.pos.floor().as_ivec3();
             self.open_page(guns::ui::Page::Home(Box::new(home::page::HomePage::Cc(Box::new(home::cc::CcPage::new(at, id, true, host))))));
         }
         if let Some(off) = self.camera.projector.take()
-            && let Some(s) = *self.camera.inv.hand(off)
+            && let Some(s) = *self.camera.game.inv.hand(off)
         {
             self.open_page(guns::ui::Page::Projector(Box::new(projector::ProjectorPage::new(off, s))));
         }
@@ -1678,9 +1679,9 @@ impl App {
         self.check_screen();
         self.check_death();
         if let Some(g) = self.gui.as_mut() {
-            for _ in ticks_before..self.camera.ticks {
-                g.tick(self.camera.inv.selected_stack());
-                if let Some((volume, pitch)) = g.meters.tick(&self.camera.player) {
+            for _ in ticks_before..self.camera.game.ticks {
+                g.tick(self.camera.game.inv.selected_stack());
+                if let Some((volume, pitch)) = g.meters.tick(&self.camera.game.player) {
                     self.fx.sounds.play(options::SND_PLAYER, "ui.hud.bubble_pop", None, volume, pitch);
                 }
             }
@@ -1714,7 +1715,7 @@ impl App {
         let shown = !(self.hide_gui && first_person);
         let hands = if shown || body { self.camera.entity_vertices(cam_pos, &mut entities, eye_light, self.gui.as_mut(), &mut self.maps) } else { None };
         {
-            let p = &self.camera.player;
+            let p = &self.camera.game.player;
             let pt = self.camera.pt();
             let pp = p.pos_at(pt as f64);
             let target = glam::DVec3::new(pp.x, pp.y + p.eye_height_target() as f64 / 2.0, pp.z);
@@ -1723,12 +1724,12 @@ impl App {
             self.fx.world.emit(&mut entities, cam_pos, pt, q, target, |x, y, z| st.light_at(x, y, z));
             if let Some(g) = self.gui.as_mut() {
                 let view = WorldView(st);
-                live::emit(&mut entities, &self.camera.lv, &self.fx.lids, &self.fx.home, g, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, self.camera.seat.map(|s| {
-                    let pl = &self.camera.player;
+                live::emit(&mut entities, &self.camera.game.lv, &self.fx.lids, &self.fx.home, g, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, self.camera.game.seat.map(|s| {
+                    let pl = &self.camera.game.player;
                     (s.pos, pl.y_body_rot_o + (pl.y_body_rot - pl.y_body_rot_o) * pt)
                 }), |x, y, z| st.light_at(x, y, z));
-                modblockentity::emit(&mut entities, &self.camera.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
-                live::thrown(&mut entities, &self.camera.lv, cam_pos, pt, |x, y, z| st.light_at(x, y, z));
+                modblockentity::emit(&mut entities, &self.camera.game.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
+                live::thrown(&mut entities, &self.camera.game.lv, cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 // 沉浸原油 ProjectorItem.ClientRenderHandler：快捷栏 / 副手上的投影仪
                 {
                     let target = self.camera.interact.hit().map(|h| (h.pos, if h.normal.y > 0 { sim::place::UP } else { 0 }));
@@ -1736,51 +1737,51 @@ impl App {
                     let t = p.tick_count as f32 + pt;
                     let r = &mut self.fx.world.rng;
                     let mut rng = || r.d() as f32;
-                    projector::emit(&mut entities, &self.camera.inv, &get, target, p.y_rot, cam_pos, t, &mut rng);
+                    projector::emit(&mut entities, &self.camera.game.inv, &get, target, p.y_rot, cam_pos, t, &mut rng);
                 }
                 // 沉浸原油 LubricatorGhostRenderer：手里拿着自动润滑器
-                if [self.camera.inv.selected_stack(), self.camera.inv.offhand].iter().flatten().any(|s| s.name() == "auto_lubricator") {
-                    iedyn::lube_ghosts(&mut entities, &self.camera.lv, &|q: glam::IVec3| sim::Blocks::block(&view, q.x, q.y, q.z), cam_pos, pp.floor().as_ivec3());
+                if [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand].iter().flatten().any(|s| s.name() == "auto_lubricator") {
+                    iedyn::lube_ghosts(&mut entities, &self.camera.game.lv, &|q: glam::IVec3| sim::Blocks::block(&view, q.x, q.y, q.z), cam_pos, pp.floor().as_ivec3());
                 }
-                let scene = things::Scene { cam: cam_pos, forward: camera.view.transpose().transform_vector3(glam::Vec3::NEG_Z), pt, lv: &self.camera.lv, mobs: &self.camera.mobs, player: p, first_person: first_person && !body,
-                    turn: glam::Quat::from_mat4(&camera.view).conjugate(), aimed: self.camera.interact.mob(), held: [self.camera.inv.selected_stack(), self.camera.inv.offhand].map(|s| s.map(|s| s.name())) };
+                let scene = things::Scene { cam: cam_pos, forward: camera.view.transpose().transform_vector3(glam::Vec3::NEG_Z), pt, lv: &self.camera.game.lv, mobs: &self.camera.game.mobs, player: p, first_person: first_person && !body,
+                    turn: glam::Quat::from_mat4(&camera.view).conjugate(), aimed: self.camera.interact.mob(), held: [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand].map(|s| s.map(|s| s.name())) };
             scene.emit(&mut entities, g, &mut self.maps, |x, y, z| st.light_at(x, y, z));
-                if interact::wrench(&self.camera.inv) && !self.hide_gui {
+                if interact::wrench(&self.camera.game.inv) && !self.hide_gui {
                     let i = &self.camera.interact;
                     let eye = pp + glam::DVec3::Y * p.eye_height_target() as f64;
-                    home::wires::emit(&mut entities, &self.camera.lv, i.wire, i.linking, cam_pos, eye, p.look_vector().as_dvec3(), self.app_start.elapsed().as_secs_f64());
+                    home::wires::emit(&mut entities, &self.camera.game.lv, i.wire, i.linking, cam_pos, eye, p.look_vector().as_dvec3(), self.app_start.elapsed().as_secs_f64());
                 }
             }
-            iewire::emit(&mut entities, &self.camera.lv, &mut self.fx.iewire, cam_pos, |x, y, z| st.light_at(x, y, z));
-            weather::emit(&mut entities, &self.camera.lv, st, cam_pos, pt);
+            iewire::emit(&mut entities, &self.camera.game.lv, &mut self.fx.iewire, cam_pos, |x, y, z| st.light_at(x, y, z));
+            weather::emit(&mut entities, &self.camera.game.lv, st, cam_pos, pt);
             let light = |c: glam::IVec3| {
                 let (s, b) = st.light_at(c.x, c.y, c.z);
                 [s as f32 / 15.0, b as f32 / 15.0]
             };
-            effortless::draw::world(&mut entities, &self.camera.eff, &self.camera.eff_cfg, cam_pos, self.camera.player.look_vector(), &light, self.gui.as_mut());
+            effortless::draw::world(&mut entities, &self.camera.eff, &self.camera.eff_cfg, cam_pos, self.camera.game.player.look_vector(), &light, self.gui.as_mut());
             // 听者 = 相机
             self.fx.sounds.set_listener(cam_pos.as_vec3(), q * glam::Vec3::X);
-            self.fx.cc_audio.frame(&self.fx.sounds, &self.camera.lv, cam_pos, dt);
+            self.fx.cc_audio.frame(&self.fx.sounds, &self.camera.game.lv, cam_pos, dt);
         }
         // 时间和太阳、月亮方向（光影模块可以让轨迹倾斜；阴影贴图要用，所以在画之前算）。
         {
             let before = self.time.ticks;
             let dawn = ((before / 24000.0).floor() + 1.0) * 24000.0;
             self.time.advance(dt as f64 * self.camera.time_rate(before, self.options.day_speed));
-            if self.camera.sleep.is_some() {
+            if self.camera.game.sleep.is_some() {
                 // 时间停着的话睡够了直接到早上
-                if self.time.paused && self.camera.sleep_timer >= 100 {
+                if self.time.paused && self.camera.game.sleep_timer >= 100 {
                     self.time.ticks = dawn;
                 }
                 if self.time.ticks >= dawn {
                     self.time.ticks = dawn;
-                    self.camera.morning = true;
+                    self.camera.game.morning = true;
                 }
             }
         }
         let mut attrs = vanilla_attrs(self.time.ticks, (self.view * 16) as f32, self.lod_reach());
         {
-            let w = &self.camera.lv.weather;
+            let w = &self.camera.game.lv.weather;
             let levels = w.levels(self.camera.pt());
             let c = self.streamer.climate(cam_pos.x.floor() as i32, cam_pos.z.floor() as i32);
             // 雨雾：头顶没遮住才有，慢慢变（AtmosphericFogEnvironment.updateRainFogState）
@@ -1799,7 +1800,7 @@ impl App {
             attrs[4][3] = (w.flash > 0) as u8 as f32;
         }
         // 失明（BlindnessFogEnvironment）：雾拉到 5 格，最后一秒慢慢散；雾和天变黑（getModifiedDarkness）
-        if let Some(&(_, left, _)) = self.camera.player.vitals.effects.iter().find(|e| e.0 == sim::vitals::Effect::Blindness) {
+        if let Some(&(_, left, _)) = self.camera.game.player.vitals.effects.iter().find(|e| e.0 == sim::vitals::Effect::Blindness) {
             let d = attrs[9][1] + ((left as f32 / 20.0).min(1.0)) * (5.0 - attrs[9][1]);
             attrs[9] = [d * 0.25, d, d * 0.8, d * 0.8];
             let dark = if left <= 19 { left as f32 / 20.0 } else { 1.0 };
@@ -1830,7 +1831,7 @@ impl App {
                 let (s, b) = st.light_at(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
                 [s as f32 / 15.0, b as f32 / 15.0]
             };
-            self.fells.emit(&mut entities, &self.camera.lv.timber, cam_pos, self.camera.pt(), &climate, light);
+            self.fells.emit(&mut entities, &self.camera.game.lv.timber, cam_pos, self.camera.pt(), &climate, light);
             self.fx.world.climate = climate.clone();
         }
         let mut shadow_entities = blockitem::Verts::default();
@@ -1902,18 +1903,18 @@ impl App {
         let hit = self.camera.frame_hit(&WorldView(&self.streamer)).filter(|_| !self.hide_gui);
         let (view, pt, day) = (WorldView(&self.streamer), self.camera.pt(), self.time.ticks.rem_euclid(24000.0));
         let st = &self.streamer;
-        mobs::shots(&mut entities, &self.camera.mobs.shots, cam_pos, glam::Quat::from_mat4(&camera.view).conjugate(), pt, |x, y, z| st.light_at(x, y, z));
+        mobs::shots(&mut entities, &self.camera.game.mobs.shots, cam_pos, glam::Quat::from_mat4(&camera.view).conjugate(), pt, |x, y, z| st.light_at(x, y, z));
         let night = (13000.0..23000.0).contains(&day);
-        let hens = mobs::caged(&self.camera.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos);
-        let clock = (self.camera.ticks % 72_000) as f32 + pt;
+        let hens = mobs::caged(&self.camera.game.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos);
+        let clock = (self.camera.game.ticks % 72_000) as f32 + pt;
         let held = std::mem::take(&mut entities.beasts);
-        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.mobs.list.iter().chain(&hens), &held, cam_pos, &camera, aspect, pt, night, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
+        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.game.mobs.list.iter().chain(&hens), &held, cam_pos, &camera, aspect, pt, night, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
         drop(view);
         // 沉浸工程画在世界里的提示（旋转台箭头、传送带象限、栈道叉）
         let ie_world = hit.map(|h| {
             let id = sim::Blocks::block(&WorldView(&self.streamer), h.pos.x, h.pos.y, h.pos.z);
             let face = world::blocks::DIR_VEC.iter().position(|v| glam::IVec3::from(*v) == h.normal).unwrap_or(2);
-            ieoverlay::world(&self.camera.lv, h.pos, id, face, h.point, self.camera.inv.selected_stack(), self.shift, self.camera.ticks, cam_pos)
+            ieoverlay::world(&self.camera.game.lv, h.pos, id, face, h.point, self.camera.game.inv.selected_stack(), self.shift, self.camera.game.ticks, cam_pos)
         });
         let mut outline = hit.map_or(Vec::new(), |h| outline::lines(sim::Blocks::block(&WorldView(&self.streamer), h.pos.x, h.pos.y, h.pos.z), h.pos, cam_pos));
         if let Some(w) = ie_world {
@@ -1921,7 +1922,7 @@ impl App {
             entities.glass.extend(w.fill);
         }
         // 世界渲染阶段的事件（mod-client-events D8）
-        let lines = stagelines::collect(modapi::client::event::ClientBus::of(&self.camera.lv.hooks), cam_pos, pt);
+        let lines = stagelines::collect(modapi::client::event::ClientBus::of(&self.camera.game.lv.hooks), cam_pos, pt);
         let per_px = 2.0 * (camera.fov_y * 0.5).tan() / self.renderer.as_ref().map_or(1080, |r| r.extent().1).max(1) as f32;
         stagelines::emit(lines.lines(), cam_pos, per_px, &mut entities.solid, &mut entities.glass);
         let input = FrameInput {
@@ -1936,11 +1937,11 @@ impl App {
             outline,
             wind: self.fx.world.wind,
             tread: {
-                let p = &self.camera.player;
+                let p = &self.camera.game.player;
                 if p.on_ground && p.mode != GameMode::Spectator {
                     self.tread.press(cam_pos, p.pos_at(pt as f64), 0.3);
                 }
-                for m in self.camera.mobs.list.iter().filter(|m| m.on_ground) {
+                for m in self.camera.game.mobs.list.iter().filter(|m| m.on_ground) {
                     self.tread.press(cam_pos, m.old.lerp(m.pos, pt as f64), m.width() as f32 / 2.0);
                 }
                 self.tread.update(dt)
@@ -1998,9 +1999,9 @@ impl App {
                 flags |= 4;
             }
             // 位 8..10 WarBorn 屏幕效果（夜视仪 / 望远镜；原版不分第几人称）
-            flags |= crate::warborn::vision(&self.camera.inv, self.camera.interact.scoping.is_some()) << 8;
+            flags |= crate::warborn::vision(&self.camera.game.inv, self.camera.interact.scoping.is_some()) << 8;
             let mut wide = None;
-            if first_person && !self.hide_gui && self.camera.player.mode != GameMode::Spectator {
+            if first_person && !self.hide_gui && self.camera.game.player.mode != GameMode::Spectator {
                 if self.camera.guns.operable().is_some() {
                     wide = self.camera.guns.crosshair().filter(|_| self.gui.as_ref().is_some_and(|g| g.page.is_none()));
                     flags |= (wide.is_some() as u32) << 3;
@@ -2009,7 +2010,7 @@ impl App {
                 }
             }
             // 夜视（GameRenderer.getNightVisionScale）放在小数部分：最后 10 秒一闪一闪
-            let night = self.camera.player.vitals.effects.iter().find(|e| e.0 == sim::vitals::Effect::NightVision).map_or(0.0, |&(_, left, _)| {
+            let night = self.camera.game.player.vitals.effects.iter().find(|e| e.0 == sim::vitals::Effect::NightVision).map_or(0.0, |&(_, left, _)| {
                 if left > 200 { 1.0 } else { 0.7 + (left as f32 * std::f32::consts::PI * 0.2).sin() * 0.3 }
             });
             attrs[11][3] = flags as f32 + night * 0.99;
@@ -2018,7 +2019,7 @@ impl App {
             let [x, y] = self.camera.crosshair(&WorldView(&self.streamer), cam_pos, &input.camera, aspect).unwrap_or([0.0; 2]);
             let px = |v: f32, n: u32| (v * n as f32 * 0.5).round().clamp(-2047.0, 2047.0) + 2048.0;
             // 森罗烧烤 NumbCrosshairMixin：麻的时候准星绕着屏幕中心转圈（半径 24 个界面像素）
-            let (nx, ny) = if self.camera.player.vitals.has(sim::vitals::Effect::Numb) {
+            let (nx, ny) = if self.camera.game.player.vitals.has(sim::vitals::Effect::Numb) {
                 let a = START.elapsed().as_nanos() as f64 * 2.2e-9;
                 let k = 24.0 * self.gui.as_ref().map_or(1, |g| g.scale) as f64;
                 ((a.cos() * k).round() as f32, (a.sin() * k).round() as f32)
@@ -2030,7 +2031,7 @@ impl App {
             let view = WorldView(&self.streamer);
             let c = cam_pos.floor().as_ivec3();
             let snow = world::blocks::reg().block(sim::Blocks::block(&view, c.x, c.y, c.z)).name == "powder_snow";
-            let p = &self.camera.player;
+            let p = &self.camera.game.player;
             attrs[11][0] = match interact::fluid_at(&view, cam_pos) {
                 Some(f) if f.lava() && p.mode != GameMode::Spectator => 2.0,
                 Some(f) if f.water() => 1.0,
@@ -2038,7 +2039,7 @@ impl App {
                 _ => 0.0,
             };
             attrs[11][1] = if p.mode == GameMode::Spectator { 1.0 } else { p.water_vision() };
-            let sky = (1.0 - self.camera.lv.sky_darken() as f32 / 15.0).max(0.1);
+            let sky = (1.0 - self.camera.game.lv.sky_darken() as f32 / 15.0).max(0.1);
             // 头顶还有几格水
             let top = (0..64).take_while(|&k| sim::fluid::fluid_of(sim::Blocks::block(&view, c.x, c.y + 1 + k, c.z)).is_some()).count();
             attrs[11][2] = top as f32 + (eye_light[0] * sky).max(eye_light[1]).clamp(0.15, 0.95);
@@ -2069,8 +2070,8 @@ impl App {
         let c = &mut self.camera;
         if self.edit_test.0 == 1 {
             self.edit_test.0 = 2;
-            c.player.set_mode(GameMode::Creative);
-            c.player.flying = false;
+            c.game.player.set_mode(GameMode::Creative);
+            c.game.player.flying = false;
             let mut s = item(name);
             if let Some(w) = of("with=") {
                 stack::change(&mut s, |b| {
@@ -2080,15 +2081,15 @@ impl App {
                     b.settle();
                 });
             }
-            c.inv.items[1] = Some(s);
-            c.inv.offhand = of("off=").map(item);
+            c.game.inv.items[1] = Some(s);
+            c.game.inv.offhand = of("off=").map(item);
             if on("third") || on("front") {
                 c.cycle_camera();
             }
             if on("front") {
                 c.cycle_camera();
             }
-            let p = c.player.pos.floor().as_ivec3();
+            let p = c.game.player.pos.floor().as_ivec3();
             let wall = world::reg().default_of("oak_planks").unwrap();
             for x in -5..6 {
                 for y in 0..5 {
@@ -2097,12 +2098,12 @@ impl App {
             }
             if on("cows") {
                 for x in -1..2 {
-                    c.mobs.spawn(sim::mob::Kind::Cow, c.player.pos + glam::DVec3::new(x as f64 * 1.6, 0.0, 6.0), false, false);
+                    c.game.mobs.spawn(sim::mob::Kind::Cow, c.game.player.pos + glam::DVec3::new(x as f64 * 1.6, 0.0, 6.0), false, false);
                 }
             }
             if on("drop") {
                 for (k, n) in [name, "ammo556", "grenade", "acog", "ak47", "printer"].into_iter().enumerate() {
-                    let at = c.player.pos + glam::DVec3::new(k as f64 * 0.9 - 2.2, 0.3, 2.4);
+                    let at = c.game.player.pos + glam::DVec3::new(k as f64 * 0.9 - 2.2, 0.3, 2.4);
                     self.fx.world.spawn_item(at, glam::DVec3::ZERO, item(n), 3000);
                 }
             }
@@ -2127,7 +2128,7 @@ impl App {
         let opened = self.gui.as_ref().is_some_and(|g| g.page.is_some());
         if on("parts") && t > 3.5 && !opened {
             for (k, n) in ["acog", "ak_suppressor", "m203launcher", "stubbygrip"].into_iter().enumerate() {
-                self.camera.inv.items[10 + k * 3] = sim::item::Stack::named(n, 1);
+                self.camera.game.inv.items[10 + k * 3] = sim::item::Stack::named(n, 1);
             }
             self.do_act(Act::Attachments);
             if let Some(g) = self.gui.as_mut() {
@@ -2136,17 +2137,17 @@ impl App {
             }
         }
         if let Some(k) = of("print=") {
-            let at = self.camera.player.pos.floor().as_ivec3() + glam::IVec3::new(-1, 0, 3);
+            let at = self.camera.game.player.pos.floor().as_ivec3() + glam::IVec3::new(-1, 0, 3);
             if self.edit_test.0 == 2 {
                 self.edit_test.0 = 3;
                 for (i, n) in ["printer", "workstation"].into_iter().enumerate() {
                     let id = world::reg().with(world::reg().default_of(n).unwrap(), "facing", "north");
-                    interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| e.set(at + glam::IVec3::X * 2 * i as i32, id));
+                    interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| e.set(at + glam::IVec3::X * 2 * i as i32, id));
                 }
             }
             if k != "no" && !opened && self.camera.guns.printers.at(at) == Some(guns::printer::At::Idle) {
                 for (i, (n, c)) in guns::data::data().prints[k.parse::<usize>().unwrap()].need.iter().enumerate() {
-                    self.camera.inv.items[10 + i] = guns::ui::choices(n)[0].with((*c).min(64) as u8);
+                    self.camera.game.inv.items[10 + i] = guns::ui::choices(n)[0].with((*c).min(64) as u8);
                 }
                 self.open_block(sim::uses::Menu::Print(at));
             }
@@ -2160,7 +2161,7 @@ impl App {
                     let mut page = g.page.take().unwrap();
                     let mut out = Vec::new();
                     for e in [guns::ui::In::Wheel(-(roll as f32)), guns::ui::In::Down(0, false)] {
-                        page.input(g, &mut self.camera.inv, e, self.camera.guns.now, &mut || None, &mut out);
+                        page.input(g, &mut self.camera.game.inv, e, self.camera.guns.now, &mut || None, &mut out);
                     }
                     g.page = Some(page);
                     out
@@ -2231,41 +2232,41 @@ impl App {
         for _ in 0..16 {
             map.update(&view, DVec3::new(20.0, 64.0, 20.0));
         }
-        let id = c.lv.add_map(map);
+        let id = c.game.lv.add_map(map);
         let chart = st("filled_map").map(|s| Stack { tag: id, ..s });
         let wall = [st("diamond_pickaxe"), st("compass"), st("clock"), chart, st("oak_log"), st("poppy"), None, st("elytra"), st("firework_rocket"), st("saddle")];
         for (i, item) in wall.into_iter().enumerate() {
             for (y, glow, rot) in [(67, false, 0), (65, true, i as u8 % 8)] {
-                c.lv.frames.push(Frame { pos: IVec3::new(5 - i as i32, y, 9), dir: 5, glow, item, rot });
+                c.game.lv.frames.push(Frame { pos: IVec3::new(5 - i as i32, y, 9), dir: 5, glow, item, rot });
             }
         }
         for (k, item) in [st("iron_sword"), chart].into_iter().enumerate() {
-            c.lv.frames.push(Frame { pos: IVec3::new(k as i32 * 2, 64, 6), dir: 2, glow: false, item, rot: 0 });
+            c.game.lv.frames.push(Frame { pos: IVec3::new(k as i32 * 2, 64, 6), dir: 2, glow: false, item, rot: 0 });
         }
         let gear = [[None, None, None], [st("elytra"), st("carved_pumpkin"), None], [None, st("creeper_head"), None], [st("elytra"), st("player_head"), None], [st("jpc"), st("gpngv_nato_wood"), st("ghillie_legs_jungle")]];
         for (i, gear) in gear.into_iter().enumerate() {
             let pos = DVec3::new(-6.5 + i as f64 * 1.5, 64.0, 7.5);
-            c.lv.stands.push(Stand { pos, old: pos, vel: DVec3::ZERO, yaw: 180.0 + i as f32 * 45.0, gear, hit: 0, on_ground: true });
+            c.game.lv.stands.push(Stand { pos, old: pos, vel: DVec3::ZERO, yaw: 180.0 + i as f32 * 45.0, gear, hit: 0, on_ground: true });
         }
-        c.mobs = sim::mob::Mobs::new(5);
-        c.mobs.set_hooks(hooks::shared());
-        c.mobs.freeze = what != "ride";
+        c.game.mobs = sim::mob::Mobs::new(5);
+        c.game.mobs.set_hooks(hooks::shared());
+        c.game.mobs.freeze = what != "ride";
         let post = IVec3::new(7, 64, 4);
         self.streamer.set_block(post.x, post.y, post.z, r.default_of("oak_fence").unwrap());
         let mut last = 0;
         for (i, k) in [Kind::Cow, Kind::Pig, Kind::Sheep, Kind::Pig].into_iter().enumerate() {
-            let id = c.mobs.spawn(k, DVec3::new(4.5 + i as f64 * 2.0, 64.0, 1.5 + (i % 2) as f64 * 5.0), false, false);
-            let n = c.mobs.find(id).unwrap();
-            let m = &mut c.mobs.list[n];
+            let id = c.game.mobs.spawn(k, DVec3::new(4.5 + i as f64 * 2.0, 64.0, 1.5 + (i % 2) as f64 * 5.0), false, false);
+            let n = c.game.mobs.find(id).unwrap();
+            let m = &mut c.game.mobs.list[n];
             (m.yaw, m.yaw_o, m.head, m.head_o, m.peck, m.on_ground) = (120.0, 120.0, 120.0, 120.0, 200, true);
             m.leash = Some(if i == 3 { Tie::Mob(last) } else { Tie::Post(post) });
             m.set(flag::SADDLE, k == Kind::Pig);
             last = id;
         }
         for i in 0..5 {
-            let id = c.mobs.spawn(Kind::Bee, DVec3::new(-5.0 + i as f64 * 1.2, 65.2, 3.5), i == 3, false);
-            let n = c.mobs.find(id).unwrap();
-            let m = &mut c.mobs.list[n];
+            let id = c.game.mobs.spawn(Kind::Bee, DVec3::new(-5.0 + i as f64 * 1.2, 65.2, 3.5), i == 3, false);
+            let n = c.game.mobs.find(id).unwrap();
+            let m = &mut c.game.mobs.list[n];
             (m.yaw, m.yaw_o, m.head, m.head_o) = (160.0, 160.0, 160.0, 160.0);
             m.set(flag::NECTAR, i == 1 || i == 4);
             m.set(flag::STUNG, i == 4);
@@ -2277,36 +2278,36 @@ impl App {
         }
         let big = Firework { flight: 1, bursts: vec![Burst { shape: 1, colors: vec![0xB3312C, 0xEB8844], fade: vec![0x6689D3], trail: true, twinkle: true }, Burst { shape: 2, colors: vec![0xF0F0F0], ..Default::default() }] };
         let rocket = Stack::named("firework_rocket", 64).map(|s| Stack { tag: firework_id(&big), ..s });
-        c.inv.items[..9].copy_from_slice(&[chart, st("compass"), st("clock"), rocket, st("lead"), st("saddle"), st("item_frame"), st("armor_stand"), st("carrot_on_a_stick")]);
-        c.inv.items[10] = st("honeycomb");
-        c.inv.items[11] = st("honey_bottle");
-        c.inv.items[12] = st("map");
-        c.inv.selected = 4;
-        c.inv.offhand = None;
+        c.game.inv.items[..9].copy_from_slice(&[chart, st("compass"), st("clock"), rocket, st("lead"), st("saddle"), st("item_frame"), st("armor_stand"), st("carrot_on_a_stick")]);
+        c.game.inv.items[10] = st("honeycomb");
+        c.game.inv.items[11] = st("honey_bottle");
+        c.game.inv.items[12] = st("map");
+        c.game.inv.selected = 4;
+        c.game.inv.offhand = None;
         match what {
             "map" | "map1" => {
-                c.inv.selected = 0;
-                c.inv.offhand = if what == "map1" { st("clock") } else { None };
+                c.game.inv.selected = 0;
+                c.game.inv.offhand = if what == "map1" { st("clock") } else { None };
             }
             "glide" => {
-                c.inv.armor[2] = st("elytra");
-                c.player.set_mode(GameMode::Survival);
-                c.player.flying = false;
-                c.player.pos.y += 150.0;
-                c.player.old_pos = c.player.pos;
-                c.player.delta = DVec3::new(0.0, -0.2, 1.0);
+                c.game.inv.armor[2] = st("elytra");
+                c.game.player.set_mode(GameMode::Survival);
+                c.game.player.flying = false;
+                c.game.player.pos.y += 150.0;
+                c.game.player.old_pos = c.game.player.pos;
+                c.game.player.delta = DVec3::new(0.0, -0.2, 1.0);
                 c.camera_type = camera::CameraType::ThirdBack;
-                c.player.gliding = 1;
+                c.game.player.gliding = 1;
             }
             "ride" => {
-                let at = c.player.pos;
-                let id = c.mobs.spawn(Kind::Pig, at, false, false);
-                let n = c.mobs.find(id).unwrap();
-                c.mobs.list[n].set(flag::SADDLE, true);
-                c.player.set_mode(GameMode::Survival);
-                c.player.flying = false;
-                c.inv.selected = 8;
-                c.ride = Some(id);
+                let at = c.game.player.pos;
+                let id = c.game.mobs.spawn(Kind::Pig, at, false, false);
+                let n = c.game.mobs.find(id).unwrap();
+                c.game.mobs.list[n].set(flag::SADDLE, true);
+                c.game.player.set_mode(GameMode::Survival);
+                c.game.player.flying = false;
+                c.game.inv.selected = 8;
+                c.game.ride = Some(id);
                 c.camera_type = camera::CameraType::ThirdBack;
             }
             _ => {}
@@ -2321,25 +2322,25 @@ impl App {
         let gun = |n: &str| st(n).map(|s| Stack { tag: guns::stack::tag(&guns::stack::fresh(s.id)), ..s });
         let mut paper = sim::map::Map::new(0.0, 0.0, 0);
         let edit = WorldEdit(&mut self.streamer, &self.lod);
-        (0..16).for_each(|_| paper.update(&interact::Sight(&edit), c.player.pos));
-        let tag = c.lv.add_map(paper);
+        (0..16).for_each(|_| paper.update(&interact::Sight(&edit), c.game.player.pos));
+        let tag = c.game.lv.add_map(paper);
         let map = st("filled_map").map(|s| Stack { tag, ..s });
-        c.inv.curios.slots = [if what == "wings" { st("elytra") } else { gun("ak47") }, gun("glock17"), map, st("compass"), st("clock"), None, None, None, None, None];
-        c.inv.items[..5].copy_from_slice(&[st("elytra"), gun("m1911a1"), gun("awm"), st("clock"), st("stone")]);
-        c.player.set_mode(if what == "creative" { GameMode::Creative } else { GameMode::Survival });
-        c.player.flying = false;
-        c.inv.selected = 4;
+        c.game.inv.curios.slots = [if what == "wings" { st("elytra") } else { gun("ak47") }, gun("glock17"), map, st("compass"), st("clock"), None, None, None, None, None];
+        c.game.inv.items[..5].copy_from_slice(&[st("elytra"), gun("m1911a1"), gun("awm"), st("clock"), st("stone")]);
+        c.game.player.set_mode(if what == "creative" { GameMode::Creative } else { GameMode::Survival });
+        c.game.player.flying = false;
+        c.game.inv.selected = 4;
         // wb-…：穿一身 WarBorn（wb-nvg… 夜视仪放下）
         let what = if let Some(rest) = what.strip_prefix("wb-") {
             let nvg = rest.starts_with("nvg");
             let rest = rest.trim_start_matches("nvg").trim_start_matches('-');
             let tagged = |n: &str, t: u32| st(n).map(|s| Stack { tag: t, ..s });
-            c.inv.armor[3] = tagged("gpngv_nato_wood", nvg as u32);
-            c.inv.armor[2] = st("jpc");
-            c.inv.armor[1] = st("ghillie_legs_jungle");
-            c.inv.curios.slots[crate::curio::BACK] = tagged("reb_backpack_green", 1);
-            c.inv.curios.slots[crate::curio::ARMS] = st("arm_bandage");
-            c.inv.items[4] = st("binocular");
+            c.game.inv.armor[3] = tagged("gpngv_nato_wood", nvg as u32);
+            c.game.inv.armor[2] = st("jpc");
+            c.game.inv.armor[1] = st("ghillie_legs_jungle");
+            c.game.inv.curios.slots[crate::curio::BACK] = tagged("reb_backpack_green", 1);
+            c.game.inv.curios.slots[crate::curio::ARMS] = st("arm_bandage");
+            c.game.inv.items[4] = st("binocular");
             rest
         } else {
             what
@@ -2362,7 +2363,7 @@ impl App {
             "front" => c.camera_type = camera::CameraType::ThirdFront,
             "side" => {
                 c.camera_type = camera::CameraType::ThirdBack;
-                (c.player.y_body_rot, c.player.y_body_rot_o) = (-50.0, -50.0);
+                (c.game.player.y_body_rot, c.game.player.y_body_rot_o) = (-50.0, -50.0);
             }
             _ => {}
         }
@@ -2406,12 +2407,12 @@ impl App {
         let c = &mut self.camera;
         for (p, _) in &list {
             let p = IVec3::from(*p);
-            c.lv.adopt(p, sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z));
+            c.game.lv.adopt(p, sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z));
         }
         let st = |n: &str, k: u8| Stack::named(n, k);
         let mats: Vec<Vec<u8>> = serde_json::from_slice(assets::extra("furniture_mats.json").unwrap()).unwrap();
         let mut fill = |n: &str, l: &[(usize, Option<Stack>)]| {
-            let b = c.lv.entities.get_mut(&at[n]).unwrap_or_else(|| panic!("{n}"));
+            let b = c.game.lv.entities.get_mut(&at[n]).unwrap_or_else(|| panic!("{n}"));
             l.iter().for_each(|(i, s)| b.items[*i] = *s);
         };
         fill("light_electricity_generator", &[(0, st("coal", 20))]);
@@ -2427,14 +2428,14 @@ impl App {
         fill("red_grill", &[(0, st("charcoal", 1)), (9, st("beef", 1)), (10, st("porkchop", 1)), (12, st("chicken", 1))]);
         fill("light_toaster", &[(0, st("bread_slice", 1))]);
         fill("oak_storage_jar", &[(0, st("cookie", 1)), (1, st("cookie", 1)), (2, st("cookie", 1)), (3, st("cookie", 1))]);
-        c.lv.entities.get_mut(&at["door_mat"]).unwrap().home().image.clone_from(&mats[1]);
-        c.lv.entities.get_mut(&at["television"]).unwrap().home().channel = 9;
-        c.lv.entities.get_mut(&at["oak_mail_box"]).unwrap().home().name = "我家".into();
+        c.game.lv.entities.get_mut(&at["door_mat"]).unwrap().home().image.clone_from(&mats[1]);
+        c.game.lv.entities.get_mut(&at["television"]).unwrap().home().channel = 9;
+        c.game.lv.entities.get_mut(&at["oak_mail_box"]).unwrap().home().name = "我家".into();
         for n in ["oak_kitchen_sink", "oak_bath", "oak_basin"] {
-            let h = c.lv.entities.get_mut(&at[n]).unwrap().home();
+            let h = c.game.lv.entities.get_mut(&at[n]).unwrap().home();
             (h.fluid, h.amount) = (sim::furniture::water::WATER, 1000);
         }
-        interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut c.lv, |e| {
+        interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut c.game.lv, |e| {
             let mut last = at["light_electricity_generator"];
             for n in ["recycle_bin", "workbench", "light_stove", "light_freezer", "light_microwave", "light_toaster", "computer", "television", "oak_dark_ceiling_fan", "light_ceiling_light", "dark_lightswitch", "doorbell"] {
                 e.wire_up(Some(last), at[n], true);
@@ -2446,8 +2447,8 @@ impl App {
             e.pick_recipe(at["workbench"], 1);
         });
         let mat = Stack { tag: sim::furniture::mat_id(&mats[2]), ..st("door_mat", 1).unwrap() };
-        c.inv.items[..9].copy_from_slice(&[st("wrench", 1), st("spatula", 1), st("knife", 1), Some(mat), st("television_remote", 1), st("light_stove", 1), st("oak_chair", 1), st("cheese_sandwich", 3), st("raw_meatlovers_pizza", 1)]);
-        c.inv.selected = if what == "wires" { 0 } else { 8 };
+        c.game.inv.items[..9].copy_from_slice(&[st("wrench", 1), st("spatula", 1), st("knife", 1), Some(mat), st("television_remote", 1), st("light_stove", 1), st("oak_chair", 1), st("cheese_sandwich", 3), st("raw_meatlovers_pizza", 1)]);
+        c.game.inv.selected = if what == "wires" { 0 } else { 8 };
         let dev = |n: &str| Some(Menu::Device(at[n]));
         let open = match what {
             "generator" => dev("light_electricity_generator"),
@@ -2465,12 +2466,12 @@ impl App {
         };
         if let Some(n) = what.strip_prefix("sit_") {
             let pos = at[n];
-            c.seat = Some(interact::Seat { pos, at: pos.as_dvec3() + DVec3::new(0.5, 10.0 / 16.0, 0.5), yaw: Some(180.0) });
+            c.game.seat = Some(interact::Seat { pos, at: pos.as_dvec3() + DVec3::new(0.5, 10.0 / 16.0, 0.5), yaw: Some(180.0) });
             c.camera_type = camera::CameraType::ThirdFront;
-            (c.player.y_rot, c.player.x_rot) = (180.0, 15.0);
+            (c.game.player.y_rot, c.game.player.x_rot) = (180.0, 15.0);
         }
         if let Some(m) = open {
-            c.player.pos = m.pos().as_dvec3() + DVec3::new(0.5, 0.0, -2.0);
+            c.game.player.pos = m.pos().as_dvec3() + DVec3::new(0.5, 0.0, -2.0);
             self.home_open = Some(m);
         }
     }
@@ -2522,15 +2523,15 @@ impl App {
         use PlayDo::*;
         let mut errors = 0;
         let c = &mut self.camera;
-        c.player.set_mode(GameMode::Creative);
-        c.player.flying = true;
+        c.game.player.set_mode(GameMode::Creative);
+        c.game.player.flying = true;
         // 通用准备给的副手基岩、地上的草方块掉落都清掉：主手不管时右键会改用副手，掉落物会混进打印
-        c.inv.items = [None; 36];
-        c.inv.offhand = None;
+        c.game.inv.items = [None; 36];
+        c.game.inv.offhand = None;
         self.fx.world.items.clear();
         for (i, n) in ["mcwwindows:oak_window2", "mcwwindows:oak_window", "mcwwindows:oak_blinds", "mcwwindows:oak_shutter", "mcwwindows:red_curtain", "mcwwindows:end_brick_gothic", "iron_axe"].into_iter().enumerate() {
-            c.inv.items[i] = sim::item::Stack::named(n, 16);
-            if c.inv.items[i].is_none() {
+            c.game.inv.items[i] = sim::item::Stack::named(n, 16);
+            if c.game.inv.items[i].is_none() {
                 eprintln!("窗户试玩：没有物品 {n}");
                 errors += 1;
             }
@@ -2559,7 +2560,7 @@ impl App {
     /// 窗户试玩每刻走一步（见 [`Self::windows_play_start`]）。
     fn windows_play(&mut self) {
         let Some(mut p) = self.win_play.take() else { return };
-        let t = self.camera.ticks;
+        let t = self.camera.game.ticks;
         if t != p.last {
             p.last = t;
             self.windows_play_tick(&mut p, t);
@@ -2571,10 +2572,10 @@ impl App {
         use glam::DVec3;
         // 玩家站到 `stand`，看向 `target`（原版约定：yaw 0 朝 +z、-90 朝 +x，pitch 正数往下）。
         fn aim(c: &mut Controller, stand: DVec3, target: DVec3) {
-            c.player.pos = stand;
-            let d = target - (stand + DVec3::Y * c.player.eye_height_target() as f64);
-            c.player.y_rot = (-d.x).atan2(d.z).to_degrees() as f32;
-            c.player.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
+            c.game.player.pos = stand;
+            let d = target - (stand + DVec3::Y * c.game.player.eye_height_target() as f64);
+            c.game.player.y_rot = (-d.x).atan2(d.z).to_degrees() as f32;
+            c.game.player.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
         }
         let f = |q: glam::IVec3| DVec3::new(q.x as f64, q.y as f64, q.z as f64);
         // 左键按到那格变了为止（跳刻时也按刻数算超时）
@@ -2595,14 +2596,14 @@ impl App {
             let c = &mut self.camera;
             match d {
                 PlayDo::Survival => {
-                    c.player.set_mode(GameMode::Survival);
-                    c.player.flying = false;
+                    c.game.player.set_mode(GameMode::Survival);
+                    c.game.player.flying = false;
                     p.at += 1;
                 }
                 // 点下面那格的顶面正中（BlockItem.useOn）。右键在同一次里按下松开（照 eff:world），点击排进下一刻处理，
                 // 不留着按住的状态：一帧追好几刻时也不会过了右键间隔又点一次
                 PlayDo::Place(slot, at) => {
-                    c.inv.selected = slot;
+                    c.game.inv.selected = slot;
                     aim(c, f(at) + DVec3::new(0.5, 0.0, 3.0), f(at) + DVec3::new(0.5, -0.01, 0.5));
                     c.act(Act::Use, true);
                     c.act(Act::Use, false);
@@ -2610,14 +2611,14 @@ impl App {
                 }
                 // 空手（第 9 格空着）从南边对着格子中间那条线点过去
                 PlayDo::Use(at) => {
-                    c.inv.selected = 8;
+                    c.game.inv.selected = 8;
                     aim(c, DVec3::new(at.x as f64 + 0.5, 64.0, at.z as f64 + 2.5), f(at) + DVec3::new(0.5, 0.5, 0.05));
                     c.act(Act::Use, true);
                     c.act(Act::Use, false);
                     p.at += 1;
                 }
                 PlayDo::Dig(slot, at) => {
-                    c.inv.selected = slot;
+                    c.game.inv.selected = slot;
                     aim(c, DVec3::new(at.x as f64 + 0.5, 64.0, at.z as f64 + 2.5), f(at) + DVec3::new(0.5, 0.5, 0.05));
                     p.was = self.streamer.block(at.x, at.y, at.z).unwrap_or(world::AIR);
                     c.act(Act::Attack, true);
@@ -2646,7 +2647,7 @@ impl App {
             for it in &self.fx.world.items {
                 println!("窗户试玩 掉落 {} ×{} 在 ({:.1},{:.1},{:.1})", r.full_id(it.stack.id), it.stack.count, it.pos.x, it.pos.y, it.pos.z);
             }
-            println!("窗户试玩 做完 {} 步（共 {} 步），模式 {:?}，出错 {} 处（方块只写和默认值不同的属性）", p.at, p.script.len(), self.camera.player.mode, p.errors);
+            println!("窗户试玩 做完 {} 步（共 {} 步），模式 {:?}，出错 {} 处（方块只写和默认值不同的属性）", p.at, p.script.len(), self.camera.game.player.mode, p.errors);
             self.renderer.as_mut().unwrap().want_shot();
         }
     }
@@ -2684,32 +2685,32 @@ impl App {
         self.streamer.set_blocks(&list);
         let c = &mut self.camera;
         for p in [IVec3::new(7, 64, 3), IVec3::new(8, 64, 3)] {
-            c.lv.adopt(p, sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z));
+            c.game.lv.adopt(p, sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z));
         }
-        if let Some(b) = c.lv.entities.get_mut(&IVec3::new(7, 64, 3)) {
+        if let Some(b) = c.game.lv.entities.get_mut(&IVec3::new(7, 64, 3)) {
             (b.data[0], b.data[1]) = (3, 8);
             (b.items[0], b.items[1], b.items[2]) = (Stack::named("wheat_seeds", 12), Stack::named("egg", 3), Stack::named("dung_block", 5));
         }
-        c.mobs = sim::mob::Mobs::new(5);
-        c.mobs.set_hooks(hooks::shared());
-        c.mobs.freeze = true;
-        c.mobs.add_hive(IVec3::new(0, 65, 1));
+        c.game.mobs = sim::mob::Mobs::new(5);
+        c.game.mobs.set_hooks(hooks::shared());
+        c.game.mobs.freeze = true;
+        c.game.mobs.add_hive(IVec3::new(0, 65, 1));
         let kinds = [Kind::Cow, Kind::Pig, Kind::Sheep, Kind::Chicken, Kind::Rat, Kind::Rat, Kind::Sparrow, Kind::Sparrow, Kind::Sparrow, Kind::Sparrow, Kind::Scarecrow];
         for (i, k) in kinds.into_iter().enumerate() {
             let pos = DVec3::new(-9.0 + i as f64 * 1.8, 64.0, 11.0);
-            let id = c.mobs.spawn(k, pos, false, false);
-            let n = c.mobs.find(id).unwrap();
-            let m = &mut c.mobs.list[n];
+            let id = c.game.mobs.spawn(k, pos, false, false);
+            let n = c.game.mobs.find(id).unwrap();
+            let m = &mut c.game.mobs.list[n];
             (m.yaw, m.yaw_o, m.head, m.head_o, m.on_ground) = (160.0, 160.0, 160.0, 160.0, true);
             if k.farm() {
                 m.trust();
                 (m.care.body, m.care.anim, m.peck) = (3, 20, 200);
             }
             if k == Kind::Cow {
-                c.mobs.pails.push(Pail::new(pos, 2));
-                c.mobs.pails.push(Pail { spilt: 20, ..Pail::new(pos + DVec3::new(0.0, 0.0, -2.0), 0) });
+                c.game.mobs.pails.push(Pail::new(pos, 2));
+                c.game.mobs.pails.push(Pail { spilt: 20, ..Pail::new(pos + DVec3::new(0.0, 0.0, -2.0), 0) });
             }
-            let m = &mut c.mobs.list[n];
+            let m = &mut c.game.mobs.list[n];
             match i {
                 5 | 7 => (m.stride, m.stride_o, m.walk) = (0.8, 0.8, 3.0),
                 8 => m.set(flag::FLY, true),
@@ -2719,14 +2720,14 @@ impl App {
             }
         }
         let st = |n: &str| Stack::named(n, 1);
-        c.inv.items[..9].copy_from_slice(&[st("wheat"), st("carrot"), st("wheat_seeds"), st("iron_sickle"), st("shepherd_staff"), st("scarecrow"), st("partial_milk_bucket_2"), st("milk_bottle"), st("bee_feeder")]);
+        c.game.inv.items[..9].copy_from_slice(&[st("wheat"), st("carrot"), st("wheat_seeds"), st("iron_sickle"), st("shepherd_staff"), st("scarecrow"), st("partial_milk_bucket_2"), st("milk_bottle"), st("bee_feeder")]);
         for (i, n) in ["mature_compost", "truffle", "fried_egg", "sugar_syrup", "chicken_cage", "trough", "dung_block", "rat_spawn_egg", "sparrow_spawn_egg", "wooden_sickle", "stone_sickle", "copper_sickle", "golden_sickle", "diamond_sickle", "partial_water_bucket_1"].into_iter().enumerate() {
-            c.inv.items[9 + i] = st(n);
+            c.game.inv.items[9 + i] = st(n);
         }
-        (c.inv.selected, c.inv.offhand) = (0, st("carrot"));
+        (c.game.inv.selected, c.game.inv.offhand) = (0, st("carrot"));
         match what {
             "cage" => {
-                c.player.pos = DVec3::new(7.5, 64.0, 1.0);
+                c.game.player.pos = DVec3::new(7.5, 64.0, 1.0);
                 self.open_block(sim::uses::Menu::Cage(IVec3::new(7, 64, 3)));
             }
             "tip" => {
@@ -2740,7 +2741,7 @@ impl App {
     fn trees_scene(&mut self, cut: bool) {
         use glam::IVec3;
         let w = &mut WorldEdit(&mut self.streamer, &self.lod);
-        let lv = &mut self.camera.lv;
+        let lv = &mut self.camera.game.lv;
         let id = |n: &str| world::blocks::reg().default_of(n).unwrap_or(world::STONE);
         if cut {
             // 粗树干挖掉几块（看里面的木头），细的砍倒
@@ -2782,15 +2783,15 @@ impl App {
         let r = world::blocks::reg();
         let list: Vec<u16> = r.tabs[world::food::FIRST_TAB + tab].iter().filter_map(|&i| r.items[i as usize].block).skip(from).take(18).collect();
         let w = &mut WorldEdit(&mut self.streamer, &self.lod);
-        interact::edit(w, &mut self.camera.lv, |e| {
+        interact::edit(w, &mut self.camera.game.lv, |e| {
             for (k, b) in list.iter().enumerate() {
                 e.set(IVec3::new(-5 + (k % 6) as i32 * 2, 64, 2 + (k / 6) as i32 * 2), r.blocks[*b as usize].base);
             }
         });
         let c = &mut self.camera;
-        c.player.set_mode(GameMode::Creative);
-        c.player.flying = false;
-        (c.player.y_rot, c.player.x_rot) = (0.0, 35.0);
+        c.game.player.set_mode(GameMode::Creative);
+        c.game.player.flying = false;
+        (c.game.player.y_rot, c.game.player.x_rot) = (0.0, 35.0);
     }
 
     /// 农夫乐事带东西的方块：点着的炉灶上六样、煎锅、两块砧板（平放 / 刻着工具）、厨锅、帆布告示牌、蛋糕。
@@ -2800,7 +2801,7 @@ impl App {
         let id = |n: &str| r.default_of(n).unwrap_or(world::STONE);
         let st = |n: &str, k: u8| sim::item::Stack::named(n, k);
         let w = &mut WorldEdit(&mut self.streamer, &self.lod);
-        interact::edit(w, &mut self.camera.lv, |e| {
+        interact::edit(w, &mut self.camera.game.lv, |e| {
             let stove = IVec3::new(-4, 64, 3);
             e.set(stove, r.with(r.with(id("stove"), "lit", "true"), "facing", "north"));
             for (i, n) in ["beef", "porkchop", "cod", "potato", "mutton", "chicken"].iter().enumerate() {
@@ -2836,11 +2837,11 @@ impl App {
             e.set(IVec3::new(0, 66, -1), id("glass"));
         });
         let c = &mut self.camera;
-        c.player.set_mode(GameMode::Creative);
-        c.player.flying = true;
-        c.player.pos = if low { glam::DVec3::new(-0.5, 64.0, -2.0) } else { glam::DVec3::new(0.5, 67.0, -0.5) };
-        c.player.old_pos = c.player.pos;
-        (c.player.y_rot, c.player.x_rot) = if low { (0.0, 20.0) } else { (0.0, 50.0) };
+        c.game.player.set_mode(GameMode::Creative);
+        c.game.player.flying = true;
+        c.game.player.pos = if low { glam::DVec3::new(-0.5, 64.0, -2.0) } else { glam::DVec3::new(0.5, 67.0, -0.5) };
+        c.game.player.old_pos = c.game.player.pos;
+        (c.game.player.y_rot, c.game.player.x_rot) = if low { (0.0, 20.0) } else { (0.0, 50.0) };
     }
 
     /// 森罗厨房：炉灶上的炒锅、汤锅（下了料 / 炖好了）、油壶、搪瓷盆、桌上的菜。
@@ -2852,7 +2853,7 @@ impl App {
         let st = |n: &str, k: u8| sim::item::Stack::named(n, k);
         let w = &mut WorldEdit(&mut self.streamer, &self.lod);
         let mut tags = (0u32, 0u32, 0u32, 0u32);
-        interact::edit(w, &mut self.camera.lv, |e| {
+        interact::edit(w, &mut self.camera.game.lv, |e| {
             use sim::food::kg;
             let g = IVec3::new(-3, 64, 3);
             e.set(g, r.with(r.with(id("grill"), "lit", "true"), "facing", "north"));
@@ -2909,7 +2910,7 @@ impl App {
             e.set(IVec3::new(11, 64, 4), r.with(r.with(id("houttuynia_crop"), "age", "7"), "red_variant", "true"));
         });
         let it = |n: &str, tag: u32| sim::item::Stack::named(n, 1).map(|s| sim::item::Stack { tag, ..s });
-        let inv = &mut self.camera.inv;
+        let inv = &mut self.camera.game.inv;
         inv.items[0] = it("special_seasoning", tags.0);
         inv.items[1] = it("pending_seasoning", tags.1);
         inv.items[2] = it("skewer_plate", tags.2);
@@ -2917,9 +2918,9 @@ impl App {
         inv.items[4] = it("skewer_recipe_book", sim::food::kg::book_tag(&sim::item::Stack::named("raw_beef_skewer", 1).unwrap()));
         inv.items[5] = it("raw_beef_skewer", 0);
         let c = &mut self.camera;
-        c.player.set_mode(GameMode::Creative);
-        c.player.flying = true;
-        c.player.pos = match view {
+        c.game.player.set_mode(GameMode::Creative);
+        c.game.player.flying = true;
+        c.game.player.pos = match view {
             "low" => glam::DVec3::new(0.5, 65.0, 0.5),
             "vat" => glam::DVec3::new(3.5, 65.4, 3.5),
             "board" => glam::DVec3::new(-4.5, 64.5, 1.0),
@@ -2928,11 +2929,11 @@ impl App {
             "pepper" => glam::DVec3::new(12.5, 65.8, 0.0),
             _ => glam::DVec3::new(0.5, 66.5, 0.0),
         };
-        c.player.old_pos = c.player.pos;
+        c.game.player.old_pos = c.game.player.pos;
         if view == "rackui" {
             self.home_open = Some(sim::uses::Menu::Device(IVec3::new(7, 65, 3)));
         }
-        (c.player.y_rot, c.player.x_rot) = match view {
+        (c.game.player.y_rot, c.game.player.x_rot) = match view {
             "low" => (0.0, 20.0),
             "vat" => (0.0, 89.0),
             "board" => (0.0, 5.0),
@@ -2951,7 +2952,7 @@ impl App {
         let id = |n: &str| r.default_of(n).unwrap_or(world::STONE);
         let st = |n: &str, k: u8| sim::item::Stack::named(n, k);
         let w = &mut WorldEdit(&mut self.streamer, &self.lod);
-        interact::edit(w, &mut self.camera.lv, |e| {
+        interact::edit(w, &mut self.camera.game.lv, |e| {
             let barrel = |e: &mut sim::place::Edits, o: IVec3, open: bool| {
                 let b = r.with(id("tavern_barrel"), "facing", "north");
                 for y in 0..3 {
@@ -3060,15 +3061,15 @@ impl App {
             }
             tags = e.lv.pack(vec![st("wine", 1).map(|s| sim::item::Stack { damage: 5, ..s }), st("rum", 1).map(|s| sim::item::Stack { damage: 6, ..s }), st("vodka", 1).map(|s| sim::item::Stack { damage: 6, ..s }), st("signature_cocktail", 1)]);
         });
-        let inv = &mut self.camera.inv;
+        let inv = &mut self.camera.game.inv;
         inv.items[3] = sim::item::Stack::named("shaker", 1).map(|s| sim::item::Stack { tag: tags, ..s });
         inv.items[4] = sim::item::Stack::named("signature_cocktail", 1).map(|s| sim::item::Stack { tag: tags, ..s });
         inv.items[0] = sim::item::Stack::named("wine", 1).map(|s| sim::item::Stack { damage: 5, ..s });
         inv.items[1] = sim::item::Stack::named("mojito", 1);
         inv.items[2] = sim::item::Stack::named("grape_bucket", 1);
         let c = &mut self.camera;
-        c.player.set_mode(GameMode::Creative);
-        c.player.flying = true;
+        c.game.player.set_mode(GameMode::Creative);
+        c.game.player.flying = true;
         // 视角可以直接写 x,y,z,偏航,俯仰
         // 写字界面：打开大黑板的
         if view == "text" {
@@ -3078,11 +3079,11 @@ impl App {
         let v = if v.len() == 5 { v } else if view == "text" { vec![-4.5, 64.0, 6.5, 0.0, 10.0] } else { vec![0.0, 66.0, -3.0, 0.0, 25.0] };
         // 测试时会落地：脚下垫一块玻璃
         let under = glam::DVec3::new(v[0], v[1] - 0.5, v[2]).floor().as_ivec3();
-        interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| e.set(under, id("glass")));
+        interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| e.set(under, id("glass")));
         let c = &mut self.camera;
-        c.player.pos = glam::DVec3::new(v[0], v[1], v[2]);
-        c.player.old_pos = c.player.pos;
-        (c.player.y_rot, c.player.x_rot) = (v[3] as f32, v[4] as f32);
+        c.game.player.pos = glam::DVec3::new(v[0], v[1], v[2]);
+        c.game.player.old_pos = c.game.player.pos;
+        (c.game.player.y_rot, c.game.player.x_rot) = (v[3] as f32, v[4] as f32);
     }
 
     /// 屠宰工艺：肉钩挂牛、屠宰台摆牛肉、绞肉机、动物头（地上 / 墙上）、兽皮地毯、标本、盔甲架穿衣服。
@@ -3093,7 +3094,7 @@ impl App {
         let id = |n: &str| r.default_of(n).unwrap_or(world::STONE);
         let st = |n: &str, k: u8| sim::item::Stack::named(n, k);
         let w = &mut WorldEdit(&mut self.streamer, &self.lod);
-        interact::edit(w, &mut self.camera.lv, |e| {
+        interact::edit(w, &mut self.camera.game.lv, |e| {
             let far = sim::Aabb::at_feet(glam::DVec3::new(0.0, 200.0, 0.0), 0.6, 1.8);
             let put = |e: &mut sim::place::Edits, n: &str, p: IVec3| {
                 let u = sim::place::Use { pos: p - IVec3::Y, face: 2, point: glam::DVec3::new(p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5), inside: false, yaw: 0.0, pitch: 30.0, shift: false };
@@ -3148,18 +3149,18 @@ impl App {
             }
         });
         let c = &mut self.camera;
-        c.inv.items[0] = sim::item::Stack::named("butcher_knife", 1);
-        c.inv.armor[3] = sim::item::Stack::named("pig_hood", 1);
-        c.player.set_mode(GameMode::Creative);
-        c.player.flying = true;
+        c.game.inv.items[0] = sim::item::Stack::named("butcher_knife", 1);
+        c.game.inv.armor[3] = sim::item::Stack::named("pig_hood", 1);
+        c.game.player.set_mode(GameMode::Creative);
+        c.game.player.flying = true;
         let v: Vec<f64> = view.split(',').filter_map(|t| t.parse().ok()).collect();
         let v = if v.len() == 5 { v } else { vec![0.5, Y as f64, -1.0, 0.0, 15.0] };
         let under = glam::DVec3::new(v[0], v[1] - 0.5, v[2]).floor().as_ivec3();
-        interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| e.set(under, id("glass")));
+        interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| e.set(under, id("glass")));
         let c = &mut self.camera;
-        c.player.pos = glam::DVec3::new(v[0], v[1], v[2]);
-        c.player.old_pos = c.player.pos;
-        (c.player.y_rot, c.player.x_rot) = (v[3] as f32, v[4] as f32);
+        c.game.player.pos = glam::DVec3::new(v[0], v[1], v[2]);
+        c.game.player.old_pos = c.game.player.pos;
+        (c.game.player.y_rot, c.game.player.x_rot) = (v[3] as f32, v[4] as f32);
     }
 
     fn tech_scene(&mut self, view: &str) {
@@ -3178,7 +3179,7 @@ impl App {
         let mut shelf = None;
         let mut ie_crate = None;
         let mut first: std::collections::HashMap<&str, IVec3> = Default::default();
-        interact::edit(w, &mut self.camera.lv, |e| {
+        interact::edit(w, &mut self.camera.game.lv, |e| {
             for x in -14..=14 {
                 for z in -3..=28 {
                     e.set(IVec3::new(x, Y - 1, z), r.default_of("smooth_stone").unwrap());
@@ -3846,16 +3847,16 @@ impl App {
             }
         }
         let c = &mut self.camera;
-        c.player.set_mode(GameMode::Creative);
-        c.player.flying = true;
+        c.game.player.set_mode(GameMode::Creative);
+        c.game.player.flying = true;
         let v: Vec<f64> = view.split(',').filter_map(|t| t.parse().ok()).collect();
         let v = if v.len() == 5 { v } else { vec![0.5, Y as f64 + 2.0, -4.0, 0.0, 20.0] };
         let under = glam::DVec3::new(v[0], v[1] - 0.5, v[2]).floor().as_ivec3();
-        interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| e.set(under, r.default_of("glass").unwrap()));
+        interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| e.set(under, r.default_of("glass").unwrap()));
         let c = &mut self.camera;
-        c.player.pos = glam::DVec3::new(v[0], v[1], v[2]);
-        c.player.old_pos = c.player.pos;
-        (c.player.y_rot, c.player.x_rot) = (v[3] as f32, v[4] as f32);
+        c.game.player.pos = glam::DVec3::new(v[0], v[1], v[2]);
+        c.game.player.old_pos = c.game.player.pos;
+        (c.game.player.y_rot, c.game.player.x_rot) = (v[3] as f32, v[4] as f32);
         if let Some(m) = oven.filter(|_| view.split(',').any(|t| t == "coke")) {
             self.open_block(sim::uses::Menu::Device(m));
         }
@@ -3874,7 +3875,7 @@ impl App {
         }
         // 沉浸原油：钻井架（在钻）、抽油机（在抽）、勘测仪；展示框里一张勘测图
         let mut ip = std::collections::HashMap::new();
-        interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| {
+        interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| {
             use sim::tech::multiblock::{find, layout};
             for x in -40..=-15 {
                 for z in 36..=64 {
@@ -3964,7 +3965,7 @@ impl App {
             }
         });
         // 沉浸原油小件：便携发电机（在烧）、火炬塔（红石开着在烧）、抽油机旁的自动润滑器
-        interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| {
+        interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| {
             use sim::tech::fluid::{Tank, fluid};
             let tk = |n: &str, a: i32| Tank { fluid: fluid(n), amount: a };
             let g = r.with(r.default_of("gas_generator").unwrap(), "facing", "north");
@@ -3990,9 +3991,9 @@ impl App {
                 e.tech(q).tanks = vec![tk("immersivepetroleum:lubricant", 6000)];
             }
         });
-        let scan = self.camera.lv.survey(-18, 40);
+        let scan = self.camera.game.lv.survey(-18, 40);
         let tag = sim::tech::data_tag(&sim::tech::ItemData::Survey(scan));
-        self.camera.lv.frames.push(sim::things::Frame { pos: IVec3::new(-20, Y + 1, 44), dir: 3, glow: false, item: sim::item::Stack::named("survey_result", 1).map(|s| sim::item::Stack { tag, ..s }), rot: 0 });
+        self.camera.game.lv.frames.push(sim::things::Frame { pos: IVec3::new(-20, Y + 1, 44), dir: 3, glow: false, item: sim::item::Stack::named("survey_result", 1).map(|s| sim::item::Stack { tag, ..s }), rot: 0 });
         for name in ["derrick", "dist", "hydro", "coker"] {
             if let Some(&m) = ip.get(name).filter(|_| view.split(',').any(|v| v == name)) {
                 self.open_block(sim::uses::Menu::Device(m));
@@ -4006,7 +4007,7 @@ impl App {
         }
         // 通用机械（只留终极线缆 / 管道 / 物流管道、终极能量立方、终极流体储罐、太阳能发电机）：
         // 立方 → 线缆 → 立方；储罐（装水）；管道一排；太阳能发电机；箱子 → 物流管道 → 箱子
-        interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| {
+        interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| {
             let at = |x: i32, y: i32, z: i32| IVec3::new(100 + x, Y + y, z);
             let st = |n: &str, props: &[(&str, &str)]| props.iter().fold(r.default_of(n).unwrap(), |s, (k, v)| r.with(s, k, v));
             for x in -2..14 {
@@ -4051,10 +4052,10 @@ impl App {
         // 投影仪：快捷栏第 9 格放一个已放下的抽油机投影（第一层先摆两块对的、一块错的）；projector 视图开选择界面
         {
             let st = sim::tech::projector::Settings { mb: Some("pumpjack".into()), pos: Some([-24, Y, 64]), mode: 1, rot: 0, mirror: false };
-            self.camera.inv.items[8] = sim::item::Stack::named("projector", 1).map(|s| sim::item::Stack { tag: st.tag(), ..s });
+            self.camera.game.inv.items[8] = sim::item::Stack::named("projector", 1).map(|s| sim::item::Stack { tag: st.tag(), ..s });
             if let Some(mb) = st.structure() {
                 let infos = sim::tech::projector::projection(mb, 0, false);
-                interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| {
+                interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| {
                     for i in infos.iter().filter(|i| i.layer == 0).take(2) {
                         e.set(i.pos + IVec3::new(-24, Y, 64), i.state);
                     }
@@ -4066,17 +4067,17 @@ impl App {
             if view.split(',').any(|v| v == "projector") {
                 let st = sim::tech::projector::Settings { mb: Some("distillation_tower".into()), ..sim::tech::projector::Settings::default() };
                 let s = sim::item::Stack::named("projector", 1).map(|s| sim::item::Stack { tag: st.tag(), ..s });
-                self.camera.inv.items[self.camera.inv.selected] = s;
+                self.camera.game.inv.items[self.camera.game.inv.selected] = s;
                 if let Some(s) = s {
                     self.open_page(guns::ui::Page::Projector(Box::new(projector::ProjectorPage::new(false, s))));
                 }
             }
         }
         // 展示框里的零件蓝图（转角 1 = 第 2 个配方的线稿），挂在工作台旁边一块石头的北面
-        self.camera.lv.frames.push(sim::things::Frame { pos: IVec3::new(13, Y + 1, 18), dir: 5, glow: false, item: sim::tech::workbench::blueprint("components"), rot: 1 });
+        self.camera.game.lv.frames.push(sim::things::Frame { pos: IVec3::new(13, Y + 1, 18), dir: 5, glow: false, item: sim::tech::workbench::blueprint("components"), rot: 1 });
         // hold-物品名：手里拿着它（看叠加提示）
         for n in view.split(',').filter_map(|v| v.strip_prefix("hold-")) {
-            self.camera.inv.items[self.camera.inv.selected] = sim::item::Stack::named(n, 1);
+            self.camera.game.inv.items[self.camera.game.inv.selected] = sim::item::Stack::named(n, 1);
         }
         if let Some(m) = shelf.filter(|_| view.split(',').any(|v| v == "shelf")) {
             self.open_block(sim::uses::Menu::Device(m));
@@ -4128,9 +4129,9 @@ impl App {
             let mut items = vec![None; sim::tech::toolbox::SLOTS];
             items[1] = sim::item::Stack::named("apple", 3);
             items[5] = sim::item::Stack::named("screwdriver", 1);
-            let tag = self.camera.lv.pack(items);
-            let sel = self.camera.inv.selected;
-            self.camera.inv.items[sel] = sim::item::Stack::named("toolbox", 1).map(|s| sim::item::Stack { tag, ..s });
+            let tag = self.camera.game.lv.pack(items);
+            let sel = self.camera.game.inv.selected;
+            self.camera.game.inv.items[sel] = sim::item::Stack::named("toolbox", 1).map(|s| sim::item::Stack { tag, ..s });
             self.open_toolbox(Some(sel));
         }
         if let Some(m) = cloche.filter(|_| view.split(',').any(|v| v == "cloche")) {
@@ -4155,7 +4156,7 @@ impl App {
         };
         if view.split(',').any(|v| v == "ccaudio") {
             let p = IVec3::new(5, Y, 2);
-            let cc = self.camera.lv.cc();
+            let cc = self.camera.game.lv.cc();
             let d = cc.dir().join("computer");
             let n = (0..).find(|i| !d.join(i.to_string()).exists()).unwrap_or(0);
             let _ = std::fs::create_dir_all(d.join(n.to_string()));
@@ -4164,26 +4165,26 @@ impl App {
                 let _ = std::fs::copy(m, d.join(n.to_string()).join("t.mp3"));
             }
             let mut id = 0;
-            interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| id = e.cc_use(p));
+            interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| id = e.cc_use(p));
             std::thread::sleep(std::time::Duration::from_millis(300));
             self.open_block(sim::uses::Menu::Cc(p, id));
         }
         if view.split(',').any(|v| v == "cc") {
             let p = IVec3::new(5, Y, 2);
-            next(&mut self.camera.lv);
+            next(&mut self.camera.game.lv);
             let mut id = 0;
-            interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| id = e.cc_use(p));
+            interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| id = e.cc_use(p));
             std::thread::sleep(std::time::Duration::from_millis(300));
             self.open_block(sim::uses::Menu::Cc(p, id));
         }
         if view.split(',').any(|v| v == "ccpocket" || v == "cchand") {
-            next(&mut self.camera.lv);
-            let sel = self.camera.inv.selected;
-            self.camera.inv.items[sel] = sim::item::Stack::named("system_pocket_computer", 1);
-            self.camera.inv.offhand = None;
-            let at = self.camera.player.pos;
-            if let Some(s) = self.camera.inv.items[sel].as_mut() {
-                let id = self.camera.lv.cc_pocket_use(s, at);
+            next(&mut self.camera.game.lv);
+            let sel = self.camera.game.inv.selected;
+            self.camera.game.inv.items[sel] = sim::item::Stack::named("system_pocket_computer", 1);
+            self.camera.game.inv.offhand = None;
+            let at = self.camera.game.player.pos;
+            if let Some(s) = self.camera.game.inv.items[sel].as_mut() {
+                let id = self.camera.game.lv.cc_pocket_use(s, at);
                 if view.split(',').any(|v| v == "ccpocket") {
                     self.camera.pocket = Some(id);
                 }
@@ -4197,7 +4198,7 @@ impl App {
         let id = |n: &str| r.default_of(n).unwrap_or(world::STONE);
         let st = |n: &str, k: u8| sim::item::Stack::named(n, k);
         let w = &mut WorldEdit(&mut self.streamer, &self.lod);
-        interact::edit(w, &mut self.camera.lv, |e| {
+        interact::edit(w, &mut self.camera.game.lv, |e| {
             let lit = r.with(r.with(id("cookery_stove"), "lit", "true"), "facing", "north");
             for x in [-4, -2, 0] {
                 e.set(IVec3::new(x, 64, 3), lit);
@@ -4256,15 +4257,15 @@ impl App {
             e.set(hc, r.with(h, "bites", "3"));
         });
         let c = &mut self.camera;
-        c.player.set_mode(GameMode::Creative);
-        c.player.flying = true;
-        c.player.pos = match view {
+        c.game.player.set_mode(GameMode::Creative);
+        c.game.player.flying = true;
+        c.game.player.pos = match view {
             "low" => glam::DVec3::new(-0.5, 65.0, -1.0),
             "far" => glam::DVec3::new(-0.5, 70.0, -4.5),
             _ => glam::DVec3::new(0.5, 67.0, -0.5),
         };
-        c.player.old_pos = c.player.pos;
-        (c.player.y_rot, c.player.x_rot) = match view {
+        c.game.player.old_pos = c.game.player.pos;
+        (c.game.player.y_rot, c.game.player.x_rot) = match view {
             "low" => (0.0, 25.0),
             "far" => (0.0, 42.0),
             _ => (0.0, 50.0),
@@ -4278,7 +4279,7 @@ impl App {
         let id = |n: &str| r.default_of(n).unwrap_or(world::STONE);
         let st = |n: &str, k: u8| sim::item::Stack::named(n, k);
         let w = &mut WorldEdit(&mut self.streamer, &self.lod);
-        interact::edit(w, &mut self.camera.lv, |e| {
+        interact::edit(w, &mut self.camera.game.lv, |e| {
             let far = sim::Aabb::at_feet(glam::DVec3::new(0.0, 200.0, 0.0), 0.6, 1.8);
             // 朝南看（yaw 0）放：东西正面朝北对着镜头
             let put = |e: &mut sim::place::Edits, n: &str, p: IVec3| {
@@ -4379,20 +4380,20 @@ impl App {
             e.entity(rw).items = vec![card];
         });
         let c = &mut self.camera;
-        c.player.set_mode(GameMode::Creative);
-        c.player.flying = true;
-        (c.player.pos, c.player.y_rot, c.player.x_rot) = match view {
+        c.game.player.set_mode(GameMode::Creative);
+        c.game.player.flying = true;
+        (c.game.player.pos, c.game.player.y_rot, c.game.player.x_rot) = match view {
             "low" => (glam::DVec3::new(-0.5, 65.0, -1.0), 0.0, 15.0),
             "back" => (glam::DVec3::new(-2.5, 65.5, 7.0), 0.0, 20.0),
             "side" => (glam::DVec3::new(-2.5, 65.0, 11.5), 90.0, 0.0),
             "side2" => (glam::DVec3::new(-8.0, 65.0, 11.5), 270.0, 0.0),
             _ => (glam::DVec3::new(-0.5, 70.0, -4.5), 0.0, 38.0),
         };
-        c.player.old_pos = c.player.pos;
+        c.game.player.old_pos = c.game.player.pos;
         // 戴草帽，从正面看自己
         if view == "hat" {
-            c.inv.armor[3] = sim::item::Stack::named("straw_hat_flower", 1);
-            c.player.flying = false;
+            c.game.inv.armor[3] = sim::item::Stack::named("straw_hat_flower", 1);
+            c.game.player.flying = false;
             c.cycle_camera();
             c.cycle_camera();
         }
@@ -4402,7 +4403,7 @@ impl App {
         use glam::{DVec3, IVec3};
         use inventory::Stack;
         let w = &mut WorldEdit(&mut self.streamer, &self.lod);
-        let lv = &mut self.camera.lv;
+        let lv = &mut self.camera.game.lv;
         let id = |n: &str| world::blocks::reg().default_of(n).unwrap_or(world::STONE);
         const PLANTS: [&str; 24] = [
             "short_grass", "fern", "poppy", "dandelion", "allium", "azure_bluet", "blue_orchid", "cornflower", "oxeye_daisy", "lily_of_the_valley", "red_tulip", "orange_tulip",
@@ -4421,14 +4422,14 @@ impl App {
             }
         });
         let c = &mut self.camera;
-        c.player.set_mode(GameMode::Survival);
-        c.player.flying = false;
+        c.game.player.set_mode(GameMode::Survival);
+        c.game.player.flying = false;
         let st = |n: &str| Stack::named(n, 1);
         let ores = ["iron_ingot", "gold_ingot", "copper_ingot", "netherite_ingot", "diamond", "emerald", "redstone", "lapis_lazuli", "coal", "raw_iron", "amethyst_shard", "quartz"];
         for (k, n) in ores[..9].iter().enumerate() {
-            c.inv.items[k] = st(n);
+            c.game.inv.items[k] = st(n);
         }
-        c.inv.selected = 0;
+        c.game.inv.selected = 0;
         for (k, n) in ores.iter().enumerate() {
             if let Some(s) = st(n) {
                 self.fx.world.spawn_item(DVec3::new(-5.5 + k as f64 * 0.9, 64.1, 1.6), DVec3::ZERO, s, 400);
@@ -4446,7 +4447,7 @@ impl App {
         use glam::{DVec3, IVec3};
         use sim::place::Use;
         let w = &mut WorldEdit(&mut self.streamer, &self.lod);
-        let lv = &mut self.camera.lv;
+        let lv = &mut self.camera.game.lv;
         let far = sim::Aabb::at_feet(DVec3::new(0.0, 200.0, 0.0), 0.6, 1.8);
         // 放在某块地面上；yaw 180 = 面朝北（-Z），东西正对 +Z
         let mut put = |name: &str, x: i32, y: i32, z: i32, yaw: f32| {
@@ -4526,7 +4527,7 @@ impl App {
         self.music_acc = (self.music_acc + dt * 20.0).min(20.0);
         while self.music_acc >= 1.0 {
             self.music_acc -= 1.0;
-            let now = match self.camera.player.mode {
+            let now = match self.camera.game.player.mode {
                 _ if !self.in_world => sound::Situation::Menu,
                 GameMode::Creative => sound::Situation::Creative,
                 _ => sound::Situation::Game,
@@ -4549,7 +4550,7 @@ impl App {
             let c = &self.camera;
             let mut paint = guns::look::Paint { f: std::mem::take(&mut input.models) };
             if let Some(mut p) = g.page.take() {
-                p.draw_model(g, &c.inv, &mut paint, size, c.guns.now);
+                p.draw_model(g, &c.game.inv, &mut paint, size, c.guns.now);
                 g.page = Some(p);
             } else if c.camera_type == camera::CameraType::FirstPerson {
                 guns::ui::scope(&c.guns, &mut paint, size, c.pt());
@@ -4571,25 +4572,25 @@ impl App {
                 let mut map_tiles = Vec::new();
                 let mut cv = gui::canvas::Canvas::new(g.scale as f32, g.atlas.white);
                 g.icons.frame();
-                let p = &self.camera.player;
+                let p = &self.camera.game.player;
                 let creative = p.mode == GameMode::Creative;
                 let spectator = p.mode == GameMode::Spectator;
                 // 模组插了层、订阅了层事件时照完整的层顺序画（mod-client-events D6），下面各处不再画这些层
                 let content = modapi::client::ClientContent::of(&hooks);
                 let walk = self.in_world && gui::hudwalk::wanted(content, bus);
-                let sleep = gui::hudwalk::Sleep { in_bed: self.camera.sleep.is_some(), timer: self.camera.sleep_timer, clock: (self.time.celestial_angle() * 64.0 + 0.5) as usize % 64 };
+                let sleep = gui::hudwalk::Sleep { in_bed: self.camera.game.sleep.is_some(), timer: self.camera.game.sleep_timer, clock: (self.time.celestial_angle() * 64.0 + 0.5) as usize % 64 };
                 if walk {
                     let first_person = self.camera.camera_type == camera::CameraType::FirstPerson;
                     let scoped = first_person && guns::ui::through_scope(&self.camera.guns);
                     let state = gui::hudwalk::HudState {
                         player: p,
-                        inv: &self.camera.inv,
+                        inv: &self.camera.game.inv,
                         partial_tick: self.camera.pt(),
                         hidden: self.hide_gui || scoped,
                         first_person,
                         no_hotbar: matches!(g.page, Some(guns::ui::Page::Parts(_))),
                         no_chat: g.screen.is_some() || g.page.is_some(),
-                        ticks: self.camera.ticks,
+                        ticks: self.camera.game.ticks,
                         sleep,
                     };
                     if !g.walk_hud(&mut cv, content, bus, &state)
@@ -4598,7 +4599,7 @@ impl App {
                         gui::hudwalk::hide_crosshair(&mut env.attrs[11][3]);
                     }
                 }
-                if self.in_world && !walk && !spectator && self.camera.sleep.is_none() {
+                if self.in_world && !walk && !spectator && self.camera.game.sleep.is_none() {
                     g.screen_effects(&mut cv, p, self.camera.camera_type == camera::CameraType::FirstPerson);
                 }
                 if self.in_world && self.earth.is_some() && !sim::Blocks::open(&WorldEdit(&mut self.streamer, &self.lod), p.pos) {
@@ -4622,33 +4623,33 @@ impl App {
                         g.hive_care(&mut cv, care);
                     }
                     if !walk {
-                        g.draw_hud_layers(&mut cv, p, &self.camera.inv, content, self.camera.pt(), self.hide_gui);
+                        g.draw_hud_layers(&mut cv, p, &self.camera.game.inv, content, self.camera.pt(), self.hide_gui);
                     }
                     if !spectator && g.screen.is_none() && g.page.is_none() {
                         let i = &self.camera.interact;
                         let aimed = self.camera.frame_hit(&WorldView(&self.streamer)).map(|h| h.pos);
-                        home::wires::hud(g, &mut cv, &self.camera.lv, interact::wrench(&self.camera.inv), i.wire, i.linking, aimed);
-                        iewire::hud(g, &mut cv, self.camera.inv.selected_stack(), aimed, p.pos);
+                        home::wires::hud(g, &mut cv, &self.camera.game.lv, interact::wrench(&self.camera.game.inv), i.wire, i.linking, aimed);
+                        iewire::hud(g, &mut cv, self.camera.game.inv.selected_stack(), aimed, p.pos);
                         let shaking = i.eating.filter(|e| e.total() == interact::SHAKER).map(|e| (e.total() - e.left) as f32 + self.camera.pt());
                         let view = WorldView(&self.streamer);
-                        let cup = aimed.filter(|q| sim::level::kind(sim::Blocks::block(&view, q.x, q.y, q.z)) == sim::level::Kind::KtShaker).and_then(|q| self.camera.lv.entities.get(&q)).map(|b| b.items.as_slice());
+                        let cup = aimed.filter(|q| sim::level::kind(sim::Blocks::block(&view, q.x, q.y, q.z)) == sim::level::Kind::KtShaker).and_then(|q| self.camera.game.lv.entities.get(&q)).map(|b| b.items.as_slice());
                         tavern::hud(g, &mut cv, shaking, cup);
                         // 沉浸工程：指着方块的说明（锤子 / 螺丝刀 / 装液体的东西……）、电压表读数
                         if let Some(h) = self.camera.frame_hit(&WorldView(&self.streamer)) {
                             let id = sim::Blocks::block(&WorldView(&self.streamer), h.pos.x, h.pos.y, h.pos.z);
                             let face = world::blocks::DIR_VEC.iter().position(|v| glam::IVec3::from(*v) == h.normal).unwrap_or(2);
-                            let held = self.camera.inv.selected_stack();
-                            let lines = ieoverlay::block_lines(g, &self.camera.lv, h.pos, id, face, h.point - h.pos.as_dvec3(), held);
+                            let held = self.camera.game.inv.selected_stack();
+                            let lines = ieoverlay::block_lines(g, &self.camera.game.lv, h.pos, id, face, h.point - h.pos.as_dvec3(), held);
                             ieoverlay::draw(g, &mut cv, &lines);
                             if held.is_some_and(|s| s.name() == "voltmeter") {
-                                let v = interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| ieoverlay::Volt { energy: Some(e.fe_stored(h.pos)), redstone: e.voltmeter_redstone(h.pos) });
+                                let v = interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| ieoverlay::Volt { energy: Some(e.fe_stored(h.pos)), redstone: e.voltmeter_redstone(h.pos) });
                                 let lines = ieoverlay::volt_lines(g, &v);
                                 ieoverlay::draw(g, &mut cv, &lines);
                             }
                         }
                     }
                     if !walk && !matches!(g.page, Some(guns::ui::Page::Parts(_))) {
-                        g.hud(&mut cv, &self.camera.inv, creative, spectator, self.camera.pt());
+                        g.hud(&mut cv, &self.camera.game.inv, creative, spectator, self.camera.pt());
                         g.hud_titles(&mut cv, self.camera.pt());
                     }
                     if !spectator && g.screen.is_none() {
@@ -4656,19 +4657,19 @@ impl App {
                     }
                     if !walk && g.screen.is_none() && g.page.is_none() {
                         let mut chat = std::mem::take(&mut g.chat);
-                        chat.draw(g, &mut cv, self.camera.ticks, self.camera.pt());
+                        chat.draw(g, &mut cv, self.camera.game.ticks, self.camera.pt());
                         g.chat = chat;
                     }
                     if !spectator && g.page.is_none() && g.screen.is_none() {
                         let top = if self.show_fps { 14.0 } else { 4.0 };
-                        curio::hud(g, &mut cv, &self.camera.inv, self.time.ticks, &self.camera.lv, &mut self.maps, p, top);
+                        curio::hud(g, &mut cv, &self.camera.game.inv, self.time.ticks, &self.camera.game.lv, &mut self.maps, p, top);
                     }
                     if !spectator && g.page.is_none() {
                         let view = WorldView(&self.streamer);
                         let usable = |p: glam::IVec3| guns::ui::usable(sim::Blocks::block(&view, p.x, p.y, p.z));
-                        let aims = self.camera.guns.armed(&self.camera.inv) && g.screen.is_none() && self.camera.frame_hit(&view).is_some_and(|h| usable(h.pos));
+                        let aims = self.camera.guns.armed(&self.camera.game.inv) && g.screen.is_none() && self.camera.frame_hit(&view).is_some_and(|h| usable(h.pos));
                         let key = aims.then(|| options::bind_name(self.options.bind(Act::Interact), &|k| g.tr(k)));
-                        guns::ui::hud(&self.camera.guns, g, &mut cv, &self.camera.inv, key.as_deref());
+                        guns::ui::hud(&self.camera.guns, g, &mut cv, &self.camera.game.inv, key.as_deref());
                     }
                 }
                 if self.in_world {
@@ -4705,25 +4706,25 @@ impl App {
                         _ => None,
                     };
                     if let guns::ui::Page::Pack(p) = &mut s {
-                        p.draw(g, &mut cv, &self.camera.inv, &self.camera.lv);
+                        p.draw(g, &mut cv, &self.camera.game.inv, &self.camera.game.lv);
                     }
-                    s.draw(g, &mut cv, &self.camera.inv, self.camera.guns.now, at);
+                    s.draw(g, &mut cv, &self.camera.game.inv, self.camera.guns.now, at);
                     g.page = Some(s);
                 }
                 if let Some(mut sc) = g.screen.take() {
                     let mut pv = g.preview.take();
                     let skin = g.skin.take();
-                    let held = self.camera.inv.selected_stack().map(|s| s.id);
+                    let held = self.camera.game.inv.selected_stack().map(|s| s.id);
                     let gear = self.camera.gear();
                     if let Some(m) = sc.menu {
                         let q = m.pos();
-                        sc.load(&self.camera.lv, menu_block(&WorldView(&self.streamer), q));
+                        sc.load(&self.camera.game.lv, menu_block(&WorldView(&self.streamer), q));
                         if let Some(p) = &mut sc.panel {
-                            let inv = &self.camera.inv;
-                            interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| p.sync(e, inv));
+                            let inv = &self.camera.game.inv;
+                            interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| p.sync(e, inv));
                         }
                     }
-                    sc.update(g, &self.camera.inv);
+                    sc.update(g, &self.camera.game.inv);
                     if let (Some([x0, y0, x1, y1]), Some(herd)) = (sc.hen(), &self.herd) {
                         // 鸡笼里的鸡跟着鼠标转
                         let (w, h) = (((x1 - x0) * g.scale as f32) as u32, ((y1 - y0) * g.scale as f32) as u32);
@@ -4731,8 +4732,8 @@ impl App {
                         g.hen(w, h, herd.portrait(w, h, g.scale as f32, look));
                     }
                     let mut jei = g.jei.take().unwrap_or_else(|| gui::jei::Jei::new(self.options.jei.clone()));
-                    jei.creative = self.camera.player.mode == GameMode::Creative;
-                    sc.draw(g, &mut cv, &self.camera.inv, &mut jei, &mut |g2, c, rect, size, mouse| {
+                    jei.creative = self.camera.game.player.mode == GameMode::Creative;
+                    sc.draw(g, &mut cv, &self.camera.game.inv, &mut jei, &mut |g2, c, rect, size, mouse| {
                         if let Some(pp) = pv.as_mut() {
                             pp.draw(g2, c, rect, size, mouse, p, held, gear, skin.as_ref());
                         }
@@ -4790,7 +4791,7 @@ impl App {
                 let stats = panel::Stats { fps: self.fps_shown, gpu_ms: self.gpu_shown };
                 let was = self.options.bob_view;
                 let (post, time, pst, bob) = (renderer.post(), &mut self.time, &mut self.panel, &mut self.options.bob_view);
-                let out = self.egui_ctx.run_ui(raw, |ui| panel::draw(ui, post, time, &mut self.camera.lv.weather, bob, &stats, pst, &paths::presets()));
+                let out = self.egui_ctx.run_ui(raw, |ui| panel::draw(ui, post, time, &mut self.camera.game.lv.weather, bob, &stats, pst, &paths::presets()));
                 if was != self.options.bob_view {
                     self.camera.apply_options(&self.options);
                     if !self.automated {
@@ -4887,7 +4888,7 @@ impl App {
             );
             if let Some(n) = self.args.phys_ships {
                 // 船放在相机脚下的水面上，或者相机上方 20 格（落下来）。
-                let p = self.camera.player.pos;
+                let p = self.camera.game.player.pos;
                 let (x, z) = (p.x.floor() as i32, p.z.floor() as i32);
                 let water = self.streamer.height().ys().rev().find(|&y| self.streamer.block(x, y, z).is_some_and(|b| world::reg().state(b).water()));
                 let y = match water {
@@ -4953,7 +4954,7 @@ impl App {
             return;
         }
         self.fps_shown = self.title_frames as f32 / since;
-        let p = self.camera.player.pos;
+        let p = self.camera.game.player.pos;
         let text = match st {
             None => format!("{} — {:.0} fps", self.options.game_title, self.fps_shown),
             Some(st) => format!(
@@ -5051,7 +5052,7 @@ impl App {
     }
 
     fn status(&self) -> String {
-        let p = &self.camera.player;
+        let p = &self.camera.game.player;
         let mode = match p.mode {
             GameMode::Survival => "生存",
             GameMode::Creative => "创造",
@@ -5061,7 +5062,7 @@ impl App {
         if self.save.as_ref().is_some_and(|x| x.error) {
             s = format!("【存档失败】{s}");
         }
-        let inv = &self.camera.inv;
+        let inv = &self.camera.game.inv;
         let held = inv.selected_stack().zip(self.gui.as_ref()).map_or("空".into(), |(st, g)| g.item_name(st.id));
         s += &format!("·{}号 {}", inv.selected + 1, held);
         if p.flying {
@@ -5120,7 +5121,7 @@ impl App {
         if let Some(g) = self.gui.as_mut() {
             g.chat.clear();
             g.titles = Default::default();
-            self.camera.cmd.words = g.words();
+            self.camera.game.cmd.words = g.words();
         }
         self.grant_kits();
         self.time.ticks = o.time;
@@ -5207,7 +5208,7 @@ impl App {
     fn open_map(&mut self) -> Option<&mut map::screen::Screen> {
         let g = self.gui.as_ref().filter(|g| g.screen.is_none() && g.sign.is_none() && g.page.is_none() && g.death.is_none())?;
         let w = g.size.0 * g.scale as f32;
-        self.map.open(self.camera.player.pos, w);
+        self.map.open(self.camera.game.player.pos, w);
         self.camera.release_all();
         self.set_grab(false);
         self.center_mouse();
@@ -5433,7 +5434,7 @@ impl App {
 
     /// 世界里按下 / 松开一个绑定了的键。
     fn bind_event(&mut self, b: Bind, down: bool, repeat: bool) {
-        let taken = modkeys::on_input_with(&self.options, modapi::client::ClientContent::of(&self.camera.lv.hooks), b, down, repeat, false, self.mods());
+        let taken = modkeys::on_input_with(&self.options, modapi::client::ClientContent::of(&self.camera.game.lv.hooks), b, down, repeat, false, self.mods());
         if repeat || taken {
             return;
         }
@@ -5452,7 +5453,7 @@ impl App {
         if self.eff_act(a) {
             return;
         }
-        let playing = self.camera.player.mode != GameMode::Spectator;
+        let playing = self.camera.game.player.mode != GameMode::Spectator;
         match a {
             Act::Inventory => self.open_inventory(),
             Act::Chat | Act::Command => {
@@ -5464,7 +5465,7 @@ impl App {
                 self.update_cursor();
             }
             Act::PackOpen => {
-                if let Some(w) = backpack::first(&self.camera.inv) {
+                if let Some(w) = backpack::first(&self.camera.game.inv) {
                     self.open_backpack(w);
                 }
             }
@@ -5474,10 +5475,10 @@ impl App {
                 let Some(h) = c.interact.hit().copied() else { return };
                 let face = sim::place::dir_of(h.normal);
                 let mut any = false;
-                for w in backpack::work::worn(&c.inv) {
-                    let Some(mut s) = w.get(&c.inv) else { continue };
-                    any |= interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut c.lv, |e| e.pack_interact(h.pos, face, &mut s));
-                    if let Some(slot) = w.slot(&mut c.inv) {
+                for w in backpack::work::worn(&c.game.inv) {
+                    let Some(mut s) = w.get(&c.game.inv) else { continue };
+                    any |= interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut c.game.lv, |e| e.pack_interact(h.pos, face, &mut s));
+                    if let Some(slot) = w.slot(&mut c.game.inv) {
                         *slot = Some(s);
                     }
                 }
@@ -5490,14 +5491,14 @@ impl App {
                 let c = &mut self.camera;
                 if let Some(h) = c.interact.hit().copied() {
                     let id = sim::Blocks::block(&WorldView(&self.streamer), h.pos.x, h.pos.y, h.pos.z);
-                    if backpack::work::swap_key(&mut c.inv, &mut c.lv, id) {
+                    if backpack::work::swap_key(&mut c.game.inv, &mut c.game.lv, id) {
                         c.hands.swing.start();
                     }
                 }
             }
             Act::PackToggle1 | Act::PackToggle2 | Act::PackToggle3 | Act::PackToggle4 | Act::PackToggle5 if self.alt => {
                 let k = a as usize - Act::PackToggle1 as usize;
-                if let Some((key, s)) = backpack::toggle(&self.camera.inv, &mut self.camera.lv, k)
+                if let Some((key, s)) = backpack::toggle(&self.camera.game.inv, &mut self.camera.game.lv, k)
                     && let Some(g) = self.gui.as_mut()
                 {
                     let name = g.stack_name(&s);
@@ -5506,16 +5507,16 @@ impl App {
             }
             Act::NvgToggle if playing => {
                 let c = &mut self.camera;
-                let now = c.ticks;
-                c.warborn.toggle_nvg(&mut c.player, &mut c.inv, now);
+                let now = c.game.ticks;
+                c.warborn.toggle_nvg(&mut c.game.player, &mut c.game.inv, now);
             }
-            Act::RebToggle if playing => crate::warborn::toggle_reb(&mut self.camera.inv),
+            Act::RebToggle if playing => crate::warborn::toggle_reb(&mut self.camera.game.inv),
             // RackKeyHandler.beginHold → /kgrack：8 格内最近的高级厨具架，打开它的快捷界面
-            Act::KgRack if playing && self.camera.player.mode != GameMode::Spectator => {
+            Act::KgRack if playing && self.camera.game.player.mode != GameMode::Spectator => {
                 let Bind::Key(key) = self.options.bind(Act::KgRack) else { return };
                 let c = &mut self.camera;
-                let at = c.player.pos;
-                match interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut c.lv, |e| e.rack_nearest(at)) {
+                let at = c.game.player.pos;
+                match interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut c.game.lv, |e| e.rack_nearest(at)) {
                     Some(p) => self.open_page(guns::ui::Page::Rack(Box::new(kgrack::Shortcut::new(p, key)))),
                     None => (c.say, c.say_args) = (Some("message.kaleidoscope_grilling.rack_not_found"), Vec::new()),
                 }
@@ -5526,17 +5527,17 @@ impl App {
                     s.wear(true);
                 }
             }
-            Act::DrawBack | Act::DrawBelt | Act::Drop | Act::SwapHands if playing && self.camera.inv.carry.is_some() => {}
+            Act::DrawBack | Act::DrawBelt | Act::Drop | Act::SwapHands if playing && self.camera.game.inv.carry.is_some() => {}
             Act::DrawBack | Act::DrawBelt if playing => {
                 let c = &mut self.camera;
-                if !c.guns.holster(&mut c.inv, if a == Act::DrawBack { curio::BACK } else { curio::BELT })
+                if !c.guns.holster(&mut c.game.inv, if a == Act::DrawBack { curio::BACK } else { curio::BELT })
                     && let Some(g) = &mut self.gui
                 {
                     g.message = (g.tr("curios.full"), 60);
                 }
             }
             Act::Attachments if playing => {
-                if self.camera.inv.selected_stack().is_some_and(|s| guns::ui::stands(&s)) {
+                if self.camera.game.inv.selected_stack().is_some_and(|s| guns::ui::stands(&s)) {
                     self.open_page(guns::ui::Page::Parts(guns::ui::Parts::new()));
                 }
             }
@@ -5545,7 +5546,7 @@ impl App {
                 let n = if self.ctrl { u8::MAX } else { 1 };
                 // 丢出事件（mod-interaction-events D7）在 hooks::toss 里
                 let c = &mut self.camera;
-                if hooks::drop_held(&mut self.fx.world, &mut c.lv, &WorldEdit(&mut self.streamer, &self.lod), &c.player, &mut c.inv, n) {
+                if hooks::drop_held(&mut self.fx.world, &mut c.game.lv, &WorldEdit(&mut self.streamer, &self.lod), &c.game.player, &mut c.game.inv, n) {
                     c.hands.swing.start();
                 }
             }
@@ -5554,8 +5555,8 @@ impl App {
                 let c = &mut self.camera;
                 if c.guns.operable().is_some() {
                     c.guns.press(guns::Press::Swap);
-                } else if guns::off_ok(c.inv.selected_stack()) {
-                    std::mem::swap(&mut c.inv.items[c.inv.selected], &mut c.inv.offhand);
+                } else if guns::off_ok(c.game.inv.selected_stack()) {
+                    std::mem::swap(&mut c.game.inv.items[c.game.inv.selected], &mut c.game.inv.offhand);
                 }
             }
             Act::Occlusion => self.occlusion = !self.occlusion,
@@ -5568,7 +5569,7 @@ impl App {
             }
             Act::Map => {
                 // 沉浸原油的“镜像投影”默认也是 M：拿着选好多方块的投影仪时按 M 是镜像，不开地图
-                if let Some(k) = projector::flip(&mut self.camera.inv) {
+                if let Some(k) = projector::flip(&mut self.camera.game.inv) {
                     (self.camera.say, self.camera.say_args) = (Some(k), Vec::new());
                 } else {
                     self.open_map();
@@ -5576,7 +5577,7 @@ impl App {
             }
             // 拿着枪的时候 B 是切换射击模式
             Act::NewPoint if self.camera.guns.main.is_none() => {
-                let pos = self.camera.player.pos.floor().as_ivec3().to_array();
+                let pos = self.camera.game.player.pos.floor().as_ivec3().to_array();
                 if self.open_map().is_some() {
                     self.map.new_point(pos);
                     self.update_cursor();
@@ -5628,7 +5629,7 @@ impl App {
             Act::Stats => self.show_fps = !self.show_fps,
             _ => {
                 if let Some(n) = a.hotbar() {
-                    self.camera.guns.select(&mut self.camera.inv, n);
+                    self.camera.guns.select(&mut self.camera.game.inv, n);
                 }
             }
         }
@@ -5666,11 +5667,11 @@ impl App {
 
     /// 打开物品栏（生存 InventoryScreen / 创造 CreativeModeInventoryScreen），放开鼠标。
     fn open_inventory(&mut self) {
-        if self.camera.inv.carry.is_some() {
+        if self.camera.game.inv.carry.is_some() {
             return; // 抱着东西开不了背包（Carry On 关掉容器界面）
         }
         let Some(g) = self.gui.as_mut() else { return };
-        let mode = self.camera.player.mode;
+        let mode = self.camera.game.player.mode;
         if mode == GameMode::Spectator {
             return;
         }
@@ -5702,14 +5703,14 @@ impl App {
             use home::page::{HomePage, Name, Paint};
             let page = match m {
                 sim::uses::Menu::Computer(p) => Some(HomePage::Computer(home::computer::Computer::new(p))),
-                sim::uses::Menu::Cc(p, cid) => Some(HomePage::Cc(Box::new(home::cc::CcPage::new(p, cid, false, self.camera.lv.cc().host.clone())))),
+                sim::uses::Menu::Cc(p, cid) => Some(HomePage::Cc(Box::new(home::cc::CcPage::new(p, cid, false, self.camera.game.lv.cc().host.clone())))),
                 sim::uses::Menu::Paint(p) => Some(HomePage::Paint(Paint::new(p))),
                 sim::uses::Menu::Name(p) => Some(HomePage::Name(Name::new(p, id))),
-                sim::uses::Menu::Config(p) if home::mif::MifGui::fits(id) => Some(HomePage::IeMif(home::mif::MifGui::new(p, &self.camera.lv))),
-                sim::uses::Menu::Config(p) => Some(HomePage::IeRs(home::iecfg::RsConfig::new(p, id, &self.camera.lv))),
+                sim::uses::Menu::Config(p) if home::mif::MifGui::fits(id) => Some(HomePage::IeMif(home::mif::MifGui::new(p, &self.camera.game.lv))),
+                sim::uses::Menu::Config(p) => Some(HomePage::IeRs(home::iecfg::RsConfig::new(p, id, &self.camera.game.lv))),
                 sim::uses::Menu::Text(p) => {
                     let w = WorldView(&self.streamer);
-                    Some(HomePage::Text(home::text::TextPage::new(p, &self.camera.lv, &|q| sim::Blocks::block(&w, q.x, q.y, q.z))))
+                    Some(HomePage::Text(home::text::TextPage::new(p, &self.camera.game.lv, &|q| sim::Blocks::block(&w, q.x, q.y, q.z))))
                 }
                 _ => None,
             };
@@ -5718,12 +5719,12 @@ impl App {
             }
         }
         if let sim::uses::Menu::Sign(p, back) = m {
-            let s = self.camera.lv.entities.get(&p).and_then(|b| b.sign.as_deref());
+            let s = self.camera.game.lv.entities.get(&p).and_then(|b| b.sign.as_deref());
             g.sign = Some(gui::sign::SignEdit::new(p, back, id, s));
         } else {
-            let Some(sc) = gui::screen::Screen::try_block(m, id, &self.camera.lv, g.size, &self.options.recipe_book) else { return };
+            let Some(sc) = gui::screen::Screen::try_block(m, id, &self.camera.game.lv, g.size, &self.options.recipe_book) else { return };
             g.screen = Some(sc);
-            interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| e.view(&m, true));
+            interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| e.view(&m, true));
         }
         self.camera.release_all();
         self.set_grab(false);
@@ -5747,16 +5748,16 @@ impl App {
         let Some(g) = self.gui.as_mut() else { return };
         let c = &mut self.camera;
         let Some(s) = (match slot {
-            Some(i) => c.inv.items[i],
-            None => c.inv.offhand,
+            Some(i) => c.game.inv.items[i],
+            None => c.game.inv.offhand,
         }) else {
             return;
         };
         let Some(id) = world::id_of("toolbox_block") else { return };
-        let items = sim::tech::toolbox::contents(&c.lv.packs, &s);
-        c.lv.entities.insert(sim::tech::toolbox::HAND, sim::level::BlockEntity { items, title: s.title, ..Default::default() });
-        let mut sc = gui::screen::Screen::block(sim::uses::Menu::Device(sim::tech::toolbox::HAND), id, &c.lv, g.size, &self.options.recipe_book);
-        sc.held = Some(c.inv.selected);
+        let items = sim::tech::toolbox::contents(&c.game.lv.packs, &s);
+        c.game.lv.entities.insert(sim::tech::toolbox::HAND, sim::level::BlockEntity { items, title: s.title, ..Default::default() });
+        let mut sc = gui::screen::Screen::block(sim::uses::Menu::Device(sim::tech::toolbox::HAND), id, &c.game.lv, g.size, &self.options.recipe_book);
+        sc.held = Some(c.game.inv.selected);
         self.toolbox_hand = slot;
         g.screen = Some(sc);
         self.camera.release_all();
@@ -5773,30 +5774,30 @@ impl App {
 
     fn open_backpack(&mut self, at: backpack::Where) {
         let c = &mut self.camera;
-        let Some(mut s) = at.get(&c.inv).or_else(|| match at {
-            backpack::Where::Block(p) => c.lv.backpack_block(p),
+        let Some(mut s) = at.get(&c.game.inv).or_else(|| match at {
+            backpack::Where::Block(p) => c.game.lv.backpack_block(p),
             _ => None,
         }) else {
             return;
         };
-        let Some(pack) = c.lv.pack_of(&mut s) else { return };
+        let Some(pack) = c.game.lv.pack_of(&mut s) else { return };
         match at {
             backpack::Where::Block(p) => {
-                if let Some(e) = c.lv.entities.get_mut(&p) {
+                if let Some(e) = c.game.lv.entities.get_mut(&p) {
                     e.items = vec![Some(s)];
                 }
             }
             w => {
-                if let Some(slot) = w.slot(&mut c.inv) {
+                if let Some(slot) = w.slot(&mut c.game.inv) {
                     *slot = Some(s);
                 }
             }
         }
-        backpack::tabs::prepare(&mut c.lv, pack);
+        backpack::tabs::prepare(&mut c.game.lv, pack);
         let Some(g) = self.gui.as_ref() else { return };
         let title = g.stack_name(&s);
-        let creative = c.player.mode == GameMode::Creative;
-        let screen = backpack::screen::Screen::new(at, pack, s.id, title, creative, &c.lv);
+        let creative = c.game.player.mode == GameMode::Creative;
+        let screen = backpack::screen::Screen::new(at, pack, s.id, title, creative, &c.game.lv);
         self.open_page(guns::ui::Page::Pack(Box::new(screen)));
     }
 
@@ -5804,9 +5805,9 @@ impl App {
         let Some(mut p) = self.gui.as_mut().and_then(|g| g.page.take()) else { return };
         let mut out = Vec::new();
         if let guns::ui::Page::Pack(s) = &mut p {
-            s.close(&mut self.camera.lv, &mut self.camera.inv, &mut out);
+            s.close(&mut self.camera.game.lv, &mut self.camera.game.inv, &mut out);
         }
-        p.close(&mut self.camera.inv, &mut out);
+        p.close(&mut self.camera.game.inv, &mut out);
         if let guns::ui::Page::Home(h) = &mut p
             && let home::page::HomePage::Cc(c) = &mut **h
         {
@@ -5833,16 +5834,16 @@ impl App {
         };
         let mut out = Vec::new();
         if let guns::ui::Page::Pack(s) = &mut p {
-            s.frame(&c.inv, &mut c.lv, &mut out);
+            s.frame(&c.game.inv, &mut c.game.lv, &mut out);
         }
         if let guns::ui::Page::Rack(r) = &mut p {
             let q = r.pos;
             let here = sim::level::kind(sim::Blocks::block(&WorldView(&self.streamer), q.x, q.y, q.z)) == sim::level::Kind::KgRack;
-            if !r.frame(&c.inv, &c.lv, here && (q.as_dvec3() + 0.5).distance_squared(c.player.pos) <= 64.0, dt) {
+            if !r.frame(&c.game.inv, &c.game.lv, here && (q.as_dvec3() + 0.5).distance_squared(c.game.player.pos) <= 64.0, dt) {
                 out.push(guns::ui::Out::Close);
             }
         }
-        p.frame(&mut c.inv, c.guns.now, dt, at, &mut out);
+        p.frame(&mut c.game.inv, c.guns.now, dt, at, &mut out);
         if let (guns::ui::Page::Build(b), Some(g)) = (&mut p, self.gui.as_ref())
             && b.frame(g, dt, &mut out)
         {
@@ -5850,7 +5851,7 @@ impl App {
         }
         if let guns::ui::Page::Home(h) = &mut p {
             let w = WorldView(&self.streamer);
-            h.frame(&c.lv, &|p| sim::Blocks::block(&w, p.x, p.y, p.z), self.time.ticks, dt, &mut out);
+            h.frame(&c.game.lv, &|p| sim::Blocks::block(&w, p.x, p.y, p.z), self.time.ticks, dt, &mut out);
         }
         if let Some(g) = self.gui.as_mut() {
             g.page = Some(p);
@@ -5866,7 +5867,7 @@ impl App {
                 Out::Sound(n) => self.fx.sounds.play(options::SND_PLAYER, n, None, 1.0, 1.0),
                 Out::Throw(s) => {
                     let c = &mut self.camera;
-                    hooks::toss(&mut self.fx.world, &mut c.lv, &WorldEdit(&mut self.streamer, &self.lod), &c.player, &c.inv, s);
+                    hooks::toss(&mut self.fx.world, &mut c.game.lv, &WorldEdit(&mut self.streamer, &self.lod), &c.game.player, &c.game.inv, s);
                 }
                 Out::Spill(p, s) => self.fx.world.spawn_item(p.as_dvec3() + glam::DVec3::new(0.5, 1.25, 0.5), glam::DVec3::ZERO, s, 10),
                 Out::Craft(p, on) => {
@@ -5901,9 +5902,9 @@ impl App {
         }
         let sender = self.gui.as_ref().map_or(String::new(), |g| g.tr("entity.minecraft.player"));
         let c = &mut self.camera;
-        let inv = &mut c.inv;
+        let inv = &mut c.game.inv;
         let mut say = None;
-        let r = interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut c.lv, |e| {
+        let r = interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut c.game.lv, |e| {
             match d {
                 Do::RackDeposit(p) => {
                     if !e.rack_deposit(p, &mut inv.items, &mut inv.rack) {
@@ -5912,7 +5913,7 @@ impl App {
                 }
                 Do::RackForget(p, k) => e.rack_forget(p, k),
                 Do::RackSwap(p, k) => {
-                    if !e.rack_swap(p, k, &mut inv.items, inv.selected, &mut inv.rack, c.player.pos) {
+                    if !e.rack_swap(p, k, &mut inv.items, inv.selected, &mut inv.rack, c.game.player.pos) {
                         say = Some("message.kaleidoscope_grilling.rack_swap_failed");
                     }
                 }
@@ -5920,7 +5921,7 @@ impl App {
                 Do::Pick(p, r) => e.pick_recipe(p, r),
                 Do::Alone(p) => e.toggle_alone(p),
                 Do::Name(p, s) => e.name_home(p, &s),
-                Do::Text(p, s, a) => e.write_text(p, &s, a, c.player.pos),
+                Do::Text(p, s, a) => e.write_text(p, &s, a, c.game.player.pos),
                 Do::IeRs(p, s, t) => e.ie_configure_rs(p, s, t),
                 Do::IeMif(p, i, c) => e.mif_config(p, i, c.map(sim::tech::mif::Config::unpack)),
                 Do::IeMifInput(p, c) => e.mif_input_color(p, c),
@@ -5962,7 +5963,7 @@ impl App {
                             for r in spill {
                                 let left = inv.add(r, false);
                                 if let Some(r) = r.with(left) {
-                                    e.lv.events.push(sim::level::Event::Pop { pos: c.player.pos.floor().as_ivec3(), stack: r });
+                                    e.lv.events.push(sim::level::Event::Pop { pos: c.game.player.pos.floor().as_ivec3(), stack: r });
                                 }
                             }
                         } else {
@@ -5974,7 +5975,7 @@ impl App {
                                 for r in spill {
                                     let left = inv.add(r, false);
                                     if let Some(r) = r.with(left) {
-                                        e.lv.events.push(sim::level::Event::Pop { pos: c.player.pos.floor().as_ivec3(), stack: r });
+                                        e.lv.events.push(sim::level::Event::Pop { pos: c.game.player.pos.floor().as_ivec3(), stack: r });
                                     }
                                 }
                             }
@@ -6087,7 +6088,7 @@ impl App {
                         };
                         let shut = !k.repeat && (acts.contains(&Act::Inventory) || acts.contains(&Act::PackOpen));
                         if let Some(key) = slot_key.filter(|_| !shut) {
-                            s.key_slot(g, &mut self.camera.lv, &mut self.camera.inv, key, self.ctrl, &mut out);
+                            s.key_slot(g, &mut self.camera.game.lv, &mut self.camera.game.inv, key, self.ctrl, &mut out);
                         }
                         g.page = Some(page);
                         self.page_out(out);
@@ -6117,9 +6118,9 @@ impl App {
             let es = &mut self.egui_state;
             let paste = &mut || es.as_mut().and_then(|s| s.clipboard_text());
             if let Page::Pack(s) = &mut page {
-                s.input(g, &mut self.camera.inv, &mut self.camera.lv, e, paste, &mut out);
+                s.input(g, &mut self.camera.game.inv, &mut self.camera.game.lv, e, paste, &mut out);
             }
-            page.input(g, &mut self.camera.inv, e, self.camera.guns.now, paste, &mut out);
+            page.input(g, &mut self.camera.game.inv, e, self.camera.guns.now, paste, &mut out);
         }
         g.page = Some(page);
         self.page_out(out);
@@ -6127,7 +6128,7 @@ impl App {
             self.close_page();
         }
         if let Some(k) = pack_toggle
-            && let Some((key, s)) = backpack::toggle(&self.camera.inv, &mut self.camera.lv, k)
+            && let Some((key, s)) = backpack::toggle(&self.camera.game.inv, &mut self.camera.game.lv, k)
             && let Some(g) = self.gui.as_mut()
         {
             let name = g.stack_name(&s);
@@ -6140,7 +6141,7 @@ impl App {
     fn check_screen(&mut self) {
         let Some(g) = self.gui.as_ref() else { return };
         if let Some(guns::ui::Page::Print(q)) = &g.page {
-            if (q.pos.as_dvec3() + 0.5).distance(self.camera.player.pos) > 8.0 {
+            if (q.pos.as_dvec3() + 0.5).distance(self.camera.game.player.pos) > 8.0 {
                 self.close_page();
             }
             return;
@@ -6150,7 +6151,7 @@ impl App {
             && let home::page::HomePage::Cc(c) = &**h
             && c.pocket
         {
-            let held = [self.camera.inv.items[self.camera.inv.selected], self.camera.inv.offhand];
+            let held = [self.camera.game.inv.items[self.camera.game.inv.selected], self.camera.game.inv.offhand];
             if !held.iter().flatten().any(|s| s.name() == "system_pocket_computer" && sim::tech::cc::item_state(s).0 == Some(c.id)) {
                 self.close_page();
             }
@@ -6159,7 +6160,7 @@ impl App {
         if let Some(guns::ui::Page::Home(h)) = &g.page {
             let p = h.pos();
             let fits = h.fits(sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z));
-            if !fits || (p.as_dvec3() + 0.5).distance(self.camera.player.pos) > 8.0 {
+            if !fits || (p.as_dvec3() + 0.5).distance(self.camera.game.player.pos) > 8.0 {
                 self.close_page();
             }
             return;
@@ -6186,14 +6187,14 @@ impl App {
             _ if sim::tech::tk(id) == sim::tech::Tk::FluidSorter => true,
             _ => sim::level::slot_count(id) > 0,
         };
-        if !ok || (p.as_dvec3() + 0.5).distance(self.camera.player.pos) > 8.0 {
+        if !ok || (p.as_dvec3() + 0.5).distance(self.camera.game.player.pos) > 8.0 {
             if sign { self.close_sign() } else { self.close_screen() }
         }
     }
 
     /// 死了：关掉开着的界面，打开死亡界面。物品栏在死的那一刻就掉出去了（`hooks::settle_death`，vanilla-parity design.md D3）。
     fn check_death(&mut self) {
-        let Some(key) = self.camera.player.vitals.dead.clone() else { return };
+        let Some(key) = self.camera.game.player.vitals.dead.clone() else { return };
         if self.gui.as_ref().is_none_or(|g| g.death.is_some()) {
             return;
         }
@@ -6201,7 +6202,7 @@ impl App {
             self.close_map();
         }
         if self.options.map.deaths {
-            self.map.points.died(self.camera.player.pos, self.streamer.height().min_y());
+            self.map.points.died(self.camera.game.player.pos, self.streamer.height().min_y());
         }
         if self.gui.as_ref().is_some_and(|g| g.sign.is_some()) {
             self.close_sign();
@@ -6253,7 +6254,7 @@ impl App {
     /// 写完告示牌。
     fn close_sign(&mut self) {
         if let Some(s) = self.gui.as_mut().and_then(|g| g.sign.take()) {
-            interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| e.write_sign(s.pos, s.back, s.text()));
+            interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| e.write_sign(s.pos, s.back, s.text()));
         }
         self.update_cursor();
         self.set_grab(true);
@@ -6317,7 +6318,7 @@ impl App {
 
     fn sign_input(&mut self, event: &WindowEvent) -> bool {
         let Some(g) = self.gui.as_mut() else { return false };
-        let sleeping = self.camera.sleep.is_some();
+        let sleeping = self.camera.game.sleep.is_some();
         if g.sign.is_none() && !sleeping {
             return false;
         }
@@ -6384,15 +6385,15 @@ impl App {
     fn close_screen(&mut self) {
         let Some(g) = self.gui.as_mut() else { return };
         if let Some(mut sc) = g.screen.take() {
-            sc.close(&mut self.camera.inv);
+            sc.close(&mut self.camera.game.inv);
             if sc.creative {
                 g.creative_tab = sc.tab;
             }
             let books = sc.book.is_some();
             if sc.menu.is_some_and(|m| m.pos() == sim::tech::toolbox::HAND) {
-                self.camera.lv.entities.remove(&sim::tech::toolbox::HAND);
+                self.camera.game.lv.entities.remove(&sim::tech::toolbox::HAND);
             } else if let Some(m) = sc.menu.filter(|m| m.pos() != essentials::HERE) {
-                interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| e.view(&m, false));
+                interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| e.view(&m, false));
             }
             let mut dirty = false;
             if let Some(j) = &mut g.jei {
@@ -6425,7 +6426,7 @@ impl App {
                     let r = self.home_do(d);
                     if let Some(p) = rack {
                         let id = sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z);
-                        sc.load(&self.camera.lv, id);
+                        sc.load(&self.camera.game.lv, id);
                     }
                     if let Some(p) = sc.panel.as_mut().filter(|_| mail) {
                         p.answer(r);
@@ -6433,25 +6434,25 @@ impl App {
                 }
                 gui::screen::Action::Throw(st) => {
                     let c = &mut self.camera;
-                    hooks::toss(&mut self.fx.world, &mut c.lv, &WorldEdit(&mut self.streamer, &self.lod), &c.player, &c.inv, st);
+                    hooks::toss(&mut self.fx.world, &mut c.game.lv, &WorldEdit(&mut self.streamer, &self.lod), &c.game.player, &c.game.inv, st);
                 }
                 gui::screen::Action::Click => self.fx.sounds.click(),
                 gui::screen::Action::Sound(n) => self.fx.sounds.play(options::SND_PLAYER, n, None, 0.5, 1.0),
                 gui::screen::Action::Forged(p) if p != essentials::HERE => {
                     // AnvilMenu.onTake：12% 变旧一级
-                    let creative = self.camera.player.mode == GameMode::Creative;
-                    interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| e.wear_anvil(p, creative));
+                    let creative = self.camera.game.player.mode == GameMode::Creative;
+                    interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| e.wear_anvil(p, creative));
                 }
                 gui::screen::Action::Forged(_) => {}
-                gui::screen::Action::HotMerge(r) => sc.hot_merge(&mut self.camera.inv, &mut self.camera.lv, r),
+                gui::screen::Action::HotMerge(r) => sc.hot_merge(&mut self.camera.game.inv, &mut self.camera.game.lv, r),
                 gui::screen::Action::Toolbox(r) => {
-                    if sc.toolbox_add(&mut self.camera.inv, &mut self.camera.lv, r) {
+                    if sc.toolbox_add(&mut self.camera.game.inv, &mut self.camera.game.lv, r) {
                         let pitch = 0.8 + self.fx.world.rng.d() as f32 * 0.4;
                         self.fx.sounds.play(options::SND_PLAYER, "item.bundle.insert", None, 0.8, pitch);
                     }
                 }
                 gui::screen::Action::Lunch(r) => {
-                    sc.lunch(&mut self.camera.inv, &mut self.camera.lv, r);
+                    sc.lunch(&mut self.camera.game.inv, &mut self.camera.game.lv, r);
                     for a in std::mem::take(&mut sc.actions) {
                         if let gui::screen::Action::Sound(n) = a {
                             self.fx.sounds.play(options::SND_PLAYER, n, None, 0.8, 1.0);
@@ -6473,18 +6474,18 @@ impl App {
         let menu = sc.menu.map(|m| m.pos());
         let block = menu.map_or(world::AIR, |p| menu_block(&WorldView(&self.streamer), p));
         if menu.is_some() {
-            sc.load(&self.camera.lv, block);
+            sc.load(&self.camera.game.lv, block);
         }
         if let Some(p) = &mut sc.panel {
             let c = &mut self.camera;
-            interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut c.lv, |e| p.sync(e, &c.inv));
+            interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut c.game.lv, |e| p.sync(e, &c.game.inv));
         }
-        sc.update(g, &self.camera.inv);
+        sc.update(g, &self.camera.game.inv);
         if let Some(b) = &mut sc.book {
             b.hold = self.ctrl;
         }
-        let mode = self.camera.player.mode;
-        let inv = &mut self.camera.inv;
+        let mode = self.camera.game.player.mode;
+        let inv = &mut self.camera.game.inv;
         let mut close = false;
         // JEI 先看：在它的地方、或者配方窗口开着，就归它
         let mut jei = g.jei.take();
@@ -6532,7 +6533,7 @@ impl App {
         g.jei = jei;
         // 鼠标先给模组（容器界面的鼠标事件，mod-client-ui D5），见 gui/modscreen.rs
         use gui::modscreen::{MouseIn, dispatch};
-        let content = modapi::client::ClientContent::of(&self.camera.lv.hooks);
+        let content = modapi::client::ClientContent::of(&self.camera.game.lv.hooks);
         let creative = mode == GameMode::Creative;
         let used = match event {
             _ if mine => {
@@ -6637,19 +6638,19 @@ impl App {
             }
             _ => false,
         };
-        sc.update(g, &self.camera.inv);
+        sc.update(g, &self.camera.game.inv);
         if let Some(b) = &sc.book {
             self.options.recipe_book[b.kind] = [b.open, b.filter];
         }
         if menu.is_some() {
-            let mut changed = sc.store(&mut self.camera.lv, block);
+            let mut changed = sc.store(&mut self.camera.game.lv, block);
             // 手上的工具箱：东西写回那件物品（ComponentItemHandler 直接改物品的 GENERIC_ITEMS）
             if changed.contains(&sim::tech::toolbox::HAND) {
                 changed.retain(|&p| p != sim::tech::toolbox::HAND);
                 toolbox_writeback(&mut self.camera, self.toolbox_hand);
             }
             if !changed.is_empty() {
-                interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| changed.iter().for_each(|&p| e.inventory_changed(p)));
+                interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| changed.iter().for_each(|&p| e.inventory_changed(p)));
             }
         }
         g.screen = Some(sc);
@@ -6890,12 +6891,12 @@ impl ApplicationHandler for App {
                 // 沉浸原油 SneakScrollHandler：潜行时拿着投影仪，滚轮转投影
                 if n != 0.0
                     && self.camera.keys.shift
-                    && let Some(k) = projector::sneak_scroll(&mut self.camera.inv, n as f32)
+                    && let Some(k) = projector::sneak_scroll(&mut self.camera.game.inv, n as f32)
                 {
                     (self.camera.say, self.camera.say_args) = (Some(k), Vec::new());
                     return;
                 }
-                let (inv, guns) = (&mut self.camera.inv, &mut self.camera.guns);
+                let (inv, guns) = (&mut self.camera.game.inv, &mut self.camera.guns);
                 let to = (guns.heading(inv) as i32 - n.signum() as i32 * (n != 0.0) as i32).rem_euclid(9) as usize;
                 guns.select(inv, to);
             }
@@ -7005,11 +7006,11 @@ fn craft_table_move(items: &mut [Option<sim::item::Stack>; 36], storage: &mut [O
 
 /// 手上工具箱界面里的东西写回物品。
 fn toolbox_writeback(c: &mut camera::Controller, hand: Option<usize>) {
-    let items = c.lv.entities.get(&sim::tech::toolbox::HAND).map_or_else(Vec::new, |b| b.items.clone());
-    let tag = c.lv.pack(items);
+    let items = c.game.lv.entities.get(&sim::tech::toolbox::HAND).map_or_else(Vec::new, |b| b.items.clone());
+    let tag = c.game.lv.pack(items);
     let s = match hand {
-        Some(i) => &mut c.inv.items[i],
-        None => &mut c.inv.offhand,
+        Some(i) => &mut c.game.inv.items[i],
+        None => &mut c.game.inv.offhand,
     };
     if let Some(st) = s.as_mut().filter(|x| x.name() == "toolbox") {
         st.tag = tag;

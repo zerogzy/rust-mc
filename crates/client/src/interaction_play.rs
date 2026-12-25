@@ -57,16 +57,16 @@ const DOWN_ON: IVec3 = IVec3::new(0, 63, -2);
 
 /// 玩家站到 `stand`，看向 `target`（原版约定：yaw 0 朝 +z、-90 朝 +x，pitch 正数往下）。
 fn aim(c: &mut Controller, stand: DVec3, target: DVec3) {
-    c.player.pos = stand;
-    c.player.old_pos = stand;
+    c.game.player.pos = stand;
+    c.game.player.old_pos = stand;
     look(c, target);
 }
 
 /// 原地看向 `target`。
 fn look(c: &mut Controller, target: DVec3) {
-    let d = target - (c.player.pos + DVec3::Y * c.player.eye_height_target() as f64);
-    c.player.y_rot = (-d.x).atan2(d.z).to_degrees() as f32;
-    c.player.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
+    let d = target - (c.game.player.pos + DVec3::Y * c.game.player.eye_height_target() as f64);
+    c.game.player.y_rot = (-d.x).atan2(d.z).to_degrees() as f32;
+    c.game.player.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
 }
 
 impl App {
@@ -86,12 +86,12 @@ impl App {
             }
         };
         let c = &mut self.camera;
-        c.player.set_mode(GameMode::Survival);
-        c.player.flying = false;
+        c.game.player.set_mode(GameMode::Survival);
+        c.game.player.flying = false;
         // 通用准备给的东西、地上的掉落都清掉：要空手
-        c.inv.items = [None; 36];
-        c.inv.offhand = None;
-        c.inv.selected = 0;
+        c.game.inv.items = [None; 36];
+        c.game.inv.offhand = None;
+        c.game.inv.selected = 0;
         self.fx.world.items.clear();
         aim(c, DVec3::new(0.5, 64.0, 0.5), DVec3::new(0.5, 64.5, 3.5));
         self.inter_play = Some(Play { what, step: 0, last: u64::MAX, next: 0, sheep: None, shot: false, errors: 0 });
@@ -100,7 +100,7 @@ impl App {
     /// 交互试玩每刻走一步。
     pub(crate) fn interaction_play(&mut self) {
         let Some(mut p) = self.inter_play.take() else { return };
-        let t = self.camera.ticks;
+        let t = self.camera.game.ticks;
         if t != p.last {
             p.last = t;
             if t >= p.next {
@@ -117,7 +117,7 @@ impl App {
     /// 同一个键只按一次）。搬起时看的是 Carry On 的键（mod-client-render D7），解绑了才看潜行。
     fn hold_carry_keys(&mut self, down: bool) {
         let mut binds = vec![self.options.bind(Act::Sneak)];
-        let carry = modapi::client::ClientContent::of(&self.camera.lv.hooks).keys().iter().find(|k| k.name() == "key.carry.desc").map(|k| crate::modkeys::bind_of(&self.options, k));
+        let carry = modapi::client::ClientContent::of(&self.camera.game.lv.hooks).keys().iter().find(|k| k.name() == "key.carry.desc").map(|k| crate::modkeys::bind_of(&self.options, k));
         if let Some(b) = carry
             && b != crate::options::Bind::None
             && !binds.contains(&b)
@@ -161,9 +161,9 @@ impl App {
             (What::Place, 4) => self.type_command("carryon place", true),
             (What::Clear, 4) => self.type_command("carryon clear", true),
             (What::Place | What::Clear, 5) => {
-                let chests: Vec<_> = self.camera.lv.entities.iter().filter(|(_, b)| b.items.first().copied().flatten().is_some_and(|s| s.name() == "cobblestone" && s.count == 3)).map(|(q, _)| *q).collect();
-                println!("交互试玩 {:?} 以后手上{}，装着圆石的箱子在 {chests:?}", p.what, if self.camera.inv.carry.is_some() { "还搬着" } else { "空了" });
-                if self.camera.inv.carry.is_some() || chests.len() != (p.what == What::Place) as usize {
+                let chests: Vec<_> = self.camera.game.lv.entities.iter().filter(|(_, b)| b.items.first().copied().flatten().is_some_and(|s| s.name() == "cobblestone" && s.count == 3)).map(|(q, _)| *q).collect();
+                println!("交互试玩 {:?} 以后手上{}，装着圆石的箱子在 {chests:?}", p.what, if self.camera.game.inv.carry.is_some() { "还搬着" } else { "空了" });
+                if self.camera.game.inv.carry.is_some() || chests.len() != (p.what == What::Place) as usize {
                     eprintln!("交互试玩：指令的结果不对");
                     p.errors += 1;
                 }
@@ -177,7 +177,7 @@ impl App {
                 be.items = vec![None; 27];
                 be.items[0] = sim::item::Stack::named("cobblestone", 3);
                 be.items[5] = sim::item::Stack::named("iron_sword", 1);
-                self.camera.lv.restore(CHEST, sim::level::Kind::Chest, be);
+                self.camera.game.lv.restore(CHEST, sim::level::Kind::Chest, be);
             }
             (What::Carry | What::Place | What::Clear, 1) => {
                 look(&mut self.camera, CHEST.as_dvec3() + DVec3::new(0.5, 0.5, 0.0));
@@ -191,7 +191,7 @@ impl App {
             (What::Carry | What::Place | What::Clear, 3) => {
                 self.hold_carry_keys(false);
                 let c = &mut self.camera;
-                if c.inv.carry.is_none() {
+                if c.game.inv.carry.is_none() {
                     eprintln!("交互试玩：潜行空手右键箱子没搬起来");
                     p.errors += 1;
                 }
@@ -207,14 +207,14 @@ impl App {
                 c.act(Act::Use, false);
             }
             (What::Carry, 6) => {
-                if self.camera.inv.carry.is_some() {
+                if self.camera.game.inv.carry.is_some() {
                     eprintln!("交互试玩：右键没放下");
                     p.errors += 1;
                 }
                 let at = DOWN_ON + IVec3::Y;
                 let id = self.streamer.block(at.x, at.y, at.z).unwrap_or(world::AIR);
                 println!("交互试玩 放下的 {at} 是 {}", r.full_id(id));
-                match self.camera.lv.entities.get(&at) {
+                match self.camera.game.lv.entities.get(&at) {
                     Some(be) => {
                         let items: Vec<String> = be.items.iter().enumerate().filter_map(|(i, s)| s.map(|s| format!("第 {i} 格 {} ×{}", s.name(), s.count))).collect();
                         println!("交互试玩 箱子里 {}", items.join("，"));
@@ -235,17 +235,17 @@ impl App {
             // ---- 打羊 ----
             (What::Hit, 0) => {
                 let c = &mut self.camera;
-                let id = c.mobs.spawn(sim::mob::Kind::Sheep, DVec3::new(0.5, 64.0, 3.0), false, false);
-                if let Some(i) = c.mobs.find(id) {
-                    p.sheep = Some((id, c.mobs.list[i].health, c.mobs.list[i].pos));
+                let id = c.game.mobs.spawn(sim::mob::Kind::Sheep, DVec3::new(0.5, 64.0, 3.0), false, false);
+                if let Some(i) = c.game.mobs.find(id) {
+                    p.sheep = Some((id, c.game.mobs.list[i].health, c.game.mobs.list[i].pos));
                 }
             }
             (What::Hit, 1) => {
                 let c = &mut self.camera;
                 if let Some((id, ..)) = p.sheep
-                    && let Some(i) = c.mobs.find(id)
+                    && let Some(i) = c.game.mobs.find(id)
                 {
-                    let m = &c.mobs.list[i];
+                    let m = &c.game.mobs.list[i];
                     let center = m.pos + DVec3::Y * (m.height() / 2.0);
                     // 打之前重记一次：羊这几刻可能走了两步；玩家站到羊北边 1.5 格再打（攻击够得着 3 格）
                     p.sheep = Some((id, m.health, m.pos));
@@ -257,7 +257,7 @@ impl App {
             }
             (What::Hit, 2) => {
                 let c = &self.camera;
-                match p.sheep.and_then(|(id, hp, pos)| c.mobs.find(id).map(|i| (&c.mobs.list[i], hp, pos))) {
+                match p.sheep.and_then(|(id, hp, pos)| c.game.mobs.find(id).map(|i| (&c.game.mobs.list[i], hp, pos))) {
                     Some((m, hp, pos)) => {
                         println!("交互试玩 羊 打之前 {hp} 血 在 ({:.2},{:.2},{:.2})，现在 {} 血 在 ({:.2},{:.2},{:.2})", pos.x, pos.y, pos.z, m.health, m.pos.x, m.pos.y, m.pos.z);
                         if m.health >= hp {
@@ -279,12 +279,12 @@ impl App {
             // ---- 丢和捡 ----
             (What::Toss, 0) => {
                 let c = &mut self.camera;
-                c.inv.items[0] = sim::item::Stack::named("cobblestone", 5);
+                c.game.inv.items[0] = sim::item::Stack::named("cobblestone", 5);
                 look(c, DVec3::new(0.5, 64.0, 4.5));
             }
             (What::Toss, 1) => {
                 self.do_act(Act::Drop);
-                let n = self.camera.inv.items[0].map_or(0, |s| s.count);
+                let n = self.camera.game.inv.items[0].map_or(0, |s| s.count);
                 println!("交互试玩 丢完主手剩 {n} 个，地上 {} 个掉落物", self.fx.world.items.len());
                 if n != 4 || self.fx.world.items.is_empty() {
                     eprintln!("交互试玩：丢弃键没丢出 1 个");
@@ -298,7 +298,7 @@ impl App {
                 if let Some(it) = self.fx.world.items.first() {
                     let target = it.pos;
                     look(c, target);
-                    c.player.x_rot = 0.0;
+                    c.game.player.x_rot = 0.0;
                 }
                 c.act(Act::Forward, true);
             }
@@ -306,7 +306,7 @@ impl App {
                 self.camera.act(Act::Forward, false);
             }
             (What::Toss, 8) => {
-                let n: u32 = self.camera.inv.items.iter().flatten().filter(|s| s.name() == "cobblestone").map(|s| s.count as u32).sum();
+                let n: u32 = self.camera.game.inv.items.iter().flatten().filter(|s| s.name() == "cobblestone").map(|s| s.count as u32).sum();
                 println!("交互试玩 走过去以后物品栏里 {n} 个圆石，地上 {} 个掉落物", self.fx.world.items.iter().filter(|it| it.picked.is_none()).count());
                 if n != 5 {
                     eprintln!("交互试玩：没捡回来");

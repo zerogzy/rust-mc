@@ -253,19 +253,19 @@ const JOIN_TICK: u64 = 1005;
 /// 生存模式的 `Controller` 站在 (0.5,64,0.5)，装上这套事件总线，物品栏各格清空。
 fn controller(h: &Arc<Hooks>) -> crate::camera::Controller {
     let mut c = crate::camera::Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-    c.lv.set_hooks(h.clone());
-    c.inv.items = [None; 36];
-    c.inv.armor = [None; 4];
-    c.inv.offhand = None;
-    c.inv.carried = None;
-    c.inv.craft = [None; 9];
+    c.game.lv.set_hooks(h.clone());
+    c.game.inv.items = [None; 36];
+    c.game.inv.armor = [None; 4];
+    c.game.inv.offhand = None;
+    c.game.inv.carried = None;
+    c.game.inv.craft = [None; 9];
     c
 }
 
 /// 对 `Controller` 走一刻玩家每刻事件（client 每刻的真实路径，交出的命令当场执行），之后把 `lv.events` 挪进 `log`。
 fn ctl_tick(c: &mut crate::camera::Controller, w: &mut Flat, n: u64, log: &mut Vec<Event>) {
-    hooks::player_tick(n, &mut c.player, &mut c.inv, w, &mut c.lv, &mut c.interact.note);
-    log.extend(c.lv.events.drain(..));
+    hooks::player_tick(n, &mut c.game.player, &mut c.game.inv, w, &mut c.game.lv, &mut c.interact.note);
+    log.extend(c.game.lv.events.drain(..));
 }
 
 // incontrol-rules / 玩家效果规则按每个玩家的刻数看 / 睡着时照常给
@@ -276,12 +276,12 @@ fn effects_while_asleep() {
         let mut c = controller(&h);
         let mut w = Flat::default();
         let mut log = Vec::new();
-        c.player.vitals.asleep = true;
+        c.game.player.vitals.asleep = true;
         for n in JOIN_TICK..JOIN_TICK + 40 {
             ctl_tick(&mut c, &mut w, n, &mut log);
         }
-        assert!(c.player.vitals.asleep, "前提：这 40 刻里玩家一直睡着");
-        assert_eq!(diamonds(&c.inv), 2, "物品栏里应多了 2 个钻石：{:?}", inv_contents(&c.inv));
+        assert!(c.game.player.vitals.asleep, "前提：这 40 刻里玩家一直睡着");
+        assert_eq!(diamonds(&c.game.inv), 2, "物品栏里应多了 2 个钻石：{:?}", inv_contents(&c.game.inv));
     });
 }
 
@@ -293,17 +293,17 @@ fn effects_while_dead_gone_after_respawn() {
         let mut c = controller(&h);
         let mut w = Flat::default();
         let mut log = Vec::new();
-        c.player.hurt(sim::vitals::Cause::Magic, f32::MAX);
-        assert!(!c.player.alive(), "前提：玩家进世界以后马上死亡");
+        c.game.player.hurt(sim::vitals::Cause::Magic, f32::MAX);
+        assert!(!c.game.player.alive(), "前提：玩家进世界以后马上死亡");
         for n in JOIN_TICK..JOIN_TICK + 40 {
             ctl_tick(&mut c, &mut w, n, &mut log);
         }
-        assert!(!c.player.alive(), "前提：这 40 刻里玩家一直死着");
-        assert_eq!(diamonds(&c.inv), 2, "重生前物品栏里应有 2 个钻石：{:?}", inv_contents(&c.inv));
+        assert!(!c.game.player.alive(), "前提：这 40 刻里玩家一直死着");
+        assert_eq!(diamonds(&c.game.inv), 2, "重生前物品栏里应有 2 个钻石：{:?}", inv_contents(&c.game.inv));
         c.respawn();
-        log.extend(c.lv.events.drain(..));
-        assert!(c.player.alive(), "前提：重生后玩家活着");
-        assert!(inv_contents(&c.inv).is_empty(), "重生后物品栏应是空的：{:?}", inv_contents(&c.inv));
+        log.extend(c.game.lv.events.drain(..));
+        assert!(c.game.player.alive(), "前提：重生后玩家活着");
+        assert!(inv_contents(&c.game.inv).is_empty(), "重生后物品栏应是空的：{:?}", inv_contents(&c.game.inv));
         assert_eq!(on_ground(&log, "diamond"), 0, "地上不应有钻石：{log:?}");
     });
 }
@@ -321,26 +321,26 @@ fn effects_count_continues_after_respawn() {
             ctl_tick(&mut c, &mut w, n, &mut log);
             n += 1;
         }
-        assert!(c.player.alive(), "前提：前 10 刻玩家活着");
-        c.player.hurt(sim::vitals::Cause::Magic, f32::MAX);
-        assert!(!c.player.alive(), "前提：玩家死亡");
+        assert!(c.game.player.alive(), "前提：前 10 刻玩家活着");
+        c.game.player.hurt(sim::vitals::Cause::Magic, f32::MAX);
+        assert!(!c.game.player.alive(), "前提：玩家死亡");
         for _ in 0..5 {
             ctl_tick(&mut c, &mut w, n, &mut log);
             n += 1;
         }
-        assert!(!c.player.alive(), "前提：这 5 刻里玩家一直死着");
+        assert!(!c.game.player.alive(), "前提：这 5 刻里玩家一直死着");
         c.respawn();
-        log.extend(c.lv.events.drain(..));
-        assert!(c.player.alive(), "前提：重生后玩家活着");
-        assert_eq!(diamonds(&c.inv), 0, "前提：重生后物品栏里没有钻石：{:?}", inv_contents(&c.inv));
+        log.extend(c.game.lv.events.drain(..));
+        assert!(c.game.player.alive(), "前提：重生后玩家活着");
+        assert_eq!(diamonds(&c.game.inv), 0, "前提：重生后物品栏里没有钻石：{:?}", inv_contents(&c.game.inv));
         for k in 1..=5 {
             ctl_tick(&mut c, &mut w, n, &mut log);
             n += 1;
-            let got = diamonds(&c.inv);
+            let got = diamonds(&c.game.inv);
             if k < 5 {
-                assert_eq!(got, 0, "重生后的第 {k} 刻物品栏不应多出钻石：{:?}", inv_contents(&c.inv));
+                assert_eq!(got, 0, "重生后的第 {k} 刻物品栏不应多出钻石：{:?}", inv_contents(&c.game.inv));
             } else {
-                assert_eq!(got, 1, "重生后的第 5 刻物品栏应多了 1 个钻石：{:?}", inv_contents(&c.inv));
+                assert_eq!(got, 1, "重生后的第 5 刻物品栏应多了 1 个钻石：{:?}", inv_contents(&c.game.inv));
             }
         }
     });
@@ -420,12 +420,12 @@ mod reopen {
         fn tick(&mut self, n: u64) -> u32 {
             let o = self.o.as_mut().expect("世界没打开");
             let mut note = None;
-            crate::hooks::player_tick(n, &mut o.camera.player, &mut o.camera.inv, &mut crate::WorldEdit(&mut o.streamer, &o.lod), &mut o.camera.lv, &mut note);
-            diamonds(&o.camera.inv)
+            crate::hooks::player_tick(n, &mut o.camera.game.player, &mut o.camera.game.inv, &mut crate::WorldEdit(&mut o.streamer, &o.lod), &mut o.camera.game.lv, &mut note);
+            diamonds(&o.camera.game.inv)
         }
 
         fn inv(&self) -> &crate::inventory::Inventory {
-            &self.o.as_ref().expect("世界没打开").camera.inv
+            &self.o.as_ref().expect("世界没打开").camera.game.inv
         }
     }
 

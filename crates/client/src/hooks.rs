@@ -328,31 +328,31 @@ mod tests {
     #[test]
     fn spectator_respawn_keeps_inventory() {
         let mut c = crate::camera::Controller::new(glam::DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        c.inv.selected = 4;
-        c.inv.items[2] = Some(diamonds(1));
-        c.inv.armor[1] = Some(diamonds(1));
-        c.player.hurt(sim::vitals::Cause::Magic, f32::MAX);
-        c.player.mode = GameMode::Spectator;
-        settle_death(&c.player, &mut c.inv, &mut c.lv);
+        c.game.inv.selected = 4;
+        c.game.inv.items[2] = Some(diamonds(1));
+        c.game.inv.armor[1] = Some(diamonds(1));
+        c.game.player.hurt(sim::vitals::Cause::Magic, f32::MAX);
+        c.game.player.mode = GameMode::Spectator;
+        settle_death(&c.game.player, &mut c.game.inv, &mut c.game.lv);
         c.respawn();
-        assert!(c.inv.items[2].is_some() && c.inv.armor[1].is_some());
-        assert_eq!(c.inv.selected, 4);
-        assert!(!c.inv.death_dropped);
+        assert!(c.game.inv.items[2].is_some() && c.game.inv.armor[1].is_some());
+        assert_eq!(c.game.inv.selected, 4);
+        assert!(!c.game.inv.death_dropped);
     }
 
     /// 重生：物品栏每一格清空，"掉过了"清掉，选中的格子回到 0（新玩家是新的物品栏；design D3 原来写"不动"，按源码对照改正）。
     #[test]
     fn respawn_clears_inventory() {
         let mut c = crate::camera::Controller::new(glam::DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        c.inv.selected = 4;
-        c.player.hurt(sim::vitals::Cause::Magic, f32::MAX);
-        settle_death(&c.player, &mut c.inv, &mut c.lv);
-        c.inv.items[2] = Some(diamonds(1));
-        c.inv.offhand = Some(diamonds(1));
-        c.inv.carried = Some(diamonds(1));
-        c.inv.craft[1] = Some(diamonds(1));
+        c.game.inv.selected = 4;
+        c.game.player.hurt(sim::vitals::Cause::Magic, f32::MAX);
+        settle_death(&c.game.player, &mut c.game.inv, &mut c.game.lv);
+        c.game.inv.items[2] = Some(diamonds(1));
+        c.game.inv.offhand = Some(diamonds(1));
+        c.game.inv.carried = Some(diamonds(1));
+        c.game.inv.craft[1] = Some(diamonds(1));
         c.respawn();
-        let inv = &c.inv;
+        let inv = &c.game.inv;
         assert!(inv.items.iter().chain(&inv.armor).chain([&inv.offhand, &inv.carried]).chain(&inv.craft).chain(&inv.curios.slots).all(Option::is_none));
         assert!(!inv.death_dropped);
         assert_eq!(inv.selected, 0);

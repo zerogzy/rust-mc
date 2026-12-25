@@ -62,15 +62,15 @@ impl Play {
     fn new(hooks: Arc<Hooks>) -> Self {
         TODO.with(|t| t.borrow_mut().clear());
         let mut c = Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        c.lv.set_hooks(hooks.clone());
-        c.mobs.set_hooks(hooks);
+        c.game.lv.set_hooks(hooks.clone());
+        c.game.mobs.set_hooks(hooks);
         c.place(DVec3::new(0.5, 64.0, 0.5), 0.0, 0.0);
         // 没有资源索引，也不开声卡
         let fx = crate::fx::Fx::new(crate::sound::Sounds::without_device(None));
         let mut g = Self { c, w: Flat::default(), fx };
         g.ticks(3);
-        assert!(g.c.player.on_ground && g.c.player.pos.y == 64.0, "前提：玩家站在地上，实际在 {}", g.c.player.pos);
-        assert_eq!(g.c.player.vitals.health, 20.0, "前提：满血");
+        assert!(g.c.game.player.on_ground && g.c.game.player.pos.y == 64.0, "前提：玩家站在地上，实际在 {}", g.c.game.player.pos);
+        assert_eq!(g.c.game.player.vitals.health, 20.0, "前提：满血");
         g
     }
 
@@ -81,9 +81,9 @@ impl Play {
 
     /// 走一刻。
     fn tick(&mut self) {
-        let n = self.c.ticks;
+        let n = self.c.game.ticks;
         self.c.frame(0.05, 6000.0, &mut self.w, &mut self.fx);
-        assert_eq!(self.c.ticks, n + 1, "前提：一次正好走一刻");
+        assert_eq!(self.c.game.ticks, n + 1, "前提：一次正好走一刻");
     }
 
     fn ticks(&mut self, n: u32) {
@@ -112,17 +112,17 @@ impl Play {
 
     /// 手里拿一个 `name`，抬头看天按住使用键，到手里这一格空了松开。返回时停在吃完的那一刻走完以后。
     fn eat(&mut self, name: &str) {
-        self.c.player.vitals.food = 10;
-        self.c.player.vitals.saturation = 0.0;
-        self.c.player.x_rot = -90.0;
-        let slot = self.c.inv.selected;
-        self.c.inv.items[slot] = Some(stack(name));
+        self.c.game.player.vitals.food = 10;
+        self.c.game.player.vitals.saturation = 0.0;
+        self.c.game.player.x_rot = -90.0;
+        let slot = self.c.game.inv.selected;
+        self.c.game.inv.items[slot] = Some(stack(name));
         assert!(self.c.act(Act::Use, true), "前提：使用键归 Controller 管");
         for _ in 0..80 {
             self.tick();
-            if self.c.inv.items[slot].is_none() {
+            if self.c.game.inv.items[slot].is_none() {
                 self.c.act(Act::Use, false);
-                assert!(self.c.player.vitals.food > 10, "前提：{name} 真的吃下去了");
+                assert!(self.c.game.player.vitals.food > 10, "前提：{name} 真的吃下去了");
                 return;
             }
         }
@@ -497,23 +497,23 @@ fn 客户端重生后玩家命令丢掉() {
     let mut g = Play::issuing();
     g.issue(after());
     g.ticks(9);
-    assert_eq!((on(&g.c.player, Effect::Speed), g.at(p)), (None, AIR), "对照：第 9 刻还没执行");
+    assert_eq!((on(&g.c.game.player, Effect::Speed), g.at(p)), (None, AIR), "对照：第 9 刻还没执行");
     g.tick();
-    assert!(g.c.player.vitals.has(Effect::Speed), "对照：第 10 刻有速度");
+    assert!(g.c.game.player.vitals.has(Effect::Speed), "对照：第 10 刻有速度");
     assert_eq!(g.at(p), gold, "对照：第 10 刻换成金块");
 
     let mut g = Play::issuing();
     g.issue(after());
     g.ticks(4);
-    g.c.player.hurt(Cause::Magic, f32::MAX);
-    assert!(!g.c.player.alive(), "前提：玩家死了");
+    g.c.game.player.hurt(Cause::Magic, f32::MAX);
+    assert!(!g.c.game.player.alive(), "前提：玩家死了");
     g.tick();
     assert_eq!(g.at(p), AIR, "前提：死的时候还没执行");
     g.c.respawn();
     for _ in 0..10 {
         g.tick();
-        assert!(g.c.player.alive(), "前提：重生后活着");
-        assert_eq!(on(&g.c.player, Effect::Speed), None, "重生后的玩家没有速度");
+        assert!(g.c.game.player.alive(), "前提：重生后活着");
+        assert_eq!(on(&g.c.game.player, Effect::Speed), None, "重生后的玩家没有速度");
     }
     assert_eq!(g.at(p), gold, "世界命令照常执行");
 }
@@ -530,12 +530,12 @@ fn 不动方块的爆炸伤生物() {
         let mut g = Play::issuing();
         // 泥土比石头好炸，方块要是会被动到就一定看得出来
         g.fill(IVec3::new(17, 60, -3), IVec3::new(24, 63, 4), block("dirt"));
-        let near = g.c.mobs.spawn(Kind::Cow, DVec3::new(22.5, 64.0, 0.5), false, false);
-        let far = g.c.mobs.spawn(Kind::Cow, DVec3::new(50.5, 64.0, 0.5), false, false);
+        let near = g.c.game.mobs.spawn(Kind::Cow, DVec3::new(22.5, 64.0, 0.5), false, false);
+        let far = g.c.game.mobs.spawn(Kind::Cow, DVec3::new(50.5, 64.0, 0.5), false, false);
         let before: Vec<_> = cells(lo, hi).map(|p| g.at(p)).collect();
         g.issue(vec![Cmd::Explode { pos: boom, power: 4.0, interaction }]);
         let changed = cells(lo, hi).zip(before).filter(|(p, b)| g.at(*p) != *b).count();
-        let hp = |id| g.c.mobs.get(id).expect("刚炸完，牛（或者它的尸体）还在").health;
+        let hp = |id| g.c.game.mobs.get(id).expect("刚炸完，牛（或者它的尸体）还在").health;
         (hp(near), hp(far), changed)
     };
     let (near, far, changed) = run(ExplosionInteraction::None);
@@ -550,9 +550,9 @@ fn 不动方块的爆炸伤生物() {
 #[test]
 fn 炸伤玩家() {
     let mut g = Play::issuing();
-    let pos = g.c.player.pos;
+    let pos = g.c.game.player.pos;
     g.issue(vec![Cmd::Explode { pos, power: 2.0, interaction: ExplosionInteraction::Tnt }]);
-    assert!(g.c.player.vitals.health < 20.0, "生存玩家应掉血，还有 {}", g.c.player.vitals.health);
+    assert!(g.c.game.player.vitals.health < 20.0, "生存玩家应掉血，还有 {}", g.c.game.player.vitals.health);
 }
 
 // ---------------- Spooky Foods 吃完后的其余分支 ----------------
@@ -571,11 +571,11 @@ fn 苦力怕蛋糕炸不伤自己() {
         let dirt = block("dirt");
         g.fill(lo, hi, dirt);
         g.eat("ls_spooky_foods:creeper_cake");
-        assert_eq!(g.c.player.vitals.health, 20.0, "吃完那一刻血量不变");
+        assert_eq!(g.c.game.player.vitals.health, 20.0, "吃完那一刻血量不变");
         // 之后一秒里也不掉（掉进坑里、爆炸晚一刻才结算都算）
         for t in 1..=20 {
             g.tick();
-            assert_eq!(g.c.player.vitals.health, 20.0, "吃完后第 {t} 刻血量不变");
+            assert_eq!(g.c.game.player.vitals.health, 20.0, "吃完后第 {t} 刻血量不变");
         }
         let gone = cells(lo, hi).filter(|p| g.at(*p) != dirt).count();
         assert!(gone > 0, "脚下应有方块被炸掉");
@@ -607,11 +607,11 @@ fn 岩浆曲奇先着火后抗火() {
         g.eat("ls_spooky_foods:magma_cookie");
         for t in 1..80 {
             g.tick();
-            assert_eq!(on(&g.c.player, Effect::FireResistance), None, "第 {t} 刻还没有抗火");
+            assert_eq!(on(&g.c.game.player, Effect::FireResistance), None, "第 {t} 刻还没有抗火");
         }
         g.tick();
         // 加上是 540；加上的同一刻里玩家的效果可能已经走过一次
-        let got = on(&g.c.player, Effect::FireResistance).expect("80 刻后应有抗火");
+        let got = on(&g.c.game.player, Effect::FireResistance).expect("80 刻后应有抗火");
         assert!(matches!(got, (539..=540, 1)), "应是 540 刻等级 1，实际 {got:?}");
     });
 }

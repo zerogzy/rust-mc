@@ -724,20 +724,20 @@ const SPEED: ModDef = ModDef { id: "speedtick", deps: &[], init: speed_each_tick
 /// 生存模式的 `Controller` 站在 (0.5,64,0.5)，装上这组模组的事件总线，物品栏各格清空。
 fn controller(mods: &[&ModDef]) -> crate::camera::Controller {
     let mut c = crate::camera::Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-    c.lv.set_hooks(hooks_of(mods));
-    c.inv.items = [None; 36];
-    c.inv.armor = [None; 4];
-    c.inv.offhand = None;
-    c.inv.carried = None;
-    c.inv.craft = [None; 9];
+    c.game.lv.set_hooks(hooks_of(mods));
+    c.game.inv.items = [None; 36];
+    c.game.inv.armor = [None; 4];
+    c.game.inv.offhand = None;
+    c.game.inv.carried = None;
+    c.game.inv.craft = [None; 9];
     c
 }
 
 /// 对 `Controller` 走一刻玩家每刻事件（client 每刻的真实路径），之后把 `lv.events` 全部挪进 `log`，
 /// 免得别处取走或清掉，整个过程里出现过的世界事件都留在 `log` 里。
 fn ctl_tick(c: &mut crate::camera::Controller, w: &mut Flat, n: u64, log: &mut Vec<Event>) {
-    hooks::player_tick(n, &mut c.player, &mut c.inv, w, &mut c.lv, &mut c.interact.note);
-    log.extend(c.lv.events.drain(..));
+    hooks::player_tick(n, &mut c.game.player, &mut c.game.inv, w, &mut c.game.lv, &mut c.interact.note);
+    log.extend(c.game.lv.events.drain(..));
 }
 
 /// `events` 里撒出去（`Scatter`）的东西：名字 → 总个数。
@@ -777,11 +777,11 @@ fn inv_contents(inv: &Inventory) -> BTreeMap<&'static str, u32> {
 fn die_with_diamonds() -> (crate::camera::Controller, Flat, Vec<Event>) {
     let mut c = controller(&[&KILL_GIVE]);
     let mut w = Flat::default();
-    c.inv.items[0] = Some(stack("diamond", 3));
-    assert!(c.player.alive(), "前提：开始时玩家活着");
-    assert_eq!(inv_contents(&c.inv), BTreeMap::from([("diamond", 3)]), "前提：物品栏里只有 3 个钻石");
+    c.game.inv.items[0] = Some(stack("diamond", 3));
+    assert!(c.game.player.alive(), "前提：开始时玩家活着");
+    assert_eq!(inv_contents(&c.game.inv), BTreeMap::from([("diamond", 3)]), "前提：物品栏里只有 3 个钻石");
     let mut log = Vec::new();
-    c.lv.events.clear();
+    c.game.lv.events.clear();
     ctl_tick(&mut c, &mut w, 1000, &mut log);
     (c, w, log)
 }
@@ -791,10 +791,10 @@ fn die_with_diamonds() -> (crate::camera::Controller, Flat, Vec<Event>) {
 fn death_drops_inventory_at_once() {
     clear_all();
     let (c, _w, log) = die_with_diamonds();
-    assert!(!c.player.alive(), "这一刻结束时玩家应已死");
+    assert!(!c.game.player.alive(), "这一刻结束时玩家应已死");
     assert_eq!(scatters(&log), BTreeMap::from([("diamond", 3)]), "应在玩家周围撒出 3 个钻石，别的不撒");
     assert_eq!(on_ground(&log, "diamond"), 3, "地上的钻石应正好 3 个（不应再以别的方式掉一次）");
-    assert_eq!(inv_contents(&c.inv), BTreeMap::from([("emerald", 1)]), "物品栏里应只有 1 个绿宝石");
+    assert_eq!(inv_contents(&c.game.inv), BTreeMap::from([("emerald", 1)]), "物品栏里应只有 1 个绿宝石");
 }
 
 // mod-events / 死着的玩家照常收到命令 / 死着时给的物品重生后没有了
@@ -802,12 +802,12 @@ fn death_drops_inventory_at_once() {
 fn death_given_items_gone_after_respawn() {
     clear_all();
     let (mut c, _w, mut log) = die_with_diamonds();
-    assert!(!c.player.alive(), "前提：玩家已死");
-    assert_eq!(inv_contents(&c.inv), BTreeMap::from([("emerald", 1)]), "前提：死着时物品栏里有 1 个绿宝石");
+    assert!(!c.game.player.alive(), "前提：玩家已死");
+    assert_eq!(inv_contents(&c.game.inv), BTreeMap::from([("emerald", 1)]), "前提：死着时物品栏里有 1 个绿宝石");
     c.respawn();
-    log.extend(c.lv.events.drain(..));
-    assert!(c.player.alive(), "前提：重生后玩家活着");
-    assert!(inv_contents(&c.inv).is_empty(), "重生后物品栏应是空的：{:?}", inv_contents(&c.inv));
+    log.extend(c.game.lv.events.drain(..));
+    assert!(c.game.player.alive(), "前提：重生后玩家活着");
+    assert!(inv_contents(&c.game.inv).is_empty(), "重生后物品栏应是空的：{:?}", inv_contents(&c.game.inv));
     assert_eq!(on_ground(&log, "emerald"), 0, "整个过程里地上不应有绿宝石");
 }
 
@@ -817,16 +817,16 @@ fn death_effects_gone_after_respawn() {
     clear_all();
     let mut c = controller(&[&SPEED]);
     let mut w = Flat::default();
-    c.player.hurt(sim::vitals::Cause::Magic, f32::MAX);
-    assert!(!c.player.alive(), "前提：玩家已死");
+    c.game.player.hurt(sim::vitals::Cause::Magic, f32::MAX);
+    assert!(!c.game.player.alive(), "前提：玩家已死");
     let mut log = Vec::new();
     ctl_tick(&mut c, &mut w, 1000, &mut log);
-    assert!(!c.player.alive(), "前提：这一刻里玩家一直死着");
-    let speed: Vec<_> = c.player.vitals.effects.iter().filter(|e| e.0 == Effect::Speed).map(|e| (e.1, e.2)).collect();
+    assert!(!c.game.player.alive(), "前提：这一刻里玩家一直死着");
+    let speed: Vec<_> = c.game.player.vitals.effects.iter().filter(|e| e.0 == Effect::Speed).map(|e| (e.1, e.2)).collect();
     assert_eq!(speed, vec![(100, 1)], "前提：死着时处理器交的速度效果应加在玩家身上");
     c.respawn();
-    assert!(c.player.alive(), "前提：重生后玩家活着");
-    assert!(!c.player.vitals.effects.iter().any(|e| e.0 == Effect::Speed), "重生后玩家身上不应有速度效果：{:?}", c.player.vitals.effects);
+    assert!(c.game.player.alive(), "前提：重生后玩家活着");
+    assert!(!c.game.player.vitals.effects.iter().any(|e| e.0 == Effect::Speed), "重生后玩家身上不应有速度效果：{:?}", c.game.player.vitals.effects);
 }
 
 // ---------------- 往玩家物品栏里加物品的命令（openspec 变更 vanilla-parity） ----------------
@@ -1243,7 +1243,7 @@ mod level_events {
             g.close();
             g.reopen();
             assert_eq!(count(LOAD), 3, "第三次打开时世界加载事件应只触发 1 次：{:?}", log());
-            let v = g.opened().camera.lv.attachments.get(k).copied();
+            let v = g.opened().camera.game.lv.attachments.get(k).copied();
             assert_eq!(v, Some(3), "第三次打开以后世界的 rmc_test_a:counter 应是 3");
             g.save();
             g.close();
@@ -1259,7 +1259,7 @@ mod level_events {
         g.create();
         let o = g.opened();
         let mut note = None;
-        crate::hooks::player_tick(1, &mut o.camera.player, &mut o.camera.inv, &mut crate::WorldEdit(&mut o.streamer, &o.lod), &mut o.camera.lv, &mut note);
+        crate::hooks::player_tick(1, &mut o.camera.game.player, &mut o.camera.game.inv, &mut crate::WorldEdit(&mut o.streamer, &o.lod), &mut o.camera.game.lv, &mut note);
         let l = log();
         assert!(l.contains(&TICK), "前提：跑了一刻，玩家每刻事件应已触发：{l:?}");
         assert_eq!(l.first(), Some(&LOAD), "记录的第一项应是世界加载事件：{l:?}");
@@ -1335,15 +1335,15 @@ mod level_events {
             let k = counter(&g.hooks);
             set_key(k);
             g.create();
-            assert_eq!(g.opened().camera.lv.attachments.get(k).copied(), Some(1), "前提：加载事件交的命令应执行，打开后世界的 rmc_test_a:counter 是 1");
+            assert_eq!(g.opened().camera.game.lv.attachments.get(k).copied(), Some(1), "前提：加载事件交的命令应执行，打开后世界的 rmc_test_a:counter 是 1");
             // 和 `Rig::close` 一样调 `session::close`，但留下世界，关闭以后还能看内存里的 Level
             let mut o = g.o.take().expect("世界没打开");
             session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, &g.ents, Info { name: &o.name, seed: o.seed, earth: o.earth, time: o.time, bare: &o.bare });
             assert_eq!(count(UNLOAD), 1, "前提：世界卸载事件应触发 1 次：{:?}", log());
-            assert_eq!(o.camera.lv.attachments.get(k).copied(), Some(1), "卸载事件交的命令不应执行，关闭后世界的 rmc_test_a:counter 应还是 1");
+            assert_eq!(o.camera.game.lv.attachments.get(k).copied(), Some(1), "卸载事件交的命令不应执行，关闭后世界的 rmc_test_a:counter 应还是 1");
             drop(o);
             g.reopen();
-            assert_eq!(g.opened().camera.lv.attachments.get(k).copied(), Some(2), "重新打开：存档里是 1，加载事件再加 1，应是 2");
+            assert_eq!(g.opened().camera.game.lv.attachments.get(k).copied(), Some(2), "重新打开：存档里是 1，加载事件再加 1，应是 2");
         });
     }
 }

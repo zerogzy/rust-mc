@@ -34,7 +34,7 @@ fn tr(key: &str, args: &[String]) -> String {
 fn controller(mods: &[&ModDef]) -> Controller {
     let hooks = build(mods, &Env::default()).unwrap_or_else(|e| panic!("建事件总线应当成功，却报错：{e}"));
     let mut c = Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-    c.lv.set_hooks(Arc::new(hooks));
+    c.game.lv.set_hooks(Arc::new(hooks));
     c
 }
 
@@ -90,7 +90,7 @@ static TIME: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_time };
 #[test]
 fn mod_command_wins_over_vanilla() {
     let (mut c, mut w) = (controller(&[&TIME]), Flat::default());
-    let vanilla = c.cmd.engine.parse("time query time", PermissionLevel::Owners);
+    let vanilla = c.game.cmd.engine.parse("time query time", PermissionLevel::Owners);
     assert!(vanilla.is_ok(), "前提：原版也有 /time");
     MOD_TIME.set(0);
 
@@ -206,19 +206,19 @@ mod saved {
         }
 
         fn score(&mut self, holder: &str, objective: &str) -> Option<i32> {
-            self.camera().cmd.engine.scoreboard.get(holder, objective)
+            self.camera().game.cmd.engine.scoreboard.get(holder, objective)
         }
 
         /// 活着的猪：编号和 x 坐标，按存档的次序。
         fn pigs(&mut self) -> Vec<(u32, f64)> {
-            self.camera().mobs.list.iter().filter(|m| m.alive() && m.kind == pig()).map(|m| (m.id, m.pos.x)).collect()
+            self.camera().game.mobs.list.iter().filter(|m| m.alive() && m.kind == pig()).map(|m| (m.id, m.pos.x)).collect()
         }
 
         /// 排着的函数：(名字, 还剩几刻)。
         fn scheduled(&mut self) -> Vec<(String, i64)> {
             let c = self.camera();
-            let now = c.lv.time as i64;
-            c.cmd.engine.scheduled().into_iter().map(|(id, at)| (id, at as i64 - now)).collect()
+            let now = c.game.lv.time as i64;
+            c.game.cmd.engine.scheduled().into_iter().map(|(id, at)| (id, at as i64 - now)).collect()
         }
     }
 
@@ -246,11 +246,11 @@ mod saved {
         g.write_pack("pack.mcmeta", MCMETA);
         g.write_pack("data/t/function/f.mcfunction", "scoreboard players add n t 1");
         g.create();
-        assert_eq!(g.camera().cmd.engine.functions(), ["t:f"], "前提：数据包的函数载入了");
+        assert_eq!(g.camera().game.cmd.engine.functions(), ["t:f"], "前提：数据包的函数载入了");
 
         // 最前面放一头死了的牛：它不进存档，两头猪读档后的编号就和原来不一样
         let cow = Kind::named("cow").expect("应有牛");
-        let mobs = &mut g.camera().mobs;
+        let mobs = &mut g.camera().game.mobs;
         mobs.spawn(cow, DVec3::new(20.5, 64.0, 0.5), false, false);
         mobs.list[0].death = 1;
         mobs.spawn(pig(), DVec3::new(2.5, 64.0, 0.5), false, false);
@@ -258,7 +258,7 @@ mod saved {
         let before = g.pigs();
         assert_eq!(before.iter().map(|p| p.1).collect::<Vec<_>>(), [2.5, 9.5], "前提：两头猪");
         // 世界时间不是 0：排期还剩几刻要算对
-        g.camera().lv.time = 500;
+        g.camera().game.lv.time = 500;
 
         g.ok("scoreboard objectives add t dummy");
         // 玩家在 x = 0.5，远的是第二头
@@ -285,7 +285,7 @@ mod saved {
         assert_eq!(g.score(&second, "tagged"), Some(1), "第二头猪的标签应还在");
         assert_eq!(g.score(&first, "tagged"), None, "第一头猪没有标签");
         assert_eq!(g.score(&EntityId::Player.scoreboard_name(), "tagged"), None, "玩家没有标签");
-        assert_eq!(g.camera().cmd.engine.storage("x:y").map(|t| t.to_string()).as_deref(), Some("{v:1b}"), "存储应不变");
+        assert_eq!(g.camera().game.cmd.engine.storage("x:y").map(|t| t.to_string()).as_deref(), Some("{v:1b}"), "存储应不变");
         assert_eq!(g.scheduled(), [("t:f".to_string(), 100)], "函数应还排着，还剩 100 刻");
     }
 
@@ -312,8 +312,8 @@ mod saved {
         }
 
         g.reopen();
-        assert_eq!(g.camera().player.pos, DVec3::new(3.5, 90.0, 4.5), "世界应正常打开，玩家在原来的位置");
-        let engine = &g.camera().cmd.engine;
+        assert_eq!(g.camera().game.player.pos, DVec3::new(3.5, 90.0, 4.5), "世界应正常打开，玩家在原来的位置");
+        let engine = &g.camera().game.cmd.engine;
         assert_eq!(engine.scoreboard.objectives().count(), 0, "记分板应是空的");
         assert_eq!(engine.scoreboard.get("a", "t"), None, "记分板应是空的");
         assert!(engine.storage("x:y").is_none(), "没有命令存储");
@@ -342,19 +342,19 @@ mod saved {
             let mut fx = crate::fx::Fx::new(crate::sound::Sounds::without_device(None));
             let start = Instant::now();
             // 玩家脚下的列加载好之前，每帧都不走刻；加载好以后 0.05 秒的一帧正好一刻
-            while g.camera().ticks < 5 {
-                assert!(start.elapsed() < Duration::from_secs(60), "60 秒了还没走完 5 刻，只走了 {}", g.camera().ticks);
+            while g.camera().game.ticks < 5 {
+                assert!(start.elapsed() < Duration::from_secs(60), "60 秒了还没走完 5 刻，只走了 {}", g.camera().game.ticks);
                 let o = g.opened();
-                let was = o.camera.ticks;
+                let was = o.camera.game.ticks;
                 o.streamer.update(o.camera.column(), (0.0, 0.0));
                 // 6000 = 中午
                 o.camera.frame(0.05, 6000.0, &mut crate::WorldEdit(&mut o.streamer, &o.lod), &mut fx);
-                assert!(o.camera.ticks <= was + 1, "前提：一帧最多走一刻");
-                if o.camera.ticks == was {
+                assert!(o.camera.game.ticks <= was + 1, "前提：一帧最多走一刻");
+                if o.camera.game.ticks == was {
                     std::thread::sleep(Duration::from_millis(5));
                 }
             }
-            assert_eq!(g.camera().ticks, 5, "前提：正好走了 5 刻");
+            assert_eq!(g.camera().game.ticks, 5, "前提：正好走了 5 刻");
             assert_eq!(g.score("n", "t"), Some(5), "#minecraft:load 跑一次、#minecraft:tick 每刻跑，n 应是 5");
         });
     }

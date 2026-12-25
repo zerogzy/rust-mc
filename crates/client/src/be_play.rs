@@ -65,20 +65,20 @@ impl App {
         use Step::*;
         let mut errors = 0;
         let c = &mut self.camera;
-        c.player.set_mode(GameMode::Creative);
-        c.player.flying = true;
-        c.inv.items = [None; 36];
-        c.inv.offhand = None;
+        c.game.player.set_mode(GameMode::Creative);
+        c.game.player.flying = true;
+        c.game.inv.items = [None; 36];
+        c.game.inv.offhand = None;
         self.fx.world.items.clear();
         for (i, (n, k)) in [(COUNTER, 16), ("cobblestone", 5), ("iron_axe", 1)].into_iter().enumerate() {
-            c.inv.items[i] = sim::item::Stack::named(n, k);
-            if c.inv.items[i].is_none() {
+            c.game.inv.items[i] = sim::item::Stack::named(n, k);
+            if c.game.inv.items[i].is_none() {
                 eprintln!("柜台试玩：没有物品 {n}（家具模组没装？）");
                 errors += 1;
             }
         }
         if step == "hopper" {
-            c.inv.items[3] = sim::item::Stack::named("hopper", 1);
+            c.game.inv.items[3] = sim::item::Stack::named("hopper", 1);
         }
         let script = match step {
             "place" => vec![Place],
@@ -98,7 +98,7 @@ impl App {
     /// 柜台试玩每刻走一步（见 [`Self::be_play_start`]）。
     pub(crate) fn be_play(&mut self) {
         let Some(mut p) = self.be_play.take() else { return };
-        let t = self.camera.ticks;
+        let t = self.camera.game.ticks;
         if t != p.last {
             p.last = t;
             self.be_play_tick(&mut p, t);
@@ -109,10 +109,10 @@ impl App {
     fn be_play_tick(&mut self, p: &mut BePlay, t: u64) {
         // 玩家站到 `stand`，看向 `target`（原版约定：yaw 0 朝 +z、-90 朝 +x，pitch 正数往下）。
         fn aim(c: &mut crate::Controller, stand: DVec3, target: DVec3) {
-            c.player.pos = stand;
-            let d = target - (stand + DVec3::Y * c.player.eye_height_target() as f64);
-            c.player.y_rot = (-d.x).atan2(d.z).to_degrees() as f32;
-            c.player.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
+            c.game.player.pos = stand;
+            let d = target - (stand + DVec3::Y * c.game.player.eye_height_target() as f64);
+            c.game.player.y_rot = (-d.x).atan2(d.z).to_degrees() as f32;
+            c.game.player.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
         }
         let f = AT.as_dvec3();
         if p.held {
@@ -134,7 +134,7 @@ impl App {
             match s {
                 // 站在南边点下面那格的顶面：玩家面朝北，柜台 facing=north
                 Step::Place => {
-                    c.inv.selected = 0;
+                    c.game.inv.selected = 0;
                     aim(c, f + DVec3::new(0.5, 0.0, 3.0), f + DVec3::new(0.5, -0.01, 0.5));
                     c.act(Act::Use, true);
                     c.act(Act::Use, false);
@@ -150,14 +150,14 @@ impl App {
                     if t < p.since + 5 {
                         return;
                     }
-                    c.inv.selected = 3;
+                    c.game.inv.selected = 3;
                     aim(c, f + DVec3::new(0.5, 0.5, 2.5), f + DVec3::new(0.5, 0.99, 0.5));
                     c.act(Act::Use, true);
                     c.act(Act::Use, false);
                     p.at += 1;
                 }
                 Step::WaitHopper => {
-                    let left = c.lv.entities.get(&TOP).map(|b| b.items.iter().flatten().map(|s| s.count as u32).sum::<u32>());
+                    let left = c.game.lv.entities.get(&TOP).map(|b| b.items.iter().flatten().map(|s| s.count as u32).sum::<u32>());
                     if left == Some(0) {
                         println!("柜台试玩 漏斗搬空了，用了 {} 刻", t - p.since);
                         p.at += 1;
@@ -168,8 +168,8 @@ impl App {
                     }
                 }
                 Step::OpenMenu => {
-                    c.inv.items[1] = sim::item::Stack::named("cobblestone", 5);
-                    let key = modapi::MenuTypes::of(&self.camera.lv.hooks).by_name("mcwfurnitures:example_chest");
+                    c.game.inv.items[1] = sim::item::Stack::named("cobblestone", 5);
+                    let key = modapi::MenuTypes::of(&self.camera.game.lv.hooks).by_name("mcwfurnitures:example_chest");
                     match key {
                         Some(k) => self.open_block(sim::uses::Menu::Mod(AT, k)),
                         None => eprintln!("柜台试玩：没有菜单类型 mcwfurnitures:example_chest"),
@@ -182,7 +182,7 @@ impl App {
                     p.at += 1;
                 }
                 Step::Use(q) => {
-                    c.inv.selected = 8;
+                    c.game.inv.selected = 8;
                     // 漏斗的碰撞是上沿那一圈，瞄高一点
                     let y = if q == TOP { 0.8 } else { 0.5 };
                     aim(c, f + DVec3::new(0.5, 0.0, 2.5), q.as_dvec3() + DVec3::new(0.5, y, 0.95));
@@ -211,7 +211,7 @@ impl App {
                         eprintln!("柜台试玩：界面里找不到物品栏的圆石");
                         p.errors += 1;
                     }
-                    let n: u32 = self.camera.lv.entities.get(&q).map_or(0, |b| b.items.iter().flatten().map(|s| s.count as u32).sum());
+                    let n: u32 = self.camera.game.lv.entities.get(&q).map_or(0, |b| b.items.iter().flatten().map(|s| s.count as u32).sum());
                     println!("柜台试玩 放进去以后方块实体里有 {n} 个物品");
                     p.at += 1;
                 }
@@ -222,9 +222,9 @@ impl App {
                 }
                 Step::Dig => {
                     let c = &mut self.camera;
-                    c.player.set_mode(GameMode::Survival);
-                    c.player.flying = false;
-                    c.inv.selected = 2;
+                    c.game.player.set_mode(GameMode::Survival);
+                    c.game.player.flying = false;
+                    c.game.inv.selected = 2;
                     aim(c, f + DVec3::new(0.5, 0.0, 2.5), f + DVec3::new(0.5, 0.5, 0.95));
                     c.act(Act::Attack, true);
                     p.held = true;
@@ -245,7 +245,7 @@ impl App {
             let r = world::blocks::reg();
             let id = self.streamer.block(AT.x, AT.y, AT.z).unwrap_or(world::AIR);
             println!("柜台试玩 方块 {AT} {} facing={}", r.full_id(id), r.get(id, "facing").unwrap_or("-"));
-            if let Some(b) = self.camera.lv.entities.get(&AT) {
+            if let Some(b) = self.camera.game.lv.entities.get(&AT) {
                 for (i, s) in b.items.iter().enumerate() {
                     if let Some(s) = s {
                         println!("柜台试玩 方块实体 格 {i} {} ×{}", r.full_id(s.id), s.count);
@@ -269,7 +269,7 @@ impl App {
             g.screen = Some(sc);
             return false;
         };
-        let inv = &mut self.camera.inv;
+        let inv = &mut self.camera.game.inv;
         let (w, h) = g.size;
         let (mut lo, mut hi) = ((f32::MAX, f32::MAX), (f32::MIN, f32::MIN));
         let mut y = 0.0;
@@ -292,9 +292,9 @@ impl App {
             sc.mouse_down(g, inv, x, y, 0, true, false);
             sc.mouse_up(g, inv, x, y, 0, true);
             sc.update(g, inv);
-            let changed = sc.store(&mut self.camera.lv, block);
+            let changed = sc.store(&mut self.camera.game.lv, block);
             if !changed.is_empty() {
-                interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.lv, |e| changed.iter().for_each(|&p| e.inventory_changed(p)));
+                interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| changed.iter().for_each(|&p| e.inventory_changed(p)));
             }
         }
         g.screen = Some(sc);

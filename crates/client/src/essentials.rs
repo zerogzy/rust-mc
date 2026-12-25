@@ -124,7 +124,7 @@ pub fn heal(p: &mut sim::player::Player) {
 
 impl crate::App {
     fn chat(&mut self, text: impl Into<String>, color: u32) {
-        let now = self.camera.ticks;
+        let now = self.camera.game.ticks;
         if let Some(g) = self.gui.as_mut() {
             g.chat.add(text, color, now);
         }
@@ -148,14 +148,14 @@ impl crate::App {
     }
 
     fn here(&self) -> Spot {
-        let p = &self.camera.player;
+        let p = &self.camera.game.player;
         Spot { name: String::new(), pos: p.pos.to_array(), yaw: p.y_rot, pitch: p.x_rot }
     }
 
     /// 记一步 /back（FTBEPlayerData.addTeleportHistory）。
     pub fn remember_back(&mut self) {
         let s = self.here();
-        let b = &mut self.camera.ess.back;
+        let b = &mut self.camera.game.ess.back;
         b.push(s);
         if b.len() > BACKS {
             b.remove(0);
@@ -164,23 +164,23 @@ impl crate::App {
 
     /// WarmupCooldownTeleporter.teleport（预热 0 秒）。to = None：落在地面上。
     fn travel(&mut self, kind: usize, x: f64, y: Option<f64>, z: f64, look: Option<(f32, f32)>) -> bool {
-        if let Some(t) = self.camera.ess.last[kind] {
+        if let Some(t) = self.camera.game.ess.last[kind] {
             let left = COOL[kind].saturating_sub(t.elapsed().as_secs());
-            if left > 0 && self.camera.player.mode != GameMode::Creative {
+            if left > 0 && self.camera.game.player.mode != GameMode::Creative {
                 let s = pretty(left);
                 self.ftb("ftbessentials.teleport.on_cooldown", &[&s], WHITE);
                 return false;
             }
         }
-        self.camera.ess.last[kind] = Some(Instant::now());
+        self.camera.game.ess.last[kind] = Some(Instant::now());
         if kind == BACK {
-            self.camera.ess.back.pop();
+            self.camera.game.ess.back.pop();
         } else {
             self.remember_back();
         }
         self.camera.teleport(x, y, z);
         if let Some((yaw, pitch)) = look {
-            let p = &mut self.camera.player;
+            let p = &mut self.camera.game.player;
             (p.y_rot, p.x_rot) = (yaw, pitch);
         }
         true
@@ -196,7 +196,7 @@ impl crate::App {
         if v.is_empty() {
             self.ftb("ftbessentials.none", &[], GRAY_LIST);
         }
-        let at = self.camera.player.pos;
+        let at = self.camera.game.player.pos;
         for s in v {
             let d = ((s.pos[0] - at.x).powi(2) + (s.pos[2] - at.z).powi(2)).sqrt() as i64;
             let line = self.tr_ftb("ftbessentials.home.show_home", &[&s.name, &format!("{d}m")]);
@@ -208,7 +208,7 @@ impl crate::App {
     fn open_here(&mut self, m: sim::uses::Menu, block: &str, label: Option<String>) {
         let Some(g) = self.gui.as_mut() else { return };
         let Some(id) = world::id_of(block) else { return };
-        let mut s = crate::gui::screen::Screen::block(m, id, &self.camera.lv, g.size, &self.options.recipe_book);
+        let mut s = crate::gui::screen::Screen::block(m, id, &self.camera.game.lv, g.size, &self.options.recipe_book);
         if let Some(l) = label {
             s.trash(l);
         }
@@ -239,18 +239,18 @@ impl crate::App {
         let named = |d: &str| if rest.is_empty() { d.to_string() } else { rest.clone() };
         match name {
             // ---------- 传送 ----------
-            "back" => match self.camera.ess.back.last().cloned() {
+            "back" => match self.camera.game.ess.back.last().cloned() {
                 None => self.ftb("ftbessentials.teleport.history_empty", &[], RED),
                 Some(s) => _ = self.go_spot(BACK, &s),
             },
             "spawn" => _ = self.travel(SPAWN, 0.5, None, 0.5, None),
-            "playerspawn" => match self.camera.spawn {
+            "playerspawn" => match self.camera.game.spawn {
                 Some((p, yaw)) => _ = self.travel(SPAWN, p.x as f64 + 0.5, Some(p.y as f64 + 0.6), p.z as f64 + 0.5, Some((yaw, 0.0))),
                 None => _ = self.travel(SPAWN, 0.5, None, 0.5, None),
             },
             "home" => {
                 let n = named("home");
-                match self.camera.ess.homes.iter().find(|h| h.name == n).cloned() {
+                match self.camera.game.ess.homes.iter().find(|h| h.name == n).cloned() {
                     Some(h) => _ = self.go_spot(HOME, &h),
                     None => self.ftb("ftbessentials.home.not_found", &[], WHITE),
                 }
@@ -259,7 +259,7 @@ impl crate::App {
                 let n = named("home");
                 let mut s = self.here();
                 s.name = n.clone();
-                let homes = &mut self.camera.ess.homes;
+                let homes = &mut self.camera.game.ess.homes;
                 match homes.iter().position(|h| h.name == n) {
                     Some(i) => homes[i] = s,
                     None if homes.len() >= HOMES => return self.ftb("ftbessentials.home.too_many", &[], WHITE),
@@ -269,7 +269,7 @@ impl crate::App {
             }
             "delhome" => {
                 let n = named("home");
-                let homes = &mut self.camera.ess.homes;
+                let homes = &mut self.camera.game.ess.homes;
                 let before = homes.len();
                 homes.retain(|h| h.name != n);
                 let key = if homes.len() < before { "ftbessentials.home.deleted" } else { "ftbessentials.home.not_found" };
@@ -278,38 +278,38 @@ impl crate::App {
             "listhomes" => {
                 let you = if self.options.language.starts_with("zh") { "你" } else { "Player" };
                 let t = self.tr_ftb("ftbessentials.home.for_player", &[you]);
-                let v = self.camera.ess.homes.clone();
+                let v = self.camera.game.ess.homes.clone();
                 self.list(&t, v);
             }
             "warp" | "setwarp" | "delwarp" if rest.is_empty() => self.chat(self.tr_ftb("command.unknown.argument", &[]), RED),
-            "warp" => match self.camera.ess.warps.iter().find(|h| h.name == rest).cloned() {
+            "warp" => match self.camera.game.ess.warps.iter().find(|h| h.name == rest).cloned() {
                 Some(h) => _ = self.go_spot(WARP, &h),
                 None => self.ftb("ftbessentials.warp.not_found", &[], WHITE),
             },
             "setwarp" => {
                 let mut s = self.here();
                 s.name = rest.clone();
-                let warps = &mut self.camera.ess.warps;
+                let warps = &mut self.camera.game.ess.warps;
                 warps.retain(|w| w.name != rest);
                 warps.push(s);
                 self.ftb("ftbessentials.warp.set", &[], WHITE);
             }
             "delwarp" => {
-                let warps = &mut self.camera.ess.warps;
+                let warps = &mut self.camera.game.ess.warps;
                 let before = warps.len();
                 warps.retain(|w| w.name != rest);
                 let key = if warps.len() < before { "ftbessentials.warp.deleted" } else { "ftbessentials.warp.not_found" };
                 self.ftb(key, &[], WHITE);
             }
             "listwarps" => {
-                let v = self.camera.ess.warps.clone();
+                let v = self.camera.game.ess.warps.clone();
                 self.list("Warps", v);
             }
             "rtp" => {
                 // 500～25000 格外随便一处，落在地面上（下面是水就找最近的陆地，见 Controller.teleport）
-                if let Some(t) = self.camera.ess.last[RTP]
+                if let Some(t) = self.camera.game.ess.last[RTP]
                     && t.elapsed().as_secs() < COOL[RTP]
-                    && self.camera.player.mode != GameMode::Creative
+                    && self.camera.game.player.mode != GameMode::Creative
                 {
                     let s = pretty(COOL[RTP] - t.elapsed().as_secs());
                     return self.ftb("ftbessentials.teleport.on_cooldown", &[&s], WHITE);
@@ -318,7 +318,7 @@ impl crate::App {
                 let (a, b) = (roll() as f64, roll() as f64);
                 let dist = 500.0 + a * (25000.0 - 500.0);
                 let angle = b * std::f64::consts::TAU;
-                let p = self.camera.player.pos;
+                let p = self.camera.game.player.pos;
                 let (x, z) = ((p.x + angle.cos() * dist).floor(), (p.z + angle.sin() * dist).floor());
                 if self.travel(RTP, x + 0.5, None, z + 0.5, None) {
                     let at = format!(" @ [x {}, z {}]", x as i64, z as i64);
@@ -328,7 +328,7 @@ impl crate::App {
             "jump" => {
                 // 看着的方块上面第一处站得下的地方
                 let w = crate::WorldView(&self.streamer);
-                let p = &self.camera.player;
+                let p = &self.camera.game.player;
                 let eye = p.pos + DVec3::new(0.0, p.eye_height_target() as f64, 0.0);
                 let range = (self.options.render_distance as f64 * 16.0).max(64.0);
                 let Some(h) = sim::collide::pick_block(&w, eye, p.look_vector().as_dvec3(), range) else {
@@ -346,39 +346,39 @@ impl crate::App {
             }
             // ---------- 作弊 ----------
             "feed" => {
-                let v = &mut self.camera.player.vitals;
+                let v = &mut self.camera.game.player.vitals;
                 (v.food, v.saturation) = (20, 20.0);
             }
-            "extinguish" => self.camera.player.vitals.fire = 0,
+            "extinguish" => self.camera.game.player.vitals.fire = 0,
             "fly" => {
-                let e = &mut self.camera.ess;
+                let e = &mut self.camera.game.ess;
                 e.fly = !e.fly;
                 let on = e.fly;
-                let p = &mut self.camera.player;
+                let p = &mut self.camera.game.player;
                 if !on && p.mode == GameMode::Survival {
                     p.flying = false;
                 }
                 self.overlay(if on { "ftbessentials.flight.enabled" } else { "ftbessentials.flight.disabled" });
             }
             "god" => {
-                let e = &mut self.camera.ess;
+                let e = &mut self.camera.game.ess;
                 e.god = !e.god;
                 let on = e.god;
                 self.overlay(if on { "ftbessentials.god_mode.enabled" } else { "ftbessentials.god_mode.disabled" });
             }
             "speed" => {
                 if let Some(n) = args.first().and_then(|s| s.parse::<i32>().ok()) {
-                    self.camera.ess.speed = n.clamp(-100, 2000);
+                    self.camera.game.ess.speed = n.clamp(-100, 2000);
                 }
                 let you = if self.options.language.starts_with("zh") { "你" } else { "Player" };
-                match self.camera.ess.speed {
+                match self.camera.game.ess.speed {
                     0 => self.ftb("ftbessentials.speed_boost.none", &[you], WHITE),
                     n => self.ftb("ftbessentials.speed_boost", &[you, "minecraft:generic.movement_speed", &n.to_string()], WHITE),
                 }
             }
             "hat" => {
                 // 头上那格和手上的对调
-                let inv = &mut self.camera.inv;
+                let inv = &mut self.camera.game.inv;
                 let k = inv.selected;
                 std::mem::swap(&mut inv.items[k], &mut inv.armor[3]);
             }
@@ -398,7 +398,7 @@ impl crate::App {
 
     /// 进世界时发自动发放、还没领过的套件（FTB 在玩家登录时发）。
     pub fn grant_kits(&mut self) {
-        let due: Vec<String> = self.camera.ess.kits.iter().filter(|k| k.auto && !self.camera.ess.taken.iter().any(|t| t.0 == k.name)).map(|k| k.name.clone()).collect();
+        let due: Vec<String> = self.camera.game.ess.kits.iter().filter(|k| k.auto && !self.camera.game.ess.taken.iter().any(|t| t.0 == k.name)).map(|k| k.name.clone()).collect();
         for n in due {
             self.kit(&["give", &n]);
         }
@@ -410,37 +410,37 @@ impl crate::App {
         let find = |e: &Ess| e.kits.iter().position(|k| k.name == name);
         match sub {
             "create_from_player_inv" | "create_from_player_hotbar" if !name.is_empty() => {
-                if find(&self.camera.ess).is_some() {
+                if find(&self.camera.game.ess).is_some() {
                     return self.ftb("ftbessentials.kit.already_exists", &[&name], RED);
                 }
-                let inv = &self.camera.inv;
+                let inv = &self.camera.game.inv;
                 let n = if sub.ends_with("hotbar") { 9 } else { 36 };
                 let items: Vec<_> = inv.items[..n].iter().filter_map(|&s| crate::save::pack(s)).collect();
                 if items.is_empty() {
                     return self.ftb("ftbessentials.kit.no_items", &[], RED);
                 }
                 let cooldown = args.get(2).and_then(|s| seconds(s)).unwrap_or(0);
-                self.camera.ess.kits.push(Kit { name: name.clone(), items, cooldown, auto: false });
+                self.camera.game.ess.kits.push(Kit { name: name.clone(), items, cooldown, auto: false });
                 self.ftb("ftbessentials.kit.created", &[&name], WHITE);
             }
-            "delete" => match find(&self.camera.ess) {
+            "delete" => match find(&self.camera.game.ess) {
                 Some(i) => {
-                    self.camera.ess.kits.remove(i);
+                    self.camera.game.ess.kits.remove(i);
                     self.ftb("ftbessentials.kit.deleted", &[&name], WHITE);
                 }
                 None => self.ftb("ftbessentials.kit.no_such_kit", &[&name], RED),
             },
             "list" => {
-                let n = self.camera.ess.kits.len().to_string();
+                let n = self.camera.game.ess.kits.len().to_string();
                 self.ftb("ftbessentials.kit.count", &[&n], GOLD);
-                let names: Vec<String> = self.camera.ess.kits.iter().map(|k| k.name.clone()).collect();
+                let names: Vec<String> = self.camera.game.ess.kits.iter().map(|k| k.name.clone()).collect();
                 for k in names {
                     self.chat(format!("• {k}"), AQUA);
                 }
             }
             "show" => {
-                let Some(i) = find(&self.camera.ess) else { return self.ftb("ftbessentials.kit.no_such_kit", &[&name], RED) };
-                let k = self.camera.ess.kits[i].clone();
+                let Some(i) = find(&self.camera.game.ess) else { return self.ftb("ftbessentials.kit.no_such_kit", &[&name], RED) };
+                let k = self.camera.game.ess.kits[i].clone();
                 self.ftb("ftbessentials.kit_name", &[&k.name], GOLD);
                 match k.cooldown {
                     -1 => self.ftb("ftbessentials.kit.one_time", &[], WHITE),
@@ -458,28 +458,28 @@ impl crate::App {
                 }
             }
             "cooldown" => {
-                let Some(i) = find(&self.camera.ess) else { return self.ftb("ftbessentials.kit.no_such_kit", &[&name], RED) };
+                let Some(i) = find(&self.camera.game.ess) else { return self.ftb("ftbessentials.kit.no_such_kit", &[&name], RED) };
                 let Some(c) = args.get(2).and_then(|s| if *s == "-1" { Some(-1) } else { seconds(s) }) else {
                     return self.ftb("ftbessentials.duration.expected_format", &[], RED);
                 };
-                self.camera.ess.kits[i].cooldown = c;
+                self.camera.game.ess.kits[i].cooldown = c;
                 self.ftb("ftbessentials.kit.cooldown_modified", &[&name, &c.to_string()], WHITE);
             }
             "set_autogrant" => {
-                let Some(i) = find(&self.camera.ess) else { return self.ftb("ftbessentials.kit.no_such_kit", &[&name], RED) };
+                let Some(i) = find(&self.camera.game.ess) else { return self.ftb("ftbessentials.kit.no_such_kit", &[&name], RED) };
                 let on = args.get(2).is_none_or(|s| *s == "true");
-                self.camera.ess.kits[i].auto = on;
+                self.camera.game.ess.kits[i].auto = on;
                 self.ftb("ftbessentials.kit.autogrant_modified", &[&name, &on.to_string()], WHITE);
             }
             "give" => {
                 // /kit give [@s] <名字>
                 let name = args.iter().skip(1).find(|s| !s.starts_with('@')).map(|s| s.to_string()).unwrap_or_default();
-                let Some(i) = self.camera.ess.kits.iter().position(|k| k.name == name) else {
+                let Some(i) = self.camera.game.ess.kits.iter().position(|k| k.name == name) else {
                     return self.ftb("ftbessentials.kit.no_such_kit", &[&name], RED);
                 };
-                let k = self.camera.ess.kits[i].clone();
+                let k = self.camera.game.ess.kits[i].clone();
                 let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-                if let Some(&(_, t)) = self.camera.ess.taken.iter().find(|t| t.0 == name) {
+                if let Some(&(_, t)) = self.camera.game.ess.taken.iter().find(|t| t.0 == name) {
                     if k.cooldown == -1 {
                         return self.ftb("ftbessentials.kit.one_time_only", &[&name, "你"], RED);
                     }
@@ -489,15 +489,15 @@ impl crate::App {
                     }
                 }
                 let stacks: Vec<Stack> = k.items.iter().filter_map(|it| crate::save::unpack(&Some(it.clone()))).collect();
-                let free = self.camera.inv.items.iter().filter(|s| s.is_none()).count();
+                let free = self.camera.game.inv.items.iter().filter(|s| s.is_none()).count();
                 if free < stacks.len() {
                     return self.ftb("ftbessentials.kit.not_enough_space", &[], RED);
                 }
                 for s in stacks {
-                    self.camera.inv.add(s, false);
+                    self.camera.game.inv.add(s, false);
                 }
-                self.camera.ess.taken.retain(|t| t.0 != name);
-                self.camera.ess.taken.push((name.clone(), now));
+                self.camera.game.ess.taken.retain(|t| t.0 != name);
+                self.camera.game.ess.taken.push((name.clone(), now));
                 self.ftb("ftbessentials.kit.gave_to_players", &[&name, "你"], WHITE);
             }
             _ => {

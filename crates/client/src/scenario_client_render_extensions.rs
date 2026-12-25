@@ -173,7 +173,7 @@ fn third_frame(p: &Player, mods: &ModRender) -> Verts {
 fn controller(hooks: Hooks, camera: CameraType) -> Controller {
     let mut c = Controller::new(FEET, GameMode::Survival);
     c.camera_type = camera;
-    c.lv.hooks = Arc::new(hooks);
+    c.game.lv.hooks = Arc::new(hooks);
     c
 }
 
@@ -355,8 +355,8 @@ fn hand_event_not_in_spectator() {
     controller_frame(&c, EYE);
     assert_eq!(HANDS_SPEC.load(Ordering::SeqCst), 2, "生存模式第一人称时应触发两次（对照：处理器确实接上了）");
     HANDS_SPEC.store(0, Ordering::SeqCst);
-    c.player.set_mode(GameMode::Spectator);
-    assert_eq!(c.player.mode, GameMode::Spectator);
+    c.game.player.set_mode(GameMode::Spectator);
+    assert_eq!(c.game.player.mode, GameMode::Spectator);
     controller_frame(&c, EYE);
     assert_eq!(HANDS_SPEC.load(Ordering::SeqCst), 0, "旁观模式、第一人称时处理器应收到 0 次");
 }
@@ -385,7 +385,7 @@ fn world_graphics_block() {
         let mut c = controller(no_mods(), CameraType::ThirdBack);
         let before = controller_frame(&c, BEHIND);
         assert!(all(&before).count() > 0, "第三人称应画出玩家模型（对照）");
-        c.lv.hooks = Arc::new(hooks_of(&ModDef { id: "rmc_test_a", deps: &[], init: init_wg_block }));
+        c.game.lv.hooks = Arc::new(hooks_of(&ModDef { id: "rmc_test_a", deps: &[], init: init_wg_block }));
         let after = controller_frame(&c, BEHIND);
         assert_eq!(WG_BLOCK.load(Ordering::SeqCst), 1, "层应被调用一次");
         let ex = extra(&before, &after);
@@ -487,13 +487,13 @@ fn init_wg_entity(r: &mut Registrar) {
 #[test]
 fn world_graphics_entity() {
     let c = controller(hooks_of(&ModDef { id: "rmc_test_a", deps: &[], init: init_wg_entity }), CameraType::ThirdBack);
-    let mobs_before = c.mobs.list.len();
+    let mobs_before = c.game.mobs.list.len();
     let v = controller_frame(&c, BEHIND);
     assert_eq!(WG_ENTITY.load(Ordering::SeqCst), 1, "层应被调用一次");
     let sheep: Vec<_> = v.beasts.iter().filter(|(m, _)| m.kind == sim::mob::Kind::Sheep && m.id == 424_242).collect();
     assert_eq!(sheep.len(), 1, "这一帧要画的动物里应多一只（层画的）羊，实际 {} 只", sheep.len());
     assert_mat_close(sheep[0].1, sheep_pose(), "羊的摆放矩阵应是 M");
-    assert_eq!(c.mobs.list.len(), mobs_before, "世界里的动物数不应变");
+    assert_eq!(c.game.mobs.list.len(), mobs_before, "世界里的动物数不应变");
 }
 
 // ---------------- 玩家模型的层 ----------------
@@ -510,7 +510,7 @@ fn init_layer_third(r: &mut Registrar) {
 #[test]
 fn layer_called_once_third_person() {
     let c = controller(hooks_of(&ModDef { id: "rmc_test_a", deps: &[], init: init_layer_third }), CameraType::ThirdBack);
-    assert_eq!(c.player.mode, GameMode::Survival);
+    assert_eq!(c.game.player.mode, GameMode::Survival);
     controller_frame(&c, BEHIND);
     assert_eq!(LAYER_THIRD.load(Ordering::SeqCst), 1, "生存模式第三人称画一帧，层应被调用 1 次");
 }
@@ -550,8 +550,8 @@ fn layer_not_called_spectator() {
     controller_frame(&c, BEHIND);
     assert_eq!(LAYER_SPEC.load(Ordering::SeqCst), 1, "生存模式第三人称时层应被调用（对照：层确实接上了）");
     LAYER_SPEC.store(0, Ordering::SeqCst);
-    c.player.set_mode(GameMode::Spectator);
-    assert_eq!(c.player.mode, GameMode::Spectator);
+    c.game.player.set_mode(GameMode::Spectator);
+    assert_eq!(c.game.player.mode, GameMode::Spectator);
     controller_frame(&c, BEHIND);
     assert_eq!(LAYER_SPEC.load(Ordering::SeqCst), 0, "旁观模式、第三人称时层应被调用 0 次");
 }
@@ -730,9 +730,9 @@ fn init_state_crouch(r: &mut Registrar) {
 #[test]
 fn render_state_crouching() {
     let mut c = controller(hooks_of(&ModDef { id: "rmc_test_a", deps: &[], init: init_state_crouch }), CameraType::ThirdBack);
-    c.player.pose = BodyPose::Crouching;
+    c.game.player.pose = BodyPose::Crouching;
     controller_frame(&c, BEHIND);
-    c.player.pose = BodyPose::Standing;
+    c.game.player.pose = BodyPose::Standing;
     controller_frame(&c, BEHIND);
     assert_eq!(*STATE_CROUCH.lock().unwrap(), [true, false], "潜行时 is_crouching 应是真，站直以后是假");
 }
@@ -750,7 +750,7 @@ fn render_state_reads_attachment() {
     let h = hooks_of(&ModDef { id: "rmc_test_a", deps: &[], init: init_state_attach });
     let key = h.attachment::<u32>("rmc_test_a:level").expect("测试模组应注册了附件 rmc_test_a:level");
     let mut c = controller(h, CameraType::ThirdBack);
-    c.player.attachments.set_data(key, 7);
+    c.game.player.attachments.set_data(key, 7);
     controller_frame(&c, BEHIND);
     assert_eq!(*STATE_ATTACH.lock().unwrap(), [Some(7)], "层里应读到玩家身上这个附件的值 7");
 }

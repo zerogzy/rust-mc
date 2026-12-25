@@ -110,8 +110,8 @@ impl Rig {
         let o = self.o.as_mut().expect("世界没打开");
         let mut note = None;
         let mut w = crate::WorldEdit(&mut o.streamer, &o.lod);
-        crate::hooks::payload_tick(&mut o.camera.player, &mut o.camera.inv, &mut w, &mut o.camera.lv, &mut note);
-        crate::hooks::player_tick(n, &mut o.camera.player, &mut o.camera.inv, &mut w, &mut o.camera.lv, &mut note);
+        crate::hooks::payload_tick(&mut o.camera.game.player, &mut o.camera.game.inv, &mut w, &mut o.camera.game.lv, &mut note);
+        crate::hooks::player_tick(n, &mut o.camera.game.player, &mut o.camera.game.inv, &mut w, &mut o.camera.game.lv, &mut note);
     }
 }
 

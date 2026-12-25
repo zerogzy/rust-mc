@@ -40,9 +40,9 @@ impl App {
             eprintln!("地物试玩：没有测试模组 rmc_test_g（要用 testmods 特性编，RMC_TEST_JARS 指着 jar 的目录）");
             errors += 1;
         }
-        self.camera.player.set_mode(GameMode::Creative);
-        self.camera.player.flying = true;
-        self.camera.inv.items = [None; 36];
+        self.camera.game.player.set_mode(GameMode::Creative);
+        self.camera.game.player.flying = true;
+        self.camera.game.inv.items = [None; 36];
         self.worldgen_play = Some(WorldgenPlay { ore: what == "ore", want, at: None, dug: None, ready: None, shot: false, start: None, errors });
     }
 
@@ -57,7 +57,7 @@ impl App {
         if p.shot || self.load_done.is_none() {
             return;
         }
-        let t = self.camera.ticks;
+        let t = self.camera.game.ticks;
         let start = *p.start.get_or_insert(t);
         let fail = |p: &mut WorldgenPlay, why: &str| {
             eprintln!("地物试玩：{why}");
@@ -116,7 +116,7 @@ impl App {
 
     /// 脚下这个区块的地底里找一格矿：南边（+z）一格是石头，正面 3×3 里矿最多的那格。
     fn find_vein(&self, want: BlockId) -> Option<IVec3> {
-        let c = self.camera.player.pos.floor().as_ivec3();
+        let c = self.camera.game.player.pos.floor().as_ivec3();
         // 加载好的这一列，把还没放矿的地底也放上
         let mut col = (*self.streamer.column(c.x >> 4, c.z >> 4)?).clone();
         self.streamer.terrain().unearth(&mut col, c.x >> 4, c.z >> 4, u128::MAX);
@@ -134,7 +134,7 @@ impl App {
                 }
             }
         }
-        if best.is_none() && self.camera.ticks % 200 == 0 {
+        if best.is_none() && self.camera.game.ticks % 200 == 0 {
             let n = (0..top).flat_map(|y| (0..256).map(move |i| (i & 15, y, i >> 4))).filter(|&(x, y, z)| col.get(x, y, z) == want).count();
             eprintln!("地物试玩：区块 ({}, {}) 地面 {top}，矿 {n} 格，没有合适的", c.x >> 4, c.z >> 4);
         }
@@ -157,7 +157,7 @@ impl App {
 
     /// 加载好的列里离人最近的一根柱子的底。
     fn find_pillar(&self, want: BlockId) -> Option<IVec3> {
-        let c = self.camera.player.pos.floor().as_ivec3();
+        let c = self.camera.game.player.pos.floor().as_ivec3();
         let mut found: Vec<IVec3> = Vec::new();
         for (cx, cz) in (-4..=4).flat_map(|x| (-4..=4).map(move |z| ((c.x >> 4) + x, (c.z >> 4) + z))) {
             let col = self.streamer.column(cx, cz)?;
@@ -174,7 +174,7 @@ impl App {
     }
 
     fn worldgen_aim(&mut self, stand: DVec3, target: DVec3) {
-        let d = target - (stand + DVec3::Y * self.camera.player.eye_height_target() as f64);
+        let d = target - (stand + DVec3::Y * self.camera.game.player.eye_height_target() as f64);
         self.camera.place(stand, (-d.x).atan2(d.z).to_degrees() as f32, (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32);
     }
 }

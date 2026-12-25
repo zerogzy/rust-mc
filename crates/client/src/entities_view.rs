@@ -32,11 +32,11 @@ pub(crate) struct EntPlay {
 
 /// 玩家站到 `stand`，看向 `target`（原版约定：yaw 0 朝 +z、-90 朝 +x，pitch 正数往下）。
 fn aim(c: &mut Controller, stand: DVec3, target: DVec3) {
-    c.player.pos = stand;
-    c.player.old_pos = stand;
-    let d = target - (stand + DVec3::Y * c.player.eye_height_target() as f64);
-    c.player.y_rot = (-d.x).atan2(d.z).to_degrees() as f32;
-    c.player.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
+    c.game.player.pos = stand;
+    c.game.player.old_pos = stand;
+    let d = target - (stand + DVec3::Y * c.game.player.eye_height_target() as f64);
+    c.game.player.y_rot = (-d.x).atan2(d.z).to_degrees() as f32;
+    c.game.player.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
 }
 
 /// 按下松开一次（点击排进下一刻处理，不留按住的状态）。
@@ -53,31 +53,31 @@ impl App {
             return;
         };
         let c = &mut self.camera;
-        c.mobs = sim::mob::Mobs::new(5);
-        c.mobs.set_hooks(crate::hooks::shared());
-        c.mobs.freeze = true;
+        c.game.mobs = sim::mob::Mobs::new(5);
+        c.game.mobs.set_hooks(crate::hooks::shared());
+        c.game.mobs.freeze = true;
         // (幼体, 走路位置, 幅度, 头比身子多转几度, 倒下了几刻)
         let poses = [(false, 0.0, 0.0, 0.0, 0), (true, 0.0, 0.0, 0.0, 0), (false, 2.0, 0.8, 0.0, 0), (true, 2.0, 0.8, 0.0, 0), (false, 0.0, 0.0, 40.0, 0), (false, 0.0, 0.0, 0.0, 10)];
         for (i, (baby, walk, stride, head, death)) in poses.into_iter().enumerate() {
             let at = DVec3::new(i as f64 * 1.2 - 3.0, 64.0, 5.0);
-            let id = c.mobs.spawn(k, at, baby, false);
-            let n = c.mobs.find(id).unwrap();
-            let m = &mut c.mobs.list[n];
+            let id = c.game.mobs.spawn(k, at, baby, false);
+            let n = c.game.mobs.find(id).unwrap();
+            let m = &mut c.game.mobs.list[n];
             m.on_ground = true;
             (m.yaw, m.yaw_o, m.head, m.head_o) = (150.0, 150.0, 150.0 + head, 150.0 + head);
             (m.walk, m.stride, m.stride_o, m.death) = (walk, stride, stride, death);
         }
         aim(c, DVec3::new(0.0, 64.0, 1.0), DVec3::new(0.0, 64.4, 5.0));
-        c.player.set_mode(GameMode::Creative);
-        c.player.flying = true;
+        c.game.player.set_mode(GameMode::Creative);
+        c.game.player.flying = true;
     }
 
     /// `entities-play:<tab|egg|tempt|hit>` 开头：清空物品栏，放好要用的东西。
     pub(crate) fn entities_play_start(&mut self, mode: &str) {
         let mut errors = 0;
         let c = &mut self.camera;
-        c.inv.items = [None; 36];
-        c.inv.offhand = None;
+        c.game.inv.items = [None; 36];
+        c.game.inv.offhand = None;
         self.fx.world.items.clear();
         let give: &[(&str, u8)] = match mode {
             "tab" | "egg" => &[("waddles:adelie_penguin_spawn_egg", 2)],
@@ -90,8 +90,8 @@ impl App {
             }
         };
         for (i, &(n, k)) in give.iter().enumerate() {
-            c.inv.items[i] = sim::item::Stack::named(n, k);
-            if c.inv.items[i].is_none() {
+            c.game.inv.items[i] = sim::item::Stack::named(n, k);
+            if c.game.inv.items[i].is_none() {
                 eprintln!("企鹅试玩：没有物品 {n}（waddles 没装？）");
                 errors += 1;
             }
@@ -100,16 +100,16 @@ impl App {
             eprintln!("企鹅试玩：没有生物种类 {PENGUIN}（waddles 没装？）");
             errors += 1;
         }
-        c.inv.selected = 0;
-        c.player.set_mode(if matches!(mode, "tab" | "egg") { GameMode::Creative } else { GameMode::Survival });
-        c.player.flying = false;
+        c.game.inv.selected = 0;
+        c.game.player.set_mode(if matches!(mode, "tab" | "egg") { GameMode::Creative } else { GameMode::Survival });
+        c.game.player.flying = false;
         self.ent_play = Some(EntPlay { mode: mode.to_string(), start: None, last: u64::MAX, ids: Vec::new(), step: 0, next: 0, note: Vec::new(), errors, shot: false });
     }
 
     /// 每帧调：刻数变了就走一步。
     pub(crate) fn entities_play(&mut self) {
         let Some(mut p) = self.ent_play.take() else { return };
-        let t = self.camera.ticks;
+        let t = self.camera.game.ticks;
         if t != p.last && self.load_done.is_some() {
             p.last = t;
             self.entities_play_tick(&mut p, t);
@@ -119,7 +119,7 @@ impl App {
 
     fn penguins(&self) -> Vec<(u32, DVec3, bool, f32, u8)> {
         let k = Kind::named(PENGUIN);
-        self.camera.mobs.list.iter().filter(|m| Some(m.kind) == k).map(|m| (m.id, m.pos, m.baby(), m.health, m.death)).collect()
+        self.camera.game.mobs.list.iter().filter(|m| Some(m.kind) == k).map(|m| (m.id, m.pos, m.baby(), m.health, m.death)).collect()
     }
 
     fn penguin(&self, id: u32) -> Option<(DVec3, bool, f32, u8)> {
@@ -180,12 +180,12 @@ impl App {
             ("tempt", 0) => {
                 aim(&mut self.camera, ground, ground + DVec3::new(0.0, 0.0, 7.0));
                 for x in [-1.0, 1.0] {
-                    p.ids.push(self.camera.mobs.spawn(k, ground + DVec3::new(x, 0.0, 7.0), false, false));
+                    p.ids.push(self.camera.game.mobs.spawn(k, ground + DVec3::new(x, 0.0, 7.0), false, false));
                 }
                 (p.step, p.next) = (1, t + 200);
             }
             ("tempt", 1) => {
-                let me = self.camera.player.pos;
+                let me = self.camera.game.player.pos;
                 let d: Vec<f64> = p.ids.iter().filter_map(|&id| self.penguin(id)).map(|q| q.0.distance(me)).collect();
                 p.note.push(format!("拿着鳕鱼等 200 刻后两只企鹅离玩家 {:?} 格", d.iter().map(|x| format!("{x:.1}")).collect::<Vec<_>>()));
                 if d.len() != 2 || d.iter().any(|&x| x > 3.5) {
@@ -206,7 +206,7 @@ impl App {
             ("tempt", 4) => {
                 let babies = self.penguins().iter().filter(|q| q.2).count();
                 if babies > 0 || t > start + 900 {
-                    p.note.push(format!("小企鹅 {babies} 只，鳕鱼剩 {}", self.camera.inv.items[0].map_or(0, |s| s.count)));
+                    p.note.push(format!("小企鹅 {babies} 只，鳕鱼剩 {}", self.camera.game.inv.items[0].map_or(0, |s| s.count)));
                     if babies == 0 {
                         eprintln!("企鹅试玩：喂了两只，没生出小企鹅");
                         p.errors += 1;
@@ -238,7 +238,7 @@ impl App {
             ("tempt", _) => self.entities_finish(p),
             // 打一下，看它跑多远
             ("hit", 0) => {
-                p.ids.push(self.camera.mobs.spawn(k, ground + DVec3::new(0.0, 0.0, 2.0), false, false));
+                p.ids.push(self.camera.game.mobs.spawn(k, ground + DVec3::new(0.0, 0.0, 2.0), false, false));
                 (p.step, p.next) = (1, t + 20);
             }
             ("hit", 1) => {
