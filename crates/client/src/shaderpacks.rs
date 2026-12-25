@@ -243,6 +243,11 @@ impl Loader {
         self.want = Some((name, Instant::now()));
     }
 
+    /// 选了还没换好。
+    pub fn busy(&self) -> bool {
+        self.want.is_some() || self.job.is_some()
+    }
+
     /// 每帧叫一次。返回真就是换了，网格要重做。`wait`：等它做完（自动测试，截图里必须已经是这个包）。
     pub fn poll(&mut self, r: &mut gfx::Renderer, wait: bool) -> bool {
         self.stopping.retain(|t| !t.is_finished());
@@ -330,7 +335,9 @@ fn build(name: &str, gpu: &str, geometry: bool, screen: [u32; 2], device: &gfx::
         Err(e) => return Some(Err(e)),
     };
     let start = Instant::now();
-    let safe: String = name.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
+    // 命令行可以给完整路径，只取最后一段
+    let last = Path::new(name).file_name().map_or(name.into(), |n| n.to_string_lossy());
+    let safe: String = last.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
     let file = cache().join(format!("{safe}.vkcache"));
     let old = shaderpack::cache::load_blob(&file);
     // 留一半核给游戏

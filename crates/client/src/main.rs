@@ -192,6 +192,7 @@ mod ambient;
 mod weather;
 mod terrain_play;
 mod terrain_view;
+mod shader_view;
 mod tint;
 mod things;
 mod blockitem;
@@ -347,6 +348,7 @@ fn parse_args() -> Args {
         a.world_preset = Some(terrain_view::PRESET.into());
     }
     terrain_play::prepare(&mut a);
+    shader_view::prepare(&mut a);
     a
 }
 
@@ -543,6 +545,8 @@ struct App {
     worldgen_play: Option<worldgen_play::WorldgenPlay>,
     /// 原版地形试玩（`--ui-test terrain-play:vanilla`，见 `terrain_play.rs`）走到哪一步。
     terrain_play: Option<terrain_play::TerrainPlay>,
+    /// 换光影包的视图（`--ui-test shaderpack:switch`，见 `shader_view.rs`）走到哪一步。
+    shader_switch: Option<shader_view::Switch>,
     /// 交互试玩（`--ui-test interaction-play:*`，mod-interaction-events）走到哪一步。
     inter_play: Option<interaction_play::Play>,
     /// 界面试玩（`--ui-test ui-play:…`）。
@@ -623,6 +627,7 @@ impl App {
         if self.renderer.as_mut().is_some_and(|r| self.packs.poll(r, false)) {
             self.streamer.remesh();
         }
+        self.shader_switch_frame();
         self.streamer.update(cam_col, speed);
         self.streamer.far_tops(if self.lod_levels > 0 { self.lod_reach() as i32 } else { 0 });
         self.move_light_window();
@@ -1271,6 +1276,7 @@ impl App {
                 // 原版地形（vanilla-terrain 4.4，见 terrain_view.rs）：进世界时已经站好
                 m if m.starts_with("terrain:") => self.fx.world.items.clear(), // 只看地形，不要上面撒的掉落物
                 "terrain-play:vanilla" => self.terrain_play_start(),
+                m if m.starts_with("shaderpack:") => self.shader_view_scene(),
                 // 地物试玩（mod-worldgen 6.1）：worldgen:<ore|pillar>
                 m if m.starts_with("worldgen:") => self.worldgen_play_start(&m["worldgen:".len()..]),
                 // 交互试玩（mod-interaction-events 10.6）：interaction-play:<carry|hit|toss>
@@ -1436,7 +1442,7 @@ impl App {
             || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.ui_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
-            && self.camera.ticks >= if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
+            && self.camera.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
         {
             self.shot_asked = true;
             self.renderer.as_mut().unwrap().want_shot();
@@ -4925,6 +4931,8 @@ impl App {
                     || self.bridge_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.worldgen_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.terrain_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.shader_switch.as_ref().is_some_and(|p| p.errors > 0)
+                    || !self.shader_view_ok(&shot)
                 {
                     std::process::exit(1);
                 }
@@ -7687,6 +7695,7 @@ fn main() {
         ai_play: None,
         worldgen_play: None,
         terrain_play: None,
+        shader_switch: None,
         inter_play: None,
         ui_play: None,
         home_open: None,
@@ -7728,6 +7737,10 @@ fn main() {
         }
         if let Err(e) = app.terrain_view_start() {
             eprintln!("原版地形视图：{e}");
+            std::process::exit(1);
+        }
+        if let Err(e) = app.shader_view_start() {
+            eprintln!("光影包视图：{e}");
             std::process::exit(1);
         }
         app.enter = Some((enter_t.elapsed().as_secs_f32() * 1000.0, Instant::now()));
