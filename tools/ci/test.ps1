@@ -69,8 +69,8 @@ $localUnit = @(
     'scenario_world_seed::jar_'     # client：原版 jar 里的世界生成数据，超出 32 位的种子（读 jar 的测试都以 jar_ 开头）
     'scenario_vanilla_features::jar_' # client：原版 jar 里的地形和地物（读 jar 的测试都以 jar_ 开头）
     'scenario_vanilla_spawn::jar_'    # client：同上
-    'chunk::tests::jar_band'       # levelgen：原版 jar 里的世界生成数据
-    'surface::tests::jar_'          # levelgen：同上（chunk::tests::jar_band 也对上 jar_band_covers_sulfur_caves）
+    'chunk::tests::jar_'            # levelgen：原版 jar 里的世界生成数据（读 jar 的测试都以 jar_ 开头）
+    'surface::tests::jar_'          # levelgen：同上
     'vanilla::tests::jar_'          # world：同上
     'bake::tests::bake_everything'  # assets：原版 jar；找不到时直接返回
     'tests::reads_every_gun'        # geo：本机 CraftSim 资源库里的 pointblank 资源；找不到时直接返回
