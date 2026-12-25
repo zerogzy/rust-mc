@@ -19,8 +19,8 @@
 
 ## 4. 收尾
 
-- [ ] 4.1 自查，写 `review.md`、`debt.md`。
-- [ ] 4.2 展示清单和 `ui`、`bridge`、`bridge2`、`bridge3` 几组跑一遍看截图。
+- [x] 4.1 自查，写 `review.md`、`debt.md`。
+- [x] 4.2 展示清单和 `ui`、`bridge`、`bridge2`、`bridge3` 几组跑一遍看截图。
 - [ ] 4.3 合 main，CI 和本机全量在同一个提交上通过。
 - [ ] 4.4 拿 `merge.lock`，归档，合回，推送，删分支。
 - [ ] 4.5 收尾说明；合回后补一轮客户端 `--bench` 对照。

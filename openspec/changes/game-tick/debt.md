@@ -10,6 +10,7 @@
 | `main.rs` 的 `check_screen` | 告示牌、工作站页、打印机页、口袋电脑：`Game` 不知道它们开没开着，还由本地判断该不该关。它们的 `UiAct` 带着位置，服务端收到时要查距离 | `embedded-server`「背包和容器」那一批 |
 | `vanilla_commands.rs` 的 `save`、`save.rs`、`session.rs` | 存档；`Game::codec`（物品和存档写法互换）因此是本地给的一对函数指针 | 等 `streamer-split` 合回以后搬 |
 | `commands.rs` 的 `hints` | 补全直接读 `Game` | `embedded-server`「命令」那一批，换成命令树的包 |
+| `main.rs` 里取 `streamer.store.spawned` 的那一段（`terrain-structures`） | 新生成的列里结构带的生物，每帧直接放进 `Game::mobs`、记 `absent_mobs` | `embedded-server`「方块和区块」那一批 |
 | `hooks.rs` | 扫 jar、建事件总线；服务端也要做一遍 | `embedded-server` |
 
 ## 输入还不完整

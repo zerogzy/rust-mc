@@ -26,6 +26,14 @@
 - `PlayerInput` 不记 `keys`：`移动键经输入动作` 失败。
 - `ticked` 里加一行 `self.game.player.vitals.food = 20;`：`一刻之后本地的那一段只读` 失败。
 
+## 视图
+
+2026-12-26 08:11 编的 release（代码 `4135ca1b`），展示清单 16 个加 `ui` 5 个、`bridge` 3 个、`bridge2` 1 个、`bridge3` 3 个，退出码全是 0，逐张看过，没有不对的。之后合了 `terrain-structures`，没有重跑。
+
+## 合 main 时手工搬的
+
+`terrain-structures` 在 `client/src/vanilla_commands.rs` 的命令宿主上加了 `terrain()`，那段代码这个变更已经搬进 `game/src/command.rs`，跟着搬过去。`Host::terrain` 有默认实现，漏搬不会编译失败、只会让 `/locate`、`/place` 说找不到，所以在 `game/tests/scenario_vanilla_spawn.rs` 加了 `jar_放结构的命令拿得到地形`。
+
 ## 自查看到的
 
 - 整帧对照守的是权威状态（玩家、背包、生物、掉落物、方块、时间），不守声音粒子。本地步骤挪到一刻之后，声音粒子看到的玩家位置晚了半刻以内，没有测试守，靠视图看。
