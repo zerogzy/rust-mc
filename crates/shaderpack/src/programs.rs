@@ -27,8 +27,8 @@ pub struct Program {
     pub enabled: bool,
     /// include 出错的阶段是 `Err`
     pub stages: BTreeMap<Stage, Result<Text, Error>>,
-    /// 计算着色器：后缀（空串、`_a`～`_z`）
-    pub compute: Vec<String>,
+    /// 计算着色器：后缀（空串、`_a`～`_z`）→ 源码，不在 `stages` 里。跑的先后就是这个次序
+    pub compute: BTreeMap<String, Result<Text, Error>>,
     pub directives: Directives,
 }
 
@@ -192,7 +192,7 @@ impl ProgramSet {
                     dir: dir.into(),
                     enabled: true,
                     stages: BTreeMap::new(),
-                    compute: Vec::new(),
+                    compute: BTreeMap::new(),
                     directives: Directives::default(),
                 };
                 p.enabled = !disabled.contains(&p.path());
@@ -201,7 +201,8 @@ impl ProgramSet {
                         if disabled.contains(&format!("{}{suffix}", p.path())) && !suffix.is_empty() {
                             continue;
                         }
-                        p.compute.push(suffix.into());
+                        p.compute.insert(suffix.into(), crate::include::expand(path, files));
+                        continue;
                     }
                     p.stages.entry(stage).or_insert_with(|| crate::include::expand(path, files));
                 }

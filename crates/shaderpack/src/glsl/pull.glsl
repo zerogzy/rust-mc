@@ -4,22 +4,6 @@
 struct RmcMaterial { uint base; uint overlay; uint flags; uint pad; vec4 tint; };
 struct RmcQuad { float pos[12]; float uv[8]; uint layer; uint flags; uint tint; uint pad; };
 struct RmcBody { vec4 r0; vec4 r1; vec4 r2; ivec4 dry_lo; uvec4 dry_dim; vec4 dry_s; };
-layout(std140, set = 2, binding = 0) uniform rmc_frame_block {
-    mat4 view_proj;
-    mat4 cull_view_proj;
-    vec4 planes[6];
-    ivec4 cam_block; // w = 世界最低的方块高度
-    vec4 cam_frac;
-    ivec4 cull_block;
-    vec4 cull_frac;
-    vec4 hiz_size;
-    uvec4 params;
-    vec4 sky;
-    vec4 radii[2];
-    ivec4 crack;
-    ivec4 climate;
-    vec4 wind;
-} rmc_frame;
 layout(std430, set = 2, binding = 1) readonly buffer rmc_faces_block { uvec2 rmc_faces[]; };
 layout(std430, set = 2, binding = 2) readonly buffer rmc_metas_block { uint rmc_metas[]; };
 layout(std430, set = 2, binding = 7) readonly buffer rmc_materials_block { RmcMaterial rmc_materials[]; };
@@ -444,7 +428,7 @@ void rmc_fetch() {
     in_iris_UV2 = ivec2(light.xy * 240.0 + 0.5);
     in_iris_Normal = normal;
     int raw = int(id & 0xffffu);
-    in_mc_Entity = ivec2(raw >= 32768 ? raw - 65536 : raw, int((id >> 16u) & 255u));
+    in_mc_Entity = ivec2(raw >= 32768 ? raw - 65536 : raw, int((id >> 16u) & 15u));
     in_mc_midTexCoord = (c0.uv + c1.uv + c2.uv + c3.uv) * 0.25 / atlas;
     in_at_tangent = vec4(tangent, side);
     in_at_midBlock = vec4((0.5 - at - shift) * 64.0, float(id >> 24u)) / 127.0;

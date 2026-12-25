@@ -51,7 +51,7 @@ impl Atlas {
 
         use vk::ImageUsageFlags as U;
         let extent = vk::Extent2D { width: size[0], height: size[1] };
-        let image = Image::new(gpu, extent, vk::Format::R8G8B8A8_UNORM, U::SAMPLED | U::TRANSFER_DST, C, small.mips())?;
+        let image = Image::new(gpu, extent, vk::Format::R8G8B8A8_UNORM, U::SAMPLED | U::TRANSFER_DST | U::TRANSFER_SRC, C, small.mips())?;
         let dev = &gpu.device;
         let atlas = Atlas { image, size, header, places };
         immediate(gpu, |cmd| {
@@ -62,6 +62,17 @@ impl Atlas {
             atlas.copy(dev, cmd, small, &atlas.places, CELL);
             let big_places: Vec<_> = (0..big.layers()).map(|l| (l, [l % (COLS / 4) * 4, big_row + l / (COLS / 4) * 4])).collect();
             atlas.copy(dev, cmd, big, &big_places, CELL * 4);
+            // 大图的数组只有 1 级，更小的几级在这里隔点缩出来：引擎自己画大图也总是取原图。不补的话远处是白的
+            for m in 1..atlas.image.mips {
+                let sub = |m| vk::ImageSubresourceLayers::default().aspect_mask(C).mip_level(m).layer_count(1);
+                let area = |m: u32| [(0, big_row, 0), (COLS, flow_row, 1)].map(|(x, y, z)| vk::Offset3D { x: ((x * CELL) >> m) as i32, y: ((y * CELL) >> m) as i32, z });
+                let blit = [vk::ImageBlit::default().src_subresource(sub(m - 1)).src_offsets(area(m - 1)).dst_subresource(sub(m)).dst_offsets(area(m))];
+                let (image, layout) = (atlas.image.handle, vk::ImageLayout::GENERAL);
+                if flow_row > big_row {
+                    unsafe { dev.cmd_blit_image(cmd, image, layout, image, layout, &blit, vk::Filter::NEAREST) };
+                    barrier(dev, cmd);
+                }
+            }
         })?;
         Ok(atlas)
     }

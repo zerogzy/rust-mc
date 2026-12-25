@@ -703,7 +703,7 @@ impl CustomUniforms {
         for d in defs {
             let bad = match T::from_glsl(&d.ty).filter(|t| matches!(t, T::Bool | T::Int | T::Float | T::Vec2 | T::Vec3 | T::Vec4)) {
                 None => format!("类型 {} 不能用", d.ty),
-                Some(_) if standard(&d.name).is_some() => "和自带的 uniform 重名".into(),
+                Some(_) if standard(&d.name).is_some() && !crate::uniforms::replaceable(&d.name) => "和自带的 uniform 重名".into(),
                 Some(_) if types.contains_key(d.name.as_str()) => "写了两遍，用先写的".into(),
                 Some(t) => {
                     types.insert(&d.name, t);
