@@ -131,6 +131,11 @@ impl<'a> Port<'a> {
         r
     }
 
+    /// 见 [`Game::menu_still_valid`]。
+    pub fn menu_still_valid(&mut self) -> bool {
+        self.game.menu_still_valid(&mut self.world)
+    }
+
     /// 见 [`Game::pack_frame`]。
     pub fn pack_frame(&mut self) -> bool {
         self.game.pack_frame()
@@ -174,6 +179,15 @@ impl Game {
         });
         c.ensure(&mut self.lv, state);
         self.menu = c;
+    }
+
+    /// 开着的是规则现算的模组菜单（`MenuLogic`）时，问它还能不能开着（`AbstractContainerMenu.stillValid`，
+    /// 界面开着时每刻问一次）。别的菜单都算能。
+    pub fn menu_still_valid(&mut self, w: &mut impl EditWorld) -> bool {
+        let Some(l) = self.menu.logic() else { return true };
+        let p = &self.player;
+        let (eye, creative) = (p.pos + DVec3::Y * p.eye_height_target() as f64, p.mode == sim::player::GameMode::Creative);
+        edit(w, &mut self.lv, |e| e.menu_still_valid(&*l, eye, creative))
     }
 
     /// 打开手上的工具箱（`slot` = 快捷栏第几格，None = 副手）：东西先摊到一个临时的方块实体里。不是工具箱时返回 false。

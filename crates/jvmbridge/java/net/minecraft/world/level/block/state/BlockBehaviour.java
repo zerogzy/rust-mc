@@ -15,6 +15,7 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.InsideBlockEffectApplier;
 import net.minecraft.world.entity.player.Player;
@@ -282,6 +283,10 @@ public abstract class BlockBehaviour {
 
     protected boolean hasAnalogOutputSignal(BlockState state) {
         return false;
+    }
+
+    protected MenuProvider getMenuProvider(BlockState state, Level level, BlockPos pos) {
+        return null;
     }
 
     protected int getAnalogOutputSignal(BlockState state, Level level, BlockPos pos, Direction direction) {

@@ -264,7 +264,7 @@ impl Screen {
         if let Menu::Device(p) = menu {
             s.panel = Some(Panel::new(p, block));
         }
-        s.mod_menu = modmenu::ModMenu::of_menu(menu);
+        s.mod_menu = modmenu::ModMenu::of_menu(menu, &s.c);
         s.layout(gui_size);
         s
     }
@@ -1289,6 +1289,7 @@ impl Screen {
 
     /// 关掉界面：手上的和合成格里的放回物品栏，放不下就丢出（在权威一侧办）。
     pub fn close(&mut self, p: &mut Port) {
+        self.close_mod_menu();
         self.send(p, Act::ContainerClose { container_id: self.c.id });
     }
 
@@ -1482,6 +1483,7 @@ impl Screen {
                 }
             }
         }
+        self.draw_mod_menu_above(gui, cv);
         if let Some(p) = self.panel.as_ref().filter(|p| p.kind == sim::level::Kind::KgRack) {
             p.draw_rack_counts(gui, cv, l, t);
         }

@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 /// 整个文件都算界面的。
 const FILES: [&str; 6] = ["gui", "backpack", "home", "kgrack.rs", "projector.rs", "guns/ui.rs"];
 /// `main.rs` 里处理界面输入和按键的函数。
-const FNS: [&str; 24] = [
+const FNS: [&str; 25] = [
     "key_ui", "key_act", "hotbar", "do_act", "open_inventory", "open_block", "open_page", "open_toolbox", "open_manual", "open_backpack", "close_page", "page_frame", "page_out", "home_do", "home_local", "page_input", "check_screen",
-    "close_sign", "chat_input", "sign_input", "close_screen", "screen_actions", "screen_input", "bind_event",
+    "check_menu", "close_sign", "chat_input", "sign_input", "close_screen", "screen_actions", "screen_input", "bind_event",
 ];
 /// 规则还在 `client`、能直接说把哪几格换成什么的老界面（design.md D5 的 `Slots`）。
 const SLOTS: [&str; 4] = ["guns/ui.rs", "projector.rs", "warborn.rs", "main.rs"];

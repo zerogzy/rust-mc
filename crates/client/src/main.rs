@@ -53,6 +53,7 @@ mod timeline;
 mod stars;
 mod interact;
 mod interaction_play;
+mod bridge_furniture;
 mod bridge_play;
 #[cfg(test)]
 mod testkit;
@@ -141,6 +142,8 @@ mod scenario_mod_particles;
 mod particles;
 #[cfg(test)]
 mod scenario_mod_menus;
+#[cfg(test)]
+mod scenario_bridge_seat;
 #[cfg(test)]
 mod scenario_mod_block_entity;
 #[cfg(test)]
@@ -1701,6 +1704,7 @@ impl App {
         {
             self.open_page(guns::ui::Page::Survey(Box::new(p)));
         }
+        self.check_menu(self.camera.game.ticks - ticks_before);
         self.check_screen();
         self.check_death();
         if let Some(g) = self.gui.as_mut() {
@@ -2561,7 +2565,7 @@ impl App {
         };
         if let Some(n) = what.strip_prefix("sit_") {
             let pos = at[n];
-            c.game.seat = Some(interact::Seat { pos, at: pos.as_dvec3() + DVec3::new(0.5, 10.0 / 16.0, 0.5), yaw: Some(180.0) });
+            c.game.seat = Some(interact::Seat { pos, at: pos.as_dvec3() + DVec3::new(0.5, 10.0 / 16.0, 0.5), yaw: Some(180.0), entity: None });
             c.camera_type = camera::CameraType::ThirdFront;
             (c.game.player.y_rot, c.game.player.x_rot) = (180.0, 15.0);
         }
@@ -4823,6 +4827,7 @@ impl App {
                     }
                     let mut jei = g.jei.take().unwrap_or_else(|| gui::jei::Jei::new(self.options.jei.clone()));
                     jei.creative = self.camera.game.player.mode == GameMode::Creative;
+                    g.partial = self.camera.pt();
                     sc.draw(g, &mut cv, &self.camera.game, &mut jei, &mut |g2, c, rect, size, mouse| {
                         if let Some(pp) = pv.as_mut() {
                             pp.draw(g2, c, rect, size, mouse, p, held, gear, skin.as_ref());
@@ -6088,6 +6093,18 @@ impl App {
             self.key_ui(UiAct::PackSwitch(k));
         }
         e.is_some()
+    }
+
+    /// 规则现算的模组菜单：走过的每一刻问一次还能不能开着，不能就关（compat-bridge-3 design.md D5）。
+    fn check_menu(&mut self, ticks: u64) {
+        for _ in 0..ticks {
+            if self.gui.as_ref().and_then(|g| g.screen.as_ref()?.menu_logic()).is_none() {
+                return;
+            }
+            if !Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)).menu_still_valid() {
+                self.close_screen();
+            }
+        }
     }
 
     /// 方块拆了、走远了：关掉它的界面（AbstractContainerMenu.stillValid）。

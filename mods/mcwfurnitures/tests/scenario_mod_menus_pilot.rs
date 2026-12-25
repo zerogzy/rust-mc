@@ -1,14 +1,15 @@
 //! 场景测试：试点 Macaw 家具的菜单和柜台（openspec 变更 mod-menus，规格 `mod-menus`「试点 Macaw 家具的菜单和界面」、
 //! `mod-capabilities`「试点 Macaw 家具的柜台」）。
 //!
-//! 这里是不读模组 jar 的 5 个场景；「界面和贴图」要读 jar，在 `jar_menu_texture.rs`。
+//! 这里是不读模组 jar 的 5 个场景，和正文里标题不画的那一条；「界面和贴图」要读 jar，在 `jar_menu_texture.rs`。
 //!
 //! 约定：
 //! - 注册表在本测试二进制里装一次，只有家具模组；测试世界是 `modtest::Flat`（y < 64 是石头，其余空气）；
 //! - 方块用 `Edits::set` 放，方块实体由它自己建出来；
 //! - 期望值一律来自规格。
 
-use modapi::{BlockId, DVec3, Env, IVec3, MenuKey, MenuType, MenuTypes, MoveTo, SlotAt, Stack, reg};
+use modapi::client::menu::MenuScreens;
+use modapi::{BlockId,DVec3, Env, IVec3, MenuKey, MenuType, MenuTypes, MoveTo, SlotAt, Stack, reg};
 use modtest::sim::level::{Level, View};
 use modtest::sim::mob::Mobs;
 use modtest::sim::place::{Edits, N, Use};
@@ -133,6 +134,16 @@ fn shift_点击照_jar() {
     assert_eq!(to(26), back, "第 26 格还是前 27 格");
     assert_eq!(to(27), front, "第 27 格已经是后 36 格");
     assert_eq!(to(62), front, "第 62 格是后 36 格的最后一格");
+}
+
+// mod-menus / 试点 Macaw 家具的菜单和界面 /（正文「照 jar」：`FurnitureStorageScreeen.extractLabels` 给的颜色是 4210752，
+// 透明度 0，26.3 的 `GuiGraphicsExtractor.text` 不画，所以两行标题看不见。用户 2026-12-25 定的，以原版为准）
+#[test]
+fn 两行标题照_jar_不画() {
+    let (g, _r) = game();
+    let screen = MenuScreens::get(&g.hooks, example_chest(&g).0).unwrap_or_else(|| panic!("{MENU} 没有注册界面"));
+    assert_eq!(screen.label_color, 4210752, "两行标题的颜色");
+    assert_eq!(screen.label_color >> 24, 0, "透明度是 0，画出来看不见");
 }
 
 // mod-menus / 试点 Macaw 家具的菜单和界面 / 柜台还是三排箱子

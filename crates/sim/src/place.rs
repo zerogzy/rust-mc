@@ -199,6 +199,8 @@ pub struct Edits<'a> {
     pub(crate) set_flags: u32,
     /// 右键处理里模组方块行为要打开的界面（`BlockCtx::open_container`、`open_menu`），`mod_use` 取走。
     pub(crate) open_menu: Option<crate::uses::Menu>,
+    /// 右键处理里要骑上的实体和它的位置（`BlockCtx::ride`），`mod_use` 取走。
+    pub(crate) ride: Option<(i32, glam::DVec3)>,
     /// 正在右键模组方块的那只手（compat-bridge）。
     pub(crate) using: Option<crate::behavior::Using>,
 }
@@ -373,7 +375,7 @@ fn growing(b: &Block) -> Option<(&'static str, &'static str, usize)> {
 
 impl<'a> Edits<'a> {
     pub fn new(world: &'a dyn View, lv: &'a mut Level) -> Self {
-        Self { world, lv, height: world.height(), map: Default::default(), order: Vec::new(), budget: 200_000, blast: None, quiet: None, placer_shift: false, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None, using: None }
+        Self { world, lv, height: world.height(), map: Default::default(), order: Vec::new(), budget: 200_000, blast: None, quiet: None, placer_shift: false, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None, ride: None, using: None }
     }
 
     /// 执行事件处理器交出的命令（client 触发的事件用；那些事件在第 1 层）：方块命令当场做，玩家命令放进 `lv.events`。

@@ -10,6 +10,8 @@ edition.workspace = true
 world.workspace = true
 sim.workspace = true
 modjar.workspace = true
+# 菜单的界面（MenuPainter）
+modapi = { path = "../modapi" }
 glam.workspace = true
 serde_json.workspace = true
 zip.workspace = true

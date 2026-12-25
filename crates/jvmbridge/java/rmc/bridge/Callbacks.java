@@ -2,6 +2,7 @@ package rmc.bridge;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntSupplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -57,16 +58,47 @@ final class Callbacks {
         return new BlockHitResult(new Vec3(px, py, pz), Direction.from3DDataValue(face), new BlockPos(x, y, z), inside);
     }
 
+    /** 能写世界的回调都包在这里面：碰过的方块实体在最外层结束时写回引擎，中途抛异常也写回（compat-bridge-3 design.md D3、D8）。 */
+    private static int world(IntSupplier body) {
+        BlockEntities.enter();
+        try {
+            return body.getAsInt();
+        } finally {
+            BlockEntities.leave();
+        }
+    }
+
+    private static void run(Runnable body) {
+        world(() -> {
+            body.run();
+            return 0;
+        });
+    }
+
+    private static boolean using;
+
+    /** 在玩家的右键里：只有这时能开菜单。 */
+    static boolean using() {
+        return using;
+    }
+
+    private static int use(IntSupplier body) {
+        boolean before = using;
+        using = true;
+        try {
+            return world(body);
+        } finally {
+            using = before;
+        }
+    }
+
     static int use(int state, int x, int y, int z, boolean withItem, int hand, int face, double px, double py, double pz,
             boolean inside, float yaw, float pitch) {
         Player player = player(yaw, pitch);
         BlockState s = Ids.state(state);
         BlockHitResult hit = hit(x, y, z, face, px, py, pz, inside);
-        if (!withItem) {
-            return code(s.useWithoutItem(LEVEL, player, hit));
-        }
-        InteractionHand h = hand == 0 ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
-        return code(s.useItemOn(player.getItemInHand(h), LEVEL, player, h, hit));
+        return use(() -> code(
+                withItem ? s.useItemOn(player.getItemInHand(hand(hand)), LEVEL, player, hand(hand), hit) : s.useWithoutItem(LEVEL, player, hit)));
     }
 
     /** x y z 是要放进去的格子，cx cy cz 是点到的格子。放不了是 -1。 */
@@ -81,7 +113,7 @@ final class Callbacks {
 
     static void placedBy(int state, int x, int y, int z, float yaw, float pitch) {
         BlockState s = Ids.state(state);
-        s.getBlock().setPlacedBy(LEVEL, new BlockPos(x, y, z), s, player(yaw, pitch), new ItemStack(s.getBlock().asItem()));
+        run(() -> s.getBlock().setPlacedBy(LEVEL, new BlockPos(x, y, z), s, player(yaw, pitch), new ItemStack(s.getBlock().asItem())));
     }
 
     static int updateShape(int state, int x, int y, int z, int dir, int neighbor) {
@@ -91,25 +123,83 @@ final class Callbacks {
     }
 
     static void neighborChanged(int state, int x, int y, int z, int from) {
-        Ids.state(state).handleNeighborChanged(LEVEL, new BlockPos(x, y, z), Ids.state(from).getBlock(), null, false);
+        run(() -> Ids.state(state).handleNeighborChanged(LEVEL, new BlockPos(x, y, z), Ids.state(from).getBlock(), null, false));
     }
 
     static void onPlace(int state, int x, int y, int z, int old) {
-        Ids.state(state).onPlace(LEVEL, new BlockPos(x, y, z), Ids.state(old), false);
+        run(() -> Ids.state(state).onPlace(LEVEL, new BlockPos(x, y, z), Ids.state(old), false));
     }
 
     static void afterRemoval(int state, int x, int y, int z) {
-        Ids.state(state).affectNeighborsAfterRemoval(LEVEL, new BlockPos(x, y, z), false);
+        run(() -> Ids.state(state).affectNeighborsAfterRemoval(LEVEL, new BlockPos(x, y, z), false));
     }
 
     static void tick(int state, int x, int y, int z, boolean random) {
         BlockState s = Ids.state(state);
         BlockPos pos = new BlockPos(x, y, z);
-        if (random) {
-            s.randomTick(LEVEL, pos, LEVEL.getRandom());
-        } else {
-            s.tick(LEVEL, pos, LEVEL.getRandom());
-        }
+        run(() -> {
+            if (random) {
+                s.randomTick(LEVEL, pos, LEVEL.getRandom());
+            } else {
+                s.tick(LEVEL, pos, LEVEL.getRandom());
+            }
+        });
+    }
+
+    // ---- 方块实体、菜单、座位（compat-bridge-3 design.md D4～D7） ----
+
+    static void beTick(int state, int x, int y, int z) {
+        run(() -> BlockEntities.tick(state, x, y, z));
+    }
+
+    /** 比较器读数。只能看，改了不算。 */
+    static int analog(int state, int x, int y, int z, int dir) {
+        return Ids.state(state).getAnalogOutputSignal(LEVEL, new BlockPos(x, y, z), Direction.from3DDataValue(dir));
+    }
+
+    /** 这一格的界面关上了。 */
+    static void closed(int x, int y, int z) {
+        run(() -> Menus.closed(new BlockPos(x, y, z)));
+    }
+
+    static int stillValid(double x, double y, double z) {
+        return world(() -> Menus.stillValid(x, y, z) ? 1 : 0);
+    }
+
+    static boolean showMenu(String id) {
+        return Menus.show(id);
+    }
+
+    static int[] menuSlots() {
+        return Menus.slots();
+    }
+
+    static int menuAccepts(int index, int item, int count, int damage, int tag, int title) {
+        return Menus.accepts(index, item, count, damage, tag, title);
+    }
+
+    static int[] menuQuickMove(int index, int[] items) {
+        return Menus.quickMove(index, items);
+    }
+
+    static int[] screenOpen() {
+        return Menus.screenOpen();
+    }
+
+    static void screenPaint(int width, int height, int mouseX, int mouseY, float partial) {
+        Menus.screenPaint(width, height, mouseX, mouseY, partial);
+    }
+
+    static int entitiesTick(int riding, float yaw, float pitch) {
+        player(yaw, pitch);
+        return Entities.tick(riding);
+    }
+
+    /** 换了世界：上一个世界的方块实体、菜单、实体都不要了。 */
+    static void newWorld() {
+        Menus.clear();
+        Entities.clear();
+        BlockEntities.clear();
     }
 
     // ---- 物品（compat-bridge-2 design.md D7） ----
@@ -144,19 +234,19 @@ final class Callbacks {
 
     static int itemUse(int hand, float yaw, float pitch) {
         Player player = player(yaw, pitch);
-        return itemCode(player.getItemInHand(hand(hand)).getItem().use(LEVEL, player, hand(hand)));
+        return use(() -> itemCode(player.getItemInHand(hand(hand)).getItem().use(LEVEL, player, hand(hand))));
     }
 
     static int itemUseOn(int hand, int x, int y, int z, int face, double px, double py, double pz, boolean inside, float yaw, float pitch) {
         UseOnContext c = new UseOnContext(player(yaw, pitch), hand(hand), hit(x, y, z, face, px, py, pz, inside));
-        return itemCode(c.getItemInHand().getItem().useOn(c));
+        return use(() -> itemCode(c.getItemInHand().getItem().useOn(c)));
     }
 
     static int itemInteract(int hand, int id, String type, double x, double y, double z, float health, float yaw, float pitch) {
         Player player = player(yaw, pitch);
         ItemStack held = player.getItemInHand(hand(hand));
         MobShell target = new MobShell(EntityType.rmcOf(type), id, new Vec3(x, y, z), health);
-        return itemCode(held.getItem().interactLivingEntity(held, player, target, hand(hand)));
+        return world(() -> itemCode(held.getItem().interactLivingEntity(held, player, target, hand(hand))));
     }
 
     /** ChatFormatting 前 16 个的颜色。 */

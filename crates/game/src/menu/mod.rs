@@ -17,7 +17,8 @@ use crate::inventory::{Inventory, Slot, Stack, max_stack};
 use glam::IVec3;
 use sim::hooks::Hooks;
 use sim::level::{BlockEntity, Kind, Level, kind};
-use sim::menu::{MenuSlot, MenuType, MenuTypes, SlotAt};
+use sim::menu::{MenuLogic, MenuSlot, MenuType, MenuTypes, PLAYER_SLOTS, SlotAt};
+use std::sync::Arc;
 use sim::place::Edits;
 use sim::rules::rules;
 use sim::uses::Menu;
@@ -178,6 +179,15 @@ impl Container {
         (c.id, c.menu, c.state, c.block) = (id, Some(menu), state, reg().block(state).name);
         if let Menu::Mod(_, key) = menu {
             c.ty = MenuTypes::of(hooks).get(key).cloned();
+            // 规则现算的（`MenuLogic`）：格子在打开时问它；它说打不开、格子指到物品栏外面的，当作没有这种菜单
+            if let Some(t) = &mut c.ty
+                && let Some(l) = t.logic.clone()
+            {
+                match l.slots().filter(|v| !v.iter().any(|s| matches!(s.at, SlotAt::Player(k) if k >= PLAYER_SLOTS))) {
+                    Some(v) => t.slots = v,
+                    None => c.ty = None,
+                }
+            }
         }
         // /trashcan：一个 4 行的空箱子，关掉就没了
         if matches!(menu, Menu::Chest(HERE, _)) {
@@ -444,16 +454,54 @@ impl Container {
         }
     }
 
+    /// 模组注册的菜单类型（规则现算的，格子已经换成打开时问来的）。没有、打不开时是 None。
+    pub fn mod_type(&self) -> Option<&MenuType> {
+        self.ty.as_ref()
+    }
+
+    /// 规则现算的模组菜单。
+    pub fn logic(&self) -> Option<Arc<dyn MenuLogic>> {
+        self.ty.as_ref()?.logic.clone()
+    }
+
+    /// 模组菜单里第一个指向容器第 `k` 格的格子是第几个。
+    fn index(&self, k: usize) -> Option<usize> {
+        self.ty.as_ref()?.slots.iter().position(|s| s.at == SlotAt::Container(k as u8))
+    }
+
     /// 模组菜单容器第 `k` 格的规则：菜单里第一个指向它的格子。
     fn rule(&self, k: usize) -> Option<&MenuSlot> {
-        self.ty.as_ref()?.slots.iter().find(|s| s.at == SlotAt::Container(k as u8))
+        self.ty.as_ref()?.slots.get(self.index(k)?)
+    }
+
+    /// Shift 点第 `i` 个格子，规则现算的菜单整个交给它搬。不是这种菜单时返回 false。
+    fn logic_move(&mut self, inv: &mut Inventory, i: usize) -> bool {
+        let Some(l) = self.logic() else { return false };
+        let at = self.slots.clone();
+        let was: Vec<Slot> = at.iter().map(|&r| self.get_raw(inv, r)).collect();
+        if was[i].is_none() {
+            return true;
+        }
+        let mut now = was.clone();
+        l.quick_move(i, &mut now);
+        let changed: Vec<usize> = (0..at.len()).filter(|&k| was[k] != now[k]).collect();
+        // 动了锁着的格子、方块实体没有的格子：写不进去会丢东西，整个不算
+        if !changed.iter().any(|&k| self.locked(at[k]) || matches!(at[k], SlotRef::Box(b) if b >= self.bag.len())) {
+            for k in changed {
+                self.set(inv, at[k], now[k]);
+            }
+        }
+        true
     }
 
     /// 这一格最多放几个（Slot.getMaxStackSize：格子的上限和物品的上限取小的）。
     pub fn max_for(&self, r: SlotRef, id: BlockId) -> u8 {
         let own = match r {
             SlotRef::Armor(_) | SlotRef::Curio(_) => return 1,
-            SlotRef::Box(k) if self.ty.is_some() => self.rule(k).and_then(|s| s.max),
+            SlotRef::Box(k) if self.ty.is_some() => match self.logic() {
+                Some(l) => self.index(k).map(|i| l.max(i, &Stack::new(id, 1))),
+                None => self.rule(k).and_then(|s| s.max),
+            },
             SlotRef::Box(k) => self.device.as_ref().and_then(|d| d.slot_max(k)),
             _ => None,
         };
@@ -468,7 +516,14 @@ impl Container {
             SlotRef::Armor(k) => crate::wear::fits_armor(k, id),
             SlotRef::Curio(k) => curio::fits(k, id, self.guns),
             // 菜单比方块实体多写的格子什么也不收（收了就丢了）
-            SlotRef::Box(k) if self.ty.is_some() => k < self.bag.len() && self.rule(k).and_then(|s| s.may_place).is_none_or(|f| f(&Stack::new(id, 1))),
+            SlotRef::Box(k) if self.ty.is_some() => {
+                let s = Stack::new(id, 1);
+                k < self.bag.len()
+                    && match self.logic() {
+                        Some(l) => self.index(k).is_some_and(|i| l.may_place(i, &s)),
+                        None => self.rule(k).and_then(|r| r.may_place).is_none_or(|f| f(&s)),
+                    }
+            }
             SlotRef::Box(k) => match self.menu {
                 Some(Menu::Furnace(_)) => k == 0 || k == 1 && (rules().fuel(id) > 0 || Some(id) == reg().item("bucket")),
                 Some(Menu::Crafter(_)) => self.data[0] >> k & 1 == 0,
@@ -772,7 +827,7 @@ impl Container {
 
     fn quick_move(&mut self, inv: &mut Inventory, i: usize) {
         let r = self.slots[i];
-        if self.locked(r) {
+        if self.locked(r) || self.logic_move(inv, i) {
             return;
         }
         if r == SlotRef::Result {
@@ -1074,4 +1129,84 @@ fn take_plain(inv: &mut Inventory, id: BlockId, want: u8) -> u8 {
         got += sim::item::take(s, want - got).map_or(0, |s| s.count);
     }
     got
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::DVec3;
+    use sim::behavior::BlockCtx;
+
+    /// 规则现算的菜单：第 0、1、2 格在容器里，后面 36 格是物品栏。第 0 格只收石头、最多 5 个；
+    /// Shift 点把那一格整叠搬到 `to` 这个格子。
+    struct Fake {
+        to: usize,
+    }
+
+    impl MenuLogic for Fake {
+        fn slots(&self) -> Option<Vec<MenuSlot>> {
+            Some((0..3).map(|k| MenuSlot::container(k, 0, 0)).chain((0..36).map(|k| MenuSlot::player(k, 0, 0))).collect())
+        }
+        fn may_place(&self, index: usize, s: &Stack) -> bool {
+            index != 0 || s.id == world::STONE
+        }
+        fn max(&self, index: usize, _: &Stack) -> u8 {
+            if index == 0 { 5 } else { 64 }
+        }
+        fn quick_move(&self, index: usize, slots: &mut [Slot]) {
+            slots[self.to] = slots[index].take();
+        }
+        fn still_valid(&self, _: &mut BlockCtx, _: DVec3, _: bool) -> bool {
+            true
+        }
+    }
+
+    /// 开着这种菜单的容器；方块实体只有 `len` 格。
+    fn open(to: usize, len: usize) -> Container {
+        let l = Fake { to };
+        let mut c = Container::own(false, |_| None);
+        let mut ty = MenuType::of_logic(Arc::new(l));
+        ty.slots = ty.logic.as_ref().unwrap().slots().unwrap();
+        (c.menu, c.ty, c.bag) = (Some(Menu::Chest(IVec3::ZERO, None)), Some(ty), vec![None; len]);
+        c.slots = c.list();
+        c
+    }
+
+    // 合进 compat-bridge-3 以后：规则现算的菜单，收不收、最多几个问它
+    #[test]
+    fn 现算的菜单问它收不收() {
+        let c = open(1, 3);
+        let dirt = Stack::named("dirt", 1).unwrap().id;
+        assert_eq!(c.slots[..4], [SlotRef::Box(0), SlotRef::Box(1), SlotRef::Box(2), SlotRef::Inv(0)]);
+        assert_eq!((c.may_place(SlotRef::Box(0), world::STONE), c.may_place(SlotRef::Box(0), dirt), c.may_place(SlotRef::Box(1), dirt)), (true, false, true));
+        assert_eq!((c.max_for(SlotRef::Box(0), world::STONE), c.max_for(SlotRef::Box(1), world::STONE)), (5, 64));
+        // 菜单比方块实体多写的格子什么也不收
+        assert!(!open(1, 2).may_place(SlotRef::Box(2), dirt));
+    }
+
+    // Shift 点整个交给它搬；搬到方块实体没有的格子、锁着的格子，整个不算
+    #[test]
+    fn 现算的菜单shift点交给它搬() {
+        let stone = Stack::new(world::STONE, 7);
+        let mut inv = Inventory::default();
+        inv.items[0] = Some(stone);
+        let mut c = open(1, 3);
+        c.quick_move(&mut inv, 3);
+        assert_eq!((inv.items[0], c.bag[1]), (None, Some(stone)));
+        // 空格子：什么也不做，也不落到平常的搬法里
+        c.quick_move(&mut inv, 3);
+        assert_eq!((inv.items[0], c.bag[1]), (None, Some(stone)));
+
+        inv.items[0] = Some(stone);
+        let mut c = open(2, 2);
+        c.quick_move(&mut inv, 3);
+        assert_eq!((inv.items[0], c.bag.clone()), (Some(stone), vec![None; 2]), "方块实体没有第 2 格，东西不能没了");
+
+        // 拿着开的那一格动不了
+        let mut c = open(4, 3);
+        c.held = Some(1);
+        inv.items[1] = None;
+        c.quick_move(&mut inv, 3);
+        assert_eq!((inv.items[0], inv.items[1]), (Some(stone), None));
+    }
 }

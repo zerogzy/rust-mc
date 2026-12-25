@@ -263,7 +263,7 @@ impl App {
 
     /// 界面开着时按住 Shift 左键点物品栏里的圆石（逐像素找它的格子），之后和 `screen_input` 一样 `update`。
     /// 找不到圆石返回 false。
-    fn shift_click_cobblestone(&mut self) -> bool {
+    pub(crate) fn shift_click_cobblestone(&mut self) -> bool {
         let Some(g) = self.gui.as_mut() else { return false };
         let Some(mut sc) = g.screen.take() else { return false };
         let Some(want) = sim::item::Stack::named("cobblestone", 5) else {

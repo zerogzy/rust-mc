@@ -68,6 +68,9 @@ public class SoundEvents {
     public static final SoundEvent BAMBOO_WOOD_FENCE_GATE_CLOSE = event("block.bamboo_wood_fence_gate.close");
     public static final SoundEvent BAMBOO_WOOD_FENCE_GATE_OPEN = event("block.bamboo_wood_fence_gate.open");
 
+    public static final SoundEvent BOTTLE_FILL = event("item.bottle.fill");
+    public static final SoundEvent BUCKET_EMPTY = event("item.bucket.empty");
+    public static final SoundEvent BUCKET_FILL = event("item.bucket.fill");
     public static final SoundEvent FIRE_EXTINGUISH = event("block.fire.extinguish");
     public static final SoundEvent FLINTANDSTEEL_USE = event("item.flintandsteel.use");
     public static final SoundEvent LEVER_CLICK = event("block.lever.click");

@@ -3,11 +3,40 @@
 //! 照 NeoForge 26.3 `RegisterMenuScreensEvent.register`、原版 `MenuScreens`、`AbstractContainerScreen`（`imageWidth`、`imageHeight`、
 //! `titleLabelX`、`titleLabelY`、`inventoryLabelX`、`inventoryLabelY`）。格子的位置在菜单类型里（[`crate::MenuType`]）。
 
+use super::GuiGraphics;
 use crate::{Hooks, MenuKey, MenuTypes, Registrar};
+use std::sync::Arc;
+
+/// 这一帧画的是哪一半。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MenuPart {
+    /// 格子下面的：背景。鼠标位置（界面缩放以后的像素）和部分刻。
+    Below { mouse: (i32, i32), partial: f32 },
+    /// 格子上面的：标题。同一帧里总在 `Below` 之后。
+    Above,
+}
+
+/// 自己画的界面（compat-bridge-3 design.md D6，照 26.3 `AbstractContainerScreen`）。一次只开着一个，问的都是开着的那个。
+/// 格子、手上拿的东西和提示框还是引擎画。
+pub trait MenuPainter: Send + Sync {
+    /// 界面打开：返回界面的宽高（`imageWidth`、`imageHeight`）。None = 打不开。
+    fn open(&self) -> Option<(i32, i32)>;
+    fn draw(&self, g: &mut dyn GuiGraphics, part: MenuPart);
+    /// 界面关上了（`Screen.removed`）。
+    fn close(&self);
+}
+
+impl std::fmt::Debug for dyn MenuPainter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("MenuPainter")
+    }
+}
 
 /// 一种菜单的界面。
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct MenuScreen {
+    /// 自己画的；有的话下面几项都不用。
+    pub painter: Option<Arc<dyn MenuPainter>>,
     /// 背景贴图的完整 id（`ns:textures/gui/….png`）。
     pub texture: String,
     /// 贴图文件的宽高（`blit` 最后两个参数），默认 256×256。
@@ -25,7 +54,12 @@ pub struct MenuScreen {
 impl MenuScreen {
     /// 用原版默认的大小和位置。
     pub fn new(texture: &str) -> Self {
-        Self { texture: texture.to_owned(), texture_size: (256, 256), size: (176, 166), title: (8, 6), inventory_label: (8, 72), label_color: 0xFF40_4040 }
+        Self { painter: None, texture: texture.to_owned(), texture_size: (256, 256), size: (176, 166), title: (8, 6), inventory_label: (8, 72), label_color: 0xFF40_4040 }
+    }
+
+    /// 全部由 `painter` 画。
+    pub fn painted(painter: Arc<dyn MenuPainter>) -> Self {
+        Self { painter: Some(painter), ..Self::new("") }
     }
 
     /// 界面宽高；玩家物品栏标题跟着挪到 (原来的 x, 高 − 94)（`AbstractContainerScreen` 的构造函数）。
