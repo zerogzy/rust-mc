@@ -304,7 +304,7 @@ impl Mobs {
         if m.kind != Kind::Cow || m.target != PLAYER {
             return false;
         }
-        if m.has(flag::TRUST) || m.baby() || !env.prey || away > 24.0 || m.grudge == 0 {
+        if m.has(flag::TRUST) || m.baby() || !self.can_hit(env) || away > 24.0 || m.grudge == 0 {
             m.target = 0;
             m.stop();
             return false;
@@ -624,9 +624,10 @@ impl Mobs {
             return None;
         }
         // 从这儿往下都算“在挤奶”
+        let fair = self.can_hit(env);
         let m = &mut self.list[i];
         if !m.kept() {
-            if env.prey {
+            if fair {
                 (m.target, m.grudge, m.care.warn, m.care.roar) = (PLAYER, 420, 20, 0);
                 m.set(flag::KEEP, true);
                 self.out.cry(pos, "entity.cow.hurt", 0.4, 1.0);

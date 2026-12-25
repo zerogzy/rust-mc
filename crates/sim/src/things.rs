@@ -165,6 +165,10 @@ impl Edits<'_> {
     }
 
     fn spill(&mut self, f: &Frame, s: Stack) {
+        // ItemFrame.dropItem：entity_drops 关着时框和框里的东西都不掉
+        if !self.lv.game_rules.on(crate::gamerules::Rule::ENTITY_DROPS) {
+            return;
+        }
         let n = vec(f.dir).as_dvec3();
         self.lv.events.push(Event::Throw { pos: f.pos.as_dvec3() + DVec3::new(0.5, 0.4, 0.5) - n * 0.3, vel: n * 0.1 + DVec3::Y * 0.1, stack: s });
     }

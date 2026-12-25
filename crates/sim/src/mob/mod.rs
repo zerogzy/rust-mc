@@ -1052,6 +1052,11 @@ impl Mobs {
     }
 
     /// 走一刻。做了什么写在 self.out 里，调用方取走。
+    /// 能不能把玩家当目标（`LivingEntity.canAttack`）：要是生存模式，而且难度不是和平。
+    pub(crate) fn can_hit(&self, env: &Env) -> bool {
+        env.prey && self.world.difficulty != crate::gamerules::Difficulty::Peaceful
+    }
+
     pub fn tick(&mut self, v: &impl View, env: &Env) {
         self.hand = (env.pos, env.held, env.off, env.worn);
         self.hs.world = world_of(env);

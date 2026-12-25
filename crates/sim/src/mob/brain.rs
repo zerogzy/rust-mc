@@ -490,7 +490,7 @@ impl Mobs {
                 (m.target, m.grudge) = (self.foe, 400);
             }
             // 主动打人的：没驯服的野狼（离近了）、夜里的郊狼、护崽的熊
-            if !tame && env.prey && m.target == 0 && self.n(10) < step as u32 {
+            if !tame && self.can_hit(env) && m.target == 0 && self.n(10) < step as u32 {
                 let hostile = match m.kind {
                     Kind::FeralWolf => away < 12.0,
                     Kind::Coyote => env.night() && away < 12.0,
@@ -528,7 +528,7 @@ impl Mobs {
             m.act = Act::Fight;
         }
         let (pos, width, height) = if m.target == PLAYER {
-            if !env.prey || away > 24.0 || m.grudge == 0 {
+            if !self.can_hit(env) || away > 24.0 || m.grudge == 0 {
                 m.target = 0;
                 return false;
             }
