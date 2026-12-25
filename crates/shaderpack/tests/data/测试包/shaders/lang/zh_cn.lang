@@ -1,0 +1,11 @@
+option.INVERT_TOP=上半边反色
+option.INVERT_TOP.comment=把画面上面三成的颜色反过来。截图自测用它看选项有没有生效。
+option.TINT=色调
+value.TINT.0=无
+value.TINT.1=红
+value.TINT.2=蓝
+suffix.STRENGTH=倍
+screen.TONE=色调
+screen.TONE.comment=给上面三成加一层颜色。
+profile.PLAIN=普通
+profile.INVERTED=反色

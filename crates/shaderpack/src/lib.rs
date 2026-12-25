@@ -11,6 +11,7 @@ pub mod glsl;
 pub mod idmap;
 pub mod include;
 pub mod lang;
+pub mod menu;
 pub mod options;
 pub mod pack;
 pub mod pp;

@@ -56,28 +56,40 @@ fn shaderc() -> Option<&'static shaderpack::Shaderc> {
     .as_ref()
 }
 
-/// 读一个包、翻译、排好一帧。`screen` 只用来查"几个目标一样大"。
-fn load(dir: &Path, name: &str, gpu: &str, geometry: bool, screen: [u32; 2], distant: bool) -> Result<(PackSource, Held), String> {
-    let start = Instant::now();
-    let source = {
-        let path = dir.join(name);
-        if !path.exists() {
-            return Err(format!("找不到 {}", path.display()));
-        }
-        Source::open(&path).map_err(|e| e.0)?
-    };
-    // 选项文件和包放在一起，名字是包名加 .txt（Iris 的写法）
-    let changed: BTreeMap<String, String> = std::fs::read_to_string(dir.join(format!("{name}.txt")))
-        .unwrap_or_default()
-        .lines()
-        .filter(|l| !l.trim_start().starts_with('#'))
-        .filter_map(|l| l.split_once('=').map(|(k, v)| (k.trim().to_string(), v.trim().to_string())))
-        .collect();
+/// 选项文件和包放在一起，名字是包名加 .txt（Iris 的写法）。
+fn config_path(dir: &Path, name: &str) -> PathBuf {
+    dir.join(format!("{name}.txt"))
+}
+
+/// 读一个包和它的选项文件。
+fn read(dir: &Path, name: &str, gpu: &str, distant: bool) -> Result<(Source, Pack), String> {
+    let path = dir.join(name);
+    if !path.exists() {
+        return Err(format!("找不到 {}", path.display()));
+    }
+    let source = Source::open(&path).map_err(|e| e.0)?;
+    let changed = shaderpack::options::read_config(&config_path(dir, name)).unwrap_or_else(|e| {
+        println!("光影包 {name}：{e}，选项用默认值");
+        BTreeMap::new()
+    });
     let env = Env { vendor: gpu.into(), renderer: gpu.trim_start_matches("NVIDIA ").into(), distant_horizons: distant, ..Env::default() };
     let pack = Pack::load(&source, &changed, &env).map_err(|e| e.0)?;
+    Ok((source, pack))
+}
+
+/// 读一个包、翻译、排好一帧。`screen` 只用来查"几个目标一样大"。后台线程分两步走（见 `build`），这个只有测试用。
+#[cfg(test)]
+fn load(dir: &Path, name: &str, gpu: &str, geometry: bool, screen: [u32; 2], distant: bool) -> Result<(PackSource, Held), String> {
+    let start = Instant::now();
+    let (source, pack) = read(dir, name, gpu, distant)?;
+    finish(name, &source, &pack, geometry, screen, start)
+}
+
+/// 读好的包翻译、排好一帧。
+fn finish(name: &str, source: &Source, pack: &Pack, geometry: bool, screen: [u32; 2], start: Instant) -> Result<(PackSource, Held), String> {
     let set = pack.dimension("minecraft:overworld").ok_or("包里没有主世界能用的程序")?;
-    let (translated, status) = shaderpack::translate_cached(&pack, &cache(), if geometry { shaderc() } else { None });
-    let plan = shaderpack::plan::plan(&pack, set, &translated, screen).map_err(|e| e.0)?;
+    let (translated, status) = shaderpack::translate_cached(pack, &cache(), if geometry { shaderc() } else { None });
+    let plan = shaderpack::plan::plan(pack, set, &translated, screen).map_err(|e| e.0)?;
     for w in pack.warnings.iter().chain(&plan.notes) {
         println!("光影包 {name}：{w}");
     }
@@ -87,12 +99,12 @@ fn load(dir: &Path, name: &str, gpu: &str, geometry: bool, screen: [u32; 2], dis
         .chain(props.textures.iter().map(|t| (Some(t.stage), t.sampler.as_str(), &t.texture)));
     let mut textures = Vec::new();
     for (stage, sampler, t) in all {
-        match picture(&source, t) {
+        match picture(source, t) {
             Ok(content) => textures.push(CustomTexture { stage, sampler: sampler.into(), content }),
             Err(e) => println!("光影包 {name}：贴图 {sampler} 用不了：{e}"),
         }
     }
-    let (ids, clashes) = block_ids(&pack);
+    let (ids, clashes) = block_ids(pack);
     if clashes > 0 {
         println!("光影包 {name}：{clashes} 个材质、四边形被编号不同的方块共用，取先登记的那个方块的编号");
     }
@@ -279,7 +291,8 @@ impl Held {
     }
 }
 
-type Built = Result<(PackSource, gfx::pack::Programs, Held), String>;
+/// 读好的包（包本身读不进时没有），和翻译、建管线的结果。
+type Built = (Option<Arc<Pack>>, Result<(PackSource, gfx::pack::Programs, Held), String>);
 
 struct Job {
     name: String,
@@ -292,10 +305,30 @@ impl Job {
     /// 叫停，等它放开显卡；做好了没人要的销毁掉。
     fn cancel(self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Ok(Some(Ok((_, p, _)))) = self.rx.recv() {
+        if let Ok(Some((_, Ok((_, p, _))))) = self.rx.recv() {
             self.device.discard(&p);
         }
     }
+}
+
+/// 选项界面用的：正在用的（或者刚才没编过的）那个包，读好的样子。`Loader` 写，菜单读。
+static CURRENT: std::sync::RwLock<Option<Arc<Pack>>> = std::sync::RwLock::new(None);
+
+/// 选项界面能调的包；没选包、还没读好时没有。
+pub fn current() -> Option<Arc<Pack>> {
+    CURRENT.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+pub(crate) fn set_current(pack: Option<Arc<Pack>>) {
+    *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = pack;
+}
+
+/// 把攒着的改动并进选项文件（`reset`：全部回默认）。照 Iris.reload 开头那一段。
+fn write_options(dir: &Path, name: &str, pack: &Pack, edits: &shaderpack::menu::Edits, reset: bool) -> Result<(), String> {
+    let path = config_path(dir, name);
+    // 文件可能手改过，重新读，不用读包时的那一份
+    let file = shaderpack::options::read_config(&path).unwrap_or_default();
+    shaderpack::options::write_config(&path, &pack.options.merged(&file, edits, reset)).map_err(|e| e.0)
 }
 
 /// 后台读包、翻译、建管线，好了再换（design.md D6）。
@@ -312,6 +345,8 @@ pub struct Loader {
     chosen: Option<String>,
     /// 引擎的远景开没开，包的宏要知道
     distant: bool,
+    /// 选的包读好的样子，和 [`current`] 是同一份；重编没过时留着上一份
+    pack: Option<Arc<Pack>>,
 }
 
 /// 选了以后等这么久没再改才开始：设置里是一下一下换的，路过的包不编。
@@ -319,8 +354,39 @@ const SETTLE: Duration = Duration::from_millis(600);
 
 impl Loader {
     pub fn choose(&mut self, name: Option<String>) {
+        if self.chosen != name {
+            self.keep(None);
+        }
         self.chosen = name.clone();
         self.want = Some((name, Instant::now()));
+    }
+
+    fn keep(&mut self, pack: Option<Arc<Pack>>) {
+        self.pack = pack.clone();
+        set_current(pack);
+    }
+
+    /// 后台交回来的读好的包。包本身读不进时（`None`）留着上一份，选项界面还能打开把值改回去。
+    fn took(&mut self, pack: Option<Arc<Pack>>) {
+        if pack.is_some() {
+            self.keep(pack);
+        }
+    }
+
+    /// 选项界面点了应用：改动写进选项文件，正在用的包在后台重编，编好之前画面照旧（shaderpack-options 的 design.md D4）。
+    pub fn apply_options(&mut self, edits: &shaderpack::menu::Edits, reset: bool) {
+        self.apply_options_in(&dir(), edits, reset);
+    }
+
+    fn apply_options_in(&mut self, dir: &Path, edits: &shaderpack::menu::Edits, reset: bool) {
+        let (Some(name), Some(pack)) = (self.chosen.clone(), self.pack.clone()) else { return };
+        if let Err(e) = write_options(dir, &name, &pack, edits, reset) {
+            println!("光影包 {name}：{e}");
+            return;
+        }
+        // 不等那 0.6 秒
+        let now = Instant::now();
+        self.want = Some((Some(name), now.checked_sub(SETTLE).unwrap_or(now)));
     }
 
     /// 远景开了、关了：正在用的包重编。
@@ -357,7 +423,9 @@ impl Loader {
             }
         };
         let name = self.job.take().map(|j| j.name).unwrap_or_default();
-        match got.unwrap_or_else(|| Err("后台线程没有给出结果".into())) {
+        let (pack, built) = got.unwrap_or_else(|| (None, Err("后台线程没有给出结果".into())));
+        self.took(pack);
+        match built {
             Ok((source, programs, held)) => {
                 self.held = held;
                 switch(r, Some((source, programs)))
@@ -406,9 +474,9 @@ fn start(name: String, r: &gfx::Renderer, distant: bool) -> Job {
     // 源码是包给的，解析会递归，栈和翻译的线程给得一样大（只占地址）
     let spawned = std::thread::Builder::new().name("光影包".into()).stack_size(256 << 20).spawn(move || {
         let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(&n, &gpu, geometry, [size.0, size.1], distant, &d, &s)))
-            .unwrap_or_else(|_| Some(Err("读包的代码崩了".into())));
+            .unwrap_or_else(|_| Some((None, Err("读包的代码崩了".into()))));
         // 没人收了就自己销毁
-        if let Err(SendError(Some(Ok((_, p, _))))) = tx.send(made) {
+        if let Err(SendError(Some((_, Ok((_, p, _)))))) = tx.send(made) {
             d.discard(&p);
         }
     });
@@ -420,9 +488,14 @@ fn start(name: String, r: &gfx::Renderer, distant: bool) -> Job {
 
 /// `None` 是中途叫停了。
 fn build(name: &str, gpu: &str, geometry: bool, screen: [u32; 2], distant: bool, device: &gfx::pack::Builder, stop: &AtomicBool) -> Option<Built> {
-    let (source, held) = match load(&dir(), name, gpu, geometry, screen, distant) {
+    let begin = Instant::now();
+    let (files, pack) = match read(&dir(), name, gpu, distant) {
+        Ok((s, p)) => (s, Arc::new(p)),
+        Err(e) => return Some((None, Err(e))),
+    };
+    let (source, held) = match finish(name, &files, &pack, geometry, screen, begin) {
         Ok(s) => s,
-        Err(e) => return Some(Err(e)),
+        Err(e) => return Some((Some(pack), Err(e))),
     };
     let start = Instant::now();
     // 命令行可以给完整路径，只取最后一段
@@ -440,13 +513,17 @@ fn build(name: &str, gpu: &str, geometry: bool, screen: [u32; 2], distant: bool,
             {
                 println!("光影包 {name}：管线缓存没存上：{e}");
             }
-            Some(Ok((source, p, held)))
+            Some((Some(pack), Ok((source, p, held))))
         }
         Ok(None) => None,
-        Err(e) => Some(Err(format!("建管线失败：{e}"))),
+        Err(e) => Some((Some(pack), Err(format!("建管线失败：{e}")))),
     }
 }
 
 #[cfg(test)]
 #[path = "scenario_shaderpack_choose.rs"]
 mod scenario_shaderpack_choose;
+
+#[cfg(test)]
+#[path = "scenario_shaderpack_options.rs"]
+mod scenario_shaderpack_options;

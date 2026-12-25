@@ -1,0 +1,10 @@
+option.INVERT_TOP=Invert top
+option.INVERT_TOP.comment=Inverts the colors of the top 30% of the picture.
+option.TINT=Tint
+option.STRENGTH=Tint strength
+value.TINT.0=None
+value.TINT.1=Red
+value.TINT.2=Blue
+screen.TONE=Tone
+profile.PLAIN=Plain
+profile.INVERTED=Inverted

@@ -45,6 +45,8 @@ pub enum Page {
     Message,
     /// 装着的模组和它们的设置界面（mod-client-events）。
     Mods,
+    /// 光影包的选项（shaderpack-options）。
+    PackOptions,
 }
 
 impl Page {
@@ -71,13 +73,14 @@ impl Page {
             Delete => "minecraft:menu/delete",
             Message => "minecraft:menu/message",
             Mods => "minecraft:menu/mods",
+            PackOptions => "minecraft:menu/shaderpack_options",
         }
     }
 
     /// --ui-test 用的名字。
     pub fn parse(s: &str) -> Option<Self> {
         use Page::*;
-        let all = [Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, RealCamera, World, Worlds, Create, Edit, Delete, Mods];
+        let all = [Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, RealCamera, World, Worlds, Create, Edit, Delete, Mods, PackOptions];
         all.into_iter().find(|p| format!("{p:?}").eq_ignore_ascii_case(s))
     }
 }
@@ -133,6 +136,28 @@ pub enum Do {
     BackupFolder,
     /// 打开第几个登记的设置界面（mod-client-events）。
     ModConfig(u16),
+    /// 光影包选项界面这一屏的第几格。
+    PackCell(u16),
+    /// 从子屏回上一屏。
+    PackBack,
+    PackReset,
+    PackApply,
+    PackCancel,
+}
+
+/// 光影包选项的一格怎么画（Iris BaseOptionElementWidget、LinkElementWidget）。
+#[derive(Clone, Copy, PartialEq)]
+struct PackLook {
+    /// 名字、值的颜色
+    name: u32,
+    value: u32,
+    /// 放值的那一块最少多宽；负数：整格去掉名字以后都给它（预设）
+    min: f32,
+    slider: bool,
+    /// 滑块的位置 0 到 1；负数是不画
+    knob: f32,
+    /// 进子屏的按钮
+    link: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -162,12 +187,15 @@ enum Kind {
     Tab(bool),
     Lang,
     World(usize),
+    Pack(PackLook),
 }
 
 struct Widget {
     id: Do,
     kind: Kind,
     label: String,
+    /// 光影包选项那一格的值
+    aux: String,
     /// x y w h；列表里的是没滚动时的位置。
     r: [f32; 4],
     active: bool,
@@ -175,6 +203,18 @@ struct Widget {
     list: bool,
     /// 滑块位置。
     value: f32,
+}
+
+/// 测试里看一个控件（[`Menu::test_detail`]）。
+#[cfg(test)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct TestWidget {
+    pub id: String,
+    pub active: bool,
+    pub label: String,
+    pub aux: String,
+    pub tip: Option<String>,
+    pub r: [f32; 4],
 }
 
 impl Widget {
@@ -255,6 +295,8 @@ pub enum Cmd {
     /// 换了语言。
     Language,
     Copy(String),
+    /// 光影包选项点了应用：攒着的改动；`reset` 是全部回默认。
+    PackOptions { edits: shaderpack::menu::Edits, reset: bool },
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -262,6 +304,8 @@ enum Drag {
     Slider(Opt),
     Scroll,
     Select(Field),
+    /// 光影包选项里第几格的滑条
+    PackSlider(u16),
 }
 
 pub struct Menu {
@@ -286,6 +330,9 @@ pub struct Menu {
     packs: Vec<String>,
     /// 视距这类拖动时不马上生效，松手才算。
     pending: Option<Opt>,
+    /// 光影包选项：攒着没应用的改动，和一路点进来的子屏。
+    pack_edits: shaderpack::menu::Edits,
+    pack_nav: Vec<String>,
 
     worlds: Vec<save::Info>,
     selected: Option<usize>,
@@ -345,6 +392,8 @@ impl Menu {
             devices: Vec::new(),
             packs: Vec::new(),
             pending: None,
+            pack_edits: Default::default(),
+            pack_nav: Vec::new(),
             worlds: Vec::new(),
             selected: None,
             search: Edit::new("", 100),
@@ -407,6 +456,7 @@ impl Menu {
                 self.focus = Some(Do::Field(Field::Name));
             }
             Page::Video => self.packs = crate::shaderpacks::list(),
+            Page::PackOptions => (self.pack_edits, self.pack_nav) = Default::default(),
             Page::Sound => self.devices = audio::Audio::devices(),
             Page::Language => {
                 self.langs = g.languages();
@@ -560,6 +610,14 @@ impl Menu {
         self.widgets.iter().map(|w| (format!("{:?}", w.id), w.active, w.label.clone())).collect()
     }
 
+    /// 测试用：这一页的控件，连提示、位置（没算滚动）、值。
+    #[cfg(test)]
+    pub fn test_detail(&mut self, g: &mut Gui, o: &Options) -> Vec<TestWidget> {
+        self.layout(g, o);
+        let one = |w: &Widget| TestWidget { id: format!("{:?}", w.id), active: w.active, label: w.label.clone(), aux: w.aux.clone(), tip: w.tip.clone(), r: w.r };
+        self.widgets.iter().map(one).collect()
+    }
+
     /// 测试用：id 的 Debug 写法是 `id` 的控件的中心。
     #[cfg(test)]
     pub fn test_center(&mut self, g: &mut Gui, o: &Options, id: &str) -> (f32, f32) {
@@ -620,7 +678,7 @@ impl Menu {
         if self.drag == Some(Drag::Scroll) || (self.drag.is_none() && self.on_scrollbar(mx, my)) {
             return CursorIcon::NsResize;
         }
-        if matches!(self.drag, Some(Drag::Slider(_))) {
+        if matches!(self.drag, Some(Drag::Slider(_) | Drag::PackSlider(_))) {
             return CursorIcon::EwResize;
         }
         match self.hit(mx, my).map(|i| &self.widgets[i]) {
@@ -649,10 +707,21 @@ impl Menu {
             self.bind_mod(g, o, i, b);
             return;
         }
+        let (mx, my) = g.mouse;
+        if button == 1 {
+            // 右键只有光影包选项的格子认：上一个值（BaseOptionElementWidget.mouseClicked）
+            if let Some(i) = self.hit(mx, my).filter(|&i| self.widgets[i].active)
+                && let (Do::PackCell(cell), Kind::Pack(_)) = (self.widgets[i].id, self.widgets[i].kind)
+            {
+                self.focus = Some(self.widgets[i].id);
+                self.cmds.push(Cmd::Click);
+                self.pack_click(o, cell, -1, shift);
+            }
+            return;
+        }
         if button != 0 {
             return;
         }
-        let (mx, my) = g.mouse;
         if self.on_scrollbar(mx, my) {
             self.drag = Some(Drag::Scroll);
             return;
@@ -675,6 +744,18 @@ impl Menu {
             Kind::Edit(f) => {
                 self.edit(f).click(g, mx - x - 4.0, shift);
                 self.drag = Some(Drag::Select(f));
+            }
+            Kind::Pack(look) => {
+                self.cmds.push(Cmd::Click);
+                let Do::PackCell(cell) = id else { return };
+                if look.slider && !shift {
+                    // 按住拖；松手响一声（SliderElementWidget）
+                    self.drag = Some(Drag::PackSlider(cell));
+                    self.pack_slide(o, cell, (mx - x - 4.0) / (ww - 8.0));
+                } else {
+                    // 鼠标点的时候按着 Shift 是回默认值
+                    self.pack_click(o, cell, 1, shift);
+                }
             }
             Kind::World(_) => {
                 self.activate(g, o, id, shift);
@@ -706,6 +787,12 @@ impl Menu {
                     self.slide(o, op, s);
                 }
             }
+            Some(Drag::PackSlider(cell)) => {
+                if let Some(w) = self.widgets.iter().find(|w| w.id == Do::PackCell(cell)) {
+                    let s = (mx - w.r[0] - 4.0) / (w.r[2] - 8.0);
+                    self.pack_slide(o, cell, s);
+                }
+            }
             Some(Drag::Scroll) => {
                 if let Some(l) = &self.list {
                     let k = (l.max_scroll() / (l.y1 - l.y0 - l.thumb()).max(1.0)).max(1.0);
@@ -722,9 +809,62 @@ impl Menu {
     }
 
     pub fn mouse_up(&mut self) {
-        if let Some(Drag::Slider(_)) = self.drag.take() {
-            self.cmds.push(Cmd::Click);
-            self.commit();
+        match self.drag.take() {
+            Some(Drag::Slider(_)) => {
+                self.cmds.push(Cmd::Click);
+                self.commit();
+            }
+            Some(Drag::PackSlider(_)) => self.cmds.push(Cmd::Click),
+            _ => {}
+        }
+    }
+
+    /// 光影包选项这一屏的内容；没有能调的包时没有。
+    fn pack_view(&self, o: &Options) -> Option<(std::sync::Arc<shaderpack::Pack>, shaderpack::menu::View)> {
+        let pack = crate::shaderpacks::current()?;
+        let view = shaderpack::menu::view(&pack, self.pack_nav.last().map(String::as_str), &self.pack_edits, &o.language);
+        Some((pack, view))
+    }
+
+    /// 点了第 `cell` 格：`dir` 是下一个（1）、上一个（−1），`default` 是回默认值（design.md D2）。
+    fn pack_click(&mut self, o: &Options, cell: u16, dir: i32, default: bool) {
+        use shaderpack::menu::{self, Cell};
+        let Some((pack, view)) = self.pack_view(o) else { return };
+        match view.cells.get(cell as usize) {
+            Some(Cell::Link { screen, .. }) => {
+                self.pack_nav.push(screen.clone());
+                self.pack_top();
+            }
+            // 预设没有"默认"：重置才回到默认的预设（ProfileElementWidget.applyOriginalValue）
+            Some(Cell::Profile { .. }) => drop(menu::profile(&pack, &mut self.pack_edits, dir)),
+            Some(Cell::Option(c)) if default => menu::reset(&pack, &mut self.pack_edits, &c.name),
+            Some(Cell::Option(c)) => menu::step(&pack, &mut self.pack_edits, &c.name, dir),
+            Some(Cell::Empty) | None => {}
+        }
+    }
+
+    fn pack_slide(&mut self, o: &Options, cell: u16, at: f32) {
+        use shaderpack::menu::{self, Cell};
+        if let Some((pack, view)) = self.pack_view(o)
+            && let Some(Cell::Option(c)) = view.cells.get(cell as usize)
+        {
+            menu::slide(&pack, &mut self.pack_edits, &c.name, at);
+        }
+    }
+
+    /// 换了一屏：滚回最上面，选中的也不算了（ShaderPackOptionList.rebuild）。
+    fn pack_top(&mut self) {
+        if let Some(p) = self.pages.last_mut() {
+            p.1 = 0.0;
+        }
+        self.focus = None;
+    }
+
+    /// 应用：有改动才交给 main。
+    fn pack_apply(&mut self) {
+        if !self.pack_edits.is_empty() {
+            let edits = std::mem::take(&mut self.pack_edits);
+            self.cmds.push(Cmd::PackOptions { edits, reset: false });
         }
     }
 
@@ -973,7 +1113,11 @@ impl Menu {
         match self.page() {
             Page::Title => {}
             Page::Pause => self.cmds.push(Cmd::Resume),
-            _ => {
+            page => {
+                // 完成、Esc：有改动先应用再走（Iris ShaderPackScreen.onClose）
+                if page == Page::PackOptions {
+                    self.pack_apply();
+                }
                 self.pages.pop();
                 (self.focus, self.slider_edit, self.drag) = (None, false, None);
                 self.commit();
@@ -996,6 +1140,23 @@ impl Menu {
             }
             Do::Open(p) => self.open(p, g, o),
             Do::Back => self.back(),
+            // 键盘（回车）点的：按着 Shift 是上一个值（BaseOptionElementWidget.keyPressed）
+            Do::PackCell(cell) => self.pack_click(o, cell, if shift { -1 } else { 1 }, false),
+            Do::PackBack => {
+                self.pack_nav.pop();
+                self.pack_top();
+            }
+            // 不按 Shift 没反应（HeaderEntry.resetButtonClicked）；攒着的改动一起丢掉
+            Do::PackReset if shift => {
+                self.pack_edits.clear();
+                self.cmds.push(Cmd::PackOptions { edits: Default::default(), reset: true });
+            }
+            Do::PackReset => {}
+            Do::PackApply => self.pack_apply(),
+            Do::PackCancel => {
+                self.pack_edits.clear();
+                self.back();
+            }
             Do::Resume => self.cmds.push(Cmd::Resume),
             Do::QuitToTitle => self.cmds.push(Cmd::QuitToTitle),
             Do::Quit => self.cmds.push(Cmd::Quit),
@@ -1270,6 +1431,11 @@ impl Menu {
             }
         };
         match wd.kind {
+            // 光影包选项的子屏名字可能带 § 格式码
+            Kind::Text(c, a) if wd.label.contains('§') => {
+                let x = if a == Align::Center { x - (fmt_width(g, &wd.label) / 2.0).floor() } else { x };
+                fmt_draw(g, cv, &wd.label, x, y, c);
+            }
             Kind::Text(c, a) => {
                 let x = if a == Align::Center { x - (g.text_width(&wd.label) / 2.0).floor() } else { x };
                 g.text(cv, &wd.label, x, y, c, true);
@@ -1343,6 +1509,48 @@ impl Menu {
                 g.text(cv, &wd.label, (x + w / 2.0 - tw / 2.0).floor(), y + 5.0, 0xFFFF_FFFF, true);
             }
             Kind::World(i) => self.draw_world(g, cv, r, i, hover, focused),
+            Kind::Pack(look) => {
+                button(g, cv);
+                // 凹下去的一块、滑块：Iris 用自己的贴图，这里用原版滑条的
+                let inset = |g: &mut Gui, cv: &mut Canvas, x: f32, w: f32| {
+                    if let Some(s) = g.sprite("widget/slider") {
+                        cv.nine_slice(s, x, y + 2.0, w, h - 4.0, [1.0; 4], 0xFFFF_FFFF, false);
+                    }
+                };
+                let knob = |g: &mut Gui, cv: &mut Canvas, x: f32, w: f32, lit: bool| {
+                    if let Some(s) = g.sprite(if lit { "widget/slider_handle_highlighted" } else { "widget/slider_handle" }) {
+                        cv.nine_slice(s, x.floor(), y + 4.0, w, h - 8.0, [2.0, 2.0, 2.0, 3.0], 0xFFFF_FFFF, false);
+                    }
+                };
+                // 包的语言文件里常带 § 格式码（颜色、粗体），照原版的字体那样认
+                let t = self.opened.elapsed().as_secs_f64();
+                let vw = fmt_width(g, &wd.aux);
+                if look.link {
+                    fmt_scrolling(g, cv, &wd.label, x + 2.0, x + w - 11.0, ty, color, t);
+                    g.text(cv, ">", x + w - 9.0, ty, color, true);
+                } else if look.slider && (lit || self.drag == Some(Drag::PackSlider(match wd.id { Do::PackCell(i) => i, _ => u16::MAX }))) {
+                    // 指着、拖着的时候整格是滑条（SliderElementWidget.renderSlider）
+                    inset(g, cv, x + 2.0, w - 4.0);
+                    knob(g, cv, x + 4.0 + look.knob.max(0.0) * (w - 8.0 - 6.0), 6.0, self.drag.is_some());
+                    fmt_draw(g, cv, &wd.aux, (x + w / 2.0 - vw / 2.0).floor(), ty, look.value);
+                } else {
+                    let name = fmt_width(g, &wd.label);
+                    let min = if look.min < 0.0 { w - name - 16.0 } else { look.min };
+                    let section = min.max(vw + 8.0).min(w - 8.0);
+                    let sx = x + w - section - 2.0;
+                    inset(g, cv, sx, section);
+                    if look.slider && look.knob >= 0.0 {
+                        knob(g, cv, sx + 2.0 + look.knob * (section - 4.0 - 4.0), 4.0, false);
+                    }
+                    // 名字靠左，放不下就滚
+                    if name <= sx - x - 8.0 {
+                        fmt_draw(g, cv, &wd.label, x + 6.0, ty, look.name);
+                    } else {
+                        fmt_scrolling(g, cv, &wd.label, x + 4.0, sx - 2.0, ty, look.name, t);
+                    }
+                    fmt_draw(g, cv, &wd.aux, (sx + section / 2.0 - vw / 2.0).floor(), ty, look.value);
+                }
+            }
         }
     }
 
@@ -1398,6 +1606,33 @@ pub fn scrolling_text(g: &mut Gui, cv: &mut Canvas, s: &str, x0: f32, x1: f32, y
     let k = (std::f64::consts::FRAC_PI_2 * (std::f64::consts::TAU * t / period).cos()).sin() / 2.0 + 0.5;
     let old = cv.clip(x0, y - 4.0, x1, y + 14.0);
     g.text(cv, s, x0 - (k * over as f64) as f32, y, color, true);
+    cv.unclip(old);
+}
+
+/// 带 § 格式码的字有多宽（格式码不占宽）。
+fn fmt_width(g: &mut Gui, s: &str) -> f32 {
+    g.font.width_fmt(s, &mut g.atlas, false)
+}
+
+/// 画带 § 格式码的字，带阴影。
+fn fmt_draw(g: &mut Gui, cv: &mut Canvas, s: &str, x: f32, y: f32, color: u32) {
+    g.font.draw_fmt(cv, &mut g.atlas, s, x, y, color, true, false);
+}
+
+/// [`scrolling_text`] 的带 § 格式码的写法。
+#[allow(clippy::too_many_arguments)]
+fn fmt_scrolling(g: &mut Gui, cv: &mut Canvas, s: &str, x0: f32, x1: f32, y: f32, color: u32, t: f64) {
+    let w = fmt_width(g, s);
+    let room = x1 - x0;
+    if w <= room {
+        fmt_draw(g, cv, s, ((x0 + x1) / 2.0 - w / 2.0).floor(), y, color);
+        return;
+    }
+    let over = w - room;
+    let period = (over * 0.5).max(3.0) as f64;
+    let k = (std::f64::consts::FRAC_PI_2 * (std::f64::consts::TAU * t / period).cos()).sin() / 2.0 + 0.5;
+    let old = cv.clip(x0, y - 4.0, x1, y + 14.0);
+    fmt_draw(g, cv, s, x0 - (k * over as f64) as f32, y, color);
     cv.unclip(old);
 }
 
