@@ -146,7 +146,7 @@ impl Ships {
     pub fn update(&mut self, streamer: &mut world::stream::Streamer, cam_col: (i32, i32), pools: &jobs::Pools) {
         profile::zone!("ships_update");
         self.frame += 1;
-        let changed: Vec<[i32; 3]> = streamer.changed.drain().collect();
+        let changed: Vec<[i32; 3]> = streamer.store.changed.drain().collect();
         let Some(runner) = self.runner.as_ref() else { return };
         // 地形镜像：改过的列当帧换；其余每 8 帧按视距对一遍（新加载的、卸载的）。
         if !changed.is_empty() {
@@ -166,7 +166,7 @@ impl Ships {
             });
         }
         if self.frame % 8 == 0 {
-            let r = streamer.view + 2;
+            let r = streamer.view() + 2;
             let mut g = self.cols.0.write().unwrap();
             let mut loaded = false;
             g.retain(|k, _| (k.0 - cam_col.0).abs() <= r && (k.1 - cam_col.1).abs() <= r);
