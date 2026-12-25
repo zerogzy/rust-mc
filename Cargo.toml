@@ -8,6 +8,7 @@ edition = "2024"
 
 [workspace.dependencies]
 profile = { path = "crates/profile" }
+shaderpack = { path = "crates/shaderpack" }
 jobs = { path = "crates/jobs" }
 gfx = { path = "crates/gfx" }
 world = { path = "crates/world" }

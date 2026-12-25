@@ -19,6 +19,7 @@
 
 extern crate game;
 mod boxes;
+mod shaderpacks;
 mod ships;
 mod cc_hand;
 mod cc_audio;
@@ -197,6 +198,7 @@ mod ambient;
 mod weather;
 mod terrain_play;
 mod terrain_view;
+mod shader_view;
 mod tint;
 mod things;
 mod blockitem;
@@ -278,6 +280,8 @@ struct Args {
     /// 测试、基准：加载完后在相机周围放这么多艘随机船（phys）；phys_sea = 放在相机脚下的水面上，否则从空中落下。
     phys_ships: Option<usize>,
     phys_sea: bool,
+    /// 用 run/shaderpacks/ 里的哪个光影包。
+    shaderpack: Option<String>,
 }
 
 /// `--mods <id,id,…>`：只装这些模组（跑分、测试对照"不装某个模组"用，specs/mod-loading）。要在装模组之前读，
@@ -303,7 +307,7 @@ fn parse_mods(s: &str) -> Result<Vec<&str>, String> {
 }
 
 fn parse_args() -> Args {
-    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, minimap: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, phys_ships: None, phys_sea: false };
+    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, minimap: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, phys_ships: None, phys_sea: false, shaderpack: None };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -332,6 +336,7 @@ fn parse_args() -> Args {
             "--no-java" => {}
             "--phys-ships" => a.phys_ships = it.next().and_then(|s| s.parse().ok()),
             "--phys-sea" => a.phys_sea = true,
+            "--shaderpack" => a.shaderpack = it.next(),
             "--offscreen" => a.offscreen = true,
             "--normal" => a.normal = true,
             "--lod" => a.lod = it.next().and_then(|s| s.parse().ok()).map(|l: u32| l.min(7)),
@@ -349,6 +354,7 @@ fn parse_args() -> Args {
         a.world_preset = Some(terrain_view::PRESET.into());
     }
     terrain_play::prepare(&mut a);
+    shader_view::prepare(&mut a);
     a
 }
 
@@ -405,6 +411,7 @@ struct App {
     options: Options,
     /// 基准、自测、屏幕外运行：不读写设置和存档、不限帧、不自动暂停。
     automated: bool,
+    packs: shaderpacks::Loader,
     pools: Arc<jobs::Pools>,
     /// 现在的视距和远景级数（设置里的，命令行可以盖过）。
     view: i32,
@@ -543,6 +550,8 @@ struct App {
     worldgen_play: Option<worldgen_play::WorldgenPlay>,
     /// 原版地形试玩（`--ui-test terrain-play:vanilla`，见 `terrain_play.rs`）走到哪一步。
     terrain_play: Option<terrain_play::TerrainPlay>,
+    /// 换光影包的视图（`--ui-test shaderpack:switch`，见 `shader_view.rs`）走到哪一步。
+    shader_switch: Option<shader_view::Switch>,
     /// 交互试玩（`--ui-test interaction-play:*`，mod-interaction-events）走到哪一步。
     inter_play: Option<interaction_play::Play>,
     /// 界面试玩（`--ui-test ui-play:…`）。
@@ -620,6 +629,10 @@ impl App {
             self.fetch_ahead(pos, d);
         }
         self.streamer.set_forced(self.camera.game.lv.forced_columns());
+        if self.renderer.as_mut().is_some_and(|r| self.packs.poll(r, false)) {
+            self.streamer.remesh();
+        }
+        self.shader_switch_frame();
         self.streamer.update(cam_col, speed);
         self.streamer.far_tops(if self.lod_levels > 0 { self.lod_reach() as i32 } else { 0 });
         self.move_light_window();
@@ -835,7 +848,9 @@ impl App {
                 let at = glam::DVec3::new(p.x - 0.6 + k as f64 * 0.6, p.y + 1.0, p.z + 2.5);
                 self.camera.game.drops.spawn_item(at, glam::DVec3::ZERO, Stack::new(world::GRASS, 1 + k * 20), 40);
             }
-            self.fx.world.destroy_particles(glam::IVec3::new(p.x.floor() as i32 + 2, p.y.floor() as i32, p.z.floor() as i32 + 3), world::STONE);
+            if !mode.starts_with("shaderpack:") {
+                self.fx.world.destroy_particles(glam::IVec3::new(p.x.floor() as i32 + 2, p.y.floor() as i32, p.z.floor() as i32 + 3), world::STONE);
+            }
             match mode.as_str() {
                 // AppleSkin：appleskin:hud、appleskin:tooltip（开物品栏，鼠标停在快捷栏第 2 格的面包上）
                 m if m.starts_with("appleskin:") => {
@@ -1268,6 +1283,7 @@ impl App {
                 // 原版地形（vanilla-terrain 4.4，见 terrain_view.rs）：进世界时已经站好
                 m if m.starts_with("terrain:") => self.camera.game.drops.list.clear(), // 只看地形，不要上面撒的掉落物
                 "terrain-play:vanilla" => self.terrain_play_start(),
+                m if m.starts_with("shaderpack:") => self.shader_view_scene(),
                 // 地物试玩（mod-worldgen 6.1）：worldgen:<ore|pillar>
                 m if m.starts_with("worldgen:") => self.worldgen_play_start(&m["worldgen:".len()..]),
                 // 交互试玩（mod-interaction-events 10.6）：interaction-play:<carry|hit|toss>
@@ -1433,7 +1449,7 @@ impl App {
             || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.ui_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
-            && self.camera.game.ticks >= if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
+            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
         {
             self.shot_asked = true;
             self.renderer.as_mut().unwrap().want_shot();
@@ -2040,7 +2056,91 @@ impl App {
             fov_y: input.camera.fov_y,
             attrs,
         };
+        if self.renderer.as_ref().is_some_and(|r| r.pack_name().is_some()) {
+            let scene = self.pack_scene(&input, &env);
+            if let Some(r) = &mut self.renderer {
+                r.set_pack_scene(scene);
+            }
+        }
         (input, env)
+    }
+
+    /// 光影包这一帧要知道的（shaderpack::values）。
+    fn pack_scene(&self, input: &FrameInput, env: &gfx::Environment) -> gfx::pack::Scene {
+        let (cam, p, a) = (&input.camera, &self.camera.game.player, &env.attrs);
+        let pos = glam::DVec3::from(env.cam_pos);
+        let pt = self.camera.pt();
+        let eye = p.pos_at(pt as f64) + glam::DVec3::Y * p.eye_height_at(pt) as f64;
+        let light = |v: glam::DVec3| {
+            let (s, b) = self.streamer.light_at(v.x.floor() as i32, v.y.floor() as i32, v.z.floor() as i32);
+            [b as i32, s as i32]
+        };
+        let levels = self.camera.game.lv.weather.levels(pt);
+        let climate = self.streamer.climate(pos.x.floor() as i32, pos.z.floor() as i32);
+        let screen = self.renderer.as_ref().map_or((16, 9), |r| r.extent());
+        let height = self.streamer.height();
+        let mut s = gfx::pack::Scene {
+            camera: pos,
+            eye,
+            view: cam.view,
+            fov_y: cam.fov_y,
+            screen: [screen.0, screen.1],
+            far: (self.view * 16) as f32,
+            dt: env.dt,
+            sun_angle: a[8][0],
+            moon_angle: a[8][1],
+            moon_phase: a[8][3] as i32,
+            world_time: env.world_ticks.rem_euclid(24000.0) as i32,
+            world_day: env.world_ticks.div_euclid(24000.0) as i32,
+            rain: levels[0],
+            thunder: levels[1],
+            sky_color: [a[0][0], a[0][1], a[0][2]],
+            fog_color: [a[1][0], a[1][1], a[1][2]],
+            fog_start: a[9][0],
+            fog_end: a[9][1],
+            eye_light: light(eye),
+            light: gfx::pack::LightMap {
+                sky_factor: a[7][0],
+                block_factor: a[7][3],
+                block_tint: [a[5][0], a[5][1], a[5][2]],
+                sky_color: [a[3][0], a[3][1], a[3][2]],
+                ambient: [a[4][0], a[4][1], a[4][2]],
+                ..Default::default()
+            },
+            eye_in: a[11][0] as i32,
+            night_vision: a[11][3].fract() / 0.99,
+            star_angle: a[8][2],
+            star_brightness: a[7][1],
+            sunset: a[6],
+            min_y: height.min_y(),
+            height: height.height(),
+            logical_height: height.height(),
+            sea_level: 63,
+            cloud_height: a[7][2],
+            temperature: climate.temp,
+            rainfall: if climate.rain { 0.4 } else { 0.0 },
+            precipitation: if !climate.rain { 0 } else if climate.cold(pos.y as i32) { 2 } else { 1 },
+            health: [p.vitals.health / 20.0, 20.0],
+            hunger: p.vitals.food as f32 / 20.0,
+            sneaking: p.crouching,
+            sprinting: p.sprinting,
+            on_ground: p.on_ground,
+            burning: p.vitals.fire > 0,
+            hurt: p.vitals.hurt_time > 0,
+            spectator: p.mode == GameMode::Spectator,
+            elytra: p.elytra,
+            swimming: p.swimming,
+            first_person: self.camera.camera_type == camera::CameraType::FirstPerson,
+            hide_gui: self.hide_gui,
+            body_yaw: p.y_body_rot,
+            brightness: self.options.gamma,
+            ..Default::default()
+        };
+        let inv = &self.camera.game.inv;
+        let hands = [inv.selected_stack(), inv.offhand].map(|h| h.map(|h| (h.name(), world::reg().state(h.id).light as i32)));
+        s.held = self.packs.held.values(hands);
+        shaderpacks::clock(&mut s);
+        s
     }
 
     /// 枪：“枪名[,动作…]”，截图检查用。off=副手的枪、with=配件+配件；aim、fire、reload、inspect、walk、third、front、drop。
@@ -4769,6 +4869,10 @@ impl App {
 
         self.page_shot();
         let Some(renderer) = self.renderer.as_mut() else { return };
+        // 在菜单里也接着编光影包（在世界里的在 stream 那边换）
+        if scene.is_none() && self.packs.poll(renderer, false) {
+            self.streamer.remesh();
+        }
         // 光影面板。
         let ui = match (self.panel_open, self.egui_state.as_mut(), self.window.as_ref()) {
             (true, Some(state), Some(window)) => {
@@ -4820,6 +4924,8 @@ impl App {
                     || self.bridge_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.worldgen_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.terrain_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.shader_switch.as_ref().is_some_and(|p| p.errors > 0)
+                    || !self.shader_view_ok(&shot)
                 {
                     std::process::exit(1);
                 }
@@ -5303,6 +5409,7 @@ impl App {
             }
             Opt::Volume(_) => self.fx.sounds.set_volumes(&self.options),
             Opt::SoundDevice => self.fx.sounds.open_device(&self.options),
+            Opt::ShaderPack => self.packs.choose(self.options.shader_pack.clone()),
             Opt::ModelPart(_) => player_model::OUTER_LAYERS.store(self.options.model_mask(), std::sync::atomic::Ordering::Relaxed),
             _ => self.camera.apply_options(&self.options),
         }
@@ -6754,6 +6861,13 @@ impl ApplicationHandler for App {
                         eprintln!("光影模块 {} 编译出错：\n{e}", m.file);
                     }
                 }
+                if let Some(name) = self.args.shaderpack.clone().or_else(|| self.options.shader_pack.clone()) {
+                    self.packs.choose(Some(name));
+                    // 自动测试等它编好再开始；世界还没加载，网格从头就照光影包要的做
+                    if self.automated {
+                        self.packs.poll(&mut r, true);
+                    }
+                }
                 panel::install_cjk_font(&self.egui_ctx);
                 self.egui_state = Some(egui_winit::State::new(
                     self.egui_ctx.clone(),
@@ -6948,6 +7062,7 @@ impl ApplicationHandler for App {
         {
             save_last_preset(&paths::presets(), self.automated, self.args.preset.as_deref(), &s);
         }
+        self.packs.close();
         self.renderer = None;
         self.window = None;
     }
@@ -7487,6 +7602,7 @@ fn main() {
         args,
         options,
         automated,
+        packs: Default::default(),
         pools,
         view,
         lod_levels,
@@ -7575,6 +7691,7 @@ fn main() {
         ai_play: None,
         worldgen_play: None,
         terrain_play: None,
+        shader_switch: None,
         inter_play: None,
         ui_play: None,
         home_open: None,
@@ -7616,6 +7733,10 @@ fn main() {
         }
         if let Err(e) = app.terrain_view_start() {
             eprintln!("原版地形视图：{e}");
+            std::process::exit(1);
+        }
+        if let Err(e) = app.shader_view_start() {
+            eprintln!("光影包视图：{e}");
             std::process::exit(1);
         }
         app.enter = Some((enter_t.elapsed().as_secs_f32() * 1000.0, Instant::now()));

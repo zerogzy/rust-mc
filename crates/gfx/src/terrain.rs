@@ -80,6 +80,9 @@ pub const NORMAL_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 /// G-buffer 第三张：r 天空光，g 方块光，b 环境光遮蔽（都已平滑），a = 1。
 pub const LIGHT_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 
+/// 光影包画地形：收 (镂空的、清不清深度、地形的描述符集、画)，自己开始渲染、绑管线，中间调用"画"。
+pub type Swap<'a> = &'a dyn Fn(bool, bool, vk::DescriptorSet, &dyn Fn());
+
 /// 一个区段的网格（来自世界线程）。
 pub struct TerrainMesh {
     /// (级, x, y, z)，只用来识别同一个区段。
@@ -340,6 +343,10 @@ pub struct Terrain {
     hiz_first: vk::Pipeline,
     hiz_reduce: vk::Pipeline,
     size: Option<SizeDependent>,
+    /// 每种材质当模组流体用时流动贴图的第一层；不是流体的是没有意义的数
+    fluid_layers: Vec<u32>,
+    /// 深度图另加的用途：光影包要把深度抄出来
+    pub extra_depth_usage: vk::ImageUsageFlags,
     pub stats: TerrainStats,
     /// 下一帧先把整个世界清空（退出世界、换世界）。
     clear: bool,
@@ -595,6 +602,9 @@ impl Terrain {
                 hiz_first,
                 hiz_reduce,
                 size: None,
+                // 高两位是标志，有的话不是层号
+                fluid_layers: assets.materials.iter().take(255).map(|m| if m.flags >> 30 == 0 { m.flags } else { u32::MAX }).collect(),
+                extra_depth_usage: vk::ImageUsageFlags::empty(),
                 stats: TerrainStats::default(),
                 clear: false,
             })
@@ -612,7 +622,7 @@ impl Terrain {
             gpu,
             extent,
             DEPTH_FORMAT,
-            vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | vk::ImageUsageFlags::SAMPLED,
+            vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | vk::ImageUsageFlags::SAMPLED | self.extra_depth_usage,
             vk::ImageAspectFlags::DEPTH,
             1,
         )?;
@@ -1046,6 +1056,24 @@ impl Terrain {
         (&self.faces, &self.metas, &self.cover, &self.bodies)
     }
 
+    pub fn fluid_layers(&self) -> &[u32] {
+        &self.fluid_layers
+    }
+
+    pub fn set_layout(&self) -> vk::DescriptorSetLayout {
+        self.set_layout
+    }
+
+    /// 方块贴图：16×16 的、64×64 的。
+    pub fn arrays(&self) -> (&crate::textures::TextureArray, &crate::textures::TextureArray) {
+        (&self.textures, &self.big)
+    }
+
+    /// 这一帧画地形用的描述符集。
+    pub fn frame_set(&self, frame: usize) -> vk::DescriptorSet {
+        self.sets[frame]
+    }
+
     pub fn index_buffer(&self) -> vk::Buffer {
         self.index.handle
     }
@@ -1065,7 +1093,7 @@ impl Terrain {
     }
 
     /// 在已经开始的半透明渲染里画半透明方块（视口已设好）。帧参数用 record_frame 写好的那份。
-    pub fn record_glass(&self, dev: &ash::Device, cmd: vk::CommandBuffer, frame: usize, input: &FrameInput) {
+    pub fn record_glass(&self, dev: &ash::Device, cmd: vk::CommandBuffer, frame: usize, input: &FrameInput, swap: Option<Swap>) {
         let n = (input.glass_faces.len() as u64).min(MAX_GLASS) as u32;
         if n == 0 {
             return;
@@ -1074,9 +1102,18 @@ impl Terrain {
             let bytes: &[u8] = unsafe { std::slice::from_raw_parts(input.glass_faces.as_ptr().cast(), n as usize * 8) };
             self.glass_faces.write(frame as u64 * MAX_GLASS * 8, bytes);
         }
+        if let Some(s) = swap {
+            return s(true, false, self.glass_sets[frame], &|| self.draw_glass_sections(dev, cmd, frame, input, n));
+        }
         unsafe {
             dev.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, self.draw_glass);
             dev.cmd_bind_descriptor_sets(cmd, vk::PipelineBindPoint::GRAPHICS, self.layout, 0, &[self.glass_sets[frame]], &[]);
+        }
+        self.draw_glass_sections(dev, cmd, frame, input, n);
+    }
+
+    fn draw_glass_sections(&self, dev: &ash::Device, cmd: vk::CommandBuffer, frame: usize, input: &FrameInput, n: u32) {
+        unsafe {
             dev.cmd_bind_index_buffer(cmd, self.index.handle, 0, vk::IndexType::UINT32);
             for (i, s) in input.glass_sections.iter().take(MAX_GLASS_DRAWS as usize).enumerate() {
                 if s.start + s.count > n {
@@ -1119,6 +1156,7 @@ impl Terrain {
         color_view: (vk::ImageView, vk::ImageView, vk::ImageView),
         extent: vk::Extent2D,
         input: &FrameInput,
+        swap: Option<Swap>,
         mark: impl Fn(u32),
     ) {
         profile::zone!("terrain_record");
@@ -1128,7 +1166,8 @@ impl Terrain {
         // 帧参数。
         let cam = &input.camera;
         let cull_cam = input.cull_camera.as_ref().unwrap_or(cam);
-        let jit = Mat4::from_translation(Vec3::new(input.jitter[0], input.jitter[1], 0.0));
+        // 光影包自己抖
+        let jit = if swap.is_some() { Mat4::IDENTITY } else { Mat4::from_translation(Vec3::new(input.jitter[0], input.jitter[1], 0.0)) };
         let vp = jit * cam.view_proj(aspect);
         let cull_vp = jit * cull_cam.view_proj(aspect);
         let planes = frustum_planes(cull_vp);
@@ -1142,7 +1181,7 @@ impl Terrain {
             cull_block: cull_cam.block.extend(0).to_array(),
             cull_frac: cull_cam.frac.extend(0.0).to_array(),
             hiz_size: [size.hiz.extent.width as f32, size.hiz.extent.height as f32, size.hiz.mips as f32, 0.0],
-            params: [self.slot_high, MAX_DRAWS, occlusion as u32 | (input.gaps as u32) << 1, input.lod_levels],
+            params: [self.slot_high, MAX_DRAWS, occlusion as u32 | (input.gaps as u32) << 1 | (swap.is_some() as u32) << 2, input.lod_levels],
             sky: [input.sky[0], input.sky[1], input.sky[2], 0.0],
             radii: [
                 [input.lod_radii[0], input.lod_radii[1], input.lod_radii[2], input.lod_radii[3]],
@@ -1202,7 +1241,7 @@ impl Terrain {
                 vk::PipelineStageFlags2::ALL_COMMANDS,
                 vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS,
             );
-            self.draw_pass(dev, cmd, set, color_view, size.depth.view, area, viewport, true, input.sky, 0);
+            self.draw_pass(dev, cmd, set, color_view, size.depth.view, area, viewport, true, swap, 0);
             mark(0);
 
             // 建 Hi-Z。
@@ -1249,7 +1288,7 @@ impl Terrain {
                 vk::PipelineStageFlags2::COMPUTE_SHADER,
                 vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS,
             );
-            self.draw_pass(dev, cmd, set, color_view, size.depth.view, area, viewport, false, input.sky, 1);
+            self.draw_pass(dev, cmd, set, color_view, size.depth.view, area, viewport, false, swap, 1);
             mark(2);
 
             // 统计读回。
@@ -1273,9 +1312,26 @@ impl Terrain {
         area: vk::Rect2D,
         viewport: vk::Viewport,
         clear: bool,
-        _sky: [f32; 3],
+        swap: Option<Swap>,
         phase: u64,
     ) {
+        let draw = |k: u64| {
+            let list = phase * LISTS as u64 + k;
+            unsafe { dev.cmd_draw_indexed_indirect_count(cmd, self.draws.handle, list * MAX_DRAWS as u64 * 20, self.counters.handle, list * 4, MAX_DRAWS, 20) };
+        };
+        let last = LISTS as u64 - 1;
+        if let Some(s) = swap {
+            let index = || unsafe { dev.cmd_bind_index_buffer(cmd, self.index.handle, 0, vk::IndexType::UINT32) };
+            s(false, clear, set, &|| {
+                index();
+                (0..last).for_each(draw);
+            });
+            s(true, false, set, &|| {
+                index();
+                draw(last);
+            });
+            return;
+        }
         let load = if clear { vk::AttachmentLoadOp::CLEAR } else { vk::AttachmentLoadOp::LOAD };
         let att = |v: vk::ImageView| {
             vk::RenderingAttachmentInfo::default()
@@ -1299,11 +1355,10 @@ impl Terrain {
             dev.cmd_bind_descriptor_sets(cmd, vk::PipelineBindPoint::GRAPHICS, self.layout, 0, &[set], &[]);
             dev.cmd_bind_index_buffer(cmd, self.index.handle, 0, vk::IndexType::UINT32);
             for k in 0..LISTS as u64 {
-                if k == 0 || k == LISTS as u64 - 1 {
+                if k == 0 || k == last {
                     dev.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, if k == 0 { self.draw_solid } else { self.draw });
                 }
-                let list = phase * LISTS as u64 + k;
-                dev.cmd_draw_indexed_indirect_count(cmd, self.draws.handle, list * MAX_DRAWS as u64 * 20, self.counters.handle, list * 4, MAX_DRAWS, 20);
+                draw(k);
             }
             dev.cmd_end_rendering(cmd);
         }

@@ -56,6 +56,8 @@ struct ColState {
     meshed: bool,
     /// 网格里带不带近处细节。
     fine: bool,
+    /// 网格的做法换了，要重做；做好以前留着旧的。
+    stale: bool,
     light_pending: bool,
     lit: bool,
     /// 上次网格化产出的区段 y，用于卸载时通知渲染端。
@@ -252,6 +254,17 @@ impl Streamer {
             self.offsets = offsets(view);
             self.order = route(&self.offsets, self.heading, view);
             self.unload_far();
+        }
+    }
+
+    /// 网格的做法换了（[`crate::mesh::set_split`]）：做过的、正在做的都重来，近的先做。
+    pub fn remesh(&mut self) {
+        self.epoch += 1;
+        for s in self.cols.values_mut() {
+            s.stale = true;
+            if s.mesh_pending {
+                s.dirty = self.epoch;
+            }
         }
     }
 
@@ -467,13 +480,14 @@ impl Streamer {
             let state = self.cols.get_mut(&key).unwrap();
             // 细节只有近处画，远处的网格干脆不带：省下大半显存和上传。走近了重做，留点余量免得来回折腾
             let fine = d2 <= FINE * FINE || state.fine && d2 < (FINE + 3) * (FINE + 3);
-            if state.meshed && state.fine == fine || state.mesh_pending || d2 > self.view * self.view || self.mesh_inflight >= self.mesh_limit {
+            if state.meshed && state.fine == fine && !state.stale || state.mesh_pending || d2 > self.view * self.view || self.mesh_inflight >= self.mesh_limit {
                 continue;
             }
             let Some(n) = self.visible(key) else { continue };
             let state = self.cols.get_mut(&key).unwrap();
             state.mesh_pending = true;
             state.fine = fine;
+            state.stale = false;
             let epoch = state.dirty;
             self.mesh_inflight += 1;
             let tx = self.tx.clone();
@@ -751,7 +765,7 @@ impl Streamer {
         }
         let (cx, cz) = self.center;
         let v2 = self.view * self.view;
-        self.offsets.iter().filter(|&&(x, z)| x * x + z * z <= v2).all(|&(dx, dz)| self.cols.get(&(cx + dx, cz + dz)).is_some_and(|s| s.meshed))
+        self.offsets.iter().filter(|&&(x, z)| x * x + z * z <= v2).all(|&(dx, dz)| self.cols.get(&(cx + dx, cz + dz)).is_some_and(|s| s.meshed && !s.stale))
     }
 
     /// 这一列的网格做好了没有。

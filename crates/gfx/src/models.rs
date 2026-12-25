@@ -133,7 +133,7 @@ impl ModelRenderer {
         use vk::BufferUsageFlags as U;
         use vk::DescriptorType as T;
         let dev = &gpu.device;
-        let vertices = Buffer::new(gpu, (MAX_QUADS * 4 * VERTEX) as u64, U::VERTEX_BUFFER | U::TRANSFER_DST, Location::Device)?;
+        let vertices = Buffer::new(gpu, (MAX_QUADS * 4 * VERTEX) as u64, U::VERTEX_BUFFER | U::STORAGE_BUFFER | U::TRANSFER_DST, Location::Device)?;
         let instances = Buffer::new(gpu, (MAX_INSTANCES * INSTANCE * 2) as u64, U::STORAGE_BUFFER, Location::Upload)?;
         let bones = Buffer::new(gpu, (MAX_BONES * 48 * 2) as u64, U::STORAGE_BUFFER, Location::Upload)?;
         let fx = Buffer::new(gpu, (MAX_FX * 4 * FX_BYTES * 2) as u64, U::VERTEX_BUFFER, Location::Upload)?;
@@ -194,6 +194,16 @@ impl ModelRenderer {
         unsafe { gpu.device.update_descriptor_sets(&w, &[]) };
     }
 
+    /// 光影包自己展开用，见 [`crate::mobs::MobRenderer::parts`]。
+    pub fn parts(&self) -> (&Buffer, (&Buffer, u64), (&Buffer, u64)) {
+        (&self.vertices, (&self.instances, (MAX_INSTANCES * INSTANCE) as u64), (&self.bones, (MAX_BONES * 48) as u64))
+    }
+
+    /// 已经传上去的贴图。
+    pub fn texture(&self, id: u32) -> Option<&Image> {
+        self.textures.get(id as usize)?.as_ref().map(|t| &t.image)
+    }
+
     /// 传新模型和贴图，写这一帧的矩阵。这一帧的上一轮已经画完了才能调。
     pub fn prepare(&mut self, gpu: &Gpu, cmd: vk::CommandBuffer, frame: usize, f: &ModelFrame) -> Result<(), vk::Result> {
         let put = |b: &Buffer, d: &[u8], max: usize| b.write((frame * max) as u64, &d[..d.len().min(max)]);
@@ -225,8 +235,8 @@ impl ModelRenderer {
                 let b = [vk::MemoryBarrier2::default()
                     .src_stage_mask(vk::PipelineStageFlags2::TRANSFER)
                     .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
-                    .dst_stage_mask(vk::PipelineStageFlags2::VERTEX_INPUT)
-                    .dst_access_mask(vk::AccessFlags2::VERTEX_ATTRIBUTE_READ)];
+                    .dst_stage_mask(vk::PipelineStageFlags2::VERTEX_INPUT | vk::PipelineStageFlags2::COMPUTE_SHADER)
+                    .dst_access_mask(vk::AccessFlags2::VERTEX_ATTRIBUTE_READ | vk::AccessFlags2::SHADER_STORAGE_READ)];
                 dev.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().memory_barriers(&b));
                 self.used += room;
             }
@@ -238,7 +248,7 @@ impl ModelRenderer {
                 }
                 staging.write(at, &t.pixels);
                 let extent = vk::Extent2D { width: t.width, height: t.height };
-                let image = Image::new(gpu, extent, vk::Format::R8G8B8A8_SRGB, vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST, vk::ImageAspectFlags::COLOR, 1)?;
+                let image = Image::new(gpu, extent, vk::Format::R8G8B8A8_SRGB, vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::TRANSFER_SRC, vk::ImageAspectFlags::COLOR, 1)?;
                 let turn = |from, to, access| {
                     let b = [vk::ImageMemoryBarrier2::default()
                         .old_layout(from)
