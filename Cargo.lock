@@ -4604,6 +4604,7 @@ dependencies = [
  "profile",
  "real_earth",
  "serde_json",
+ "structure",
  "zip",
 ]
 

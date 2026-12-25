@@ -89,6 +89,7 @@ fn build(features: bool, generated: &Generated, table: Option<Arc<Table>>) -> Te
         generated,
         table,
         biome_tags: &r.biome_tags,
+        packs: &[],
     };
     r.create(p.id, stem, &ctx).unwrap_or_else(|e| panic!("建不了原版世界：{e}"))
 }

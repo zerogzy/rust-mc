@@ -634,3 +634,416 @@ fn results_do_not_depend_on_threads_or_order() {
         }
     }
 }
+
+// ---------- 接进世界生成和命令要用的入口（terrain-structures） ----------
+
+/// 有模板 `t:one`、模板池 `t:a` 的小包。
+fn base_pack(name: &str) -> TempDir {
+    let dir = new_pack(name);
+    dir.write("data/t/structure/one.nbt", template_nbt([1, 1, 1], &["minecraft:stone"], |_, _, _| 0));
+    dir.write("data/t/worldgen/template_pool/a.json", pool_json("t:one", "minecraft:empty"));
+    dir
+}
+
+/// 起始池是 `t:a` 的拼图式结构，写到 `id`。
+fn write_structure(dir: &TempDir, id: &str) {
+    let (namespace, path) = id.split_once(':').unwrap();
+    dir.write(&format!("data/{namespace}/worldgen/structure/{path}.json"), structure_json("t:a", json!([PLAINS])));
+}
+
+/// 类型不是拼图式的结构（原版写死在代码里的那些）。
+fn write_other_structure(dir: &TempDir, id: &str) {
+    let (namespace, path) = id.split_once(':').unwrap();
+    let v = json!({"type": "minecraft:fortress", "biomes": [PLAINS], "spawn_overrides": {}, "step": "underground_decoration"});
+    dir.write(&format!("data/{namespace}/worldgen/structure/{path}.json"), v.to_string());
+}
+
+fn write_set(dir: &TempDir, id: &str, structures: &[&str]) {
+    let (namespace, path) = id.split_once(':').unwrap();
+    let entries: Vec<serde_json::Value> = structures.iter().map(|s| json!({"structure": s, "weight": 1})).collect();
+    let v = json!({"structures": entries, "placement": {"type": "minecraft:random_spread", "spacing": 8, "separation": 3, "salt": 7}});
+    dir.write(&format!("data/{namespace}/worldgen/structure_set/{path}.json"), v.to_string());
+}
+
+// 原版注册表的次序：先比文件路径（带 .json），再比命名空间（ResourceManagerRegistryLoadTask、Identifier.compareTo）
+#[test]
+fn ids_come_in_vanilla_registry_order() {
+    use ::structure::registry::registry_order;
+    use std::cmp::Ordering::*;
+    assert_eq!(registry_order("b:alpha", "a:beta"), Less, "先比路径");
+    assert_eq!(registry_order("b:alpha", "a:alpha"), Greater, "路径一样再比命名空间");
+    assert_eq!(registry_order("a:alpha-x", "a:alpha"), Less, "比的是文件名：alpha-x.json 在 alpha.json 前面");
+    assert_eq!(registry_order("a:alpha", "a:alpha/deep"), Less);
+    assert_eq!(registry_order("a:alpha", "a:alpha"), Equal);
+
+    let dir = base_pack("order");
+    for id in ["b:alpha", "a:beta", "a:alpha", "a:alpha-x", "a:alpha/deep"] {
+        write_structure(&dir, id);
+    }
+    write_other_structure(&dir, "a:fort");
+    write_set(&dir, "b:s", &["a:alpha"]);
+    write_set(&dir, "a:t", &["a:fort", "b:alpha"]);
+    write_set(&dir, "a:s", &["a:alpha", "a:beta"]);
+    let data = load(&[&dir]);
+    no_warnings(&data);
+    assert_eq!(data.all_structure_ids(), ["a:alpha-x", "a:alpha", "b:alpha", "a:alpha/deep", "a:beta", "a:fort"]);
+    assert_eq!(data.structure_ids(), ["a:alpha-x", "a:alpha", "b:alpha", "a:alpha/deep", "a:beta"], "不是拼图式的不在这份清单里");
+    assert!(data.structure("a:fort").is_none());
+    assert_eq!(data.structure_set_ids(), ["a:s", "b:s", "a:t"]);
+    assert_eq!(data.sets_placing("a:alpha"), ["a:s", "b:s"]);
+    assert_eq!(data.sets_placing("a:fort"), ["a:t"]);
+    assert_eq!(data.sets_placing("b:alpha"), ["a:t"]);
+    assert_eq!(data.sets_placing("a:alpha/deep"), Vec::<&str>::new());
+    let state = ChunkGeneratorStructureState::new(&data, &TestTerrain::Flat, 1);
+    assert_eq!(state.sets_placing("a:beta"), ["a:s"]);
+}
+
+// 结构、结构集生效的那份定义来自第几个包
+#[test]
+fn sources_name_the_pack_that_won() {
+    let (first, second) = (base_pack("source-1"), new_pack("source-2"));
+    for id in ["t:x", "t:y"] {
+        write_structure(&first, id);
+    }
+    write_other_structure(&first, "t:fort");
+    write_set(&first, "t:s1", &["t:x"]);
+    write_set(&first, "t:s2", &["t:y"]);
+    write_structure(&second, "t:y");
+    write_structure(&second, "t:z");
+    write_set(&second, "t:s2", &["t:z", "t:fort"]);
+
+    let data = load(&[&first, &second]);
+    no_warnings(&data);
+    let sources = |ids: &[&str]| ids.iter().map(|id| data.structure_source(id)).collect::<Vec<_>>();
+    assert_eq!(sources(&["t:x", "t:y", "t:z", "t:fort", "t:none"]), [Some(0), Some(1), Some(1), Some(0), None]);
+    assert_eq!([data.structure_set_source("t:s1"), data.structure_set_source("t:s2"), data.structure_set_source("t:none")], [Some(0), Some(1), None]);
+    assert_eq!(data.sets_placing("t:z"), ["t:s2"], "后面的包盖掉了前面的 t:s2");
+    assert_eq!(data.sets_placing("t:y"), Vec::<&str>::new());
+
+    let alone = load(&[&first]);
+    assert_eq!([alone.structure_source("t:y"), alone.structure_source("t:z"), alone.structure_set_source("t:s2")], [Some(0), None, Some(0)]);
+}
+
+// 结构标签：#引用、required: false、跨包合并和 replace，做法同方块、群系标签
+#[test]
+fn structure_tags_expand_like_other_tags() {
+    let (first, second) = (base_pack("stag-1"), new_pack("stag-2"));
+    for id in ["t:x", "t:y"] {
+        write_structure(&first, id);
+    }
+    write_other_structure(&first, "t:fort");
+    let tag = |dir: &TempDir, name: &str, v: serde_json::Value| dir.write(&format!("data/t/tags/worldgen/structure/{name}.json"), v.to_string());
+    tag(&first, "group", json!({"values": ["t:x", "#t:sub/inner", {"id": "t:missing", "required": false}, {"id": "#t:no_tag", "required": false}, "t:x"]}));
+    tag(&first, "sub/inner", json!({"values": ["t:fort", "t:y"]}));
+    tag(&first, "merged", json!({"values": ["t:x"]}));
+    tag(&first, "replaced", json!({"values": ["t:x"]}));
+    tag(&second, "merged", json!({"values": ["t:y"]}));
+    tag(&second, "replaced", json!({"replace": true, "values": ["t:y"]}));
+
+    let data = load(&[&first, &second]);
+    no_warnings(&data);
+    let ids = |name: &str| data.structure_tag(name).map(|t| t.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    assert_eq!(ids("t:group").unwrap(), ["t:x", "t:fort", "t:y"], "次序照文件，重复的只留第一个");
+    assert_eq!(ids("t:sub/inner").unwrap(), ["t:fort", "t:y"]);
+    assert_eq!(ids("t:merged").unwrap(), ["t:x", "t:y"], "没写 replace 的要合并");
+    assert_eq!(ids("t:replaced").unwrap(), ["t:y"], "写了 replace 的要清掉前面的");
+    assert_eq!(ids("t:none"), None);
+    assert_eq!(data.structure_tag_ids(), ["t:group", "t:merged", "t:replaced", "t:sub/inner"]);
+
+    // 必需的条目不存在：去掉那一条，写警告
+    tag(&second, "broken", json!({"values": ["t:x", "t:gone"]}));
+    let data = load(&[&first, &second]);
+    let warnings = data.warnings();
+    assert_eq!(warnings.len(), 1, "应该正好一条警告：{warnings:?}");
+    assert!(warnings[0].contains("t:broken") && warnings[0].contains("t:gone"), "{warnings:?}");
+    assert_eq!(data.structure_tag("t:broken").unwrap().iter().map(|s| &**s).collect::<Vec<_>>(), ["t:x"]);
+}
+
+// 结构的 step：GenerationStep.Decoration 的次序，原版里必填
+#[test]
+fn structure_step_follows_vanilla_enum() {
+    assert_eq!(GENERATION_STEPS.len(), 11);
+    assert_eq!(pack_data().structure("t:village").unwrap().step, 4, "surface_structures 是第 4 个");
+
+    let dir = base_pack("step");
+    let with_step = |name: &str, step: Option<&str>| {
+        let mut v: serde_json::Value = serde_json::from_str(&structure_json("t:a", json!([PLAINS]))).unwrap();
+        match step {
+            Some(step) => v["step"] = json!(step),
+            None => drop(v.as_object_mut().unwrap().remove("step")),
+        }
+        dir.write(&format!("data/t/worldgen/structure/{name}.json"), v.to_string());
+    };
+    for (i, step) in GENERATION_STEPS.iter().enumerate() {
+        with_step(&format!("step{i}"), Some(step));
+    }
+    with_step("first", Some("raw_generation"));
+    with_step("strongholds", Some("strongholds"));
+    with_step("last", Some("top_layer_modification"));
+    with_step("no_step", None);
+    with_step("bad_step", Some("minecraft:surface_structures"));
+    let data = load(&[&dir]);
+    for i in 0..GENERATION_STEPS.len() {
+        assert_eq!(data.structure(&format!("t:step{i}")).unwrap().step as usize, i);
+    }
+    let step = |id: &str| data.structure(id).unwrap().step;
+    assert_eq!([step("t:first"), step("t:strongholds"), step("t:last")], [0, 5, 10]);
+    assert_eq!(&*data.structure("t:last").unwrap().id, "t:last");
+    assert!(data.structure("t:no_step").is_none() && data.structure("t:bad_step").is_none(), "没写、写错 step 的结构要跳过");
+    let warnings = data.warnings();
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert!(warnings.iter().any(|w| w.contains("t:no_step") && w.contains("step")), "{warnings:?}");
+    assert!(warnings.iter().any(|w| w.contains("t:bad_step")), "{warnings:?}");
+    assert!(!data.all_structure_ids().contains(&"t:no_step"));
+}
+
+// 维度原点（ChunkGenerator.getOrigin，单位是区块）只管 dimension_origin 这种选址
+#[test]
+fn dimension_origin_follows_the_given_origin() {
+    let data = pack_data();
+    let starts = |state: &ChunkGeneratorStructureState, set: &str| -> Vec<ChunkPos> {
+        (-6..6).flat_map(|x| (-6..6).map(move |z| ChunkPos::new(x, z))).filter(|c| state.is_structure_chunk(set, *c)).collect()
+    };
+    let default = ChunkGeneratorStructureState::new(&data, &Checker, 9);
+    let moved = ChunkGeneratorStructureState::with_origin(&data, &Checker, 9, ChunkPos::new(3, -2));
+    assert_eq!((default.origin(), moved.origin()), (ChunkPos::new(0, 0), ChunkPos::new(3, -2)));
+    assert_eq!(starts(&default, "t:origin"), [ChunkPos::new(0, 0)]);
+    assert_eq!(starts(&moved, "t:origin"), [ChunkPos::new(3, -2)]);
+    // 别的选址不跟着原点走（26.3 的同心环没有用到原点）
+    assert_eq!(starts(&default, "t:linear"), starts(&moved, "t:linear"));
+    assert_eq!(default.ring_positions("t:rings"), moved.ring_positions("t:rings"));
+    assert!(!default.ring_positions("t:rings").unwrap().is_empty());
+}
+
+// /locate 要用的查询：格子里的候选区块、选址参数
+#[test]
+fn locate_queries_agree_with_structure_chunks() {
+    let data = pack_data();
+    for seed in [0, 1, -7] {
+        let state = ChunkGeneratorStructureState::new(&data, &TestTerrain::Flat, seed);
+        // 频率是 1、没有排斥区的结构集：格子里的候选区块就是那一格唯一的起点
+        for (set, spacing) in [("t:linear", 8), ("t:triangular", 9)] {
+            for x in -40..40 {
+                for z in -40..40 {
+                    let c = ChunkPos::new(x, z);
+                    let candidate = state.potential_structure_chunk(set, c).unwrap();
+                    assert_eq!((candidate.x.div_euclid(spacing), candidate.z.div_euclid(spacing)), (x.div_euclid(spacing), z.div_euclid(spacing)), "{set} {c:?}");
+                    assert_eq!(state.is_structure_chunk(set, c), candidate == c, "{set} {c:?}");
+                    assert_eq!(state.spread_chunk(set, x.div_euclid(spacing), z.div_euclid(spacing)), Some(candidate));
+                }
+            }
+        }
+        // 有频率、有排斥区的：起点一定是候选区块，候选区块不一定是起点
+        for set in ["t:freq_default", "t:exclusion"] {
+            let (mut starts, mut candidates) = (0, 0);
+            for x in -40..40 {
+                for z in -40..40 {
+                    let c = ChunkPos::new(x, z);
+                    let is_candidate = state.potential_structure_chunk(set, c) == Some(c);
+                    candidates += is_candidate as usize;
+                    if state.is_structure_chunk(set, c) {
+                        assert!(is_candidate, "{set} {c:?}");
+                        starts += 1;
+                    }
+                }
+            }
+            assert!(0 < starts && starts < candidates, "{set}：{starts} 个起点、{candidates} 个候选");
+        }
+        for set in ["t:rings", "t:origin", "t:no_such_set"] {
+            assert_eq!(state.spread_chunk(set, 0, 0), None);
+            assert_eq!(state.potential_structure_chunk(set, ChunkPos::new(0, 0)), None);
+        }
+    }
+
+    let state = ChunkGeneratorStructureState::new(&data, &TestTerrain::Flat, 0);
+    assert!(state.placement("t:no_such_set").is_none());
+    let StructurePlacement::RandomSpread { common, spacing, separation, triangular } = state.placement("t:triangular").unwrap() else { panic!("t:triangular 应该是随机散布") };
+    assert_eq!((*spacing, *separation, *triangular, common.locate_offset, common.salt(), common.frequency()), (9, 2, true, [8, 0, 8], 77, 1.0));
+    assert_eq!(common.exclusion_zone(), None);
+    let placement = state.placement("t:triangular").unwrap();
+    assert_eq!(placement.locate_pos(ChunkPos::new(-3, 5)), BlockPos::new(-40, 0, 88));
+    let exclusion = state.placement("t:exclusion").unwrap();
+    assert_eq!(exclusion.exclusion_zone(), Some(("t:linear", 3)));
+    assert_eq!(exclusion.locate_pos(ChunkPos::new(-3, 5)), BlockPos::new(-48, 0, 80));
+    assert_eq!(state.placement("t:freq_default").unwrap().common().unwrap().frequency(), 0.35);
+    assert!(matches!(state.placement("t:rings"), Some(StructurePlacement::ConcentricRings { .. })));
+    let origin = state.placement("t:origin").unwrap();
+    assert!(matches!(origin, StructurePlacement::DimensionOrigin));
+    assert_eq!(origin.locate_pos(ChunkPos::new(1, 1)), BlockPos::new(16, 0, 16));
+}
+
+// 起点自己带着结构的 id
+#[test]
+fn starts_carry_their_structure_id() {
+    let data = pack_data();
+    let start = (0..50).find_map(|seed| generate(&data, "t:village", &TestTerrain::Hills, seed, ChunkPos::new(2, 3))).expect("50 个种子里应该有能生成的");
+    assert_eq!(&*start.structure, "t:village");
+
+    let state = ChunkGeneratorStructureState::new(&data, &TestTerrain::Hills, 5);
+    let mut made = 0;
+    for gx in -5..5 {
+        for gz in -5..5 {
+            let chunk = state.spread_chunk("t:weighted", gx, gz).unwrap();
+            if let Some((name, start)) = state.create_structure("t:weighted", chunk) {
+                assert_eq!(name, start.structure);
+                assert_eq!(start.chunk, chunk);
+                made += 1;
+            }
+        }
+    }
+    assert!(made > 0, "100 个起点一个结构都没生成");
+}
+
+/// 模板第一个调色板里名字是 `name` 的拼图方块在模板里的位置。
+fn jigsaw_named(data: &StructureData, template: &str, name: &str) -> BlockPos {
+    let t = data.template(template).unwrap();
+    let named = |b: &&StructureBlockInfo| b.nbt.as_ref().is_some_and(|n| n.get("name").and_then(|t| t.as_str()) == Some(name));
+    t.palettes[0].iter().find(named).unwrap_or_else(|| panic!("{template} 里没有叫 {name} 的接口")).pos
+}
+
+// /place jigsaw：JigsawPlacement.generateJigsaw
+#[test]
+fn generate_jigsaw_anchors_the_named_jigsaw() {
+    let data = pack_data();
+    let terrain = TestTerrain::Hills;
+    let position = BlockPos::new(37, 90, -21);
+    let (mut found, mut most) = (0, 0);
+    for seed in 0..40 {
+        // 池里有空元素，挑中它时原版也是失败
+        let Some(start) = generate_jigsaw(&data, &terrain, seed, "t:towers", "t:bottom", 3, position) else { continue };
+        found += 1;
+        most = most.max(start.pieces.len());
+        assert_eq!((&*start.structure, start.chunk, start.terrain_adaptation), ("", ChunkPos::new(2, -2), TerrainAdjustment::None));
+        let center = &start.pieces[0];
+        let text = center.element.text();
+        let template = text.strip_prefix("single:").unwrap_or_else(|| panic!("中心片是 {text}"));
+        // 接口对在 position 上；整片照 JigsawPlacement.addPieces 往下挪一格（地面高差 1）
+        let anchor = jigsaw_named(&data, template, "t:bottom").rotate(center.rotation).add(center.position);
+        assert_eq!(anchor, BlockPos::new(position.x, position.y - 1, position.z), "种子 {seed}，中心片 {}", piece_line(center));
+        let bounds = start.pieces.iter().map(|p| p.bounding_box).reduce(|a, b| a.union(&b)).unwrap();
+        assert_eq!(start.bounding_box, bounds, "不改地形，范围不往外扩");
+
+        let lines = |s: &StructureStart| s.pieces.iter().map(piece_line).collect::<Vec<_>>();
+        let again = generate_jigsaw(&data, &terrain, seed, "t:towers", "t:bottom", 3, position).unwrap();
+        assert_eq!(lines(&again), lines(&start), "同样的参数要给同样的结果");
+        let shallow = generate_jigsaw(&data, &terrain, seed, "t:towers", "t:bottom", 1, position).unwrap();
+        assert!(shallow.pieces.len() <= start.pieces.len().min(2), "深度 1 最多接一层：{:?}", lines(&shallow));
+        assert_eq!((shallow.pieces[0].position, shallow.pieces[0].rotation), (center.position, center.rotation));
+        // 片的方块用 position 当参照点取，拼图方块已经换掉
+        let world = TestWorld::new(data.blocks(), seed);
+        let jigsaw = data.blocks().block("minecraft:jigsaw").unwrap();
+        for piece in &start.pieces {
+            for part in piece.parts(&data, &world, position, None) {
+                let PiecePart::Template { blocks, .. } = part else { panic!("塔里没有地物") };
+                assert!(!blocks.is_empty());
+                assert!(blocks.iter().all(|b| data.blocks().block_of(b.state) != jigsaw));
+            }
+        }
+    }
+    assert!(found >= 20, "40 个种子里只有 {found} 个拼出来了");
+    assert!(most >= 2, "没有一个种子接出第二片");
+
+    assert!(generate_jigsaw(&data, &terrain, 1, "t:no_such_pool", "t:bottom", 3, position).is_none(), "没有的池");
+    assert!((0..40).all(|seed| generate_jigsaw(&data, &terrain, seed, "t:towers", "t:no_such_name", 3, position).is_none()), "中心片里没有这个名字的接口");
+    assert!(generate_jigsaw(&data, &terrain, 1, "T:Towers", "t:bottom", 3, position).is_none(), "不合法的 id");
+}
+
+// /place template：StructureTemplate.placeInWorld 在 PlaceCommand.placeTemplate 里的用法
+#[test]
+fn place_template_matches_the_piece_path() {
+    let extra = new_pack("place-template");
+    extra.write("data/x/worldgen/template_pool/only.json", pool_json("t:house", "minecraft:empty"));
+    extra.write("data/x/worldgen/structure/s.json", structure_json("x:only", json!([PLAINS])));
+    extra.write("data/x/structure/nothing.nbt", template_nbt([0, 0, 0], &["minecraft:stone"], |_, _, _| 0));
+    let data = StructureData::load(block_table(), vec![Pack::open(&data_dir().join("pack")).unwrap(), Pack::open(&extra.0).unwrap()]);
+    no_warnings(&data);
+
+    // 找一个中心片转了 90° 的起点，拿它和命令这条路比
+    let (seed, start) = (0..200)
+        .find_map(|seed| generate(&data, "x:s", &TestTerrain::Hills, seed, ChunkPos::new(1, -4)).filter(|s| s.pieces[0].rotation == Rotation::Clockwise90).map(|s| (seed, s)))
+        .expect("200 个种子里应该有转 90° 的");
+    let piece = &start.pieces[0];
+    let world = TestWorld::new(data.blocks(), seed);
+    let parts = piece.parts(&data, &world, start.reference_pos(), None);
+    let [PiecePart::Template { blocks: want, entities: want_entities, .. }] = &parts[..] else { panic!("应该正好一个模板：{parts:?}") };
+    let placed = place_template(&data, &world, "t:house", piece.position, Rotation::Clockwise90, 1.0, 0).unwrap();
+    assert!(placed.placed);
+    assert_eq!(placed.blocks.len(), want.len());
+    // 片那条路把拼图方块换成 final_state；命令这条路没有处理器，原样给出。别的方块逐个相同，次序也相同
+    let jigsaw = data.blocks().block("minecraft:jigsaw").unwrap();
+    let mut jigsaws = 0;
+    for (got, want) in placed.blocks.iter().zip(want) {
+        if data.blocks().block_of(got.state) == jigsaw {
+            jigsaws += 1;
+            assert_eq!(got.pos, want.pos);
+            assert!(got.nbt.is_some() && data.blocks().block_of(want.state) != jigsaw);
+        } else {
+            assert_eq!(got, want);
+        }
+    }
+    assert_eq!(jigsaws, 1, "t:house 有一个接口");
+    assert_eq!(placed.entities, *want_entities);
+    assert_eq!(placed.entities.len(), 1, "t:house 里有一头牛");
+    // integrity 是 1 时不看种子
+    assert_eq!(place_template(&data, &world, "t:house", piece.position, Rotation::Clockwise90, 1.0, 77), Some(placed));
+
+    let size = data.template("t:street").unwrap().size;
+    assert_ne!(size.x, size.z, "测试要一个不是正方形的模板");
+    assert_eq!(template_size(&data, "t:street", Rotation::None), Some((size.x, size.y, size.z)));
+    assert_eq!(template_size(&data, "street", Rotation::Clockwise180), None, "没写命名空间的是 minecraft:street");
+    assert_eq!(template_size(&data, "t:street", Rotation::Clockwise180), Some((size.x, size.y, size.z)));
+    assert_eq!(template_size(&data, "t:street", Rotation::Clockwise90), Some((size.z, size.y, size.x)));
+    assert_eq!(template_size(&data, "t:street", Rotation::Counterclockwise90), Some((size.z, size.y, size.x)));
+    assert_eq!(template_size(&data, "t:no_such_template", Rotation::None), None);
+    assert!(place_template(&data, &world, "t:no_such_template", BlockPos::ZERO, Rotation::None, 1.0, 0).is_none());
+    // 没有方块也没有实体的模板：原版 placeInWorld 返回 false
+    let nothing = place_template(&data, &world, "x:nothing", BlockPos::ZERO, Rotation::None, 1.0, 0).unwrap();
+    assert_eq!(nothing, PlacedTemplate { placed: false, blocks: Vec::new(), entities: Vec::new() });
+}
+
+// /place template 的 integrity：BlockRotProcessor 和调色板共用 StructureBlockEntity.createRandom(seed) 那一个随机数
+#[test]
+fn place_template_integrity_shares_one_random() {
+    use ::structure::random::LegacyRandom;
+    let data = pack_data();
+    let world = TestWorld::new(data.blocks(), 0);
+    let pos = BlockPos::new(-13, 70, 200);
+    let place = |id: &str, integrity: f32, seed: i64| place_template(&data, &world, id, pos, Rotation::Counterclockwise90, integrity, seed).unwrap();
+
+    let all = place("t:proc", 1.0, 0).blocks;
+    assert_eq!(all.len(), 9 * 8 * 9);
+    // 没有默认的处理器：空气、结构空位、结构方块、拼图方块都原样在
+    for id in ["air", "structure_void", "structure_block", "jigsaw"] {
+        let block = data.blocks().block(&format!("minecraft:{id}")).unwrap();
+        assert!(all.iter().any(|b| data.blocks().block_of(b.state) == block), "{id} 不见了");
+    }
+    let half = place("t:proc", 0.5, 12345);
+    assert!(half.placed);
+    assert_eq!(half, place("t:proc", 0.5, 12345), "同一个种子两次结果要相同");
+    let kept = half.blocks.len();
+    assert!(kept * 10 >= all.len() * 3 && kept * 10 <= all.len() * 7, "integrity 0.5 留下了 {kept} / {}", all.len());
+    assert_ne!(half, place("t:proc", 0.5, 54321), "换一个种子结果应该不同");
+    // 抽数的次序：先抽调色板（只有一个也抽），再照模板的次序每个方块抽一次
+    let mut random = LegacyRandom::new(12345);
+    random.next_int_bound(1);
+    let want: Vec<StructureBlockInfo> = all.iter().filter(|_| random.next_float() <= 0.5).cloned().collect();
+    assert_eq!(half.blocks, want);
+    assert_eq!(place("t:proc", 0.0, 3).blocks.len(), 0, "integrity 0 一个都不留（抽到正好 0.0 的除外）");
+    assert!(place("t:proc", 0.0, 3).placed, "全去掉了也算放了");
+
+    // 三个调色板的模板：integrity < 1 时调色板由种子定，不由位置定
+    let template = data.template("t:two_palettes").unwrap();
+    assert_eq!(template.palettes.len(), 3);
+    let mut seen = HashSet::new();
+    for seed in 1..=20 {
+        let palette = LegacyRandom::new(seed).next_int_bound(3) as usize;
+        seen.insert(palette);
+        let got = place_template(&data, &world, "t:two_palettes", pos, Rotation::None, 0.75, seed).unwrap().blocks;
+        assert!(!got.is_empty());
+        let from = &template.palettes[palette];
+        assert!(got.iter().all(|b| from.iter().any(|t| t.pos.add(pos) == b.pos && t.state == b.state)), "种子 {seed} 应该用第 {palette} 个调色板");
+    }
+    assert!(seen.len() >= 2, "20 个种子只抽到一个调色板");
+    let by_position = place_template(&data, &world, "t:two_palettes", pos, Rotation::None, 1.0, 1).unwrap();
+    assert_eq!(by_position, place_template(&data, &world, "t:two_palettes", pos, Rotation::None, 1.0, 2).unwrap(), "integrity 是 1 时调色板按位置挑");
+}

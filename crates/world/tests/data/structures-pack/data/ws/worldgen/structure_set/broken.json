@@ -1,0 +1,15 @@
+{
+ "structures": [
+  {
+   "structure": "ws:broken",
+   "weight": 1
+  }
+ ],
+ "placement": {
+  "type": "minecraft:random_spread",
+  "spacing": 24,
+  "separation": 12,
+  "salt": 1010,
+  "spread_type": "linear"
+ }
+}

@@ -48,7 +48,7 @@ fn meshes(h: &mut Hash, list: &[LodMesh]) {
 fn earth(lat: f64, lon: f64) -> Terrain {
     // 几列记成“不长自然植被的”，这条路也要一样
     let stem = LevelStem { dimension: DimensionType::tall(), generator: real_earth::id(), settings: serde_json::json!({ "lat": lat, "lon": lon, "scale": 5.0 }) };
-    let ctx = GeneratorContext { seed: 0, settings: &stem.settings, dimension: &stem.dimension, jar: None, bare: &[(1, 0), (2, 5)], generated: &Default::default(), table: None, biome_tags: &Default::default() };
+    let ctx = GeneratorContext { seed: 0, settings: &stem.settings, dimension: &stem.dimension, jar: None, bare: &[(1, 0), (2, 5)], generated: &Default::default(), table: None, biome_tags: &Default::default(), packs: &[] };
     let g = real_earth::planet::factory(&ctx).expect("设置是对的");
     Terrain::new(real_earth::id(), stem.clone(), g)
 }

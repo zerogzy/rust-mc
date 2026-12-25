@@ -24,11 +24,13 @@ pub use beardifier::Beardifier;
 pub use block::{BlockDef, BlockId, BlockState, BlockTable};
 pub use geom::{BlockPos, BoundingBox, ChunkPos, Direction, Rotation};
 pub use pack::Pack;
-pub use placement::ChunkGeneratorStructureState;
+pub use placement::{ChunkGeneratorStructureState, Spreading, StructurePlacement, StructureSet};
 pub use pool::Projection;
 pub use registry::StructureData;
-pub use structure::{JigsawStructure, PiecePart, PoolElementStructurePiece, StructureStart, TerrainAdjustment};
-pub use template::{StructureBlockInfo, StructureTemplate};
+pub use structure::{
+    GENERATION_STEPS, JigsawStructure, PiecePart, PlacedTemplate, PoolElementStructurePiece, StructureStart, TerrainAdjustment, generate_jigsaw, place_template, template_size,
+};
+pub use template::{StructureBlockInfo, StructureEntityInfo, StructureTemplate};
 
 use random::LegacyRandom;
 
