@@ -30,7 +30,8 @@ $localTests = @(
     'jar_compat_bridge'       # jvmbridge：run/mods/ 里的 Macaw jar（含家具）
     'jar_compat_bridge_foods' # jvmbridge：Spooky Foods jar、原版 jar
     'jar_compat_bridge_furniture' # jvmbridge：家具 jar、原版 jar
-    'jar_menu_texture'       # mcwfurnitures：家具 jar 里的界面贴图
+    'jar_compat_bridge_waddles' # jvmbridge：run/mods/ 里的 Waddles jar（走桥和移植版逐项比）
+    'jar_menu_texture'      # mcwfurnitures：家具 jar 里的界面贴图
     'jar_waddles'             # waddles：run/mods/ 里的 Waddles jar
     'jar_waddles_sounds'      # audio：Waddles jar 里的声音
     'jar_recipes_loot'        # sim：run/mods/ 里 8 个 Macaw 的 jar（桥、门、栅栏、灯、小径、屋顶、楼梯、活板门）
