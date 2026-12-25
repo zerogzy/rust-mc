@@ -765,6 +765,23 @@ impl Player {
         if safe || damage <= 0.0 || !self.alive() || self.mode == GameMode::Spectator {
             return false;
         }
+        // Player.isInvulnerableTo：溺水、摔落、火、冻伤四类各有一条规则管着（`Level::brief` 抄来的）
+        let rules = &self.world;
+        let off = match cause {
+            Cause::Drown => !rules.drowning,
+            Cause::Fall | Cause::Stalagmite => !rules.fall,
+            Cause::InFire | Cause::OnFire | Cause::Lava | Cause::HotFloor => !rules.fire,
+            Cause::Freeze => !rules.freeze,
+            _ => false,
+        };
+        if off {
+            return false;
+        }
+        // Player.hurtServer：随难度变的伤害（生物打的、爆炸）；和平难度是 0，不算受伤
+        let damage = if matches!(cause, Cause::Mob(_) | Cause::Explosion) { rules.difficulty.scale(damage) } else { damage };
+        if damage == 0.0 {
+            return false;
+        }
         // 抗火：is_fire 的伤害（火里、身上着火、岩浆）全免
         if self.vitals.has(Effect::FireResistance) && matches!(cause, Cause::InFire | Cause::OnFire | Cause::Lava | Cause::StoveBurn) {
             return false;
@@ -971,6 +988,7 @@ impl Player {
         self.tire_moving(w);
         if self.mortal() && self.alive() {
             self.tick_food(w);
+            self.tick_peaceful();
         }
     }
 
@@ -1181,17 +1199,20 @@ impl Player {
 
     /// FoodData.tick。
     fn tick_food(&mut self, w: &impl Blocks) {
+        use crate::gamerules::Difficulty;
+        // 难度和规则 `natural_health_regeneration`（`Level::brief` 抄来的）
+        let (difficulty, regen) = (self.world.difficulty, self.world.regen);
         let v = &mut self.vitals;
         if v.exhaustion > 4.0 {
             v.exhaustion -= 4.0;
             if v.saturation > 0.0 {
                 v.saturation = (v.saturation - 1.0).max(0.0);
-            } else {
+            } else if difficulty != Difficulty::Peaceful {
                 v.food = (v.food - 1).max(0);
             }
         }
         let hurt = v.health < v.max_health();
-        if v.saturation > 0.0 && hurt && v.food >= 20 {
+        if regen && v.saturation > 0.0 && hurt && v.food >= 20 {
             v.food_timer += 1;
             if v.food_timer >= 10 {
                 let spent = v.saturation.min(6.0);
@@ -1199,7 +1220,7 @@ impl Player {
                 v.food_timer = 0;
                 self.tire(spent);
             }
-        } else if v.food >= 18 && hurt {
+        } else if regen && v.food >= 18 && hurt {
             v.food_timer += 1;
             if v.food_timer >= 80 {
                 v.heal(1.0);
@@ -1210,12 +1231,32 @@ impl Player {
             v.food_timer += 1;
             if v.food_timer >= 80 {
                 v.food_timer = 0;
-                if v.health > 1.0 {
+                // 饿到几点血为止看难度：简单 10、普通 1、困难饿死
+                if v.health > 10.0 || difficulty == Difficulty::Hard || v.health > 1.0 && difficulty == Difficulty::Normal {
                     self.harm(w, Cause::Starve, 1.0);
                 }
             }
         } else {
             v.food_timer = 0;
+        }
+    }
+
+    /// ServerPlayer.tickRegeneration：和平难度每秒回 1 点血和 1 点饱和，每半秒回 1 点饥饿。
+    fn tick_peaceful(&mut self) {
+        if self.world.difficulty != crate::gamerules::Difficulty::Peaceful || !self.world.regen {
+            return;
+        }
+        let v = &mut self.vitals;
+        if self.tick_count % 20 == 0 {
+            if v.health < v.max_health() {
+                v.heal(1.0);
+            }
+            if v.saturation < 20.0 {
+                v.saturation += 1.0;
+            }
+        }
+        if self.tick_count % 10 == 0 && v.food < 20 {
+            v.food += 1;
         }
     }
 

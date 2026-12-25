@@ -494,9 +494,9 @@ impl Edits<'_> {
                 }
             }
             Kind::Tnt => {
-                if self.powered(p) {
+                // TntBlock.neighborChanged：点着了才拿掉方块
+                if self.powered(p) && self.prime(p, id, 80) {
                     self.set(p, AIR);
-                    self.prime(p, id, 80);
                 }
             }
             Kind::Note => {
@@ -1253,10 +1253,8 @@ impl Edits<'_> {
                 self.shoot_rocket(p, f, &s);
                 Some(Ok(None))
             }
-            "tnt" => {
-                self.prime(q, reg().default_of("tnt").unwrap_or(AIR), 80);
-                Some(Ok(None))
-            }
+            // 规则 `tnt_explodes` 关着时发射失败，TNT 留在发射器里
+            "tnt" => Some(if self.prime(q, reg().default_of("tnt").unwrap_or(AIR), 80) { Ok(None) } else { Err(()) }),
             "shears" => {
                 if kind(here) != Kind::Beehive || num(here, "honey_level") < 5 {
                     return Some(Err(()));

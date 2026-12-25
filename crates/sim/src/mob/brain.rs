@@ -357,12 +357,18 @@ impl Mobs {
     fn graze(&mut self, w: &Land<impl View>, m: &mut Mob) {
         let c = m.cell();
         let (at, below) = (w.block(c.x, c.y, c.z), w.block(c.x, c.y - 1, c.z));
+        // EatBlockGoal：规则 `mob_griefing` 关着时草不变，照样算吃到了
+        let griefing = self.world.griefing;
         if reg().block(at).name == "short_grass" {
-            self.out.blocks.push((c.to_array(), world::AIR));
-            self.out.events.push(Event::Broke { pos: c, id: at });
+            if griefing {
+                self.out.blocks.push((c.to_array(), world::AIR));
+                self.out.events.push(Event::Broke { pos: c, id: at });
+            }
         } else if reg().block(below).name == "grass_block" {
-            self.out.blocks.push(([c.x, c.y - 1, c.z], world::DIRT));
-            self.out.events.push(Event::Broke { pos: c - IVec3::Y, id: below });
+            if griefing {
+                self.out.blocks.push(([c.x, c.y - 1, c.z], world::DIRT));
+                self.out.events.push(Event::Broke { pos: c - IVec3::Y, id: below });
+            }
         } else {
             return;
         }
@@ -484,7 +490,7 @@ impl Mobs {
                 (m.target, m.grudge) = (self.foe, 400);
             }
             // 主动打人的：没驯服的野狼（离近了）、夜里的郊狼、护崽的熊
-            if !tame && env.prey && m.target == 0 && self.n(10) < step as u32 {
+            if !tame && self.can_hit(env) && m.target == 0 && self.n(10) < step as u32 {
                 let hostile = match m.kind {
                     Kind::FeralWolf => away < 12.0,
                     Kind::Coyote => env.night() && away < 12.0,
@@ -522,7 +528,7 @@ impl Mobs {
             m.act = Act::Fight;
         }
         let (pos, width, height) = if m.target == PLAYER {
-            if !env.prey || away > 24.0 || m.grudge == 0 {
+            if !self.can_hit(env) || away > 24.0 || m.grudge == 0 {
                 m.target = 0;
                 return false;
             }
