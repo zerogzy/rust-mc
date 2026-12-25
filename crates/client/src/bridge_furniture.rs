@@ -5,7 +5,7 @@
 //!   界面开着截图；
 //! - `--ui-test bridge-play:seat`：放下椅子和沙发，右键椅子坐下，按潜行起来，再坐沙发，坐着截图；
 //! - `--ui-test bridge-play:chest-screen`：打开 `mcwfurnitures:example_chest`，界面由 jar 的 Java 代码画，开着截图。jar 里没有方块打开
-//!   它；它的 `stillValid` 认的是 (0, 0, 0) 的橡木抽屉，所以在那里挖个洞、放一个抽屉、站在旁边。
+//!   它；它的 `stillValid` 认的是 (0, 0, 0) 的橡木抽屉，所以在那里铺一层石头、放一个抽屉、站在旁边。
 //!
 //! 每一步核对结果，出过错时配 `--out` 截完图以退出码 1 退出。
 
@@ -43,6 +43,8 @@ enum Step {
     Sneak(bool),
     /// 应该没坐着。
     Stood,
+    /// 在 (0, 0, 0) 放一个抽屉，人站到旁边。测试世界的地面下面是空的，要先铺一层石头，不然人会掉下去。
+    Cellar,
     /// 直接打开 `example_chest`。
     ShowChest,
     /// 过几刻以后，`example_chest` 还开着，63 个格子。
@@ -88,7 +90,7 @@ impl App {
                     Seated(COUCH, 0.4),
                 ],
             ),
-            _ => (&["mcwfurnitures:oak_drawer", "cobblestone"], vec![ShowChest, ChestStays(20)]),
+            _ => (&["mcwfurnitures:oak_drawer", "cobblestone"], vec![Cellar, ShowChest, ChestStays(20)]),
         };
         let mut errors = self.bridge_ready(items);
         if !jvmbridge::started() {
@@ -98,17 +100,6 @@ impl App {
         let c = &mut self.camera;
         for s in c.game.inv.items.iter_mut().flatten().filter(|s| s.name() == "cobblestone") {
             s.count = 5;
-        }
-        if step == "chest-screen" {
-            let mut list = Vec::new();
-            for (x, y, z) in (-2..=2).flat_map(|x| (0..=3).flat_map(move |y| (-1..=4).map(move |z| (x, y, z)))) {
-                list.push(([x, y, z], world::AIR));
-            }
-            if let Some(id) = world::blocks::reg().default_of("mcwfurnitures:oak_drawer") {
-                list.push((DRAWER.to_array(), id));
-            }
-            self.streamer.set_blocks(&list);
-            aim(&mut self.camera, DVec3::new(0.5, 0.0, 2.5), DVec3::new(0.5, 0.5, 0.5));
         }
         Furniture { script, at: 0, last: u64::MAX, since: None, done: None, shot: false, errors }
     }
@@ -165,6 +156,18 @@ impl App {
             Step::Put(q) => _ = self.shift_click_cobblestone(q),
             Step::Close => self.close_screen(),
             Step::Sneak(on) => _ = c.act(Act::Sneak, on),
+            Step::Cellar => {
+                let mut list = Vec::new();
+                for (x, y, z) in (-2..=2).flat_map(|x| (-1..=3).flat_map(move |y| (-1..=4).map(move |z| (x, y, z)))) {
+                    list.push(([x, y, z], if y < 0 { world::STONE } else { world::AIR }));
+                }
+                if let Some(id) = world::blocks::reg().default_of("mcwfurnitures:oak_drawer") {
+                    list.push((DRAWER.to_array(), id));
+                }
+                aim(c, DVec3::new(0.5, 0.0, 2.5), DVec3::new(0.5, 0.5, 0.5));
+                c.game.player.flying = true;
+                self.streamer.set_blocks(&list);
+            }
             Step::ShowChest => {
                 let id = "mcwfurnitures:example_chest";
                 let key = modapi::MenuTypes::of(&c.game.lv.hooks).by_name(id);
@@ -208,6 +211,10 @@ impl App {
                 }
             }
             Step::Stood => game.seat.is_none(),
+            Step::Cellar => {
+                let id = self.streamer.block(DRAWER.x, DRAWER.y, DRAWER.z).unwrap_or(world::AIR);
+                waited >= 10 && world::blocks::reg().block_ident(id).as_str() == "mcwfurnitures:oak_drawer" && game.player.pos.distance(DVec3::new(0.5, 0.0, 2.5)) < 0.5
+            }
             Step::ShowChest => screen.is_some_and(|s| matches!(s.menu, Some(Menu::Mod(DRAWER, _)))),
             Step::ChestStays(n) => match screen {
                 Some(s) if s.slot_count() != 63 => return Err(format!("界面有 {} 个格子，应是 63 个", s.slot_count())),
@@ -219,7 +226,8 @@ impl App {
 
     fn furniture_state(&self) -> String {
         let s = self.gui.as_ref().and_then(|g| g.screen.as_ref());
-        format!("界面 {:?}，座位 {:?}", s.map(|s| s.menu), self.camera.game.seat.map(|s| (s.at, s.entity)))
+        let game = &self.camera.game;
+        format!("界面 {:?}，座位 {:?}，玩家在 {}", s.map(|s| s.menu), game.seat.map(|s| (s.at, s.entity)), game.player.pos)
     }
 
     /// 做完：界面开着、坐着的原样截图。
