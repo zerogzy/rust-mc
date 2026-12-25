@@ -54,8 +54,8 @@
 
 ## 8. 收尾
 
-- [ ] 8.1 数字（只记不设线，release，钉 P 核）：一只走桥企鹅每刻进 JVM 几次、多久；20 只时一刻多花多少；每帧算动画多久；装 jar 前后进程内存；和移植版并排。记 `bench.md`
-- [ ] 8.2 自查一次，记 `review.md`；欠的记 `debt.md`；踩坑记 `docs/lessons.md`（单独提交）
-- [ ] 8.3 `git merge origin/main`，全量两半在同一个提交上过：推分支等 CI；本机 `tools/ci/test.ps1 -Local`
-- [ ] 8.4 拿 `merge.lock`，归档，`git merge --no-ff -F` 合回 main、推、核对三件事、删分支和 worktree
-- [ ] 8.5 写 `rust-mc-wt\demo\compat-bridge-4收尾说明.md`
+- [x] 8.1 数字（只记不设线，release，钉 P 核）：一只走桥企鹅每刻进 JVM 几次、多久；20 只时一刻多花多少；每帧算动画多久；装 jar 前后进程内存；和移植版并排。记 `bench.md`
+- [x] 8.2 自查一次，记 `review.md`；欠的记 `debt.md`；踩坑记 `docs/lessons.md`（单独提交）
+- [x] 8.3 `git merge origin/main`，全量两半在同一个提交上过：推分支等 CI；本机 `tools/ci/test.ps1 -Local`
+- [x] 8.4 拿 `merge.lock`，归档，`git merge --no-ff -F` 合回 main、推、核对三件事、删分支和 worktree
+- [x] 8.5 写 `rust-mc-wt\demo\compat-bridge-4收尾说明.md`
