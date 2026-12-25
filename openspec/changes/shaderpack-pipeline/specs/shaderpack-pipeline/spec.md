@@ -44,7 +44,12 @@
 
 ### Requirement: 几何体走各自的程序
 
-地形、水、实体、方块实体、手、粒子、天气、天空、选中框的线和破坏裂纹 SHALL 各用自己的 `gbuffers_*` 程序；包里没有或者用不了的，照 Iris 的回退链找下一个。阴影用 `shadow` 那一组。引擎自己的远景用近处地形的程序：不给包定义 `DISTANT_HORIZONS`，`dh_*` 不用，和没装 Distant Horizons 的 Iris 一样。引擎没有云的几何体，`gbuffers_clouds` 不画。
+地形、水、实体、方块实体、手、粒子、天气、天空、选中框的线和破坏裂纹 SHALL 各用自己的 `gbuffers_*` 程序；包里没有或者用不了的，照 Iris 的回退链找下一个。阴影用 `shadow` 那一组。引擎自己的远景用近处地形的程序：不给包定义 `DISTANT_HORIZONS`，`dh_*` 不用，和没装 Distant Horizons 的 Iris 一样。引擎没有云的几何体，`gbuffers_clouds` 不画。半透明的实体、粒子在 `deferred` 之前还是之后画 SHALL 照包里的 `separateEntityDraws`、`particles.ordering`、`particles.before.deferred`；选中框和破坏裂纹在 `deferred` 之前画。
+
+#### Scenario: 粒子的先后照包的声明
+
+- **WHEN** 包有 `deferred`，写着 `particles.before.deferred = true`
+- **THEN** 粒子在 `deferred` 之前画；去掉这一行，粒子改到 `deferred` 之后
 
 #### Scenario: 程序缺了走回退链
 

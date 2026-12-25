@@ -16,6 +16,7 @@
 | | 一个程序写尺寸不同的目标 | pl `different_target_sizes_in_one_pass_are_an_error`、`size_check_covers_declared_but_unassigned_targets` |
 | 几何体走各自的程序 | 程序缺了走回退链 | pl `missing_programs_fall_back` |
 | | 程序翻不过也走回退链 | pl `broken_programs_fall_back_with_a_note` |
+| | 粒子的先后照包的声明 | pl `packs_choose_what_is_drawn_after_deferred` |
 | 地形的顶点数据 | 大面拆成一格一格 | me `大面拆成一格一格` |
 | | 方块编号照 block.properties | ch `方块编号照_block_properties` |
 | 标准 uniform 的值 | 太阳的位置 | va `the_noon_sun_is_overhead` |
@@ -33,7 +34,7 @@
 | 源码里有非 ASCII 的名字时翻译器崩 | 词法器按字节切片 | `shaderpack:switch` 换到坏包 |
 | 「太阳的位置」「上一帧的矩阵」没有直接的测试，任务却勾了 | 只有相近的测试 | 填场景对照表 |
 | 光影包也填树冠空腔，没有测试抓得到 | 少一条断言 | 变异检查 |
-| 选中框、裂纹在 `deferred` 之前画，半透明实体在水之后画 | 没对过 26.3 的先后 | 写和 Iris 的出入清单时逐项查原版 |
+| 半透明的实体、粒子不管包怎么声明，一律在水之后画 | 没用上包的设置 | 写和 Iris 的出入清单时逐项查；中间改成过全照 26.3，拍图发现 Derivative 的选中框和裂纹没了，才照包的声明做（D11） |
 | 半透明实体往翻过的目标写，却从没翻的那张读 | 同一个判断写了三份，有一份只认水 | 同上；现在只有 `FramePlan::flips` 一处，有断言 |
 | 室内视图一进去就崩 | 用了引擎没有的 `glowstone` | 拍图 |
 

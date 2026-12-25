@@ -73,7 +73,7 @@ Hi-Z 剔除要的深度是上下颠倒的：剔除着色器取 Hi-Z 时要按翻
 
 - 选中框每条棱在 CPU 上展成朝相机的四边形，线宽照 26.3 的 `Window.getAppropriateLineWidth`（和 Iris 在着色器里展开的结果一样），走 `gbuffers_line` 的回退链。
 - 破坏裂纹是套在方块外面的一个盒子，大小照选中框，混合方式照 `BlendFunction.CRUMBLING`。形状不是一个盒子的方块（楼梯）裂纹会露出来一点。
-- 选中框、裂纹、半透明的实体和粒子在 `deferred` 之后、水之前画，不透明的粒子在 `deferred` 之前画，照 26.3 的 `LevelRenderer`。`particles.ordering` 在 Vulkan 版 Iris 里读了但没有用到，这里也不管。
+- 先后：选中框、裂纹在 `deferred` 之前；半透明的实体看 `separateEntityDraws`，没开就都在之前；粒子看 `particles.ordering`，没写时有 `deferred` 就在之后（IrisRenderingPipeline 的默认值）。Vulkan 版 Iris 这个分支读了这两个设置但没有接上，选中框、裂纹、半透明的实体都跟着 26.3 挪到了 `deferred` 之后；Derivative 把它们写进 G-buffer 等 `deferred` 打光，照那样做就看不见了（试过）。所以这里有意不跟，照包自己的声明。
 - 实体编号按模型名查 `entity.properties`；模组的生物、方块实体、掉落物没有编号（-1）。手持物品的编号查 `item.properties`，发光取方块的亮度，`oldHandLight` 照 Iris 默认打开。
 
 ## Risks / Trade-offs
