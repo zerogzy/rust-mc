@@ -47,6 +47,8 @@ pub struct NoiseGeneratorSettings {
     pub noise_router: NoiseRouter,
     pub material_rule: Arc<MaterialRule>,
     pub legacy_random_source: bool,
+    /// 适合出生的气候，找出生区块用。
+    pub spawn_target: Vec<crate::SpawnTargetPoint>,
 }
 
 impl NoiseGeneratorSettings {

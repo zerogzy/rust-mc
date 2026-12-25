@@ -209,9 +209,6 @@ pub fn compass_frame(turn: f32) -> u32 {
     ((turn * 32.0).round() as u32 + 16) % 32
 }
 
-/// 世界出生点：指南针指着这里。
-pub const SPAWN: DVec3 = DVec3::new(0.5, 0.0, 0.5);
-
 // ---------------------------------------------------------------- 世界里的东西
 
 /// 画这一帧的东西要知道的。
@@ -228,6 +225,8 @@ pub struct Scene<'a> {
     pub turn: Quat,
     pub aimed: u32,
     pub held: [Option<&'static str>; 2],
+    /// 指南针指哪。
+    pub home: DVec3,
 }
 
 impl Scene<'_> {
@@ -415,7 +414,7 @@ impl Scene<'_> {
             // 挂在墙上的指南针：指针按框的朝向和转的角度算
             let step = if f.dir / 2 == 1 { if f.dir == sim::place::UP { 90.0 } else { -90.0 } } else { 0.0 };
             let yaw = 180.0 + face_yaw(f.dir) + f.rot as f32 * 45.0 + step;
-            visuals().alts.get(COMPASS + compass_frame(compass(f.pos.as_dvec3() + 0.5, yaw, SPAWN)) as usize)
+            visuals().alts.get(COMPASS + compass_frame(compass(f.pos.as_dvec3() + 0.5, yaw, self.home)) as usize)
         } else {
             blockitem::paint(item.id, item.tag, false).map(|p| p.look)
         };
@@ -555,6 +554,7 @@ mod tests {
 
     #[test]
     fn compass_points_home() {
+        const SPAWN: DVec3 = DVec3::new(0.5, 0.0, 0.5);
         let at = DVec3::new(0.5, 0.0, -20.0);
         // 出生点在南边：面朝南 = 指针朝上（原版第 16 帧……第 0 帧都在图上朝下 / 朝上）
         let south = compass_frame(compass(at, 0.0, SPAWN));

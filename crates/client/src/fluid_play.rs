@@ -86,6 +86,9 @@ impl App {
             list.push(([x, 64, 8], source));
             list.push(([x, 65, 11], source));
         }
+        // 流体下面换成石头：压在草方块上的话，草挨到随机刻会变成泥土，流体被叫醒就流开了
+        let under: Vec<_> = list.iter().filter(|(p, id)| p[1] == 64 && r.state(*id).fluid != 0).map(|&([x, y, z], _)| ([x, y - 1, z], world::STONE)).collect();
+        list.extend(under);
         list.push(([0, 66, -7], r.default_of("glass").unwrap_or(AIR))); // 垫脚，机位不会掉下去
         self.streamer.set_blocks(&list);
         self.camera.game.drops.list.clear(); // 测试世界开局撒在地上的

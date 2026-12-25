@@ -115,6 +115,12 @@ pub trait ChunkGenerator: Send + Sync {
     fn climate_tint(&self, _origin: [i32; 2], _texel: i32, _size: usize) -> Option<Vec<[f32; 9]>> {
         None
     }
+
+    /// 出生区块（26.3 `ChunkGenerator.getOrigin`），新建世界时绕着它找世界出生点。
+    /// None = 没有世界出生点，玩家从原点往外找干地（openspec 变更 vanilla-spawn，design.md D1）。
+    fn origin(&self) -> Option<(i32, i32)> {
+        None
+    }
 }
 
 /// 生成器的下载情况（[`ChunkGenerator::loading`]）。

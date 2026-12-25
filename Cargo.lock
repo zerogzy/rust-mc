@@ -1208,6 +1208,7 @@ version = "0.1.0"
 dependencies = [
  "computer",
  "glam",
+ "real_earth",
  "serde",
  "sim",
  "world",

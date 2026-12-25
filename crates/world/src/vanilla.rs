@@ -429,6 +429,10 @@ impl ChunkGenerator for NoiseBasedChunkGenerator {
         Some(self.noise.surface_biomes(x0 & !3, z0 & !3, step, nx, nz))
     }
 
+    fn origin(&self) -> Option<(i32, i32)> {
+        Some(self.noise.origin())
+    }
+
     fn biome_data(&self) -> Option<&Arc<Biomes>> {
         Some(&self.biomes)
     }
