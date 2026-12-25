@@ -8,17 +8,20 @@
 //! | [`WorldPreset`] | `net.minecraft.world.level.levelgen.presets.WorldPreset`（只有主世界） |
 //! | [`Registry`] | `BuiltInRegistries.CHUNK_GENERATOR`、`Registries.WORLD_PRESET` |
 //!
-//! 引擎自带三个预设：真实地球、超平坦、原版。模组用 `Registrar::chunk_generator`、`world_preset` 加。
+//! 引擎自带两个预设：原版、超平坦。模组用 `Registrar::chunk_generator`、`world_preset` 加，真实地球在 `mods/real_earth`。
 
 use crate::biome::{Biomes, Tags};
 use crate::climate::Climate;
 use crate::generated::{Generated, Set};
-use crate::lod::Crown;
-use crate::terrain_gen::{Ground, Planet, Terrain, biome};
+use crate::lod::{Crown, TopOverrides};
+use crate::terrain_gen::{Ground, Terrain, biome};
+use crate::trees::Kind;
 use crate::{Column, Identifier, LevelHeight};
 use glam::IVec3;
 use levelgen::BiomeKey;
 use serde_json::{Value, json};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
@@ -37,13 +40,35 @@ pub trait ChunkGenerator: Send + Sync {
     }
 
     /// 这片格子（同 [`Self::grounds`]，`ground` 是它的结果）地面上长的东西，顺便把盖着雪、结了冰的地面换掉
-    /// （openspec 变更 terrain-features，design.md D7）。None = 没有自己的一套，由远景按真实地球的植被画。
-    fn cover(&self, _x0: i32, _z0: i32, _step: i32, _n: usize, _ground: &mut [Ground]) -> Option<Vec<Crown>> {
+    /// （openspec 变更 terrain-features，design.md D7）。`step` 是 2 的幂；`overrides` 是玩家改过的地表，砍掉的树不要再给。
+    /// None = 什么都不长。
+    fn cover(&self, _x0: i32, _z0: i32, _step: i32, _n: usize, _ground: &mut [Ground], _overrides: &TopOverrides) -> Option<Vec<Crown>> {
         None
+    }
+
+    /// 地图粗的几级，一格比树宽，不画一棵棵的树冠（[`Self::cover`]），按疏密掺树叶的颜色：这里给有哪几种树林，
+    /// 每种是一串按比例出现的树。None = 粗的几级也照 `cover` 画。同一个生成器每次给的要一样。
+    fn forests(&self) -> Option<Vec<Vec<Kind>>> {
+        None
+    }
+
+    /// 这一格是哪种树林（[`Self::forests`] 的下标）、多密（0..1，0 = 没有树）。`forests` 是 None 的不会被调用。
+    fn forest(&self, _x: i32, _z: i32, _ground: &Ground) -> (usize, f32) {
+        (0, 0.0)
     }
 
     /// 先去准备这一片（边长 n 格）要用的数据。
     fn prefetch(&self, _x0: i32, _z0: i32, _n: usize) {}
+
+    /// 要下载数据的生成器：现在下得怎么样。别的是 None。
+    fn loading(&self) -> Option<Loading> {
+        None
+    }
+
+    /// 新世界里玩家一开始朝哪边（度，0 = 南，90 = 西）；None = 不管。
+    fn spawn_angle(&self) -> Option<f32> {
+        None
+    }
 
     /// 这一列（区块坐标）的气候。
     fn climate(&self, _cx: i32, _cz: i32) -> Climate {
@@ -85,16 +110,26 @@ pub trait ChunkGenerator: Send + Sync {
         None
     }
 
+    /// 没有群系、草木颜色又跟着地方变的世界：从 `origin` 起 size×size 个点、每点 `texel` 格的草、树叶、水的颜色，
+    /// 各三个数（红绿蓝，sRGB 0..255）。None = 到处都是平原的颜色。
+    fn climate_tint(&self, _origin: [i32; 2], _texel: i32, _size: usize) -> Option<Vec<[f32; 9]>> {
+        None
+    }
+
     /// 出生区块（26.3 `ChunkGenerator.getOrigin`），新建世界时绕着它找世界出生点。
     /// None = 没有世界出生点，玩家从原点往外找干地（openspec 变更 vanilla-spawn，design.md D1）。
     fn origin(&self) -> Option<(i32, i32)> {
         None
     }
+}
 
-    /// 真实地球专有的数据（经纬度、比例尺、卫星地表）；别的生成器没有。
-    fn planet(&self) -> Option<&Planet> {
-        None
-    }
+/// 生成器的下载情况（[`ChunkGenerator::loading`]）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Loading {
+    /// 连不上网。
+    pub offline: bool,
+    /// 还有几个文件没下完。
+    pub pending: usize,
 }
 
 /// 维度类型：世界从哪一层到哪一层。
@@ -118,7 +153,7 @@ impl DimensionType {
         Self::new(vanilla("overworld"), -64, 384).expect("原版主世界的高度")
     }
 
-    /// 真实地球和超平坦：0 到 2047。
+    /// 超平坦、真实地球模组用的 `rmc:tall`：0 到 2047。
     pub fn tall() -> Self {
         Self::new(rmc("tall"), LevelHeight::TALL.min_y(), LevelHeight::TALL.height()).expect("现有世界的高度")
     }
@@ -150,7 +185,7 @@ pub struct GeneratorContext<'a> {
     pub dimension: &'a DimensionType,
     /// 原版的官方 jar；本机没有时是 None。
     pub jar: Option<&'a Path>,
-    /// 不长自然植被的列（只有真实地球的老存档有）。
+    /// 不长自然植被的列（加入植被以前的老存档里玩家动过的地方）。
     pub bare: &'a [(i32, i32)],
     /// 哪些列以前生成过，里面只放那时候有的模组地物。
     pub generated: &'a Generated,
@@ -171,10 +206,7 @@ fn rmc(path: &str) -> Identifier {
     Identifier::of("rmc", path).expect("自带的名字")
 }
 
-/// 自带预设的 id。
-pub fn earth_id() -> Identifier {
-    rmc("earth")
-}
+/// 超平坦的 id，预设和生成器都叫它。
 pub fn flat_id() -> Identifier {
     vanilla("flat")
 }
@@ -184,8 +216,41 @@ pub fn flat_id() -> Identifier {
 pub struct Registry {
     generators: Vec<(Identifier, GeneratorFactory)>,
     presets: Vec<WorldPreset>,
+    generator_aliases: Aliases,
+    preset_aliases: Aliases,
     /// 模组 jar 里的群系标签，原版世界的群系要加上它们。
     pub biome_tags: Tags,
+}
+
+/// 别名 → 名字。规矩照 NeoForge `BaseMappedRegistry` 的 `addAlias`、`resolve`（openspec 变更 earth-mod，design.md D2）。
+#[derive(Clone, Default)]
+struct Aliases(HashMap<Identifier, Identifier>);
+
+impl Aliases {
+    fn add(&mut self, from: Identifier, to: Identifier) -> Result<(), String> {
+        if from == to {
+            return Ok(());
+        }
+        if let Some(old) = self.0.get(&from).filter(|old| **old != to) {
+            return Err(format!("别名 {from} 已经指向 {old}，不能再指向 {to}"));
+        }
+        // 只看别名、不看名字登记过没有：和登记的先后无关
+        if self.resolve(to, |_| false) == from {
+            return Err(format!("别名绕成了圈：{from} 指向 {to}，{to} 又指回 {from}"));
+        }
+        self.0.insert(from, to);
+        Ok(())
+    }
+
+    /// 登记过的名字就是它自己，没有才看别名，可以接好几层。
+    fn resolve(&self, mut name: Identifier, known: impl Fn(Identifier) -> bool) -> Identifier {
+        while !known(name)
+            && let Some(to) = self.0.get(&name)
+        {
+            name = *to;
+        }
+        name
+    }
 }
 
 impl Registry {
@@ -194,11 +259,11 @@ impl Registry {
         let tall = DimensionType::tall();
         let preset = |id, name: &str, dimension, generator, settings| WorldPreset { id, name: name.into(), overworld: LevelStem { dimension, generator, settings } };
         Self {
+            generator_aliases: Default::default(),
+            preset_aliases: Default::default(),
             biome_tags: Tags::new(),
-            generators: vec![(earth_id(), crate::terrain_gen::earth_factory), (flat_id(), crate::terrain_gen::flat_factory), (vanilla("noise"), crate::vanilla::factory)],
+            generators: vec![(flat_id(), crate::terrain_gen::flat_factory), (vanilla("noise"), crate::vanilla::factory)],
             presets: vec![
-                preset(earth_id(), "真实地球", tall, earth_id(), json!({ "lat": 30.9, "lon": 103.6, "scale": 5.0 })),
-                preset(flat_id(), "generator.minecraft.flat", tall, flat_id(), json!({})),
                 // 形状照 data/minecraft/worldgen/world_preset/normal.json 的主世界
                 preset(
                     vanilla("normal"),
@@ -207,6 +272,7 @@ impl Registry {
                     vanilla("noise"),
                     json!({ "settings": crate::vanilla::SETTINGS, "biome_source": { "type": "minecraft:multi_noise", "preset": "minecraft:overworld" } }),
                 ),
+                preset(flat_id(), "generator.minecraft.flat", tall, flat_id(), json!({})),
             ],
         }
     }
@@ -229,9 +295,28 @@ impl Registry {
         Ok(())
     }
 
+    /// 给生成器类型登记别名，`from` 能是任何命名空间。已经指向别的名字、绕成圈时报错。
+    pub fn add_generator_alias(&mut self, from: Identifier, to: Identifier) -> Result<(), String> {
+        self.generator_aliases.add(from, to).map_err(|e| format!("生成器类型的{e}"))
+    }
+
+    /// 给预设登记别名，同 [`Self::add_generator_alias`]。
+    pub fn add_preset_alias(&mut self, from: Identifier, to: Identifier) -> Result<(), String> {
+        self.preset_aliases.add(from, to).map_err(|e| format!("世界预设的{e}"))
+    }
+
+    /// 别名换成登记的名字；没有别名的原样返回。
+    pub fn resolve_generator(&self, id: Identifier) -> Identifier {
+        self.generator_aliases.resolve(id, |n| self.generators.iter().any(|g| g.0 == n))
+    }
+
+    pub fn resolve_preset(&self, id: Identifier) -> Identifier {
+        self.preset_aliases.resolve(id, |n| self.presets.iter().any(|p| p.id == n))
+    }
+
     /// 全部登记完以后查一遍：每个预设的生成器都登记过。返回全部错误。
     pub fn check(&self) -> Vec<String> {
-        let missing = |p: &&WorldPreset| !self.generators.iter().any(|g| g.0 == p.overworld.generator);
+        let missing = |p: &&WorldPreset| !self.has_generator(p.overworld.generator);
         self.presets.iter().filter(missing).map(|p| format!("世界预设 {} 用的生成器类型 {} 没有登记", p.id, p.overworld.generator)).collect()
     }
 
@@ -240,19 +325,24 @@ impl Registry {
         &self.presets
     }
 
+    /// 按名字或别名找。
     pub fn preset(&self, id: &str) -> Option<&WorldPreset> {
-        self.presets.iter().find(|p| p.id.as_str() == id)
+        let id = self.resolve_preset(Identifier::parse(id).ok()?);
+        self.presets.iter().find(|p| p.id == id)
     }
 
+    /// 名字或别名登记过没有。
     pub fn has_generator(&self, id: Identifier) -> bool {
+        let id = self.resolve_generator(id);
         self.generators.iter().any(|g| g.0 == id)
     }
 
-    /// 造地形。生成器类型没登记、设置不对、缺数据时报错。
+    /// 造地形，名字可以是别名，地形记的是登记的名字。生成器类型没登记、设置不对、缺数据时报错。
     pub fn create(&self, preset: Identifier, stem: LevelStem, ctx: &GeneratorContext) -> Result<Terrain, String> {
+        let stem = LevelStem { generator: self.resolve_generator(stem.generator), ..stem };
         let Some((_, f)) = self.generators.iter().find(|g| g.0 == stem.generator) else { return Err(missing(stem.generator)) };
         let g = f(&GeneratorContext { settings: &stem.settings, dimension: &stem.dimension, table: ctx.table.clone(), biome_tags: &self.biome_tags, ..*ctx })?;
-        Ok(Terrain::new(preset, stem, g))
+        Ok(Terrain::new(self.resolve_preset(preset), stem, g))
     }
 }
 
@@ -268,7 +358,20 @@ pub fn install(r: Registry) -> Result<(), String> {
     GLOBAL.set(Arc::new(r)).map_err(|_| "生成器注册表已经装过一次，冻结了".to_string())
 }
 
+thread_local! {
+    static THREAD: RefCell<Option<Arc<Registry>>> = const { RefCell::new(None) };
+}
+
+/// 测试用：本线程的 [`installed`] 改成返回它，None = 恢复。一个进程里有的测试装模组、有的不装。
+#[doc(hidden)]
+pub fn set_for_thread(r: Option<Arc<Registry>>) {
+    THREAD.set(r);
+}
+
 /// 全局的注册表；没装过时只有自带的（不记下来，之后还能装）。
 pub fn installed() -> Arc<Registry> {
+    if let Some(r) = THREAD.with_borrow(Clone::clone) {
+        return r;
+    }
     GLOBAL.get().cloned().unwrap_or_else(|| Arc::new(Registry::builtin()))
 }

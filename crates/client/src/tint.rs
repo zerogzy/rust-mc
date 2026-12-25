@@ -26,16 +26,18 @@ impl ClimateTint {
         }
         if self.job.is_none()
             && let Some(t) = self.terrain.upgrade()
-            && let Some(far) = t.planet().map(|_| world::tint::MOVE).or(t.biome_data().map(|_| world::tint::BIOME_MOVE))
-            && self.center.is_none_or(|c| (c.0 - x).abs().max((c.1 - z).abs()) > far)
+            && let biomes = t.biome_data().is_some()
+            && self.center.is_none_or(|c| (c.0 - x).abs().max((c.1 - z).abs()) > if biomes { world::tint::BIOME_MOVE } else { world::tint::MOVE })
         {
             let (tx, rx) = channel();
             (self.job, self.center) = (Some(rx), Some((x, z)));
             std::thread::spawn(move || {
-                let map = match t.planet() {
-                    Some(e) => Some((world::tint::TEXEL, world::tint::build(&e.earth, x, z))),
-                    None => world::tint::build_biomes(&t, x, z).map(|m| (world::tint::BIOME_TEXEL, m)),
+                let map = if biomes {
+                    world::tint::build_biomes(&t, x, z).map(|m| (world::tint::BIOME_TEXEL, m))
+                } else {
+                    world::tint::build(&t, x, z).map(|m| (world::tint::TEXEL, m))
                 };
+                // 颜色到处一样的世界没有图，`job` 留着，不会再算
                 if let Some((texel, (origin, colors))) = map {
                     let _ = tx.send(gfx::ClimateMap { origin, texel, colors });
                 }

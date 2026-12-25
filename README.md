@@ -21,6 +21,7 @@ cargo test -p sim          # 测某个 crate
 | `Cargo.toml`、`crates\` | **全部代码**：Cargo 工作区，`crates\` 下是各个模块（见下表） | 进 |
 | `mods\` | 按统一接口写的模组：每个模组一个 crate（现在有 `incontrol`、`mcwwindows`），只依赖 `modapi`，测试用 `modtest`；装哪些在 `crates\modlist` | 进 |
 | `mods\mcwwindows` | Macaw 的窗户：照 26.3 NeoForge 版 2.4.3 的 jar 移植的方块、物品、创造模式物品页和方块行为；贴图、模型、语言文件、配方从 `run\mods\` 里的 jar 读 | 进 |
+| `mods\real_earth` | 真实地球地形：登记预设 `real_earth:earth`（老名字 `rmc:earth` 是它的别名），里面的 `earth\` 是地形数据的下载和换算 | 进 |
 | `shaders\` | 光影着色器（运行时热重载；`vanilla\` 是首次运行从 jar 提取的原版天空贴图） | 进；`vanilla\` 不进 |
 | `rules\` | 刷怪、掉落等玩法规则 json（InControl） | 进 |
 | `target\` | 编译产物 | 不进 |
@@ -49,7 +50,6 @@ cargo test -p sim          # 测某个 crate
 | `modtest` | 模组测试用的辅助（测试世界、建好的一局、临时规则目录），只给 `mods\*` 做 dev-dependency |
 | `bench_hooks` | 事件总线的基准程序（`cargo run --release -p bench_hooks`），不进 `cargo test` |
 | `world` | 方块、区块、地形生成、网格化、光照、区块流式加载 |
-| `earth` | 真实地球地形数据 |
 | `levelgen` | 原版 26.3 地形的噪声、群系、地表规则，和地表的树、花草等地物（`feature`），读官方 jar；还没接进游戏。对照数据用 `tools/地形导出/导出.sh`、`tools/地物导出/导出.sh` 重新导出。基准：`cargo run --release -p levelgen --bin bench_levelgen -- <官方 jar>`，地物的换成 `bench_features` |
 | `structure` | 原版 26.3 的结构模板、拼图拼接、选址、改地形的密度，读官方 jar 和数据包；还没接进游戏。基准：`cargo run -p structure --release --example bench_structure` |
 | `shaderpack` | 读 OptiFine / Iris 格式的光影包，把里面的 GLSL 翻译成 SPIR-V，给出每个程序的 uniform、采样器、顶点输入、输出清单；还没接进渲染。看一个包翻译得怎么样：`cargo run -p shaderpack --release --example translate -- <包>` |

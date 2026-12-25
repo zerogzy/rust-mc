@@ -2,7 +2,7 @@
 //!
 //! 约定（照 `scenario_mod_payloads.rs`）：
 //! - 打开、关闭世界走 `save::open` → `session::open` / `session::close`，和游戏里进世界、回到标题画面同一条路；
-//! - 世界是真实地球，用 `save::stub_for_test` 换成地面 y = 100 的石头平地，不下载数据；"没装模组"是地物表给 None，
+//! - 世界是真实地球，用 `testkit::real_earth` 换成地面 y = 100 的石头平地，不下载数据；"没装模组"是地物表给 None，
 //!   "装上 `marker`"是给测试 jar 建出来的地物表；
 //! - 区块由 `Streamer::update` 在后台生成，[`Rig::load`] 循环等到要的列都有了，超过 [`LIMIT`] 就失败；
 //! - `marker` 有两层：地面上方几格（区段本来就露着，加载完就看得到）和 y = 50 上下（共用的石头区段，挖到附近才放出来）；
@@ -11,7 +11,7 @@
 
 use crate::gui::menu::NewWorld;
 use crate::options::Options;
-use crate::save::{self, EarthData, testkit::temp_root};
+use crate::save::{self, testkit::{real_earth, temp_root}};
 use crate::session::{self, Config, Info, Opened};
 use crate::testkit::in_child;
 use modtest::{RulesDir, testgen};
@@ -20,7 +20,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use world::terrain_gen::Stub;
+use ::real_earth::stub::Stub;
 use world::worldgen::Table;
 use world::{BlockId, Column, WORLD_HEIGHT};
 
@@ -110,10 +110,10 @@ impl Rig {
     /// 打开世界，地物表是 `table`（None = 没装带地物的模组）。`fresh`：这是新建的世界。
     fn open(&mut self, fresh: bool, table: Option<Arc<Table>>) {
         assert!(self.o.is_none(), "已经有打开的世界");
-        save::stub_for_test(Stub::flat(TOP, world::STONE, "Cfb"), table);
+        real_earth(Stub::flat(TOP, world::STONE, "Cfb"), table);
         let l = save::open(&self.root, WORLD).unwrap_or_else(|e| panic!("世界应能打开：{e}"));
         assert_eq!(l.world.is_none(), fresh, "前提：只有新世界还没有 world.json");
-        let new = fresh.then(|| NewWorld { name: WORLD.into(), seed: 7, creative: true, earth: Some(EarthData::new(46.5, 8.0)), preset: None });
+        let new = fresh.then(|| NewWorld { name: WORLD.into(), seed: 7, creative: true, allow_commands: true, preset: "rmc:earth".into(), settings: Some(serde_json::json!({ "lat": 46.5, "lon": 8.0, "scale": 5.0 })) });
         let cfg = Config {
             root: &self.root,
             view: 2,
@@ -121,8 +121,8 @@ impl Rig {
             pools: self.pools.clone(),
             options: &self.options,
             seed: 7,
-            earth: None,
-            preset: None,
+            preset: "minecraft:flat",
+            settings: None,
             bench: false,
             eye: 0.0,
             start: None,
@@ -130,7 +130,7 @@ impl Rig {
             hooks: self.hooks.clone(),
         };
         let o = session::open(&cfg, Some(l), new.as_ref(), WORLD).expect("打开世界");
-        assert!(o.earth.is_some(), "前提：打开的应是真实地球世界");
+        assert_eq!(o.terrain.preset().as_str(), "real_earth:earth", "前提：打开的应是真实地球世界");
         assert!(o.save.is_some(), "前提：这个世界应读写存档");
         self.o = Some(o);
     }
@@ -138,7 +138,7 @@ impl Rig {
     /// 保存关闭（`session::close`：等写盘线程写完）。
     fn close(&mut self) {
         let mut o = self.o.take().expect("世界没打开");
-        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, bare: &o.bare });
     }
 
     /// 镜头放在 `center` 这一列，等 `want` 里的列都生成好，按 `want` 的次序返回。

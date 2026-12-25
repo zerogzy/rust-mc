@@ -12,7 +12,7 @@ use phys::BodyId;
 use phys::runner::{Runner, Snapshot};
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, LazyLock, RwLock};
+use std::sync::{Arc, RwLock};
 use world::section::Section;
 use world::Column;
 
@@ -25,16 +25,11 @@ const GLASS_RANGE: f64 = 256.0;
 #[derive(Default)]
 pub struct Cols(RwLock<world::fast::Map<(i32, i32), Arc<Column>>>);
 
-static BEDROCK: LazyLock<Arc<Section>> = LazyLock::new(|| Arc::new(Section::filled(world::BEDROCK)));
-
 impl phys::terrain::Terrain for Cols {
     fn section(&self, s: IVec3) -> Option<Arc<Section>> {
         let g = self.0.read().unwrap();
         // 世界高度从列上看；一列都没有时上下界也不知道，等于没加载
         let h = g.values().next()?.height;
-        if s.y < h.min_section() {
-            return Some(BEDROCK.clone());
-        }
         let Some(i) = h.index(s.y) else { return Some(phys::terrain::air()) };
         let c = g.get(&(s.x, s.z))?;
         Some(c.sections[i].clone().unwrap_or_else(phys::terrain::air))
@@ -197,6 +192,16 @@ impl Ships {
         }
         self.snap = runner.snapshot();
         let snap = self.snap.clone();
+        // 掉出世界的船拆掉（Entity.onBelowWorld）
+        let void = streamer.height().void();
+        let lost: Vec<BodyId> = snap.bodies.iter().filter(|b| b.cur.origin.y < void).map(|b| b.id).collect();
+        if !lost.is_empty() {
+            runner.send(move |w| {
+                for id in lost {
+                    w.remove(id);
+                }
+            });
+        }
         // 快照里没有了的船：删掉它的区段和干格子表。
         let alive: std::collections::HashSet<u32> = snap.bodies.iter().map(|b| b.id.index).collect();
         let gone: Vec<u32> = self.ships.keys().copied().filter(|k| !alive.contains(k)).collect();

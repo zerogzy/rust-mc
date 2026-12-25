@@ -74,12 +74,25 @@ pub use sim::mob::attributes::{AttributeModifier, ModifierOperation};
 pub use sim::mob::ext::EntityFields;
 // mod-worldgen：地物类型（`Registrar::feature_type`，design.md D1）
 pub use world::worldgen::{Feature, FeatureCodec, FeatureLookup, RandomSource, WorldGenLevel};
-/// 区块生成器和世界预设（vanilla-terrain design.md D4）：`Registrar::chunk_generator`、`world_preset`。
+/// 区块生成器和世界预设（vanilla-terrain design.md D4）：`Registrar::chunk_generator`、`world_preset`，老名字用
+/// `chunk_generator_alias`、`world_preset_alias`。后面几组是写生成器用得着的现成东西（earth-mod design.md D8）。
 pub mod generator {
-    pub use world::climate::Climate;
-    pub use world::generator::{ChunkGenerator, DimensionType, GeneratorContext, GeneratorFactory, LevelStem};
-    pub use world::terrain_gen::Ground;
+    pub use world::climate::{Band, Climate};
+    pub use world::generated::{Generated, Set as FeatureSet};
+    pub use world::generator::{ChunkGenerator, DimensionType, GeneratorContext, GeneratorFactory, LevelStem, Loading};
+    pub use world::terrain_gen::{Ground, Terrain};
     pub use world::{Column, LevelHeight};
+    // 堆出一列、放矿和模组的地物
+    pub use world::terrain_gen::{biome, buried, layered};
+    pub use world::worldgen::bands::{BandFeatures, write_features};
+    pub use world::worldgen::{Table, VEGETAL};
+    // 树：形状、枝干方块、按坐标算的随机数；远景的树冠
+    pub use world::lod::{Crown, TopOverrides, is_leaf};
+    pub use world::{branch, trees};
+    // 常用方块、方块的标志、草木颜色图
+    pub use world::blocks::flag;
+    pub use world::visual::visuals;
+    pub use world::{DIRT, GRASS, SAND, STONE};
 }
 // mod-fluids：流体的登记（design.md D2），画面在 [`client::fluid`]
 pub use world::blocks::{FluidDef, FluidKey, FluidMover, FluidProps, FluidTypeKey, FluidTypeProps};

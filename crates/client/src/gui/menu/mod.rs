@@ -18,6 +18,9 @@ use crate::options::{Act, Bind, Opt, Options};
 use crate::save;
 use edit::{Edit, Reply};
 use modapi::client::key::{KeyConflictContext, KeyModifier};
+use modapi::client::preset_editor::{EditScreen, EditWidget};
+use serde_json::Value;
+use std::collections::HashMap;
 
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -87,8 +90,8 @@ pub enum Field {
     Search,
     Name,
     Seed,
-    Lat,
-    Lon,
+    /// 预设自己的选项里的输入框（编号由编辑器定，earth-mod D4）。
+    Preset(u8),
     LangSearch,
 }
 
@@ -121,8 +124,11 @@ pub enum Do {
     Delete,
     Tab(u8),
     GameMode,
+    /// “允许作弊”开关。
+    Cheats,
     MapType,
-    Place,
+    /// 预设自己的选项里的按钮（编号由编辑器定，earth-mod D4）。
+    Preset(u8),
     Create,
     SaveName,
     OpenFolder,
@@ -240,12 +246,37 @@ impl List {
 
 pub struct NewWorld {
     pub name: String,
-    pub seed: u32,
+    pub seed: i64,
     pub creative: bool,
-    /// 真实地球的选地；None = 超平坦（预设是别的时不看）。
-    pub earth: Option<save::EarthData>,
-    /// 世界预设的 id；None = 按 `earth` 是真实地球或超平坦。
-    pub preset: Option<String>,
+    /// 允许作弊（`LevelSettings.allowCommands`）。
+    pub allow_commands: bool,
+    /// 世界预设的 id。
+    pub preset: String,
+    /// 生成器的设置（预设自己的选项填的，earth-mod D4）；None = 用预设里的。
+    pub settings: Option<Value>,
+}
+
+/// 一个预设自己的选项：编辑器和它的输入框（编号，内容）。
+struct Form {
+    screen: Box<dyn EditScreen>,
+    boxes: Vec<(u8, Edit)>,
+}
+
+impl Form {
+    fn new(screen: Box<dyn EditScreen>) -> Self {
+        let mut f = Self { screen, boxes: Vec::new() };
+        f.fill();
+        f
+    }
+
+    /// 按编辑器说的重新填输入框。
+    fn fill(&mut self) {
+        let boxes = self.screen.widgets().into_iter().filter_map(|w| match w {
+            EditWidget::EditBox { id, max, .. } => Some((id, Edit::new(&self.screen.text(id), max))),
+            _ => None,
+        });
+        self.boxes = boxes.collect();
+    }
 }
 
 /// 交给 main 做的事。
@@ -310,9 +341,11 @@ pub struct Menu {
     seed: Edit,
     /// 地图类型：登记的世界预设里的第几个。
     preset: usize,
-    lat: Edit,
-    lon: Edit,
+    /// 选过的预设自己的选项（有编辑器的才有）；换走再换回来，填的还在。
+    forms: HashMap<usize, Form>,
     creative: bool,
+    /// “允许作弊”开关；None = 没动过，跟着游戏模式（`WorldCreationUiState.isAllowCommands`）。
+    cheats: Option<bool>,
     tab: u8,
     langs: Vec<(String, String)>,
     lang: usize,
@@ -367,9 +400,9 @@ impl Menu {
             name: Edit::new("", 32),
             seed: Edit::new("", 32),
             preset: 0,
-            lat: Edit::new(&earth::PLACES[0].1.to_string(), 12),
-            lon: Edit::new(&earth::PLACES[0].2.to_string(), 12),
+            forms: HashMap::new(),
             creative: false,
+            cheats: None,
             tab: 0,
             langs: Vec::new(),
             lang: 0,
@@ -413,6 +446,7 @@ impl Menu {
                 if self.name.text().is_empty() {
                     self.name = Edit::new(&g.tr("selectWorld.newWorld"), 32);
                 }
+                self.need_form(g, None);
                 self.tab = 0;
                 self.focus = Some(Do::Field(Field::Name));
             }
@@ -439,9 +473,14 @@ impl Menu {
         self.name = Edit::new("", 32);
         self.seed = Edit::new("", 32);
         self.preset = 0;
-        self.set_place(earth::PLACES[0].1, earth::PLACES[0].2);
-        self.creative = false;
+        self.forms.clear();
+        (self.creative, self.cheats) = (false, None);
         self.open(Page::Create, g, o);
+    }
+
+    /// 新世界允不允许作弊：没动过开关时创造是真，其余是假。
+    fn allow_commands(&self) -> bool {
+        self.cheats.unwrap_or(self.creative)
     }
 
     /// 选的世界预设。
@@ -450,25 +489,21 @@ impl Menu {
         r.presets()[self.preset % r.presets().len()].clone()
     }
 
-    /// 选的是真实地球（要填经纬度）。
-    fn is_earth(&self) -> bool {
-        self.preset().id == world::generator::earth_id()
+    /// 选的预设自己的选项；没有编辑器的是 None。
+    fn form(&self) -> Option<&Form> {
+        self.forms.get(&self.preset)
     }
 
-    fn set_place(&mut self, lat: f64, lon: f64) {
-        (self.lat, self.lon) = (Edit::new(&lat.to_string(), 12), Edit::new(&lon.to_string(), 12));
-    }
-
-    /// 填的经纬度；不是数字或者出了范围就是 None。
-    fn place(&self) -> Option<save::EarthData> {
-        let (a, o) = (self.lat.text().trim().parse::<f64>().ok()?, self.lon.text().trim().parse::<f64>().ok()?);
-        ((-80.0..=80.0).contains(&a) && (-180.0..=180.0).contains(&o)).then(|| save::EarthData::new(a, o))
-    }
-
-    /// 现在填的是地点表里的第几个。
-    fn known_place(&self) -> Option<usize> {
-        let p = self.place()?;
-        earth::PLACES.iter().position(|q| q.1 == p.lat && q.2 == p.lon)
+    /// 选的预设有编辑器、还没有打开过就打开。`settings` 没给用预设里的。
+    fn need_form(&mut self, g: &Gui, settings: Option<&Value>) {
+        if self.forms.contains_key(&self.preset) {
+            return;
+        }
+        let p = self.preset();
+        let hooks = g.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
+        if let Some(e) = modapi::client::ClientContent::of(&hooks).preset_editors().get(p.id) {
+            self.forms.insert(self.preset, Form::new(e.create_edit_screen(settings.unwrap_or(&p.overworld.settings))));
+        }
     }
 
     fn reload_worlds(&mut self) {
@@ -532,8 +567,10 @@ impl Menu {
             Field::Search => &mut self.search,
             Field::Name => &mut self.name,
             Field::Seed => &mut self.seed,
-            Field::Lat => &mut self.lat,
-            Field::Lon => &mut self.lon,
+            Field::Preset(id) => {
+                let boxes = self.forms.get_mut(&self.preset).map(|f| &mut f.boxes);
+                boxes.and_then(|b| b.iter_mut().find(|b| b.0 == id)).map(|b| &mut b.1).expect("这个输入框是按编辑器的控件摆的")
+            }
             Field::LangSearch => &mut self.lang_search,
         }
     }
@@ -601,6 +638,25 @@ impl Menu {
     #[cfg(test)]
     pub fn test_open(&mut self, g: &mut Gui, o: &Options, page: &str) {
         self.open(Page::parse(page).expect("页面名"), g, o);
+    }
+
+    /// 测试用：输入框（id 的 Debug 写法，例如 `Field(Name)`）里现在的字。
+    #[cfg(test)]
+    pub fn test_field(&mut self, id: &str) -> String {
+        let f = self.widgets.iter().find_map(|w| match w.kind {
+            Kind::Edit(f) if format!("{:?}", w.id) == id => Some(f),
+            _ => None,
+        });
+        self.edit(f.expect("没有这个输入框")).text()
+    }
+
+    /// 测试用：打开世界列表，列的是 `root` 里的世界（不读用户的存档），选中目录名是 `dir` 的那个。
+    #[cfg(test)]
+    pub fn test_worlds(&mut self, root: &Path, dir: &str) {
+        self.worlds = save::list(root);
+        self.selected = Some(self.worlds.iter().position(|w| w.dir == dir).expect("列表里没有这个世界"));
+        self.pages.push((Page::Worlds, 0.0));
+        self.focus = None;
     }
 
     /// 测试用：点一下 id 的 Debug 写法是 `id` 的控件，或者在等绑定时按一个键。
@@ -842,6 +898,12 @@ impl Menu {
     fn edited(&mut self, f: Field) {
         if matches!(f, Field::Search | Field::LangSearch) {
             self.set_scroll(0.0);
+        }
+        if let Field::Preset(id) = f {
+            let text = self.edit(f).text();
+            if let Some(f) = self.forms.get_mut(&self.preset) {
+                f.screen.changed(id, &text);
+            }
         }
     }
 
@@ -1136,9 +1198,11 @@ impl Menu {
                     self.name = Edit::new(&w.name, 32);
                     self.seed = Edit::new(&w.seed.to_string(), 32);
                     self.creative = w.mode != "survival";
+                    self.cheats = Some(w.allow_commands);
                     self.preset = world::generator::installed().presets().iter().position(|p| p.id.as_str() == w.preset).unwrap_or(0);
-                    let (lat, lon) = w.earth.map_or((earth::PLACES[0].1, earth::PLACES[0].2), |e| (e.lat, e.lon));
-                    self.set_place(lat, lon);
+                    let settings = w.settings.clone();
+                    self.forms.clear();
+                    self.need_form(g, settings.as_ref());
                     self.open(Page::Create, g, o);
                 }
             }
@@ -1159,17 +1223,24 @@ impl Menu {
                 self.focus = Some(id);
             }
             Do::GameMode => self.creative = !self.creative,
-            Do::MapType => self.preset = (self.preset + 1) % world::generator::installed().presets().len(),
-            Do::Place => {
-                let i = self.known_place().map_or(0, |i| (i + 1) % earth::PLACES.len());
-                self.set_place(earth::PLACES[i].1, earth::PLACES[i].2);
+            Do::Cheats => self.cheats = Some(!self.allow_commands()),
+            Do::MapType => {
+                self.preset = (self.preset + 1) % world::generator::installed().presets().len();
+                self.need_form(g, None);
             }
-            Do::Create if self.is_earth() && self.place().is_none() => self.tab = 1, // 经纬度没填对
+            Do::Preset(id) => {
+                if let Some(f) = self.forms.get_mut(&self.preset) {
+                    f.screen.pressed(id);
+                    f.fill();
+                }
+            }
+            Do::Create if self.form().is_some_and(|f| f.screen.settings().is_none()) => self.tab = 1, // 选项没填对
             Do::Create => {
                 let typed = self.name.text().trim().to_string();
                 let name = if typed.is_empty() { g.tr("selectWorld.newWorld") } else { typed };
                 let dir = save::free_dir(root, &name);
-                self.cmds.push(Cmd::Open { dir, new: Some(NewWorld { name, seed: save::seed_of(&self.seed.text()), creative: self.creative, earth: if self.is_earth() { self.place() } else { None }, preset: Some(self.preset().id.as_str().into()) }) });
+                let settings = self.form().and_then(|f| f.screen.settings());
+                self.cmds.push(Cmd::Open { dir, new: Some(NewWorld { name, seed: save::seed_of(&self.seed.text()), creative: self.creative, allow_commands: self.allow_commands(), preset: self.preset().id.as_str().into(), settings }) });
             }
             Do::SaveName => {
                 if let Some(dir) = chosen {
@@ -1498,7 +1569,7 @@ impl Menu {
         let date = format!("{} ({}/{}/{} {:02}:{:02})", info.dir, t[0], t[1], t[2], t[3], t[4]);
         let (line, c) = match &info.broken {
             Some(e) => (format!("{}：{e}", g.tr("selectWorld.unable_to_load")), 0xFFFF_5555),
-            None => (g.tr(&format!("gameMode.{}", info.mode)), 0xFF80_8080),
+            None => (world_line(info, &|k| g.tr(k)), 0xFF80_8080),
         };
         let old = cv.clip(x, y, x + w - 2.0, y + 36.0);
         g.text(cv, &info.name, cx + 35.0, cy + 1.0, 0xFFFF_FFFF, true);
@@ -1583,6 +1654,12 @@ fn open_folder(p: &Path) {
     if let Err(e) = std::process::Command::new(cmd).arg(p).spawn() {
         eprintln!("打不开文件夹：{e}");
     }
+}
+
+/// 世界列表第三行：游戏模式，允许作弊的后面加上（`LevelSummary.createInfo`）。
+pub(crate) fn world_line(info: &save::Info, tr: &dyn Fn(&str) -> String) -> String {
+    let mode = tr(&format!("gameMode.{}", info.mode));
+    if info.allow_commands { format!("{mode}, {}", tr("selectWorld.commands")) } else { mode }
 }
 
 #[cfg(test)]

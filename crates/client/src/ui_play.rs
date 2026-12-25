@@ -102,7 +102,7 @@ impl App {
         Ok(())
     }
 
-    fn expect(&self, id: &str) -> Result<(), String> {
+    pub(crate) fn expect(&self, id: &str) -> Result<(), String> {
         let now = self.ui.current();
         if now == Some(id) { Ok(()) } else { Err(format!("当前界面应是 {id}，实际是 {now:?}")) }
     }

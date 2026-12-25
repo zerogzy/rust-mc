@@ -14,16 +14,11 @@ use crate::gui::screen::tooltip;
 use crate::guns::ui::{In, Out};
 use crate::inventory::{Inventory, Stack};
 use glam::{Mat4, Vec3};
+use ::game::menu::Port;
+use ::game::menu::pack::{NO_KEEP_SEARCH, NO_KEEP_TAB, PackAct, SHIFT_TAB, Setting};
 use sim::backpack::Pack;
 use sim::level::Level;
 use std::time::Instant;
-
-/// Pack.flags：Shift 点先往打开的升级页里放（默认关）。
-pub const SHIFT_TAB: u32 = 1;
-/// 关界面时把开着的升级页关掉（默认保持开着）。
-pub const NO_KEEP_TAB: u32 = 2;
-/// 关界面时不记搜索词（默认记着）。
-pub const NO_KEEP_SEARCH: u32 = 4;
 
 const WHITE: u32 = 0xFFFF_FFFF;
 const GRAY: u32 = 0xFFAA_AAAA;
@@ -195,95 +190,37 @@ fn on_tabs(scr: &Screen, st: &State, mx: f32, my: f32) -> bool {
 // ---------------------------------------------------------------- 点格子
 
 /// 开着的页对一格的处理（各 SettingsTab.handleSlotClick）。
-fn slot_click(st: &mut State, p: &mut Pack<Stack>, i: usize, b: u16) {
-    let k = i as u16;
-    match st.open {
-        DISPLAY => {
-            // ItemDisplaySettingsCategory：最多选一格，满了不让再选；取消时转角和挪动一起清掉
-            if b == 0 {
-                if !p.display.contains(&k) && p.display.is_empty() {
-                    p.display.push(k);
-                }
-                if p.display.contains(&k) {
-                    st.cur = Some(i);
-                }
-            } else if b == 1 && p.display.contains(&k) {
-                p.display.retain(|&d| d != k);
-                p.display_rot = 0;
-                p.display_z = 0;
-                if st.cur == Some(i) {
-                    st.cur = p.display.first().map(|&d| d as usize);
-                }
-            }
+fn slot_click(scr: &mut Screen, st: &mut State, p: &mut Port, i: usize, b: u16, out: &mut Vec<Out>) {
+    let page = match st.open {
+        DISPLAY => Setting::Display,
+        NO_SORT => Setting::NoSort,
+        MEMORY => Setting::Memory,
+        _ => return,
+    };
+    let pack = scr.pack;
+    let shown = |p: &Port| p.game().lv.backpacks[pack].display.clone();
+    let had = shown(p).contains(&(i as u16));
+    scr.send(p, PackAct::Setting(page, i, b), out);
+    if page == Setting::Display {
+        let now = shown(p);
+        if b == 0 && now.contains(&(i as u16)) {
+            st.cur = Some(i);
+        } else if b == 1 && had && st.cur == Some(i) {
+            st.cur = now.first().map(|&d| d as usize);
         }
-        NO_SORT => {
-            if b == 0 && !p.no_sort.contains(&k) {
-                p.no_sort.push(k);
-            } else if b == 1 {
-                p.no_sort.retain(|&d| d != k);
-            }
-        }
-        MEMORY => {
-            // MemorySettingsCategory.selectSlot：格子里有东西才记
-            if b == 0 && p.memorized(i).is_none() {
-                if let Some((s, _)) = p.items[i] {
-                    p.memory.push((k, Stack { count: 1, ..s }));
-                }
-            } else if b == 1 {
-                p.memory.retain(|m| m.0 != k);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn press(st: &mut State, p: &mut Pack<Stack>, id: u8, b: u16) {
-    let step = |v: u8, b: u16| if b == 0 { (v + 1) % 16 } else { (v + 15) % 16 };
-    match id {
-        1 => p.flags ^= SHIFT_TAB,
-        2 => p.flags ^= NO_KEEP_TAB,
-        3 => p.flags ^= NO_KEEP_SEARCH,
-        10 => p.display_color = step(p.display_color, b),
-        11 => {
-            if let Some(c) = st.cur.filter(|&c| p.display.contains(&(c as u16))) {
-                let _ = c;
-                p.display_rot = if b == 0 { (p.display_rot + 1) % 8 } else { (p.display_rot + 7) % 8 };
-            }
-        }
-        12 => {
-            if st.cur.is_some_and(|c| p.display.contains(&(c as u16))) {
-                p.display_z = (p.display_z + if b == 0 { 1 } else { -1 }).clamp(-16, 16);
-            }
-        }
-        20 => p.no_sort = (0..p.active() as u16).collect(),
-        21 => p.no_sort.clear(),
-        22 => p.no_sort_color = step(p.no_sort_color, b),
-        30 => {
-            // selectSlots(0, 格数)：有东西的格子都记住
-            for i in 0..p.active() {
-                if p.memorized(i).is_none()
-                    && let Some((s, _)) = p.items[i]
-                {
-                    p.memory.push((i as u16, Stack { count: 1, ..s }));
-                }
-            }
-        }
-        31 => p.memory.clear(),
-        32 => p.memory_nbt = !p.memory_nbt,
-        _ => {}
     }
 }
 
 // ---------------------------------------------------------------- 输入
 
-pub fn input(scr: &mut Screen, g: &mut Gui, inv: &mut Inventory, lv: &mut Level, e: In, out: &mut Vec<Out>) {
+pub fn input(scr: &mut Screen, g: &mut Gui, port: &mut Port, e: In, out: &mut Vec<Out>) {
     let Some(mut st) = scr.settings.take() else { return };
     let (mx, my) = g.mouse;
     let pack = scr.pack;
     match e {
         In::Move => {
             if let Some((y0, s0)) = scr.bar {
-                let p = &lv.backpacks[pack];
+                let p = &port.game().lv.backpacks[pack];
                 let height = (scr.shown * 18) as f32;
                 let maxs = scr.max_scroll(p);
                 let barh = (height * height / scr.content(p)).clamp(32.0, height);
@@ -301,7 +238,7 @@ pub fn input(scr: &mut Screen, g: &mut Gui, inv: &mut Inventory, lv: &mut Level,
                 && !on_tabs(scr, &st, mx, my)
                 && let Some(Hit::Pack(i)) = hit(scr, mx, my)
             {
-                slot_click(&mut st, &mut lv.backpacks[pack], i, b);
+                slot_click(scr, &mut st, port, i, b, out);
             }
         }
         In::Down(b, _) => 'down: {
@@ -323,7 +260,7 @@ pub fn input(scr: &mut Screen, g: &mut Gui, inv: &mut Inventory, lv: &mut Level,
                     click(out);
                     st.open = if st.open == k { 0 } else { k };
                     if st.open == DISPLAY {
-                        st.cur = lv.backpacks[pack].display.first().map(|&d| d as usize);
+                        st.cur = port.game().lv.backpacks[pack].display.first().map(|&d| d as usize);
                     }
                 }
                 break 'down;
@@ -334,7 +271,10 @@ pub fn input(scr: &mut Screen, g: &mut Gui, inv: &mut Inventory, lv: &mut Level,
                     if over(mx, my, x, y, w, h) {
                         if id != 0 {
                             click(out);
-                            press(&mut st, &mut lv.backpacks[pack], id, b);
+                            // 转、挪的是选中的那个，没选中不动
+                            if !matches!(id, 11 | 12) || st.cur.is_some_and(|c| port.game().lv.backpacks[pack].display.contains(&(c as u16))) {
+                                scr.send(port, PackAct::SettingButton(id, b), out);
+                            }
                         }
                         break 'down;
                     }
@@ -360,7 +300,7 @@ pub fn input(scr: &mut Screen, g: &mut Gui, inv: &mut Inventory, lv: &mut Level,
                 }
             }
             if let Some(Hit::Pack(i)) = hit(scr, mx, my) {
-                slot_click(&mut st, &mut lv.backpacks[pack], i, b);
+                slot_click(scr, &mut st, port, i, b, out);
                 st.held = Some(b);
             }
         }
@@ -370,14 +310,13 @@ pub fn input(scr: &mut Screen, g: &mut Gui, inv: &mut Inventory, lv: &mut Level,
             scr.bar = None;
         }
         In::Wheel(d) => {
-            let p = &lv.backpacks[pack];
+            let p = &port.game().lv.backpacks[pack];
             if scr.wide() && over(mx, my, scr.left + 7.0, scr.top + 17.0, (scr.cols * 18 + 6) as f32, (scr.shown * 18) as f32) {
                 scr.scroll = (scr.scroll - d * 18.0).clamp(0.0, scr.max_scroll(p));
             }
         }
         _ => {}
     }
-    let _ = inv;
     scr.settings = Some(st);
 }
 

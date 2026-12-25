@@ -1124,7 +1124,7 @@ mod level_events {
 
     /// 打开世界用的设置：视距取小值，其余照游戏里没有命令行参数时的样子（不是跑分、不指定位置和时间）。
     fn config<'a>(root: &'a Path, options: &'a Options, pools: &Arc<jobs::Pools>, hooks: &Arc<Hooks>) -> Config<'a> {
-        Config { root, view: 2, lod_levels: 1, pools: pools.clone(), options, seed: 7, earth: None, preset: None, bench: false, eye: 0.0, start: None, time: None, hooks: hooks.clone() }
+        Config { root, view: 2, lod_levels: 1, pools: pools.clone(), options, seed: 7, preset: "minecraft:flat", settings: None, bench: false, eye: 0.0, start: None, time: None, hooks: hooks.clone() }
     }
 
     /// 一个临时存档根目录、这一局的事件总线和打开着的世界（可能没打开）。
@@ -1153,7 +1153,7 @@ mod level_events {
             assert!(self.o.is_none(), "已经有打开的世界");
             let l = save::open(&self.root, NAME).unwrap_or_else(|e| panic!("建存档失败：{e}"));
             assert!(l.world.is_none(), "前提：新世界还没有 world.json");
-            let new = NewWorld { name: NAME.into(), seed: 7, creative: false, earth: None, preset: None };
+            let new = NewWorld { name: NAME.into(), seed: 7, creative: false, allow_commands: false, preset: "minecraft:flat".into(), settings: None };
             let cfg = config(&self.root, &self.options, &self.pools, &self.hooks);
             self.o = Some(session::open(&cfg, Some(l), Some(&new), NAME).expect("打开世界"));
         }
@@ -1175,13 +1175,13 @@ mod level_events {
         fn save(&mut self) {
             let o = self.o.as_mut().expect("世界没打开");
             let sv = o.save.as_mut().expect("这个世界应读写存档");
-            session::save(sv, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+            session::save(sv, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, bare: &o.bare });
         }
 
         /// 关闭世界（`session::close`）：回到标题画面和在世界里退出游戏在 client 里都调它（design.md D8）。
         fn close(&mut self) {
             let mut o = self.o.take().expect("世界没打开");
-            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, bare: &o.bare });
         }
 
         /// 世界开着时读出存档里世界上的附件 `k`（没有时是默认值，照 `getData`）。
@@ -1336,7 +1336,7 @@ mod level_events {
             assert_eq!(g.opened().camera.game.lv.attachments.get(k).copied(), Some(1), "前提：加载事件交的命令应执行，打开后世界的 rmc_test_a:counter 是 1");
             // 和 `Rig::close` 一样调 `session::close`，但留下世界，关闭以后还能看内存里的 Level
             let mut o = g.o.take().expect("世界没打开");
-            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+            session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, bare: &o.bare });
             assert_eq!(count(UNLOAD), 1, "前提：世界卸载事件应触发 1 次：{:?}", log());
             assert_eq!(o.camera.game.lv.attachments.get(k).copied(), Some(1), "卸载事件交的命令不应执行，关闭后世界的 rmc_test_a:counter 应还是 1");
             drop(o);

@@ -148,63 +148,9 @@ impl Panel {
         if self.kind == Kind::KgRack { -9.0 } else { 0.0 }
     }
 
-    /// 这一格最多放几个（None = 照物品）。
-    pub fn slot_max(&self, k: usize) -> Option<u8> {
-        self.ie.as_ref().and_then(|ie| ie.slot_max(k))
-    }
-
-    /// 幽灵格（只记样子）。
-    pub fn bp_out(&self, k: usize) -> Option<usize> {
-        self.ie.as_ref().and_then(|ie| ie.bp_out(k))
-    }
-
-    pub fn ghost(&self, k: usize) -> bool {
-        self.ie.as_ref().is_some_and(|ie| ie.ghost(k))
-    }
-
     /// 格子里东西的名字后面接的字（电弧炉的进度）。
     pub fn slot_suffix(&self, k: usize) -> Option<String> {
         self.ie.as_ref().and_then(|ie| ie.slot_suffix(k))
-    }
-
-    pub fn may_place(&self, k: usize, id: BlockId) -> bool {
-        if let Some(m) = &self.mek {
-            return m.may_place(k, id);
-        }
-        if let Some(ie) = &self.ie {
-            return ie.may_place(k, id);
-        }
-        match self.kind {
-            Kind::Generator => rules().fuel(id) > 0,
-            Kind::Freezer | Kind::Microwave => k == 0,
-            Kind::Stove => k < 3,
-            Kind::PostBox => Some(id) != world::blocks::reg().item("package"),
-            Kind::FdPot => k < 6 || k == 7,
-            Kind::KgRack => sim::food::kg::rack_may(&self.rack, k, id),
-            _ => true,
-        }
-    }
-
-    /// Shift 点背包里的东西，往哪几格放（左闭右开）。
-    pub fn goes(&self, id: BlockId) -> Option<(usize, usize)> {
-        if let Some(m) = &self.mek {
-            return m.goes(id);
-        }
-        if let Some(ie) = &self.ie {
-            return ie.goes(id);
-        }
-        let way = match self.kind {
-            Kind::Generator => return (rules().fuel(id) > 0).then_some((0, 1)),
-            Kind::Freezer => "freeze",
-            Kind::Microwave => "microwave",
-            Kind::Stove => return rules().bake("oven", id).map(|_| (0, 3)),
-            Kind::Recycle => return Some((0, 3)),
-            Kind::Workbench => return Some((0, 12)),
-            Kind::FdPot => return Some(if sim::item::name(id) == self.home.vessel { (7, 8) } else { (0, 6) }),
-            Kind::KgRack => return Some((0, sim::food::kg::RACK)),
-            _ => return self.may_place(0, id).then_some((0, 6)),
-        };
-        rules().bake(way, id).map(|_| (0, 1))
     }
 
     /// 抄一份机器现在的样子。
@@ -261,10 +207,6 @@ impl Panel {
             Kind::Stove => ([84.0, 36.0, 54.0, 16.0], vec!["oven_baking"]),
             _ => return None,
         })
-    }
-
-    pub fn result(&self) -> Slot {
-        self.out
     }
 
     /// 列表最多能往下滚多少像素。

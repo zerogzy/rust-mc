@@ -521,7 +521,7 @@ impl<I> Pack<I> {
 }
 
 /// 升级格不让换：提示（语言键、参数：@ 开头的是语言键，"@title" = 背包名字）、标红的升级格、标红的格子。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Refusal {
     pub key: &'static str,
     pub args: Vec<String>,

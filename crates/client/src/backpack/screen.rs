@@ -1,4 +1,4 @@
-//! 背包界面：StorageScreenBase（画法、布局）+ StorageContainerMenuBase（点格子的规矩）+ BackpackScreen。
+//! 背包界面：StorageScreenBase（画法、布局）+ BackpackScreen。点格子的规矩在权威一侧（`game::menu::pack`）。
 //! 格子数量是 u32（堆叠升级），所以不用通用的 gui::screen::Screen，自己管格子。
 
 use super::Where;
@@ -8,12 +8,13 @@ use crate::gui::canvas::Canvas;
 use crate::gui::menu::edit::{Edit, Reply};
 use crate::gui::screen::{SlotKey, stack_lines, tooltip};
 use crate::guns::ui::{In, Out};
-use crate::inventory::{Inventory, Slot, Stack, max_stack};
+use crate::inventory::{Inventory, Stack, max_stack};
+use ::game::menu::pack::{Cell, PackAct};
+use ::game::menu::{Port, UiAct, UiOut};
 use sim::backpack::{self as bp, Pack, Refusal};
 use sim::level::Level;
 use std::time::Instant;
 use winit::keyboard::KeyCode;
-use world::BlockId;
 
 pub const CTL: &str = "gui/sophisticated/gui_controls";
 pub const ICONS: &str = "gui/sophisticated/icons";
@@ -34,9 +35,8 @@ pub enum Hit {
 }
 
 pub struct Screen {
-    pub at: Where,
+    pub(super) at: Where,
     pub pack: usize,
-    pub id: BlockId,
     pub(super) title: String,
     pub(super) creative: bool,
     // 布局（每帧按格子数、屏幕高重算）
@@ -62,7 +62,6 @@ pub struct Screen {
     pub(super) drag: Option<(u16, Vec<Hit>)>,
     pub(super) last: Option<(Instant, Hit, u16)>,
     pub(super) double: bool,
-    pub(super) last_moved: Slot,
     /// 升级格不让换：(什么时候, 提示, 标红的升级格, 标红的格子)。
     pub(super) error: Option<(Instant, String, Vec<usize>, Vec<usize>)>,
     /// 刚被拒的（提示文字要 Gui 翻译，下一帧画的时候填上）。
@@ -114,12 +113,11 @@ pub(super) fn on_slot(mx: f32, my: f32, x: f32, y: f32) -> bool {
 }
 
 impl Screen {
-    pub fn new(at: Where, pack: usize, id: BlockId, title: String, creative: bool, lv: &Level) -> Self {
+    pub fn new(at: Where, pack: usize, title: String, creative: bool, lv: &Level) -> Self {
         let p = &lv.backpacks[pack];
         let mut s = Self {
             at,
             pack,
-            id,
             title,
             creative,
             cols: 9,
@@ -140,7 +138,6 @@ impl Screen {
             drag: None,
             last: None,
             double: false,
-            last_moved: None,
             error: None,
             pending: None,
             tab: tabs::State::default(),
@@ -148,22 +145,6 @@ impl Screen {
         };
         s.search.color = 0xFFBB_BBBB;
         s
-    }
-
-    /// 打开的背包还在不在原处（被扔了、换了就关界面）。
-    pub fn still_there(&self, inv: &Inventory, lv: &Level) -> bool {
-        match self.at {
-            Where::Block(p) => lv.backpack_block(p).is_some_and(|s| bp::pack_index(s.tag) == Some(self.pack)),
-            w => w.get(inv).is_some_and(|s| bp::is_backpack(s.id) && bp::pack_index(s.tag) == Some(self.pack)),
-        }
-    }
-
-    /// 打开的背包在物品栏哪一格：那格锁住，不能拿、不能换（addStorageItemSafeSlot）。
-    pub(super) fn locked(&self) -> Option<usize> {
-        match self.at {
-            Where::Main(i) => Some(i),
-            _ => None,
-        }
     }
 
     // ------------------------------------------------------------ 布局
@@ -334,422 +315,76 @@ impl Screen {
         !main && !ups && !tabs::covers(self, lv, mx, my)
     }
 
-    // ------------------------------------------------------------ 东西进出
-
-    fn may_place(&self, lv: &Level, i: usize, s: &Stack) -> bool {
-        let p = &lv.backpacks[self.pack];
-        i < p.active() && p.slot_accepts(i, s) && p.allowed(s, lv.has_inception(s))
-    }
-
-    /// 放进玩家物品栏（mergeItemStack 反着来：先快捷栏 8→0、再背包 35→9；先叠再空格）。返回剩下的。
-    pub(super) fn merge_inv(&self, inv: &mut Inventory, s: Stack, mut n: u32) -> u32 {
-        let order: Vec<usize> = (0..9).rev().chain((9..36).rev()).filter(|&i| Some(i) != self.locked()).collect();
-        let max = max_stack(s.id) as u32;
-        for &i in &order {
-            if n == 0 {
-                break;
-            }
-            if let Some(d) = inv.items[i]
-                && d.same(&s)
-                && (d.count as u32) < max
-            {
-                let k = (max - d.count as u32).min(n);
-                inv.items[i] = d.with(d.count + k as u8);
-                n -= k;
-            }
-        }
-        for &i in &order {
-            if n == 0 {
-                break;
-            }
-            if inv.items[i].is_none() {
-                let k = max.min(n);
-                inv.items[i] = s.with(k as u8);
-                n -= k;
-            }
-        }
-        n
-    }
-
-    /// 往背包里放（不管格子，整个背包）：守着递归升级的规矩。返回剩下的。
-    pub(super) fn merge_pack(&self, lv: &mut Level, s: Stack, n: u32) -> u32 {
-        if !lv.backpacks[self.pack].allowed(&s, lv.has_inception(&s)) {
-            return n;
-        }
-        lv.backpacks[self.pack].insert(s, n)
-    }
-
-    fn quick_move(&mut self, lv: &mut Level, inv: &mut Inventory, h: Hit) {
-        match h {
-            Hit::Pack(i) => {
-                let Some((s, n)) = lv.backpacks[self.pack].items[i] else { return };
-                let left = self.merge_inv(inv, s, n);
-                lv.backpacks[self.pack].items[i] = (left > 0).then_some((s, left));
-                self.last_moved = Some(s);
-            }
-            Hit::Inv(i) => {
-                if Some(i) == self.locked() {
-                    return;
-                }
-                let Some(s) = inv.items[i] else { return };
-                self.last_moved = Some(s);
-                // 升级卡先往升级格放
-                if bp::upgrade_info(s.id).is_some() {
-                    let p = &lv.backpacks[self.pack];
-                    let free: Vec<usize> = (0..p.upgrades.len()).filter(|&k| p.upgrades[k].is_none()).collect();
-                    for k in free {
-                        if self.set_upgrade(lv, k, Some(s.with(1).unwrap())) {
-                            inv.items[i] = s.with(s.count - 1);
-                            return;
-                        }
-                    }
-                }
-                if tabs::shift_first(self, lv) && tabs::merge(self, lv, inv, i) {
-                    return;
-                }
-                let left = self.merge_pack(lv, s, s.count as u32);
-                inv.items[i] = s.with(left as u8);
-                if left == s.count as u32 {
-                    tabs::merge(self, lv, inv, i);
-                }
-            }
-            Hit::Up(k) => {
-                let Some(s) = lv.backpacks[self.pack].upgrades[k] else { return };
-                if self.merge_inv(inv, s, 1) == 0 {
-                    if !self.set_upgrade(lv, k, None) {
-                        // 不让拿：退回去
-                        self.take_back(inv, s);
-                    }
-                }
-            }
-            Hit::Tab(t) => tabs::quick_move(self, lv, inv, t),
-        }
-    }
-
-    /// 刚放进物品栏的一个东西拿回来（升级格不让拿时）。
-    pub(super) fn take_back(&self, inv: &mut Inventory, s: Stack) {
-        for i in (0..36).rev() {
-            if inv.items[i].is_some_and(|d| d.same(&s)) {
-                inv.items[i] = inv.items[i].and_then(|d| d.with(d.count - 1));
-                return;
-            }
-        }
-    }
-
-    /// 换升级格里的东西：先看行不行（不行就记下错误、返回 false），行的话换上、刷新样子。
-    pub(super) fn set_upgrade(&mut self, lv: &mut Level, k: usize, new: Option<Stack>) -> bool {
-        if let Some(n) = new
-            && bp::upgrade_info(n.id).is_none()
-        {
-            return false;
-        }
-        match lv.upgrade_change(self.pack, k, new) {
-            Ok(()) => {
-                // 新装上的卡第一次有自己的设置（编号写进 tag，拿下来也跟着走）
-                let mut new = new;
-                if let Some(s) = new.as_mut() {
-                    lv.upgrade_of(s);
-                }
-                let p = &mut lv.backpacks[self.pack];
-                let old = p.upgrades[k];
-                p.upgrades[k] = new;
-                if old.is_some() && old.map(|s| s.id) != new.map(|s| s.id) && p.tab as usize == k + 1 {
-                    p.tab = 0;
-                }
-                lv.refresh_look(self.pack);
-                self.error = None;
-                true
-            }
-            Err(r) => {
-                self.refuse(r);
-                false
-            }
-        }
-    }
-
     pub(super) fn refuse(&mut self, r: Refusal) {
         self.error = Some((Instant::now(), String::new(), r.ups.clone(), r.cells.clone()));
         self.pending = Some(r);
     }
 
-    // ------------------------------------------------------------ 点格子（clicked / doClick）
+    // ------------------------------------------------------------ 发动作（规则在 `game::menu::pack`）
 
-    fn click(&mut self, lv: &mut Level, inv: &mut Inventory, h: Hit, button: u16, out: &mut Vec<Out>) {
-        let right = button == 1;
-        match h {
-            Hit::Tab(t) => tabs::click(self, lv, inv, t, button, out),
-            Hit::Up(k) => {
-                let slot = lv.backpacks[self.pack].upgrades[k];
-                match inv.carried {
-                    // 降级转换卡（StackUpgradeConversionItem）在本引擎没有，略过
-                    Some(c) if bp::upgrade_info(c.id).is_some() => {
-                        if slot.is_none() {
-                            if self.set_upgrade(lv, k, c.with(1)) {
-                                inv.carried = c.with(c.count - 1);
-                            }
-                        } else if c.count == 1 && self.set_upgrade(lv, k, Some(c)) {
-                            inv.carried = slot;
-                        }
-                    }
-                    None => {
-                        if let Some(s) = slot
-                            && self.set_upgrade(lv, k, None)
-                        {
-                            inv.carried = Some(s);
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            Hit::Pack(i) => {
-                let cell = lv.backpacks[self.pack].items[i];
-                match (inv.carried, cell) {
-                    (None, Some((s, n))) => {
-                        let mut k = n.min(max_stack(s.id) as u32);
-                        if right {
-                            k = k / 2 + k % 2;
-                        }
-                        lv.backpacks[self.pack].take(i, k);
-                        inv.carried = s.with(k as u8);
-                    }
-                    (None, None) => {}
-                    (Some(c), None) => {
-                        if self.may_place(lv, i, &c) {
-                            let want = if right { 1 } else { c.count as u32 };
-                            let left = lv.backpacks[self.pack].put(i, c, want);
-                            inv.carried = c.with(c.count - (want - left) as u8);
-                        }
-                    }
-                    (Some(c), Some((s, n))) => {
-                        if self.may_place(lv, i, &c) {
-                            if s.same(&Stack { count: s.count, ..c }) {
-                                let want = if right { 1 } else { c.count as u32 };
-                                let left = lv.backpacks[self.pack].put(i, c, want);
-                                inv.carried = c.with(c.count - (want - left) as u8);
-                            } else if c.count as u32 <= lv.backpacks[self.pack].stack_limit(c.id) && n <= max_stack(s.id) as u32 {
-                                lv.backpacks[self.pack].items[i] = Some((Stack { count: 1, ..c }, c.count as u32));
-                                inv.carried = s.with(n as u8);
-                            }
-                        } else if s.same(&Stack { count: s.count, ..c }) {
-                            let k = n.min(max_stack(c.id).saturating_sub(c.count) as u32);
-                            lv.backpacks[self.pack].take(i, k);
-                            inv.carried = c.with(c.count + k as u8);
-                        }
-                    }
-                }
-            }
-            Hit::Inv(i) => {
-                if Some(i) == self.locked() {
-                    return;
-                }
-                let slot = &mut inv.items[i];
-                match (inv.carried, *slot) {
-                    (None, Some(s)) => {
-                        let k = if right { s.count.div_ceil(2) } else { s.count };
-                        inv.carried = s.with(k);
-                        *slot = s.with(s.count - k);
-                    }
-                    (Some(c), None) => {
-                        let k = if right { 1 } else { c.count };
-                        *slot = c.with(k);
-                        inv.carried = c.with(c.count - k);
-                    }
-                    (Some(c), Some(s)) if s.same(&c) => {
-                        let room = s.max().saturating_sub(s.count);
-                        let k = if right { 1.min(room) } else { c.count.min(room) };
-                        *slot = s.with(s.count + k);
-                        inv.carried = c.with(c.count - k);
-                    }
-                    (Some(c), Some(s)) => {
-                        *slot = Some(c);
-                        inv.carried = Some(s);
-                    }
-                    (None, None) => {}
-                }
-            }
-        }
-        let _ = out;
-    }
-
-    /// 双击收集（PICKUP_ALL）：先收不满的格子，再收满的；背包格、物品栏、升级格。
-    fn collect(&mut self, lv: &mut Level, inv: &mut Inventory) {
-        let Some(c) = inv.carried else { return };
-        let max = c.max();
-        let mut have = c.count;
-        for pass in 0..2 {
-            for i in 0..lv.backpacks[self.pack].active() {
-                if have >= max {
-                    break;
-                }
-                if let Some((s, n)) = lv.backpacks[self.pack].items[i]
-                    && s.same(&Stack { count: s.count, ..c })
-                    && (pass == 1 || n != max as u32)
-                {
-                    let k = n.min((max - have) as u32);
-                    lv.backpacks[self.pack].take(i, k);
-                    have += k as u8;
-                }
-            }
-            for i in (9..36).chain(0..9) {
-                if have >= max || Some(i) == self.locked() {
-                    continue;
-                }
-                if let Some(s) = inv.items[i]
-                    && s.same(&c)
-                    && (pass == 1 || s.count != s.max())
-                {
-                    let k = s.count.min(max - have);
-                    inv.items[i] = s.with(s.count - k);
-                    have += k;
-                }
-            }
-        }
-        inv.carried = c.with(have);
-    }
-
-    /// Shift + 双击：同一边（背包 / 物品栏）里和刚才挪的一样的全挪过去（handleQuickMoveAll）。
-    fn move_all(&mut self, lv: &mut Level, inv: &mut Inventory, h: Hit) {
-        let Some(m) = self.last_moved else { return };
-        let same = |s: &Stack| s.same(&Stack { count: s.count, ..m });
-        match h {
-            Hit::Pack(_) => {
-                for i in 0..lv.backpacks[self.pack].active() {
-                    if lv.backpacks[self.pack].items[i].is_some_and(|(s, _)| same(&s)) {
-                        self.quick_move(lv, inv, Hit::Pack(i));
-                    }
-                }
-            }
-            Hit::Inv(_) => {
-                for i in (9..36).chain(0..9) {
-                    if inv.items[i].is_some_and(|s| same(&s)) {
-                        self.quick_move(lv, inv, Hit::Inv(i));
-                    }
-                }
-            }
-            _ => {}
-        }
-        self.last_moved = Some(m);
-    }
-
-    /// 拖着分东西（QUICK_CRAFT）松手：一格时当普通点击；多格时平分（左键）/ 每格一个（右键）/ 每格一组（中键，创造）。
-    fn finish_drag(&mut self, lv: &mut Level, inv: &mut Inventory, out: &mut Vec<Out>) {
+    /// 拖着分东西（QUICK_CRAFT）松手：一格时当普通点击。
+    fn finish_drag(&mut self, p: &mut Port, out: &mut Vec<Out>) {
         let Some((button, slots)) = self.drag.take() else { return };
-        let Some(c) = inv.carried else { return };
-        if slots.len() == 1 {
-            return self.click(lv, inv, slots[0], button, out);
-        }
-        if slots.is_empty() {
+        if p.inv().carried.is_none() {
             return;
         }
-        let per = match button {
-            0 => (c.count as usize / slots.len()) as u32,
-            1 => 1,
-            _ => c.max() as u32,
-        };
-        let mut left = c.count;
-        for h in slots {
-            match h {
-                Hit::Pack(i) => {
-                    let cell = lv.backpacks[self.pack].items[i];
-                    let have = cell.map_or(0, |c| c.1);
-                    let limit = lv.backpacks[self.pack].stack_limit(c.id);
-                    let k = per.min(limit.saturating_sub(have)).min(if button == 2 { per } else { left as u32 });
-                    lv.backpacks[self.pack].put(i, c, k);
-                    if button != 2 {
-                        left -= k as u8;
-                    }
-                }
-                Hit::Inv(i) => {
-                    let have = inv.items[i].map_or(0, |s| s.count as u32);
-                    let k = per.min(c.max() as u32 - have).min(if button == 2 { per } else { left as u32 });
-                    inv.items[i] = c.with((have + k) as u8);
-                    if button != 2 {
-                        left -= k as u8;
-                    }
-                }
+        if slots.len() == 1 {
+            return self.click(p, slots[0], button, out);
+        }
+        let cells: Vec<Cell> = slots.iter().filter_map(|&h| self.cell(&p.game().lv, h)).collect();
+        if !cells.is_empty() {
+            self.send(p, PackAct::Spread(button, cells), out);
+        }
+    }
+
+    /// 这一格在权威一侧叫什么（挑标签的那格只在界面里有，没有）。
+    fn cell(&self, lv: &Level, h: Hit) -> Option<Cell> {
+        Some(match h {
+            Hit::Pack(i) => Cell::Pack(i),
+            Hit::Inv(i) => Cell::Inv(i),
+            Hit::Up(k) => Cell::Up(k),
+            Hit::Tab(t) => return tabs::cell(self, lv, t),
+        })
+    }
+
+    fn can_drag_to(&self, p: &Port, h: Hit, c: &Stack) -> bool {
+        let g = p.game();
+        self.cell(&g.lv, h).zip(g.pack.as_ref()).is_some_and(|(h, m)| m.can_drag_to(&g.lv, &g.inv, h, c))
+    }
+
+    /// 发一个动作，把要做的（声音、升级卡不让换的提示）接回来。
+    pub(super) fn send(&mut self, p: &mut Port, a: PackAct, out: &mut Vec<Out>) {
+        p.ui(UiAct::Pack(a));
+        for o in p.take_out() {
+            match o {
+                UiOut::Sound { name, .. } => out.push(Out::Sound(name)),
+                UiOut::Upgrade(Ok(())) => self.error = None,
+                UiOut::Upgrade(Err(r)) => self.refuse(r),
                 _ => {}
             }
         }
-        if button != 2 {
-            inv.carried = c.with(left);
-        }
     }
 
-    fn can_drag_to(&self, lv: &Level, inv: &Inventory, h: Hit, c: &Stack) -> bool {
+    fn click(&mut self, p: &mut Port, h: Hit, button: u16, out: &mut Vec<Out>) {
         match h {
-            Hit::Pack(i) => {
-                self.may_place(lv, i, c) && lv.backpacks[self.pack].items[i].is_none_or(|(s, _)| s.same(&Stack { count: s.count, ..*c }))
-            }
-            Hit::Inv(i) => Some(i) != self.locked() && inv.items[i].is_none_or(|s| s.same(c)),
-            _ => false,
-        }
-    }
-
-    // ------------------------------------------------------------ 按钮
-
-    fn sort(&mut self, g: &Gui, lv: &mut Level) {
-        lv.backpacks[self.pack].sort(&|s| g.stack_name(s));
-    }
-
-    /// 物品栏 → 背包（TransferItemsPayload：只搬背包部分 9..36，不搬快捷栏）；filter = 只搬背包里已经有的。
-    fn to_pack(&mut self, lv: &mut Level, inv: &mut Inventory, filter: bool) {
-        for i in 9..36 {
-            if Some(i) == self.locked() {
-                continue;
-            }
-            let Some(s) = inv.items[i] else { continue };
-            if filter && lv.backpacks[self.pack].count(&s) == 0 {
-                continue;
-            }
-            let left = self.merge_pack(lv, s, s.count as u32);
-            inv.items[i] = s.with(left as u8);
-        }
-    }
-
-    /// 背包 → 物品栏：不筛选时只往 9..36 放（mergeIntoPlayerInventory(…, 9)），筛选时从 0 起、只搬物品栏里已经有的。
-    fn to_inv(&mut self, lv: &mut Level, inv: &mut Inventory, filter: bool) {
-        let have: Vec<Stack> = (0..36).filter_map(|i| inv.items[i]).collect();
-        let start = if filter { 0 } else { 9 };
-        for i in 0..lv.backpacks[self.pack].active() {
-            let Some((s, n)) = lv.backpacks[self.pack].items[i] else { continue };
-            if filter && !have.iter().any(|h| h.same(&Stack { count: h.count, ..s })) {
-                continue;
-            }
-            let max = max_stack(s.id) as u32;
-            let mut n2 = n;
-            let mut empty = Vec::new();
-            for j in start..36 {
-                if Some(j) == self.locked() {
-                    continue;
-                }
-                match inv.items[j] {
-                    None => empty.push(j),
-                    Some(d) if d.same(&Stack { count: d.count, ..s }) && n2 > 0 => {
-                        let k = (max - d.count as u32).min(n2);
-                        inv.items[j] = d.with(d.count + k as u8);
-                        n2 -= k;
-                    }
-                    _ => {}
+            Hit::Tab(t) => tabs::click(self, p, t, button == 1, out),
+            _ => {
+                if let Some(c) = self.cell(&p.game().lv, h) {
+                    self.send(p, PackAct::Click(c, button == 1), out);
                 }
             }
-            for j in empty {
-                if n2 == 0 {
-                    break;
-                }
-                let k = max.min(n2);
-                inv.items[j] = s.with(k as u8);
-                n2 -= k;
-            }
-            lv.backpacks[self.pack].items[i] = (n2 > 0).then_some((s, n2));
         }
     }
 
-    fn toggle(&mut self, lv: &mut Level, k: usize) {
-        let Some(mut s) = lv.backpacks[self.pack].upgrades[k] else { return };
-        if let Some(u) = lv.upgrade_of(&mut s) {
-            lv.upgrades[u].off = !lv.upgrades[u].off;
+    fn quick_move(&mut self, p: &mut Port, h: Hit, out: &mut Vec<Out>) {
+        match h {
+            Hit::Tab(t) => tabs::quick_move(self, p, t, out),
+            _ => {
+                if let Some(c) = self.cell(&p.game().lv, h) {
+                    self.send(p, PackAct::Quick(c), out);
+                }
+            }
         }
-        lv.backpacks[self.pack].upgrades[k] = Some(s);
     }
 
     // ------------------------------------------------------------ 输入
@@ -761,53 +396,55 @@ impl Screen {
         if self.focus { Some(self.search_full()) } else { tabs::typing(self) }
     }
 
-    pub fn input(&mut self, g: &mut Gui, inv: &mut Inventory, lv: &mut Level, e: In, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) {
-        self.layout(g, lv);
+    pub fn input(&mut self, g: &mut Gui, p: &mut Port, e: In, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) {
+        self.layout(g, &p.game().lv);
         if self.settings.is_some() {
-            return super::settings::input(self, g, inv, lv, e, out);
+            return super::settings::input(self, g, p, e, out);
         }
         let (mx, my) = g.mouse;
-        if tabs::input(self, g, inv, lv, e, paste, out) {
+        if tabs::input(self, g, p, e, paste, out) {
             return;
         }
         match e {
             In::Move => {
                 if let Some((y0, s0)) = self.bar {
-                    let p = &lv.backpacks[self.pack];
+                    let p = &p.game().lv.backpacks[self.pack];
                     let height = (self.shown * 18) as f32;
                     let maxs = self.max_scroll(p);
                     let barh = (height * height / self.content(p)).clamp(32.0, height);
                     let k = (maxs / (height - barh).max(1.0)).max(1.0);
                     self.scroll = (s0 + (my - y0) * k).clamp(0.0, maxs);
                 }
-                if let (Some((b, slots)), Some(c)) = (self.drag.as_ref(), inv.carried)
-                    && let Some(h) = self.hit(lv, mx, my)
+                if let (Some((b, slots)), Some(c)) = (self.drag.as_ref(), p.inv().carried)
+                    && let Some(h) = self.hit(&p.game().lv, mx, my)
                     && !slots.contains(&h)
                     && (c.count as usize > slots.len() || *b == 2)
-                    && self.can_drag_to(lv, inv, h, &c)
+                    && self.can_drag_to(p, h, &c)
                 {
                     self.drag.as_mut().unwrap().1.push(h);
                 }
             }
-            In::Down(b, shift) => self.mouse_down(g, lv, inv, mx, my, b, shift, out),
+            In::Down(b, shift) => self.mouse_down(g, p, mx, my, b, shift, out),
             In::Up(b) => {
                 self.bar = None;
                 if self.drag.as_ref().is_some_and(|d| d.0 == b) {
-                    self.finish_drag(lv, inv, out);
+                    self.finish_drag(p, out);
                 }
                 if self.double && b == 0 {
                     self.double = false;
-                    if let Some(h) = self.hit(lv, mx, my) {
-                        if g.shift && inv.carried.is_none() {
-                            self.move_all(lv, inv, h);
-                        } else if inv.carried.is_some() {
-                            self.collect(lv, inv);
+                    if let Some(h) = self.hit(&p.game().lv, mx, my) {
+                        if g.shift && p.inv().carried.is_none() {
+                            if let Some(c) = self.cell(&p.game().lv, h) {
+                                self.send(p, PackAct::QuickAll(c), out);
+                            }
+                        } else if p.inv().carried.is_some() {
+                            self.send(p, PackAct::Collect, out);
                         }
                     }
                 }
             }
             In::Wheel(d) => {
-                let p = &lv.backpacks[self.pack];
+                let p = &p.game().lv.backpacks[self.pack];
                 if self.wide() && over(mx, my, self.left + 7.0, self.top + 17.0, (self.cols * 18 + 6) as f32, (self.shown * 18) as f32) {
                     self.scroll = (self.scroll - d * 18.0).clamp(0.0, self.max_scroll(p));
                 }
@@ -819,7 +456,7 @@ impl Screen {
                         return;
                     }
                     match self.search.key(code, text, shift, ctrl, paste) {
-                        Reply::Changed | Reply::Cut(_) => self.on_search(lv),
+                        Reply::Changed | Reply::Cut(_) => self.on_search(p),
                         Reply::Copy(t) => out.push(Out::Copy(t)),
                         _ => {}
                     }
@@ -831,7 +468,7 @@ impl Screen {
             In::Commit(t) if self.focus => {
                 self.search.insert(t);
                 self.search.preedit.clear();
-                self.on_search(lv);
+                self.on_search(p);
             }
             In::Preedit(t) if self.focus => self.search.preedit = t.to_string(),
             _ => {}
@@ -849,13 +486,13 @@ impl Screen {
         }
     }
 
-    fn on_search(&mut self, lv: &mut Level) {
+    fn on_search(&mut self, p: &mut Port) {
         self.scroll = 0.0;
-        lv.backpacks[self.pack].search = self.search.text();
+        p.ui(UiAct::Pack(PackAct::Search(self.search.text())));
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn mouse_down(&mut self, g: &mut Gui, lv: &mut Level, inv: &mut Inventory, mx: f32, my: f32, b: u16, shift: bool, out: &mut Vec<Out>) {
+    fn mouse_down(&mut self, g: &mut Gui, p: &mut Port, mx: f32, my: f32, b: u16, shift: bool, out: &mut Vec<Out>) {
         // 搜索框：左键开始搜，右键清空
         let [sx, sy, sw, sh] = self.search_rect();
         if over(mx, my, sx, sy, sw, sh) {
@@ -865,7 +502,7 @@ impl Screen {
             } else if b == 1 {
                 self.search = Edit::new("", 50);
                 self.set_focus(self.focus);
-                self.on_search(lv);
+                self.on_search(p);
             }
             return;
         }
@@ -877,28 +514,31 @@ impl Screen {
         let (ox, oy) = self.sort_pos();
         if b == 0 && over(mx, my, ox, oy, 12.0, 12.0) {
             click(out);
-            return self.sort(g, lv);
+            let mut names: Vec<(Stack, String)> = Vec::new();
+            for (s, _) in p.game().lv.backpacks[self.pack].items.iter().flatten() {
+                if !names.iter().any(|n| n.0.same(s)) {
+                    names.push((*s, g.stack_name(s)));
+                }
+            }
+            return self.send(p, PackAct::Sort(names), out);
         }
         if b == 0 && over(mx, my, ox + 12.0, oy, 12.0, 12.0) {
             click(out);
-            let p = &mut lv.backpacks[self.pack];
-            p.sort_by = (p.sort_by + 1) % 4;
-            return;
+            return self.send(p, PackAct::SortBy, out);
         }
         // 转移按钮：不按 Shift = 只转背包里已经有的
         for to_inv in [false, true] {
             let (x, y) = self.transfer_pos(to_inv);
             if b == 0 && over(mx, my, x, y, 12.0, 12.0) {
                 click(out);
-                if to_inv { self.to_inv(lv, inv, !shift) } else { self.to_pack(lv, inv, !shift) }
-                return;
+                return self.send(p, if to_inv { PackAct::ToInv(!shift) } else { PackAct::ToPack(!shift) }, out);
             }
         }
         // 升级开关
-        for k in self.switches(&lv.backpacks[self.pack]) {
+        for k in self.switches(&p.game().lv.backpacks[self.pack]) {
             if over(mx, my, self.left - 22.0, self.top + 8.0 + k as f32 * 16.0, 6.0, 12.0) {
                 click(out);
-                return self.toggle(lv, k);
+                return self.send(p, PackAct::Toggle(k), out);
             }
         }
         // 滚动条
@@ -910,25 +550,18 @@ impl Screen {
             }
         }
         // 标签页图标（点存储设置进设置界面：手上拿着的先放回物品栏）
-        if tabs::click_icon(self, lv, mx, my, b, out) {
+        if tabs::click_icon(self, p, mx, my, b, out) {
             if self.settings.is_some() {
                 self.scroll = 0.0;
                 self.drag = None;
-                if let Some(s) = inv.carried.take() {
-                    let left = inv.add(s, false);
-                    out.extend(s.with(left).map(Out::Throw));
-                }
+                self.send(p, PackAct::PutBack, out);
             }
             return;
         }
-        let hit = self.hit(lv, mx, my);
+        let hit = self.hit(&p.game().lv, mx, my);
         let Some(h) = hit else {
-            if self.outside(lv, mx, my)
-                && let Some(c) = inv.carried
-            {
-                let k = if b == 0 { c.count } else { 1 };
-                out.extend(c.with(k).map(Out::Throw));
-                inv.carried = c.with(c.count - k);
+            if self.outside(&p.game().lv, mx, my) && p.inv().carried.is_some() {
+                self.send(p, PackAct::Throw(b != 0), out);
             }
             return;
         };
@@ -945,104 +578,44 @@ impl Screen {
             && g.ctrl
             && b == 0
         {
-            return self.quick_move(lv, inv, h);
+            return self.quick_move(p, h, out);
         }
-        match inv.carried {
-            Some(_) if matches!(h, Hit::Pack(_) | Hit::Inv(_)) && b <= 1 || b == 2 && self.creative && inv.carried.is_some() => {
+        let carried = p.inv().carried;
+        match carried {
+            Some(_) if matches!(h, Hit::Pack(_) | Hit::Inv(_)) && b <= 1 || b == 2 && self.creative && carried.is_some() => {
                 self.drag = Some((b, vec![h]));
             }
             _ if b == 2 => {
-                if self.creative && inv.carried.is_none() {
-                    let s = match h {
-                        Hit::Pack(i) => lv.backpacks[self.pack].items[i].map(|c| c.0),
-                        Hit::Inv(i) => inv.items[i],
-                        _ => None,
-                    };
-                    inv.carried = s.and_then(|s| s.with(s.max()));
+                if self.creative
+                    && carried.is_none()
+                    && let Some(c) = self.cell(&p.game().lv, h)
+                {
+                    self.send(p, PackAct::Clone(c), out);
                 }
             }
-            None if shift => self.quick_move(lv, inv, h),
-            _ => self.click(lv, inv, h, b, out),
+            None if shift => self.quick_move(p, h, out),
+            _ => self.click(p, h, b, out),
         }
     }
 
     /// 物品栏数字键、扔、副手（SWAP / THROW）。
-    pub fn key_slot(&mut self, g: &Gui, lv: &mut Level, inv: &mut Inventory, key: SlotKey, ctrl: bool, out: &mut Vec<Out>) {
+    pub fn key_slot(&mut self, g: &Gui, p: &mut Port, key: SlotKey, ctrl: bool, out: &mut Vec<Out>) {
         let (mx, my) = g.mouse;
-        if self.settings.is_some() {
+        if self.settings.is_some() || p.inv().carried.is_some() {
             return;
         }
-        let Some(h) = self.hit(lv, mx, my) else { return };
-        if inv.carried.is_some() {
-            return;
-        }
+        let Some(c) = self.hit(&p.game().lv, mx, my).and_then(|h| self.cell(&p.game().lv, h)) else { return };
         match key {
-            SlotKey::Drop => {
-                let s = match h {
-                    Hit::Pack(i) => {
-                        let Some((s, n)) = lv.backpacks[self.pack].items[i] else { return };
-                        let k = if ctrl { n.min(max_stack(s.id) as u32) } else { 1 };
-                        lv.backpacks[self.pack].take(i, k);
-                        s.with(k as u8)
-                    }
-                    Hit::Inv(i) if Some(i) != self.locked() => {
-                        let Some(s) = inv.items[i] else { return };
-                        let k = if ctrl { s.count } else { 1 };
-                        inv.items[i] = s.with(s.count - k);
-                        s.with(k)
-                    }
-                    _ => None,
-                };
-                out.extend(s.map(Out::Throw));
-            }
-            SlotKey::Hotbar(j) => {
-                if Some(j) == self.locked() {
-                    return;
-                }
-                match h {
-                    Hit::Pack(i) => {
-                        let cell = lv.backpacks[self.pack].items[i];
-                        let held = inv.items[j];
-                        match (held, cell) {
-                            (None, Some((s, n))) => {
-                                let k = n.min(max_stack(s.id) as u32);
-                                lv.backpacks[self.pack].take(i, k);
-                                inv.items[j] = s.with(k as u8);
-                            }
-                            (Some(c), None) => {
-                                if self.may_place(lv, i, &c) {
-                                    let left = lv.backpacks[self.pack].put(i, c, c.count as u32);
-                                    inv.items[j] = c.with(left as u8);
-                                }
-                            }
-                            (Some(c), Some((s, n))) => {
-                                if n <= max_stack(s.id) as u32 && self.may_place(lv, i, &c) && c.count as u32 <= lv.backpacks[self.pack].stack_limit(c.id) {
-                                    lv.backpacks[self.pack].items[i] = Some((Stack { count: 1, ..c }, c.count as u32));
-                                    inv.items[j] = s.with(n as u8);
-                                }
-                            }
-                            (None, None) => {}
-                        }
-                    }
-                    Hit::Inv(i) if Some(i) != self.locked() => inv.items.swap(i, j),
-                    _ => {}
-                }
-            }
+            SlotKey::Drop => self.send(p, PackAct::Drop(c, ctrl), out),
+            SlotKey::Hotbar(j) => self.send(p, PackAct::Swap(c, j), out),
             SlotKey::Offhand => {}
         }
     }
 
     /// 关界面：手上拿着的放回物品栏，放不下的扔出去；记住搜索词。
-    pub fn close(&mut self, lv: &mut Level, inv: &mut Inventory, out: &mut Vec<Out>) {
-        if let Some(s) = inv.carried.take() {
-            let left = inv.add(s, false);
-            out.extend(s.with(left).map(Out::Throw));
-        }
-        tabs::close(self, lv, inv, out);
-        // 主设置“记住搜索词”关着就清掉
-        let p = &mut lv.backpacks[self.pack];
-        p.search = if p.flags & super::settings::NO_KEEP_SEARCH != 0 { String::new() } else { self.search.text() };
-        lv.refresh_look(self.pack);
+    pub fn close(&mut self, p: &mut Port, out: &mut Vec<Out>) {
+        tabs::close(self, p, out);
+        self.send(p, PackAct::Close, out);
     }
 
     /// Esc：在设置界面就回到背包界面（SettingsScreen.keyPressed），不关。
@@ -1054,14 +627,11 @@ impl Screen {
         false
     }
 
-    pub fn frame(&mut self, inv: &Inventory, lv: &mut Level, out: &mut Vec<Out>) {
-        if !self.still_there(inv, lv) {
+    pub fn frame(&mut self, p: &mut Port, out: &mut Vec<Out>) {
+        if !p.pack_frame() {
             out.push(Out::Close);
             return;
         }
-        tabs::prepare(lv, self.pack);
-        // 正面展示的东西跟着格子变（ItemDisplaySettingsCategory.itemChanged）
-        lv.refresh_look(self.pack);
         if self.error.as_ref().is_some_and(|e| e.0.elapsed().as_secs_f32() >= 3.0) {
             self.error = None;
         }

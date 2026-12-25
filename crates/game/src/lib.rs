@@ -10,6 +10,7 @@ pub mod curio;
 pub mod drops;
 pub mod interact;
 pub mod inventory;
+pub mod menu;
 pub mod pack_work;
 pub mod show;
 pub mod spawn;
@@ -17,6 +18,7 @@ mod state;
 pub mod stored;
 mod tick;
 pub mod time;
+pub mod ui;
 pub mod vehicle;
 pub mod wear;
 

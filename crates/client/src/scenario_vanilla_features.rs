@@ -25,7 +25,7 @@ type Col = (i32, i32);
 /// 世界的目录名。
 const WORLD: &str = "rmc-test-world";
 /// 出生点周围全是森林的种子（12345 的出生点周围没有树）。
-const SEED: u32 = 23;
+const SEED: i64 = 23;
 /// 名单里代表"有原版地表的地物"的一项（design.md D3）。
 const SURFACE: &str = "minecraft:surface_features";
 /// 没去过的区块：离去过的（[`home`]）隔着一个区块，周围八个也都没去过。
@@ -114,8 +114,8 @@ impl Rig {
             pools: self.pools.clone(),
             options: &self.options,
             seed: 999,
-            earth: None,
-            preset: None,
+            preset: "minecraft:flat",
+            settings: None,
             bench: false,
             eye: 0.0,
             start: None,
@@ -130,7 +130,7 @@ impl Rig {
 
     /// 新建原版世界并打开。
     fn create(&mut self) {
-        self.open(Some(&NewWorld { name: WORLD.into(), seed: SEED, creative: true, earth: None, preset: Some("minecraft:normal".into()) }));
+        self.open(Some(&NewWorld { name: WORLD.into(), seed: SEED, creative: true, allow_commands: true, preset: "minecraft:normal".into(), settings: None }));
     }
 
     /// 读档打开。
@@ -141,7 +141,7 @@ impl Rig {
     /// 保存关闭（等写盘线程写完）。
     fn close(&mut self) {
         let mut o = self.o.take().expect("世界没打开");
-        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, earth: o.earth, bare: &o.bare });
+        session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, bare: &o.bare });
     }
 
     /// 镜头放在 `center` 这一列，等 `want` 里的列都生成好，按 `want` 的次序返回。

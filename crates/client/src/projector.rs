@@ -16,6 +16,7 @@ use crate::gui::menu::edit::{Edit, Reply};
 use crate::gui::screen::tooltip;
 use crate::guns::ui::{In, Out};
 use crate::inventory::{Inventory, Stack};
+use ::game::menu::Port;
 
 const TEX: &str = "ip/gui/projector";
 const X_SIZE: f32 = 256.0;
@@ -95,7 +96,7 @@ impl ProjectorPage {
         [(l + 115.0, t + 10.0, 0.0), (l + 115.0, t + 34.0, 10.0), (l + 115.0, t + 58.0, 20.0), (l + 115.0, t + 106.0, 30.0), (l + 115.0, t + 130.0, 40.0)]
     }
 
-    pub fn input(&mut self, g: &mut Gui, inv: &mut Inventory, e: In, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) {
+    pub fn input(&mut self, g: &mut Gui, port: &mut Port, e: In, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) {
         let (l, t) = Self::origin(g);
         let (mx, my) = (g.mouse.0, g.mouse.1);
         match e {
@@ -111,9 +112,12 @@ impl ProjectorPage {
                         match i {
                             0 => {
                                 self.settings.mode = 1;
-                                if let Some(s) = *inv.hand(self.off) {
-                                    *inv.hand(self.off) = Some(Stack { tag: self.settings.tag(), ..s });
-                                }
+                                let (off, tag) = (self.off, self.settings.tag());
+                                port.slots(|inv| {
+                                    if let Some(s) = inv.hand(off) {
+                                        s.tag = tag;
+                                    }
+                                });
                                 out.push(Out::Close);
                                 out.push(Out::Say(self.settings.mode_key()));
                             }
@@ -439,7 +443,8 @@ fn line(out: &mut Verts, a: Vec3, b: Vec3, c: [f32; 4]) {
 // ---------------- 按键 ----------------
 
 /// onSneakScrolling：潜行滚轮转投影；转了回 true（滚轮不再换快捷栏）。
-pub fn sneak_scroll(inv: &mut Inventory, dy: f32) -> Option<&'static str> {
+pub fn sneak_scroll(port: &mut Port, dy: f32) -> Option<&'static str> {
+    let inv = port.inv();
     let main = inv.selected_stack().filter(|s| s.name() == "projector" && s.tag != 0);
     let off = inv.offhand.filter(|s| s.name() == "projector" && s.tag != 0);
     let (s, use_off) = match (main, off) {
@@ -453,7 +458,7 @@ pub fn sneak_scroll(inv: &mut Inventory, dy: f32) -> Option<&'static str> {
     } else {
         st.rotate_cw();
     }
-    *inv.hand(use_off) = Some(Stack { tag: st.tag(), ..s });
+    port.slots(|inv| *inv.hand(use_off) = Some(Stack { tag: st.tag(), ..s }));
     Some(rotated_key(&st))
 }
 
@@ -467,7 +472,8 @@ fn rotated_key(st: &Settings) -> &'static str {
 }
 
 /// doAFlip（M 键）。
-pub fn flip(inv: &mut Inventory) -> Option<&'static str> {
+pub fn flip(port: &mut Port) -> Option<&'static str> {
+    let inv = port.inv();
     let main = inv.selected_stack().filter(|s| s.name() == "projector" && s.tag != 0);
     let off = inv.offhand.filter(|s| s.name() == "projector" && s.tag != 0);
     let (s, use_off) = match (main, off) {
@@ -477,7 +483,7 @@ pub fn flip(inv: &mut Inventory) -> Option<&'static str> {
     };
     let mut st = Settings::of(s.tag);
     st.mirror = !st.mirror;
-    *inv.hand(use_off) = Some(Stack { tag: st.tag(), ..s });
+    port.slots(|inv| *inv.hand(use_off) = Some(Stack { tag: st.tag(), ..s }));
     Some(if st.mirror { "desc.immersivepetroleum.info.projector.flipped.true" } else { "desc.immersivepetroleum.info.projector.flipped.false" })
 }
 
