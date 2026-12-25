@@ -20,6 +20,8 @@ use crate::{Column, Identifier, LevelHeight};
 use glam::IVec3;
 use levelgen::BiomeKey;
 use serde_json::{Value, json};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
@@ -211,8 +213,41 @@ pub fn flat_id() -> Identifier {
 pub struct Registry {
     generators: Vec<(Identifier, GeneratorFactory)>,
     presets: Vec<WorldPreset>,
+    generator_aliases: Aliases,
+    preset_aliases: Aliases,
     /// 模组 jar 里的群系标签，原版世界的群系要加上它们。
     pub biome_tags: Tags,
+}
+
+/// 别名 → 名字。规矩照 NeoForge `BaseMappedRegistry` 的 `addAlias`、`resolve`（openspec 变更 earth-mod，design.md D2）。
+#[derive(Clone, Default)]
+struct Aliases(HashMap<Identifier, Identifier>);
+
+impl Aliases {
+    fn add(&mut self, from: Identifier, to: Identifier) -> Result<(), String> {
+        if from == to {
+            return Ok(());
+        }
+        if let Some(old) = self.0.get(&from).filter(|old| **old != to) {
+            return Err(format!("别名 {from} 已经指向 {old}，不能再指向 {to}"));
+        }
+        // 只看别名、不看名字登记过没有：和登记的先后无关
+        if self.resolve(to, |_| false) == from {
+            return Err(format!("别名绕成了圈：{from} 指向 {to}，{to} 又指回 {from}"));
+        }
+        self.0.insert(from, to);
+        Ok(())
+    }
+
+    /// 登记过的名字就是它自己，没有才看别名，可以接好几层。
+    fn resolve(&self, mut name: Identifier, known: impl Fn(Identifier) -> bool) -> Identifier {
+        while !known(name)
+            && let Some(to) = self.0.get(&name)
+        {
+            name = *to;
+        }
+        name
+    }
 }
 
 impl Registry {
@@ -221,6 +256,8 @@ impl Registry {
         let tall = DimensionType::tall();
         let preset = |id, name: &str, dimension, generator, settings| WorldPreset { id, name: name.into(), overworld: LevelStem { dimension, generator, settings } };
         Self {
+            generator_aliases: Default::default(),
+            preset_aliases: Default::default(),
             biome_tags: Tags::new(),
             generators: vec![(earth_id(), crate::real_earth::planet::factory), (flat_id(), crate::terrain_gen::flat_factory), (vanilla("noise"), crate::vanilla::factory)],
             presets: vec![
@@ -256,9 +293,28 @@ impl Registry {
         Ok(())
     }
 
+    /// 给生成器类型登记别名，`from` 能是任何命名空间。已经指向别的名字、绕成圈时报错。
+    pub fn add_generator_alias(&mut self, from: Identifier, to: Identifier) -> Result<(), String> {
+        self.generator_aliases.add(from, to).map_err(|e| format!("生成器类型的{e}"))
+    }
+
+    /// 给预设登记别名，同 [`Self::add_generator_alias`]。
+    pub fn add_preset_alias(&mut self, from: Identifier, to: Identifier) -> Result<(), String> {
+        self.preset_aliases.add(from, to).map_err(|e| format!("世界预设的{e}"))
+    }
+
+    /// 别名换成登记的名字；没有别名的原样返回。
+    pub fn resolve_generator(&self, id: Identifier) -> Identifier {
+        self.generator_aliases.resolve(id, |n| self.generators.iter().any(|g| g.0 == n))
+    }
+
+    pub fn resolve_preset(&self, id: Identifier) -> Identifier {
+        self.preset_aliases.resolve(id, |n| self.presets.iter().any(|p| p.id == n))
+    }
+
     /// 全部登记完以后查一遍：每个预设的生成器都登记过。返回全部错误。
     pub fn check(&self) -> Vec<String> {
-        let missing = |p: &&WorldPreset| !self.generators.iter().any(|g| g.0 == p.overworld.generator);
+        let missing = |p: &&WorldPreset| !self.has_generator(p.overworld.generator);
         self.presets.iter().filter(missing).map(|p| format!("世界预设 {} 用的生成器类型 {} 没有登记", p.id, p.overworld.generator)).collect()
     }
 
@@ -267,19 +323,24 @@ impl Registry {
         &self.presets
     }
 
+    /// 按名字或别名找。
     pub fn preset(&self, id: &str) -> Option<&WorldPreset> {
-        self.presets.iter().find(|p| p.id.as_str() == id)
+        let id = self.resolve_preset(Identifier::parse(id).ok()?);
+        self.presets.iter().find(|p| p.id == id)
     }
 
+    /// 名字或别名登记过没有。
     pub fn has_generator(&self, id: Identifier) -> bool {
+        let id = self.resolve_generator(id);
         self.generators.iter().any(|g| g.0 == id)
     }
 
-    /// 造地形。生成器类型没登记、设置不对、缺数据时报错。
+    /// 造地形，名字可以是别名，地形记的是登记的名字。生成器类型没登记、设置不对、缺数据时报错。
     pub fn create(&self, preset: Identifier, stem: LevelStem, ctx: &GeneratorContext) -> Result<Terrain, String> {
+        let stem = LevelStem { generator: self.resolve_generator(stem.generator), ..stem };
         let Some((_, f)) = self.generators.iter().find(|g| g.0 == stem.generator) else { return Err(missing(stem.generator)) };
         let g = f(&GeneratorContext { settings: &stem.settings, dimension: &stem.dimension, table: ctx.table.clone(), biome_tags: &self.biome_tags, ..*ctx })?;
-        Ok(Terrain::new(preset, stem, g))
+        Ok(Terrain::new(self.resolve_preset(preset), stem, g))
     }
 }
 
@@ -295,7 +356,20 @@ pub fn install(r: Registry) -> Result<(), String> {
     GLOBAL.set(Arc::new(r)).map_err(|_| "生成器注册表已经装过一次，冻结了".to_string())
 }
 
+thread_local! {
+    static THREAD: RefCell<Option<Arc<Registry>>> = const { RefCell::new(None) };
+}
+
+/// 测试用：本线程的 [`installed`] 改成返回它，None = 恢复。一个进程里有的测试装模组、有的不装。
+#[doc(hidden)]
+pub fn set_for_thread(r: Option<Arc<Registry>>) {
+    THREAD.set(r);
+}
+
 /// 全局的注册表；没装过时只有自带的（不记下来，之后还能装）。
 pub fn installed() -> Arc<Registry> {
+    if let Some(r) = THREAD.with_borrow(Clone::clone) {
+        return r;
+    }
     GLOBAL.get().cloned().unwrap_or_else(|| Arc::new(Registry::builtin()))
 }
