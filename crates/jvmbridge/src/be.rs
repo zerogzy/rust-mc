@@ -121,8 +121,9 @@ fn read<R>(p: IVec3, f: impl FnOnce(&JavaData, &[Slot]) -> R) -> Result<Option<R
     context::with(|w| {
         Ok(match w {
             World::Edit(c) | World::Use(c, _) => {
-                let Some(d) = c.data::<JavaData>(p).cloned() else { return Ok(None) };
-                Some(f(&d, c.items(p)))
+                // 两样不能同时借：复制格子，不复制数据，数据可能很大
+                let items = c.items(p).to_vec();
+                c.data::<JavaData>(p).map(|d| f(d, &items))
             }
             World::Compare(c) => c.data::<JavaData>(p).map(|d| f(d, c.items(p))),
             World::View(_) | World::Place(_) | World::Finish(_) | World::Event(_) => {

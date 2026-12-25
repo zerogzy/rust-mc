@@ -27,7 +27,7 @@ $localTests = @(
     'jar_coverage'            # mcwwindows：窗户 jar 和原版 jar；ls_spooky_foods：Spooky Foods jar 和原版 jar；mcwfurnitures：家具 jar 和原版 jar
     'scenario_mcwwindows'     # mcwwindows：窗户 jar
     'scenario_mcwfurnitures'  # mcwfurnitures：家具 jar
-    'jar_compat_bridge'       # jvmbridge：run/mods/ 里的窗户、活板门、小径 jar
+    'jar_compat_bridge'       # jvmbridge：run/mods/ 里的 Macaw jar（含家具）
     'jar_compat_bridge_foods' # jvmbridge：Spooky Foods jar、原版 jar
     'jar_compat_bridge_furniture' # jvmbridge：家具 jar、原版 jar
     'jar_menu_texture'       # mcwfurnitures：家具 jar 里的界面贴图

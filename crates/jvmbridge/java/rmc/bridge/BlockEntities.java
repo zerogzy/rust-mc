@@ -61,9 +61,13 @@ public final class BlockEntities {
     static void leave() {
         try {
             if (depth == 1 && !TOUCHED.isEmpty()) {
-                flush();
-                TOUCHED.forEach(e -> e.touched = false);
-                TOUCHED.clear();
+                try {
+                    flush();
+                } finally {
+                    // 模组的 getItem 抛了异常也要清：还算碰过的话，下一次回调拿到的是旧格子
+                    TOUCHED.forEach(e -> e.touched = false);
+                    TOUCHED.clear();
+                }
             }
         } finally {
             depth--;

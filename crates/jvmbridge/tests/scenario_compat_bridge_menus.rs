@@ -676,6 +676,20 @@ fn throwing_ticker_logs_once_and_keeps_items() {
     assert_eq!(items(&g, P), only(9, &[(0, cobble(5)), (1, cobble(5))]));
 }
 
+// compat-bridge-block-entities / 方块实体出错 /（自查：写回格子时抛了异常，以后照样从引擎重抄）
+#[test]
+fn throwing_write_back_does_not_freeze_the_copy() {
+    let (s, _l) = shared(MOD);
+    let mut g = Play::new(s);
+    set(&mut g, P, ours("bad_items"));
+    let log = Capture::start();
+    use_block(&mut g, P, None);
+    assert_eq!(count_lines(&log.lines(), &["IllegalStateException"]), 1, "前提：写回时应抛一次");
+    drop(log);
+    put(&mut g, P, 0, cobble(5));
+    assert_eq!(ask(&mut g, P), "bad_items 5", "Java 应看到引擎后来放进去的");
+}
+
 // ================ compat-bridge-menus ================
 
 // compat-bridge-menus / 打开菜单 / 箱子菜单

@@ -109,7 +109,8 @@ public class MenusMod {
     static final DeferredBlock<StoreBlock> BAD_MOVE = block("bad_move", p -> new StoreBlock(p, (pos, state) -> new Store(MenusMod.STORE_BE.get(), pos, state, 9, "bad_move")));
     static final DeferredBlock<StoreBlock> BAD_SCREEN = block("bad_screen", p -> new StoreBlock(p, (pos, state) -> new Store(MenusMod.STORE_BE.get(), pos, state, 9, "bad_screen")));
     static final DeferredBlock<StoreBlock> ODD_SCREEN = block("odd_screen", p -> new StoreBlock(p, (pos, state) -> new Store(MenusMod.STORE_BE.get(), pos, state, 9, "odd_screen")));
-    static final DeferredBlock<StoolBlock> STOOL = block("stool", p -> new StoolBlock(p, () -> MenusMod.SEAT.get()));
+    static final DeferredBlock<BadItemsBlock> BAD_ITEMS = block("bad_items", BadItemsBlock::new);
+    static final DeferredBlock<StoolBlock> STOOL =block("stool", p -> new StoolBlock(p, () -> MenusMod.SEAT.get()));
     static final DeferredBlock<StoolBlock> BAD_STOOL = block("bad_stool", p -> new StoolBlock(p, () -> MenusMod.BAD_SEAT.get()));
     static final DeferredBlock<StoolBlock> MOB_STOOL = block("mob_stool", p -> new StoolBlock(p, () -> MenusMod.MOB.get()));
 
@@ -121,7 +122,7 @@ public class MenusMod {
             type("crate", (pos, state) -> new Store(MenusMod.CRATE_BE.get(), pos, state, 27, "crate"), () -> Set.of(CRATE.get()));
     static final DeferredHolder<BlockEntityType<?>, BlockEntityType<Store>> STORE_BE =
             type("store", (pos, state) -> new Store(MenusMod.STORE_BE.get(), pos, state, 9, "none"),
-                    () -> Set.of(BAD_CLOCK.get(), METER.get(), OLD_METER.get(), NO_MENU.get(), NO_SCREEN.get(), BAD_MOVE.get(), BAD_SCREEN.get(), ODD_SCREEN.get()));
+                    () -> Set.of(BAD_CLOCK.get(), METER.get(), OLD_METER.get(), NO_MENU.get(), NO_SCREEN.get(), BAD_MOVE.get(), BAD_SCREEN.get(), ODD_SCREEN.get(), BAD_ITEMS.get()));
 
     static final DeferredHolder<MenuType<?>, MenuType<BinMenu>> BIN_MENU =
             menu("bin", (id, inventory) -> new BinMenu(id, inventory, new SimpleContainer(9), ContainerLevelAccess.NULL));
@@ -278,6 +279,50 @@ public class MenusMod {
             if (level.getBlockEntity(pos) instanceof MenuProvider m) {
                 player.openMenu(m);
             }
+            return InteractionResult.SUCCESS;
+        }
+    }
+
+    /** 9 格；{@link #fail} 以后第一次 getItems 抛 IllegalStateException，再往后照常。 */
+    static class BadItems extends Store {
+        boolean fail;
+
+        BadItems(BlockPos pos, BlockState state) {
+            super(STORE_BE.get(), pos, state, 9, "none");
+        }
+
+        @Override
+        protected NonNullList<ItemStack> getItems() {
+            if (this.fail) {
+                this.fail = false;
+                throw new IllegalStateException("bad items");
+            }
+            return super.getItems();
+        }
+    }
+
+    /**
+     * 手拿木棍右键，说 "bad_items 5"（第 0 格几个）；空手右键，这次回调结束、写回格子时抛异常。空手是右键的最后一次回调，后面没有
+     * 别的回调替它收拾。
+     */
+    static class BadItemsBlock extends StoreBlock {
+        BadItemsBlock(Properties p) {
+            super(p, BadItems::new);
+        }
+
+        @Override
+        protected InteractionResult useItemOn(
+                ItemStack held, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+            if (!held.is(Items.STICK)) {
+                return super.useItemOn(held, state, level, pos, player, hand, hit);
+            }
+            say("bad_items " + ((BadItems) level.getBlockEntity(pos)).getItem(0).getCount());
+            return InteractionResult.SUCCESS;
+        }
+
+        @Override
+        protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+            ((BadItems) level.getBlockEntity(pos)).fail = true;
             return InteractionResult.SUCCESS;
         }
     }

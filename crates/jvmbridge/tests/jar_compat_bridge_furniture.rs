@@ -1,5 +1,5 @@
 //! 场景测试：Macaw 家具原 jar 走兼容桥（openspec 变更 compat-bridge-3，specs/compat-bridge-furniture/spec.md，design.md D10）。
-//! 「链接检查」和「试玩」的三个场景不在这里。
+//! 「链接检查」在 `jar_compat_bridge.rs` 的 `pilot_jars_link`，「试玩」的三个场景在 client 的 `bridge_furniture.rs`。
 //!
 //! 只在本机跑（`tools/ci/test.ps1` 的本机清单）。jar 从仓库的 `run/mods/` 复制到临时目录再装；找不到 jar、Java 25 时直接失败，
 //! 不跳过。
