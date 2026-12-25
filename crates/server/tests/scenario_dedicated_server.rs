@@ -426,12 +426,12 @@ fn first_start_fills_in_properties() {
         "enable-status=true",
         "hide-online-players=false",
         "player-idle-timeout=0",
+        "white-list=true",
     ] {
         assert!(lines.contains(&want), "没有 {want}：\n{text}");
     }
-    // `white-list` 的默认值规格写 false，26.3 的 `DedicatedServerProperties` 是 true：等定下来再断言值
-    assert!(lines.iter().any(|l| l.starts_with("white-list=")), "没有 white-list：\n{text}");
-    drop(server);
+    assert!(server.properties().white_list);
+    assert!(server.player_list().using_whitelist, "白名单默认是开的");
 }
 
 /// 能力 dedicated-server / 需求「配置文件」 / 场景「首次启动生成」：空目录里全部用默认值，含端口（只读配置，不监听）
@@ -442,13 +442,19 @@ fn defaults_in_an_empty_directory() {
     assert_eq!(warnings, Vec::<String>::new(), "全用默认值时没有什么要说的");
     assert_eq!((p.motd.as_str(), p.max_players), ("A Minecraft Server", 20));
     assert_eq!((p.server_port, p.rmc_websocket_port), (25565, Some(25566)));
+    assert!(p.white_list, "白名单默认是开的");
 
     let text = dir.read("server.properties");
     let lines = check_layout(&text);
-    for want in ["motd=A Minecraft Server", "max-players=20", "server-port=25565", "rmc-websocket-port=25566"] {
+    for want in [
+        "motd=A Minecraft Server",
+        "max-players=20",
+        "server-port=25565",
+        "white-list=true",
+        "rmc-websocket-port=25566",
+    ] {
         assert!(lines.contains(&want), "没有 {want}：\n{text}");
     }
-    // `white-list` 的默认值先不断言，理由同上一条
 }
 
 /// 能力 dedicated-server / 需求「配置文件」 / 场景「读已有的值」
