@@ -130,7 +130,7 @@ impl Rig {
 
     /// 新建原版世界并打开。
     fn create(&mut self) {
-        self.open(Some(&NewWorld { name: WORLD.into(), seed: SEED, creative: true, earth: None, preset: Some("minecraft:normal".into()) }));
+        self.open(Some(&NewWorld { name: WORLD.into(), seed: SEED, creative: true, allow_commands: true, earth: None, preset: Some("minecraft:normal".into()) }));
     }
 
     /// 读档打开。

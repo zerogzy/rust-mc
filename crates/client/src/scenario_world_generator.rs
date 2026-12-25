@@ -245,7 +245,7 @@ impl Drop for Rig {
 
 /// 用预设 `preset` 的新世界，种子 12345。
 fn new_world(preset: &str, earth: Option<EarthData>) -> NewWorld {
-    NewWorld { name: WORLD.into(), seed: 12345, creative: true, earth, preset: Some(preset.into()) }
+    NewWorld { name: WORLD.into(), seed: 12345, creative: true, allow_commands: true, earth, preset: Some(preset.into()) }
 }
 
 /// 改动前的 `world.json`：超平坦，种子 7。先确认里面没有新字段、地形名是改动前的写法。

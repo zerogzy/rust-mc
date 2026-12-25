@@ -488,6 +488,7 @@ fn 睡到早上() {
 #[test]
 fn 聊天栏命令改时刻() {
     let mut p = Play::new(Flat::default(), FEET, 1000.0);
+    p.c.game.allow_commands = true;
     p.tick();
     p.frame(0.025);
     assert!((p.c.pt() - 0.5).abs() < 1e-3, "前提：画面在两刻中间");

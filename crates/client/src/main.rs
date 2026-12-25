@@ -158,6 +158,8 @@ mod scenario_carryon_command;
 #[cfg(test)]
 mod scenario_vanilla_commands;
 #[cfg(test)]
+mod scenario_allow_commands;
+#[cfg(test)]
 mod scenario_world_generator;
 #[cfg(test)]
 mod scenario_vanilla_features;

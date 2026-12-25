@@ -34,6 +34,7 @@ fn tr(key: &str, args: &[String]) -> String {
 fn controller(mods: &[&ModDef]) -> Controller {
     let hooks = build(mods, &Env::default()).unwrap_or_else(|e| panic!("建事件总线应当成功，却报错：{e}"));
     let mut c = Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+    c.game.allow_commands = true;
     c.game.lv.set_hooks(Arc::new(hooks));
     c
 }
@@ -172,9 +173,9 @@ mod saved {
             self.o = Some(session::open(&cfg, Some(l), new, NAME).expect("打开世界"));
         }
 
-        /// 新建一个世界并打开（超平坦、生存模式）。
+        /// 新建一个世界并打开（超平坦、生存模式、允许作弊）。
         fn create(&mut self) {
-            self.open(Some(&NewWorld { name: NAME.into(), seed: 7, creative: false, earth: None, preset: None }));
+            self.open(Some(&NewWorld { name: NAME.into(), seed: 7, creative: false, allow_commands: true, earth: None, preset: None }));
         }
 
         /// 读档打开之前保存过的世界。

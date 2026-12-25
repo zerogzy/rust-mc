@@ -658,6 +658,9 @@ pub struct WorldData {
     /// 原版命令的数据：记分板、标签、存储、排期（`vanilla_commands::save`）；没有这一项的旧存档是空的。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commands: Option<serde_json::Value>,
+    /// 允不允许作弊；旧存档没有这一项，看 [`Self::allows_commands`]。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_commands: Option<bool>,
 }
 
 /// 养殖的零碎：牛肚子下面的桶、喂食器、采空了的花（还要多久）、说过的提示。
@@ -938,7 +941,12 @@ impl WorldData {
                 Some(Drop { pos: i.pos.to_array(), delta: i.delta.to_array(), item: pack(Some(i.stack))?, age: i.age, pickup_delay: i.pickup_delay })
             })
             .collect();
-        Self { version: VERSION, name: name.into(), seed, terrain: if earth.is_some() { EARTH } else { FLAT }.into(), earth, generator: None, bare: Vec::new(), time, player, drops, level, mobs: Some(mobs), hives, ranch, ess: Default::default(), commands: None }
+        Self { version: VERSION, name: name.into(), seed, terrain: if earth.is_some() { EARTH } else { FLAT }.into(), earth, generator: None, bare: Vec::new(), time, player, drops, level, mobs: Some(mobs), hives, ranch, ess: Default::default(), commands: None, allow_commands: None }
+    }
+
+    /// 允不允许作弊。没记的按玩家的游戏模式：创造允许，其余不允许（26.3 `LevelSettings.parse`）。
+    pub fn allows_commands(&self) -> bool {
+        self.allow_commands.unwrap_or(self.player.game_mode() == sim::player::GameMode::Creative)
     }
 
     /// 记下这个世界的地形从哪来（真实地球和超平坦不记，照旧）。
@@ -1215,6 +1223,7 @@ pub struct Info {
     /// 世界预设的 id。
     pub preset: String,
     pub mode: String,
+    pub allow_commands: bool,
     pub played: std::time::SystemTime,
     /// 读不了的原因。
     pub broken: Option<String>,
@@ -1239,8 +1248,8 @@ pub fn list(root: &Path) -> Vec<Info> {
         // 缺生成器的也打不开，列表里就标出来（不然“重新创建”会换成别的预设）
         let got = got.and_then(|w| w.generator.as_ref().map_or(Ok(()), |g| g.check()).map(|()| w));
         out.push(match got {
-            Ok(w) => Info { name: if w.name.is_empty() { dir.clone() } else { w.name }, dir, seed: w.seed, earth: w.earth, preset: w.generator.map_or_else(|| if w.earth.is_some() { generator::earth_id() } else { generator::flat_id() }.as_str().into(), |g| g.preset), mode: w.player.mode, played, broken: None },
-            Err(e) => Info { name: dir.clone(), dir, seed: 0, earth: None, preset: String::new(), mode: String::new(), played, broken: Some(e) },
+            Ok(w) => Info { allow_commands: w.allows_commands(), name: if w.name.is_empty() { dir.clone() } else { w.name }, dir, seed: w.seed, earth: w.earth, preset: w.generator.map_or_else(|| if w.earth.is_some() { generator::earth_id() } else { generator::flat_id() }.as_str().into(), |g| g.preset), mode: w.player.mode, played, broken: None },
+            Err(e) => Info { name: dir.clone(), dir, seed: 0, earth: None, preset: String::new(), mode: String::new(), allow_commands: false, played, broken: Some(e) },
         });
     }
     out.sort_by(|a, b| b.played.cmp(&a.played));

@@ -118,6 +118,8 @@ pub enum Do {
     Delete,
     Tab(u8),
     GameMode,
+    /// “允许作弊”开关。
+    Cheats,
     MapType,
     Place,
     Create,
@@ -202,6 +204,8 @@ pub struct NewWorld {
     pub name: String,
     pub seed: u32,
     pub creative: bool,
+    /// 允许作弊（`LevelSettings.allowCommands`）。
+    pub allow_commands: bool,
     /// 真实地球的选地；None = 超平坦（预设是别的时不看）。
     pub earth: Option<save::EarthData>,
     /// 世界预设的 id；None = 按 `earth` 是真实地球或超平坦。
@@ -266,6 +270,8 @@ pub struct Menu {
     lat: Edit,
     lon: Edit,
     creative: bool,
+    /// “允许作弊”开关；None = 没动过，跟着游戏模式（`WorldCreationUiState.isAllowCommands`）。
+    cheats: Option<bool>,
     tab: u8,
     langs: Vec<(String, String)>,
     lang: usize,
@@ -321,6 +327,7 @@ impl Menu {
             lat: Edit::new(&earth::PLACES[0].1.to_string(), 12),
             lon: Edit::new(&earth::PLACES[0].2.to_string(), 12),
             creative: false,
+            cheats: None,
             tab: 0,
             langs: Vec::new(),
             lang: 0,
@@ -390,8 +397,13 @@ impl Menu {
         self.seed = Edit::new("", 32);
         self.preset = 0;
         self.set_place(earth::PLACES[0].1, earth::PLACES[0].2);
-        self.creative = false;
+        (self.creative, self.cheats) = (false, None);
         self.open(Page::Create, g, o);
+    }
+
+    /// 新世界允不允许作弊：没动过开关时创造是真，其余是假。
+    fn allow_commands(&self) -> bool {
+        self.cheats.unwrap_or(self.creative)
     }
 
     /// 选的世界预设。
@@ -975,6 +987,7 @@ impl Menu {
                     self.name = Edit::new(&w.name, 32);
                     self.seed = Edit::new(&w.seed.to_string(), 32);
                     self.creative = w.mode != "survival";
+                    self.cheats = Some(w.allow_commands);
                     self.preset = world::generator::installed().presets().iter().position(|p| p.id.as_str() == w.preset).unwrap_or(0);
                     let (lat, lon) = w.earth.map_or((earth::PLACES[0].1, earth::PLACES[0].2), |e| (e.lat, e.lon));
                     self.set_place(lat, lon);
@@ -998,6 +1011,7 @@ impl Menu {
                 self.focus = Some(id);
             }
             Do::GameMode => self.creative = !self.creative,
+            Do::Cheats => self.cheats = Some(!self.allow_commands()),
             Do::MapType => self.preset = (self.preset + 1) % world::generator::installed().presets().len(),
             Do::Place => {
                 let i = self.known_place().map_or(0, |i| (i + 1) % earth::PLACES.len());
@@ -1008,7 +1022,7 @@ impl Menu {
                 let typed = self.name.text().trim().to_string();
                 let name = if typed.is_empty() { g.tr("selectWorld.newWorld") } else { typed };
                 let dir = save::free_dir(root, &name);
-                self.cmds.push(Cmd::Open { dir, new: Some(NewWorld { name, seed: save::seed_of(&self.seed.text()), creative: self.creative, earth: if self.is_earth() { self.place() } else { None }, preset: Some(self.preset().id.as_str().into()) }) });
+                self.cmds.push(Cmd::Open { dir, new: Some(NewWorld { name, seed: save::seed_of(&self.seed.text()), creative: self.creative, allow_commands: self.allow_commands(), earth: if self.is_earth() { self.place() } else { None }, preset: Some(self.preset().id.as_str().into()) }) });
             }
             Do::SaveName => {
                 if let Some(dir) = chosen {
@@ -1290,7 +1304,7 @@ impl Menu {
         let date = format!("{} ({}/{}/{} {:02}:{:02})", info.dir, t[0], t[1], t[2], t[3], t[4]);
         let (line, c) = match &info.broken {
             Some(e) => (format!("{}：{e}", g.tr("selectWorld.unable_to_load")), 0xFFFF_5555),
-            None => (g.tr(&format!("gameMode.{}", info.mode)), 0xFF80_8080),
+            None => (world_line(info, &|k| g.tr(k)), 0xFF80_8080),
         };
         let old = cv.clip(x, y, x + w - 2.0, y + 36.0);
         g.text(cv, &info.name, cx + 35.0, cy + 1.0, 0xFFFF_FFFF, true);
@@ -1348,6 +1362,12 @@ fn open_folder(p: &Path) {
     if let Err(e) = std::process::Command::new(cmd).arg(p).spawn() {
         eprintln!("打不开文件夹：{e}");
     }
+}
+
+/// 世界列表第三行：游戏模式，允许作弊的后面加上（`LevelSummary.createInfo`）。
+pub(crate) fn world_line(info: &save::Info, tr: &dyn Fn(&str) -> String) -> String {
+    let mode = tr(&format!("gameMode.{}", info.mode));
+    if info.allow_commands { format!("{mode}, {}", tr("selectWorld.commands")) } else { mode }
 }
 
 #[cfg(test)]

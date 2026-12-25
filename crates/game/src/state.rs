@@ -72,6 +72,8 @@ pub struct Game {
     pub life: sim::hooks::Life,
     /// 原版命令和函数文件（openspec 变更 vanilla-commands）。
     pub cmd: crate::cmd::State,
+    /// 这个世界允不允许作弊（`LevelSettings.allowCommands`）：玩家有没有命令权限看它。
+    pub allow_commands: bool,
     /// 等本地一侧取走的提示。
     pub out: Vec<Out>,
 }
@@ -106,8 +108,15 @@ impl Game {
             told: Default::default(),
             life: Default::default(),
             cmd: Default::default(),
+            allow_commands: mode == GameMode::Creative,
             out: Vec::new(),
         }
+    }
+
+    /// 玩家的命令权限：允许作弊时单人房主是最高一级，不允许时是 0 级（`PlayerList.isOp`、`MinecraftServer.getProfilePermissions`）。
+    pub fn command_level(&self) -> sim::hooks::command::PermissionLevel {
+        use sim::hooks::command::PermissionLevel as L;
+        if self.allow_commands { L::Owners } else { L::All }
     }
 
     /// 时间走多快（BetterDays）：睡着了飞快地过，平时看设置。`t` = 世界时间。

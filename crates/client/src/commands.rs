@@ -6,11 +6,8 @@ use crate::camera::Controller;
 use crate::essentials;
 use crate::gui::chat::{RED, WHITE, YELLOW};
 use crate::interact::{EditWorld, Sight};
-use sim::hooks::command::{CommandSource, Feedback, PLAYER_NAME, PermissionLevel};
+use sim::hooks::command::{CommandSource, Feedback, PLAYER_NAME};
 use sim::hooks::{Ctx, Hooks};
-
-/// 单人游戏里玩家的权限：最高一级（写死的 `/god`、`/heal` 也不问权限）。
-const LEVEL: PermissionLevel = PermissionLevel::Owners;
 
 /// 一行指令发出去的结果。
 #[derive(Debug, PartialEq)]
@@ -22,7 +19,7 @@ pub enum Reply {
 }
 
 /// 发出一行指令。`line` 是带 `/` 的原文，`tr` 给语言键和参数、返回翻译好的字。
-/// 写死的指令优先；玩家死着时除了 `/help` 都不执行。
+/// 写死的指令优先，不问权限；别的看世界允不允许作弊（`Game::command_level`）。玩家死着时除了 `/help` 都不执行。
 pub fn say(line: &str, c: &mut Controller, w: &mut impl EditWorld, tr: &dyn Fn(&str, &[String]) -> String) -> Reply {
     let cmd = line.strip_prefix('/').unwrap_or(line).trim_start();
     let Some(name) = cmd.split_whitespace().next() else { return Reply::Lines(Vec::new()) };
@@ -39,12 +36,13 @@ pub fn say(line: &str, c: &mut Controller, w: &mut impl EditWorld, tr: &dyn Fn(&
     if essentials::COMMANDS.contains(&name) {
         return Reply::Builtin;
     }
+    let level = c.game.command_level();
     let feedback = if c.game.lv.hooks.commands().is_some_and(|d| d.roots().contains(&name)) {
         run(cmd, c, w)
-    } else if c.game.cmd.engine.has_command(name, LEVEL) {
-        crate::vanilla_commands::execute(cmd, LEVEL, c, w).feedback
+    } else if c.game.cmd.engine.has_command(name, level) {
+        crate::vanilla_commands::execute(cmd, level, c, w).feedback
     } else {
-        return Reply::Lines(vec![(tr("command.unknown.command", &[]), RED), (format!("{line}<--[HERE]"), RED)]);
+        return Reply::Lines(vec![(tr("command.unknown.command", &[]), RED), (format!("{cmd}{}", tr("command.context.here", &[])), RED)]);
     };
     // 命令自己说的话（say、tellraw）在反馈前面
     let mut lines = std::mem::take(&mut c.game.cmd.chat);
@@ -61,7 +59,7 @@ fn run(cmd: &str, c: &mut Controller, w: &mut impl EditWorld) -> Vec<Feedback> {
     let Some(d) = hooks.commands() else { return Vec::new() };
     let (out, cmds) = {
         let actor = crate::hooks::actor(&c.game.player, &c.game.inv);
-        let source = CommandSource { actor: &actor, name: PLAYER_NAME, level: LEVEL };
+        let source = CommandSource { actor: &actor, name: PLAYER_NAME, level: c.game.command_level() };
         c.game.lv.with_ctx(&Sight(&*w), &actor, |ctx: &mut Ctx| d.execute(cmd, &source, ctx, c.game.inv.carry.as_deref()))
     };
     crate::hooks::apply(cmds, &mut c.game.player, &mut c.game.inv, w, &mut c.game.lv, &mut c.game.hands_on.note);
@@ -80,12 +78,12 @@ pub fn hints(before: &str, c: &Controller) -> Vec<String> {
     let mut more = Vec::new();
     if let Some(d) = mods {
         let actor = crate::hooks::actor(&c.game.player, &c.game.inv);
-        let source = CommandSource { actor: &actor, name: PLAYER_NAME, level: LEVEL };
+        let source = CommandSource { actor: &actor, name: PLAYER_NAME, level: c.game.command_level() };
         more = d.suggest(&input, &source);
     }
     // 和模组指令重名的归模组
     if !first.is_some_and(|n| mods.is_some_and(|d| d.roots().contains(&n))) {
-        more.extend(c.game.cmd.engine.suggest(&input, LEVEL));
+        more.extend(c.game.cmd.engine.suggest(&input, c.game.command_level()));
     }
     for s in more {
         if !v.contains(&s) {

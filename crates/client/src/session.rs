@@ -116,6 +116,10 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         _ => GameMode::Creative,
     };
     let mut camera = Controller::new(DVec3::new(0.5, 150.0, 0.5), mode);
+    // 不存档的自测世界照 `Game::new`：创造允许
+    if let Some(on) = saved.as_ref().map(|w| w.allows_commands()).or(new.map(|n| n.allow_commands)) {
+        camera.game.allow_commands = on;
+    }
     camera.apply_options(cfg.options);
     camera.game.lv = lv;
     camera.game.mobs = sim::mob::Mobs::new(seed as u64);
@@ -221,6 +225,9 @@ pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, cam
     data.bare = info.bare.to_vec();
     data.ess = camera.game.ess.clone();
     data.commands = Some(crate::vanilla_commands::save(camera));
+    // 和“没有这一项”读出来的一样时不写（见 `WorldData::allows_commands`）
+    let on = camera.game.allow_commands;
+    data.allow_commands = (on != (data.player.game_mode() == sim::player::GameMode::Creative)).then_some(on);
     sv.submit(streamer, data);
     if camera.game.lv.hooks.has::<sim::hooks::LevelSave>() {
         fire_save(streamer, lod, camera);
