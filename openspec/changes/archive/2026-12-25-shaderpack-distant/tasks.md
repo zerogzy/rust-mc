@@ -33,5 +33,5 @@
 - [x] 5.1 自查写 `review.md`、`debt.md`；每个场景对上测试
 - [x] 5.2 没选包的 16 个视图和 main 逐张比
 - [x] 5.3 性能数字写 `bench.md`
-- [ ] 5.4 合最新的 main，全量测试两半（CI、本机 `tools/ci/test.ps1 -Local`）
-- [ ] 5.5 归档、合回、收尾说明
+- [x] 5.4 合最新的 main，全量测试两半（CI、本机 `tools/ci/test.ps1 -Local`）
+- [x] 5.5 归档、合回、收尾说明
