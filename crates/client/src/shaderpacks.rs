@@ -47,7 +47,7 @@ fn shaderc() -> Option<&'static shaderpack::Shaderc> {
     static LIB: std::sync::OnceLock<Option<shaderpack::Shaderc>> = std::sync::OnceLock::new();
     LIB.get_or_init(|| {
         let every = std::env::var("RMC_SHADERC").is_ok_and(|v| v == "1");
-        let lib = match assets::find_jar(None) {
+        let lib = match crate::paths::jar() {
             Some(jar) => shaderpack::Shaderc::load(&jar, &crate::paths::root().join("run").join("cache"), every),
             None => Err("没有找到官方客户端".into()),
         };

@@ -8,7 +8,7 @@ layout(std140, set = 2, binding = 0) uniform rmc_frame_block {
     mat4 view_proj;
     mat4 cull_view_proj;
     vec4 planes[6];
-    ivec4 cam_block;
+    ivec4 cam_block; // w = 世界最低的方块高度
     vec4 cam_frac;
     ivec4 cull_block;
     vec4 cull_frac;
@@ -61,7 +61,7 @@ ivec3 rmc_dir(uint d) {
 // 草、树叶、水在当地的颜色（sRGB）；没有图就用 plain
 vec3 rmc_climate_tint(uint kind, ivec2 b, vec3 plain) {
     if (kind == 0u || rmc_frame.climate.z == 0) { return plain; }
-    vec2 p = clamp(vec2(b - rmc_frame.climate.xy) / 128.0 - 0.5, vec2(0.0), vec2(510.99));
+    vec2 p = clamp(vec2(b - rmc_frame.climate.xy) / float(rmc_frame.climate.z) - 0.5, vec2(0.0), vec2(510.99));
     uvec2 i = uvec2(p);
     vec2 f = p - floor(p);
     uint k = (i.y * 512u + i.x) * 3u + kind - 1u;
@@ -78,7 +78,7 @@ uint rmc_light_raw(ivec3 b) {
         uint k = uint((l.y * 20 + l.z) * 20 + l.x);
         return (rmc_pages[(rmc_page - 1u) * 4000u + (k >> 1u)] >> ((k & 1u) * 16u)) & 0xffffu;
     }
-    if (b.y < 0) { return 768u; }
+    if (b.y < rmc_frame.cam_block.w) { return 768u; }
     ivec2 c = ivec2(b.x >> 4, b.z >> 4);
     ivec4 o = rmc_owner[(c.y & 15) * 16 + (c.x & 15)];
     if (o.x != c.x || o.y != c.y || b.y < o.z || b.y >= o.z + 256) { return 240u; }
