@@ -56,9 +56,9 @@
 
 ### D8 `/place feature`
 
-`levelgen` 的地物通过 `WorldGenLevel` 读写世界。加一个实现 `Live`：读从 `Host` 来（引擎方块 → 地物的方块状态，沿用结构那边按名字对的表），写进一层覆盖，放完一次写回世界。高度图从列里现算。随机数原版用 `level.getRandom()`，不可重现，这里用命令的随机源。
+`levelgen` 的地物通过 `WorldGenLevel` 读写世界，装饰时用的实现是 `Region`（3×3 个区块）。命令也用它：从真实世界取这 3×3 个区块的方块（引擎方块按名字和属性对到地物的方块状态；对不上的，比如模组方块，当成基岩，地物不会顶掉它），放完把和原来不一样的格子写回世界。群系用现在的（认 `edited`）。随机数原版用 `level.getRandom()`，不可重现，这里用 `Level` 的随机源取种子。
 
-先查周围 3×3 区块都加载着（`argument.pos.unloaded`）。放不成报 `commands.place.feature.failed`，已经写进覆盖层的也照写（原版失败时写过的不会退回）。引擎没有的方块不放。写回时照原版会通知邻居。
+先查周围 3×3 区块都加载着（`argument.pos.unloaded`）。放不成报 `commands.place.feature.failed`，已经写了的也照写回去（原版失败时写过的不会退回）。引擎没有的方块不放。写回时不通知邻居，和 `/place structure` 一样。光照当成 15（原版读真实的光，只有蘑菇这类看它），记 `debt.md`。
 
 ### D9 模板的镜像
 

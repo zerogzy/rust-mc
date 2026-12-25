@@ -63,8 +63,8 @@
 
 #### Scenario: 放不成
 
-- **WHEN** 在半空中执行 `/place feature minecraft:oak`
-- **THEN** 报 `commands.place.feature.failed`，世界没有变
+- **WHEN** 在头顶两格就是石头的地方执行 `/place feature minecraft:oak`
+- **THEN** 报 `commands.place.feature.failed`，世界没有变（原版在半空中种得成，只看头顶够不够高）
 
 #### Scenario: 旁边没加载
 
@@ -97,8 +97,8 @@
 
 #### Scenario: 太大
 
-- **WHEN** 范围是 64×64×64 格
-- **THEN** 报 `commands.fillbiome.toobig`，带上 32768 和 262144
+- **WHEN** 两个角是 (0, 0, 0) 和 (63, 63, 63)
+- **THEN** 报 `commands.fillbiome.toobig`，带上 32768 和 226981（对齐到 4 格以后是 0～60，每边 61 格）
 
 #### Scenario: 没加载
 
