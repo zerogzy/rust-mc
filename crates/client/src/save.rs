@@ -12,6 +12,7 @@
 //! 中途断电最多丢这一次保存：读的时候正式文件缺失或校验不过就用 `.bak`。
 //! 两个都坏了会把坏文件改名留着，不会覆盖。
 
+pub use ::game::stored::{FireworkData, Item};
 use crate::game::Drops;
 use crate::inventory::{Inventory, Slot, Stack};
 use glam::IVec3;
@@ -158,48 +159,9 @@ fn region_of(c: Col) -> Region {
     (c.0 >> 5, c.1 >> 5)
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct Item {
-    id: String,
-    count: u8,
-    /// 工具磨损、潜影盒装着的东西（packs 里的编号）。
-    #[serde(default, skip_serializing_if = "is_zero")]
-    damage: u32,
-    #[serde(default, skip_serializing_if = "is_zero")]
-    tag: u32,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    title: String,
-    /// 烟花的配方（编号每次开游戏都重排，所以存内容）。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    firework: Option<FireworkData>,
-    /// 枪和配件的样子（装了什么、几发子弹）。
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    gun: String,
-    /// 门垫上的画（每格一位十六进制）。
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    mat: String,
-    /// 染过色的背包：(主色, 边色)（tag 只留背包内容的编号）。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    colors: Option<[u32; 2]>,
-    /// 线圈拿着的那一头、电容带的电（sim::tech::ItemData 的 JSON）。
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    tech: String,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-struct FireworkData {
-    flight: u8,
-    /// (形状, 颜色, 渐变成, 拖尾, 闪烁)
-    bursts: Vec<(u8, Vec<u32>, Vec<u32>, bool, bool)>,
-}
-
 /// tag 是烟花配方编号的物品。
 fn explosive(name: &str) -> bool {
     matches!(name, "firework_rocket" | "firework_star")
-}
-
-fn is_zero(v: &u32) -> bool {
-    *v == 0
 }
 
 pub(crate) fn pack(s: Slot) -> Option<Item> {

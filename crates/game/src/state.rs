@@ -2,17 +2,10 @@
 //!
 //! 本地的那一半（相机、按键、手的动画、待打开的界面）在 `camera::Controller`，它拿着一个 `Game`。
 
-mod body;
-pub mod drops;
-pub mod show;
-mod tick;
-pub mod time;
-
 use glam::{DVec3, IVec3};
 use sim::player::{GameMode, Player};
-pub use drops::Drops;
-pub use show::{Particle, Show, Source};
-pub use time::Time;
+use crate::drops::Drops;
+use crate::time::Time;
 
 /// 一刻多少秒。
 pub const TICK: f64 = 0.05;
@@ -62,21 +55,23 @@ pub struct Game {
     pub morning: bool,
     /// 骑着谁。
     pub ride: Option<u32>,
+    /// 手：挖到哪了、吃着什么。
+    pub hands_on: crate::interact::Interact,
     /// 坐在哪件家具上。
-    pub seat: Option<crate::interact::Seat>,
+    pub seat: Option<crate::body::Seat>,
     /// 分流带给玩家定的方向（persistentData conveyorDir）。
     pub belt_split: Vec<(IVec3, u8)>,
     pub belt_chute: (Option<IVec3>, u64, u64),
     /// FTB Essentials 的存档部分。
-    pub ess: crate::essentials::Ess,
+    pub ess: crate::stored::Ess,
     /// 精妙背包升级的冷却。
-    pub pack_work: crate::backpack::work::Work,
+    pub pack_work: crate::pack_work::Work,
     /// 说过的提示。
     pub told: std::collections::BTreeSet<String>,
     /// 受伤、死亡、重生事件的每刻分发用：上一刻活没活着、刚重生留下的旧玩家（mod-interaction-events design.md D6；不存档）。
     pub life: sim::hooks::Life,
     /// 原版命令和函数文件（openspec 变更 vanilla-commands）。
-    pub cmd: crate::vanilla_commands::State,
+    pub cmd: crate::cmd::State,
     /// 等本地一侧取走的提示。
     pub out: Vec<Out>,
 }
@@ -102,6 +97,7 @@ impl Game {
             sleep_timer: 0,
             morning: false,
             ride: None,
+            hands_on: Default::default(),
             seat: None,
             belt_split: Vec::new(),
             belt_chute: (None, 0, 0),

@@ -15,6 +15,7 @@ pub mod ui;
 pub mod view;
 pub mod walk;
 
+use crate::curio::Worn;
 use geo::{Controller, Loop, Play, Rigged, Stage};
 use glam::DVec3;
 use sim::item::Slot;

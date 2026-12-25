@@ -15,7 +15,8 @@
 //! - 画一帧：相机在原点、朝 -Z，企鹅放在前方 4 格；`shadow = true` 且离得近，不走视锥剔除；
 //! - 期望值一律来自规格。
 
-use crate::interact::{EditWorld, Interact};
+use crate::interact::{EditWorld};
+use crate::testkit::Interact;
 use crate::inventory::{Inventory, Stack};
 use crate::mobs::Herd;
 use crate::testkit::{Flat, nobody, with_mods};
