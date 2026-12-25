@@ -16,7 +16,7 @@
 
 `game::menu::Container` 对应原版的 `AbstractContainerMenu`：编号、开的是哪个方块、有哪些格子（`Vec<SlotRef>`，下标就是 `slotNum`）、合成格、结果、切石机选了第几个、铁砧的名字、合成器停用的格子、拖着平分到哪一步。`Game::menu` 是开着的那个，没开方块时是自己的物品栏。
 
-方块里的东西不放在容器里：`SlotRef::Box(i)` 直接指到 `Level` 里某个方块实体的某一格，读写都当场对着它。末影箱、货架（东西在箱子物品的包里）、`/trashcan`（关掉就没了，存在容器自己身上）各有各的指法。一次动作里碰过的方块记下来，动作处理完统一发一次 `inventory_changed`，和原来一个事件发一次对得上。
+一个动作开始时从 `Level` 抄一份方块里的格子，照规则动完，只把变了的那几格写回去，写过的方块各发一次 `inventory_changed`。不当场对着 `Level` 改：货架的东西在箱子物品的包里，写一次就多一个包编号，一次点击动几格就会多出几个没用的包；拆之前也是一个事件写一次。末影箱写进 `Level` 的末影箱那一份，`/trashcan` 关掉就没了，存在容器自己身上。还没有方块实体的箱子，打开时建一个空的（拆之前是第一次写回时建，存档里看得见）。
 
 `slots` 的顺序就是现在界面里格子的顺序。界面按它一一摆位置；机器面板的顺序由两边各写一份容易走样，用测试把所有方块过一遍。
 
@@ -36,6 +36,8 @@
 | `SetCarriedItem` | 快捷栏第几格 | `ServerboundSetCarriedItemPacket` |
 
 `ContainerClick` 的 `stateId`、`changedSlots`、`carriedItem` 是走网络以后对账用的，枚举里现在不写，注释注明位置。编号和开着的对不上就不理。
+
+`PlaceRecipe` 的配方编号是 `rules().book` 的下标，后面接着那几个特殊配方。合成器停用、启用格子用 `ContainerSlotStateChanged`。
 
 `PlayerAct` 补上 `DropItem`、`DropAllItems`、`SwapItemWithOffhand`（同一个包 `ServerboundPlayerActionPacket` 的另外几种）。
 
@@ -67,7 +69,12 @@ pub struct Port<'a> { game: &'a mut Game, world: &'a mut dyn EditWorld, .. }
 | `Pack(PackAct)` | 精妙背包 | 点了哪一格、哪个键、按钮 | 格子换成 `ContainerClick`，按钮换成精妙背包自己的包 |
 | `Sign` | 告示牌 | 位置、哪一面、四行字 | `ServerboundSignUpdatePacket` |
 | `CreativeCarried` | 创造模式物品页 | 手上换成什么 | 去掉（D4） |
+| `CreativeClear` | Shift 点摧毁格 | 无 | 逐格 `ServerboundSetCreativeModeSlotPacket` |
+| `View` | 翻到别的物品页、打开饰品栏 | 在不在物品页、饰品栏开没开 | 物品页归本地；饰品栏是 Curios 的包 |
 | `Hidden` | 饰品栏的眼睛按钮 | 第几格 | Curios 的包 |
+| `Choose` | 一种摆法合出好几样时挑一个 | 哪个产物 | Polymorph 的包 |
+| `Fuel` | JEI 往炉子里添燃料 | 哪种、是不是尽量多 | JEI 自己的包 |
+| `HotMerge` | 森罗烧烤按着 Caps Lock 并热食 | 哪一格 | 森罗烧烤自己的包 |
 | `Slots` | 改枪、打印机、投影仪、夜视仪和护甲开关 | 把哪几格换成什么 | 枪和这几个模组自己的包；规则到时一起搬 |
 
 `Slots` 等于界面说了算，只给规则还留在 `client` 的几个老界面用。守护测试里写死谁能用它。
@@ -78,7 +85,7 @@ pub struct Port<'a> { game: &'a mut Game, world: &'a mut dyn EditWorld, .. }
 
 ### D7 全局量
 
-`gui::PACKS`、`NOW`、`kgrack::CAPS` 在点击规则里的用法去掉：规则到了权威一侧，直接看 `Level`；按没按着 Caps Lock 由动作带。画物品的代码读的那几处不动，留在 `debt.md`。
+`gui::PACKS`、`NOW`、`kgrack::CAPS` 在点击规则里的用法去掉：规则到了权威一侧，直接看 `Level`；按没按着 Caps Lock 是本地的按键状态，仍由界面读，按着时发 `HotMerge`。画物品的代码读的那几处不动，留在 `debt.md`。
 
 ## Risks / Trade-offs
 
