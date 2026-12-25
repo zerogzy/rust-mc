@@ -169,6 +169,8 @@ mod scenario_game_authority;
 mod scenario_game_authority_save;
 #[cfg(test)]
 mod scenario_game_authority_trace;
+#[cfg(test)]
+mod scenario_menu_actions_trace;
 mod modkeys;
 mod sound;
 use game::inventory;
@@ -6000,134 +6002,8 @@ impl App {
         let c = &mut self.camera;
         let inv = &mut c.game.inv;
         let mut say = None;
-        let r = interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut c.game.lv, |e| {
-            match d {
-                Do::RackDeposit(p) => {
-                    if !e.rack_deposit(p, &mut inv.items, &mut inv.rack) {
-                        say = Some("message.kaleidoscope_grilling.rack_nothing_to_deposit");
-                    }
-                }
-                Do::RackForget(p, k) => e.rack_forget(p, k),
-                Do::RackSwap(p, k) => {
-                    if !e.rack_swap(p, k, &mut inv.items, inv.selected, &mut inv.rack, c.game.player.pos) {
-                        say = Some("message.kaleidoscope_grilling.rack_swap_failed");
-                    }
-                }
-                Do::Toggle(p) => e.toggle_power(p),
-                Do::Pick(p, r) => e.pick_recipe(p, r),
-                Do::Alone(p) => e.toggle_alone(p),
-                Do::Name(p, s) => e.name_home(p, &s),
-                Do::Text(p, s, a) => e.write_text(p, &s, a, c.game.player.pos),
-                Do::IeRs(p, s, t) => e.ie_configure_rs(p, s, t),
-                Do::IeMif(p, i, c) => e.mif_config(p, i, c.map(sim::tech::mif::Config::unpack)),
-                Do::IeMifInput(p, c) => e.mif_input_color(p, c),
-                Do::IeBoard(p, o, s) => e.ie_switchboard(p, o, s),
-                Do::IeMixer(p, all) => e.mixer_set_output_all(p, all),
-                Do::Mek(p, a) => e.mek_gui(p, a),
-                Do::IeArcDistribute(p) => e.arc_distribute(p),
-                Do::IeAssembler(p, b) => e.assembler_button(p, b),
-                Do::IeAutoWorkbench(p, i) => e.auto_workbench_select(p, i),
-                Do::IeVibrate(..) => {}
-                Do::IeRadioFreq(p, f) => e.radio_set_frequency(p, f),
-                Do::IeSorterCfg(p, o, b) => e.sorter_set_cfg(p, o, b),
-                Do::IeSorterTag(p, k, t) => e.sorter_set_tag(p, k, &t),
-                Do::IeFluidFilter(p, o, i, f) => e.fsorter_set(p, o, i, f),
-                Do::IeBatcherMode(p, single) => e.batcher_set_mode(p, single),
-                Do::DerrickGrid(p, cells) => e.derrick_set_grid(p, &cells),
-                Do::IeBatcherColor(p, i, c) => e.batcher_set_color(p, i, c),
-                Do::IeRadioSave(p, i) => e.radio_save(p, i),
-                // ModWorkbenchContainer：点 = 拿到手上（叠得上才拿）；Shift = 一直做，塞进背包直到放不下
-                Do::IeCircuit(p, i, n) => e.table_set(p, i, &n),
-                // 电路台的产物格（IESlot.NewOutput）：同样拿走才扣料
-                // 沉浸工程工作台（CraftingTableMenu）：拿走产物才扣合成格；Shift = quickMoveStack 进格子 10..46（反着找：背包上两排、再存的 18 格），同样的一直做
-                Do::IeBlueprint(p, _, all) if sim::tech::tk(e.get(p)) == sim::tech::Tk::CraftTable => {
-                    let first = e.lv.entities.get(&p).and_then(|b| b.items.get(sim::tech::craftingtable::OUT).copied().flatten());
-                    loop {
-                        let Some(o) = e.lv.entities.get(&p).and_then(|b| b.items.get(sim::tech::craftingtable::OUT).copied().flatten()) else { break };
-                        if !first.is_some_and(|f| f.same(&o)) {
-                            break;
-                        }
-                        if all {
-                            let mut storage: Vec<Option<sim::item::Stack>> = e.lv.entities.get(&p).map_or_else(Vec::new, |b| b.items[..sim::tech::craftingtable::STORAGE].to_vec());
-                            let mut items = inv.items;
-                            if !craft_table_move(&mut items, &mut storage, o) {
-                                break;
-                            }
-                            let Some((_, spill)) = e.craft_table_take(p) else { break };
-                            inv.items = items;
-                            e.entity(p).items[..sim::tech::craftingtable::STORAGE].copy_from_slice(&storage);
-                            for r in spill {
-                                let left = inv.add(r, false);
-                                if let Some(r) = r.with(left) {
-                                    e.lv.events.push(sim::level::Event::Pop { pos: c.game.player.pos.floor().as_ivec3(), stack: r });
-                                }
-                            }
-                        } else {
-                            let have = inv.carried.map_or(0, |c| c.count);
-                            if inv.carried.is_none_or(|c| c.same(&o) && have + o.count <= o.max())
-                                && let Some((_, spill)) = e.craft_table_take(p)
-                            {
-                                inv.carried = o.with(have + o.count);
-                                for r in spill {
-                                    let left = inv.add(r, false);
-                                    if let Some(r) = r.with(left) {
-                                        e.lv.events.push(sim::level::Event::Pop { pos: c.game.player.pos.floor().as_ivec3(), stack: r });
-                                    }
-                                }
-                            }
-                            break;
-                        }
-                    }
-                }
-                Do::IeBlueprint(p, k, all) => loop {
-                    let circuit = sim::tech::tk(e.get(p)) == sim::tech::Tk::CircuitTable;
-                    let idx = if circuit { sim::tech::logic::TABLE_OUT } else { sim::tech::workbench::OUT0 + k };
-                    let Some(o) = e.lv.entities.get(&p).and_then(|b| b.items.get(idx).copied().flatten()) else { break };
-                    let take = |e: &mut sim::place::Edits| if circuit { e.table_take(p) } else { e.desk_take(p, k) };
-                    if all {
-                        if inv.clone().add(o, false) > 0 {
-                            break;
-                        }
-                        if take(e).is_none() {
-                            break;
-                        }
-                        inv.add(o, false);
-                        if circuit {
-                            break;
-                        }
-                    } else {
-                        let have = inv.carried.map_or(0, |c| c.count);
-                        if inv.carried.is_none_or(|c| c.same(&o) && have + o.count <= o.max()) && take(e).is_some() {
-                            inv.carried = o.with(have + o.count);
-                        }
-                        break;
-                    }
-                },
-                Do::Paint(p, i) => e.paint_mat(p, &i),
-                Do::Mail(p, to, note) => return e.send_mail(p, to, &sender, &note),
-                Do::Make(p, all) => {
-                    let first = e.bench_result(p, &inv.items);
-                    while let Some(o) = e.bench_result(p, &inv.items).filter(|o| first.is_some_and(|f| f.same(o))) {
-                        if all {
-                            // 先扣材料腾出的格子也算数：在副本上试
-                            if inv.clone().add(o, false) > 0 {
-                                break;
-                            }
-                            e.bench_make(p, &mut inv.items);
-                            inv.add(o, false);
-                        } else {
-                            let have = inv.carried.map_or(0, |c| c.count);
-                            if inv.carried.is_none_or(|c| c.same(&o) && have + o.count <= o.max()) {
-                                e.bench_make(p, &mut inv.items);
-                                inv.carried = o.with(have + o.count);
-                            }
-                            break;
-                        }
-                    }
-                }
-            }
-            Ok(())
-        });
+        let at = c.game.player.pos;
+        let r = interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut c.game.lv, |e| game::ui::home_do(d, e, inv, at, &sender, &mut say));
         if say.is_some() {
             (c.say, c.say_args) = (say, Vec::new());
         }
@@ -7078,36 +6954,6 @@ fn save_last_preset(dir: &std::path::Path, automated: bool, preset: Option<&str>
     std::fs::write(dir.join(format!("{LAST_PRESET}.json")), json).is_ok()
 }
 
-/// 搜索页里，鼠标悬停在网格中有物品的格子时数字键做 SWAP，否则数字进搜索框（这里简化为：悬停在任何格子上就 SWAP）。
-/// CraftingTableMenu.quickMoveStack(0)：moveItemStackTo(10, 46, true) —— 菜单格 45..10 反着：背包 26..9、存的 17..0；
-/// 先并进一样的，再放空格。放不完就不动（返回 false）。
-fn craft_table_move(items: &mut [Option<sim::item::Stack>; 36], storage: &mut [Option<sim::item::Stack>], o: sim::item::Stack) -> bool {
-    let mut left = o.count;
-    let max = o.max();
-    let order: Vec<(bool, usize)> = (9..27).rev().map(|i| (true, i)).chain((0..storage.len()).rev().map(|i| (false, i))).collect();
-    for pass in 0..2 {
-        for &(player, i) in &order {
-            if left == 0 {
-                break;
-            }
-            let slot = if player { &mut items[i] } else { &mut storage[i] };
-            match slot {
-                Some(s) if pass == 0 && s.same(&o) && s.count < max => {
-                    let n = left.min(max - s.count);
-                    s.count += n;
-                    left -= n;
-                }
-                None if pass == 1 => {
-                    *slot = Some(o.with(left).unwrap_or(o));
-                    left = 0;
-                }
-                _ => {}
-            }
-        }
-    }
-    left == 0
-}
-
 /// 手上工具箱界面里的东西写回物品。
 fn toolbox_writeback(c: &mut camera::Controller, hand: Option<usize>) {
     let items = c.game.lv.entities.get(&sim::tech::toolbox::HAND).map_or_else(Vec::new, |b| b.items.clone());
@@ -7129,6 +6975,7 @@ fn menu_block(w: &impl sim::Blocks, p: glam::IVec3) -> world::BlockId {
     w.block(p.x, p.y, p.z)
 }
 
+/// 搜索页里，鼠标悬停在网格中有物品的格子时数字键做 SWAP，否则数字进搜索框（这里简化为：悬停在任何格子上就 SWAP）。
 fn sc_hover_grid(_sc: &gui::screen::Screen) -> bool {
     true
 }

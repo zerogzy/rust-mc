@@ -2646,7 +2646,7 @@ fn farm_lines(gui: &Gui, s: &Stack, out: &mut Vec<(String, u32)>) {
 
 /// 给模组的容器界面接口用的（mod-client-ui D5，实现在 `gui/modscreen.rs`）。
 impl Screen {
-    pub(super) fn slot_count(&self) -> usize {
+    pub(crate) fn slot_count(&self) -> usize {
         self.slots.len()
     }
 
