@@ -103,6 +103,8 @@ pub struct Gui {
     pub jei: Option<jei::Jei>,
     /// 鼠标位置（GUI 像素）。
     pub mouse: (f32, f32),
+    /// 部分刻（模组自己画的界面要）。
+    pub partial: f32,
     pub scale: u32,
     /// 界面尺寸选项（0 = 自动）。
     pub max_scale: u32,
@@ -160,6 +162,7 @@ impl Gui {
             screen: None,
             jei: None,
             mouse: (0.0, 0.0),
+            partial: 0.0,
             scale: 1,
             size: (0.0, 0.0),
             skin: None,

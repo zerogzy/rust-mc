@@ -11,7 +11,7 @@ use sim::hooks::{
 use sim::item::Stack;
 use sim::mob::Mob;
 use std::collections::HashSet;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use world::BlockId;
 
@@ -74,8 +74,18 @@ fn replace_later(at: DVec3) {
     *REPLACE.lock().unwrap_or_else(|e| e.into_inner()) = Some(at);
 }
 
+/// 换了世界，Java 那边上一个世界的方块实体、菜单、实体还没清（compat-bridge-3 design.md D3）。
+static NEW_WORLD: AtomicBool = AtomicBool::new(false);
+
 /// 每次回调 Java 之前调。
 pub fn sync_player(vm: &vm::Vm) -> Result<(), String> {
+    if NEW_WORLD.swap(false, Ordering::Relaxed) {
+        vm.run(|env| {
+            let c = vm.class(env, "rmc.bridge.Callbacks")?;
+            env.call_static_method(&c, "newWorld", "()V", &[])?;
+            Ok(())
+        })?;
+    }
     let Some(p) = REPLACE.lock().unwrap_or_else(|e| e.into_inner()).take() else { return Ok(()) };
     vm.run(|env| {
         let c = vm.class(env, "net.minecraft.world.entity.player.Player")?;
@@ -89,7 +99,10 @@ fn bookkeeping(r: &mut Registrar) {
     r.on::<LevelLoad>(Prio::First, |ev, _| {
         LAST_TICK.store(ev.level.time, Ordering::Relaxed);
         replace_later(DVec3::ZERO);
+        NEW_WORLD.store(true, Ordering::Relaxed);
+        crate::seat::clear();
     });
+    crate::seat::listen(r);
     r.on::<PlayerTick>(Prio::First, |ev, _| LAST_TICK.store(ev.tick, Ordering::Relaxed));
     r.on::<PlayerClone>(Prio::First, |ev, _| replace_later(ev.original_pos));
 }

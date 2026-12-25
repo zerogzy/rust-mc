@@ -30,6 +30,9 @@ import net.neoforged.fml.event.config.ModConfigEvent;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent;
+import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
+import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
@@ -42,6 +45,7 @@ import net.neoforged.neoforge.event.level.BlockDropsEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.level.block.BreakBlockEvent;
+import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -98,12 +102,15 @@ public final class Events {
             Map.entry(ItemEntityPickupEvent.Post.class, PICK_POST),
             Map.entry(ItemTossEvent.class, TOSS),
             Map.entry(LevelEvent.Load.class, LOAD),
+            // 单机里打开世界就是开服务端
+            Map.entry(ServerStartingEvent.class, LOAD),
             Map.entry(LevelEvent.Save.class, SAVE),
             Map.entry(LevelEvent.Unload.class, UNLOAD));
 
     /** 启动阶段触发的，都在模组总线上。 */
     private static final Set<Class<?>> STARTUP = new HashSet<>(Set.of(
-            RegisterPayloadHandlersEvent.class, ModConfigEvent.Loading.class, FMLCommonSetupEvent.class, FMLClientSetupEvent.class, FMLLoadCompleteEvent.class));
+            RegisterCapabilitiesEvent.class, RegisterPayloadHandlersEvent.class, ModConfigEvent.Loading.class, RegisterMenuScreensEvent.class,
+            EntityRenderersEvent.RegisterRenderers.class, FMLCommonSetupEvent.class, FMLClientSetupEvent.class, FMLLoadCompleteEvent.class));
 
     /** 模组 → 它在哪些（事件，优先级）上有监听，数字见 {@link #key}。 */
     private static final Map<String, Set<Integer>> WANTED = new HashMap<>();
@@ -260,7 +267,8 @@ public final class Events {
             case TOSS:
                 return post(mod, prio, new ItemTossEvent(onGround(player.position(), stack(i, 0)), player));
             case LOAD:
-                return post(mod, prio, new LevelEvent.Load(level));
+                game().fire(new LevelEvent.Load(level), mod, prio);
+                return post(mod, prio, new ServerStartingEvent(MinecraftServer.INSTANCE));
             case SAVE:
                 return post(mod, prio, new LevelEvent.Save(level));
             case UNLOAD:

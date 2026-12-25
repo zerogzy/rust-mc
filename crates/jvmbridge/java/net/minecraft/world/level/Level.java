@@ -1,5 +1,6 @@
 package net.minecraft.world.level;
 
+import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.sounds.SoundEvent;
@@ -10,11 +11,15 @@ import net.minecraft.world.damagesource.DamageSources;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.AABB;
 import net.rmc.Extra;
 import net.rmc.GameRandom;
 import net.rmc.Todo;
+import rmc.bridge.BlockEntities;
+import rmc.bridge.Entities;
 import rmc.bridge.Ids;
 import rmc.bridge.Native;
 
@@ -42,7 +47,32 @@ public abstract class Level implements LevelAccessor {
 
     @Override
     public boolean setBlock(BlockPos pos, BlockState blockState, int updateFlags) {
-        return Native.setBlock(pos.getX(), pos.getY(), pos.getZ(), Ids.id(blockState), updateFlags);
+        BlockEntities.beforeChange();
+        boolean done = Native.setBlock(pos.getX(), pos.getY(), pos.getZ(), Ids.id(blockState), updateFlags);
+        BlockEntities.afterChange();
+        return done;
+    }
+
+    /** 走桥的方块才有；事件的监听、只读的回调里总是 null。 */
+    @Override
+    public BlockEntity getBlockEntity(BlockPos pos) {
+        return BlockEntities.get(pos);
+    }
+
+    /** 引擎在格子变了的时候自己通知比较器，这里是模组另外要的。 */
+    public void updateNeighbourForOutputSignal(BlockPos pos, Block changedBlock) {
+        Native.beChanged(pos.getX(), pos.getY(), pos.getZ());
+    }
+
+    @Override
+    public boolean addFreshEntity(Entity entity) {
+        return Entities.add(entity);
+    }
+
+    /** 只找得到模组自己的实体。 */
+    @Override
+    public <T extends Entity> List<T> getEntitiesOfClass(Class<T> baseClass, AABB bb) {
+        return Entities.find(baseClass, bb);
     }
 
     /** 连锁更新的层数由引擎自己限。 */
@@ -64,7 +94,10 @@ public abstract class Level implements LevelAccessor {
 
     @Override
     public boolean destroyBlock(BlockPos pos, boolean dropResources) {
-        return Native.destroyBlock(pos.getX(), pos.getY(), pos.getZ(), dropResources);
+        BlockEntities.beforeChange();
+        boolean done = Native.destroyBlock(pos.getX(), pos.getY(), pos.getZ(), dropResources);
+        BlockEntities.afterChange();
+        return done;
     }
 
     /** 每次操作只在引擎里算一遍，所以 except 也要听见。 */

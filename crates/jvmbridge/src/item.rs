@@ -53,7 +53,7 @@ fn class(vm: &vm::Vm) -> Result<&'static GlobalRef, String> {
 }
 
 /// 调 `Callbacks` 的一个方法；`frame` 是 None 时不在世界的回调里。
-fn call<R>(frame: Option<Frame>, f: impl FnOnce(&mut jni::JNIEnv, &JClass) -> jni::errors::Result<R>) -> Result<R, String> {
+pub fn call<R>(frame: Option<Frame>, f: impl FnOnce(&mut jni::JNIEnv, &JClass) -> jni::errors::Result<R>) -> Result<R, String> {
     let vm = vm::get().ok_or("JVM 没有启动")?;
     let c = class(vm)?;
     crate::event::sync_player(vm)?;

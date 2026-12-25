@@ -99,6 +99,9 @@ impl GuiGraphics for ModGfx<'_> {
     fn fill(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, color: u32) {
         self.cv.fill(x0 as f32, y0 as f32, x1 as f32, y1 as f32, color);
     }
+    fn translate(&mut self, key: &str, args: &[&str]) -> String {
+        self.gui.fill(key, args)
+    }
 }
 
 #[cfg(test)]

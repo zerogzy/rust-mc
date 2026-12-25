@@ -1316,7 +1316,7 @@ impl Screen {
             }
             return;
         }
-        if self.locked(r) {
+        if self.locked(r) || self.logic_move(inv, i) {
             return;
         }
         if let (SlotRef::Result, Some(p)) = (r, &self.panel) {
@@ -1930,6 +1930,7 @@ impl Screen {
     }
 
     pub fn close(&mut self, inv: &mut Inventory) {
+        self.close_mod_menu();
         let mut back: Vec<Stack> = inv.carried.take().into_iter().collect();
         for k in 0..9 {
             if let Some(s) = inv.craft[k].take() {
@@ -2133,6 +2134,7 @@ impl Screen {
                 }
             }
         }
+        self.draw_mod_menu_above(gui, cv);
         if let Some(p) = self.panel.as_ref().filter(|p| p.kind == sim::level::Kind::KgRack) {
             p.draw_rack_counts(gui, cv, l, t);
         }
@@ -2646,7 +2648,7 @@ fn farm_lines(gui: &Gui, s: &Stack, out: &mut Vec<(String, u32)>) {
 
 /// 给模组的容器界面接口用的（mod-client-ui D5，实现在 `gui/modscreen.rs`）。
 impl Screen {
-    pub(super) fn slot_count(&self) -> usize {
+    pub(crate) fn slot_count(&self) -> usize {
         self.slots.len()
     }
 
