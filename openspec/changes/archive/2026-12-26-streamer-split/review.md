@@ -95,6 +95,10 @@
 
 和拆之前不一样、但结果不变的三处（任务什么时候派）记在 `debt.md`。
 
+## 视图
+
+展示清单 16 个视图在分支上全部退出码 0、有截图，逐张看过，内容正常。`6-carry-play`、`7-penguin-egg`、`7-penguin-show` 的小地图第一轮全是或有一块是空白底色（`tiles.rs` 的 `blank`，图块还没烤出来）。当时别的会话在编 release，这几个视图用了 24 秒。同样三个视图用基线（main `fd8c169`）跑一遍、分支再跑两遍，图块都烤好了，分支这两遍各 8～14 秒：是机器忙，不是这次改的。
+
 ## 单项测试
 
 `world`、`client`、`game`、`sim` 四个 crate 的 82 个测试程序全部通过（`client` 680 条）；`cargo check --workspace --all-targets` 通过。
