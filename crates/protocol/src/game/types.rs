@@ -312,3 +312,122 @@ pub fn flags(mask: u8) -> impl StreamCodec<Value = u8> {
         },
     )
 }
+
+/// 照 `PositionMoveRotation`：位置、速度、朝向。
+#[derive(Clone, Debug, PartialEq)]
+pub struct PositionMoveRotation {
+    pub position: Vec3,
+    pub delta_movement: Vec3,
+    pub y_rot: f32,
+    pub x_rot: f32,
+}
+
+pub const POSITION_MOVE_ROTATION: PositionMoveRotationCodec = PositionMoveRotationCodec;
+
+#[derive(Clone, Copy, Debug)]
+pub struct PositionMoveRotationCodec;
+
+impl StreamCodec for PositionMoveRotationCodec {
+    type Value = PositionMoveRotation;
+
+    fn encode(&self, o: &mut FriendlyByteBuf, v: &PositionMoveRotation) -> Result<(), CodecError> {
+        VEC3.encode(o, &v.position)?;
+        VEC3.encode(o, &v.delta_movement)?;
+        o.write_float(v.y_rot);
+        o.write_float(v.x_rot);
+        Ok(())
+    }
+
+    fn decode(&self, i: &mut ByteReader) -> Result<PositionMoveRotation, CodecError> {
+        Ok(PositionMoveRotation {
+            position: VEC3.decode(i)?,
+            delta_movement: VEC3.decode(i)?,
+            y_rot: i.read_float()?,
+            x_rot: i.read_float()?,
+        })
+    }
+}
+
+/// 照 `Set<Relative>`：`PositionMoveRotation` 里哪几项是相对当前值的。一位一项，位号照原版。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub struct Relative(pub i32);
+
+impl Relative {
+    pub const NONE: Relative = Relative(0);
+    pub const X: Relative = Relative(1 << 0);
+    pub const Y: Relative = Relative(1 << 1);
+    pub const Z: Relative = Relative(1 << 2);
+    pub const Y_ROT: Relative = Relative(1 << 3);
+    pub const X_ROT: Relative = Relative(1 << 4);
+    pub const DELTA_X: Relative = Relative(1 << 5);
+    pub const DELTA_Y: Relative = Relative(1 << 6);
+    pub const DELTA_Z: Relative = Relative(1 << 7);
+    pub const ROTATE_DELTA: Relative = Relative(1 << 8);
+
+    pub const ALL: Relative = Relative(0x1ff);
+    pub const ROTATION: Relative = Relative(Self::X_ROT.0 | Self::Y_ROT.0);
+    pub const DELTA: Relative =
+        Relative(Self::DELTA_X.0 | Self::DELTA_Y.0 | Self::DELTA_Z.0 | Self::ROTATE_DELTA.0);
+
+    /// `other` 的每一位都在里面。
+    pub const fn contains(self, other: Relative) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    pub const fn union(self, other: Relative) -> Relative {
+        Relative(self.0 | other.0)
+    }
+}
+
+/// 照 `Relative.SET_STREAM_CODEC`：一个 `int`。原版不认识的位直接丢掉，这里算错误。
+pub const RELATIVE_SET: RelativeSetCodec = RelativeSetCodec;
+
+#[derive(Clone, Copy, Debug)]
+pub struct RelativeSetCodec;
+
+impl RelativeSetCodec {
+    fn check(v: i32) -> Result<(), CodecError> {
+        if v & !Relative::ALL.0 != 0 {
+            return Err(CodecError(format!("相对标志 {v:#x} 超出了 {:#x}", Relative::ALL.0)));
+        }
+        Ok(())
+    }
+}
+
+impl StreamCodec for RelativeSetCodec {
+    type Value = Relative;
+
+    fn encode(&self, o: &mut FriendlyByteBuf, v: &Relative) -> Result<(), CodecError> {
+        Self::check(v.0)?;
+        o.write_int(v.0);
+        Ok(())
+    }
+
+    fn decode(&self, i: &mut ByteReader) -> Result<Relative, CodecError> {
+        let v = i.read_int()?;
+        Self::check(v)?;
+        Ok(Relative(v))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_bits_like_vanilla_and_extra_bits_rejected() {
+        assert_eq!(Relative::ROTATE_DELTA.0, 256);
+        assert_eq!(Relative::ROTATION.0, 0b11000);
+        assert_eq!(Relative::DELTA.0, 0b1_1110_0000);
+        assert!(Relative::ALL.contains(Relative::DELTA.union(Relative::ROTATION)));
+        assert!(!Relative::ROTATION.contains(Relative::X));
+
+        let mut o = FriendlyByteBuf::new();
+        RELATIVE_SET.encode(&mut o, &Relative::X.union(Relative::ROTATE_DELTA)).expect("编码");
+        assert_eq!(o.as_slice(), [0, 0, 1, 1]);
+        assert!(RELATIVE_SET.encode(&mut FriendlyByteBuf::new(), &Relative(1 << 9)).is_err());
+        assert!(RELATIVE_SET.decode(&mut ByteReader::new(&[0, 0, 2, 0])).is_err());
+        assert!(RELATIVE_SET.decode(&mut ByteReader::new(&[0x80, 0, 0, 1])).is_err());
+        assert_eq!(RELATIVE_SET.decode(&mut ByteReader::new(&[0, 0, 1, 0xff])), Ok(Relative::ALL));
+    }
+}
