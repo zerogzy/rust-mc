@@ -692,6 +692,9 @@ impl PackMenu {
     /// 拖着分东西（QUICK_CRAFT）松手：平分（左键）/ 每格一个（右键）/ 每格一组（中键，创造）。
     fn spread(&mut self, lv: &mut Level, inv: &mut Inventory, button: u16, slots: Vec<Cell>) {
         let Some(c) = inv.carried else { return };
+        // 放着别的、收不下的不算（canItemQuickReplace、mayPlace），按下的那一格也要看；不够分的后几格也不算
+        let most = if button == 2 { usize::MAX } else { c.count as usize };
+        let slots: Vec<Cell> = slots.into_iter().filter(|&h| self.can_drag_to(lv, inv, h, &c)).take(most).collect();
         if slots.is_empty() {
             return;
         }
@@ -715,7 +718,7 @@ impl PackMenu {
                 }
                 Cell::Inv(i) => {
                     let have = inv.items[i].map_or(0, |s| s.count as u32);
-                    let k = per.min(c.max() as u32 - have).min(if button == 2 { per } else { left as u32 });
+                    let k = per.min((c.max() as u32).saturating_sub(have)).min(if button == 2 { per } else { left as u32 });
                     inv.items[i] = c.with((have + k) as u8);
                     if button != 2 {
                         left -= k as u8;

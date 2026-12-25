@@ -247,6 +247,24 @@ fn 不让拿的升级() {
     assert!(matches!(g.ui_out[..], [UiOut::Upgrade(Err(_))]), "应给出一条拒绝的提示：{:?}", g.ui_out);
 }
 
+// 拖着分东西时按下的那一格放着别的：原来会被直接盖掉，东西没了
+#[test]
+fn 拖着分不盖掉别的东西() {
+    let (mut g, mut w, i) = pack();
+    let whole = g.inv.items[0];
+    g.inv.items[1] = st("dirt", 7);
+    g.lv.backpacks[i].items[0] = Some((st("sand", 1).unwrap(), 9));
+    g.inv.carried = st("stone", 10);
+    // 第一格依次是：物品栏里放着泥土的、背包里放着沙子的、开着的背包自己那格
+    for first in [Cell::Inv(1), Cell::Pack(0), Cell::Inv(0)] {
+        on_pack(&mut g, &mut w, PackAct::Spread(0, vec![first, Cell::Inv(5), Cell::Inv(6)]));
+        assert_eq!((g.inv.items[0], g.inv.items[1]), (whole, st("dirt", 7)), "从 {first:?} 拖起");
+        assert_eq!(g.lv.backpacks[i].items[0].map(|(s, n)| (s.name(), n)), Some(("sand", 9)), "从 {first:?} 拖起");
+        assert_eq!((g.inv.items[5], g.inv.items[6], g.inv.carried), (st("stone", 5), st("stone", 5), None), "从 {first:?} 拖起，放得下的两格平分");
+        (g.inv.items[5], g.inv.items[6], g.inv.carried) = (None, None, st("stone", 10));
+    }
+}
+
 // game-authority / 其余界面经过渡动作 / 机器的按钮
 #[test]
 fn 机器的按钮() {
