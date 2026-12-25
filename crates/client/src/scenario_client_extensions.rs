@@ -908,6 +908,7 @@ fn vanilla_only_keybinds_count() {
 // ---------------- 容器界面的鼠标事件、容器界面接口（design.md D5） ----------------
 
 use crate::gui::jei::{Config as JeiConfig, Jei};
+use crate::testkit::with_inv;
 use crate::gui::modscreen::{ModScreen, MouseIn, dispatch};
 use crate::gui::screen::{Screen, SlotRef, Tab};
 use modapi::client::ContainerScreen;
@@ -957,7 +958,7 @@ fn mouse_press_reaches_mod_first() {
     inv.items[3] = Some(cobblestone(5));
     let i = inv_slot(&sc, 3);
     let (x, y) = sc.test_slot_center(i);
-    dispatch(content, &mut sc, &mut g, &mut inv, x, y, false, false, MouseIn::Down(0));
+    with_inv(&mut sc, &mut inv, |sc, port| dispatch(content, sc, &mut g, port, x, y, false, MouseIn::Down(0)));
     let seen = PRESS_SEEN.lock().unwrap().clone();
     assert_eq!(seen.len(), 1, "处理器应收到 1 次：{seen:?}");
     let (button, ex, ey, under) = seen[0];
@@ -986,7 +987,7 @@ fn mouse_press_cancelled() {
     let (mut g, mut sc, mut inv) = inventory_screen(false, Tab::Inventory);
     inv.items[3] = Some(cobblestone(5));
     let (x, y) = sc.test_slot_center(inv_slot(&sc, 3));
-    dispatch(content, &mut sc, &mut g, &mut inv, x, y, false, false, MouseIn::Down(0));
+    with_inv(&mut sc, &mut inv, |sc, port| dispatch(content, sc, &mut g, port, x, y, false, MouseIn::Down(0)));
     assert_eq!(CANCEL_SEEN.load(Ordering::SeqCst), 1, "前提：处理器收到了按下事件");
     assert_eq!(inv.carried, None, "手上还是空的");
     assert_eq!(inv.items[3], Some(cobblestone(5)), "第 3 格还是 5 个圆石");
@@ -1008,8 +1009,8 @@ fn mouse_drag_event() {
     let (mut g, mut sc, mut inv) = inventory_screen(false, Tab::Inventory);
     let (x3, y3) = sc.test_slot_center(inv_slot(&sc, 3));
     let (x4, y4) = sc.test_slot_center(inv_slot(&sc, 4));
-    dispatch(content, &mut sc, &mut g, &mut inv, x3, y3, false, false, MouseIn::Down(1));
-    dispatch(content, &mut sc, &mut g, &mut inv, x4, y4, false, false, MouseIn::Move);
+    with_inv(&mut sc, &mut inv, |sc, port| dispatch(content, sc, &mut g, port, x3, y3, false, MouseIn::Down(1)));
+    with_inv(&mut sc, &mut inv, |sc, port| dispatch(content, sc, &mut g, port, x4, y4, false, MouseIn::Move));
     let seen = DRAG_SEEN.lock().unwrap().clone();
     assert!(!seen.is_empty(), "拖动事件至少触发 1 次");
     assert!(seen.iter().all(|&b| b == 3), "拖动事件的键是 3（右键）：{seen:?}");
@@ -1035,16 +1036,16 @@ fn wheel_used_by_screen_not_fired() {
     // 物品网格的内容在画界面时才算出来，先画一帧
     let mut cv = Canvas::new(1.0, g.atlas.white);
     let mut jei = Jei::new(JeiConfig::default());
-    sc.draw(&mut g, &mut cv, &inv, &mut jei, &mut |_: &mut Gui, _: &mut Canvas, _: [f32; 4], _: f32, _: (f32, f32)| {});
+    sc.draw(&mut g, &mut cv, &::game::Game::new(Default::default(), sim::player::GameMode::Creative), &mut jei, &mut |_: &mut Gui, _: &mut Canvas, _: [f32; 4], _: f32, _: (f32, f32)| {});
     let first = sc.test_slot_of(SlotRef::Grid(0)).expect("物品页有物品网格");
     let last = sc.test_slot_of(SlotRef::Grid(44)).expect("物品网格一屏 45 格");
-    let grid_first = |sc: &mut Screen, inv: &mut Inventory| ModScreen { sc, inv }.stack(first);
+    let grid_first = |sc: &mut Screen, inv: &mut Inventory| with_inv(sc, inv, |sc, port| ModScreen { sc, port }.stack(first));
     let before = grid_first(&mut sc, &mut inv);
     assert!(before.is_some(), "前提：物品网格第一格有东西");
-    assert!(ModScreen { sc: &mut sc, inv: &mut inv }.stack(last).is_some(), "前提：物品网格一屏是满的");
+    assert!(with_inv(&mut sc, &mut inv, |sc, port| ModScreen { sc, port }.stack(last)).is_some(), "前提：物品网格一屏是满的");
     let (x, y) = sc.test_slot_center(first);
     // 往下滚一格
-    dispatch(content, &mut sc, &mut g, &mut inv, x, y, false, true, MouseIn::Wheel(-1.0));
+    with_inv(&mut sc, &mut inv, |sc, port| dispatch(content, sc, &mut g, port, x, y, false, MouseIn::Wheel(-1.0)));
     assert_eq!(WHEEL_USED_SEEN.load(Ordering::SeqCst), 0, "滚轮事件触发 0 次");
     assert_ne!(grid_first(&mut sc, &mut inv), before, "物品网格滚动了（第一格换了物品）");
 }
@@ -1066,7 +1067,7 @@ fn wheel_not_used_by_screen_fired() {
     let (mut g, mut sc, mut inv) = inventory_screen(false, Tab::Inventory);
     let (x, y) = sc.test_slot_center(inv_slot(&sc, 3));
     // 往上滚一格
-    dispatch(content, &mut sc, &mut g, &mut inv, x, y, false, false, MouseIn::Wheel(1.0));
+    with_inv(&mut sc, &mut inv, |sc, port| dispatch(content, sc, &mut g, port, x, y, false, MouseIn::Wheel(1.0)));
     let seen = WHEEL_FREE_SEEN.lock().unwrap().clone();
     assert_eq!(seen.len(), 1, "滚轮事件触发 1 次：{seen:?}");
     assert!(seen[0] > 0.0, "往上滚，事件的滚动量应是正的：{}", seen[0]);
@@ -1103,7 +1104,7 @@ fn container_click_slot_like_mouse() {
     let (_g, mut sc, mut inv) = inventory_screen(false, Tab::Inventory);
     inv.items[3] = Some(cobblestone(5));
     let i = inv_slot(&sc, 3);
-    ModScreen { sc: &mut sc, inv: &mut inv }.click_slot(i, 0, false);
+    with_inv(&mut sc, &mut inv, |sc, port| ModScreen { sc, port }.click_slot(i, 0, false));
     assert_eq!(inv.carried, Some(cobblestone(5)), "手上有 5 个圆石");
     assert_eq!(inv.items[3], None, "第 3 格空了");
 }
@@ -1116,10 +1117,12 @@ fn container_shift_click_slot() {
     let i = inv_slot(&sc, 3);
     let b0 = sc.test_slot_of(SlotRef::Box(0)).expect("箱子界面有箱子的第一格");
     let boxes: Vec<usize> = (0..27).map(|k| sc.test_slot_of(SlotRef::Box(k)).expect("箱子有 27 格")).collect();
-    let mut ms = ModScreen { sc: &mut sc, inv: &mut inv };
-    assert!(boxes.iter().all(|&k| ms.stack(k).is_none()), "前提：箱子是空的");
-    ms.click_slot(i, 0, true);
-    assert_eq!(ms.stack(b0), Some(cobblestone(5)), "箱子的第一格有 5 个圆石");
+    with_inv(&mut sc, &mut inv, |sc, port| {
+        let mut ms = ModScreen { sc, port };
+        assert!(boxes.iter().all(|&k| ms.stack(k).is_none()), "前提：箱子是空的");
+        ms.click_slot(i, 0, true);
+        assert_eq!(ms.stack(b0), Some(cobblestone(5)), "箱子的第一格有 5 个圆石");
+    });
     assert_eq!(inv.items[3], None, "物品栏第 3 格空了");
 }
 
@@ -1129,11 +1132,13 @@ fn container_slot_kinds() {
     let (mut sc, mut inv) = block_screen(sim::uses::Menu::Craft(glam::IVec3::new(0, 64, 0)), "crafting_table");
     let result = sc.test_slot_of(SlotRef::Result).expect("工作台界面有结果格");
     let own = inv_slot(&sc, 3);
-    let ms = ModScreen { sc: &mut sc, inv: &mut inv };
-    assert!(ms.is_crafting_output(result), "结果格\"只出不进\"为真");
-    assert!(!ms.is_player_inventory(result), "结果格\"玩家物品栏的\"为假");
-    assert!(!ms.is_crafting_output(own), "物品栏的格子\"只出不进\"为假");
-    assert!(ms.is_player_inventory(own), "物品栏的格子\"玩家物品栏的\"为真");
+    with_inv(&mut sc, &mut inv, |sc, port| {
+        let ms = ModScreen { sc, port };
+        assert!(ms.is_crafting_output(result), "结果格\"只出不进\"为真");
+        assert!(!ms.is_player_inventory(result), "结果格\"玩家物品栏的\"为假");
+        assert!(!ms.is_crafting_output(own), "物品栏的格子\"只出不进\"为假");
+        assert!(ms.is_player_inventory(own), "物品栏的格子\"玩家物品栏的\"为真");
+    });
 }
 
 /// client-extensions / 容器界面接口 / 位置下面是哪一格
@@ -1143,9 +1148,11 @@ fn container_slot_under_mouse() {
     let (_g, mut sc, mut inv) = inventory_screen(false, Tab::Inventory);
     let i = inv_slot(&sc, 3);
     let (x, y) = sc.test_slot_center(i);
-    let ms = ModScreen { sc: &mut sc, inv: &mut inv };
-    assert_eq!(ms.slot_under_mouse(x as f64, y as f64), Some(i), "第 3 格中心的位置下面是第 3 格");
-    assert_eq!(ms.slot_under_mouse(1.0, 1.0), None, "界面外面的位置下面没有格子");
+    with_inv(&mut sc, &mut inv, |sc, port| {
+        let ms = ModScreen { sc, port };
+        assert_eq!(ms.slot_under_mouse(x as f64, y as f64), Some(i), "第 3 格中心的位置下面是第 3 格");
+        assert_eq!(ms.slot_under_mouse(1.0, 1.0), None, "界面外面的位置下面没有格子");
+    });
 }
 
 /// client-extensions / 容器界面接口 / 创造模式的物品网格不该碰
@@ -1153,6 +1160,8 @@ fn container_slot_under_mouse() {
 fn container_creative_grid_ignored() {
     let (_g, mut sc, mut inv) = inventory_screen(true, Tab::Items(0));
     let k = sc.test_slot_of(SlotRef::Grid(0)).expect("物品页有物品网格");
-    let ms = ModScreen { sc: &mut sc, inv: &mut inv };
-    assert!(ms.is_ignored(k), "物品网格里的一格\"不该碰\"为真");
+    with_inv(&mut sc, &mut inv, |sc, port| {
+        let ms = ModScreen { sc, port };
+        assert!(ms.is_ignored(k), "物品网格里的一格\"不该碰\"为真");
+    });
 }

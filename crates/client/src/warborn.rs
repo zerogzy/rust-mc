@@ -10,6 +10,7 @@ use world::warborn::{self as wb, Attr, MATS};
 use crate::blockitem::{Geo, Verts};
 use crate::curio;
 pub use ::game::wear::*;
+use ::game::menu::Port;
 use crate::guns::look;
 use crate::inventory::Inventory;
 use crate::player_model::PartPose;
@@ -98,21 +99,26 @@ impl State {
     }
 
     /// NVGToggleHandler：头上的夜视仪放下 / 翻起。
-    pub fn toggle_nvg(&mut self, p: &mut sim::player::Player, inv: &mut Inventory, now: u64) {
-        let Some(h) = inv.armor[3].as_mut().filter(|h| piece(h.id).is_some_and(|p| p.vision > 0)) else { return };
-        h.tag ^= 1;
-        let on = h.tag & 1 != 0;
+    pub fn toggle_nvg(&mut self, port: &mut Port, now: u64) {
+        let on = port.slots(|inv| {
+            let h = inv.armor[3].as_mut().filter(|h| piece(h.id).is_some_and(|p| p.vision > 0))?;
+            h.tag ^= 1;
+            Some(h.tag & 1 != 0)
+        });
+        let Some(on) = on else { return };
         // WarbornSoundPlayer.playVisionToggle：开 0.95、关 1.05 的音调
-        p.sound(if on { "warborn.vision.nvg_enable" } else { "warborn.vision.nvg_disable" }, 1.0, if on { 0.95 } else { 1.05 }, 0.0);
+        port.player_sound(if on { "warborn.vision.nvg_enable" } else { "warborn.vision.nvg_disable" }, 1.0, if on { 0.95 } else { 1.05 }, 0.0);
         self.flipped = now;
     }
 }
 
 /// RebBackpackToggleHandler：背上的电子战背包开关（没有声音；干扰无人机要 wrbdrones 模组，这里只有开关和提示）。
-pub fn toggle_reb(inv: &mut Inventory) {
-    if let Some(s) = inv.curios.slots[curio::BACK].as_mut().filter(|s| wb::is_reb(sim::item::name(s.id))) {
-        s.tag ^= 1;
-    }
+pub fn toggle_reb(port: &mut Port) {
+    port.slots(|inv| {
+        if let Some(s) = inv.curios.slots[curio::BACK].as_mut().filter(|s| wb::is_reb(sim::item::name(s.id))) {
+            s.tag ^= 1;
+        }
+    });
 }
 
 /// 屏幕效果（vision.wgsl）：夜视仪放下了 1..3（VisionShaderRegistry 先登记的夜视仪优先），举着望远镜 4。

@@ -88,7 +88,7 @@ pub struct Controller {
 impl Controller {
     pub fn new(pos: DVec3, mode: GameMode) -> Self {
         Self {
-            game: Game::new(pos, mode),
+            game: Game { guns: crate::curio::gun_fits, ..Game::new(pos, mode) },
             camera_type: CameraType::FirstPerson,
             hide_cam: false,
             opts: Options::default(),

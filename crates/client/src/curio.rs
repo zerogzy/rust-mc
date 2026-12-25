@@ -33,13 +33,12 @@ pub fn left() -> f32 {
 }
 
 pub fn fits(k: usize, id: BlockId) -> bool {
-    let n = sim::item::name(id);
-    match k {
-        BACK => n == "elytra" || gun_of(id).is_some() || sim::backpack::is_backpack(id) || crate::warborn::fits_curio(BACK, id),
-        BELT => gun_of(id).is_some_and(|g| g.dual || g.pistol),
-        ARMS | LEGS | HOOD | TOP | PANTS => crate::warborn::fits_curio(k, id),
-        _ => matches!(n, "compass" | "clock" | "filled_map"),
-    }
+    game::curio::fits(k, id, gun_fits)
+}
+
+/// 是枪的话能不能放腰带（权威一侧没有枪的数据，把这个函数给它）。
+pub fn gun_fits(id: BlockId) -> Option<bool> {
+    gun_of(id).map(|g| g.dual || g.pistol)
 }
 
 /// 提示里的“栏位: …”。

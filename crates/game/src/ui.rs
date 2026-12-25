@@ -6,6 +6,7 @@ use sim::place::Edits;
 use world::BlockId;
 
 /// 界面上点了什么，要对世界做的事。
+#[derive(Clone, Debug)]
 pub enum Do {
     /// 电器的总开关。
     Toggle(IVec3),

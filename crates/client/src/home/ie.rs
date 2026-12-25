@@ -319,85 +319,6 @@ impl IeGui {
         }
     }
 
-    /// 这一格放得进 id 吗（Slot.mayPlace）。
-    pub fn may_place(&self, k: usize, id: BlockId) -> bool {
-        if self.derrick.is_some() {
-            return sim::item::name(id) == "fluid_pipe";
-        }
-        if let Some(r) = &self.refining {
-            return r.may_place(k, id);
-        }
-        let s = Stack::new(id, 1);
-        match (self.mb, k) {
-            (Mb::CokeOven, 0) => sim::tech::recipe::coke(&s).is_some(),
-            // IESlot.NewFluidContainer(ANY)：能装液体的东西
-            (Mb::CokeOven, 2) => container(id),
-            (Mb::BlastFurnace | Mb::AdvBlastFurnace, 0) => sim::tech::recipe::blast(&s).is_some(),
-            // IESlot.BlastFuel
-            (Mb::BlastFurnace | Mb::AdvBlastFurnace, 1) => sim::tech::recipe::blast_fuel(&s) > 0,
-            (Mb::AlloySmelter, 0 | 1) => true,
-            // IESlot.IEFurnaceSFuelSlot：AbstractFurnaceBlockEntity.isFuel 或者桶
-            (Mb::AlloySmelter, 2) => sim::rules::rules().fuel(id) > 0 || sim::item::name(id) == "bucket",
-            (Mb::Squeezer | Mb::Fermenter, 0..=7) => true,
-            (Mb::Squeezer | Mb::Fermenter, 9) => container(id),
-            (Mb::Refinery, 0) => true,
-            // MixerMenu.canInsert：正在配的格子不让动
-            (Mb::Mixer, 0..=7) => !self.progress.iter().any(|p| p.0 == k),
-            (Mb::Refinery, 1) => container(id),
-            // IESlot.ArcInput / ArcAdditive / ArcElectrode
-            (Mb::ArcFurnace, 0..=11) => sim::tech::recipe::arc_input_ok(&s),
-            (Mb::ArcFurnace, 12..=15) => sim::tech::recipe::arc_additive_ok(&s),
-            (Mb::ArcFurnace, 23..=25) => sim::item::name(id) == "graphite_electrode",
-            (Mb::Assembler, 0..=17) => true,
-            // IESlot.ModWorkbench：蓝图（会改的工具、可调的工具咱们没有）；原料格什么都行，产物格不能放
-            (Mb::Workbench, 0) => sim::item::name(id) == "blueprint",
-            (Mb::Workbench, 1..=6) => true,
-            // IESlot.AutoBlueprint
-            (Mb::AutoWorkbench, 0) => sim::item::name(id) == "blueprint",
-            (Mb::AutoWorkbench, 1..=16) => true,
-            (Mb::ChunkLoader, 0) => sim::tech::chunkloader::is_paper(&s),
-            (Mb::Crate, _) => sim::tech::crates::allowed(&s),
-            (Mb::Toolbox, _) => sim::tech::toolbox::can_insert(&s, k),
-            (Mb::CraftTable, _) => k < sim::tech::craftingtable::OUT,
-            (Mb::Sorter, 0..48) => true,
-            // 过滤格什么都记；缓冲格（界面里是普通 ItemStackHandler）什么都能放
-            (Mb::Batcher, 0..18) => true,
-            // IESlot.LogicCircuit；IESlot.Tagged（circuits/pcb、logic、solder）
-            (Mb::LogicUnit, _) | (Mb::CircuitTable, 3) => sim::item::name(id) == "logic_circuit",
-            (Mb::CircuitTable, 0) => sim::item::name(id) == "circuit_board",
-            (Mb::CircuitTable, 1) => sim::item::name(id) == "electron_tube",
-            (Mb::CircuitTable, 2) => sim::tech::logic::is_solder(&s),
-            // ClocheMenu：土和种子要凑得成配方；肥料格只放肥料；产物格不能放
-            (Mb::Cloche, 0) => sim::tech::cloche::valid_combination(self.cloche_items[1], Some(s)),
-            (Mb::Cloche, 1) => sim::tech::cloche::valid_combination(Some(s), self.cloche_items[0]),
-            (Mb::Cloche, 2) => sim::tech::cloche::fertilizer(&s) > 0.0,
-            // ShelfSlot.mayPlace：那一面、有箱子
-            (Mb::Shelf, _) => k / 27 < 8 && (k / 27 >= 4) == self.backside && self.crates[k / 27].is_some() && sim::tech::crates::allowed(&s),
-            _ => false,
-        }
-    }
-
-    /// Slot.getMaxStackSize：电极格只放一根。
-    pub fn slot_max(&self, k: usize) -> Option<u8> {
-        (self.mb == Mb::ArcFurnace && (23..=25).contains(&k) || matches!(self.mb, Mb::Workbench | Mb::AutoWorkbench) && k == 0 || self.bp_out(k).is_some() || self.mb == Mb::LogicUnit || self.mb == Mb::CircuitTable && k == 3 || self.mb == Mb::Cloche && k < 2).then_some(1)
-    }
-
-    /// 幽灵格：装配机的配方格。
-    pub fn ghost(&self, k: usize) -> bool {
-        self.mb == Mb::Assembler && (21..48).contains(&k) || self.mb == Mb::Sorter && k < 48 || self.mb == Mb::Batcher && k < 9 || self.bp_out(k).is_some()
-    }
-
-    /// 工程师工作台的蓝图产物格：第几个（IESlot.BlueprintOutput；拿走才扣料，归 sim 管）。
-    pub fn bp_out(&self, k: usize) -> Option<usize> {
-        if self.mb == Mb::CircuitTable {
-            return (k == sim::tech::logic::TABLE_OUT).then_some(0);
-        }
-        if self.mb == Mb::CraftTable {
-            return (k == sim::tech::craftingtable::OUT).then_some(0);
-        }
-        (self.mb == Mb::Workbench && k >= wb::OUT0 && k - wb::OUT0 < self.bp.len()).then(|| k - wb::OUT0)
-    }
-
     /// 电弧炉原料格：名字后面接灰色的进度（" #00%"）。
     pub fn slot_suffix(&self, k: usize) -> Option<String> {
         if self.mb != Mb::ArcFurnace {
@@ -426,15 +347,6 @@ impl IeGui {
             self.hover_row = row;
         }
         self.hover_btn = self.mb == Mb::ArcFurnace && !self.carrying && inside([10.0, 10.0, 16.0, 16.0], [x, y]);
-    }
-
-    /// Shift 点背包里的东西：按顺序找第一个放得进的格子（IEContainerMenu.quickMoveStack）。
-    pub fn goes(&self, id: BlockId) -> Option<(usize, usize)> {
-        // IEContainerMenu.quickMoveStack：moveItemStackToWithMayPlace(0, ownSlotCount)，逐格看能不能放
-        let l = self.layout().2;
-        // 幽灵格不收（ItemBatcherMenu 只往缓冲格送、分拣器什么都不送）
-        let first = l.iter().position(|(r, _, _)| matches!(r, SlotRef::Box(k) if !self.ghost(*k) && self.may_place(*k, id)))?;
-        Some((first, l.len()))
     }
 
     pub fn sync(&mut self, e: &Edits) {
@@ -1532,11 +1444,6 @@ impl IeGui {
 }
 
 static START: OnceLock<Instant> = OnceLock::new();
-
-/// 能装液体的物品（有 FluidHandler.ITEM 的）：桶。
-fn container(id: BlockId) -> bool {
-    sim::item::name(id) == "bucket" || fluid::bucket_fluid(id).is_some()
-}
 
 /// 液体的名字（FluidType.getDescriptionId）。
 pub fn fluid_title(g: &Gui, f: u16) -> String {

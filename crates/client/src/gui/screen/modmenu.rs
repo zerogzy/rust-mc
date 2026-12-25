@@ -5,13 +5,11 @@ use super::{Screen, SlotRef};
 use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
 use crate::gui::modgfx::ModGfx;
-use crate::inventory::max_stack;
 use glam::IVec3;
 use modapi::client::GuiGraphics;
 use modapi::client::menu::{MenuScreen, MenuScreens};
-use sim::item::Stack;
 use sim::level::Level;
-use sim::menu::{MenuKey, MenuSlot, MenuType, MenuTypes, SlotAt};
+use sim::menu::{MenuKey, MenuType, MenuTypes, SlotAt};
 use sim::uses::Menu;
 use world::BlockId;
 
@@ -52,26 +50,6 @@ impl ModMenu {
         (self.look.size.0 as f32, self.look.size.1 as f32, slots)
     }
 
-    /// 容器第 `k` 格的规则：菜单里第一个指向它的格子。
-    fn rule(&self, k: usize) -> Option<&MenuSlot> {
-        self.ty.slots.iter().find(|s| s.at == SlotAt::Container(k as u8))
-    }
-
-    /// 容器第 `k` 格收不收（`Slot.mayPlace`）。`len` 是方块实体的格子数，菜单多写的格子什么也不收（收了就丢了）。
-    pub(super) fn may_place(&self, k: usize, id: BlockId, len: usize) -> bool {
-        k < len && self.rule(k).and_then(|s| s.may_place).is_none_or(|f| f(&Stack::new(id, 1)))
-    }
-
-    /// 容器第 `k` 格最多几个（`Slot.getMaxStackSize(ItemStack)`：格子的上限和物品的上限取小的）。
-    pub(super) fn max(&self, k: usize, id: BlockId) -> u8 {
-        self.rule(k).and_then(|s| s.max).map_or(max_stack(id), |m| m.min(max_stack(id)))
-    }
-
-    /// Shift 点第 `i` 个格子依次试哪几段（`quickMoveStack`）。
-    pub(super) fn quick_ranges(&self, i: usize, id: BlockId) -> Vec<(usize, usize, bool)> {
-        let n = self.ty.slots.len();
-        (self.ty.quick_move)(i, &Stack::new(id, 1)).into_iter().map(|m| (m.start.min(n), m.end.min(n), m.reverse)).filter(|m| m.0 < m.1).collect()
-    }
 }
 
 impl Screen {
@@ -91,7 +69,7 @@ impl Screen {
 
     /// 模组菜单的标题：方块实体的自定义名字，没有就是类型的翻译键。
     pub(crate) fn mod_menu_title(&self, gui: &Gui) -> String {
-        match self.title {
+        match self.c.title {
             0 => self.mod_title().map_or_else(String::new, |k| gui.tr(k)),
             t => sim::item::title_text(t).to_string(),
         }

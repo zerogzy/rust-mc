@@ -19,6 +19,7 @@ use super::canvas::Canvas;
 use super::menu::edit::{Edit, Reply};
 use super::screen::{Screen, Station, Tab, stack_lines, tooltip};
 use crate::inventory::{Inventory, Slot, Stack};
+use ::game::menu::{Port, UiAct};
 use recipes::{Place, Role, table};
 use search::{Name, Query};
 use view::View;
@@ -501,25 +502,25 @@ impl Jei {
         hit.is_some()
     }
 
-    pub fn mouse_up(&mut self, inv: &mut Inventory, c: &Ctx, button: u8) -> bool {
+    pub fn mouse_up(&mut self, p: &mut Port, c: &Ctx, button: u8) -> bool {
         let Some((h, b)) = self.press.take() else { return self.open() };
         if b == button && self.hit(c.mouse) == Some(h) {
-            self.act(inv, h, b, c);
+            self.act(p, h, b, c);
         }
         true
     }
 
-    fn act(&mut self, inv: &mut Inventory, h: Hit, button: u8, c: &Ctx) {
+    fn act(&mut self, p: &mut Port, h: Hit, button: u8, c: &Ctx) {
         let panel = matches!(h, Hit::Item(..) | Hit::Blank) && !self.open();
-        if self.cheating() && panel && inv.carried.is_some_and(|a| self.stack_of(h).is_none_or(|(b, _)| !a.same(&b))) {
-            inv.carried = None; // 点在列表上 = 删掉手上的
+        if self.cheating() && panel && p.inv().carried.is_some_and(|a| self.stack_of(h).is_none_or(|(b, _)| !a.same(&b))) {
+            p.ui(UiAct::CreativeCarried(None)); // 点在列表上 = 删掉手上的
             return;
         }
         if let Some((s, recipe)) = self.stack_of(h) {
             if self.cheating() && recipe.is_none() && matches!(h, Hit::Item(..)) {
                 let full = button == 2 || button == 0 && c.shift;
-                let n = inv.carried.map_or(0, |c| c.count);
-                inv.carried = s.with(if full { s.max() } else { (n + 1).min(s.max()) });
+                let n = p.inv().carried.map_or(0, |c| c.count);
+                p.ui(UiAct::CreativeCarried(s.with(if full { s.max() } else { (n + 1).min(s.max()) })));
                 return;
             }
             match button {
@@ -826,7 +827,7 @@ mod tests {
                 let c = ctx($m, None);
                 j.layout(&mut g, &sc, &inv);
                 assert!(j.mouse_down(&mut g, &c, $b));
-                assert!(j.mouse_up(&mut inv, &c, $b));
+                assert!(crate::testkit::with_mode(j.creative, &mut sc, &mut inv, &mut sim::level::Level::new(1), |_, port| j.mouse_up(port, &c, $b)));
                 j.layout(&mut g, &sc, &inv);
             }};
         }
@@ -844,7 +845,7 @@ mod tests {
         click!(m, 0);
         assert!(!j.open());
         let Some(Do::Place(p, max)) = j.out.drain(..).find(|d| matches!(d, Do::Place(..))) else { panic!() };
-        sc.jei_place(&mut inv, p, max, false);
+        crate::testkit::with_inv(&mut sc, &mut inv, |sc, port| sc.jei_place(port, p, max));
         assert!(inv.craft[..4].iter().all(|s| s.is_some_and(|s| s.count == 1)) && inv.items[0].unwrap().count == 5);
         // 背包里悬停按 U 看用途，按 A 收藏，退格回去
         assert!(j.key(KeyCode::KeyU, None, &ctx((240.0, 200.0), inv.items[0]), false, none));

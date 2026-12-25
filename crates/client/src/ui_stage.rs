@@ -131,7 +131,8 @@ impl Stage {
         let hooks = self.hooks.clone();
         if let Some(sc) = self.container.as_mut() {
             let (x, y) = self.g.mouse;
-            dispatch(ClientContent::of(&hooks), sc, &mut self.g, &mut self.inv, x, y, self.mods.shift, false, m);
+            let (g, shift) = (&mut self.g, self.mods.shift);
+            crate::testkit::with_inv(sc, &mut self.inv, |sc, port| dispatch(ClientContent::of(&hooks), sc, g, port, x, y, shift, m));
         }
     }
 

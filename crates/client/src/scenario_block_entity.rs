@@ -25,7 +25,7 @@ use crate::gui::screen::Screen;
 use crate::inventory::Inventory;
 use crate::save::testkit::{self, put, temp_root};
 use crate::save::{self, LevelData, PlayerData, WorldData};
-use crate::testkit::with_test_mods;
+use crate::testkit::{with_port, with_test_mods};
 use glam::{DVec3, IVec3};
 use modtest::{Game, RulesDir, TEST_A, stack};
 use sim::item::{Slot, Stack};
@@ -141,12 +141,13 @@ fn find(sc: &Screen, inv: &Inventory, want: Stack) -> Option<(f32, f32)> {
     (lo.0 <= hi.0).then(|| ((lo.0 + hi.0) / 2.0, (lo.1 + hi.1) / 2.0))
 }
 
-/// 左键点一下 (x, y)（按下、松开），然后像 main.rs 那样 `update` 再把界面里的东西写回方块实体。
-fn click(sc: &mut Screen, g: &mut Gui, inv: &mut Inventory, lv: &mut Level, block: world::BlockId, (x, y): (f32, f32)) {
-    sc.mouse_down(g, inv, x, y, 0, false, false);
-    sc.mouse_up(g, inv, x, y, 0, false);
-    sc.update(g, inv);
-    sc.store(lv, block);
+/// 左键点一下 (x, y)（按下、松开），然后像 main.rs 那样 `update`。
+fn click(sc: &mut Screen, g: &mut Gui, inv: &mut Inventory, lv: &mut Level, (x, y): (f32, f32)) {
+    with_port(sc, inv, lv, |sc, port| {
+        sc.mouse_down(g, port, x, y, 0, false);
+        sc.mouse_up(g, port, x, y, 0, false);
+        sc.update(g, port);
+    });
 }
 
 /// 物品栏里（连同鼠标拿着的、合成格）一共有几个 `name`。
@@ -322,7 +323,6 @@ fn 放进去的东西在方块实体里() {
     with_test_mods(concat!(module_path!(), "::放进去的东西在方块实体里"), || {
         let (mut g, _rules) = game();
         place(&mut g, "rmc_test_a:crate", P0);
-        let block = g.world.block(P0);
         let mut inv = Inventory::default();
         let cobble = stack("minecraft:cobblestone", 5);
         inv.items[0] = Some(cobble);
@@ -338,14 +338,13 @@ fn 放进去的东西在方块实体里() {
         let slot0 = (hot.0, hot.1 - (3.0 * 18.0 + 13.0 + 58.0));
         assert_eq!(sc.under(&inv, slot0.0, slot0.1), None, "前提：第 1 排第 1 格是空的");
 
-        click(&mut sc, &mut gui, &mut inv, &mut g.lv, block, hot);
+        click(&mut sc, &mut gui, &mut inv, &mut g.lv, hot);
         assert_eq!(key(inv.carried), want(("minecraft:cobblestone", 5, 0)), "点快捷栏后鼠标上应拿着 5 个圆石");
-        click(&mut sc, &mut gui, &mut inv, &mut g.lv, block, slot0);
+        click(&mut sc, &mut gui, &mut inv, &mut g.lv, slot0);
         assert_eq!(key(sc.under(&inv, slot0.0, slot0.1)), want(("minecraft:cobblestone", 5, 0)), "界面上第 1 排第 1 格应是 5 个圆石");
 
         // 关上界面
-        sc.close(&mut inv);
-        sc.store(&mut g.lv, block);
+        with_port(&mut sc, &mut inv, &mut g.lv, |sc, port| sc.close(port));
 
         let be = g.lv.entities.get(&P0).expect("(0,64,0) 应还有方块实体");
         assert_eq!(key(be.items[0]), want(("minecraft:cobblestone", 5, 0)), "方块实体格子 0");

@@ -1,6 +1,6 @@
 //! 柜台试玩（`--ui-test item-be-play:<place|open|dig>`，openspec 变更 mod-item-blockentity 任务 5.4）：创造模式拿着
 //! `mcwfurnitures:oak_drawer_counter`，走玩家真实的放置、右键（`Act::Use` 同一次里按下松开），界面开着时按住 Shift 左键点
-//! 物品栏里的圆石（`Screen::mouse_down` / `mouse_up`，之后和 `screen_input` 一样 `update`、`store`）。
+//! 物品栏里的圆石（`Screen::mouse_down` / `mouse_up`，之后和 `screen_input` 一样 `update`）。
 //! - `place`：站在南边面朝北放下，退到南边 6 格外截图（看朝向，日志打 facing）。
 //! - `open`：放下、右键打开、放进 5 个圆石，界面开着截图（应是 3 排的家具界面，圆石在第一格）。
 //! - `dig`：再关上界面（`close_screen`，和按 E 同一条路），换生存模式拿铁斧挖掉，等掉落物落地后截图。
@@ -13,7 +13,8 @@
 //! 每一步打印做了什么；做完打印柜台这一格的方块、方块实体里的东西和地上的掉落物。出过错（缺物品、没打开界面、
 //! 挖不掉、步骤名不认得）时配 `--out` 截完图以退出码 1 退出。
 
-use crate::{Act, App, GameMode, WorldEdit, interact, menu_block};
+use crate::{Act, App, GameMode, WorldEdit};
+use ::game::menu::Port;
 use glam::{DVec3, IVec3};
 
 /// 柜台放在哪一格。
@@ -207,7 +208,7 @@ impl App {
                     }
                 }
                 Step::Put(q) => {
-                    if !self.shift_click_cobblestone(q) {
+                    if !self.shift_click_cobblestone() {
                         eprintln!("柜台试玩：界面里找不到物品栏的圆石");
                         p.errors += 1;
                     }
@@ -260,23 +261,24 @@ impl App {
         }
     }
 
-    /// 界面开着时按住 Shift 左键点物品栏里的圆石（逐像素找它的格子），之后和 `screen_input` 一样 `update`、`store`、
-    /// 通知方块实体改了。找不到圆石返回 false。
-    fn shift_click_cobblestone(&mut self, at: IVec3) -> bool {
+    /// 界面开着时按住 Shift 左键点物品栏里的圆石（逐像素找它的格子），之后和 `screen_input` 一样 `update`。
+    /// 找不到圆石返回 false。
+    fn shift_click_cobblestone(&mut self) -> bool {
         let Some(g) = self.gui.as_mut() else { return false };
         let Some(mut sc) = g.screen.take() else { return false };
         let Some(want) = sim::item::Stack::named("cobblestone", 5) else {
             g.screen = Some(sc);
             return false;
         };
-        let inv = &mut self.camera.game.inv;
+        let mut world = WorldEdit(&mut self.streamer, &self.lod);
+        let mut port = Port::new(&mut self.camera.game, &mut world);
         let (w, h) = g.size;
         let (mut lo, mut hi) = ((f32::MAX, f32::MAX), (f32::MIN, f32::MIN));
         let mut y = 0.0;
         while y < h {
             let mut x = 0.0;
             while x < w {
-                if sc.under(inv, x, y) == Some(want) {
+                if sc.under(port.inv(), x, y) == Some(want) {
                     lo = (lo.0.min(x), lo.1.min(y));
                     hi = (hi.0.max(x), hi.1.max(y));
                 }
@@ -287,15 +289,10 @@ impl App {
         let found = lo.0 <= hi.0;
         if found {
             let (x, y) = ((lo.0 + hi.0) / 2.0, (lo.1 + hi.1) / 2.0);
-            let block = menu_block(&crate::WorldView(&self.streamer), at);
             g.mouse = (x, y);
-            sc.mouse_down(g, inv, x, y, 0, true, false);
-            sc.mouse_up(g, inv, x, y, 0, true);
-            sc.update(g, inv);
-            let changed = sc.store(&mut self.camera.game.lv, block);
-            if !changed.is_empty() {
-                interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| changed.iter().for_each(|&p| e.inventory_changed(p)));
-            }
+            sc.mouse_down(g, &mut port, x, y, 0, true);
+            sc.mouse_up(g, &mut port, x, y, 0, true);
+            sc.update(g, &mut port);
         }
         g.screen = Some(sc);
         found

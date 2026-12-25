@@ -12,6 +12,7 @@ use crate::gui::screen::{Action, Screen, SlotKey, SlotRef, Tab};
 use crate::guns::ui::{In, Out};
 use crate::interact::{EditWorld, edit};
 use crate::testkit::Flat;
+use ::game::menu::{Port, UiAct};
 use glam::{DVec3, IVec3};
 use sim::Blocks;
 use sim::item::{Slot, Stack};
@@ -69,6 +70,7 @@ impl Table {
         let mode = if creative { GameMode::Creative } else { GameMode::Survival };
         let mut g = Game::new(DVec3::new(0.5, 64.0, 0.5), mode);
         g.inv = Default::default();
+        g.guns = crate::curio::gun_fits;
         let mut gui = Gui::new(None, None, "zh_cn");
         gui.size = GUI;
         Self { g, w: Flat::default(), gui, out: Vec::new(), sounds: Vec::new(), seen: Seen::default(), creative }
@@ -103,73 +105,32 @@ impl Table {
     }
 
     /// 界面处理一次输入，照 `App::screen_input` 的次序。
-    fn screen(&mut self, sc: &mut Screen, f: impl FnOnce(&mut Screen, &mut Gui, &mut crate::inventory::Inventory)) {
-        let block = sc.menu.map_or(world::AIR, |m| self.w.block(m.pos().x, m.pos().y, m.pos().z));
-        if sc.menu.is_some() {
-            sc.load(&self.g.lv, block);
-        }
-        if let Some(p) = &mut sc.panel {
-            let inv = &self.g.inv;
-            edit(&mut self.w, &mut self.g.lv, |e| p.sync(e, inv));
-        }
-        sc.update(&self.gui, &self.g.inv);
-        f(sc, &mut self.gui, &mut self.g.inv);
-        sc.update(&self.gui, &self.g.inv);
-        self.store(sc, block);
+    fn screen(&mut self, sc: &mut Screen, f: impl FnOnce(&mut Screen, &mut Gui, &mut Port)) {
+        // 缺的方块实体在打开界面时建（`Game::open_menu`）；旧代码是第一次输入时建，照它的时候
+        self.g.menu.ensure(&mut self.g.lv, self.g.menu.state);
+        let mut port = Port::new(&mut self.g, &mut self.w);
+        sc.update(&self.gui, &mut port);
+        f(sc, &mut self.gui, &mut port);
+        sc.update(&self.gui, &mut port);
         self.actions(sc);
     }
 
-    fn store(&mut self, sc: &Screen, block: BlockId) {
-        if sc.menu.is_some() {
-            let changed = sc.store(&mut self.g.lv, block);
-            edit(&mut self.w, &mut self.g.lv, |e| changed.iter().for_each(|&p| e.inventory_changed(p)));
-        }
-    }
-
     fn actions(&mut self, sc: &mut Screen) {
-        for a in std::mem::take(&mut sc.actions) {
-            let again = matches!(a, Action::HotMerge(_) | Action::Toolbox(_) | Action::Lunch(_));
-            let g = &mut self.g;
-            match a {
-                Action::Home(d) => {
-                    let (inv, at) = (&mut g.inv, g.player.pos);
-                    let _ = edit(&mut self.w, &mut g.lv, |e| game::ui::home_do(d, e, inv, at, "", &mut None));
+        while !sc.actions.is_empty() {
+            for a in std::mem::take(&mut sc.actions) {
+                match a {
+                    Action::Home(d) => sc.ui(&mut Port::new(&mut self.g, &mut self.w), UiAct::Home(d)),
+                    Action::Click => self.sounds.push("click".into()),
+                    Action::Sound { name, .. } => self.sounds.push(name.into()),
+                    Action::Say(_) => {}
                 }
-                Action::Throw(s) => {
-                    crate::hooks::toss(&mut g.drops, &mut g.lv, &self.w, &g.player, &g.inv, s);
-                }
-                Action::Click => self.sounds.push("click".into()),
-                Action::Sound(n) => self.sounds.push(n.into()),
-                Action::Forged(p) => {
-                    let creative = self.creative;
-                    edit(&mut self.w, &mut g.lv, |e| e.wear_anvil(p, creative));
-                }
-                Action::HotMerge(r) => sc.hot_merge(&mut g.inv, &mut g.lv, r),
-                Action::Toolbox(r) => {
-                    if sc.toolbox_add(&mut g.inv, &mut g.lv, r) {
-                        self.sounds.push("item.bundle.insert".into());
-                    }
-                }
-                Action::Lunch(r) => {
-                    sc.lunch(&mut g.inv, &mut g.lv, r);
-                    for a in std::mem::take(&mut sc.actions) {
-                        if let Action::Sound(n) = a {
-                            self.sounds.push(n.into());
-                        }
-                    }
-                }
-            }
-            if again && let Some(p) = sc.menu.map(|m| m.pos()) {
-                let block = self.w.block(p.x, p.y, p.z);
-                self.store(sc, block);
             }
         }
     }
 
     /// 按下、松开，是两次输入。
     fn click(&mut self, sc: &mut Screen, x: f32, y: f32, b: u8, shift: bool) {
-        let creative = self.creative;
-        self.screen(sc, |sc, g, inv| sc.mouse_down(g, inv, x, y, b, shift, creative));
+        self.screen(sc, |sc, g, inv| sc.mouse_down(g, inv, x, y, b, shift));
         self.screen(sc, |sc, g, inv| sc.mouse_up(g, inv, x, y, b, shift));
     }
 
@@ -197,7 +158,7 @@ impl Table {
                 0..=44 => self.click(sc, x, y, b, shift),
                 45..=56 => {
                     let way: Vec<_> = (0..2 + d.below(5)).map(|_| spot(d, sc)).collect();
-                    self.screen(sc, |sc, g, inv| sc.mouse_down(g, inv, x, y, b, shift, creative));
+                    self.screen(sc, |sc, g, inv| sc.mouse_down(g, inv, x, y, b, shift));
                     for &(x, y) in &way {
                         self.screen(sc, |sc, _, inv| sc.mouse_move(inv, x, y, shift));
                     }
@@ -234,14 +195,14 @@ impl Table {
                                 self.g.inv.items[9 + k] = Stack::new(ids[d.below(ids.len())], 1).with(1 + d.below(16) as u8);
                             }
                         }
-                        self.screen(sc, |sc, _, inv| sc.jei_place(inv, p, shift, creative));
+                        self.screen(sc, |sc, _, inv| sc.jei_place(inv, p, shift));
                     }
                 }
-                85..=87 => self.screen(sc, |sc, _, inv| {
-                    sc.wheel(inv, x, y, if shift { 1.0 } else { -1.0 });
+                85..=87 => self.screen(sc, |sc, _, _| {
+                    sc.wheel(x, y, if shift { 1.0 } else { -1.0 });
                 }),
                 88..=90 => self.screen(sc, |sc, _, inv| {
-                    sc.again(inv, shift, creative);
+                    sc.again(inv, shift);
                 }),
                 91..=93 => {
                     let t = ["铁", "a", "盒子"][d.below(3)];
@@ -268,7 +229,7 @@ impl Table {
             self.log(&format!("{name} {n} {what} {x},{y} {b} {shift}"), &format!("指着 {shown:?} 结果 {result:?}"));
         }
         crate::kgrack::CAPS.store(false, std::sync::atomic::Ordering::Relaxed);
-        sc.close(&mut self.g.inv);
+        sc.close(&mut Port::new(&mut self.g, &mut self.w));
         self.actions(sc);
         self.log(&format!("{name} 关"), "");
         self.seen.entity += (self.g.lv.entities.get(&AT) != before.as_ref()) as u32;
@@ -349,6 +310,7 @@ fn blocks(pool: &[BlockId]) -> (Vec<String>, Seen, Vec<String>) {
         }
         let books = [[d.chance(30), false]; 4];
         let Some(mut sc) = Screen::try_block(m, id, &t.g.lv, GUI, &books) else { continue };
+        t.g.menu = sc.c.clone();
         if !matches!(m, Menu::Chest(..) | Menu::Ender(_) | Menu::Furnace(_) | Menu::Craft(_) | Menu::Cutter(_) | Menu::Hopper(_) | Menu::Dispenser(_) | Menu::Crafter(_) | Menu::Anvil(_) | Menu::Cage(_) | Menu::Device(_) | Menu::Mod(..)) {
             continue;
         }
@@ -364,6 +326,7 @@ fn own(creative: bool, pool: &[BlockId]) -> (Vec<String>, Seen) {
     let mut d = Dice(if creative { 7003 } else { 7002 });
     for k in 0..12 {
         let mut sc = Screen::open(creative, Tab::Inventory, GUI, &[[k % 3 == 0, false]; 4]);
+        t.g.menu = sc.c.clone();
         t.play(&mut d, &mut sc, "own", 120, pool);
     }
     finish(t, if creative { "creative" } else { "own" })
@@ -389,17 +352,17 @@ fn packs() -> (Vec<String>, Seen) {
         for k in 0..slots {
             t.g.lv.backpacks[pack].upgrades[k] = Some(Stack::new(cards[d.below(cards.len())], 1));
         }
-        backpack::tabs::prepare(&mut t.g.lv, pack);
+        t.g.open_pack(Where::Main(0));
         t.g.lv.backpacks[pack].tab = (round % (slots + 1)) as u8;
-        let mut scr = backpack::screen::Screen::new(Where::Main(0), pack, s.id, "包".into(), false, &t.g.lv);
+        let mut scr = backpack::screen::Screen::new(Where::Main(0), pack, "包".into(), false, &t.g.lv);
         for n in 0..260 {
             if n % 6 == 0 {
                 t.feed(&mut d, &pool);
             }
             let mut out = Vec::new();
-            scr.frame(&t.g.inv, &mut t.g.lv, &mut out);
+            scr.frame(&mut Port::new(&mut t.g, &mut t.w), &mut out);
             let (b, shift) = (d.button() as u16, d.chance(30));
-            let mut to = |d: &mut Dice| {
+            let to = |d: &mut Dice| {
                 // 九成点在界面附近
                 let far = d.chance(4);
                 let (l, u, w, h) = if far { (0.0, 0.0, 427.0, 240.0) } else { (scr.left - 24.0, scr.top, scr.w + 110.0, scr.h) };
@@ -407,11 +370,11 @@ fn packs() -> (Vec<String>, Seen) {
             };
             let from = to(&mut d);
             let way: Vec<_> = (0..1 + d.below(5)).map(|_| to(&mut d)).collect();
-            let g = &mut t.g;
+            let mut port = Port::new(&mut t.g, &mut t.w);
             t.gui.shift = shift;
             let mut send = |gui: &mut Gui, at: (f32, f32), e: In, out: &mut Vec<Out>| {
                 gui.mouse = at;
-                scr.input(gui, &mut g.inv, &mut g.lv, e, &mut || None, out);
+                scr.input(gui, &mut port, e, &mut || None, out);
             };
             let what = d.below(100);
             match what {
@@ -441,30 +404,19 @@ fn packs() -> (Vec<String>, Seen) {
                         _ => SlotKey::Drop,
                     };
                     t.gui.mouse = from;
-                    scr.key_slot(&t.gui, &mut t.g.lv, &mut t.g.inv, key, shift, &mut out);
+                    scr.key_slot(&t.gui, &mut Port::new(&mut t.g, &mut t.w), key, shift, &mut out);
                 }
             }
-            let g = &mut t.g;
             for o in out {
-                match o {
-                    Out::Sound(n) => t.sounds.push(n.into()),
-                    Out::Throw(s) => {
-                        crate::hooks::toss(&mut g.drops, &mut g.lv, &t.w, &g.player, &g.inv, s);
-                    }
-                    _ => {}
+                if let Out::Sound(n) = o {
+                    t.sounds.push(n.into());
                 }
             }
             let more = format!("背包 {:?} 升级 {:?}", t.g.lv.backpacks, t.g.lv.upgrades);
             t.log(&format!("{name} {round} {n} {what} {from:?} {b} {shift}"), &more);
         }
         let mut out = Vec::new();
-        scr.close(&mut t.g.lv, &mut t.g.inv, &mut out);
-        for o in out {
-            if let Out::Throw(s) = o {
-                let g = &mut t.g;
-                crate::hooks::toss(&mut g.drops, &mut g.lv, &t.w, &g.player, &g.inv, s);
-            }
-        }
+        scr.close(&mut Port::new(&mut t.g, &mut t.w), &mut out);
         let more = format!("背包 {:?} 升级 {:?}", t.g.lv.backpacks, t.g.lv.upgrades);
         t.log("关", &more);
     }
@@ -475,6 +427,38 @@ fn same(a: &[String], b: &[String], what: &str) {
     assert_eq!(a.len(), b.len(), "{what}：两遍步数不一样");
     for (x, y) in a.iter().zip(b) {
         assert_eq!(x, y, "{what}：两遍不一样");
+    }
+}
+
+// game-authority / 界面代码不直接改背包和世界 / 同一串按键结果相同
+// 界面摆的格子和权威一侧的编号一一对得上，不然点的是这格、动的是那格
+#[test]
+fn 每种方块界面两边格子顺序相同() {
+    let mut t = Table::new(false);
+    let mut seen = 0;
+    for b in &reg().blocks {
+        let Some(id) = reg().default_of(b.name) else { continue };
+        t.put(id);
+        let big = sim::level::kind(id) == sim::level::Kind::IeMultiblock;
+        let Some(m) = (if big { Some(Menu::Device(AT)) } else { t.open() }) else { continue };
+        if matches!(m, Menu::Pack(_)) || m.pos() != AT {
+            continue;
+        }
+        let Some(mut sc) = Screen::try_block(m, id, &t.g.lv, GUI, &[[false; 2]; 4]) else { continue };
+        t.g.menu = sc.c.clone();
+        sc.update(&t.gui, &mut Port::new(&mut t.g, &mut t.w));
+        assert_eq!(sc.test_slots(), sc.c.slots, "{}", b.name);
+        seen += 1;
+    }
+    assert!(seen > 100, "前提：应开到很多种界面，只有 {seen}");
+    for worn in [false, true] {
+        let mut sc = Screen::open(false, Tab::Inventory, GUI, &[[false; 2]; 4]);
+        t.g.open_own();
+        if worn {
+            sc.wear(true);
+        }
+        sc.update(&t.gui, &mut Port::new(&mut t.g, &mut t.w));
+        assert_eq!(sc.test_slots(), sc.c.slots, "自己的物品栏，饰品栏开着 = {worn}");
     }
 }
 
@@ -525,9 +509,11 @@ fn bags() -> (Vec<String>, Seen, u32) {
         t.put(reg().default_of(name).unwrap());
         let m = t.open().unwrap_or_else(|| panic!("{name} 应打得开"));
         let mut sc = Screen::try_block(m, t.w.block(0, 64, 2), &t.g.lv, GUI, &[[false; 2]; 4]).unwrap();
+        t.g.menu = sc.c.clone();
         t.play(&mut d, &mut sc, name, 1000, &small);
     }
     let mut sc = Screen::open(false, Tab::Inventory, GUI, &[[false; 2]; 4]);
+    t.g.menu = sc.c.clone();
     t.play(&mut d, &mut sc, "own", 1000, &small);
     packed += t.g.lv.packs.len() as u32;
     let (out, seen) = finish(t, "bags");

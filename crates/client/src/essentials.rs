@@ -162,6 +162,7 @@ impl crate::App {
     fn open_here(&mut self, m: sim::uses::Menu, block: &str, label: Option<String>) {
         let Some(g) = self.gui.as_mut() else { return };
         let Some(id) = world::id_of(block) else { return };
+        self.camera.game.open_menu(m, id, &mut crate::WorldEdit(&mut self.streamer, &self.lod));
         let mut s = crate::gui::screen::Screen::block(m, id, &self.camera.game.lv, g.size, &self.options.recipe_book);
         if let Some(l) = label {
             s.trash(l);
@@ -463,7 +464,7 @@ impl crate::App {
 }
 
 /// 随身界面用的位置（不是真方块：不检查距离，关掉时东西不往方块里存）。
-pub const HERE: IVec3 = IVec3::new(i32::MIN, i32::MIN, i32::MIN);
+pub use ::game::menu::HERE;
 
 const GRAY_LIST: u32 = crate::gui::chat::GRAY;
 

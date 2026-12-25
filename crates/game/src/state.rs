@@ -74,6 +74,18 @@ pub struct Game {
     pub cmd: crate::cmd::State,
     /// 等本地一侧取走的提示。
     pub out: Vec<Out>,
+    /// 开着的容器；没开方块时是自己的物品栏（openspec 变更 menu-actions D1）。
+    pub menu: crate::menu::Container,
+    /// 上一个容器的编号（ServerPlayer.nextContainerCounter：1..=100 循环）。
+    pub menu_id: i32,
+    /// 开着的背包界面。
+    pub pack: Option<crate::menu::pack::PackMenu>,
+    /// 等界面取走的声音、虚影、提示。
+    pub ui_out: Vec<crate::menu::UiOut>,
+    /// 玩家的名字（寄包裹时写在上面）。
+    pub who: String,
+    /// 枪能不能放腰带，由本地一侧给（枪的数据还在那边）。
+    pub guns: crate::menu::GunFits,
 }
 
 impl Game {
@@ -107,6 +119,12 @@ impl Game {
             life: Default::default(),
             cmd: Default::default(),
             out: Vec::new(),
+            menu: crate::menu::Container::own(false, |_| None),
+            menu_id: 0,
+            pack: None,
+            ui_out: Vec::new(),
+            who: String::new(),
+            guns: |_| None,
         }
     }
 
