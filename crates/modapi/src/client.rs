@@ -416,6 +416,7 @@ pub struct ClientContent {
     gather_tooltip: Vec<TooltipHandler>,
     client_tick: Vec<TickHandler>,
     preset_editors: preset_editor::PresetEditors,
+    map_sources: map_source::MapSources,
 }
 
 impl Default for ClientContent {
@@ -433,6 +434,7 @@ impl Default for ClientContent {
             gather_tooltip: Vec::new(),
             client_tick: Vec::new(),
             preset_editors: Default::default(),
+            map_sources: Default::default(),
         }
     }
 }
@@ -479,6 +481,11 @@ impl ClientContent {
     /// 世界预设的选项（earth-mod design.md D4）。
     pub fn preset_editors(&self) -> &preset_editor::PresetEditors {
         &self.preset_editors
+    }
+
+    /// 地图的数据来源（earth-mod design.md D5）。
+    pub fn map_sources(&self) -> &map_source::MapSources {
+        &self.map_sources
     }
 
     /// 加一个按键；同名的已经有了返回 `Err`（报错含名字）。
@@ -619,6 +626,8 @@ pub trait ClientRegistrar {
     fn on_client_tick(&mut self, f: impl for<'a> Fn(&ClientTick<'a>) + Send + Sync + 'static);
     /// 世界预设自己的新建世界选项（照 `RegisterPresetEditorsEvent.register`）。
     fn register_preset_editor(&mut self, preset: world::Identifier, editor: impl preset_editor::PresetEditor + 'static);
+    /// 某种生成器的世界，地图的边界、经纬度、底图、地名从哪来（本项目自己的口子）。
+    fn register_map_source(&mut self, generator: world::Identifier, f: map_source::MapSourceFactory);
 }
 
 impl ClientRegistrar for Registrar<'_> {
@@ -668,6 +677,10 @@ impl ClientRegistrar for Registrar<'_> {
     fn register_preset_editor(&mut self, preset: world::Identifier, editor: impl preset_editor::PresetEditor + 'static) {
         self.ext::<ClientContent>().preset_editors.register(preset, Box::new(editor));
     }
+
+    fn register_map_source(&mut self, generator: world::Identifier, f: map_source::MapSourceFactory) {
+        self.ext::<ClientContent>().map_sources.register(generator, f);
+    }
 }
 
 /// 流体的画面（mod-fluids design.md D6）。
@@ -694,6 +707,8 @@ pub mod gui_layer;
 pub mod level_stage;
 /// 世界预设的新建世界选项（earth-mod design.md D4）。
 pub mod preset_editor;
+/// 地图的数据来源（earth-mod design.md D5）。
+pub mod map_source;
 
 #[cfg(test)]
 mod tests {

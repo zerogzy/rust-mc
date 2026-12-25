@@ -10,7 +10,6 @@ tracy = ["profile/tracy"]
 testmods = []
 
 [dependencies]
-image-webp = "0.2"
 gfx.workspace = true
 audio = { path = "../audio" }
 geo = { path = "../geo" }

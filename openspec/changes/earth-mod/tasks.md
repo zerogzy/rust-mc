@@ -14,9 +14,9 @@
 
 ## 2. 地图的数据来源
 
-- [ ] 2.1 `modapi::client::map_source`：`MapSource`、`register_map_source`。
-- [ ] 2.2 派子代理写场景测试 `mods/real_earth/tests/scenario_earth_map.rs`：「经纬度」；「找地名」「出处」要用地图界面，加在 `crates/client/src/scenario_earth_map.rs`。
-- [ ] 2.3 搬 `world.bin`、`places.tsv`（单独提交）；地图的边界、比例、底图、地名、出处、下载的先后改用数据来源（颜色图和树林颜色在 3.2）。验证：对应场景，`cargo test -p client --bins map::`。
+- [x] 2.1 `modapi::client::map_source`：`MapSource`、`register_map_source`。
+- [x] 2.2 派子代理写场景测试 `mods/real_earth/tests/scenario_earth_map.rs`：「经纬度」；「找地名」「出处」要用地图界面，加在 `crates/client/src/scenario_earth_map.rs`。
+- [x] 2.3 搬 `world.bin`、`places.tsv`（单独提交）；地图的边界、比例、底图、地名、出处、下载的先后改用数据来源（颜色图和树林颜色在 3.2）。验证：对应场景，`cargo test -p client --bins map::`。
 
 ## 3. 生成器的可选方法（等 `terrain-features` 合回）
 

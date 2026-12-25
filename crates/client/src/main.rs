@@ -162,6 +162,8 @@ mod scenario_world_generator;
 #[cfg(test)]
 mod scenario_earth_mod;
 #[cfg(test)]
+mod scenario_earth_map;
+#[cfg(test)]
 mod scenario_mod_fluids;
 #[cfg(test)]
 mod scenario_mod_recipes;

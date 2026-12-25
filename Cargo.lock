@@ -501,7 +501,6 @@ dependencies = [
  "geo",
  "gfx",
  "glam",
- "image-webp",
  "jobs",
  "jvmbridge",
  "modapi",
@@ -2942,6 +2941,7 @@ name = "real_earth"
 version = "0.1.0"
 dependencies = [
  "earth",
+ "image-webp",
  "modapi",
 ]
 

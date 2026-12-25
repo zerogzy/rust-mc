@@ -8,6 +8,7 @@
 //! 没有的数据返回 None，并且已经叫人去下了。
 
 use super::looks::{self, Face, Looks, linear};
+use modapi::client::map_source::MapSource;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
@@ -208,6 +209,8 @@ pub type Textures = [Arc<Vec<Vec<u8>>>; 2];
 
 pub struct Baker {
     pub terrain: Arc<Terrain>,
+    /// 世界的边界、经纬度、底图、地名；没有登记的是 None。
+    pub source: Option<Arc<dyn MapSource>>,
     textures: Textures,
     looks: Arc<OnceLock<Looks>>,
     edits: Mutex<Arc<Edits>>,
@@ -271,8 +274,11 @@ fn grade(c: [f32; 3]) -> [u8; 3] {
 }
 
 impl Baker {
-    pub fn new(terrain: Arc<Terrain>, textures: Textures, looks: Arc<OnceLock<Looks>>) -> Self {
+    /// `hooks` 里登记了这种地形的数据来源就用它的。
+    pub fn new(terrain: Arc<Terrain>, hooks: &sim::hooks::Hooks, textures: Textures, looks: Arc<OnceLock<Looks>>) -> Self {
+        let stem = terrain.stem();
         Self {
+            source: modapi::client::ClientContent::of(hooks).map_sources().create(stem.generator, &stem.settings),
             terrain,
             textures,
             looks,
@@ -411,7 +417,13 @@ impl Baker {
     /// 一块图。None = 数据还没下到。
     pub fn tile(&self, level: i32, tu: i32, tv: i32) -> Option<Tile> {
         profile::zone!("map_tile");
-        earth::net::later(|| if level <= 0 { Trace::run(self, level, tu, tv) } else { self.field(level, tu, tv) })
+        let mut out = None;
+        let mut draw = || out = if level <= 0 { Trace::run(self, level, tu, tv) } else { self.field(level, tu, tv) };
+        match &self.source {
+            Some(s) => s.low_priority(&mut draw),
+            None => draw(),
+        }
+        out
     }
 }
 

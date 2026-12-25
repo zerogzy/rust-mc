@@ -52,7 +52,7 @@ pub fn run(load: impl FnOnce() -> Textures) -> bool {
                 None => Arc::new(Terrain::flat()),
             };
             let [level, w, h] = [2, 3, 4].map(|i| a[i].parse::<i32>().unwrap());
-            let b = Baker::new(terrain.clone(), load(), Default::default());
+            let b = Baker::new(terrain.clone(), &crate::hooks::shared(), load(),Default::default());
             let g = loop {
                 if let Some(g) = terrain.grounds(0, 0, 1, 1) {
                     break g[0];
@@ -75,7 +75,7 @@ pub fn run(load: impl FnOnce() -> Textures) -> bool {
             true
         }
         Some("--map-world") => {
-            let b = Baker::new(earth(0.0, 0.0, WORLD_SCALE), load(), Default::default());
+            let b = Baker::new(earth(0.0, 0.0, WORLD_SCALE), &crate::hooks::shared(), load(),Default::default());
             let dir = std::path::PathBuf::from(&a[1]);
             let keys = (0..64 * 64).map(|i| (i % 64 - 32, i / 64 - 32)).collect();
             bake_all(&b, TOP_LEVEL, keys, |k, t| assets::write_png(&dir.join(format!("{}_{}.png", k.0 + 32, k.1 + 32)), 256, 256, &t.px).unwrap());

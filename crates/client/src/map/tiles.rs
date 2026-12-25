@@ -1,10 +1,11 @@
 //! 地图图块：哪些在显存里、哪些在后台算、没算好时先拿什么顶着。
 //!
-//! 顶着的顺序：整个世界的底图（随程序带的）→ 上一级放大 → 下一级缩小 → 自己（淡入）。
+//! 顶着的顺序：整个世界的底图（世界的数据来源给的，`MapSource::base_tile`）→ 上一级放大 → 下一级缩小 → 自己（淡入）。
 
 use super::bake::{BASE, Baker, CELLS, Edits, K, SIZE, Tile};
 use crate::gui::canvas::Canvas;
 use gfx::{MAP_LAYERS, MAP_UPLOADS};
+use modapi::client::map_source::MapSource;
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -16,8 +17,6 @@ pub const FINE: i32 = -2;
 pub const COARSE: i32 = 8;
 /// 底图的第 0 级记成第几级（整个世界一块）。
 const WORLD: i32 = 100;
-/// 底图有几级（最后一级 64×64 块）。
-const WORLD_LEVELS: i32 = 7;
 /// 一块新图淡入多久。
 const FADE: f32 = 0.18;
 /// 数据没下到，多久后再试。
@@ -93,21 +92,6 @@ impl View {
     }
 }
 
-/// 打包的世界图（tools/地图/打包.py）：每块一张 webp，先是各块的起点。
-static PACK: &[u8] = include_bytes!("../../../../mods/real_earth/data/map/world.bin");
-
-/// 底图里的一块。
-fn world_tile(z: i32, x: i32, y: i32) -> Option<Vec<u8>> {
-    let first = ((1i64 << (2 * z)) - 1) / 3;
-    let i = (first + ((y as i64) << z) + x as i64) as usize * 4;
-    let at = |i: usize| PACK.get(i..i + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
-    let mut d = image_webp::WebPDecoder::new(std::io::Cursor::new(PACK.get(at(i)?..at(i + 4)?)?)).ok()?;
-    let ch = if d.has_alpha() { 4 } else { 3 };
-    let mut px = vec![0; d.output_buffer_size()?];
-    d.read_image(&mut px).ok()?;
-    Some(px.chunks_exact(ch).flat_map(|p| [p[0], p[1], p[2], 255]).collect())
-}
-
 enum Done {
     Tile(Tile),
     /// 数据没下到。
@@ -149,7 +133,7 @@ pub struct Tiles {
 
 impl Tiles {
     pub fn new(baker: Baker, pools: Arc<jobs::Pools>) -> Self {
-        let edges = baker.terrain.planet().map(|e| e.earth.edges());
+        let edges = baker.source.as_ref().map(|s| s.edges());
         let (tx, rx) = channel();
         Self {
             baker: Arc::new(baker),
@@ -174,13 +158,9 @@ impl Tiles {
         }
     }
 
-    pub fn edges(&self) -> Option<[f64; 4]> {
-        self.edges
-    }
-
-    /// 一格高是多少米。
-    pub fn meters(&self) -> f64 {
-        self.baker.terrain.planet().map_or(1.0, |e| e.earth.p.scale)
+    /// 世界的数据来源。
+    pub fn source(&self) -> Option<&Arc<dyn MapSource>> {
+        self.baker.source.as_ref()
     }
 
     /// 每帧开头：收改动、收算好的图。`open` = 大地图开着（后台可以多用点力，改动也更快跟上）。
@@ -331,9 +311,13 @@ impl Tiles {
     /// 整个世界的底图（墨卡托，和方块坐标成正比）。
     fn draw_world(&mut self, cv: &mut Canvas, view: &View, b: &[f64; 4], urgent: bool) {
         let Some([west, north, east, south]) = self.edges else { return };
+        let levels = self.baker.source.as_ref().map_or(0, |s| s.base_levels());
+        if levels == 0 {
+            return;
+        }
         let size = east - west;
         // 屏幕上一个像素多少格 → 用哪一级；先画已经有的粗的，再画细的
-        let want = (size * view.zoom / SIZE as f64).log2().ceil().clamp(0.0, WORLD_LEVELS as f64 - 1.0) as i32;
+        let want = (size * view.zoom / SIZE as f64).log2().ceil().clamp(0.0, levels as f64 - 1.0) as i32;
         for z in 0..=want {
             let n = 1i32 << z;
             let span = size / n as f64;
@@ -404,7 +388,7 @@ impl Tiles {
                 let d = if !wanted.lock().unwrap().contains(&k) {
                     Done::Skip
                 } else if k.level >= WORLD {
-                    world_tile(k.level - WORLD, k.u, k.v).map_or(Done::Later, |px| Done::Tile(Tile { px, heights: Vec::new(), kinds: Vec::new() }))
+                    baker.source.as_ref().and_then(|s| s.base_tile(k.level - WORLD, k.u, k.v)).map_or(Done::Later, |px| Done::Tile(Tile { px, heights: Vec::new(), kinds: Vec::new() }))
                 } else {
                     baker.tile(k.level, k.u, k.v).map_or(Done::Later, Done::Tile)
                 };
@@ -445,15 +429,6 @@ impl Drop for Tiles {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn world_pack_is_whole() {
-        let last = (1 << (WORLD_LEVELS - 1)) - 1;
-        for (z, x, y) in [(0, 0, 0), (3, 5, 2), (WORLD_LEVELS - 1, 0, 0), (WORLD_LEVELS - 1, last, last)] {
-            assert_eq!(world_tile(z, x, y).map(|p| p.len()), Some(SIZE * SIZE * 4), "{z}/{x}/{y}");
-        }
-        assert!(world_tile(WORLD_LEVELS, 0, 0).is_none());
-    }
 
     #[test]
     fn view_round_trip() {
