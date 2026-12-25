@@ -454,6 +454,8 @@ impl Controller {
                     let mut b = crate::interact::Beasts { mobs: &mut self.game.mobs, env, ride: self.game.ride };
                     self.interact.tick(&mut self.game.player, shift, &mut self.game.inv, w, &mut self.game.lv, &mut b);
                 }
+                crate::gui::PULL.store(self.interact.pull, std::sync::atomic::Ordering::Relaxed);
+                crate::gui::BITE.store(self.interact.bite, std::sync::atomic::Ordering::Relaxed);
                 self.eff_preview(w);
                 for e in std::mem::take(&mut self.interact.events) {
                     match e {

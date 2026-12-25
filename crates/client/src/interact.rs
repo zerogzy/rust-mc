@@ -256,6 +256,9 @@ pub struct Interact {
     pub note: Option<String>,
     /// 遗留：Carry On 的按键按着没有（`modkeys::carry_key_down`，每帧由 main.rs 给）；None 是解绑了，搬起时看潜行（mod-client-render D7）。
     pub carry_key: Option<bool>,
+    /// 手里的面团拉到哪了、串吃到第几口（写法同 `gui::PULL`、`gui::BITE`，本地一侧抄过去给画手用）。
+    pub pull: u8,
+    pub bite: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -333,6 +336,8 @@ impl Default for Interact {
             linking: None,
             note: None,
             carry_key: None,
+            pull: 0,
+            bite: 0,
         }
     }
 }
@@ -541,8 +546,7 @@ impl Interact {
     /// 放下手里正吃的。
     pub fn stop_eating(&mut self, p: &mut Player) {
         self.eating = None;
-        crate::gui::PULL.store(0, std::sync::atomic::Ordering::Relaxed);
-        crate::gui::BITE.store(0, std::sync::atomic::Ordering::Relaxed);
+        (self.pull, self.bite) = (0, 0);
         p.vitals.using = false;
     }
 
@@ -555,7 +559,7 @@ impl Interact {
             if self.use_down {
                 e.left -= 1;
                 self.eating = Some(e);
-                crate::gui::PULL.store(((used + 1) / 10).min(3) as u8 + 1, std::sync::atomic::Ordering::Relaxed);
+                self.pull = ((used + 1) / 10).min(3) as u8 + 1;
                 return;
             }
             self.stop_eating(p);
@@ -678,7 +682,7 @@ impl Interact {
             if now > was {
                 self.events.push(Event::Crumbs { id: e.id, count: 5 });
             }
-            crate::gui::BITE.store((held.id as u32) << 4 | now as u32, std::sync::atomic::Ordering::Relaxed);
+            self.bite = (held.id as u32) << 4 | now as u32;
         } else if done || e.total() - e.left > (e.total() as f32 * 0.21875) as u32 && e.left % 4 == 0 {
             let (a, b) = (p.vitals.rand(), p.vitals.rand());
             if !e.food.drink {
