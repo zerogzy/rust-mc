@@ -1,6 +1,7 @@
 //! 模组的地物让生成慢多少（openspec 变更 mod-worldgen，design.md D8）：地面 y = 200 的平地上生成 2000 列，
 //! 分没有地物、10 种矿、10 种矿加一种自定义地物三种，各跑 5 轮取中位数，打印每列多少微秒。单线程。
-//! 用法：`cargo run --release -p world --bin bench_worldgen`；后面加 `-- <官方 jar 的路径>` 是量原版主世界的地形。
+//! 用法：`cargo run --release -p world --bin bench_worldgen`；后面加 `-- <官方 jar 的路径>` 是量原版主世界，
+//! 再加 `features` 按群系比有没有地物，加 `crowns` 打印远景用的树冠表。
 
 use serde_json::{Value, json};
 use std::time::Instant;
@@ -46,24 +47,113 @@ fn table(ores: usize, custom: bool) -> Option<std::sync::Arc<world::worldgen::Ta
     b.finish()
 }
 
-/// 原版主世界：建一次生成器、一列、远景的一块各要多久（openspec 变更 vanilla-terrain，任务 6.2）。
-fn vanilla(jar: &std::path::Path) {
+/// 原版主世界，`features` = 放不放地物。
+fn normal(jar: &std::path::Path, features: bool) -> Terrain {
     use world::generator::{GeneratorContext, Registry};
     let r = Registry::builtin();
-    let p = r.preset("minecraft:normal").unwrap();
-    let new = || {
-        let c = GeneratorContext {
-            seed: 12345,
-            settings: &p.overworld.settings,
-            dimension: &p.overworld.dimension,
-            jar: Some(jar),
-            bare: &[],
-            generated: &Generated::default(),
-            table: None,
-            biome_tags: &r.biome_tags,
-        };
-        r.create(p.id, p.overworld.clone(), &c).expect("建不了原版世界")
+    let mut p = r.preset("minecraft:normal").unwrap().clone();
+    p.overworld.settings["features"] = features.into();
+    let c = GeneratorContext {
+        seed: 12345,
+        settings: &p.overworld.settings,
+        dimension: &p.overworld.dimension,
+        jar: Some(jar),
+        bare: &[],
+        generated: &Generated::default(),
+        table: None,
+        biome_tags: &r.biome_tags,
     };
+    r.create(p.id, p.overworld.clone(), &c).expect("建不了原版世界")
+}
+
+/// 地表的群系 → 整个区块都是它的区块，最多 `most` 个，离原点近的在前。
+fn pure(w: &Terrain, most: usize) -> std::collections::BTreeMap<&'static str, Vec<(i32, i32)>> {
+    const SIDE: i32 = 512;
+    let all = w.surface_biomes(-SIDE * 32, -SIDE * 32, 64, SIDE as usize, SIDE as usize).unwrap();
+    let mut points: Vec<(i32, i32, &'static str)> =
+        all.iter().enumerate().map(|(i, b)| ((i as i32 % SIDE - SIDE / 2) * 4, (i as i32 / SIDE - SIDE / 2) * 4, b.name())).collect();
+    points.sort_by_key(|&(x, z, _)| x * x + z * z);
+    // 细长的群系（河、海滩）很难整个区块都是，试够了就算
+    let mut out = std::collections::BTreeMap::<_, (usize, Vec<_>)>::new();
+    for (cx, cz, b) in points {
+        let (tried, list) = out.entry(b).or_default();
+        if list.len() < most && *tried < most * 8 {
+            *tried += 1;
+            if w.surface_biomes(cx * 16, cz * 16, 4, 4, 4).unwrap().iter().all(|o| o.name() == b) {
+                list.push((cx, cz));
+            }
+        }
+    }
+    out.into_iter().map(|(b, (_, list))| (b, list)).collect()
+}
+
+/// 每个群系的树冠盖住多少、多高、什么树叶最多，打印成 `world/src/vanilla/far.rs` 里那张表的样子
+/// （openspec 变更 terrain-features，design.md D7）。
+fn crowns(jar: &std::path::Path) {
+    let w = normal(jar, true);
+    let biomes: Vec<_> = pure(&w, 32).into_iter().collect();
+    // 只数个数，不计时，八个线程分着算
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done = std::sync::Mutex::new(std::collections::BTreeMap::new());
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| {
+                while let Some((biome, chunks)) = biomes.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    let (mut n, mut covered, mut height) = (0, 0, 0);
+                    let mut leaves = std::collections::HashMap::<_, i32>::new();
+                    for &(cx, cz) in chunks {
+                        let mut ground = w.grounds(cx * 16, cz * 16, 1, 16).unwrap();
+                        let crowns = w.cover(cx * 16, cz * 16, 1, 16, &mut ground).unwrap();
+                        for (g, c) in ground.iter().zip(&crowns) {
+                            n += 1;
+                            if !c.is_none() {
+                                covered += 1;
+                                height += c.hi - g.top.max(g.water);
+                                *leaves.entry(world::name_of(c.leaf)).or_default() += 1;
+                            }
+                        }
+                    }
+                    done.lock().unwrap().insert(*biome, (chunks.len(), n, covered, height, leaves));
+                }
+            });
+        }
+    });
+    for (biome, (chunks, n, covered, height, leaves)) in done.into_inner().unwrap() {
+        let share = covered as f32 / n.max(1) as f32;
+        // 同一种树叶的各种状态合起来数
+        let mut kinds = std::collections::BTreeMap::<&str, i32>::new();
+        for (l, n) in &leaves {
+            *kinds.entry(l.split('[').next().unwrap().trim_start_matches("minecraft:")).or_default() += n;
+        }
+        match kinds.iter().max_by_key(|(_, n)| **n) {
+            Some((leaf, _)) if share >= 0.01 => println!("    (\"{}\", {share:.2}, {:.1}, \"{leaf}\"),", biome.trim_start_matches("minecraft:"), height as f32 / covered as f32),
+            _ => println!("    // {biome}：{} 个区块，盖住 {share:.3}", chunks),
+        }
+    }
+}
+
+/// 按群系分开，有没有地物时一列各要多久（terrain-features 任务 4.3）。每处 8×8 个连着的区块，包括周围一圈的清单和地形。
+fn features(jar: &std::path::Path) {
+    let places = pure(&normal(jar, false), 3);
+    for name in ["plains", "forest", "dark_forest", "taiga", "jungle", "bamboo_jungle", "swamp", "desert", "warm_ocean", "snowy_plains"] {
+        let Some(at) = places.get(format!("minecraft:{name}").as_str()) else { continue };
+        let ms = [false, true].map(|on| {
+            let mut t: Vec<f64> = at.iter().map(|&(cx, cz)| {
+                let w = normal(jar, on);
+                let start = Instant::now();
+                (0..64).for_each(|i| drop(std::hint::black_box(w.column(cx + i % 8, cz + i / 8, 0))));
+                start.elapsed().as_secs_f64() * 1e3 / 64.0
+            }).collect();
+            t.sort_by(f64::total_cmp);
+            t[t.len() / 2]
+        });
+        println!("{name}：没有地物每列 {:.2} ms，有地物 {:.2} ms", ms[0], ms[1]);
+    }
+}
+
+/// 原版主世界：建一次生成器、一列、远景的一块各要多久（openspec 变更 vanilla-terrain，任务 6.2）。
+fn vanilla(jar: &std::path::Path) {
+    let new = || normal(jar, true);
     let ms = |f: &mut dyn FnMut()| {
         let t = Instant::now();
         f();
@@ -85,11 +175,25 @@ fn vanilla(jar: &std::path::Path) {
         let (m, a, b) = median((0..5).map(|k| ms(&mut || drop(std::hint::black_box(w.grounds(k * 5000, 0, step, 34))))).collect());
         println!("远景一块 34×34 点、每点 {step} 格：{m:.1} ms（最小 {a:.1}，最大 {b:.1}）");
     }
+    for step in [1, 2, 4, 16] {
+        let (m, a, b) = median((0..5).map(|k| {
+            let mut g = w.grounds(k * 5000, 9000, step, 34).unwrap();
+            ms(&mut || drop(std::hint::black_box(w.cover(k * 5000, 9000, step, 34, &mut g))))
+        }).collect());
+        println!("上面的树和雪，每点 {step} 格：{m:.1} ms（最小 {a:.1}，最大 {b:.1}）");
+    }
 }
 
 fn main() {
-    if let Some(jar) = std::env::args_os().nth(1) {
-        return vanilla(jar.as_ref());
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if let Some(jar) = args.first() {
+        let jar = jar.as_ref();
+        return match args.get(1).and_then(|a| a.to_str()) {
+            None => vanilla(jar),
+            Some("crowns") => crowns(jar),
+            Some("features") => features(jar),
+            Some(other) => panic!("不认识的参数 {other}：只有 crowns、features"),
+        };
     }
     const N: i32 = 2000;
     for (name, ores, custom) in [("没有地物", 0, false), ("10 种矿", 10, false), ("10 种矿加自定义地物", 10, true)] {

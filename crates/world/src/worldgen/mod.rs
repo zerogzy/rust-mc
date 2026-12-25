@@ -89,16 +89,28 @@ pub(crate) struct Grounds<'a> {
     pub at: (i32, i32),
     pub r: i32,
     pub cols: Vec<&'a [Ground; 256]>,
+    /// 逐方块的地形：第几列（同 `cols`）、世界坐标 → 方块。None = 按 `cols` 的每一格地面算。
+    pub blocks: Option<&'a dyn Fn(usize, IVec3) -> BlockId>,
 }
 
 impl Grounds<'_> {
-    fn at(&self, x: i32, z: i32) -> Option<&Ground> {
+    /// 第几列；不在这一片里是 None。
+    fn col(&self, x: i32, z: i32) -> Option<usize> {
         let (dx, dz) = ((x >> 4) - self.at.0 + self.r, (z >> 4) - self.at.1 + self.r);
         let n = self.r * 2 + 1;
-        if !(0..n).contains(&dx) || !(0..n).contains(&dz) {
-            return None;
+        ((0..n).contains(&dx) && (0..n).contains(&dz)).then_some((dz * n + dx) as usize)
+    }
+
+    fn at(&self, x: i32, z: i32) -> Option<&Ground> {
+        Some(&self.cols[self.col(x, z)?][((z & 15) << 4 | x & 15) as usize])
+    }
+
+    /// 没有矿和植被的地形里的一格；不在这一片里是 None。
+    fn block(&self, p: IVec3) -> Option<BlockId> {
+        match self.blocks {
+            Some(f) => Some(f(self.col(p.x, p.z)?, p)),
+            None => Some(self.at(p.x, p.z)?.block_from(self.height.min_y(), p.y)),
         }
-        Some(&self.cols[(dz * n + dx) as usize][((z & 15) << 4 | x & 15) as usize])
     }
 }
 
@@ -124,7 +136,7 @@ impl WorldGenLevel<'_> {
         if !self.near(p.x, p.z) {
             return AIR;
         }
-        self.ground.at(p.x, p.z).map_or(AIR, |g| g.block_from(self.ground.height.min_y(), p.y))
+        self.ground.block(p).unwrap_or(AIR)
     }
     /// 写一格。只能写原点所在的列周围 3×3 列（`ensureCanWrite`），超出范围、超出世界高度不写、返回 false。
     pub fn set_block(&mut self, p: IVec3, id: BlockId) -> bool {
@@ -353,8 +365,8 @@ pub(crate) enum Zone {
     Biome(BiomeKey),
 }
 
-/// 引擎里算在"草木"的步骤：在它之前的地物压在树下面，它和之后的在树之后写。
-const VEGETAL: usize = 9;
+/// 引擎里算在"草木"的步骤。真实地球里在它之前的地物压在树下面，它和之后的在树之后写。
+pub(crate) const VEGETAL: u8 = 9;
 
 impl Table {
     /// 这个气候带里的放置地物，按放的先后：(步骤的序号, 放置地物的 id)。
@@ -515,8 +527,8 @@ impl ColumnMods {
         }
     }
 
-    /// 跑一遍自定义地物，返回落在这一列里的方块：(步骤在草木之前吗, 列内下标, 方块)，按写的先后。
-    pub(crate) fn customs(&self, tops: &[i16; 9], c: (i32, i32), seed: u64, ground: &Grounds) -> Vec<(bool, u32, BlockId)> {
+    /// 跑一遍自定义地物，返回落在这一列里的方块：(步骤, 列内下标, 方块)，按写的先后。
+    pub(crate) fn customs(&self, tops: &[i16; 9], c: (i32, i32), seed: u64, ground: &Grounds) -> Vec<(u8, u32, BlockId)> {
         let mut out = Vec::new();
         if !self.rules.custom {
             return out;
@@ -536,7 +548,7 @@ impl ColumnMods {
                         crate::log::error(format!("地物 {} 在区块 ({}, {}) 放置时 panic", p.id, o.0, o.1));
                         std::panic::resume_unwind(e);
                     }
-                    out.extend(level.over.iter().filter(|(q, _)| (q.x >> 4, q.z >> 4) == c).map(|(q, &id)| (step < VEGETAL, cell(q.x, q.y, q.z), id)));
+                    out.extend(level.over.iter().filter(|(q, _)| (q.x >> 4, q.z >> 4) == c).map(|(q, &id)| (step as u8, cell(q.x, q.y, q.z), id)));
                 });
             }
         }
