@@ -64,3 +64,21 @@ fn 手里的东西() {
     assert_eq!(held(false).values(hands), [(-1, 0), (50, 14)]);
     assert_eq!(held(true).values([None, None]), [(-1, 0), (-1, 0)]);
 }
+
+/// 场景：方块编号照 block.properties。着色器把 [`NONE`] 读成 -1（`pull.glsl` 写 `in_mc_Entity` 的地方）。
+#[test]
+fn 方块编号照_block_properties() {
+    let program = "#version 330 compatibility\nvoid main() {}\n";
+    let files = [("block.properties", "block.10001=grass_block\nblock.10002=water\n"), ("final.vsh", program), ("final.fsh", program)];
+    let pack = Pack::load(&Source::from_files("编号", files), &BTreeMap::new(), &Env::default()).unwrap();
+    let (ids, _) = block_ids(&pack);
+    let r = world::blocks::reg();
+    let of = |name: &str| -> Vec<u32> {
+        let Look::Cube(c) = world::visual::visuals().look(r.default_of(name).unwrap()) else { panic!("前提：{name} 是整格方块") };
+        c.list.iter().flat_map(|x| x.1).map(|m| ids.materials[m as usize] & 0xffff).collect()
+    };
+    assert!(!of("grass_block").is_empty());
+    assert!(of("grass_block").iter().all(|id| *id == 10001), "草方块：{:?}", of("grass_block"));
+    assert!(of("stone").iter().all(|id| *id == NONE), "没写到的：{:?}", of("stone"));
+    assert_eq!(ids.water & 0xffff, 10002);
+}
