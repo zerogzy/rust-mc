@@ -77,6 +77,7 @@ fn text(c: &Component) -> String {
             let args: Vec<String> = args.iter().map(text).collect();
             format!("{key} {}", args.join(" "))
         }
+        Component::Compound(parts) => parts.iter().map(text).collect::<Vec<_>>().join(" "),
     }
 }
 
