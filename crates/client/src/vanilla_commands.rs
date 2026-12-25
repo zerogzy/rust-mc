@@ -2,13 +2,18 @@
 //! 引擎在 `sim::commands`；聊天栏里一行归谁执行看 `commands.rs`；标题的画面在 `gui/titles.rs`。
 
 use crate::camera::Controller;
+#[cfg(test)]
 use crate::interact::EditWorld;
 use glam::DVec3;
 use serde_json::Value;
-use sim::commands::{Commands, Outcome};
+use sim::commands::Commands;
+#[cfg(test)]
+use sim::commands::Outcome;
+#[cfg(test)]
 use sim::hooks::command::PermissionLevel;
 
-/// 玩家执行一行（不带 `/`）。`say`、`tellraw` 的话留在 [`State::chat`] 里。
+/// 玩家执行一行（不带 `/`）。`say`、`tellraw` 的话留在 `game::cmd::State::chat` 里。只给测试用。
+#[cfg(test)]
 pub fn execute(cmd: &str, level: PermissionLevel, c: &mut Controller, w: &mut impl EditWorld) -> Outcome {
     c.game.execute(cmd, level, w)
 }

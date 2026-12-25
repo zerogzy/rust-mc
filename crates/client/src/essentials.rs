@@ -61,6 +61,3 @@ impl crate::App {
         }
     }
 }
-
-/// 随身界面用的位置（不是真方块：不检查距离，关掉时东西不往方块里存）。
-pub use ::game::menu::HERE;

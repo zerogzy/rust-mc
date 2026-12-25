@@ -1,6 +1,7 @@
 //! 模组客户端扩展点在 client 这边的事（openspec 变更 mod-client-ui，design.md D7、D8）：只读的玩家数据 [`ClientPlayer`]、
 //! 客户端每刻事件 [`client_tick`]。HUD 层在 `gui/hudlayers.rs`，画图接口在 `gui/modgfx.rs`。
 
+#[cfg(test)]
 use crate::interact::EditWorld;
 use crate::inventory::Inventory;
 use modapi::client::{ClientContent, ClientTick, LocalPlayer};
@@ -115,7 +116,9 @@ pub fn ui_test_appleskin_tick(inv: &mut Inventory, ticks: u64) {
     }
 }
 
-/// 世界每走一刻、这一刻的世界更新做完以后：先玩家每刻事件（`hooks::player_tick`），再客户端每刻事件。`camera.rs` 每刻调它。
+/// 世界每走一刻、这一刻的世界更新做完以后：先玩家每刻事件（`hooks::player_tick`），再客户端每刻事件。
+/// 只给测试用：整帧走的时候前一半在 `Game::tick` 里，后一半在 `Controller::ticked` 里。
+#[cfg(test)]
 pub fn after_tick(n: u64, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
     crate::hooks::player_tick(n, p, inv, w, lv, note);
     client_tick(p, inv, lv);

@@ -10,6 +10,7 @@ use crate::gui::menu::edit::{Edit, Reply};
 
 /// 原版的几种字色（ChatFormatting）。
 pub const WHITE: u32 = 0xFFFF_FFFF;
+#[cfg(test)]
 pub const RED: u32 = 0xFFFF_5555;
 
 /// 一行：(字, 颜色, 加进来时的刻)。

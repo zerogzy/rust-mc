@@ -75,6 +75,7 @@ impl Interact {
 
     /// 每个游戏刻调用一次（在玩家物理之前，和原版 Minecraft.tick 的顺序一样）。`hands` 是权威的一半。
     /// 整帧走的时候不用它：`Game::tick` 自己夹着 [`Interact::input`] 和 [`Interact::clicks`] 走（game-tick D1）。
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub fn tick(&mut self, hands: &mut Hands, p: &mut Player, shift: bool, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts) {
         self.input(hands, p, shift, inv, w, lv, b);
