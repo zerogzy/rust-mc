@@ -33,8 +33,22 @@ pub fn list() -> Vec<String> {
     v
 }
 
+/// 官方 shaderc，程序开着的时候只加载一次。
+fn shaderc() -> Option<&'static shaderpack::Shaderc> {
+    static LIB: std::sync::OnceLock<Option<shaderpack::Shaderc>> = std::sync::OnceLock::new();
+    LIB.get_or_init(|| {
+        let every = std::env::var("RMC_SHADERC").is_ok_and(|v| v == "1");
+        let lib = match assets::find_jar(None) {
+            Some(jar) => shaderpack::Shaderc::load(&jar, &crate::paths::root().join("run").join("cache"), every),
+            None => Err("没有找到官方客户端".into()),
+        };
+        lib.inspect_err(|e| println!("光影包：官方 shaderc 用不了，带几何着色器的程序走回退程序：{e}")).ok()
+    })
+    .as_ref()
+}
+
 /// 读一个包、翻译、排好一帧。`screen` 只用来查"几个目标一样大"。
-fn load(name: &str, gpu: &str, screen: [u32; 2]) -> Result<PackSource, String> {
+fn load(name: &str, gpu: &str, geometry: bool, screen: [u32; 2]) -> Result<PackSource, String> {
     let start = Instant::now();
     let source = Source::open(&dir().join(name)).map_err(|e| e.0)?;
     // 选项文件和包放在一起，名字是包名加 .txt（Iris 的写法）
@@ -47,7 +61,7 @@ fn load(name: &str, gpu: &str, screen: [u32; 2]) -> Result<PackSource, String> {
     let env = Env { vendor: gpu.into(), renderer: gpu.trim_start_matches("NVIDIA ").into(), distant_horizons: false, ..Env::default() };
     let pack = Pack::load(&source, &changed, &env).map_err(|e| e.0)?;
     let set = pack.dimension("minecraft:overworld").ok_or("包里没有主世界能用的程序")?;
-    let (translated, status) = shaderpack::translate_cached(&pack, &cache());
+    let (translated, status) = shaderpack::translate_cached(&pack, &cache(), if geometry { shaderc() } else { None });
     let plan = shaderpack::plan::plan(&pack, set, &translated, screen).map_err(|e| e.0)?;
     for w in pack.warnings.iter().chain(&plan.notes) {
         println!("光影包 {name}：{w}");
@@ -277,11 +291,11 @@ fn start(name: String, r: &gfx::Renderer) -> Job {
     let (tx, rx) = channel();
     let stop = Arc::new(AtomicBool::new(false));
     let device = r.pack_builder();
-    let (gpu, size) = (r.gpu_name().to_string(), r.extent());
+    let (gpu, geometry, size) = (r.gpu_name().to_string(), r.geometry_shader(), r.extent());
     let (n, s, d) = (name.clone(), stop.clone(), device.clone());
     // 源码是包给的，解析会递归，栈和翻译的线程给得一样大（只占地址）
     let spawned = std::thread::Builder::new().name("光影包".into()).stack_size(256 << 20).spawn(move || {
-        let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(&n, &gpu, [size.0, size.1], &d, &s)))
+        let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(&n, &gpu, geometry, [size.0, size.1], &d, &s)))
             .unwrap_or_else(|_| Some(Err("读包的代码崩了".into())));
         // 没人收了就自己销毁
         if let Err(SendError(Some(Ok((_, p))))) = tx.send(made) {
@@ -295,8 +309,8 @@ fn start(name: String, r: &gfx::Renderer) -> Job {
 }
 
 /// `None` 是中途叫停了。
-fn build(name: &str, gpu: &str, screen: [u32; 2], device: &gfx::pack::Builder, stop: &AtomicBool) -> Option<Built> {
-    let source = match load(name, gpu, screen) {
+fn build(name: &str, gpu: &str, geometry: bool, screen: [u32; 2], device: &gfx::pack::Builder, stop: &AtomicBool) -> Option<Built> {
+    let source = match load(name, gpu, geometry, screen) {
         Ok(s) => s,
         Err(e) => return Some(Err(e)),
     };

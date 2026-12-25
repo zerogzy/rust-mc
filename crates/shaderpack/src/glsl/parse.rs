@@ -188,6 +188,8 @@ pub struct Qualifiers {
     pub flat: bool,
     pub noperspective: bool,
     pub location: Option<Expr>,
+    /// `layout(…)` 里的其余几项
+    pub layout: Vec<(Name, Option<Expr>)>,
 }
 
 #[derive(Clone, Debug)]
@@ -240,6 +242,8 @@ pub struct Unit {
     pub globals: Vec<Global>,
     pub blocks: Vec<Block>,
     pub functions: Vec<Function>,
+    /// `layout(…) in;`、`layout(…) out;`
+    pub layouts: Vec<Qualifiers>,
 }
 
 #[derive(Clone, Debug)]
@@ -711,7 +715,11 @@ impl Parser {
                             let v = self.assign()?;
                             if &*key == "location" {
                                 q.location = Some(v);
+                            } else {
+                                q.layout.push((key, Some(v)));
                             }
+                        } else {
+                            q.layout.push((key, None));
                         }
                         if !self.eat(",") {
                             self.expect(")")?;
@@ -754,6 +762,7 @@ impl Parser {
         let quals = self.qualifiers()?;
         // `layout(...) in;`、`const;`
         if self.eat(";") {
+            self.unit.layouts.push(quals);
             return Ok(());
         }
         if let (Tok::Ident(n), Tok::P(next)) = (self.peek().clone(), self.ahead(1).clone()) {

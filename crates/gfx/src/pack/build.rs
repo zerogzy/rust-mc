@@ -391,10 +391,12 @@ impl Program {
             let layout = dev.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&sets).push_constant_ranges(&push), None)?;
             let vs = dev.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(vertex), None)?;
             let fs = dev.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&r.program.fragment), None)?;
-            let stages = [
+            let gs = r.program.geometry.as_ref().map(|code| dev.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(code), None)).transpose()?;
+            let mut stages = vec![
                 vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::VERTEX).module(vs).name(c"main"),
                 vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::FRAGMENT).module(fs).name(c"main"),
             ];
+            stages.extend(gs.map(|gs| vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::GEOMETRY).module(gs).name(c"main")));
             let vi = vk::PipelineVertexInputStateCreateInfo::default().vertex_binding_descriptions(&buffers).vertex_attribute_descriptions(&attributes);
             let ia = vk::PipelineInputAssemblyStateCreateInfo::default().topology(vk::PrimitiveTopology::TRIANGLE_LIST);
             let vp = vk::PipelineViewportStateCreateInfo::default().viewport_count(1).scissor_count(1);
@@ -423,6 +425,9 @@ impl Program {
             let made = dev.create_graphics_pipelines(cache, &[info], None).map_err(|(_, e)| e);
             dev.destroy_shader_module(vs, None);
             dev.destroy_shader_module(fs, None);
+            if let Some(gs) = gs {
+                dev.destroy_shader_module(gs, None);
+            }
             Ok(Program { pipeline: made?[0], layout, set_layout, samplers: m.samplers.clone() })
         }
     }

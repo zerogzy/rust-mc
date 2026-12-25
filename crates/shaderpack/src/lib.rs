@@ -17,6 +17,7 @@ pub mod pp;
 pub mod programs;
 pub mod props;
 pub mod shader_props;
+pub mod shaderc;
 pub mod pixels;
 pub mod plan;
 pub mod source;
@@ -34,6 +35,7 @@ pub use options::{OptionKind, OptionSet, OptionValue, ScreenElement};
 pub use pack::Pack;
 pub use programs::{Program, ProgramSet, Stage};
 pub use shader_props::*;
+pub use shaderc::Shaderc;
 pub use source::Source;
 pub use translate::{Manifest, Outcome, Translated, TranslatedProgram, translate, translate_with};
 

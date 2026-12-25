@@ -375,6 +375,11 @@ impl Renderer {
         self.rebuild_targets()
     }
 
+    /// 显卡能不能用几何着色器。
+    pub fn geometry_shader(&self) -> bool {
+        self.gpu.geometry_shader
+    }
+
     /// 在别的线程上建光影包的管线用。
     pub fn pack_builder(&self) -> pack::Builder {
         pack::Builder { device: self.gpu.device.clone(), terrain: self.terrain.set_layout(), closing: self.closing.clone() }

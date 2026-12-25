@@ -4,7 +4,7 @@ use super::lower::{Module, SamplerUse, Varying};
 use super::parse::{Fail, Res};
 use super::types::*;
 use super::{PUSH, TRANSFORM, VERTEX_INPUTS};
-use crate::CompareFunc;
+use crate::{CompareFunc, Stage};
 use crate::translate::{BlockLayout, FRAME_BINDING, FRAME_SET, SAMPLER_SET, TRANSFORM_BINDING};
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -56,18 +56,29 @@ fn leaves(ty: &Ty, path: &str, key: &str, out: &mut Vec<(String, String, Scalar,
     }
 }
 
-/// 按名字（或写明的位置）对上片元读的和顶点写的。片元读了、顶点没写的不在结果里，片元那边保持 0。
+/// 按名字（或写明的位置）对上后一个阶段读的和前一个写的。读了、没写的不在结果里，后一个那边保持 0。
+/// 几何着色器读的每个顶点一份，多一层数组，`to` 里的下标是 `v`。
 pub fn link(vertex: &Module, fragment: &Module) -> Res<Vec<Link>> {
+    let written = if vertex.primitive.is_some() { &vertex.emits } else { &vertex.varyings };
+    let arrayed = fragment.primitive.is_some();
     let mut inputs: Vec<&Varying> = fragment.varyings.iter().collect();
     inputs.sort_by(|a, b| a.name.cmp(&b.name));
     let mut out = Vec::new();
     for v in inputs {
-        let named = vertex.varyings.iter().find(|w| w.name == v.name);
-        let Some(w) = named.or_else(|| vertex.varyings.iter().find(|w| w.location.is_some() && w.location == v.location)) else { continue };
+        let named = written.iter().find(|w| w.name == v.name);
+        let Some(w) = named.or_else(|| written.iter().find(|w| w.location.is_some() && w.location == v.location)) else { continue };
         let (a, b) = (&vertex.vars[w.var as usize], &fragment.vars[v.var as usize]);
         let (mut have, mut want) = (Vec::new(), Vec::new());
         leaves(&a.ty, &a.text, "", &mut have);
-        leaves(&b.ty, &b.text, "", &mut want);
+        match &b.ty {
+            Ty::Array(e, _) if arrayed => {
+                if matches!(**e, Ty::Array(..)) {
+                    return Err(Fail { pos: None, message: format!("几何着色器读的 {} 是数组", v.name), unsupported: true });
+                }
+                leaves(e, &format!("{}[v]", b.text), "", &mut want);
+            }
+            t => leaves(t, &b.text, "", &mut want),
+        }
         for (to, key, s, n) in want {
             let Some((from, _, from_s, from_n)) = have.iter().find(|h| h.1 == key) else { continue };
             // bool 不能传，按 uint
@@ -77,7 +88,7 @@ pub fn link(vertex: &Module, fragment: &Module) -> Res<Vec<Link>> {
             let part = if *from_n > size { &["", ".x", ".xy", ".xyz"][size as usize] } else { "" };
             let from = if *from_s == kind { format!("{from}{part}") } else { format!("{}({from}{part})", ty.glsl()) };
             let i = out.len();
-            let mut value = format!("link{i}");
+            let mut value = if arrayed { format!("link{i}[v]") } else { format!("link{i}") };
             if n > size {
                 let zero = if s == Scalar::Float { ", 0.0" } else { ", 0" };
                 value = format!("{}({value}{})", Ty::vec(s, n).glsl(), zero.repeat((n - size) as usize));
@@ -101,8 +112,13 @@ pub fn link(vertex: &Module, fragment: &Module) -> Res<Vec<Link>> {
 
 /// 输出一个阶段要的其余信息。
 pub struct Target<'a> {
-    pub vertex: bool,
-    pub links: &'a [Link],
+    pub stage: Stage,
+    /// 这个阶段读的（顶点着色器没有）
+    pub from: &'a [Link],
+    /// 这个阶段写的（片元着色器没有）
+    pub to: &'a [Link],
+    /// 给 shaderc 编：用真正的 textureGather。naga 的前端没有，先占位
+    pub shaderc: bool,
     pub frame: &'a BlockLayout,
     /// 两个阶段合起来的采样器，绑定号是下标的两倍
     pub samplers: &'a [SamplerUse],
@@ -111,6 +127,8 @@ pub struct Target<'a> {
     /// 留下的片元输出位置
     pub outputs: &'a BTreeSet<u32>,
     pub alpha_test: Option<CompareFunc>,
+    /// 顶点着色器后面还有几何着色器
+    pub raw: bool,
     /// 顶点着色器自己从地形的缓冲取数，不要顶点输入
     pub pull: Option<Pull>,
 }
@@ -501,6 +519,9 @@ fn uniform_block(out: &mut String, layout: &str, name: &str, members: impl IntoI
 }
 
 pub fn print(m: &Module, t: &Target) -> String {
+    let geometry = m.primitive.is_some();
+    // 后面还有几何着色器的，位置到那里才换算
+    let raw = t.stage == Stage::Vertex && t.raw;
     let mut p = Printer { m, types: String::new(), declared: BTreeSet::new(), out: String::new(), indent: 0, temps: 0 };
 
     // 全局变量和常量
@@ -532,7 +553,17 @@ pub fn print(m: &Module, t: &Target) -> String {
         let s = p.sampler(g.sampler);
         let (args, call) = if m.samplers[g.sampler as usize].ty.shadow { ("vec2 p, float r", "vec3(p, r)") } else { ("vec2 p", "p") };
         let args = if m.samplers[g.sampler as usize].ty.dim == 6 { args.replacen("vec2", "vec3", 1) } else { args.into() };
+        if t.shaderc {
+            let shadow = m.samplers[g.sampler as usize].ty.shadow;
+            let (f, offset) = g.offset.map_or(("textureGather", String::new()), |[x, y]| ("textureGatherOffset", format!(", ivec2({x}, {y})")));
+            let (r, c) = if shadow { (", r", String::new()) } else { ("", format!(", {}", g.component)) };
+            let _ = writeln!(p.out, "vec4 iris_gather{i}({args}) {{ return {f}({s}, p{r}{offset}{c}); }}");
+            continue;
+        }
         let _ = writeln!(p.out, "vec4 iris_gather{i}({args}) {{ return vec4(textureLod({s}, {call}, 0.0)); }}");
+    }
+    if geometry {
+        p.line("void iris_emit();");
     }
     for f in &m.funcs {
         let ret = p.whole(&f.ret);
@@ -552,10 +583,34 @@ pub fn print(m: &Module, t: &Target) -> String {
 
     // 生成的 main
     let text = |v: Option<u32>| v.map(|v| m.vars[v as usize].text.clone());
+    // 包输出 OpenGL 的 -1～1；主画面换成反向深度，阴影换成正向的 0～1（DepthTransformer.transformPosition）
+    let z = if t.shadow { "0.5 * (p.z + p.w)" } else { "0.5 * (p.w - p.z)" };
+    if geometry {
+        p.line("void iris_emit() {");
+        p.indent = 1;
+        p.line(&format!("vec4 p = {};", text(m.position).unwrap_or_else(|| "vec4(0.0)".into())));
+        p.line(&format!("gl_Position = vec4(p.xy, {z}, p.w);"));
+        for (i, l) in t.to.iter().enumerate() {
+            p.line(&format!("next{i} = {};", l.from));
+        }
+        p.line("EmitVertex();");
+        p.indent = 0;
+        p.line("}");
+    }
     p.line("void main() {");
     p.indent = 1;
-    if !t.vertex {
-        t.links.iter().for_each(|l| p.line(&l.to));
+    if let Some(shape) = &m.primitive {
+        p.line(&format!("for (int v = 0; v < {}; v++) {{", shape.corners));
+        p.indent = 2;
+        if let Some(c) = text(m.corners) {
+            p.line(&format!("{c}[v] = gl_in[v].gl_Position;"));
+        }
+        t.from.iter().for_each(|l| p.line(&l.to));
+        p.indent = 1;
+        p.line("}");
+    }
+    if t.stage == Stage::Fragment {
+        t.from.iter().for_each(|l| p.line(&l.to));
         if let Some(d) = text(m.depth) {
             // 没写到的分支里还是原来的深度
             p.line(&if t.shadow { format!("{d} = gl_FragCoord.z;") } else { format!("{d} = 1.0 - gl_FragCoord.z;") });
@@ -567,16 +622,15 @@ pub fn print(m: &Module, t: &Target) -> String {
     }
     m.init.iter().for_each(|s| p.st(s));
     p.line(&format!("{}();", m.main));
-    if t.vertex {
+    if geometry {
+    } else if t.stage == Stage::Vertex {
         let pos = text(m.position).unwrap_or_else(|| "vec4(0.0)".into());
-        // 包输出 OpenGL 的 -1～1；主画面换成反向深度，阴影换成正向的 0～1（DepthTransformer.transformPosition）
-        let z = if t.shadow { "0.5 * (p.z + p.w)" } else { "0.5 * (p.w - p.z)" };
         p.line(&format!("vec4 p = {pos};"));
-        p.line(&format!("gl_Position = vec4(p.xy, {z}, p.w);"));
+        p.line(&if raw { "gl_Position = p;".into() } else { format!("gl_Position = vec4(p.xy, {z}, p.w);") });
         if t.pull.is_some() {
             p.line("if (rmc_skip) { gl_Position = vec4(0.0, 0.0, -1.0, 1.0); }");
         }
-        for (i, l) in t.links.iter().enumerate() {
+        for (i, l) in t.to.iter().enumerate() {
             p.line(&format!("link{i} = {};", l.from));
         }
     } else {
@@ -608,19 +662,24 @@ pub fn print(m: &Module, t: &Target) -> String {
 
     // 声明在前面
     let mut head = String::from("#version 450 core\n");
-    if t.vertex {
+    if t.stage == Stage::Vertex {
         head.push_str("invariant gl_Position;\n");
         for i in m.inputs.iter().filter(|_| t.pull.is_none()) {
             let (n, ty) = VERTEX_INPUTS[*i];
             let _ = writeln!(head, "layout(location = {i}) in {ty} in_{n};");
         }
     }
-    for (i, l) in t.links.iter().enumerate() {
-        let q = if l.flat { "flat " } else if l.noperspective { "noperspective " } else { "" };
-        let dir = if t.vertex { "out" } else { "in" };
-        let _ = writeln!(head, "layout(location = {i}) {q}{dir} {} link{i};", l.ty.glsl());
+    if let Some(s) = &m.primitive {
+        let _ = writeln!(head, "layout({}) in;\nlayout({}, max_vertices = {}) out;", s.from, s.to, s.max);
     }
-    if !t.vertex {
+    let sides = [(t.from, "in", "link", if geometry { "[]" } else { "" }), (t.to, "out", if geometry { "next" } else { "link" }, "")];
+    for (list, dir, name, many) in sides {
+        for (i, l) in list.iter().enumerate() {
+            let q = if l.flat { "flat " } else if l.noperspective { "noperspective " } else { "" };
+            let _ = writeln!(head, "layout(location = {i}) {q}{dir} {} {name}{i}{many};", l.ty.glsl());
+        }
+    }
+    if t.stage == Stage::Fragment {
         for (at, v) in m.outputs.iter().filter(|o| t.outputs.contains(o.0)) {
             let _ = writeln!(head, "layout(location = {at}) out {} out{at};", m.vars[*v as usize].ty.glsl());
         }
