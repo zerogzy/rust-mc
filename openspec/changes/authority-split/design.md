@@ -30,9 +30,11 @@
 
 ### D2 `Game` 往外说话
 
-`Game` 里原来直接写 `say`、`note`、`tips` 的地方，改成往 `Game::out: Vec<Out>` 里放（`Say`、`Note`、`Tip`）。`Controller` 在每次调用之后马上取走，后到的盖掉先到的，和现在一样。`interact.rs` 的 4 处全局量走它现有的 `events`。
+`Game` 里原来直接写 `say`、`note`、`tips` 的地方，改成往 `Game::out: Vec<Out>` 里放（`Say`、`Note`、`Tip`）。`Controller` 在每次调用之后马上取走，后到的盖掉先到的，和现在一样。`interact.rs` 的 4 处全局量（面团拉到哪、串咬到第几口）改成 `Interact` 的两个字段，`Controller` 每刻在交互之后抄给画手的代码；没有走 `events`，那样现有测试里数事件的断言会变。
 
-`game.rs` 不引用 `gfx`、`crate::gui`、`crate::sound`、`crate::fx`、`crate::hand`、`winit`，用一个读源码的测试守住。它调用的 `interact::edit`、`hooks`、`cc_jobs` 等还在 `client` 里，那些模块自己的问题留给 ②。
+一刻里准星指着哪一格、有没有按潜行、快捷栏上方的提示，由 `Controller` 当参数传进来。地震勘测仪的烟和读数偏差原来用声音的随机数，改用掉落物的，烟走 `lv.puff`，和别的世界粒子一起出来。
+
+`game.rs` 和 `game/` 不引用 `gfx`、`crate::gui`、`crate::sound`、`crate::fx`、`crate::hand`、`winit`，用一个读源码的测试守住。它调用的 `interact::edit`、`hooks`、`cc_jobs` 等还在 `client` 里，那些模块自己的问题留给 ②。
 
 ### D3 时间
 
