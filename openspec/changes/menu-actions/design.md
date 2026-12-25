@@ -76,6 +76,13 @@ pub struct Port<'a> { game: &'a mut Game, world: &'a mut dyn EditWorld, .. }
 | `Fuel` | JEI 往炉子里添燃料 | 哪种、是不是尽量多 | JEI 自己的包 |
 | `HotMerge` | 森罗烧烤按着 Caps Lock 并热食 | 哪一格 | 森罗烧烤自己的包 |
 | `Slots` | 改枪、打印机、投影仪、夜视仪和护甲开关 | 把哪几格换成什么 | 枪和这几个模组自己的包；规则到时一起搬 |
+| `Spill` | 打印机吐出来、物品栏放不下的 | 哪台打印机、什么东西 | 同上；规则搬走后不用了 |
+| `PutBack` | 关掉改枪、打印机这类整页界面 | 无 | `ServerboundContainerClosePacket` |
+| `PackInteract` | 按键：身上的背包对着方块存取 | 方块、哪一面 | 精妙背包的 `InventoryInteractionPayload` |
+| `PackSwap` | 按键：照方块换工具 | 方块 | 精妙背包的包 |
+| `PackSwitch` | 按键：开关第几张升级卡 | 第几张 | 精妙背包的 `UpgradeTogglePayload` |
+
+丢手上的、主副手交换不是过渡动作，用原版的 `PlayerAction`（`DROP_ITEM`、`DROP_ALL_ITEMS`、`SWAP_ITEM_WITH_OFFHAND`），换快捷栏用 `SetCarriedItem`。枪要先收好才换格，这段延迟留在本地，收好了才发。
 
 `Slots` 等于界面说了算，只给规则还留在 `client` 的几个老界面用。守护测试里写死谁能用它。
 
