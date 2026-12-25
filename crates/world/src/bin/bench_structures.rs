@@ -73,6 +73,9 @@ fn main() {
     for (id, (n, pieces)) in &by {
         println!("  {id}：{n} 个，共 {pieces} 片");
     }
+    // 起点缓存占的内存：每个起点一个头加每一片一份（片里指向模板、接口的小表另算，这里不计）
+    let bytes: usize = starts.iter().map(|s| std::mem::size_of_val(&**s) + s.pieces.iter().map(std::mem::size_of_val).sum::<usize>()).sum();
+    println!("这些起点在缓存里约 {:.1} KB（{} 个 16×16 区块的片）", bytes as f64 / 1024.0, (SIDE as usize / 16).pow(2));
 
     // 一列多花多少：同一片 16×16 列，没有包、有包但碰不到结构、起点周围
     let column = |t: &Terrain, x0: i32, z0: i32| {

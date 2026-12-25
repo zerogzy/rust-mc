@@ -47,6 +47,7 @@ $localTests = @(
     'scenario_vanilla_structures'      # world：原版 jar 里的地形，加仓库里的结构测试包
     'scenario_vanilla_structures_save' # world：同上
     'scenario_commands_structure'      # sim：同上
+    'jar_vanilla_structures'           # world：同上，和原版 26.3 导出的起点、方块逐格比
     'jar_levelgen_placement'    # levelgen：原版 jar 里的地物、放置配置、群系清单
     'jar_levelgen_features'      # levelgen：同上，加结构模板
     'jar_structure_templates' # structure：原版 jar 和数据包 Katters Structures v2.9.jar（找法见 crates/structure/tests/common/mod.rs）
