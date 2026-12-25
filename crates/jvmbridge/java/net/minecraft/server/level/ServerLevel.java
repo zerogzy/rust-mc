@@ -7,9 +7,14 @@ import net.rmc.Extra;
 import rmc.bridge.Native;
 
 /** 引擎正在处理的那个世界，只能在世界的回调里用。 */
-public class ServerLevel extends Level {
+public class ServerLevel extends Level implements net.minecraft.world.level.ServerLevelAccessor {
     @Extra
     public static final ServerLevel INSTANCE = new ServerLevel();
+
+    @Override
+    public ServerLevel getLevel() {
+        return this;
+    }
 
     private ServerLevel() {}
 

@@ -10,8 +10,16 @@ import java.util.Map;
 import java.util.function.Function;
 import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraft.resources.Identifier;
+import com.mojang.serialization.MapCodec;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
+import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
+import net.neoforged.neoforge.event.entity.RegisterSpawnPlacementsEvent;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -19,6 +27,9 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.Event;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.javafmlmod.FMLModContainer;
+import net.neoforged.neoforge.common.world.BiomeModifier;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
@@ -39,10 +50,13 @@ import net.rmc.Bus;
 public final class ModLoading {
     private ModLoading() {}
 
-    /** NeoForge GameData.getRegistrationOrder() 里桥认得的几个，按它的先后。 */
+    /** 群系修改器类型的注册表（NeoForgeRegistries.Keys.BIOME_MODIFIER_SERIALIZERS）。 */
+    private static final String BIOME_MODIFIERS = "neoforge:biome_modifier_serializers";
+
+    /** NeoForge GameData.getRegistrationOrder() 里桥认得的几个，按它的先后（实体类型在物品前面：刷怪蛋构造时要取类型）。 */
     private static final List<String> ORDER =
-            List.of("minecraft:sound_event", "minecraft:block", "minecraft:item", "minecraft:entity_type", "minecraft:block_entity_type",
-                    "minecraft:menu", "minecraft:creative_mode_tab");
+            List.of("minecraft:sound_event", "minecraft:block", "minecraft:entity_type", "minecraft:item", "minecraft:block_entity_type",
+                    "minecraft:menu", "minecraft:creative_mode_tab", BIOME_MODIFIERS);
 
     /** 正在构造的模组登记的 DeferredRegister；不在构造时是 null。 */
     private static List<DeferredRegister<?>> pending;
@@ -51,6 +65,7 @@ public final class ModLoading {
     private static String current;
 
     private static final Map<String, Commit> READY = new HashMap<>();
+    private static final Map<String, Content> CONTENT = new HashMap<>();
     /** 装上的模组，按装的先后。 */
     private static final Map<String, ModContainer> MODS = new LinkedHashMap<>();
 
@@ -89,7 +104,9 @@ public final class ModLoading {
         try {
             ClassLoader loader = ModLoading.class.getClassLoader();
             Bus bus = new Bus(modId);
-            ModContainer container = new ModContainer(modId, bus);
+            // 模组的静态初始化会按 id 找自己的容器、取总线（多加载器的注册辅助），所以构造之前就登记上
+            ModContainer container = new FMLModContainer(modId, bus);
+            ModList.get().rmcAdd(container);
             boolean any = false;
             for (String name : classes) {
                 Mod m = find(name, loader, Mod.class);
@@ -104,7 +121,9 @@ public final class ModLoading {
                 for (String name : classes) {
                     subscriber(name, loader, modId, bus);
                 }
-                READY.put(modId, Commit.prepare(modId, collect(modId)));
+                Content content = collect(modId);
+                READY.put(modId, Commit.prepare(modId, content));
+                CONTENT.put(modId, content);
                 MODS.put(modId, container);
             }
         } catch (java.lang.reflect.InvocationTargetException e) {
@@ -118,6 +137,7 @@ public final class ModLoading {
         if (error != null) {
             ((Bus) NeoForge.EVENT_BUS).forget(modId);
             Events.forget(modId);
+            ModList.get().rmcRemove(modId);
         }
         return error;
     }
@@ -163,10 +183,11 @@ public final class ModLoading {
 
     /** 收集到的内容：路径 → 对象，按登记的顺序。 */
     record Content(Map<String, Block> blocks, Map<String, Item> items, Map<String, BlockEntityType<?>> blockEntities, Map<String, MenuType<?>> menus,
-            Map<String, CreativeModeTab> tabs) {}
+            Map<String, CreativeModeTab> tabs, Map<String, EntityType<?>> entityTypes, Map<String, MapCodec<?>> biomeModifiers) {}
 
     private static Content collect(String modId) {
-        Content out = new Content(new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>());
+        Content out = new Content(new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>(),
+                new LinkedHashMap<>(), new LinkedHashMap<>());
         for (DeferredRegister<?> r : pending) {
             if (!ORDER.contains(r.registryName())) {
                 Native.log(1, "模组 " + modId + " 往 " + r.registryName() + " 注册内容，兼容桥还不支持，不注册");
@@ -192,7 +213,10 @@ public final class ModLoading {
                             out.menus.put(path, t);
                         }
                         case CreativeModeTab t -> out.tabs.put(path, t);
-                        // 声音事件：引擎按名字播，不用注册；实体类型：实体只在 Java 这边有（compat-bridge-3 design.md D7）
+                        // 生物在 commit 里注册到引擎（compat-bridge-4 design.md D2）；别的实体只在 Java 这边有（compat-bridge-3 design.md D7）
+                        case EntityType<?> t -> out.entityTypes.put(path, t);
+                        case MapCodec<?> c when registry.equals(BIOME_MODIFIERS) -> out.biomeModifiers.put(path, c);
+                        // 声音事件：引擎按名字播，不用注册
                         default -> {}
                     }
                 });
@@ -205,8 +229,33 @@ public final class ModLoading {
     static void commit(String modId) {
         String before = enter(modId);
         try {
-            READY.remove(modId).commit();
-            for (ModConfig c : MODS.get(modId).rmcConfigs()) {
+            ModContainer mod = MODS.get(modId);
+            Content content = CONTENT.remove(modId);
+            // 这几个事件 NeoForge 在注册表冻结以后才发；这里注册到引擎只有这一次机会，所以跟着本模组的内容一起做
+            // （compat-bridge-4 design.md D2）。监听里抛异常的，那一个事件按没登记算。
+            Map<EntityType<? extends LivingEntity>, AttributeSupplier> attributes = new HashMap<>();
+            if (!content.entityTypes().isEmpty()) {
+                fire(mod, new EntityAttributeCreationEvent(attributes));
+            }
+            READY.remove(modId).commit(() -> Mobs.commit(modId, content.entityTypes(), content.items(), attributes));
+            content.biomeModifiers().forEach((path, codec) -> {
+                @SuppressWarnings("unchecked")
+                MapCodec<? extends BiomeModifier> modifier = (MapCodec<? extends BiomeModifier>) codec;
+                BiomeModifiers.register(modId + ":" + path, modifier);
+                Native.registerBiomeModifier(path);
+            });
+            BuildCreativeModeTabContentsEvent eggs = new BuildCreativeModeTabContentsEvent(CreativeModeTabs.SPAWN_EGGS);
+            fire(mod, eggs);
+            if (!eggs.rmcAccepted().isEmpty()) {
+                Native.tabAccept("minecraft:spawn_eggs", eggs.rmcAccepted().stream().mapToInt(Ids::id).toArray());
+            }
+            RegisterSpawnPlacementsEvent placements = new RegisterSpawnPlacementsEvent();
+            fire(mod, placements);
+            Mobs.spawnPlacements(placements.rmcEntries());
+            fire(mod, new EntityRenderersEvent.RegisterLayerDefinitions());
+            fire(mod, new EntityRenderersEvent.RegisterRenderers());
+            Renders.commit();
+            for (ModConfig c : mod.rmcConfigs()) {
                 if (c.getSpec() instanceof ModConfigSpec spec) {
                     spec.rmcReplay();
                     Native.configDone(c.getType().ordinal(), c.getFileName());
@@ -233,7 +282,6 @@ public final class ModLoading {
             fire(MODS.get(c.getModId()), new ModConfigEvent.Loading(c));
         }
         stage(m -> new RegisterMenuScreensEvent(MenuScreens.rmcScreens()));
-        stage(m -> new EntityRenderersEvent.RegisterRenderers());
         stage(FMLCommonSetupEvent::new);
         stage(FMLClientSetupEvent::new);
         stage(FMLLoadCompleteEvent::new);

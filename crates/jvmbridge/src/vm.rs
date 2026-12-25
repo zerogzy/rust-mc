@@ -85,7 +85,10 @@ pub fn start(home: &Path) -> Result<&'static Vm, String> {
         let mut env = vm.get_env()?;
         let b = classes::bytes("rmc.bridge.Loader").expect("嵌进来的桥里没有 Loader");
         let class = env.define_class("rmc/bridge/Loader", &JObject::null(), &b)?;
-        env.register_native_methods(&class, &[method("bytes", "(Ljava/lang/String;)[B", loader_bytes as *mut c_void)])?;
+        env.register_native_methods(
+            &class,
+            &[method("bytes", "(Ljava/lang/String;)[B", loader_bytes as *mut c_void), method("resourceBytes", "(Ljava/lang/String;)[[B", loader_resources as *mut c_void)],
+        )?;
         let loader = env.new_object(&class, "()V", &[])?;
         let errors = load_class(&mut env, &loader, "rmc.bridge.Errors")?;
         Ok((env.new_global_ref(&loader)?, env.new_global_ref(&errors)?))
@@ -124,6 +127,21 @@ extern "system" fn loader_bytes<'a>(mut env: JNIEnv<'a>, _: JClass<'a>, name: JS
         env.byte_array_from_slice(&classes::bytes(&n)?).ok()
     }));
     r.ok().flatten().unwrap_or_else(null)
+}
+
+extern "system" fn loader_resources<'a>(mut env: JNIEnv<'a>, _: JClass<'a>, name: JString<'a>) -> JObjectArray<'a> {
+    // panic 不许穿过 JVM；出错当没有
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let n: String = env.get_string(&name).ok()?.into();
+        let all = classes::resources(&n);
+        let out = env.new_object_array(all.len() as jint, "[B", JObject::null()).ok()?;
+        for (i, b) in all.iter().enumerate() {
+            let a = env.byte_array_from_slice(b).ok()?;
+            env.set_object_array_element(&out, i as jint, &a).ok()?;
+        }
+        Some(out)
+    }));
+    r.ok().flatten().unwrap_or_else(|| JObjectArray::from(JObject::null()))
 }
 
 /// 让当前线程脱离 JVM。线程上不能还有 Java 的调用。
@@ -167,7 +185,18 @@ impl Vm {
         }
         ATTACHED.with(|a| *a.borrow_mut() = Some(Attached(vm)));
         // SAFETY：刚附着成功给的
-        unsafe { JNIEnv::from_raw(env.cast()) }.map_err(|e| format!("线程附着不到 JVM：{e}"))
+        let mut env = unsafe { JNIEnv::from_raw(env.cast()) }.map_err(|e| format!("线程附着不到 JVM：{e}"))?;
+        // 模组用 ServiceLoader.load(Class) 找实现，走的是线程的上下文类装载器（compat-bridge-4）
+        let set = (|| -> jni::errors::Result<()> {
+            let t = env.call_static_method("java/lang/Thread", "currentThread", "()Ljava/lang/Thread;", &[])?.l()?;
+            env.call_method(&t, "setContextClassLoader", "(Ljava/lang/ClassLoader;)V", &[JValue::Object(self.loader.as_obj())])?;
+            env.delete_local_ref(t)
+        })();
+        if set.is_err() {
+            let _ = env.exception_clear();
+            return Err("设不上线程的上下文类装载器".into());
+        }
+        Ok(env)
     }
 
     /// 在当前线程上跑一段（没附着的先附着成守护线程，之后一直附着），局部引用用完就放。

@@ -220,6 +220,14 @@ public class Item implements ItemLike {
             return this;
         }
 
+        /** 刷怪蛋放出哪种生物（原版存在物品的组件里）。 */
+        @Extra public net.minecraft.world.entity.EntityType<?> spawnEggType;
+
+        public Properties spawnEgg(net.minecraft.world.entity.EntityType<?> type) {
+            this.spawnEggType = type;
+            return this;
+        }
+
         public Properties stacksTo(int max) {
             this.maxStackSize = max;
             return this;
