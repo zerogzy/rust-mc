@@ -127,7 +127,7 @@ pub struct Search {
 
 /// 半径是 `radius` 时的边长、候选数、每次跳过几个（和候选数互质，每个恰好轮到一次）。
 const fn layout(radius: i32) -> (i32, i32, i32) {
-    // 边长上限 32：候选数反正不超过 1024，再大也只是乘法溢出
+    // 算候选数时边长到 33 就够了（33² 已经超过上限 1024），再大平方会溢出
     let side = if radius >= 16 { 33 } else { radius * 2 + 1 };
     let candidates = if side * side < MAX_ATTEMPTS { side * side } else { MAX_ATTEMPTS };
     (radius * 2 + 1, candidates, if candidates <= 16 { candidates - 1 } else { 17 })
@@ -146,7 +146,8 @@ impl Search {
 
     /// 同 [`Self::new`]，半径照规则 `respawn_radius`。
     pub fn within(center: IVec3, random: i32, radius: i32) -> Self {
-        let radius = radius.max(0);
+        // 原版还拿世界边界的距离限一次（`PlayerSpawnFinder`），所以再大也不超过世界的半边长
+        let radius = radius.clamp(0, 29_999_984);
         Self { center, offset: random.rem_euclid(layout(radius).1), tried: 0, radius }
     }
 
@@ -203,6 +204,13 @@ mod tests {
         fn column_loaded(&self, _: i32, _: i32) -> bool {
             true
         }
+    }
+
+    /// 规则 `respawn_radius` 的最大值也算得出来，不溢出。
+    #[test]
+    fn largest_radius_does_not_overflow() {
+        let at = Search::within(IVec3::new(-100, 64, 100), i32::MAX, i32::MAX).run(&Pile(Vec::new()));
+        assert_eq!(at.map(|p| p.y), Some(60.0));
     }
 
     /// 睡莲不挡路，高度图看不出下面是水，要往下找时碰到水才知道。

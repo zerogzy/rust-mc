@@ -183,10 +183,14 @@ impl Game {
             self.out.push(Out::Say("block.minecraft.bed.obstructed", Vec::new()));
             return;
         }
-        let set = r.block(id).name != "straw_bed" && self.spawn.map(|s| s.0) != Some(head);
-        if set {
+        let sets = r.block(id).name != "straw_bed";
+        let set = sets && self.spawn.map(|s| s.0) != Some(head);
+        if sets {
+            // 位置没变也换成新的、不强制的，只是不提示（`ServerPlayer.setRespawnPosition`）
             self.spawn = Some((head, self.player.y_rot));
             self.spawn_forced = None;
+        }
+        if set {
             self.out.push(Out::Say("block.minecraft.set_spawn", Vec::new()));
         }
         if !self.lv.is_night() {
