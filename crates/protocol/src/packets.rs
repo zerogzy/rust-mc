@@ -18,6 +18,7 @@ use crate::negotiation::{ModDifference, ModInfo, NegotiationFailure};
 pub use crate::payload::CustomPayload;
 use crate::payload::NetworkRegistry;
 use crate::registry::{KnownPack, RegistrySnapshot};
+use crate::status::{PingRequest, PongResponse, StatusRequest, status_response};
 use crate::uuid::{GameProfile, Uuid};
 
 /// 协商时一边最多报多少种消息、多少个模组。
@@ -486,10 +487,14 @@ impl Protocols {
             new(Login, Serverbound)
                 .add_packet("minecraft:hello", hello, CONTROL)
                 .add_packet("minecraft:login_acknowledged", unit(LoginAcknowledged), CONTROL.terminal())
+                .add_packet("minecraft:status_request", unit(StatusRequest), CONTROL)
+                .add_packet("minecraft:ping_request", LONG.map(PingRequest, |p: &PingRequest| p.0), CONTROL)
                 .build()?,
             new(Login, Clientbound)
                 .add_packet("minecraft:login_disconnect", disconnect(), CONTROL)
                 .add_packet("minecraft:login_finished", login_finished, CONTROL.terminal())
+                .add_packet("minecraft:status_response", status_response(), CONTROL)
+                .add_packet("minecraft:pong_response", LONG.map(PongResponse, |p: &PongResponse| p.0), CONTROL)
                 .build()?,
         ];
 

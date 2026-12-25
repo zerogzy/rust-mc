@@ -1,0 +1,218 @@
+## ADDED Requirements
+
+### Requirement: 配置文件
+
+服务器 SHALL 从启动目录的 `server.properties` 读配置，格式和项的名字、默认值照原版 `Settings`、`DedicatedServerProperties`。缺的项补默认值后写回，解析不了的值用默认值，不认识的键保留。
+
+#### Scenario: 首次启动生成
+
+- **WHEN** 在空目录启动服务器
+- **THEN** 目录里出现 `server.properties`，第一行是 `#Minecraft server properties`，里面有 `motd=A Minecraft Server`、`max-players=20`、`server-port=25565`、`white-list=true`、`rmc-websocket-port=25566`，键按字典序
+
+#### Scenario: 读已有的值
+
+- **WHEN** `server.properties` 里写了 `motd=\u4f60\u597d world`、`max-players=3`、`white-list=true`
+- **THEN** 服务器的说明是"你好 world"，人数上限 3，白名单开着
+
+#### Scenario: 坏值用默认
+
+- **WHEN** `server.properties` 里写了 `max-players=很多`、`white-list=maybe`
+- **THEN** 启动成功，人数上限 20，白名单照 `Boolean.parseBoolean` 是关的；日志里有一行说 `max-players` 的值不对
+
+#### Scenario: 不认识的键保留
+
+- **WHEN** `server.properties` 里有一行 `some-mod-key=abc`，启动服务器再看文件
+- **THEN** 文件里还有 `some-mod-key=abc`，同时补上了缺的项
+
+### Requirement: 名单文件
+
+服务器 SHALL 在启动目录读写 `ops.json`、`whitelist.json`、`banned-players.json`、`banned-ips.json`，文件名、字段、日期格式照原版。
+
+#### Scenario: 首次启动生成
+
+- **WHEN** 在空目录启动服务器
+- **THEN** 四个名单文件都出现，内容是空的 JSON 数组
+
+#### Scenario: 读原版写出的文件
+
+- **WHEN** 目录里放着原版格式的四个文件（管理员一条 `level` 4、`bypassesPlayerLimit` true；白名单一条；玩家封禁一条，`expires` 是 `forever`、带 `reason`；IP 封禁一条，带到期时间）
+- **THEN** 启动后名单里各有那一条，字段都读对
+
+#### Scenario: 改了就存
+
+- **WHEN** 往白名单加一个人、封禁一个人
+- **THEN** 不用停服务器，`whitelist.json`、`banned-players.json` 里已经有他们，字段名和日期格式是原版的
+
+#### Scenario: 过期的封禁不算
+
+- **WHEN** `banned-players.json` 里有一条到期时间在过去的封禁
+- **THEN** 那个玩家能登录
+
+#### Scenario: 坏文件不让服务器起不来
+
+- **WHEN** `ops.json` 的内容不是 JSON
+- **THEN** 服务器照常启动，管理员名单是空的，日志里有一行说明，原文件被留了一份备份而不是直接盖掉
+
+### Requirement: 登录检查
+
+服务器 SHALL 照原版 `PlayerList.canPlayerLogin` 的次序和原因拒绝登录：玩家封禁、白名单、IP 封禁、满员。
+
+#### Scenario: 被封禁的玩家
+
+- **WHEN** Alice 被封禁，原因"刷屏"，她来登录
+- **THEN** 被断开，原因的语言键是 `multiplayer.disconnect.banned.reason`，参数里有"刷屏"
+
+#### Scenario: 限时封禁带到期时间
+
+- **WHEN** Alice 被封禁到将来的某个时间，她来登录
+- **THEN** 断开原因里另有 `multiplayer.disconnect.banned.expiration`
+
+#### Scenario: 不在白名单
+
+- **WHEN** 白名单开着，Bob 不在名单里，他来登录
+- **THEN** 被断开，原因是 `multiplayer.disconnect.not_whitelisted`
+
+#### Scenario: 管理员不用在白名单
+
+- **WHEN** 白名单开着，Bob 不在白名单但是管理员
+- **THEN** 能登录
+
+#### Scenario: IP 被封禁
+
+- **WHEN** `127.0.0.1` 被封禁，任何人从本机来登录
+- **THEN** 被断开，原因是 `multiplayer.disconnect.banned_ip.reason`
+
+#### Scenario: 次序
+
+- **WHEN** Alice 既被玩家封禁、IP 也被封禁、白名单开着且不在名单里
+- **THEN** 断开原因是玩家封禁的那一条
+
+#### Scenario: 满员
+
+- **WHEN** 人数上限 1，已经有一个人在线，Bob 来登录
+- **THEN** 被断开，原因是 `multiplayer.disconnect.server_full`
+
+#### Scenario: 管理员绕过满员
+
+- **WHEN** 人数上限 1，已经有一个人在线，Bob 是 `bypassesPlayerLimit` 为 true 的管理员
+- **THEN** 能登录
+
+#### Scenario: 同名后来者踢掉先来的
+
+- **WHEN** Alice 在线，另一条连接也用 Alice 登录
+- **THEN** 先来的被断开，原因是 `multiplayer.disconnect.duplicate_login`；后来的进了游戏；在线的只有一个 Alice
+
+### Requirement: 两种线路
+
+服务器 SHALL 同时在 QUIC 和 WebSocket 上听，两边进来的玩家在同一个服务器里。
+
+#### Scenario: 各连一个
+
+- **WHEN** Alice 从 QUIC、Bob 从 WebSocket 登录
+- **THEN** 两人都收到 `login` 包（实体编号不同），各自收到的玩家列表里有两个人
+
+#### Scenario: 坏网络上也能进
+
+- **WHEN** 两条线路各经过一个 100 毫秒延迟、5% 丢包的中继，Alice、Bob 各从一条登录
+- **THEN** 两人都在 15 秒内进了游戏
+
+#### Scenario: 关掉一种
+
+- **WHEN** 配置里 `rmc-websocket-port=-1`
+- **THEN** 服务器只有 QUIC 的地址，QUIC 能登录
+
+#### Scenario: 身份不变
+
+- **WHEN** 启动服务器记下证书指纹，停掉，在同一个目录再启动
+- **THEN** 指纹一样；客户端固定着第一次的指纹，第二次还能连上
+
+### Requirement: 加入、离开和聊天
+
+玩家进出时服务器 SHALL 告诉其他人；聊天 SHALL 转给所有人。
+
+#### Scenario: 加入的广播
+
+- **WHEN** Alice 在线，Bob 登录
+- **THEN** Alice 收到 Bob 的玩家列表项和系统消息 `multiplayer.player.joined`（参数 Bob）
+
+#### Scenario: 离开的广播
+
+- **WHEN** Alice、Bob 在线，Bob 断开
+- **THEN** Alice 收到去掉 Bob 的 `player_info_remove` 和系统消息 `multiplayer.player.left`（参数 Bob）
+
+#### Scenario: 聊天
+
+- **WHEN** Alice（QUIC）发聊天"你好"
+- **THEN** Alice 和 Bob（WebSocket）都收到系统消息 `chat.type.text`，参数是 Alice 和"你好"
+
+#### Scenario: 坏网络上的聊天不丢不乱
+
+- **WHEN** 经过 100 毫秒延迟、5% 丢包的中继，Alice 连发 20 句编了号的聊天
+- **THEN** Bob 按次序收到全部 20 句
+
+### Requirement: 超时
+
+服务器 SHALL 踢掉没有响应的连接和空闲太久的玩家。
+
+#### Scenario: 不答保活
+
+- **WHEN** 一个进了游戏的客户端不再处理任何包（连接没断）
+- **THEN** 过了保活时限它被断开，原因是 `disconnect.timeout`，其他人收到它离开的广播
+
+#### Scenario: 线路断了
+
+- **WHEN** 一个玩家的线路变成黑洞（包全丢）
+- **THEN** 过了读超时服务器把他算作离开，其他人收到广播
+
+#### Scenario: 空闲太久
+
+- **WHEN** 空闲时限设成 1 秒，Alice 进来以后什么也不发，Bob 每 200 毫秒发一句聊天
+- **THEN** Alice 被断开，原因是 `multiplayer.disconnect.idling`；Bob 还在线
+
+#### Scenario: 不设空闲时限
+
+- **WHEN** `player-idle-timeout=0`，Alice 进来以后 3 秒什么也不发
+- **THEN** Alice 还在线
+
+### Requirement: 状态
+
+服务器 SHALL 回答状态查询，内容来自配置和在线玩家。
+
+#### Scenario: 查到说明和人数
+
+- **WHEN** `motd=测试服`、`max-players=5`，Alice 在线，另一个客户端查状态
+- **THEN** 得到说明"测试服"、上限 5、在线 1、样本里有 Alice
+
+#### Scenario: 藏起在线玩家
+
+- **WHEN** `hide-online-players=true`，Alice 在线，查状态
+- **THEN** 在线 1，样本是空的
+
+#### Scenario: 关掉状态
+
+- **WHEN** `enable-status=false`，查状态
+- **THEN** 查询失败；登录不受影响
+
+### Requirement: 控制台和关闭
+
+服务器 SHALL 从控制台读命令，`stop` 让它正常关闭：通知玩家、存名单、退出。
+
+#### Scenario: stop
+
+- **WHEN** Alice 在线，控制台输入 `stop`
+- **THEN** Alice 被断开，原因是 `multiplayer.disconnect.server_shutdown`；服务器停止运行，`run` 返回 0
+
+#### Scenario: 不认识的命令
+
+- **WHEN** 控制台输入 `foo`
+- **THEN** 输出一行说不认识这个命令，服务器继续运行
+
+#### Scenario: 输入关了不退出
+
+- **WHEN** 服务器程序的标准输入一开始就是关的
+- **THEN** 服务器照常运行，能登录
+
+#### Scenario: 程序能起能停
+
+- **WHEN** 在空的临时目录运行 `server` 程序，从标准输入喂一行 `stop`
+- **THEN** 进程退出码 0，目录里有 `server.properties`、四个名单文件和 `rmc-identity.pem`
