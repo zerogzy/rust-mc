@@ -13,9 +13,13 @@ struct Section {
     /// 面（和 centers 一一对应）
     ids: Vec<u64>,
     centers: Vec<[f32; 3]>,
-    /// 上次排序时相机在哪一格；换了格子才重排（和原版一样）。
+    /// 上次排序时相机在哪一格、在这个区段的哪一侧（每个轴 −1、0、1，原版 TranslucencyPointOfView）。
     sorted: Option<IVec3>,
+    side: Option<IVec3>,
 }
+
+/// 多近算近处（格）：原版 SectionOcclusionGraph.addSectionsInFrustum 传给 Octree.visitNodes 的 32。
+const CLOSE: i32 = 32;
 
 #[derive(Default)]
 pub struct Glass {
@@ -37,7 +41,7 @@ impl Glass {
             self.map.remove(&pos);
         } else {
             let (ids, centers) = faces.into_iter().unzip();
-            self.map.insert(pos, Section { ids, centers, sorted: None });
+            self.map.insert(pos, Section { ids, centers, sorted: None, side: None });
         }
     }
 
@@ -75,12 +79,21 @@ impl Glass {
             keep += 1;
         }
         let near = &near[..keep];
-        // 各区段按相机所在格子重排面（换了格子才排）
+        // 各区段重排面，什么时候排照原版 LevelRenderer.scheduleTranslucentSectionResort：
+        // 相机换了格子时，只排近处的（相机所在区段的中心离它不到 32 格）和跟相机同一行、列、层的；
+        // 别的区段等相机在它的哪一侧（每个轴 −1、0、1）变了才排。
+        let cam_section = cam.block.div_euclid(IVec3::splat(16));
+        let center = cam_section * 16 + 8;
         let mut resorted = false;
         for (_, p) in near {
             let s = self.map.get_mut(p).unwrap();
-            if s.sorted != Some(cam.block) {
+            let q = IVec3::from(*p);
+            let side = (cam_section - q).clamp(IVec3::splat(-1), IVec3::splat(1));
+            let close = center.cmpgt(q * 16 - CLOSE).all() && center.cmplt(q * 16 + 16 + CLOSE).all();
+            let moved = s.sorted != Some(cam.block) && (close || side.cmpeq(IVec3::ZERO).any());
+            if moved || s.side != Some(side) {
                 s.sorted = Some(cam.block);
+                s.side = Some(side);
                 resorted = true;
                 let eye = (cam.block - IVec3::from(*p) * 16).as_vec3() + cam.frac;
                 let d: Vec<f32> = s.centers.iter().map(|c| (Vec3::from(*c) - eye).length_squared()).collect();
