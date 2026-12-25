@@ -18,7 +18,7 @@
 
 - 开关：点一下反过来。
 - 取值列表：左键下一个，右键上一个，到头绕回去（`StringElementWidget.increment`）。现在的值不在可选值里时从第一个算起。
-- 滑条：按住拖，位置按 `min(n-1, floor(比例 × n))` 取（`SliderElementWidget.whileDragging`），松手才记进改动。
+- 滑条：按住拖，位置按 `min(n-1, floor(比例 × n))` 取（`SliderElementWidget.whileDragging`）。Iris 松手才记进改动，这里拖的时候就记：反正点了应用才生效，看不出差别。
 - 按住 Shift 点：回到默认值（`applyOriginalValue`）。
 - 预设：按"写的选项多的在前"排（`ProfileSet`，一样多的按写的次序），现在对上的那个的下一个、上一个；一个也对不上时下一个是第一个、上一个是最后一个。换预设就是把预设里写的值都记进改动，没写的选项不动。
 - 重置：要按住 Shift 点，不按没反应（`resetButtonClicked`）。重置是清空选项文件里的全部值再重编，攒着的改动也丢掉（`Iris.reload` 里先并进去再清空）。
