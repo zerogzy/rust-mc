@@ -52,6 +52,17 @@
 
 类型全名、种类编号都是引擎的；Java 的 `EntityType` 记着引擎给的编号。同一个 jar 里不是 `LivingEntity` 的实体照三 D7 不变。
 
+实现时定下来的几处（不改要求，只是先后和落点）：
+
+- 提交的先后是声音、方块、**实体类型**、物品、方块实体类型、菜单、物品页、群系修改器的 Codec：刷怪蛋的物品属性里要拿到已经注册好的实体类型，所以实体类型排在物品前面。
+- `EntityAttributeCreationEvent`、`BuildCreativeModeTabContentsEvent`（只发刷怪蛋那一页）、`RegisterSpawnPlacementsEvent`、`RegisterLayerDefinitions`、`RegisterRenderers` 都在这个模组提交的时候只对它自己发一次，不放在启动阶段的事件里：这些事件的结果要在引擎的注册表冻结之前交过去。
+- 没给属性的类型照样注册、不带属性，引擎建注册表时照它现有的规矩报错（规格「生物类型和属性」的最后一句）。
+- Goal 的 `isInterruptable`、`requiresUpdateEveryTick` 在原型的 Goal 上问一遍，只问直接继承 `Goal` 的和重写了这两个方法的。
+- `getWalkTargetValue` 在原型上调（引擎打分时不带是哪一只）；没重写它的类型一律照 `Animal` 的分数。
+- 同一个类型登记了多次生成位置规则的，只用第一条。
+- 读亮度（`getRawBrightness`）在落脚点打分和生成规则里是引擎的值，在 Goal 的回调里是 0（引擎的 Goal 回调手里没有亮度）。
+- 模组用 `ServiceLoader` 找自己的实现（多加载器模组的常见写法）：类装载器给得出各 jar 里的 `META-INF/services/…`，附着到 JVM 的线程把它设成上下文类装载器；模组构造之前它的 `FMLModContainer` 就登记进 `ModList`。
+
 ### D3 Java 副本
 
 每只走桥的生物有一个 Java 对象。引擎这边在 `EntityFields` 里放 `JavaMob { handle }`（`handle` 是桥发的编号，放在 `Arc` 里，克隆共用一个）；第一次要进 Java 时（一般是进世界后的第一刻）才用 `EntityType.create` 建，建完如果存档里有它的数据就调一次 `readAdditionalSaveData`。`Arc` 掉了（生物没了、换世界）编号进一个待清队列，下次进 JVM 时清掉对应的 Java 对象。Rust 不持有 Java 对象的引用，只持有编号（一 D1）。
@@ -107,7 +118,7 @@ Java 的 `MeshDefinition`、`PartDefinition`、`CubeListBuilder`、`PartPose`、
 
 ### D9 测试和对照
 
-- 测试模组 `testmod/rmc_test_mobs`：一种生物，带一条直接继承 `Goal` 的（数自己被调的次数、会让它跳）、一条继承 `PanicGoal` 重写 `canUse` 的、存档读写、`SynchedEntityData`、会抛异常的开关。
+- 测试模组 `testmod/rmc_test_mobs`：规格里的 `hopper`（类里的回调、存档读写、`SynchedEntityData`、模型和渲染器）之外，每件事另有一种生物，互不干扰：`plain`（只有原版 Goal，看不进 JVM）、`scaredy`（继承 `PanicGoal` 重写 `canUse`）、`jumper`（直接继承 `Goal`，会跳）、`walker`（直接继承 `Goal`，用导航）、`broken`（原型造不出来）。会抛异常的开关是三个物品，对空使用一次翻一次。「层没登记」会让客户端内容建不起来，单独放在 `testmod/rmc_test_mob_nolayer`。
 - `tests/scenario_compat_bridge_mobs.rs`（规格 `compat-bridge-mobs`、`-mob-spawn` 里不要客户端的场景）；渲染的场景测试在 `tests/scenario_compat_bridge_mob_render.rs`，不开窗口，直接造渲染器、调一帧、比零件姿势。
 - `tests/jar_compat_bridge_waddles.rs`（读本机 jar，进 `tools/ci/test.ps1` 本机清单，找不到 jar 失败）：同一进程里走桥的类型表和移植版 `waddles::init` 注册出来的逐项比（尺寸、属性、Goal 清单、食物、叫声、幼年尺寸、刷怪蛋、生成规则、群系修改器读同一份 json 的结果、两个层烘焙出来的零件和面、同一个渲染状态下的贴图和零件姿势）。类型表一个进程只能装一次，所以移植版那一半另起一个测试进程导出成文本再比，或者两边各自和同一份期望值比；实现时选能跑通的那种，写进测试文件头。
 - 试玩视图：`bridge-play:penguin-egg`、`penguin-tempt`、`penguin-hit`、`penguin-breed`，走真实输入；现有 `entities:show`、`entities-play:egg|tempt|hit` 不带 `waddles`、带 jar 再各跑一遍。

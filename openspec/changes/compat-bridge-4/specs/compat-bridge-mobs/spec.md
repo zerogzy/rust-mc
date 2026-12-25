@@ -74,12 +74,12 @@ jar 里 `Mob` 子类的 `EntityType` SHALL 注册成引擎的实体类型：全�
 
 #### Scenario: 重写 canUse 加条件
 
-- **WHEN** `hopper` 的一条 Goal 继承 `PanicGoal`，`canUse` 是 `mob.isBaby() && super.canUse()`；成年的一只被打一下，幼年的一只被打一下，各走 20 刻
+- **WHEN** 测试模组的 `scaredy` 的一条 Goal 继承 `PanicGoal`，`canUse` 是 `mob.isBaby() && super.canUse()`；成年的一只被打一下，幼年的一只被打一下，各走 20 刻
 - **THEN** 成年的没有因为这条逃（这条的 `start` 次数是 0），幼年的逃了
 
 #### Scenario: 直接继承 Goal
 
-- **WHEN** `hopper` 的一条 Goal 直接继承 `Goal`：`canUse` 在进世界 10 刻以后是真，`start` 里让它跳、把计数加一，`canContinueToUse` 是假
+- **WHEN** 测试模组的 `jumper` 的一条 Goal 直接继承 `Goal`：`canUse` 在进世界 10 刻以后是真，`start` 里让它跳、把计数加一，`canContinueToUse` 是假
 - **THEN** 走 9 刻计数是 0，再走几刻计数大于 0，它离过地
 
 #### Scenario: 导航
