@@ -20,6 +20,7 @@ fn normal(jar: &std::path::Path, features: bool) -> Terrain {
         generated: &Default::default(),
         table: None,
         biome_tags: &r.biome_tags,
+        packs: &[],
     };
     r.create(p.id, p.overworld.clone(), &c).expect("建不了原版世界")
 }

@@ -36,6 +36,8 @@ pub struct TestHost {
     next_drop: u32,
     /// 玩家骑着哪只生物。
     pub riding: Option<u32>,
+    /// 命令问结构时用的地形；默认没有。
+    pub terrain: Option<std::sync::Arc<world::terrain_gen::Terrain>>,
 }
 
 impl Default for CommandGame {
@@ -52,7 +54,7 @@ impl CommandGame {
         let rules = RulesDir::new();
         let game = Game::new(&[], rules.path()).expect("建不了测试世界");
         let commands = Commands::new(Some(datapacks.clone()), &game.hooks);
-        let host = TestHost { game, items: [None; MAIN_SLOTS], chat: Vec::new(), titles: Vec::new(), drops: Vec::new(), next_drop: 0, riding: None };
+        let host = TestHost { game, items: [None; MAIN_SLOTS], chat: Vec::new(), titles: Vec::new(), drops: Vec::new(), next_drop: 0, riding: None, terrain: None };
         Self { commands, host, datapacks, _rules: rules }
     }
 
@@ -211,6 +213,9 @@ impl Host for TestHost {
     }
     fn view(&self) -> &dyn View {
         &self.game.world
+    }
+    fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
+        self.terrain.as_deref()
     }
     fn player(&self) -> &Player {
         &self.game.player

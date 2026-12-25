@@ -262,6 +262,7 @@ fn vanilla(jar: &std::path::Path) -> Terrain {
         settings: &p.overworld.settings,
         dimension: &p.overworld.dimension,
         jar: Some(jar),
+        packs: &[],
         bare: &[],
         generated: &generated,
         table: None,

@@ -213,7 +213,8 @@ public class Dump {
     }
 
     static void blocks() throws Exception {
-        try (PrintWriter w = open(out, "blocks.txt")) {
+        // 方块表非测试代码也要用，放在 crates/structure/src/；out 是 crates/structure/tests/data
+        try (PrintWriter w = open(out.resolve("../../src").normalize(), "blocks.txt")) {
             for (Block b : BuiltInRegistries.BLOCK) {
                 StateDefinition<Block, BlockState> def = b.getStateDefinition();
                 List<BlockState> states = def.getPossibleStates();

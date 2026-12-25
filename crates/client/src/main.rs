@@ -221,6 +221,7 @@ mod entities_view;
 mod ambient;
 mod weather;
 mod terrain_play;
+mod structure_view;
 mod terrain_view;
 mod shader_view;
 mod tint;
@@ -308,6 +309,8 @@ struct Args {
     phys_sea: bool,
     /// 用 run/shaderpacks/ 里的哪个光影包。
     shaderpack: Option<String>,
+    /// `--datapack <目录、zip 或 jar>`（可以写几次）：除了模组 jar 和世界的 `datapacks` 目录，结构另外从这些包读。
+    datapacks: Vec<PathBuf>,
 }
 
 impl Args {
@@ -344,7 +347,7 @@ fn parse_mods(s: &str) -> Result<Vec<&str>, String> {
 }
 
 fn parse_args() -> Args {
-    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, minimap: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, phys_ships: None, phys_sea: false, shaderpack: None };
+    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, minimap: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, phys_ships: None, phys_sea: false, shaderpack: None, datapacks: Vec::new() };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -374,6 +377,7 @@ fn parse_args() -> Args {
             "--phys-ships" => a.phys_ships = it.next().and_then(|s| s.parse().ok()),
             "--phys-sea" => a.phys_sea = true,
             "--shaderpack" => a.shaderpack = it.next(),
+            "--datapack" => a.datapacks.extend(it.next().map(PathBuf::from)),
             "--offscreen" => a.offscreen = true,
             "--normal" => a.normal = true,
             "--lod" => a.lod = it.next().and_then(|s| s.parse().ok()).map(|l: u32| l.min(7)),
@@ -390,6 +394,8 @@ fn parse_args() -> Args {
     if a.world_preset.is_none() && a.ui_test.as_deref().is_some_and(|t| t.starts_with("terrain:")) {
         a.world_preset = Some(terrain_view::PRESET.into());
     }
+    structure_view::prepare(&mut a);
+    let _ = session::EXTRA_PACKS.set(a.datapacks.clone());
     terrain_play::prepare(&mut a);
     parity_play::prepare(&a);
     shader_view::prepare(&mut a);
@@ -584,6 +590,8 @@ struct App {
     worldgen_play: Option<worldgen_play::WorldgenPlay>,
     /// 原版地形试玩（`--ui-test terrain-play:vanilla`，见 `terrain_play.rs`）走到哪一步。
     terrain_play: Option<terrain_play::TerrainPlay>,
+    /// 结构视图看的那个结构（`--ui-test structure:…`）。
+    structure_view: Option<structure_view::Target>,
     /// 换光影包的视图（`--ui-test shaderpack:switch`，见 `shader_view.rs`）走到哪一步。
     shader_switch: Option<shader_view::Switch>,
     /// 交互试玩（`--ui-test interaction-play:*`，mod-interaction-events）走到哪一步。
@@ -750,6 +758,19 @@ impl App {
         }
         for (x, z, h, id) in self.streamer.store.top_changes.drain(..) {
             self.lod.top_changed(x, z, h, id);
+        }
+        // 刚生成的列里结构带的生物：引擎有的放一只、不会走远就消失，没有的跳过计数
+        for m in self.streamer.store.spawned.drain(..) {
+            let game = &mut self.camera.game;
+            match world::Identifier::parse(&m.id).ok().and_then(sim::mob::kind_of) {
+                Some(kind) => {
+                    game.mobs.spawn(kind, m.pos.into(), false, false);
+                    if let Some(mob) = game.mobs.list.last_mut() {
+                        mob.set(sim::mob::flag::KEEP, true);
+                    }
+                }
+                None => *game.absent_mobs.entry(m.id).or_default() += 1,
+            }
         }
         if self.lod_levels > 0 || self.lod.tile_count() > 0 {
             self.lod.update((pos.x, pos.z), speed);
@@ -1322,6 +1343,8 @@ impl App {
                 m if m.starts_with("ai-play:") => self.ai_play_start(&m["ai-play:".len()..]),
                 // 原版地形（vanilla-terrain 4.4，见 terrain_view.rs）：进世界时已经站好
                 m if m.starts_with("terrain:") => self.camera.game.drops.list.clear(), // 只看地形，不要上面撒的掉落物
+                // 拼图式结构（terrain-structures 7.1，见 structure_view.rs）：进世界时已经站好
+                m if m.starts_with("structure:") => self.camera.game.drops.list.clear(),
                 "terrain-play:vanilla" => self.terrain_play_start(),
                 m if m.starts_with("shaderpack:") => self.shader_view_scene(),
                 // 地物试玩（mod-worldgen 6.1）：worldgen:<ore|pillar>
@@ -4975,6 +4998,7 @@ impl App {
                     || self.worldgen_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.terrain_play.as_ref().is_some_and(|p| p.errors > 0)
                     || !self.terrain_view_ok()
+                    || !self.structure_view_ok()
                     || self.shader_switch.as_ref().is_some_and(|p| p.errors > 0)
                     || self.options_play.as_ref().is_some_and(|p| p.errors > 0)
                     || !self.shader_view_ok(&shot)
@@ -7077,6 +7101,10 @@ impl interact::EditWorld for WorldEdit<'_> {
         self.0.growing(cx, cz)
     }
 
+    fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
+        Some(self.0.terrain())
+    }
+
     fn roof(&self, x: i32, z: i32) -> i32 {
         self.0.roof(x, z)
     }
@@ -7505,6 +7533,7 @@ fn main() {
         ai_play: None,
         worldgen_play: None,
         terrain_play: None,
+        structure_view: None,
         shader_switch: None,
         inter_play: None,
         ui_play: None,
@@ -7548,6 +7577,10 @@ fn main() {
         }
         if let Err(e) = app.terrain_view_start() {
             eprintln!("原版地形视图：{e}");
+            std::process::exit(1);
+        }
+        if let Err(e) = app.structure_view_start() {
+            eprintln!("结构视图：{e}");
             std::process::exit(1);
         }
         if let Err(e) = app.shader_view_start() {

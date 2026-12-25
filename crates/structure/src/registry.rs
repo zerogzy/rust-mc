@@ -49,6 +49,12 @@ pub struct StructureData {
     pub(crate) pool_index: BTreeMap<String, usize>,
     structures: BTreeMap<String, JigsawStructure>,
     structure_sets: BTreeMap<String, StructureSet>,
+    /// 全部结构的 id（含类型不是 `minecraft:jigsaw` 的）和它来自 `packs` 的第几个，照原版注册表的次序（[`registry_order`]）。
+    structure_order: Vec<(String, usize)>,
+    /// 结构集，同上。
+    set_order: Vec<(String, usize)>,
+    /// 结构标签展开以后的内容，次序照文件。
+    structure_tags: HashMap<String, Vec<Arc<str>>>,
     pub(crate) builtin: BuiltinProcessors,
     feature_jigsaw: JigsawBlockInfo,
     warnings: Mutex<Vec<String>>,
@@ -170,7 +176,7 @@ impl StructureData {
         for (id, (pack, file)) in latest(&packs, "structure", "nbt") {
             l.add_template(id, Some((pack, file.to_string())));
         }
-        for (id, at, v) in json_files(&packs, "worldgen/processor_list", &mut l.warnings) {
+        for (id, at, v, _) in json_files(&packs, "worldgen/processor_list", &mut l.warnings) {
             match StructureProcessor::parse_list(&v, &l.blocks, &l.tags) {
                 Ok(p) => drop(l.processor_lists.insert(id, Arc::new(p))),
                 Err(e) => l.warnings.push(format!("处理器列表 {id} 读不了，跳过（{at}）：{e}")),
@@ -180,15 +186,18 @@ impl StructureData {
 
         // 结构里就地写的模板池要接在后面，所以结构先读成引用，最后统一定下来
         let mut parsed = Vec::new();
+        // 留下来的结构（两种都算）来自第几个包
+        let mut structure_order: Vec<(String, usize)> = Vec::new();
         let mut other_kinds = HashSet::new();
-        for (id, at, v) in json_files(&packs, "worldgen/structure", &mut l.warnings) {
+        for (id, at, v, pack) in json_files(&packs, "worldgen/structure", &mut l.warnings) {
             if kind(&v, "type").is_ok_and(|k| k != "jigsaw") {
                 // 写死在代码里的结构，不归这里管
+                structure_order.push((id.clone(), pack));
                 other_kinds.insert(id);
                 continue;
             }
             match JigsawStructure::parse(&v, &mut l) {
-                Ok(s) => parsed.push((id, at, s)),
+                Ok(s) => parsed.push((id, at, s, pack)),
                 Err(e) => l.warnings.push(format!("结构 {id} 读不了，跳过（{at}）：{e}")),
             }
         }
@@ -207,17 +216,24 @@ impl StructureData {
             pools.push(StructureTemplatePool::new(p.elements, fallback.unwrap_or(base + i)));
         }
         let mut structures = BTreeMap::new();
-        for (id, at, (mut s, start)) in parsed {
+        for (id, at, (mut s, start), pack) in parsed {
             match resolve(&start).filter(|f| *f < base || inline_ok[*f - base]) {
                 Some(p) => {
+                    s.id = id.as_str().into();
                     s.start_pool = p;
                     s.start_pool_name = if let PoolRef::Name(n) = start { Some(n) } else { None };
+                    structure_order.push((id.clone(), pack));
                     structures.insert(id, s);
                 }
                 None => l.warnings.push(format!("结构 {id} 的 start_pool 用不了，跳过（{at}）：没有模板池 {start:?}")),
             }
         }
-        let structure_sets = load_sets(&packs, &mut l, &structures, &other_kinds);
+        structure_order.sort_by(|a, b| registry_order(&a.0, &b.0));
+        let known_structure = |id: &str| structures.contains_key(id) || other_kinds.contains(id);
+        let structure_tags = load_tags(&packs, "tags/worldgen/structure", &mut l.warnings, known_structure);
+        let structure_tags = structure_tags.into_iter().map(|(k, v)| (k, v.into_iter().map(Arc::from).collect())).collect();
+        let (structure_sets, mut set_order) = load_sets(&packs, &mut l, known_structure);
+        set_order.sort_by(|a, b| registry_order(&a.0, &b.0));
 
         let ids = |names: &[&str]| StructureProcessor::BlockIgnore(names.iter().filter_map(|n| l.blocks.block(n)).collect());
         let builtin = BuiltinProcessors {
@@ -238,6 +254,9 @@ impl StructureData {
             pool_index,
             structures,
             structure_sets,
+            structure_order,
+            set_order,
+            structure_tags,
             builtin,
             feature_jigsaw: JigsawBlockInfo {
                 pos: BlockPos::ZERO,
@@ -312,15 +331,58 @@ impl StructureData {
     pub fn structure(&self, id: &str) -> Option<&JigsawStructure> {
         self.structures.get(id)
     }
+    /// 拼图式结构的 id，照原版注册表的次序（[`registry_order`]）。
     pub fn structure_ids(&self) -> Vec<&str> {
-        self.structures.keys().map(String::as_str).collect()
+        self.structure_order.iter().map(|(id, _)| id.as_str()).filter(|id| self.structures.contains_key(*id)).collect()
+    }
+    /// 全部结构的 id，类型不是 `minecraft:jigsaw` 的（[`StructureData::structure`] 查不到）也在里面，照原版注册表的次序。
+    /// 原版按结构在注册表里是第几个给放置时的随机数设种子（`ChunkGenerator.applyBiomeDecoration`），所以不能少。
+    pub fn all_structure_ids(&self) -> Vec<&str> {
+        self.structure_order.iter().map(|(id, _)| id.as_str()).collect()
+    }
+    /// 这个结构生效的那份定义来自 [`StructureData::load`] 的 `packs` 的第几个（后面的包盖前面的）。两种结构都能查。
+    pub fn structure_source(&self, id: &str) -> Option<usize> {
+        self.structure_order.iter().find(|(s, _)| s == id).map(|(_, pack)| *pack)
+    }
+    /// 结构标签（`data/<命名空间>/tags/worldgen/structure/`）展开以后的结构 id，次序照文件、去掉重复的；没有这个标签时 `None`。
+    /// 里面可能有类型不是 `minecraft:jigsaw` 的结构。
+    pub fn structure_tag(&self, id: &str) -> Option<&[Arc<str>]> {
+        self.structure_tags.get(id).map(|v| &v[..])
+    }
+    pub fn structure_tag_ids(&self) -> Vec<&str> {
+        let mut v: Vec<&str> = self.structure_tags.keys().map(String::as_str).collect();
+        v.sort();
+        v
     }
     pub fn structure_set(&self, id: &str) -> Option<&StructureSet> {
         self.structure_sets.get(id)
     }
+    /// 结构集的 id，照原版注册表的次序（[`registry_order`]）；`ChunkGenerator.createStructures` 按这个次序逐个结构集试。
     pub fn structure_set_ids(&self) -> Vec<&str> {
-        self.structure_sets.keys().map(String::as_str).collect()
+        self.set_order.iter().map(|(id, _)| id.as_str()).collect()
     }
+    /// 这个结构集生效的那份定义来自 `packs` 的第几个。
+    pub fn structure_set_source(&self, id: &str) -> Option<usize> {
+        self.set_order.iter().find(|(s, _)| s == id).map(|(_, pack)| *pack)
+    }
+    /// 哪些结构集的条目里有这个结构，照注册表的次序（`ChunkGeneratorStructureState.getPlacementsForStructure`）。
+    /// 原版只算"结构的群系里有这个世界可能出现的群系"的条目，这里不知道世界有哪些群系，不筛。
+    pub fn sets_placing(&self, structure: &str) -> Vec<&str> {
+        let has = |set: &&str| self.structure_sets[*set].structures.iter().any(|(s, _)| &**s == structure);
+        self.structure_set_ids().into_iter().filter(has).collect()
+    }
+}
+
+/// 原版注册表里数据包条目的次序：`ResourceManagerRegistryLoadTask.load` 把读到的条目按文件的 `Identifier` 排序再登记，
+/// `Identifier.compareTo` 先比路径、再比命名空间。比的是文件名，路径带着 `.json`（目录前缀都一样，不影响），
+/// 所以 `a-b` 排在 `a` 前面（`-` 比 `.` 小），和直接比 id 不一样。
+pub fn registry_order(a: &str, b: &str) -> std::cmp::Ordering {
+    fn split(id: &str) -> (&str, &str) {
+        id.split_once(':').unwrap_or(("minecraft", id))
+    }
+    let ((a_namespace, a_path), (b_namespace, b_path)) = (split(a), split(b));
+    let file = |path: &str| path.bytes().chain(*b".json").collect::<Vec<u8>>();
+    file(a_path).cmp(&file(b_path)).then_with(|| a_namespace.cmp(b_namespace))
 }
 
 /// 每个 id 最后一个包里的文件。
@@ -332,13 +394,13 @@ fn latest<'a>(packs: &'a [Pack], kind: &str, ext: &str) -> BTreeMap<String, (usi
     out
 }
 
-/// 读一类 json：(id, 文件位置, 内容)。读不了的写警告跳过。
-fn json_files(packs: &[Pack], kind: &str, warnings: &mut Vec<String>) -> Vec<(String, String, Value)> {
+/// 读一类 json：(id, 文件位置, 内容, 来自第几个包)。读不了的写警告跳过。
+fn json_files(packs: &[Pack], kind: &str, warnings: &mut Vec<String>) -> Vec<(String, String, Value, usize)> {
     let mut out = Vec::new();
     for (id, (pack, file)) in latest(packs, kind, "json") {
         let at = packs[pack].describe(file);
         match read_json(&packs[pack], file) {
-            Ok(v) => out.push((id, at, v)),
+            Ok(v) => out.push((id, at, v, pack)),
             Err(e) => warnings.push(format!("{at} 读不了，跳过：{e}")),
         }
     }
@@ -426,7 +488,7 @@ fn resolve_tag(
 
 fn load_pools(packs: &[Pack], l: &mut Loader) -> (Vec<StructureTemplatePool>, BTreeMap<String, usize>) {
     let mut names: Vec<(String, String, usize)> = Vec::new();
-    for (id, at, v) in json_files(packs, "worldgen/template_pool", &mut l.warnings) {
+    for (id, at, v, _) in json_files(packs, "worldgen/template_pool", &mut l.warnings) {
         match l.parse_pool(&v) {
             Ok(p) => {
                 l.pools.push(p);
@@ -463,11 +525,16 @@ fn load_pools(packs: &[Pack], l: &mut Loader) -> (Vec<StructureTemplatePool>, BT
     (pools, index)
 }
 
-fn load_sets(packs: &[Pack], l: &mut Loader, structures: &BTreeMap<String, JigsawStructure>, others: &HashSet<String>) -> BTreeMap<String, StructureSet> {
+/// 结构集，和留下来的每个结构集来自第几个包（次序没排）。
+fn load_sets(packs: &[Pack], l: &mut Loader, known_structure: impl Fn(&str) -> bool) -> (BTreeMap<String, StructureSet>, Vec<(String, usize)>) {
     let mut sets: BTreeMap<String, (StructureSet, String)> = BTreeMap::new();
-    for (id, at, v) in json_files(packs, "worldgen/structure_set", &mut l.warnings) {
-        match StructureSet::parse(&v, &l.tags, |s| structures.contains_key(s) || others.contains(s)) {
-            Ok(s) => drop(sets.insert(id, (s, at))),
+    let mut sources: HashMap<String, usize> = HashMap::new();
+    for (id, at, v, pack) in json_files(packs, "worldgen/structure_set", &mut l.warnings) {
+        match StructureSet::parse(&v, &l.tags, &known_structure) {
+            Ok(s) => {
+                sources.insert(id.clone(), pack);
+                sets.insert(id, (s, at));
+            }
             Err(e) => l.warnings.push(format!("结构集 {id} 读不了，跳过（{at}）：{e}")),
         }
     }
@@ -493,6 +560,7 @@ fn load_sets(packs: &[Pack], l: &mut Loader, structures: &BTreeMap<String, Jigsa
         sets.remove(&id);
         l.warnings.push(warning);
     }
-    sets.into_iter().map(|(id, (s, _))| (id, s)).collect()
+    let order = sets.keys().map(|id| (id.clone(), sources[id])).collect();
+    (sets.into_iter().map(|(id, (s, _))| (id, s)).collect(), order)
 }
 

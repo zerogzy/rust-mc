@@ -48,6 +48,11 @@ impl Generated {
         self.current = Some(i as u16);
     }
 
+    /// 有没有在记新生成的列（[`Self::set_current`] 设过）。
+    pub fn tracking(&self) -> bool {
+        self.current.is_some()
+    }
+
     /// 记下生成了一列；记过的不变。
     pub fn mark(&mut self, c: Col) {
         let Some(now) = self.current else { return };

@@ -3,6 +3,8 @@
 
 use std::collections::HashMap;
 
+use structure::Beardifier;
+
 use crate::biome::{self, ChunkBiomes};
 use crate::climate::{MultiNoiseBiomeSource, Target, quantize};
 use crate::data::WorldgenData;
@@ -262,14 +264,24 @@ impl ChunkGenerator {
 
     /// 只填石头、水、岩浆、空气。
     pub fn fill(&self, cx: i32, cz: i32) -> Chunk {
-        self.fill_range(&mut SamplerContext::cached(), cx, cz, self.settings.min_y, self.settings.height)
+        self.fill_range(&mut SamplerContext::cached(), cx, cz, self.settings.min_y, self.settings.height, None)
     }
 
-    fn fill_range(&self, context: &mut SamplerContext, cx: i32, cz: i32, min_y: i32, height: i32) -> Chunk {
+    /// `beard`：结构对地形的改动，逐方块加在最终密度上。官方预设的最终密度最外层是 `add(…, beardifier)`，
+    /// 在插值之后（`NoiseRouterData`）；这里的最终密度把那个节点编成了 0，在这里补上。
+    fn fill_range(&self, context: &mut SamplerContext, cx: i32, cz: i32, min_y: i32, height: i32, beard: Option<&Beardifier>) -> Chunk {
         let s = &self.settings;
         let volume = DensityVolume::blocks(16, height, 16, cx * 16, min_y, cz * 16);
         let mut density = context.acquire(volume.size());
         self.final_density.sample_volume(context, &mut density, &volume);
+        if let Some(beard) = beard {
+            for (i, column) in density.chunks_exact_mut(height as usize).enumerate() {
+                let (x, z) = (cx * 16 + i as i32 % 16, cz * 16 + i as i32 / 16);
+                for (y, d) in (min_y..).zip(column) {
+                    *d += beard.sample(x, y, z);
+                }
+            }
+        }
         let mut chunk = Chunk::empty(cx, cz, min_y, height);
         // 没有含水层时，密度不大于 0 的地方按高度填
         let empty: Vec<BlockState> = (min_y..min_y + height)
@@ -290,6 +302,20 @@ impl ChunkGenerator {
         chunk
     }
 
+    /// 一列的地面高度，不生成区块：（最高的实心方块上面一格，最高的不是空气的方块上面一格），
+    /// 即原版 `ChunkGenerator.getBaseHeight` 按 `OCEAN_FLOOR_WG`、`WORLD_SURFACE_WG` 问的。不铺地表、不带结构对地形的改动
+    /// （原版算高度时 `Beardifier` 传的是空的），所以结构选址可以用它而不会绕回来。
+    pub fn base_heights(&self, context: &mut SamplerContext, x: i32, z: i32) -> (i32, i32) {
+        let s = &self.settings;
+        let volume = DensityVolume::blocks(1, s.height, 1, x, s.min_y, z);
+        let mut density = context.acquire(volume.size());
+        self.final_density.sample_volume(context, &mut density, &volume);
+        let floor = s.min_y + density.iter().rposition(|&d| d > 0.0).map_or(0, |i| i as i32 + 1);
+        context.release(density);
+        // 没有含水层：海平面以下密度不大于 0 的地方都是水
+        (floor, floor.max(s.sea_level))
+    }
+
     /// 填好并铺上地表。
     pub fn generate(&self, cx: i32, cz: i32) -> Chunk {
         self.around(cx, cz, |around| self.generate_with(cx, cz, around))
@@ -298,7 +324,7 @@ impl ChunkGenerator {
     /// 同 [`Self::generate`]，群系由调用方给。
     pub fn generate_with(&self, cx: i32, cz: i32, around: &Neighborhood) -> Chunk {
         let mut context = SamplerContext::cached();
-        let mut chunk = self.fill_range(&mut context, cx, cz, self.settings.min_y, self.settings.height);
+        let mut chunk = self.fill_range(&mut context, cx, cz, self.settings.min_y, self.settings.height, None);
         self.material.build_surface(&mut chunk, &BiomeView::new(self.zoom_seed, around), &self.surface_level, &mut context);
         chunk
     }
@@ -315,6 +341,16 @@ impl ChunkGenerator {
 
     /// 同 [`Self::generate_band`]，群系由调用方给。
     pub fn generate_band_with(&self, cx: i32, cz: i32, around: &Neighborhood) -> Chunk {
+        self.band(cx, cz, around, None)
+    }
+
+    /// 同 [`Self::generate_band_with`]，地形照结构改过（原版 `Beardifier`）。段另外盖住 `beard` 影响得到的高度：
+    /// 结构可以把地面以上填起来、把地下挖空。
+    pub fn generate_band_bearded(&self, cx: i32, cz: i32, around: &Neighborhood, beard: &Beardifier) -> Chunk {
+        self.band(cx, cz, around, Some(beard))
+    }
+
+    fn band(&self, cx: i32, cz: i32, around: &Neighborhood, beard: Option<&Beardifier>) -> Chunk {
         let s = &self.settings;
         let biomes = BiomeView::new(self.zoom_seed, around);
         let mut context = SamplerContext::cached();
@@ -332,8 +368,12 @@ impl ChunkGenerator {
             low = low.min(align(y.max(world_low)));
         }
         let mut high = align((highest as i32).max(s.sea_level) + BAND_MARGIN).clamp(low + CELL, world_high);
+        if let Some(b) = beard.and_then(|b| b.affected_box()) {
+            low = low.min(align(b.min.y).clamp(world_low, world_high - CELL));
+            high = high.max(align(b.max.y + CELL).clamp(low + CELL, world_high));
+        }
         let mut chunk = loop {
-            let chunk = self.fill_range(&mut context, cx, cz, low, high - low);
+            let chunk = self.fill_range(&mut context, cx, cz, low, high - low, beard);
             let rows = |mut ys: std::ops::Range<i32>, ok: fn(BlockState) -> bool| ys.all(|y| (0..256).all(|i| ok(chunk.get(i % 16, y, i / 16))));
             // 预估的高度没算三维噪声；顶上还有东西、底下还有空的，就再放宽
             let low_ok = low == world_low || rows(low..low + CELL, BlockState::is_solid);
@@ -382,6 +422,64 @@ mod tests {
             }
         }
         assert!(deep > 0, "前提：这个区块的地下有朱砂");
+    }
+
+    fn overworld(seed: i64) -> ChunkGenerator {
+        let jar = assets::find_jar(None).expect("找不到官方 26.3 jar");
+        let data = WorldgenData::open(&jar).unwrap();
+        let settings = data.noise_settings("overworld").unwrap().without_caves().unwrap();
+        ChunkGenerator::new(&data, settings, MultiNoiseBiomeSource::overworld(), seed).unwrap()
+    }
+
+    /// 一列的地面高度和整块填出来的（铺地表之前）逐列相同。
+    #[test]
+    fn jar_base_heights_match_filled_chunk() {
+        let g = overworld(12345);
+        let mut context = SamplerContext::cached();
+        let (mut wet, mut dry) = (0, 0);
+        for (cx, cz) in [(0, 0), (-26, -26), (7, 68), (-142, 26), (40, -3), (12, 30)] {
+            let chunk = g.fill(cx, cz);
+            for i in 0..256usize {
+                let column = |ok: fn(BlockState) -> bool| (chunk.min_y()..chunk.min_y() + chunk.height()).rev().find(|&y| ok(chunk.get(i % 16, y, i / 16))).map_or(chunk.min_y(), |y| y + 1);
+                let want = (column(BlockState::is_solid), column(|b| !b.is_air()));
+                let (x, z) = (cx * 16 + (i % 16) as i32, cz * 16 + (i / 16) as i32);
+                assert_eq!(g.base_heights(&mut context, x, z), want, "{x},{z}");
+                if want.0 < want.1 { wet += 1 } else { dry += 1 }
+            }
+        }
+        assert!(wet > 0 && dry > 0, "前提：有水下的列也有陆地的列（{wet}，{dry}）");
+    }
+
+    /// 结构对地形的改动只出现在它影响得到的列里；片的正下方被填实。
+    #[test]
+    fn jar_beard_only_changes_columns_it_reaches() {
+        use structure::beardifier::Rigid;
+        use structure::{BoundingBox, TerrainAdjustment};
+        let g = overworld(12345);
+        let (cx, cz) = (12, 30);
+        let plain = g.generate_band(cx, cz);
+        let ground = (0..256).map(|i| plain.tops[i]).max().unwrap();
+        // 一片悬在最高的地面上面 6 格，只盖住区块的西北角
+        let piece = BoundingBox::new(cx * 16, ground + 6, cz * 16, cx * 16 + 5, ground + 10, cz * 16 + 5);
+        let beard = Beardifier::new(vec![Rigid { bounding_box: piece, terrain_adjustment: TerrainAdjustment::BeardThin, ground_level_delta: 0 }], Vec::new(), Some(piece.inflated_by(24)));
+        let bearded = g.around(cx, cz, |around| g.generate_band_bearded(cx, cz, around, &beard));
+        let ys = |c: &Chunk| c.min_y()..c.min_y() + c.height();
+        assert!(ys(&bearded).start <= ys(&plain).start && ys(&bearded).end >= ys(&plain).end && ys(&bearded).end > piece.max.y, "段要盖住结构");
+        // 段以下是实心的，段以上是空的
+        let solid = |c: &Chunk, i: usize, y: i32| y < c.min_y() || y < c.min_y() + c.height() && c.get(i % 16, y, i / 16).is_solid();
+        let (mut changed, mut filled) = (0, 0);
+        for i in 0..256usize {
+            let (x, z) = (cx * 16 + (i % 16) as i32, cz * 16 + (i / 16) as i32);
+            let reached = ys(&bearded).any(|y| beard.sample(x, y, z) != 0.0);
+            let differ = ys(&bearded).filter(|&y| solid(&plain, i, y) != solid(&bearded, i, y)).count();
+            assert!(reached || differ == 0, "{x},{z} 够不着却变了 {differ} 格");
+            changed += differ;
+            if i % 16 < 6 && i / 16 < 6 {
+                filled += solid(&bearded, i, piece.min.y - 1) as usize;
+            }
+        }
+        assert!(changed >= 20, "只变了 {changed} 格");
+        assert!(filled >= 30, "片的正下方 36 格里只有 {filled} 格是实心的");
     }
 
     /// 预估的地表高度比实际高很多时，段往下放宽到底下全是石头为止，段里的方块和整列一样。

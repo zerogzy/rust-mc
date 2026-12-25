@@ -43,6 +43,7 @@ static TERRAIN: LazyLock<Terrain> = LazyLock::new(|| {
         generated: &generated,
         table: None,
         biome_tags: &r.biome_tags,
+        packs: &[],
     };
     r.create(p.id, p.overworld.clone(), &ctx).unwrap_or_else(|e| panic!("建不了原版世界：{e}"))
 });
