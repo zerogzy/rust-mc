@@ -1,5 +1,5 @@
 //! 原版主世界生成要多久。用法：`cargo run --release -p world --bin bench_worldgen -- <官方 jar 的路径>`；
-//! 再加 `features` 按群系比有没有地物，加 `crowns` 打印远景用的树冠表。
+//! 再加 `features` 按群系比有没有地物，加 `threads` 按线程数量吞吐，加 `crowns` 打印远景用的树冠表。
 //! 模组的地物让生成慢多少在 `mods/real_earth/examples/bench_features.rs`。
 
 use std::time::Instant;
@@ -109,6 +109,53 @@ fn features(jar: &std::path::Path) {
     }
 }
 
+/// 按线程数量生成的吞吐（openspec 变更 feature-borders，design.md D6）：森林、丛林各一片 32×32 个连着的区块，
+/// 每遍新建生成器（缓存是空的），几个线程从同一个计数器领列。每种跑 3 遍取中间的。
+fn threads(jar: &std::path::Path) {
+    const SIDE: i32 = 32;
+    let probe = normal(jar, false);
+    for name in ["forest", "jungle"] {
+        // 这种群系占八成以上的一片，离原点近的先要
+        let mut best = ((0, 0), 0);
+        'find: for r in 0..40i32 {
+            for (x, z) in (-r..=r).flat_map(|x| (-r..=r).map(move |z| (x, z))).filter(|(x, z)| x.abs().max(z.abs()) == r) {
+                let all = probe.surface_biomes(x * SIDE * 16 + 32, z * SIDE * 16 + 32, 64, 8, 8).unwrap();
+                let n = all.iter().filter(|b| b.name() == format!("minecraft:{name}")).count();
+                if n > best.1 {
+                    best = ((x * SIDE, z * SIDE), n);
+                }
+                if n * 10 >= 64 * 8 {
+                    break 'find;
+                }
+            }
+        }
+        let ((x0, z0), part) = best;
+        println!("{name}：{SIDE}×{SIDE} 个区块，西北角 {x0} {z0}，这种群系占 {:.0}%", part as f64 / 64.0 * 100.0);
+        let total = (SIDE * SIDE) as usize;
+        for n in [1, 4, 8, 16] {
+            let mut rates: Vec<f64> = (0..3).map(|_| {
+                let w = normal(jar, true);
+                let next = std::sync::atomic::AtomicUsize::new(0);
+                let start = Instant::now();
+                std::thread::scope(|s| {
+                    for _ in 0..n {
+                        s.spawn(|| loop {
+                            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            if i >= total {
+                                break;
+                            }
+                            drop(std::hint::black_box(w.column(x0 + i as i32 % SIDE, z0 + i as i32 / SIDE, 0)));
+                        });
+                    }
+                });
+                total as f64 / start.elapsed().as_secs_f64()
+            }).collect();
+            rates.sort_by(f64::total_cmp);
+            println!("  {n:2} 个线程：每秒 {:.0} 列（最小 {:.0}，最大 {:.0}），合每列 {:.2} ms·线程", rates[1], rates[0], rates[2], n as f64 * 1e3 / rates[1]);
+        }
+    }
+}
+
 /// 原版主世界：建一次生成器、一列、远景的一块各要多久（openspec 变更 vanilla-terrain，任务 6.2）。
 fn vanilla(jar: &std::path::Path) {
     let new = || normal(jar, true);
@@ -150,7 +197,8 @@ fn main() {
             None => vanilla(jar),
             Some("crowns") => crowns(jar),
             Some("features") => features(jar),
-            Some(other) => panic!("不认识的参数 {other}：只有 crowns、features"),
+            Some("threads") => threads(jar),
+            Some(other) => panic!("不认识的参数 {other}：只有 crowns、features、threads"),
         };
     }
     panic!("要给官方 jar 的路径；模组地物的那一项在 `cargo run --release -p real_earth --example bench_features`");

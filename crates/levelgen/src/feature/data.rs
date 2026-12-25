@@ -225,6 +225,12 @@ impl FeatureData {
         self.heightmap_bits[state.index()]
     }
 
+    /// 挡不挡 `OCEAN_FLOOR` 高度图（标签 `#minecraft:blocks_motion_in_heightmap`）：树叶、原木、蘑菇方块都挡。
+    #[inline]
+    pub fn blocks_motion(&self, state: State) -> bool {
+        self.heightmap_bits(state) & 2 != 0
+    }
+
     fn add_tag(&mut self, node: Node, key: String) -> Result<(), Error> {
         let mut entries = Vec::new();
         for n in node.field("values")?.list()? {

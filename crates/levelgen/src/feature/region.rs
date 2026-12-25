@@ -199,7 +199,12 @@ pub struct Region<'a> {
     random: RandomSource,
     /// 正在放的是第几个装饰步骤。
     step: u8,
-    touched: Vec<(BlockPos, u8)>,
+    /// 正在放的是第几棵树（[`Region::plants`] 的下标加一），不在放树时是 0。
+    plant: u16,
+    /// 每棵树的树干底，按放的先后。
+    plants: Vec<BlockPos>,
+    /// 写过的格子，按写的先后：位置、步骤、哪棵树。
+    touched: Vec<(BlockPos, u8, u16)>,
 }
 
 /// 装饰时改动的一格。
@@ -209,6 +214,8 @@ pub struct Change {
     pub state: State,
     /// 最后改它的是第几个装饰步骤（`GenerationStep.Decoration` 的序号）。
     pub step: u8,
+    /// 最后改它的是哪棵树（[`Region::plants`] 的下标加一）；不是树、倒木、巨型蘑菇写的是 0。
+    pub plant: u16,
 }
 
 impl<'a> Region<'a> {
@@ -228,7 +235,7 @@ impl<'a> Region<'a> {
         let world = RandomSource::xoroshiro(seed).fork_positional();
         let random = world.from_hash_of("minecraft:worldgen_region_random").fork_positional().at(center.cx * 16, 0, center.cz * 16);
         let zoom_seed = biome::zoom_seed(seed);
-        Self { data, before: chunks.clone(), chunks, seed, sea_level, zoom_seed, noise_biome, random, step: 0, touched: Vec::new() }
+        Self { data, before: chunks.clone(), chunks, seed, sea_level, zoom_seed, noise_biome, random, step: 0, plant: 0, plants: Vec::new(), touched: Vec::new() }
     }
 
     /// 换掉 `level.getRandom()` 的随机数，对照测试用。
@@ -248,18 +255,24 @@ impl<'a> Region<'a> {
         self.changes_by_step().into_iter().map(|c| (c.pos, c.state)).collect()
     }
 
-    /// 同 [`Region::changes`]，带上是哪个步骤改的。
+    /// 同 [`Region::changes`]，带上最后是哪个步骤、哪棵树改的。
     pub fn changes_by_step(&self) -> Vec<Change> {
-        let mut touched = self.touched.clone();
-        // 同一格最后一次改的步骤最大，排在最前面留下
-        touched.sort_unstable_by_key(|&(p, step)| (p.x, p.z, p.y, std::cmp::Reverse(step)));
+        let mut touched: Vec<(BlockPos, u32)> = self.touched.iter().enumerate().map(|(i, t)| (t.0, i as u32)).collect();
+        // 同一格最后一次改的排在最前面留下
+        touched.sort_unstable_by_key(|&(p, i)| (p.x, p.z, p.y, std::cmp::Reverse(i)));
         touched.dedup_by_key(|t| t.0);
-        let changed = |(pos, step): (BlockPos, u8)| {
+        let changed = |(pos, i): (BlockPos, u32)| {
+            let (_, step, plant) = self.touched[i as usize];
             let i = self.chunk(pos.x, pos.z)?;
             let state = self.chunks[i].get(pos.x, pos.y, pos.z);
-            (state != self.before[i].get(pos.x, pos.y, pos.z)).then_some(Change { pos, state, step })
+            (state != self.before[i].get(pos.x, pos.y, pos.z)).then_some(Change { pos, state, step, plant })
         };
         touched.into_iter().filter_map(changed).collect()
+    }
+
+    /// 装饰时放的每棵树（含倒木、巨型蘑菇）的树干底，[`Change::plant`] 减一是这里的下标。没放成的也在。
+    pub fn plants(&self) -> &[BlockPos] {
+        &self.plants
     }
 
     /// 装饰完的九个区块，次序同 [`Region::new`]。
@@ -294,7 +307,7 @@ impl WorldGenLevel for Region<'_> {
         let Some(i) = self.chunk(p.x, p.z) else { return false };
         if p.y >= self.min_y() && p.y < self.min_y() + self.height() {
             Arc::make_mut(&mut self.chunks[i]).set(self.data, p.x, p.y, p.z, state);
-            self.touched.push((p, self.step));
+            self.touched.push((p, self.step, self.plant));
         }
         true
     }
@@ -315,6 +328,16 @@ impl WorldGenLevel for Region<'_> {
 
     fn begin_step(&mut self, step: usize) {
         self.step = step as u8;
+    }
+
+    fn begin_plant(&mut self, base: BlockPos) {
+        self.plants.push(base);
+        // 一个区块里的树到不了六万棵；真到了就不再分组
+        self.plant = u16::try_from(self.plants.len()).unwrap_or(0);
+    }
+
+    fn end_plant(&mut self) {
+        self.plant = 0;
     }
 }
 
@@ -399,7 +422,36 @@ mod tests {
         r.begin_step(9);
         r.set_block(a, leaves);
         r.set_block(c, State::AIR);
-        assert_eq!(r.changes_by_step(), [Change { pos: b, state: log, step: 4 }, Change { pos: a, state: leaves, step: 9 }]);
+        assert_eq!(r.changes_by_step(), [Change { pos: b, state: log, step: 4, plant: 0 }, Change { pos: a, state: leaves, step: 9, plant: 0 }]);
         assert_eq!(r.changes(), [(b, log), (a, leaves)]);
+    }
+
+    /// 一棵树从头到尾写的格子带着它的编号；同一格后来被别的改了，算后来的。
+    #[test]
+    fn changes_know_their_plant() {
+        let data = data();
+        let chunks = std::array::from_fn(|i| {
+            let at = [i as i32 % 3 - 1, i as i32 / 3 - 1];
+            Arc::new(FeatureChunk::from_fn(&data, at, 0, 32, |_, y, _| if y < 8 { state("minecraft:stone") } else { State::AIR }))
+        });
+        let biome = |_: i32, _: i32, _: i32| BiomeKey::of("minecraft:plains");
+        let mut r = Region::new(&data, chunks, 0, 63, &biome);
+        let (log, leaves) = (state("minecraft:oak_log"), state("minecraft:oak_leaves"));
+        let (base, above, other) = (BlockPos::new(1, 8, 1), BlockPos::new(1, 9, 1), BlockPos::new(5, 8, 5));
+        r.begin_step(8);
+        r.set_block(BlockPos::new(9, 8, 9), log);
+        r.begin_plant(base);
+        r.set_block(base, log);
+        r.set_block(above, leaves);
+        r.set_block(BlockPos::new(-1, 9, 1), leaves);
+        r.end_plant();
+        r.begin_plant(other);
+        r.set_block(other, log);
+        r.set_block(above, log);
+        r.end_plant();
+        r.set_block(BlockPos::new(-1, 9, 1), log);
+        assert_eq!(r.plants(), [base, other]);
+        let plant_at = |p: BlockPos| r.changes_by_step().into_iter().find(|c| c.pos == p).unwrap().plant;
+        assert_eq!([base, other, above, BlockPos::new(-1, 9, 1), BlockPos::new(9, 8, 9)].map(plant_at), [1, 2, 2, 0, 0]);
     }
 }

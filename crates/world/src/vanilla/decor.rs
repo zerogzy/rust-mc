@@ -7,6 +7,7 @@ use crate::blocks::flag;
 use crate::fast::Set;
 use crate::height::{cell, uncell};
 use crate::{AIR, BlockId, Column, reg};
+use glam::IVec3;
 use levelgen::ChunkBiomes;
 use levelgen::feature::{Decorator, FeatureChunk, Region, State};
 use std::sync::Arc;
@@ -74,15 +75,115 @@ pub fn write_all(col: &mut Column, writes: &mut [Write]) {
 }
 
 /// 改动清单里的一格。
-#[derive(Clone, Copy)]
-struct Listed {
-    cell: u32,
-    block: BlockId,
-    step: u8,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Listed {
+    pub cell: u32,
+    pub block: BlockId,
+    pub step: u8,
+    /// 属于这张清单的哪棵树（[`Lists::bases`] 的下标加一），0 = 不属于。
+    pub plant: u16,
 }
 
-/// 一个区块的改动，按落在周围 3×3 的哪个区块分开；下标 (dx+1) + (dz+1)*3。
-type Lists = [Vec<Listed>; 9];
+/// 装饰出来的一格，建清单用。
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Entry {
+    /// 世界坐标。
+    pub pos: IVec3,
+    pub block: BlockId,
+    pub step: u8,
+    /// 哪棵树写的（`bases` 的下标加一），0 = 不是树写的。
+    pub plant: u16,
+    /// 挡不挡 `OCEAN_FLOOR` 高度图。
+    pub blocks: bool,
+}
+
+/// 树干底离共同边界多少格以内，邻居的树冠才算（openspec 变更 feature-borders，design.md D3、D4）。
+const REACH: i32 = 8;
+
+/// 清单次序排在一个区块前面的四个邻居。
+const BEFORE: [(i32, i32); 4] = [(-1, -1), (0, -1), (1, -1), (-1, 0)];
+
+/// 一个区块的改动清单（openspec 变更 feature-borders，design.md D1～D5）。
+pub(super) struct Lists {
+    /// 按落在周围 3×3 的哪个区块分开；下标 (dx+1) + (dz+1)*3。
+    pub by_chunk: [Vec<Listed>; 9],
+    /// 每棵树（含倒木、巨型蘑菇）的树干底，世界坐标。
+    pub bases: Vec<IVec3>,
+    /// 落在排在后面的四个邻居（`by_chunk` 的下标 5..9）里的格子，每列最高的挡高度图的 y；没有的列是 `i16::MIN`。
+    cover: [Option<Box<[i16; 256]>>; 4],
+}
+
+impl Lists {
+    /// 区块 (cx, cz) 装饰出来的格子 → 清单。落在别的地物的树上的雪层、贴着树的藤蔓跟那棵树算一组。
+    pub fn build(cx: i32, cz: i32, mut entries: Vec<Entry>, bases: Vec<IVec3>) -> Self {
+        let key = |p: IVec3| (p.x, p.z, p.y);
+        entries.sort_by_key(|e| key(e.pos)); // 装饰给的已经是这个次序
+        let r = reg();
+        let plant_at = |p: IVec3| entries.binary_search_by_key(&key(p), |e| key(e.pos)).map_or(0, |i| entries[i].plant);
+        const SIDES: [(&str, IVec3); 5] = [("up", IVec3::Y), ("north", IVec3::NEG_Z), ("south", IVec3::Z), ("west", IVec3::NEG_X), ("east", IVec3::X)];
+        let mut follow: Vec<(usize, u16)> = Vec::new();
+        for (i, e) in entries.iter().enumerate().filter(|(_, e)| e.plant == 0 && e.block != AIR) {
+            let on = match r.block(e.block).name {
+                "snow" => plant_at(e.pos - IVec3::Y),
+                "vine" => SIDES.iter().filter(|s| r.is(e.block, s.0, "true")).map(|s| plant_at(e.pos + s.1)).find(|&p| p != 0).unwrap_or(0),
+                _ => 0,
+            };
+            if on != 0 {
+                follow.push((i, on));
+            }
+        }
+        for (i, on) in follow {
+            entries[i].plant = on;
+        }
+        let mut out = Self { by_chunk: Default::default(), bases, cover: Default::default() };
+        for e in entries {
+            let i = (((e.pos.x >> 4) - cx + 1) + ((e.pos.z >> 4) - cz + 1) * 3) as usize;
+            out.by_chunk[i].push(Listed { cell: cell(e.pos.x, e.pos.y, e.pos.z), block: e.block, step: e.step, plant: e.plant });
+            if e.blocks && i >= 5 {
+                let top = &mut out.cover[i - 5].get_or_insert_with(|| Box::new([i16::MIN; 256]))[((e.pos.x & 15) + (e.pos.z & 15) * 16) as usize];
+                *top = (*top).max(e.pos.y as i16);
+            }
+        }
+        out
+    }
+
+    /// 区块 `at` 的这张清单里第 `k` 棵树该不该整棵不写：树干底上方有排在前面的邻居的清单写的、挡高度图的方块。
+    /// `lists` 给邻居的清单，没有地物的给 `None`；只在树干底离共同边界不到 [`REACH`] 格时才去要。
+    fn dropped(&self, at: (i32, i32), k: usize, lists: &dyn Fn(i32, i32) -> Option<Arc<Lists>>) -> bool {
+        let p = self.bases[k];
+        if (p.x >> 4, p.z >> 4) != at {
+            return false;
+        }
+        let (x, z) = (p.x & 15, p.z & 15);
+        BEFORE.iter().any(|&(dx, dz)| {
+            let near = (dx != -1 || x < REACH) && (dx != 1 || x >= 16 - REACH) && (dz != -1 || z < REACH);
+            // 从邻居看，这个区块在 (−dx, −dz)
+            let slot = ((1 - dx) + (1 - dz) * 3 - 5) as usize;
+            near && lists(at.0 + dx, at.1 + dz).is_some_and(|b| b.cover[slot].as_ref().is_some_and(|c| c[(x + z * 16) as usize] as i32 >= p.y))
+        })
+    }
+}
+
+/// 列 `c` 要写的格子：周围九个区块的清单里落在这一列的，按清单所属区块的 (z, x) 排；该整棵不写的树不在里面。
+/// `lists` 给一个区块的清单，没有地物的给 `None`。
+pub(super) fn column_writes(c: (i32, i32), lists: &dyn Fn(i32, i32) -> Option<Arc<Lists>>) -> Vec<Write> {
+    let mut out = Vec::new();
+    let mut gone: Vec<Option<bool>> = Vec::new();
+    for i in 0..9 {
+        let at = (c.0 + i as i32 % 3 - 1, c.1 + i as i32 / 3 - 1);
+        let Some(l) = lists(at.0, at.1) else { continue };
+        gone.clear();
+        gone.resize(l.bases.len(), None);
+        // 从这个区块看，这一列在反方向
+        for e in &l.by_chunk[8 - i] {
+            if e.plant != 0 && *gone[e.plant as usize - 1].get_or_insert_with(|| l.dropped(at, e.plant as usize - 1, lists)) {
+                continue;
+            }
+            out.push(Write { step: e.step, cell: e.cell, block: e.block, always: false });
+        }
+    }
+    out
+}
 
 pub(super) struct Decor {
     decorator: Decorator,
@@ -119,18 +220,18 @@ impl Decor {
         id
     }
 
-    /// 周围九个区块（自己和 `grown` 说有地物的邻居）的清单里落在 `c` 这一列的，按清单所属区块的 (z, x) 排。
+    /// 周围九个区块（自己和 `grown` 说有地物的邻居）的清单里落在 `c` 这一列的，见 [`column_writes`]。
     pub fn writes(&self, g: &super::NoiseBasedChunkGenerator, c: (i32, i32), grown: impl Fn(i32, i32) -> bool) -> Vec<Write> {
-        let mut out = Vec::new();
-        for i in 0..9 {
-            let (ax, az) = (c.0 + i as i32 % 3 - 1, c.1 + i as i32 / 3 - 1);
-            if grown(ax, az) {
-                // 从 A 看，这一列在反方向
-                let lists = self.lists.get(ax, az, || self.list(g, ax, az));
-                out.extend(lists[8 - i].iter().map(|l| Write { step: l.step, cell: l.cell, block: l.block, always: false }));
-            }
-        }
-        out
+        let near: Vec<(i32, i32)> = (0..9).map(|i| (c.0 + i % 3 - 1, c.1 + i / 3 - 1)).filter(|&(x, z)| grown(x, z)).collect();
+        // 还没算的清单，先把它们要的地形和群系备好，再去占清单的位置（`Cache::get` 说的：不占着一个位置去等别的）
+        let need = super::around(near.iter().copied().filter(|&(x, z)| self.lists.peek(x, z).is_none()));
+        let _ready = (g.bare_many(&need), g.chunk_biomes_many(&need));
+        let lists = self.lists.get_many(&near, |x, z| self.list(g, x, z));
+        column_writes(c, &|x, z| match near.iter().position(|&a| a == (x, z)) {
+            Some(i) => Some(lists[i].clone()),
+            // 周围九个以外的：树干底在一边、树伸到了另一边的邻居里才会问到（design.md D4）
+            None => grown(x, z).then(|| self.lists.get(x, z, || self.list(g, x, z))),
+        })
     }
 
     fn list(&self, g: &super::NoiseBasedChunkGenerator, cx: i32, cz: i32) -> Lists {
@@ -145,12 +246,10 @@ impl Decor {
         };
         let mut region = Region::new(self.decorator.data(), chunks, g.seed as i64, g.sea_level, &biome);
         self.decorator.decorate(&mut region, cx, cz, biomes.iter().flat_map(|b| b.distinct()));
-        let mut out = Lists::default();
-        for c in region.changes_by_step() {
-            let i = ((c.pos.x >> 4) - cx + 1) + ((c.pos.z >> 4) - cz + 1) * 3;
-            out[i as usize].push(Listed { cell: cell(c.pos.x, c.pos.y, c.pos.z), block: self.block(c.state), step: c.step });
-        }
-        out
+        let data = self.decorator.data();
+        let pos = |p: levelgen::feature::BlockPos| IVec3::new(p.x, p.y, p.z);
+        let entries = region.changes_by_step().into_iter().map(|c| Entry { pos: pos(c.pos), block: self.block(c.state), step: c.step, plant: c.plant, blocks: data.blocks_motion(c.state) });
+        Lists::build(cx, cz, entries.collect(), region.plants().iter().map(|&p| pos(p)).collect())
     }
 }
 

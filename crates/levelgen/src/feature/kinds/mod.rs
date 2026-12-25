@@ -32,6 +32,19 @@ impl Feature for NoOp {
     }
 }
 
+/// 树、倒木、巨型蘑菇：放的时候告诉世界从头到尾写的方块是一组（[`super::WorldGenLevel::begin_plant`]）。
+/// 这三种在原版里落到别的树冠顶上都长不出来（openspec 变更 feature-borders，proposal.md）。
+struct Plant<F>(F);
+
+impl<F: Feature> Feature for Plant<F> {
+    fn place(&self, world: &mut World, random: &mut WorldgenRandom, origin: BlockPos) -> bool {
+        world.level.begin_plant(origin);
+        let placed = self.0.place(world, random, origin);
+        world.level.end_plant();
+        placed
+    }
+}
+
 /// 原版有、这一版不做的类型：地下的、下界和末地的、主世界群系用不到的。
 const UNDONE: [&str; 33] = [
     "block_pile",
@@ -85,10 +98,10 @@ pub(crate) fn parse<'a>(node: Node<'a>, l: &Loader<'a>) -> Result<Arc<dyn Featur
         "vegetation_patch" => Arc::new(plants::VegetationPatch::parse(node, l)?),
         "block_blob" => Arc::new(plants::BlockBlob::parse(node, l)?),
         "disk" => Arc::new(plants::Disk::parse(node, l)?),
-        "huge_brown_mushroom" => Arc::new(mushroom::HugeMushroom::parse(node, l, false)?),
-        "huge_red_mushroom" => Arc::new(mushroom::HugeMushroom::parse(node, l, true)?),
-        "tree" => Arc::new(tree::Tree::parse(node, l)?),
-        "fallen_tree" => Arc::new(tree::FallenTree::parse(node, l)?),
+        "huge_brown_mushroom" => Arc::new(Plant(mushroom::HugeMushroom::parse(node, l, false)?)),
+        "huge_red_mushroom" => Arc::new(Plant(mushroom::HugeMushroom::parse(node, l, true)?)),
+        "tree" => Arc::new(Plant(tree::Tree::parse(node, l)?)),
+        "fallen_tree" => Arc::new(Plant(tree::FallenTree::parse(node, l)?)),
         "coral_tree" => Arc::new(coral::CoralTree::parse(node, l)?),
         "coral_claw" => Arc::new(coral::CoralClaw::parse(node, l)?),
         "freeze_top_layer" => Arc::new(ice::SnowAndFreeze),

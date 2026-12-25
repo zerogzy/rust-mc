@@ -32,6 +32,9 @@ pub trait WorldGenLevel {
     }
     /// 接下来放的是第几个装饰步骤的地物。
     fn begin_step(&mut self, _step: usize) {}
+    /// 从这里到 [`WorldGenLevel::end_plant`] 写的方块是同一棵树（或倒木、巨型蘑菇），`base` 是放置给的位置（树干底）。不嵌套。
+    fn begin_plant(&mut self, _base: BlockPos) {}
+    fn end_plant(&mut self) {}
 }
 
 /// 放地物时到处传的东西：世界和读进来的数据。
