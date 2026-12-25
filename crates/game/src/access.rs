@@ -81,6 +81,63 @@ impl<W: EditWorld> View for Sight<'_, W> {
     }
 }
 
+/// 不管是哪一种世界，一律转发（界面拿着的口子用）。`Blocks`、`EditWorld` 加方法时这里也要加。
+pub struct Any<'a>(pub &'a mut dyn EditWorld);
+
+impl Blocks for Any<'_> {
+    fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
+        self.0.block(x, y, z)
+    }
+    fn column_loaded(&self, x: i32, z: i32) -> bool {
+        self.0.column_loaded(x, z)
+    }
+    fn height(&self) -> world::LevelHeight {
+        self.0.height()
+    }
+    fn ceiling(&self, x: i32, z: i32) -> Option<i32> {
+        self.0.ceiling(x, z)
+    }
+    fn open(&self, p: DVec3) -> bool {
+        self.0.open(p)
+    }
+    fn extra(&self, region: &sim::Aabb, out: &mut Vec<sim::Aabb>) {
+        self.0.extra(region, out)
+    }
+    fn solid(&self, x: i32, y: i32, z: i32) -> bool {
+        self.0.solid(x, y, z)
+    }
+    fn collision_top(&self, x: i32, y: i32, z: i32) -> Option<f32> {
+        self.0.collision_top(x, y, z)
+    }
+}
+
+impl EditWorld for Any<'_> {
+    fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
+        self.0.apply(list)
+    }
+    fn light(&self, p: IVec3) -> [u8; 2] {
+        self.0.light(p)
+    }
+    fn roof(&self, x: i32, z: i32) -> i32 {
+        self.0.roof(x, z)
+    }
+    fn climate(&self, x: i32, z: i32) -> Climate {
+        self.0.climate(x, z)
+    }
+    fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
+        self.0.is_biome(p, name)
+    }
+    fn biomes(&self, x: i32, z: i32) -> Option<u16> {
+        self.0.biomes(x, z)
+    }
+    fn nests(&self, cx: i32, cz: i32) -> Vec<IVec3> {
+        self.0.nests(cx, cz)
+    }
+    fn growing(&self, cx: i32, cz: i32) -> u128 {
+        self.0.growing(cx, cz)
+    }
+}
+
 /// 在一批改动上做点什么，写回世界。
 pub fn edit<R>(w: &mut impl EditWorld, lv: &mut Level, f: impl FnOnce(&mut Edits) -> R) -> R {
     let (r, list) = {

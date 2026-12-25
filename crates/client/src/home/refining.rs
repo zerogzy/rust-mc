@@ -4,10 +4,9 @@
 
 use glam::IVec3;
 use sim::place::Edits;
-use sim::tech::fluid::{self, Tank};
+use sim::tech::fluid::Tank;
 use sim::tech::machine::Mb;
 use sim::tech::refining::{self as rf, Chamber};
-use world::BlockId;
 
 use super::inside;
 use crate::gui::Gui;
@@ -137,20 +136,6 @@ impl RefiningGui {
             Mb::Coker => (w, h, vec![(SlotRef::Box(0), 20.0, 71.0), (SlotRef::Box(1), 9.0, 14.0), (SlotRef::Box(2), 9.0, 45.0), (SlotRef::Box(3), 175.0, 14.0), (SlotRef::Box(4), 175.0, 45.0)], [20.0, 105.0]),
             Mb::Hydrotreater => (w, h, vec![], [-4000.0, -4000.0]),
             _ => (w, h, vec![(SlotRef::Box(0), 12.0, 17.0), (SlotRef::Box(1), 12.0, 53.0), (SlotRef::Box(2), 134.0, 17.0), (SlotRef::Box(3), 134.0, 53.0)], [8.0, 85.0]),
-        }
-    }
-
-    /// Slot.mayPlace：满桶格（液体对得上）、空桶格、焦化原料格；出来的格子不能放。
-    pub fn may_place(&self, k: usize, id: BlockId) -> bool {
-        let filled = |tank: &Tank, ok: &dyn Fn(u16) -> bool| fluid::bucket_fluid(id).is_some_and(|f| ok(f) && (tank.amount <= 0 || tank.fluid == f));
-        let empty = sim::item::name(id) == "bucket";
-        let t0 = self.tanks.first().copied().unwrap_or_default();
-        match (self.mb, k) {
-            (Mb::DistillationTower, 0) => filled(&t0, &|f| sim::tech::recipe::distill(fluid::Fs::new(f, 1)).is_some()),
-            (Mb::DistillationTower, 2) | (Mb::Coker, 3) => empty,
-            (Mb::Coker, 0) => sim::tech::recipe::coking_item(&sim::item::Stack::new(id, 1)),
-            (Mb::Coker, 1) => filled(&t0, &|_| true),
-            _ => false,
         }
     }
 
