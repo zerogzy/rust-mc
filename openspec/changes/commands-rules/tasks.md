@@ -57,7 +57,7 @@
 ## 8. 收尾
 
 - [x] 8.1 自查一次（「临时例外」第 2 条）：场景对照表、通读 `git diff origin/main...HEAD`、数值抽查原版源码；变异检查（每条起作用的规则去掉判断看对应测试失败）；写 `review.md`
-- [ ] 8.2 `bench_hooks` 和 main 对照一次（拿 `e2e.lock` 第一行 `跑分`，`RMC_SLOT_ALL=1`），写 `bench.md`；没做的写 `debt.md`
-- [ ] 8.3 `git fetch origin`、`git merge origin/main`；推分支让 CI 跑，本机 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过
-- [ ] 8.4 拿 `merge.lock`：归档、`git merge --no-ff` 合回 main、推送、删分支、放锁
-- [ ] 8.5 收尾说明 `rust-mc-wt\demo\commands-rules收尾说明.md`，留言板追加一行（含"接口："）
+- [x] 8.2 `bench_hooks` 和 main 对照一次（拿 `e2e.lock` 第一行 `跑分`，`RMC_SLOT_ALL=1`），写 `bench.md`；没做的写 `debt.md`
+- [x] 8.3 `git fetch origin`、`git merge origin/main`；推分支让 CI 跑，本机 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过
+- [x] 8.4 拿 `merge.lock`：归档、`git merge --no-ff` 合回 main、推送、删分支、放锁
+- [x] 8.5 收尾说明 `rust-mc-wt\demo\commands-rules收尾说明.md`，留言板追加一行（含"接口："）

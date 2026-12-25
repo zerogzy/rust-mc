@@ -30,6 +30,7 @@
 - 冒险模式引擎没有，`defaultgamemode adventure` 照引擎现在 `gamemode adventure` 的处理。
 - 原版岩浆块烫脚（`hot_floor`）引擎里没有做，`fire_damage` 管得到这种伤害，但现在只有模组的方块会造成它。
 - 模组（`mods/`）里自己掉东西、自己炸的，照原模组写，没有逐个加这些规则的判断。
+- 家畜吃干草块、小麦（`mob/farm.rs` 的 `nibble`）不看 `mob_griefing`；这是模组的玩法，原版没有，等迁移那个模组时再看。
 - 难度锁定、极限模式、编辑游戏规则的界面没有做。
 
 ## 性能
