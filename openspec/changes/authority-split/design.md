@@ -57,6 +57,8 @@ pub struct Time { now: f64, old: f64, pub speed: f64, pub paused: bool }
 
 - 先后不变：一刻里先走粒子，再走掉落物和拾取。
 - 随机数原来和粒子共用一个，分开以后各用一个，起始种子一样。掉落物弹开的方向和改前不会逐次相同，分布不变。
+- 碰撞用的 `move_box`、`on_belt` 和 `Rng` 跟着搬到 `game` 下面，粒子反过来用它们。
+- `session::open`、`save`、`close` 不再另收掉落物和时刻，从 `Controller::game` 里拿。
 - 被捡起来飞向玩家的 3 刻动画仍记在掉落物上（`picked`），留给 ④。
 
 ### D5 结算和表现分开
@@ -68,19 +70,32 @@ pub struct Time { now: f64, old: f64, pub speed: f64, pub paused: bool }
 
 `Show` 的分类和字段名照 26.3 的包：
 
-| `Show` | 26.3 | 装什么 |
-|---|---|---|
-| `LevelEvent { event, pos, data }` | `ClientboundLevelEventPacket` | 破坏方块、放置方块、碎瓶子这些固定的声音加粒子 |
-| `Sound { sound, source, pos, volume, pitch }` | `ClientboundSoundPacket` | 单独的声音 |
-| `LevelParticles { .. }` | `ClientboundLevelParticlesPacket` | 一团粒子、命令放的粒子 |
-| `Explode { center, radius, .. }` | `ClientboundExplodePacket` | 爆炸的声音和烟；击退已经在结算里做了 |
-| `BlockEvent { pos, .. }` | `ClientboundBlockEventPacket` | 箱盖、钟 |
-| `HurtAnimation { yaw }` | `ClientboundHurtAnimationPacket` | 屏幕往哪边歪 |
-| 其余 | 没有对应的 | 树倒、烟花、马桶这些引擎自己的，各自一种 |
+```rust
+pub enum Source { Weather, Blocks, Neutral, Players }
+pub enum Show {
+    /// ClientboundLevelEventPacket。2001 方块碎了（data = 方块），2002 药水瓶碎了（data = 物品）。
+    LevelEvent { event: u32, pos: DVec3, data: BlockId },
+    /// ClientboundSoundPacket。spread：放的时候音高再随机加减多少。
+    Sound { sound: String, source: Source, pos: DVec3, volume: f32, pitch: f32, spread: f32 },
+    /// ClientboundLevelParticlesPacket。dist = 往各个方向散开多大。
+    LevelParticles { particle: Particle, pos: DVec3, dist: DVec3, count: u32 },
+    /// 命令和效果放的粒子，参数原样带着。
+    Particles(ParticleCmd),
+    /// ClientboundExplodePacket。volume = 4 的才出烟（和原来的 loud 一样）。
+    Explode { center: DVec3, radius: f32, volume: f32 },
+    // 26.3 没有对应包的，或者现在的数据还对不上的，各自一种：
+    Lid { pos: IVec3, open: bool }, Ring { pos: IVec3, dir: usize },   // 以后并成 BLOCK_EVENT
+    Survey { pos: IVec3 }, Crash { wood, leaves }, Trail { pos, vel }, Firework { pos, vel, tag },
+    Flip { pos, i }, Tap { pos }, Flushed { pos, stack }, Bounce { pos, high }, Parkour(..),
+}
+pub enum Particle { Named(&'static str), Item(BlockId) }
+```
 
 玩家身上攒着的声音、粒子（`p.sounds`、`p.puffs`、`p.pk.fx`、`p.sprung`、`p.vitals.bubbles`）在 `settle` 的最后也写进表里。
 
-音高的随机留在表现里，原版的爆炸也是客户端自己随机。地震勘测仪让屏幕往哪边歪原来用的是声音的随机数，结算不能碰声音，改用 `Game` 自己的。
+`Mine`（定向采矿爆炸）在表里就是一条 `Explode`，威力 5、音量 4，和它原来放的声音、烟一样。
+
+音高的随机留在表现里，原版的爆炸也是客户端自己随机。地震勘测仪让屏幕往哪边歪原来用的是声音的随机数，结算不能碰声音，改用掉落物那个随机数；歪的方向仍是玩家数据（`vitals.hurt_dir`），不另发事件。
 
 ### D6 不动的
 
