@@ -307,3 +307,30 @@ impl fmt::Display for Tag {
         }
     }
 }
+
+impl Tag {
+    /// 反馈里的写法（`NbtUtils.toPrettyComponent`，即不缩进的 `TextComponentTagVisitor`）：元素之间是 `, `，键后面是 `: `。
+    /// 原版的键按存的次序，这里按字母序。
+    pub fn pretty(&self) -> String {
+        fn list<T>(open: &str, l: &[T], one: impl Fn(&T) -> String) -> String {
+            // 数组的类型后面先有一个空格：`[I; 1, 2]`
+            let sep = if open.len() > 1 && !l.is_empty() { " " } else { "" };
+            format!("{open}{sep}{}]", l.iter().map(one).collect::<Vec<_>>().join(", "))
+        }
+        match self {
+            Tag::ByteArray(l) => list("[B;", l, |v| format!("{v}b")),
+            Tag::IntArray(l) => list("[I;", l, |v| v.to_string()),
+            Tag::LongArray(l) => list("[L;", l, |v| format!("{v}L")),
+            Tag::List(l) => list("[", l, Tag::pretty),
+            Tag::Compound(c) => {
+                // SIMPLE_VALUE = [A-Za-z0-9._+-]+
+                let key = |k: &str| {
+                    let simple = !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-'));
+                    if simple { k.to_string() } else { quote(k) }
+                };
+                format!("{{{}}}", c.iter().map(|(k, v)| format!("{}: {}", key(k), v.pretty())).collect::<Vec<_>>().join(", "))
+            }
+            t => t.to_string(),
+        }
+    }
+}

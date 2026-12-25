@@ -3,13 +3,13 @@
 
 use super::{Res, loaded_pos, spawnable};
 use crate::commands::args::{BlockArg, BlockTest, Ty};
-use crate::commands::entity::EntityId;
+use crate::commands::entity::{EType, EntityId};
 use crate::commands::exec::{Ctx, Tally, Who};
-use crate::commands::nbt::Tag;
+use crate::commands::nbt::Compound;
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 use crate::commands::err;
-use crate::mob::{Kind, flag};
+use crate::mob::Kind;
 use crate::place::{Edits, UPDATE_ORDER, vec, with};
 use crate::player::GameMode;
 use crate::vitals::{Cause, Effect};
@@ -43,7 +43,19 @@ pub fn nodes() -> Vec<Node> {
 // ---------------- 方块 ----------------
 
 /// `BlockInput.place`：放一格，和原来一样时是 false。`strict`：不看邻居，也不通知邻居。
-fn put(e: &mut Edits, p: IVec3, to: BlockId, props: &[(String, String)], strict: bool) -> bool {
+fn put(e: &mut Edits, p: IVec3, to: BlockId, b: &BlockArg, strict: bool) -> bool {
+    let changed = put_state(e, p, to, &b.props, strict);
+    // 带了 NBT：这一格有方块实体就载入，前后不一样也算改了
+    let Some(nbt) = &b.nbt else { return changed };
+    let Some(before) = crate::commands::block_nbt::save(e, p) else { return changed };
+    crate::commands::block_nbt::load(e, p, nbt);
+    changed || crate::commands::block_nbt::save(e, p).is_some_and(|after| after != before)
+}
+
+/// `fill … hollow` 里面填的空气。
+const HOLLOW: BlockArg = BlockArg { state: None, props: Vec::new(), nbt: None };
+
+fn put_state(e: &mut Edits, p: IVec3, to: BlockId, props: &[(String, String)], strict: bool) -> bool {
     let mut id = to;
     if !strict {
         // Block.updateFromNeighbourShapes
@@ -94,7 +106,7 @@ fn setblock(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
             destroy(e, p);
             to == AIR && e.get(p) == AIR
         };
-        done = enough || put(e, p, to, &b.props, a.has("strict"));
+        done = enough || put(e, p, to, b, a.has("strict"));
     });
     if !done {
         return Err(err("commands.setblock.failed", &[]));
@@ -123,15 +135,15 @@ fn fill(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
                 for x in min.x..=max.x {
                     let p = IVec3::new(x, y, z);
                     let was = e.get(p);
-                    if keep && was != AIR || filter.is_some_and(|f| !f.has(was)) {
+                    if keep && was != AIR || filter.is_some_and(|f| !f.has_at(e, p)) {
                         continue;
                     }
                     let broke = smash && destroy(e, p);
                     let inner = p.cmpgt(min).all() && p.cmplt(max).all();
                     let placed = match inner {
                         true if outline => false,
-                        true if hollow => put(e, p, AIR, &[], strict),
-                        _ => put(e, p, to, &b.props, strict),
+                        true if hollow => put(e, p, AIR, &HOLLOW, strict),
+                        _ => put(e, p, to, b, strict),
                     };
                     n += (broke || placed) as i32;
                 }
@@ -147,35 +159,22 @@ fn fill(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 
 // ---------------- 实体 ----------------
 
-/// `SummonCommand.createEntity`
-pub fn summon(c: &mut Ctx, kind: Kind, pos: DVec3) -> Res<EntityId> {
+/// `SummonCommand.createEntity`。Ok(None)：召唤了，但它随即消失（没给物品的掉落物）。
+pub fn summon(c: &mut Ctx, ty: EType, pos: DVec3, nbt: &Compound) -> Res<Option<EntityId>> {
     if !spawnable(pos) {
         return Err(err("commands.summon.invalidPosition", &[]));
     }
-    let mut id = 0;
-    c.host.with_mobs(&mut |mobs, v| {
-        let p = pos.floor().as_ivec3();
-        id = mobs.spawn(kind, pos, false, v.climate(p.x, p.z).cold(p.y));
-        if let Some(i) = mobs.find(id) {
-            mobs.list[i].set(flag::KEEP, true);
-        }
-    });
-    Ok(EntityId::Mob(id))
+    crate::commands::entity_nbt::spawn(c.cmds, c.host, ty, pos, nbt).map_err(|key| err(key, &[]))
 }
 
 fn do_summon(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let pos = a.opt_coords("pos").map_or(s.pos, |p| p.pos(s, c.host));
-    let id = summon(c, a.kind("entity")?, pos)?;
-    if a.opt_tag("nbt").is_some()
-        && let Some(Tag::List(l)) = a.compound("nbt")?.get("Tags")
-    {
-        for t in l {
-            if let Tag::String(t) = t {
-                c.cmds.add_tag(id, t);
-            }
-        }
-    }
-    let name = c.name(id);
+    let ty = a.kind("entity")?;
+    let nbt = if a.opt_tag("nbt").is_some() { a.compound("nbt")?.clone() } else { Compound::new() };
+    let name = match summon(c, ty, pos, &nbt)? {
+        Some(id) => c.name(id),
+        None => c.host.translate(&ty.key(), &[]),
+    };
     c.success(s, "commands.summon.success", &[&name]);
     Ok(1)
 }
@@ -183,7 +182,7 @@ fn do_summon(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 fn kill(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let mut tally = Tally::default();
     for e in c.entities_or_self(s, a, "targets")? {
-        tally.add(Who::Entity(e), 1);
+        tally.add(Who::Shown(c.name(e)), 1);
         match e {
             EntityId::Player => {
                 let p = c.host.player_mut();
@@ -205,6 +204,12 @@ fn kill(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
                 m.effects.retain(|e| e.effect != Effect::Resistance);
                 mobs.hurt(v, i, f32::MAX, 0, None, 0.0);
             }),
+            // Entity.kill：直接去掉
+            EntityId::Item(id) => {
+                c.host.remove_item(id);
+                c.cmds.forget(e);
+            }
+            EntityId::Thing(_) => c.cmds.forget(e),
         }
     }
     tally.send(c, s, None, ["commands.kill.success.single", "commands.kill.success.multiple"], |who, _| vec![who.to_string()])

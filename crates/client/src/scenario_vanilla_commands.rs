@@ -16,6 +16,7 @@ use crate::testkit::{Flat, in_child};
 use glam::DVec3;
 use sim::Blocks;
 use sim::commands::EntityId;
+use sim::commands::entities::uuid_text;
 use sim::hooks::command::{PermissionLevel, Text, literal};
 use sim::hooks::{Env, ModDef, Registrar, build};
 use sim::player::GameMode;
@@ -213,6 +214,11 @@ mod saved {
             self.camera().game.mobs.list.iter().filter(|m| m.alive() && m.kind == pig()).map(|m| (m.id, m.pos.x)).collect()
         }
 
+        /// 这只生物在记分板里的名字（它的 UUID）；命令没碰过的还没有 UUID，也就没有分数。
+        fn mob_name(&mut self, id: u32) -> Option<String> {
+            self.camera().game.cmd.engine.uuid_of(EntityId::Mob(id)).map(uuid_text)
+        }
+
         /// 排着的函数：(名字, 还剩几刻)。
         fn scheduled(&mut self) -> Vec<(String, i64)> {
             let c = self.camera();
@@ -265,7 +271,7 @@ mod saved {
         g.ok("scoreboard players set @e[type=pig,tag=a] t 5");
         g.ok("data merge storage x:y {v:1b}");
         g.ok("schedule function t:f 100t");
-        let second = EntityId::Mob(before[1].0).scoreboard_name();
+        let second = g.mob_name(before[1].0).expect("命令碰过的猪应有 UUID");
         assert_eq!(g.score(&second, "t"), Some(5), "前提：第二头猪 5 分");
         assert_eq!(g.scheduled(), [("t:f".to_string(), 100)], "前提：函数排着");
 
@@ -275,15 +281,14 @@ mod saved {
         let after = g.pigs();
         assert_eq!(after.iter().map(|p| p.1).collect::<Vec<_>>(), [2.5, 9.5], "两头猪都应读回来，次序不变");
         assert_ne!(after[1].0, before[1].0, "前提：第二头猪的编号变了，否则测不出分数和标签跟着猪走");
-        let [first, second] = [0, 1].map(|i| EntityId::Mob(after[i].0).scoreboard_name());
+        assert_eq!(g.mob_name(after[1].0), Some(second.clone()), "第二头猪的 UUID 应不变");
         assert_eq!(g.score(&second, "t"), Some(5), "第二头猪的分数应还在");
-        assert_eq!(g.score(&first, "t"), None, "第一头猪没有分数");
+        assert_eq!(g.camera().game.cmd.engine.scoreboard.holders().cloned().collect::<Vec<_>>(), [second.clone()], "第一头猪没有分数");
         // 选有标签的记上分，看记到了谁头上
         g.ok("scoreboard objectives add tagged dummy");
         g.ok("scoreboard players set @e[tag=a] tagged 1");
         assert_eq!(g.score(&second, "tagged"), Some(1), "第二头猪的标签应还在");
-        assert_eq!(g.score(&first, "tagged"), None, "第一头猪没有标签");
-        assert_eq!(g.score(&EntityId::Player.scoreboard_name(), "tagged"), None, "玩家没有标签");
+        assert_eq!(g.camera().game.cmd.engine.scoreboard.holders().cloned().collect::<Vec<_>>(), [second], "第一头猪、玩家没有标签");
         assert_eq!(g.camera().game.cmd.engine.storage("x:y").map(|t| t.to_string()).as_deref(), Some("{v:1b}"), "存储应不变");
         assert_eq!(g.scheduled(), [("t:f".to_string(), 100)], "函数应还排着，还剩 100 刻");
     }

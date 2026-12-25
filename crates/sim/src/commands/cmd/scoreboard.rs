@@ -65,10 +65,7 @@ fn shown(c: &Ctx, name: &str) -> String {
 
 /// 名字在反馈里的样子（`getFeedbackDisplayName`）。
 fn holder_name(c: &Ctx, name: &str) -> String {
-    match crate::commands::entity::parse_mob_uuid(name) {
-        Some(id) => c.name(crate::commands::EntityId::Mob(id)),
-        None => name.to_string(),
-    }
+    crate::commands::entity_nbt::holder_name(c.cmds, c.host, name)
 }
 
 // ---------------- 记分项 ----------------
@@ -162,7 +159,8 @@ fn set_display(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 // ---------------- 分数 ----------------
 
 fn list_holders(c: &mut Ctx, s: &Source, _: &Args) -> Res<i32> {
-    let names: Vec<String> = c.cmds.scoreboard.holders().map(|n| holder_name(c, n)).collect();
+    // getTrackedPlayers：列的是记分板里的名字，实体就是它的 UUID
+    let names: Vec<String> = c.cmds.scoreboard.holders().cloned().collect();
     if names.is_empty() {
         c.success(s, "commands.scoreboard.players.list.empty", &[]);
     } else {

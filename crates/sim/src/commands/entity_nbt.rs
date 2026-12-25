@@ -1,0 +1,416 @@
+//! 实体的 NBT，照原版 26.3 `Entity.saveWithoutId` / `load`、`LivingEntity`、`Mob`、`AgeableMob`、`TamableAnimal`、`Sheep`、
+//! `ItemEntity`、`Player` 的 `addAdditionalSaveData` / `readAdditionalSaveData`（openspec 变更 commands-entity-data design.md D3）。
+//! 引擎有对应字段的键读写字段，别的键放进 `Commands::extra`，读的时候并回去。
+
+use super::entities::ItemView;
+use super::entity::{self, EType, EntityId};
+use super::nbt::{Compound, Tag};
+use super::{ALL_SLOTS, ARMOR_SLOT, Commands, Host, MAIN_SLOTS, OFFHAND_SLOT};
+use crate::effect::MobEffectInstance;
+use crate::mob::{Kind, flag};
+use crate::player::GameMode;
+use crate::vitals::Effect;
+use glam::DVec3;
+
+fn doubles(v: DVec3) -> Tag {
+    Tag::List(v.to_array().iter().map(|x| Tag::Double(*x)).collect())
+}
+
+/// `Vec3.CODEC`：正好三个数。
+fn vec3(t: &Tag) -> Option<DVec3> {
+    if t.collection_len()? != 3 {
+        return None;
+    }
+    let v: Vec<f64> = (0..3).filter_map(|i| t.element(i)?.as_f64()).collect();
+    (v.len() == 3).then(|| DVec3::new(v[0], v[1], v[2]))
+}
+
+/// `Vec2.CODEC`：(偏航, 俯仰)。
+fn rotation(t: &Tag) -> Option<(f32, f32)> {
+    if t.collection_len()? != 2 {
+        return None;
+    }
+    Some((t.element(0)?.as_f64()? as f32, t.element(1)?.as_f64()? as f32))
+}
+
+fn bool_of(t: &Tag) -> Option<bool> {
+    t.as_f64().map(|v| v != 0.0)
+}
+
+fn byte(v: bool) -> Tag {
+    Tag::Byte(v as i8)
+}
+
+/// 效果的完整 id：语言键 `effect.<命名空间>.<路径>` 反过来。
+fn effect_id(e: Effect) -> String {
+    let key = e.key();
+    let rest = key.strip_prefix("effect.").unwrap_or(&key);
+    match rest.split_once('.') {
+        Some((ns, path)) => format!("{ns}:{path}"),
+        None => rest.to_string(),
+    }
+}
+
+fn effect_of(id: &str) -> Option<Effect> {
+    let (ns, path) = id.split_once(':').unwrap_or(("minecraft", id));
+    Effect::parse(path).filter(|e| effect_id(*e) == format!("{ns}:{path}")).or_else(|| Effect::parse(id))
+}
+
+/// `MobEffectInstance.CODEC`
+fn effects_tag(list: &[MobEffectInstance]) -> Tag {
+    Tag::List(
+        list.iter()
+            .map(|e| {
+                Tag::Compound(Compound::from([
+                    ("id".to_string(), Tag::String(effect_id(e.effect))),
+                    ("amplifier".to_string(), Tag::Byte(e.amplifier as i8)),
+                    ("duration".to_string(), Tag::Int(e.duration)),
+                    ("ambient".to_string(), Tag::Byte(0)),
+                    ("show_particles".to_string(), byte(e.visible)),
+                    ("show_icon".to_string(), byte(e.show_icon)),
+                ]))
+            })
+            .collect(),
+    )
+}
+
+fn effects_from(t: &Tag) -> Vec<MobEffectInstance> {
+    let Tag::List(l) = t else { return Vec::new() };
+    l.iter()
+        .filter_map(|t| {
+            let c = t.as_compound()?;
+            let effect = effect_of(c.get("id")?.as_str()?)?;
+            let n = |k: &str, d: f64| c.get(k).and_then(Tag::as_f64).unwrap_or(d);
+            let show = n("show_particles", 1.0) != 0.0;
+            Some(MobEffectInstance::new(effect, n("duration", 0.0) as i32, n("amplifier", 0.0) as i32 as u8).visible(show).show_icon(n("show_icon", show as i32 as f64) != 0.0))
+        })
+        .collect()
+}
+
+/// 每种实体都有的键（`Entity.saveWithoutId` 开头那一段）。
+fn base(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, pos: DVec3, vel: DVec3, rot: (f32, f32), fall: f64, on_ground: bool) -> Compound {
+    let mut c = Compound::from([
+        ("Pos".to_string(), doubles(pos)),
+        ("Motion".to_string(), doubles(vel)),
+        ("Rotation".to_string(), Tag::List(vec![Tag::Float(rot.0), Tag::Float(rot.1)])),
+        ("fall_distance".to_string(), Tag::Double(fall)),
+        ("Fire".to_string(), Tag::Short(0)),
+        ("Air".to_string(), Tag::Short(300)),
+        ("OnGround".to_string(), byte(on_ground)),
+        ("Invulnerable".to_string(), Tag::Byte(0)),
+        ("PortalCooldown".to_string(), Tag::Int(0)),
+        ("UUID".to_string(), Tag::IntArray(cmds.uuid(host, id).to_vec())),
+    ]);
+    if let Some(t) = cmds.tags(id).filter(|t| !t.is_empty()) {
+        c.insert("Tags".into(), Tag::List(t.iter().map(|s| Tag::String(s.clone())).collect()));
+    }
+    c
+}
+
+/// 实体的整份 NBT；没有这个实体是 None。
+pub(crate) fn save(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Option<Compound> {
+    let mut c = match id {
+        EntityId::Player => {
+            let p = host.player();
+            let (pos, vel, rot, fall, ground) = (p.pos, p.delta, (p.y_rot, p.x_rot), p.fall_distance, p.on_ground);
+            let mut c = base(cmds, host, id, pos, vel, rot, fall, ground);
+            let p = host.player();
+            let v = &p.vitals;
+            let mode = match p.mode {
+                GameMode::Survival => 0,
+                GameMode::Creative => 1,
+                GameMode::Spectator => 3,
+            };
+            let effects: Vec<MobEffectInstance> = v.effects.iter().map(|x| MobEffectInstance::new(x.0, x.1, x.2)).collect();
+            let abilities = Compound::from([
+                ("flying".to_string(), byte(p.flying)),
+                ("instabuild".to_string(), byte(p.mode == GameMode::Creative)),
+                ("invulnerable".to_string(), byte(p.mode != GameMode::Survival)),
+                ("mayfly".to_string(), byte(p.mode != GameMode::Survival)),
+                ("mayBuild".to_string(), byte(p.mode != GameMode::Spectator)),
+                ("walkSpeed".to_string(), Tag::Float(0.1)),
+                ("flySpeed".to_string(), Tag::Float(0.05)),
+            ]);
+            c.extend([
+                ("Health".to_string(), Tag::Float(v.health)),
+                ("AbsorptionAmount".to_string(), Tag::Float(v.absorption)),
+                ("HurtTime".to_string(), Tag::Short(v.hurt_time as i16)),
+                ("DeathTime".to_string(), Tag::Short(0)),
+                ("foodLevel".to_string(), Tag::Int(v.food)),
+                ("foodSaturationLevel".to_string(), Tag::Float(v.saturation)),
+                ("foodExhaustionLevel".to_string(), Tag::Float(v.exhaustion)),
+                ("foodTickTimer".to_string(), Tag::Int(v.food_timer)),
+                ("playerGameType".to_string(), Tag::Int(mode)),
+                ("Dimension".to_string(), Tag::String("minecraft:overworld".into())),
+                ("SelectedItemSlot".to_string(), Tag::Int(host.selected() as i32)),
+                ("XpLevel".to_string(), Tag::Int(0)),
+                ("XpP".to_string(), Tag::Float(0.0)),
+                ("XpTotal".to_string(), Tag::Int(0)),
+                ("Score".to_string(), Tag::Int(0)),
+                ("abilities".to_string(), Tag::Compound(abilities)),
+            ]);
+            c.insert("Air".into(), Tag::Short(v.air as i16));
+            if !effects.is_empty() {
+                c.insert("active_effects".into(), effects_tag(&effects));
+            }
+            // Inventory.save：主栏带 Slot；盔甲和副手在 equipment 里
+            let inv = (0..MAIN_SLOTS).filter_map(|i| {
+                let mut t = super::item_nbt::write(&host.slot(i)?);
+                t.insert("Slot".into(), Tag::Byte(i as i8));
+                Some(Tag::Compound(t))
+            });
+            c.insert("Inventory".into(), Tag::List(inv.collect()));
+            let worn = [("head", ARMOR_SLOT), ("chest", ARMOR_SLOT + 1), ("legs", ARMOR_SLOT + 2), ("feet", ARMOR_SLOT + 3), ("offhand", OFFHAND_SLOT)];
+            debug_assert!(OFFHAND_SLOT < ALL_SLOTS);
+            let equipment: Compound = worn.into_iter().filter_map(|(k, i)| Some((k.to_string(), Tag::Compound(super::item_nbt::write(&host.slot(i)?))))).collect();
+            if !equipment.is_empty() {
+                c.insert("equipment".into(), Tag::Compound(equipment));
+            }
+            c
+        }
+        EntityId::Mob(n) => {
+            let m = host.mobs().get(n)?.clone();
+            let mut c = base(cmds, host, id, m.pos, m.vel, (m.yaw, m.pitch), m.fall as f64, m.on_ground);
+            c.extend([
+                ("Health".to_string(), Tag::Float(m.health)),
+                ("HurtTime".to_string(), Tag::Short(m.hurt as i16)),
+                ("DeathTime".to_string(), Tag::Short(m.death as i16)),
+                ("AbsorptionAmount".to_string(), Tag::Float(0.0)),
+                ("FallFlying".to_string(), Tag::Byte(0)),
+                ("Age".to_string(), Tag::Int(m.age)),
+                ("ForcedAge".to_string(), Tag::Int(0)),
+                ("InLove".to_string(), Tag::Int(m.love as i32)),
+                ("PersistenceRequired".to_string(), byte(m.has(flag::KEEP))),
+                ("CanPickUpLoot".to_string(), Tag::Byte(0)),
+                ("LeftHanded".to_string(), Tag::Byte(0)),
+            ]);
+            if !m.effects.is_empty() {
+                c.insert("active_effects".into(), effects_tag(&m.effects));
+            }
+            if m.kind.pet() {
+                c.insert("Sitting".into(), byte(m.has(flag::SIT)));
+                if m.has(flag::TAME) {
+                    c.insert("Owner".into(), Tag::IntArray(cmds.uuid(host, EntityId::Player).to_vec()));
+                }
+            }
+            if m.kind == Kind::Sheep {
+                c.insert("Sheared".into(), byte(m.has(flag::SHEARED)));
+                c.insert("Color".into(), Tag::Byte(m.color as i8));
+            }
+            c
+        }
+        EntityId::Item(n) => {
+            let v = host.item(n)?;
+            let mut c = base(cmds, host, id, v.pos, v.vel, (0.0, 0.0), 0.0, v.on_ground);
+            c.extend([
+                ("Health".to_string(), Tag::Short(5)),
+                ("Age".to_string(), Tag::Short(v.age.min(i16::MAX as u32) as i16)),
+                ("PickupDelay".to_string(), Tag::Short(v.pickup_delay.min(i16::MAX as u32) as i16)),
+                ("Item".to_string(), Tag::Compound(super::item_nbt::write(&v.stack))),
+            ]);
+            c
+        }
+        EntityId::Thing(n) => {
+            let t = cmds.thing(n)?.clone();
+            let mut c = base(cmds, host, id, t.pos, DVec3::ZERO, (t.yaw, t.pitch), 0.0, false);
+            c.extend(t.data);
+            c
+        }
+    };
+    if let Some(extra) = cmds.extra.get(&id) {
+        c.extend(extra.iter().map(|(k, v)| (k.clone(), v.clone())));
+    }
+    Some(c)
+}
+
+/// 选择器的 `nbt=` 比的那一份：玩家多一个 `SelectedItem`（`EntitySelectorOptions` 的 `nbt`）。
+pub(crate) fn for_test(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Option<Compound> {
+    let mut c = save(cmds, host, id)?;
+    if id == EntityId::Player
+        && let Some(s) = host.slot(host.selected())
+    {
+        c.insert("SelectedItem".into(), Tag::Compound(super::item_nbt::write(&s)));
+    }
+    Some(c)
+}
+
+/// 每种实体都认的键；`load` 里这些不进"多出来的"。
+const BASE: [&str; 7] = ["Pos", "Motion", "Rotation", "fall_distance", "OnGround", "UUID", "Tags"];
+
+/// 把一份 NBT 载入实体（`Entity.load`）。玩家不能载入，什么也不做。认得的键写进字段，类型不对的忽略；别的键整份换掉"多出来的"。
+/// `Tags` 没写就是没有标签；UUID 不改。
+pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: &Compound) {
+    if id == EntityId::Player {
+        return;
+    }
+    let pos = tag.get("Pos").and_then(vec3).map(|p| p.clamp(DVec3::new(-3.0000512e7, -2.0e7, -3.0000512e7), DVec3::new(3.0000512e7, 2.0e7, 3.0000512e7)));
+    let vel = tag.get("Motion").and_then(vec3).map(|v| DVec3::select(v.abs().cmpgt(DVec3::splat(10.0)), DVec3::ZERO, v));
+    let rot = tag.get("Rotation").and_then(rotation);
+    let ground = tag.get("OnGround").and_then(bool_of);
+    let mut rest: Compound = tag.iter().filter(|(k, _)| !BASE.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+    match id {
+        EntityId::Player => {}
+        EntityId::Mob(n) => {
+            let mut take = |k: &str| rest.remove(k);
+            let num = |t: Option<Tag>| t.and_then(|t| t.as_f64());
+            let (health, hurt, death) = (num(take("Health")), num(take("HurtTime")), num(take("DeathTime")));
+            let (age, love, keep) = (num(take("Age")), num(take("InLove")), take("PersistenceRequired").as_ref().and_then(bool_of));
+            let (sit, sheared, color) = (take("Sitting").as_ref().and_then(bool_of), take("Sheared").as_ref().and_then(bool_of), num(take("Color")));
+            let effects = take("active_effects").map(|t| effects_from(&t));
+            let owner = take("Owner");
+            let fall = tag.get("fall_distance").and_then(Tag::as_f64);
+            let me = Tag::IntArray(cmds.uuid(host, EntityId::Player).to_vec());
+            host.with_mobs(&mut |mobs, _| {
+                let Some(i) = mobs.find(n) else { return };
+                let m = &mut mobs.list[i];
+                if let Some(p) = pos {
+                    (m.pos, m.old) = (p, p);
+                }
+                if let Some(v) = vel {
+                    m.vel = v;
+                }
+                if let Some((yaw, pitch)) = rot {
+                    (m.yaw, m.yaw_o, m.head, m.head_o) = (yaw, yaw, yaw, yaw);
+                    (m.pitch, m.pitch_o) = (pitch, pitch);
+                }
+                if let Some(g) = ground {
+                    m.on_ground = g;
+                }
+                if let Some(f) = fall {
+                    m.fall = f as f32;
+                }
+                // 没写、类型不对的回到默认值（getFloatOr、getShortOr、getIntOr）；血夹在 0 和上限之间
+                m.health = health.map_or(m.max_hp(), |h| (h as f32).clamp(0.0, m.max_hp()));
+                m.hurt = hurt.unwrap_or(0.0).clamp(0.0, 255.0) as u8;
+                m.death = death.unwrap_or(0.0).clamp(0.0, 255.0) as u8;
+                m.age = age.unwrap_or(0.0) as i32;
+                m.love = love.unwrap_or(0.0).clamp(0.0, u16::MAX as f64) as u16;
+                if let Some(v) = keep {
+                    m.set(flag::KEEP, v);
+                }
+                if m.kind.pet() {
+                    m.set(flag::SIT, sit.unwrap_or(false));
+                    m.set(flag::TAME, owner.as_ref() == Some(&me));
+                }
+                if m.kind == Kind::Sheep {
+                    m.set(flag::SHEARED, sheared.unwrap_or(false));
+                    if let Some(v) = color {
+                        m.color = (v as i64 & 15) as u8;
+                    }
+                }
+                m.effects = effects.clone().unwrap_or_default();
+            });
+        }
+        EntityId::Item(n) => {
+            let Some(mut v) = host.item(n) else { return };
+            let stack = rest.remove("Item").and_then(|t| super::item_nbt::read(t.as_compound()?));
+            let Some(stack) = stack else {
+                // 没有物品的掉落物自己消失（`ItemEntity.readAdditionalSaveData`）
+                host.remove_item(n);
+                cmds.forget(id);
+                return;
+            };
+            let short = |t: Option<Tag>| t.and_then(|t| t.as_f64()).map(|v| v.clamp(0.0, i16::MAX as f64) as u32);
+            v.stack = stack;
+            if let Some(a) = short(rest.remove("Age")) {
+                v.age = a;
+            }
+            if let Some(d) = short(rest.remove("PickupDelay")) {
+                v.pickup_delay = d;
+            }
+            (v.pos, v.vel, v.on_ground) = (pos.unwrap_or(v.pos), vel.unwrap_or(v.vel), ground.unwrap_or(v.on_ground));
+            host.set_item(&v);
+        }
+        EntityId::Thing(n) => {
+            let Some(t) = cmds.thing_mut(n) else { return };
+            if let Some(p) = pos {
+                t.pos = p;
+            }
+            if let Some((yaw, pitch)) = rot {
+                (t.yaw, t.pitch) = (yaw, pitch);
+            }
+            rest = t.load(&rest);
+        }
+    }
+    // 引擎自己会算出来的几样不记
+    for k in ["Fire", "Air", "Invulnerable", "PortalCooldown"] {
+        let default = match k {
+            "Air" => 300.0,
+            _ => 0.0,
+        };
+        if rest.get(k).and_then(Tag::as_f64) == Some(default) {
+            rest.remove(k);
+        }
+    }
+    for k in ["AbsorptionAmount", "FallFlying", "ForcedAge", "CanPickUpLoot", "LeftHanded"] {
+        if rest.get(k).and_then(Tag::as_f64) == Some(0.0) {
+            rest.remove(k);
+        }
+    }
+    if matches!(id, EntityId::Item(_)) && rest.get("Health").and_then(Tag::as_f64) == Some(5.0) {
+        rest.remove("Health");
+    }
+    match tag.get("Tags") {
+        Some(Tag::List(l)) => {
+            cmds.tags.insert(id, l.iter().filter_map(|t| t.as_str().map(str::to_string)).take(1024).collect());
+        }
+        _ => {
+            cmds.tags.remove(&id);
+        }
+    }
+    if rest.is_empty() {
+        cmds.extra.remove(&id);
+    } else {
+        cmds.extra.insert(id, rest);
+    }
+}
+
+/// 召唤一个实体并载入 NBT（`SummonCommand.createEntity`）。Err：这种实体召唤不了；Ok(None)：召唤了，但它随即消失（没给物品的掉落物）。
+pub(crate) fn spawn(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DVec3, nbt: &Compound) -> Result<Option<EntityId>, &'static str> {
+    const FAILED: &str = "commands.summon.failed";
+    // NBT 里写了 UUID 就用它；已经有实体用着这个 UUID 时召唤不了（`tryAddFreshEntityWithPassengers`）
+    let uuid = match nbt.get("UUID") {
+        Some(Tag::IntArray(v)) => <[i32; 4]>::try_from(v.as_slice()).ok(),
+        _ => None,
+    };
+    if uuid.is_some_and(|u| cmds.by_uuid(u).is_some()) {
+        return Err("commands.summon.failed.uuid");
+    }
+    let id = match ty {
+        EType::Player => return Err(FAILED),
+        EType::Mob(kind) => {
+            let mut id = 0;
+            host.with_mobs(&mut |mobs, v| {
+                let p = pos.floor().as_ivec3();
+                id = mobs.spawn(kind, pos, false, v.climate(p.x, p.z).cold(p.y));
+                if let Some(i) = mobs.find(id) {
+                    mobs.list[i].set(flag::KEEP, true);
+                }
+            });
+            EntityId::Mob(id)
+        }
+        EType::Item => {
+            // 先有个东西占着，载入时没给 Item 就去掉
+            let stack = nbt.get("Item").and_then(|t| super::item_nbt::read(t.as_compound()?));
+            let Some(stack) = stack else { return Ok(None) };
+            EntityId::Item(host.add_item(ItemView { id: 0, pos, vel: DVec3::ZERO, stack, age: 0, pickup_delay: 0, on_ground: false }).ok_or(FAILED)?)
+        }
+        EType::Thing(kind) => EntityId::Thing(cmds.add_thing(kind, pos)),
+    };
+    if let Some(u) = uuid {
+        cmds.uuids.insert(id, u);
+    }
+    // 召唤的位置盖过 NBT 里的 Pos，朝向用 NBT 里的；生物没写的键留着刚生出来的样子
+    let mut nbt = nbt.clone();
+    nbt.insert("Pos".into(), doubles(pos));
+    load(cmds, host, id, &nbt);
+    Ok(Some(id))
+}
+
+/// 记分板、反馈里把 UUID 的名字换成实体的名字。
+pub(crate) fn holder_name(cmds: &Commands, host: &dyn Host, name: &str) -> String {
+    match super::entities::parse_uuid(name).and_then(|u| cmds.by_uuid(u)) {
+        Some(id) if id != EntityId::Player => entity::display_name(cmds, host, id),
+        _ => name.to_string(),
+    }
+}

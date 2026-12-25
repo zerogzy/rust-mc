@@ -1053,15 +1053,21 @@ impl MobData {
 }
 
 impl WorldData {
-    pub fn restore_drops(&self, drops: &mut Drops) {
+    /// 返回存档里每个掉落物现在的编号；物品认不出来、丢掉的是 `u32::MAX`。
+    pub fn restore_drops(&self, drops: &mut Drops) -> Vec<u32> {
+        let mut ids = Vec::new();
         for d in &self.drops {
+            let mut id = u32::MAX;
             if let Some(s) = unpack(&Some(d.item.clone())) {
                 drops.spawn_item(d.pos.into(), d.delta.into(), s, d.pickup_delay);
                 if let Some(i) = drops.list.last_mut() {
                     i.age = d.age;
+                    id = i.id;
                 }
             }
+            ids.push(id);
         }
+        ids
     }
 }
 

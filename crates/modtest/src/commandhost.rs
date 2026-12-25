@@ -4,7 +4,7 @@
 
 use crate::{Game, RulesDir, block};
 use glam::{DVec3, IVec3};
-use sim::commands::{ARMOR_SLOT, Commands, EntityId, Host, MAIN_SLOTS, OFFHAND_SLOT, Outcome, TitleCmd};
+use sim::commands::{ARMOR_SLOT, Commands, EntityId, Host, ItemView, MAIN_SLOTS, OFFHAND_SLOT, Outcome, TitleCmd};
 use sim::hooks::command::{Feedback, PermissionLevel};
 use sim::item::{Slot, Stack};
 use sim::level::{Level, View};
@@ -31,6 +31,11 @@ pub struct TestHost {
     /// 聊天栏里的话和颜色（`say`、`tellraw`；命令的反馈不在这里，在 [`Outcome::feedback`]）。
     pub chat: Vec<(String, Option<u32>)>,
     pub titles: Vec<TitleCmd>,
+    /// 掉在地上的物品。测试世界里它们不动、不会被捡，每刻只长一岁。
+    pub drops: Vec<ItemView>,
+    next_drop: u32,
+    /// 玩家骑着哪只生物。
+    pub riding: Option<u32>,
 }
 
 impl Default for CommandGame {
@@ -47,7 +52,8 @@ impl CommandGame {
         let rules = RulesDir::new();
         let game = Game::new(&[], rules.path()).expect("建不了测试世界");
         let commands = Commands::new(Some(datapacks.clone()), &game.hooks);
-        Self { commands, host: TestHost { game, items: [None; MAIN_SLOTS], chat: Vec::new(), titles: Vec::new() }, datapacks, _rules: rules }
+        let host = TestHost { game, items: [None; MAIN_SLOTS], chat: Vec::new(), titles: Vec::new(), drops: Vec::new(), next_drop: 0, riding: None };
+        Self { commands, host, datapacks, _rules: rules }
     }
 
     /// 玩家以 2 级权限执行一行（不带斜杠）。
@@ -94,9 +100,39 @@ impl CommandGame {
         self.host.game.mobs.spawn(kind, pos, false, false)
     }
 
-    /// 生物在记分板里的名字。
-    pub fn mob_name(id: u32) -> String {
-        EntityId::Mob(id).scoreboard_name()
+    /// 生物在记分板里的名字（它的 UUID；还没有就给一个）。
+    pub fn mob_name(&mut self, id: u32) -> String {
+        self.commands.scoreboard_name(&mut self.host, EntityId::Mob(id))
+    }
+
+    /// 放一个掉落物，得到编号。
+    pub fn drop_item(&mut self, name: &str, count: u8, pos: DVec3) -> u32 {
+        let stack = Stack::named(name, count).unwrap_or_else(|| panic!("没有物品 {name}"));
+        self.host.add_item(ItemView { id: 0, pos, vel: DVec3::ZERO, stack, age: 0, pickup_delay: 0, on_ground: true }).expect("放不了掉落物")
+    }
+
+    /// 存档再读回来：命令引擎的数据走一遍 json，生物、掉落物换成新的编号（和真的读档一样，编号不保留）。
+    pub fn save_and_load(&mut self) {
+        let mobs: Vec<u32> = self.host.game.mobs.list.iter().map(|m| m.id).collect();
+        let items: Vec<u32> = self.host.drops.iter().map(|d| d.id).collect();
+        let now = self.host.game.lv.time;
+        let saved = self.commands.save(&mobs, &items, now);
+        // 编号全部往后挪，认错了就对不上
+        let mut new_mobs = Vec::new();
+        for m in &mut self.host.game.mobs.list {
+            m.id += 1000;
+            new_mobs.push(m.id);
+        }
+        let mut new_items = Vec::new();
+        for d in &mut self.host.drops {
+            d.id += 1000;
+            new_items.push(d.id);
+        }
+        self.host.next_drop += 1000;
+        self.host.riding = self.host.riding.map(|r| r + 1000);
+        let mut fresh = Commands::new(Some(self.datapacks.clone()), &self.host.game.hooks);
+        fresh.restore(&saved, &new_mobs, &new_items, now);
+        self.commands = fresh;
     }
 
     pub fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
@@ -137,6 +173,10 @@ impl CommandGame {
         for _ in 0..n {
             self.commands.tick(&mut self.host);
             self.host.game.tick(1);
+            for d in &mut self.host.drops {
+                d.age += 1;
+                d.pickup_delay = d.pickup_delay.saturating_sub(1);
+            }
         }
     }
 
@@ -231,5 +271,24 @@ impl Host for TestHost {
     }
     fn spawn_point(&self) -> DVec3 {
         DVec3::new(0.5, 64.0, 0.5)
+    }
+    fn items(&self) -> Vec<ItemView> {
+        self.drops.clone()
+    }
+    fn set_item(&mut self, v: &ItemView) {
+        if let Some(d) = self.drops.iter_mut().find(|d| d.id == v.id) {
+            *d = *v;
+        }
+    }
+    fn add_item(&mut self, v: ItemView) -> Option<u32> {
+        self.next_drop += 1;
+        self.drops.push(ItemView { id: self.next_drop, ..v });
+        Some(self.next_drop)
+    }
+    fn remove_item(&mut self, id: u32) {
+        self.drops.retain(|d| d.id != id);
+    }
+    fn riding(&self) -> Option<u32> {
+        self.riding
     }
 }

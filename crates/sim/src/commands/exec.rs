@@ -126,7 +126,7 @@ impl<'a> Ctx<'a> {
     }
 
     pub fn name(&self, e: EntityId) -> String {
-        entity::display_name(self.host, e)
+        entity::display_name(self.cmds, self.host, e)
     }
 
     /// 现在是第几刻：到点的排期在这一刻的时间推进之后跑。
@@ -194,7 +194,7 @@ impl<'a> Ctx<'a> {
 
     pub fn holder_optional(&mut self, s: &Source, h: &Holder) -> Res<Vec<String>> {
         Ok(match h {
-            Holder::Target(t) => self.find(s, t)?.into_iter().map(EntityId::scoreboard_name).collect(),
+            Holder::Target(t) => self.find(s, t)?.into_iter().map(|e| self.cmds.scoreboard_name(self.host, e)).collect(),
             Holder::Name(n) if n.eq_ignore_ascii_case(crate::hooks::command::PLAYER_NAME) => vec![crate::hooks::command::PLAYER_NAME.to_string()],
             Holder::Name(n) => vec![n.clone()],
             Holder::All => vec!["*".into()],
@@ -415,7 +415,7 @@ impl<'a> Ctx<'a> {
         let (tag, id) = a.function("name")?;
         let list = self.cmds.lib.find(tag, id)?;
         let Some(first) = list.first() else { return Err(err("commands.function.scheduled.no_functions", &[id])) };
-        let given = super::cmd::data::function_arguments(self, a)?;
+        let given = super::cmd::data::function_arguments(self, s, a)?;
         if let [_] = list.as_slice() {
             self.success(s, "commands.function.scheduled.single", &[&first.id]);
         } else {
@@ -491,10 +491,12 @@ impl<'a> Ctx<'a> {
                         self.cmds.scoreboard.set(n, objective, stored(*result));
                     }
                 }
-                Callback::Storage { id, path, num, scale, result } => {
-                    let root = self.cmds.storage.entry(id.to_string()).or_insert_with(super::nbt::Tag::compound);
-                    // 原版把写不进去的错吞掉
-                    let _ = path.set(root, &num.tag(stored(*result) as f64 * scale));
+                Callback::Data { place, path, num, scale, result } => {
+                    // 原版把读不到、写不进去的错吞掉
+                    if let Ok(mut root) = place.load(self) {
+                        let _ = path.set(&mut root, &num.tag(stored(*result) as f64 * scale));
+                        let _ = place.store(self, root);
+                    }
                 }
                 Callback::Top => self.results.push((ok, v)),
                 Callback::Sum(sum) => sum.set(Some(sum.get().unwrap_or(0).wrapping_add(v))),
@@ -536,6 +538,8 @@ pub(crate) struct Tally {
 pub(crate) enum Who {
     Entity(EntityId),
     Name(String),
+    /// 已经取好的名字：要显示时实体可能已经没了（`kill`）。
+    Shown(String),
 }
 
 impl Tally {
@@ -566,10 +570,8 @@ impl Tally {
             let one = who.as_ref().filter(|_| n == 1);
             let shown = match one {
                 Some(Who::Entity(e)) => c.name(*e),
-                Some(Who::Name(n)) => match entity::parse_mob_uuid(n) {
-                    Some(id) => c.name(EntityId::Mob(id)),
-                    None => n.clone(),
-                },
+                Some(Who::Name(n)) => super::entity_nbt::holder_name(c.cmds, c.host, n),
+                Some(Who::Shown(n)) => n.clone(),
                 None => n.to_string(),
             };
             let args = args(&shown, self.total);
