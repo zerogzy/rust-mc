@@ -405,6 +405,19 @@ fn render_state_reads_copy_field() {
     close("body 的 y 应比初始少 3", body.y, body.initial_pose().y - 3.0, EPS_ANIM);
 }
 
+// compat-bridge-mob-render / 每帧 /（需求正文：副本还没建的那只在画它的时候建）
+//
+// 试玩视图 `entities:show` 里的生物按住不动、一刻都不走；它们要画得出来。
+#[test]
+fn never_ticked_mob_is_drawn() {
+    let (s, _lock) = shared(MOD);
+    let (g, hopper, _) = walked(s, false, 0);
+    let mut r = renderer(s);
+    let frame = draw(&mut *r, mob(&g, hopper), |st| st.x_rot = 30.0);
+    assert!(frame.drawn(), "一刻都没走过的也应画出来");
+    close("head 的 xRot（setupAnim 跑过）", part(&frame.root, "head").x_rot, 0.5236, EPS_ANIM);
+}
+
 // compat-bridge-mob-render / 每帧 / 贴图
 #[test]
 fn textures_by_age() {

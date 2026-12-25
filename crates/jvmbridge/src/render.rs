@@ -7,7 +7,6 @@
 //!
 //! 本地方法的签名和 `rmc.bridge.Native` 一一对应。
 
-use crate::mob::JavaMob;
 use crate::native::{Class, Env, guard, text};
 use crate::register::{self, leak};
 use crate::vm::{self, method, strings};
@@ -300,7 +299,7 @@ impl EntityRenderer for JavaRenderer {
     }
     fn extract_render_state(&mut self, mob: &Mob, _state: &mut LivingEntityRenderState, partial_tick: f32) {
         // 模组的 extractRenderState 要引擎填好的状态，等 get_texture_location 拿到状态时一起做
-        *self.frame.borrow_mut() = Frame { handle: mob.data::<JavaMob>().and_then(JavaMob::handle), partial_tick, model: 0 };
+        *self.frame.borrow_mut() = Frame { handle: crate::mob::copy_for_render(mob), partial_tick, model: 0 };
     }
     fn get_texture_location(&self, state: &LivingEntityRenderState) -> Identifier {
         self.compute(state).or_else(|| self.declared.first().copied()).unwrap_or(Identifier::AIR)

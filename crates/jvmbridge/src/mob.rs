@@ -163,6 +163,13 @@ fn ensure(m: &Mob, ti: usize, t: &TypeInfo) -> Option<i32> {
     }
 }
 
+/// 画这一只要用的副本：没有就建（没走过一刻的、没有任何每刻回调的生物，第一次进 Java 就是画它的时候）。
+/// 不是走桥的生物、建不出来是 None。
+pub(crate) fn copy_for_render(m: &Mob) -> Option<i32> {
+    let (ti, t) = type_of(m.kind)?;
+    ensure(m, ti, &t)
+}
+
 /// 每次进 Java 前填进副本的 14 个数：位置、上一刻的位置、朝向、俯仰、存在几刻、在不在水里、落没落地、编号、是不是幼年、生命。
 fn state(m: &Mob, tick_count: u32) -> [f64; 14] {
     let flag = |b: bool| if b { 1.0 } else { 0.0 };
