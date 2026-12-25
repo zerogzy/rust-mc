@@ -164,6 +164,8 @@ mod scenario_vanilla_features;
 #[cfg(test)]
 mod scenario_vanilla_spawn;
 #[cfg(test)]
+mod scenario_translucent_sorting;
+#[cfg(test)]
 mod scenario_mod_fluids;
 #[cfg(test)]
 mod scenario_mod_recipes;
