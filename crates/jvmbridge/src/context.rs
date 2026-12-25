@@ -3,6 +3,7 @@
 
 use glam::IVec3;
 use sim::behavior::{BlockCtx, BlockView, PlaceCtx};
+use sim::capability::ComparatorCtx;
 use sim::hooks::{Actor, Cmd, Ctx};
 use sim::item::Slot;
 use sim::item_use::{FinishUse, ItemUse};
@@ -57,9 +58,15 @@ pub enum Frame {
     Finish(*mut FinishUse<'static, 'static>),
     /// 事件：能读世界、交命令。
     Event(*mut EventWorld<'static, 'static>),
+    /// 比较器读数：只读，看得到方块实体。
+    Compare(*const ComparatorCtx<'static, 'static>),
 }
 
 impl Frame {
+    pub fn compare(c: &ComparatorCtx) -> Self {
+        Frame::Compare(std::ptr::from_ref(c).cast())
+    }
+
     pub fn edit(c: &mut BlockCtx) -> Self {
         Frame::Edit(std::ptr::from_mut(c).cast())
     }
@@ -93,9 +100,11 @@ pub enum World<'x> {
     Use(&'x mut BlockCtx<'static, 'static>, &'x mut ItemUse<'static>),
     Finish(&'x mut FinishUse<'static, 'static>),
     Event(&'x mut EventWorld<'static, 'static>),
+    Compare(&'x ComparatorCtx<'static, 'static>),
 }
 
 const NO_BLOCKS: &str = "finishUsingItem 里读写不了方块（兼容桥还不支持）";
+const COMPARE: &str = "getAnalogOutputSignal 里还查不了红石信号和天气";
 
 impl World<'_> {
     pub fn get(&self, p: IVec3) -> Result<BlockId, String> {
@@ -104,6 +113,7 @@ impl World<'_> {
             World::View(v) => v.get(p),
             World::Place(c) => c.view.get(p),
             World::Event(e) => e.get(p),
+            World::Compare(c) => c.get(p),
             World::Finish(_) => return Err(NO_BLOCKS.into()),
         })
     }
@@ -114,6 +124,7 @@ impl World<'_> {
             World::View(v) => v.has_neighbor_signal(p),
             World::Place(c) => c.view.has_neighbor_signal(p),
             World::Event(_) => return Err("事件的监听里还查不了红石信号".into()),
+            World::Compare(_) => return Err(COMPARE.into()),
             World::Finish(_) => return Err(NO_BLOCKS.into()),
         })
     }
@@ -125,6 +136,7 @@ impl World<'_> {
             World::Place(c) => c.view.is_raining_at(p),
             // 上下文里没有气候，沙漠、雪地也算下雨（debt.md）
             World::Event(e) => e.ctx.raining() && e.ctx.sees_sky(p),
+            World::Compare(_) => return Err(COMPARE.into()),
             World::Finish(_) => return Err(NO_BLOCKS.into()),
         })
     }
@@ -135,7 +147,7 @@ impl World<'_> {
             World::View(v) => v.game_time(),
             World::Place(c) => c.view.game_time(),
             World::Finish(f) => f.game_time(),
-            World::Event(_) => LAST_TICK.load(Ordering::Relaxed),
+            World::Event(_) | World::Compare(_) => LAST_TICK.load(Ordering::Relaxed),
         }
     }
 
@@ -145,7 +157,7 @@ impl World<'_> {
             World::Edit(c) | World::Use(c, _) => c.random(n),
             World::Finish(f) => f.random(n),
             World::Event(e) => ((e.ctx.random() as f64 * n as f64) as i32).min(n - 1),
-            World::View(_) | World::Place(_) => return None,
+            World::View(_) | World::Place(_) | World::Compare(_) => return None,
         })
     }
 
@@ -154,7 +166,7 @@ impl World<'_> {
             World::Edit(c) | World::Use(c, _) => c.random_float(),
             World::Finish(f) => f.random_float(),
             World::Event(e) => e.ctx.random(),
-            World::View(_) | World::Place(_) => return None,
+            World::View(_) | World::Place(_) | World::Compare(_) => return None,
         })
     }
 
@@ -165,7 +177,7 @@ impl World<'_> {
             World::Use(_, u) => u.cmd(c),
             World::Finish(f) => f.cmd(c),
             World::Event(e) => e.ctx.cmd(c),
-            World::View(_) | World::Place(_) => return false,
+            World::View(_) | World::Place(_) | World::Compare(_) => return false,
         }
         true
     }
@@ -176,7 +188,7 @@ impl World<'_> {
             World::Use(_, u) => Some(u.player()),
             World::Finish(f) => Some(f.player()),
             World::Event(e) => e.actor.map(|a| a.player),
-            World::Edit(_) | World::View(_) | World::Place(_) => None,
+            World::Edit(_) | World::View(_) | World::Place(_) | World::Compare(_) => None,
         }
     }
 
@@ -203,7 +215,7 @@ impl World<'_> {
             World::Use(_, u) => u.stack().filter(|_| u.offhand() == offhand),
             World::Finish(f) => f.stack(),
             World::Event(e) => e.actor.and_then(|a| if offhand { a.offhand } else { a.held }),
-            World::View(_) | World::Place(_) => None,
+            World::View(_) | World::Place(_) | World::Compare(_) => None,
         }
     }
 
@@ -256,6 +268,7 @@ pub fn with<R>(f: impl FnOnce(World) -> Result<R, String>) -> Result<R, String> 
         Frame::Use(c, u) => World::Use(unsafe { &mut *c }, unsafe { &mut *u }),
         Frame::Finish(p) => World::Finish(unsafe { &mut *p }),
         Frame::Event(p) => World::Event(unsafe { &mut *p }),
+        Frame::Compare(p) => World::Compare(unsafe { &*p }),
     })
 }
 

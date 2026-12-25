@@ -7,6 +7,7 @@ use jni::objects::{GlobalRef, JClass, JStaticMethodID, JValue};
 use jni::signature::{Primitive, ReturnType};
 use jni::sys::jvalue;
 use sim::behavior::{BlockBehaviour, BlockCtx, BlockView, DoorSet, FluidState, Hit, InteractionResult, Mirror, PlaceCtx, Player, Rotation, over};
+use sim::capability::ComparatorCtx;
 use sim::item::Slot;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -28,7 +29,12 @@ pub struct StateData {
     pub fluid: FluidState,
     /// 转 90°、180°、270°，南北翻、东西翻后的状态，从这个方块的第一个状态数起。
     pub turned: [u32; 5],
+    /// `hasAnalogOutputSignal`。
+    pub analog: bool,
 }
+
+/// [`over`] 后面接着的一位：重写了四个参数的 `getAnalogOutputSignal`（`Commit.ANALOG`）。
+const ANALOG: u32 = 1 << 10;
 
 pub struct JavaBlock {
     /// 完整 id，写日志用。
@@ -47,7 +53,7 @@ pub struct JavaBlock {
 
 /// `Callbacks` 的方法。
 #[derive(Clone, Copy)]
-enum Call {
+pub enum Call {
     Use,
     Placement,
     PlacedBy,
@@ -56,9 +62,18 @@ enum Call {
     OnPlace,
     AfterRemoval,
     Tick,
+    BeTick,
+    Analog,
+    Closed,
+    StillValid,
+    Accepts,
+    ScreenPaint,
+    EntitiesTick,
 }
 
-const SIGS: [(&str, &str); 8] = [
+const CALLS: usize = 15;
+
+const SIGS: [(&str, &str); CALLS] = [
     ("use", "(IIIIZIIDDDZFF)I"),
     ("placement", "(IIIIIIIIDDDZZFFZ)I"),
     ("placedBy", "(IIIIFF)V"),
@@ -67,11 +82,18 @@ const SIGS: [(&str, &str); 8] = [
     ("onPlace", "(IIIII)V"),
     ("afterRemoval", "(IIII)V"),
     ("tick", "(IIIIZ)V"),
+    ("beTick", "(IIII)V"),
+    ("analog", "(IIIII)I"),
+    ("closed", "(III)V"),
+    ("stillValid", "(DDD)I"),
+    ("menuAccepts", "(IIIIII)I"),
+    ("screenPaint", "(IIIIF)V"),
+    ("entitiesTick", "(IFF)I"),
 ];
 
 struct Methods {
     class: GlobalRef,
-    ids: [JStaticMethodID; 8],
+    ids: [JStaticMethodID; CALLS],
 }
 
 /// 第一次回调时才找（在模组都注册好以后）；找不到（桥自己坏了）时记下原因，每次回调都按出错处理。
@@ -93,15 +115,15 @@ fn methods(vm: &Vm) -> Result<&'static Methods, String> {
         .map_err(Clone::clone)
 }
 
-/// 调一个 `Callbacks` 方法，没有返回值的返回 0。
-fn call(which: Call, frame: Frame, args: &[JValue]) -> Result<i32, String> {
+/// 调一个 `Callbacks` 方法，没有返回值的返回 0。`frame` 是 None 时不在世界的回调里。
+pub fn call(which: Call, frame: impl Into<Option<Frame>>, args: &[JValue]) -> Result<i32, String> {
     let vm = vm::get().ok_or("JVM 没有启动")?;
     let m = methods(vm)?;
     crate::event::sync_player(vm)?;
     let raw: Vec<jvalue> = args.iter().map(|a| a.as_jni()).collect();
     let ret = if SIGS[which as usize].1.ends_with('V') { Primitive::Void } else { Primitive::Int };
     crate::UPCALLS.fetch_add(1, Ordering::Relaxed);
-    let _in = context::enter(frame);
+    let _in = frame.into().map(context::enter);
     vm.run(|env| {
         // SAFETY：class 是 Callbacks 的全局引用；方法 id 是按 SIGS 的签名查到的，参数照签名给
         let v = unsafe {
@@ -325,6 +347,19 @@ impl BlockBehaviour for JavaBlock {
 
     fn get_fluid_state(&self, s: &StateView) -> FluidState {
         self.states[s.index()].fluid
+    }
+
+    fn has_analog_output_signal(&self, s: &StateView) -> bool {
+        self.states[s.index()].analog
+    }
+
+    fn get_analog_output_signal(&self, c: &ComparatorCtx, state: BlockId, pos: IVec3, direction: usize) -> u8 {
+        if !self.has(ANALOG) {
+            return 0;
+        }
+        let [a, b, d, e] = at(state, pos);
+        let r = call(Call::Analog, Frame::compare(c), &[a, b, d, e, JValue::Int(TO_JAVA[direction])]);
+        self.ok(ANALOG, "getAnalogOutputSignal", r).unwrap_or(0).clamp(0, 15) as u8
     }
 
     fn rotate(&self, state: BlockId, rotation: Rotation) -> BlockId {

@@ -1,0 +1,7 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="none"
+[[mods]]
+modId="rmc_test_menus"
+version="1.0"
+displayName="RMC Test Menus"

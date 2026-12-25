@@ -24,6 +24,7 @@ public final class BlockTags {
     public static final TagKey<Block> SHULKER_BOXES = create("shulker_boxes");
     public static final TagKey<Block> UNSTABLE_BOTTOM_CENTER = create("unstable_bottom_center");
     public static final TagKey<Block> CAUSES_SUFFOCATION = create("causes_suffocation");
+    public static final TagKey<Block> ENCHANTMENT_POWER_PROVIDER = create("enchantment_power_provider");
 
     private BlockTags() {}
 

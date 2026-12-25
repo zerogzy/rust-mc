@@ -1651,6 +1651,7 @@ dependencies = [
  "glam",
  "jni 0.21.1",
  "libloading",
+ "modapi",
  "modjar",
  "modlist",
  "modtest",
