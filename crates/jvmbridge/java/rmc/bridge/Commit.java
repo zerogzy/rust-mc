@@ -13,6 +13,7 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
@@ -40,11 +41,13 @@ final class Commit {
     private static final List<String> CALLED = List.of(
             "useItemOn", "useWithoutItem", "getStateForPlacement", "setPlacedBy", "updateShape",
             "neighborChanged", "onPlace", "affectNeighborsAfterRemoval", "randomTick", "tick");
+    /** CALLED 后面的一位：getAnalogOutputSignal。旧的三个参数的写法 26.3 不会调，不算重写。 */
+    private static final int ANALOG = 1 << 10;
 
     /** 引擎不会调的方法，模组重写了就在日志里说一声。 */
     private static final List<String> IGNORED = List.of(
             "playerWillDestroy", "canSurvive", "canBeReplaced", "entityInside", "stepOn", "fallOn", "attack", "animateTick",
-            "getSignal", "getDirectSignal", "isSignalSource", "getAnalogOutputSignal", "useShapeForLightOcclusion", "skipRendering");
+            "getSignal", "getDirectSignal", "isSignalSource", "useShapeForLightOcclusion", "skipRendering");
 
     private record Def(String path, Block block, String chain, int overrides, String[] names, String[][] values, int[] sizes, int[] defaults,
             float[] nums, int[] ints, String[] strings, int[] states, float[][] shapes) {}
@@ -55,12 +58,17 @@ final class Commit {
     private final Map<String, Item> items;
     private final List<Tab> tabs = new ArrayList<>();
 
-    private Commit(Map<String, Item> items) {
+    private final BlockEntityDefs blockEntities;
+    private final Map<String, MenuType<?>> menus;
+
+    private Commit(Map<String, Item> items, BlockEntityDefs blockEntities, Map<String, MenuType<?>> menus) {
         this.items = items;
+        this.blockEntities = blockEntities;
+        this.menus = menus;
     }
 
     static Commit prepare(String modId, ModLoading.Content c) {
-        Commit out = new Commit(c.items());
+        Commit out = new Commit(c.items(), BlockEntityDefs.prepare(modId, c), c.menus());
         TreeSet<String> ignored = new TreeSet<>();
         c.blocks().forEach((path, block) -> {
             out.blocks.add(block(path, block));
@@ -97,7 +105,7 @@ final class Commit {
     }
 
     /** 翻译键；写死的文字就是它自己。 */
-    private static String title(Component c) {
+    static String title(Component c) {
         return c.getContents() instanceof TranslatableContents t ? t.getKey() : c.getString();
     }
 
@@ -120,12 +128,12 @@ final class Commit {
         // 每个状态算一次，按引擎的顺序放
         List<BlockState> all = block.stateDefinition.getPossibleStates();
         int[] strides = Ids.strides(sizes);
-        int[] states = new int[all.size() * 11];
+        int[] states = new int[all.size() * 12];
         ShapeTable shapes = new ShapeTable();
         for (int i = 0; i < all.size(); i++) {
             BlockState s = all.get(i);
             int own = Ids.toEngine(i, strides, sizes, defaults);
-            int at = own * 11;
+            int at = own * 12;
             states[at] = shapes.add(s.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO));
             states[at + 1] = shapes.add(s.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO));
             states[at + 2] = shapes.add(s.getOcclusionShape());
@@ -139,6 +147,7 @@ final class Commit {
                 // 换成了别的方块的，引擎这边没法表示，当成不变
                 states[at + 6 + k] = turned[k].getBlock() == block ? Ids.toEngine(turned[k].index, strides, sizes, defaults) : own;
             }
+            states[at + 11] = flag(s.hasAnalogOutputSignal());
         }
 
         SoundType sound = p.soundType;
@@ -159,6 +168,9 @@ final class Commit {
             if (overridden(block.getClass(), CALLED.get(i))) {
                 overrides |= 1 << i;
             }
+        }
+        if (overridden(block.getClass(), "getAnalogOutputSignal", 4)) {
+            overrides |= ANALOG;
         }
         return new Def(path, block, chain(block.getClass()), overrides, names, values, sizes, defaults,
                 new float[] {p.destroyTime, p.explosionResistance, p.friction, p.speedFactor, p.jumpFactor, sound.volume, sound.pitch},
@@ -189,8 +201,14 @@ final class Commit {
 
     /** 从模组的类往上，第一个声明了这个方法的类不是原版的，就是重写了。 */
     static boolean overridden(Class<?> c, String method) {
+        return overridden(c, method, -1);
+    }
+
+    /** params 是参数个数，-1 不看。 */
+    private static boolean overridden(Class<?> c, String method, int params) {
         for (; c != null && !c.getName().startsWith("net.minecraft."); c = c.getSuperclass()) {
-            if (Arrays.stream(c.getDeclaredMethods()).anyMatch(m -> m.getName().equals(method) && !m.isBridge() && !m.isSynthetic())) {
+            if (Arrays.stream(c.getDeclaredMethods()).anyMatch(
+                    m -> m.getName().equals(method) && !m.isBridge() && !m.isSynthetic() && (params < 0 || m.getParameterCount() == params))) {
                 return true;
             }
         }
@@ -300,6 +318,8 @@ final class Commit {
                 Ids.bindItem(item, id);
             }
         });
+        this.blockEntities.commit(bases);
+        this.menus.keySet().forEach(Native::registerMenu);
         for (Tab t : this.tabs) {
             Native.registerTab(t.path, t.title, Ids.id(t.icon), t.items.stream().mapToInt(Ids::id).toArray());
         }

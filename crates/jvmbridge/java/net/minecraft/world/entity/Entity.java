@@ -1,51 +1,112 @@
 package net.minecraft.world.entity;
 
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.TypedInstance;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.Nameable;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.rmc.Extra;
 import net.rmc.Todo;
+import rmc.bridge.Entities;
 import rmc.bridge.Native;
 
-/** 两种：做这件事的玩家（数字现问引擎），和事件、生成得到的生物（一份快照，改动按编号交命令）。 */
-public abstract class Entity implements TypedInstance<EntityType<?>> {
+/**
+ * 三种：做这件事的玩家（数字现问引擎）；事件、生成得到的生物（一份快照，改动按编号交命令）；模组自己的实体，只在 Java
+ * 这边有（{@link Entities}）。
+ */
+public abstract class Entity implements Nameable, TypedInstance<EntityType<?>> {
     /** {@link #rmcTarget()}：玩家。 */
     @Extra
     public static final int PLAYER_TARGET = -1;
-    /** 引擎里没有对应的（重生以前的玩家、刚下令生成的生物），改动什么都不做。 */
+    /** 引擎里没有对应的（重生以前的玩家、刚下令生成的生物、模组自己的实体），改动什么都不做。 */
     @Extra
     public static final int NO_TARGET = -2;
 
+    private final EntityType<?> type;
+    /** 模组自己的实体的编号；别的是 0，不用。 */
+    private final int ownId;
+    private Vec3 position = Vec3.ZERO;
+    public boolean noPhysics;
     private float yRot;
     private float xRot;
+    private Entity vehicle;
+    private List<Entity> passengers = List.of();
+    private RemovalReason removalReason;
 
+    /** 引擎里的玩家和生物。 */
     @Extra
-    protected Entity() {}
+    protected Entity() {
+        this.type = null;
+        this.ownId = 0;
+    }
+
+    /** 模组自己的实体。 */
+    public Entity(EntityType<?> type, Level level) {
+        this.type = type;
+        this.ownId = Entities.newId();
+    }
 
     /** 命令作用在谁身上：生物的编号，或者上面两个。 */
     @Extra
-    public abstract int rmcTarget();
+    public int rmcTarget() {
+        return NO_TARGET;
+    }
 
-    public abstract EntityType<?> getType();
+    public EntityType<?> getType() {
+        return this.type;
+    }
+
+    /** 引擎的玩家和生物没有自己的名字，都是种类的名字。 */
+    @Override
+    public Component getName() {
+        return Component.translatable(this.getType().getDescriptionId());
+    }
 
     @Override
     public Holder<EntityType<?>> typeHolder() {
         return this.getType().builtInRegistryHolder();
     }
 
-    public abstract Vec3 position();
+    public Vec3 position() {
+        return this.position;
+    }
+
+    /** 只有模组自己的实体能这样挪。 */
+    public void setPos(double x, double y, double z) {
+        if (this.type == null) {
+            Todo.once("挪动玩家和引擎的生物（Entity.setPos）");
+            return;
+        }
+        this.position = new Vec3(x, y, z);
+    }
+
+    public final void setPos(Vec3 pos) {
+        this.setPos(pos.x, pos.y, pos.z);
+    }
 
     public BlockPos blockPosition() {
         Vec3 p = this.position();
         return BlockPos.containing(p.x, p.y, p.z);
+    }
+
+    public final AABB getBoundingBox() {
+        Vec3 p = this.position();
+        double half = this.getType().getWidth() / 2.0;
+        return new AABB(p.x - half, p.y, p.z - half, p.x + half, p.y + this.getType().getHeight(), p.z + half);
     }
 
     public final double getX() {
@@ -60,9 +121,9 @@ public abstract class Entity implements TypedInstance<EntityType<?>> {
         return this.position().z;
     }
 
-    /** 玩家是 -1；生物是引擎里的编号。 */
+    /** 玩家是 -1；生物是引擎里的编号；模组自己的实体从 0x40000000 起。 */
     public int getId() {
-        return this.rmcTarget();
+        return this.ownId != 0 ? this.ownId : this.rmcTarget();
     }
 
     public Level level() {
@@ -101,6 +162,10 @@ public abstract class Entity implements TypedInstance<EntityType<?>> {
         return this.isShiftKeyDown();
     }
 
+    public boolean isSpectator() {
+        return false;
+    }
+
     public SoundSource getSoundSource() {
         return SoundSource.NEUTRAL;
     }
@@ -111,8 +176,155 @@ public abstract class Entity implements TypedInstance<EntityType<?>> {
     }
 
     public boolean isAlive() {
-        return this.rmcTarget() != NO_TARGET;
+        return this.type != null ? !this.isRemoved() : this.rmcTarget() != NO_TARGET;
     }
+
+    // ---- 模组自己的实体 ----
+
+    /** 原版 baseTick 里的火、水、传送门这些没有。 */
+    public void tick() {}
+
+    /** 同步数据：单机里不用（见 {@link SynchedEntityData}），桥不调它。 */
+    protected void defineSynchedData(SynchedEntityData.Builder entityData) {}
+
+    /** 存档：模组自己的实体还不存（compat-bridge-3 debt.md），桥不调这两个。 */
+    protected void readAdditionalSaveData(ValueInput input) {}
+
+    protected void addAdditionalSaveData(ValueOutput output) {}
+
+    // ---- 骑乘 ----
+
+    public Entity getVehicle() {
+        return this.vehicle;
+    }
+
+    public boolean isPassenger() {
+        return this.vehicle != null;
+    }
+
+    public final List<Entity> getPassengers() {
+        return this.passengers;
+    }
+
+    public Entity getFirstPassenger() {
+        return this.passengers.isEmpty() ? null : this.passengers.getFirst();
+    }
+
+    public boolean isVehicle() {
+        return !this.passengers.isEmpty();
+    }
+
+    public final boolean startRiding(Entity entity) {
+        return this.startRiding(entity, false, true);
+    }
+
+    /** 能坐的只有现在的玩家，坐的只有模组自己的实体。 */
+    public boolean startRiding(Entity entityToRide, boolean force, boolean sendEventAndTriggers) {
+        if (entityToRide == this.vehicle) {
+            return false;
+        }
+        if (this.rmcTarget() != PLAYER_TARGET || entityToRide.type == null) {
+            Todo.once("玩家坐模组实体以外的骑乘（Entity.startRiding）");
+            return false;
+        }
+        if (!force && !(this.canRide(entityToRide) && entityToRide.passengers.isEmpty())) {
+            return false;
+        }
+        Vec3 at = entityToRide.position();
+        if (!Native.ride(entityToRide.getId(), at.x, at.y + entityToRide.type.getHeight(), at.z)) {
+            return false;
+        }
+        this.stopRiding();
+        this.vehicle = entityToRide;
+        List<Entity> all = new ArrayList<>(entityToRide.passengers);
+        all.add(this);
+        entityToRide.passengers = List.copyOf(all);
+        return true;
+    }
+
+    /** 没有下来以后 60 刻不能再坐的冷却：能坐的只有玩家，原版的 Player.removeVehicle 把它清成 0。 */
+    protected boolean canRide(Entity vehicle) {
+        return !this.isShiftKeyDown();
+    }
+
+    public void stopRiding() {
+        this.rmcLeave();
+    }
+
+    /** 解开两边的关系。返回本来坐没坐着。 */
+    @Extra
+    public final boolean rmcLeave() {
+        Entity old = this.vehicle;
+        if (old == null) {
+            return false;
+        }
+        this.vehicle = null;
+        old.passengers = old.passengers.stream().filter(p -> p != this).toList();
+        return true;
+    }
+
+    public void ejectPassengers() {
+        this.passengers.forEach(Entity::stopRiding);
+    }
+
+    // ---- 去掉 ----
+
+    public void remove(RemovalReason reason) {
+        this.setRemoved(reason);
+    }
+
+    public final boolean isRemoved() {
+        return this.removalReason != null;
+    }
+
+    public RemovalReason getRemovalReason() {
+        return this.removalReason;
+    }
+
+    public final void setRemoved(RemovalReason reason) {
+        if (this.removalReason == null) {
+            this.removalReason = reason;
+        }
+        if (this.removalReason.shouldDestroy()) {
+            this.stopRiding();
+        }
+        this.getPassengers().forEach(Entity::stopRiding);
+    }
+
+    /** 从世界里拿走，不算死。 */
+    public final void discard() {
+        if (this.type != null) {
+            this.remove(RemovalReason.DISCARDED);
+        } else if (this.rmcTarget() >= 0) {
+            Native.removeMob(this.rmcTarget());
+        }
+    }
+
+    public enum RemovalReason {
+        KILLED(true, false),
+        DISCARDED(true, false),
+        UNLOADED_TO_CHUNK(false, true),
+        UNLOADED_WITH_PLAYER(false, false),
+        CHANGED_DIMENSION(false, false);
+
+        private final boolean destroy;
+        private final boolean save;
+
+        RemovalReason(boolean destroy, boolean save) {
+            this.destroy = destroy;
+            this.save = save;
+        }
+
+        public boolean shouldDestroy() {
+            return this.destroy;
+        }
+
+        public boolean shouldSave() {
+            return this.save;
+        }
+    }
+
+    // ---- 对玩家的命令 ----
 
     public final void igniteForSeconds(float numberOfSeconds) {
         this.igniteForTicks((int) Math.floor(numberOfSeconds * 20.0F));
@@ -150,13 +362,6 @@ public abstract class Entity implements TypedInstance<EntityType<?>> {
         }
         Native.damage(damage);
         return true;
-    }
-
-    /** 从世界里拿走，不算死。 */
-    public final void discard() {
-        if (this.rmcTarget() >= 0) {
-            Native.removeMob(this.rmcTarget());
-        }
     }
 
     /** 是现在的玩家；是生物时写一次"还没有对应的功能"。 */

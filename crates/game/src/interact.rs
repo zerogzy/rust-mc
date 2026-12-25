@@ -1875,7 +1875,8 @@ impl Interact {
                 Some(Did::Pass) => continue,
                 Some(Did::Open(m)) => self.events.push(Event::Open(m)),
                 Some(Did::Bed(head)) => self.events.push(Event::Bed(head)),
-                Some(Did::Sit { pos, at, yaw }) => self.events.push(Event::Sit(Seat { pos, at, yaw })),
+                Some(Did::Sit { pos, at, yaw }) => self.events.push(Event::Sit(Seat { pos, at, yaw, entity: None })),
+                Some(Did::Ride { entity, pos, at }) => self.events.push(Event::Sit(Seat { pos, at, yaw: None, entity: Some(entity) })),
                 Some(Did::Done) => {}
             }
             if let Some((pos, id)) = placed {

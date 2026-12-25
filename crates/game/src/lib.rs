@@ -17,6 +17,7 @@ mod state;
 pub mod stored;
 mod tick;
 pub mod time;
+pub mod vehicle;
 pub mod wear;
 
 pub use action::{Action, Outcome, PlayerAct, Pointed};

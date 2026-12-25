@@ -4,11 +4,15 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.TypedInstance;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.level.ItemLike;
 import net.rmc.Extra;
+import net.rmc.Todo;
 import rmc.bridge.Ids;
 import rmc.bridge.Native;
 
@@ -18,11 +22,14 @@ import rmc.bridge.Native;
 public final class ItemStack implements TypedInstance<Item> {
     public static final ItemStack EMPTY = new ItemStack(null, 0, 0, -1);
 
-    private final Item item;
+    private Item item;
     private int count;
     private int damage;
     /** 0 主手，1 副手，-1 不在手里。 */
     private final int hand;
+    /** 引擎的 Stack.tag（潜影盒里装的、哪张地图）和 Stack.title（铁砧起的名字），只跟着搬。 */
+    private int tag;
+    private int title;
 
     public ItemStack(ItemLike item) {
         this(item, 1);
@@ -38,6 +45,24 @@ public final class ItemStack implements TypedInstance<Item> {
         this.count = count;
         this.damage = damage;
         this.hand = hand;
+    }
+
+    /** 从第 at 个数开始的 [物品, 数量, 磨损, tag, title]。 */
+    @Extra
+    public static ItemStack rmcOf(int[] n, int at) {
+        if (n[at] < 0 || n[at + 1] <= 0) {
+            return EMPTY;
+        }
+        ItemStack out = new ItemStack(Ids.item(n[at]), n[at + 1], n[at + 2], -1);
+        out.tag = n[at + 3];
+        out.title = n[at + 4];
+        return out;
+    }
+
+    /** 反过来；空的是 [-1, 0, 0, 0, 0]。 */
+    @Extra
+    public int[] rmcNumbers() {
+        return this.isEmpty() ? new int[] {-1, 0, 0, 0, 0} : new int[] {Ids.id(this.item), this.count, this.damage, this.tag, this.title};
     }
 
     @Extra
@@ -67,7 +92,41 @@ public final class ItemStack implements TypedInstance<Item> {
     }
 
     public ItemStack copy() {
-        return this.isEmpty() ? EMPTY : new ItemStack(this.item, this.count, this.damage, -1);
+        if (this.isEmpty()) {
+            return EMPTY;
+        }
+        ItemStack copy = new ItemStack(this.item, this.count, this.damage, -1);
+        copy.tag = this.tag;
+        copy.title = this.title;
+        return copy;
+    }
+
+    public ItemStack copyAndClear() {
+        if (this.isEmpty()) {
+            return EMPTY;
+        }
+        ItemStack copy = this.copy();
+        this.setCount(0);
+        return copy;
+    }
+
+    public static boolean isSameItem(ItemStack a, ItemStack b) {
+        return a.getItem() == b.getItem();
+    }
+
+    /** 引擎的组件就是磨损、tag 和名字。 */
+    public static boolean isSameItemSameComponents(ItemStack a, ItemStack b) {
+        return isSameItem(a, b) && (a.isEmpty() && b.isEmpty() || a.damage == b.damage && a.tag == b.tag && a.title == b.title);
+    }
+
+    public void limitSize(int maxStackSize) {
+        if (!this.isEmpty() && this.getCount() > maxStackSize) {
+            this.setCount(maxStackSize);
+        }
+    }
+
+    public Component getHoverName() {
+        return this.title != 0 && !this.isEmpty() ? Component.literal(Native.titleText(this.title)) : this.getItem().getName(this);
     }
 
     public ItemStack copyWithCount(int count) {
@@ -177,8 +236,29 @@ public final class ItemStack implements TypedInstance<Item> {
             value = this.item.properties.food;
         } else if (type == DataComponents.CONSUMABLE) {
             value = this.item.properties.consumable();
+        } else if (type == DataComponents.POTION_CONTENTS && this.item.toString().equals(WATER_BOTTLE)) {
+            value = new PotionContents(Potions.WATER);
         }
         return (T) value;
+    }
+
+    /** 引擎里装水的瓶子是另一种物品，没有别的药水。 */
+    private static final String WATER_BOTTLE = "minecraft:water_bottle";
+
+    /** 只有磨损，和把药水设成水；别的组件引擎还存不了。返回原来的值。 */
+    public <T> T set(DataComponentType<T> type, T value) {
+        T old = this.get(type);
+        if (this.isEmpty()) {
+            return old;
+        }
+        if (type == DataComponents.DAMAGE && this.hand < 0) {
+            this.damage = (Integer) value;
+        } else if (type == DataComponents.POTION_CONTENTS && this.hand < 0 && this.item == Items.POTION && ((PotionContents) value).is(Potions.WATER)) {
+            this.item = Ids.item(WATER_BOTTLE);
+        } else {
+            Todo.once("改物品的组件 " + type + "（ItemStack.set）");
+        }
+        return old;
     }
 
     private static DyeColor dye(Item item) {
