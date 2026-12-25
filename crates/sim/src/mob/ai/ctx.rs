@@ -104,11 +104,27 @@ impl TargetType {
 /// 挑落脚点时看得到的东西（`PathfinderMob.getWalkTargetValue(pos, level)`）。
 pub struct WalkTarget<'a> {
     pub pos: IVec3,
+    /// 是哪种生物在挑。
+    pub kind: Kind,
     view: &'a dyn View,
     night: bool,
 }
 
-impl WalkTarget<'_> {
+impl<'a> WalkTarget<'a> {
+    pub fn new(kind: Kind, pos: IVec3, view: &'a dyn View, night: bool) -> Self {
+        Self { pos, kind, view, night }
+    }
+
+    /// 读一格方块（`LevelReader.getBlockState`）。
+    pub fn block(&self, p: IVec3) -> BlockId {
+        self.view.block(p)
+    }
+
+    /// 一格的 (天空光, 方块光)。
+    pub fn light(&self, p: IVec3) -> [u8; 2] {
+        self.view.light(p)
+    }
+
     /// 脚下那一格的方块在不在方块标签 `tag`（不带 `#`）里。
     pub fn below_is(&self, tag: &str) -> bool {
         world::blocks::reg().tag(self.view.block(self.pos - IVec3::Y), tag)
@@ -418,7 +434,7 @@ impl GoalCtx<'_> {
 
     /// 这一格当落脚点有多好：实体类登记的，没登记照 `Animal`。
     fn walk_target_value(&self, pos: IVec3) -> f32 {
-        let t = WalkTarget { pos, view: self.w.0, night: self.env.night() };
+        let t = WalkTarget { pos, kind: self.m.kind, view: self.w.0, night: self.env.night() };
         match types::get(self.m.kind).and_then(|t| t.builder.class.walk_target_value) {
             Some(f) => f(&t),
             None => t.animal(),

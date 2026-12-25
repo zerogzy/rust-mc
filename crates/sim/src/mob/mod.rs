@@ -1614,7 +1614,7 @@ impl Mobs {
             }
             if let Some(rule) = rule {
                 let [sky, block] = v.light(IVec3::new(x, y, z));
-                if !rule(&types::SpawnCtx { below: ground, light: sky.max(block), _p: std::marker::PhantomData }) {
+                if !rule(&types::SpawnCtx { below: ground, light: sky.max(block), kind, pos: IVec3::new(x, y, z), view: v }) {
                     continue;
                 }
             }
