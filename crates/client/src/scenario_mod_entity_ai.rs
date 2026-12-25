@@ -239,7 +239,7 @@ fn 渲染状态读得到() {
 
         let ty = EntityKey { id: Identifier::parse(TINKER).expect("类型名应合法"), kind: tinker() };
         let factory: RendererFactory = Arc::new(make_renderer);
-        let content = EntityRenderContent { layers: vec![(layer(), layer_def as fn() -> LayerDefinition)], renderers: vec![(ty, factory)] };
+        let content = EntityRenderContent { layers: vec![(layer(), Arc::new(layer_def) as modapi::client::entity::LayerFn)], renderers: vec![(ty, factory)] };
         let (mut herd, _) = Herd::load(Some(&content));
         assert!(SEEN.lock().unwrap().is_empty(), "前提：还没画过");
         // 相机在原点、视线朝 −Z，带影子（近处不做视锥剔除），亮度满
