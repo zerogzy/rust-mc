@@ -53,7 +53,11 @@ pub fn block_lines() -> Vec<BlockLine> {
             text.chars().map(|c| c == '1').collect()
         }
     };
-    dump("blocks.txt")
+    // 方块表在 src/ 里（非测试代码也要用），别的导出数据在 tests/data/
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/blocks.txt");
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("读不了 {}：{e}", path.display()))
+        .replace('\r', "")
         .lines()
         .map(|line| {
             let f: Vec<&str> = line.split('|').collect();
