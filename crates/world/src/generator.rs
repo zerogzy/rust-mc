@@ -13,6 +13,7 @@
 use crate::biome::{Biomes, Tags};
 use crate::climate::Climate;
 use crate::generated::{Generated, Set};
+use crate::lod::Crown;
 use crate::terrain_gen::{Ground, Planet, Terrain, biome};
 use crate::{Column, Identifier, LevelHeight};
 use glam::IVec3;
@@ -33,6 +34,12 @@ pub trait ChunkGenerator: Send + Sync {
     /// 同 [`Self::grounds`]，地图的远处用，可以粗一些。
     fn sketch(&self, x0: i32, z0: i32, step: i32, n: usize) -> Option<Vec<Ground>> {
         self.grounds(x0, z0, step, n)
+    }
+
+    /// 这片格子（同 [`Self::grounds`]，`ground` 是它的结果）地面上长的东西，顺便把盖着雪、结了冰的地面换掉
+    /// （openspec 变更 terrain-features，design.md D7）。None = 没有自己的一套，由远景按真实地球的植被画。
+    fn cover(&self, _x0: i32, _z0: i32, _step: i32, _n: usize, _ground: &mut [Ground]) -> Option<Vec<Crown>> {
+        None
     }
 
     /// 先去准备这一片（边长 n 格）要用的数据。

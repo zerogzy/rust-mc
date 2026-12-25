@@ -4,7 +4,7 @@
 
 ### Requirement: 原版世界里有地表的地物
 
-预设 `minecraft:normal` 生成的每一列 SHALL 是：放地物之前的地形，加上自己和周围八个区块的改动清单。区块的清单是在没装饰过的地形上照原版 26.3 `applyBiomeDecoration` 装饰它一遍改动的方块，只在地下的地物不做。方块按名字和属性对到引擎的方块，`suspicious_sand` SHALL 对成 `sand`。
+预设 `minecraft:normal` 生成的每一列 SHALL 是：放地物之前的地形，加上自己和周围八个区块的改动清单。区块的清单是在没装饰过的地形上照原版 26.3 `applyBiomeDecoration` 装饰它一遍改动的方块，只在地下的地物不做。方块按名字和全部属性对到引擎的方块（两边的默认值不一定一样：原版的珊瑚默认含水），`suspicious_sand` SHALL 对成 `sand`。
 
 `vanilla-terrain`「原版主世界的方块」「高度接得上」说的是放地物之前的地形；生成器设置写 `"features": false` 时 SHALL 得到它。
 
@@ -30,7 +30,7 @@
 
 ### Requirement: 清单怎么叠
 
-改动 SHALL 按装饰步骤从先到后写；同一步骤里按清单所属区块的 z、再按 x 从小到大。要写 Y、而这一格已经被前面的清单写成 X 时：X 是空气就写；否则 Y 能被替换（原版 `canBeReplaced`）就不写；否则 X 能被替换或者在 `#minecraft:replaceable_by_trees` 里就写；其余不写。两格高的植物 SHALL 不留半截：写一格顶掉了某株的一半时，另一半变成空气；要写上半株而底下不是同一种的下半株时不写。
+改动 SHALL 按装饰步骤从先到后写；同一步骤里按清单所属区块的 z、再按 x 从小到大。要写 Y、而这一格已经被前面的清单写成 X 时：X 是空气就写；否则 Y 能被替换（原版 `canBeReplaced`）就不写；否则 X 能被替换或者在 `#minecraft:replaceable_by_trees` 里就写；其余不写。两格高的植物 SHALL 不留半截：写一格顶掉了某株的一半时，另一半变成空气（长在水里的变成水）；要写下半株而上面那格写不进去时，两半都不写；要写上半株而底下不是同一种的下半株时不写。
 
 #### Scenario: 树干和树叶
 

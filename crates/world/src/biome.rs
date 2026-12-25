@@ -110,6 +110,11 @@ impl Biome {
 }
 
 impl Biomes {
+    /// 这个位置冷得能积雪、结冰（`Biome.coldEnoughToSnow`）。
+    pub fn freezes(&self, b: BiomeKey, x: i32, y: i32, z: i32) -> bool {
+        self.map.get(&b).is_some_and(|b| b.climate.cold_enough_to_snow(x, y, z, self.sea_level))
+    }
+
     /// 从官方 jar 读。`extra` 是模组 jar 里的群系标签，加在原版的后面。
     pub fn open(jar: &Path, data: &WorldgenData, sea_level: i32, extra: &Tags) -> Result<Self, String> {
         let fail = |e: &dyn std::fmt::Display| format!("读不了 {}：{e}", jar.display());
