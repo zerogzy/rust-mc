@@ -31,4 +31,4 @@
 
 - [x] 5.1 展示走查 `demo\run.ps1` 和 terrain 组视图，看森林、丛林的截图。
 - [x] 5.2 自查，写 `review.md`、`debt.md`、`summary.md`。
-- [ ] 5.3 合 origin/main，推分支跑 CI，本机 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过；归档、合回。
+- [x] 5.3 合 origin/main，推分支跑 CI，本机 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过；归档、合回。
