@@ -52,12 +52,13 @@ pub enum Action {
     /// ServerboundPickItemFromBlockPacket、ServerboundPickItemFromEntityPacket
     PickItemFromBlock { pos: IVec3 },
     PickItemFromEntity { entity: Pointed },
-    /// ServerboundPlayerInputPacket。这一块只有潜行。
-    PlayerInput { shift: bool },
+    /// ServerboundPlayerInputPacket
+    /// carry = 按着搬东西的键（Carry On）；look = 镜头不在眼睛上时从哪看（Real Camera）。变了才发。
+    PlayerInput { shift: bool, carry: bool, look: Option<Look> },
 }
-pub enum PlayerAct { StartDestroyBlock, AbortDestroyBlock, ReleaseUseItem }
+pub enum PlayerAct { StartDestroyBlock, MoveDestroyBlock, AbortDestroyBlock, ReleaseUseItem }
 /// 展示框、盔甲架、绳结、奶桶在原版是实体，在引擎里不是，没有实体编号，各用各的。
-pub enum Pointed { Mob(u32), Frame(usize), Stand(usize), Knot(IVec3), Pail(usize), Wire(..) }
+pub enum Pointed { Mob(u32), Frame(usize), Stand(usize), Knot(IVec3), Pail(usize) }
 ```
 
 `ServerboundSetCarriedItemPacket`（换快捷栏）这一块不接：换格子的地方在界面、滚轮、枪里，和容器那一块一起接。
@@ -65,17 +66,20 @@ pub enum Pointed { Mob(u32), Frame(usize), Stand(usize), Knot(IVec3), Pail(usize
 和原版不同的，都是为了结果不变：
 - **一次右键一个动作**，不按手分成两个。引擎的右键方块事件、潜行判断、穿串都同时看两只手，分开会改变先后。
 - **没有"挖完"（`STOP_DESTROY_BLOCK`）**：原版客户端和服务端各算一遍进度。算进度会触发模组的挖掘速度事件，算两遍结果会变，所以只有权威一侧算，满了就碎。以后做预测（⑤）时本地再算一份，那时补上。
+- **多一个 `MoveDestroyBlock`**（按着没松，准星挪到了别的格子）。原版客户端这时发放弃加开始，前提是它自己算着进度和间隔；引擎里这两样在权威一侧，连挖的间隔没到就不该开始，也不该再触发一次左键方块事件。
+- **扳手指着哪根电线由权威一侧算**，不进 `Pointed`：指着接线点时先触发右键方块事件再拉线，两个目标同时有；而且从哪一点拉线本来就是权威状态。
+- **镜头偏移随 `PlayerInput` 带上**：舀水、遥控器、剪线这些在权威一侧从视线射出去。
 - **准星还是本地算**，动作里带着结果，权威一侧照用不校验。校验距离是有了服务端以后的事。
 
 ### D3 交互拆成两半
 
-- `client::interact::Interact`（本地）：点击次数、按住没有、挥空间隔、右键间隔、创造连挖间隔、准星（方块、动物、展示框、电线）、镜头偏移。
-- `game::interact::Interact`（权威，`Game::hands_on`）：挖哪一格、进度、吃着什么、举着望远镜、攻击蓄力、拉着的电线、花掉的体力、喝下去还没生效的东西、事件。
+- `client::interact::Interact`（本地）：点击次数、按住没有、挥空间隔、右键间隔、准星（方块、动物、展示框）、镜头偏移，加上告诉过权威一侧什么。
+- `game::interact::Interact`（权威，`Game::hands_on`）：挖哪一格、进度、连挖间隔、吃着什么、举着望远镜、攻击蓄力、指着和拉着的电线、花掉的体力、喝下去还没生效的东西、事件。
 
 `Interact::tick` 的步骤不动，本地的步骤和权威的步骤照原来的次序交替：
 
 1. 本地：间隔减一，算准星。
-2. 权威 `begin`：蓄力、吃东西、效果、望远镜。松开右键在这之前发 `ReleaseUseItem`。
+2. 权威 `begin`：蓄力、吃东西、效果、望远镜。`PlayerInput`、松开右键的 `ReleaseUseItem` 在这之前发。
 3. 本地：正用着东西就清掉点击；否则把每次点击变成动作，每个动作当场处理。处理完再看世界决定要不要接着挖，和现在一样。
 4. 权威 `end`：接着挖一刻，执行事件交出的命令，扣体力。
 
@@ -83,12 +87,11 @@ pub enum Pointed { Mob(u32), Frame(usize), Stand(usize), Knot(IVec3), Pail(usize
 
 ### D4 事件
 
-`Event` 跟着权威一半搬走。打开界面、坐下、上床、骑上照旧从它出来，由 `Controller` 处理，次序不变。
+`Event` 跟着权威一半搬走。打开界面、坐下、上床、骑上照旧从它出来，次序不变。坐下、上床、骑上、放下蜂箱和食槽要改权威状态，由 `Game::hands_event` 处理；声音、挥手、打开界面由 `Controller` 处理。
 
 ### D5 全局量
 
-- `gui::PULL`、`gui::BITE` 和口袋电脑的 `LOOKS` 换成 `Controller` 每刻从 `Game` 抄的一份，画手和物品的代码从参数里拿。
-- 画物品的代码层数太深、参数传不进去的地方保留全局量，写进 `debt.md`，不为它改一长串签名。
+`gui::PULL`、`gui::BITE`、口袋电脑的 `LOOKS` 都在 `client`，由 `Controller` 每刻从 `Game` 抄一份，权威一侧不碰它们。读它们的是画物品的代码，层数深、调用处多，参数传不进去，这一块不改签名，写进 `debt.md`。
 
 ### D6 枪
 

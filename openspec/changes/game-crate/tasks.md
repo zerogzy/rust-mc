@@ -4,17 +4,17 @@
 
 ## 1. 对照
 
-- [ ] 1.1 拆之前先写按键脚本的逐刻对照测试（design.md Risks），能把每刻的记录写到文件。验证：现在的代码跑两遍相同，留一份记录；脚本真的挖了、放了、吃了、打了、搬了（测试里断言）。
+- [x] 1.1 拆之前先写按键脚本的逐刻对照测试（design.md Risks），能把每刻的记录写到文件。验证：现在的代码跑两遍相同，留一份记录；脚本真的挖了、放了、吃了、打了、搬了（测试里断言）。
 
 ## 2. 立 crate、搬类型
 
-- [ ] 2.1 `crates/game`：`access`、`wear`、`inventory`（先把 `curio`、`warborn` 的数据和画图分开）。验证：client 全部测试通过。
-- [ ] 2.2 `bus`、`drops`、`show`、`time`、`pack_work`、`cc_jobs`、`stored`。验证：同上。
-- [ ] 2.3 `Game` 和 `impl Game`。验证：同上；「权威逻辑不依赖图形」的场景通过。
+- [x] 2.1 `crates/game`：`access`、`wear`、`inventory`（先把 `curio`、`warborn` 的数据和画图分开）。验证：client 全部测试通过。
+- [x] 2.2 `bus`、`drops`、`show`、`time`、`pack_work`、`cc_jobs`、`stored`。验证：同上。
+- [x] 2.3 `Game` 和 `impl Game`。验证：同上；「权威逻辑不依赖图形」的场景通过。
 
 ## 3. 动作
 
-- [ ] 3.1 `Interact` 拆成两半，经 `Action` 相连（D2、D3）。验证：「交互由动作驱动」的场景通过，1.1 的对照逐刻相同。
+- [x] 3.1 `Interact` 拆成两半，经 `Action` 相连（D2、D3）。验证：「交互由动作驱动」的场景通过，1.1 的对照逐刻相同。
 - [ ] 3.2 面团、烤串、口袋电脑的全局量（D5）。验证：client 全部测试通过。
 
 ## 4. 收尾
