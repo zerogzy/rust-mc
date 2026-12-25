@@ -1048,7 +1048,7 @@ impl Container {
     fn add_fuel(&mut self, inv: &mut Inventory, id: BlockId, max: bool) {
         let now = self.bag.get(1).copied().flatten();
         let n = now.map_or(0, |s| s.count);
-        if !matches!(self.menu, Some(Menu::Furnace(_))) || now.is_some_and(|s| s.id != id) {
+        if !matches!(self.menu, Some(Menu::Furnace(_))) || rules().fuel(id) == 0 || now.is_some_and(|s| s.id != id) {
             return;
         }
         let want = if max { max_stack(id) } else { (n + 1).min(max_stack(id)) };

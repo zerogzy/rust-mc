@@ -265,6 +265,18 @@ fn 拖着分不盖掉别的东西() {
     }
 }
 
+// 不是燃料的不往炉子里添
+#[test]
+fn 添燃料只收燃料() {
+    let (mut g, mut w) = open("furnace", Menu::Furnace, &[]);
+    (g.inv.items[0], g.inv.items[1]) = (st("stone", 3), st("coal", 3));
+    let add = |name: &str| Action::Ui(UiAct::Fuel { item: st(name, 1).unwrap().id, max: true });
+    g.act(add("stone"), &mut w);
+    assert_eq!((boxed(&g)[1], g.inv.items[0]), (None, st("stone", 3)));
+    g.act(add("coal"), &mut w);
+    assert_eq!((boxed(&g)[1], g.inv.items[1]), (st("coal", 3), None));
+}
+
 // game-authority / 其余界面经过渡动作 / 机器的按钮
 #[test]
 fn 机器的按钮() {
