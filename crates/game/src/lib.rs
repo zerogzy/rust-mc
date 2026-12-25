@@ -12,6 +12,7 @@ pub mod interact;
 pub mod inventory;
 pub mod pack_work;
 pub mod show;
+pub mod spawn;
 mod state;
 pub mod stored;
 mod tick;

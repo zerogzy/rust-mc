@@ -158,8 +158,11 @@ impl<W: EditWorld> Host for Game<'_, W> {
     fn item_name(&self, id: BlockId) -> String {
         crate::gui::item_name_in(&self.c.game.cmd.words, id)
     }
-    /// 世界重生点同 `/spawn`：原点那一列的地面。
+    /// 世界重生点同 `/spawn`：世界出生点，没有就是原点那一列的地面。
     fn spawn_point(&self) -> DVec3 {
+        if self.c.game.world_spawn.is_some() {
+            return self.c.game.home();
+        }
         let y = if self.w.loaded(0, 0) { self.w.roof(0, 0) } else { 64 };
         DVec3::new(0.5, y as f64, 0.5)
     }
