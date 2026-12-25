@@ -2189,7 +2189,17 @@ impl Lower<'_> {
                     let o = as_int(need("偏移")?, size)?;
                     p = Self::binary_ex(p.ty.clone(), "+", p, o);
                 }
-                read(Ex { ty: vec4, kind: ExKind::Texture("texelFetch", s, vec![p, lod]) })
+                if !depth || size != 2 || t.array {
+                    return Ok(Some(read(Ex { ty: vec4, kind: ExKind::Texture("texelFetch", s, vec![p, lod]) })));
+                }
+                // 画外的在 OpenGL 里读出来是 0，包靠它不把画外的算进来；直接换算会变成 1，像天空那么远
+                let (p, lod) = (self.reuse(p), self.reuse(lod));
+                let whole = Ex { ty: Ty::vec(Scalar::Int, 2), kind: ExKind::Texture("textureSize", s, vec![lod.clone()]) };
+                let part = |e: &Ex, i| Self::cast(Self::component(e, i), Scalar::Uint, 1);
+                let [x, y] = [0, 1].map(|i| Self::binary_ex(super::types::BOOL, "<", part(&p, i), part(&whole, i)));
+                let inside = Self::cast(Self::binary_ex(super::types::BOOL, "&&", x, y), float, 4);
+                let e = read(Ex { ty: vec4.clone(), kind: ExKind::Texture("texelFetch", s, vec![p, lod]) });
+                Self::binary_ex(vec4, "*", e, inside)
             }
             "gather" => {
                 let p = as_float(need("坐标")?, coord)?;

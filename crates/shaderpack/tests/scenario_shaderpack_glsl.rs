@@ -856,6 +856,25 @@ fn depth_reads_are_inverted_and_color_reads_are_not() {
     close("阴影的 gl_FragDepth", &[out.frag_depth.expect("没有写 gl_FragDepth") as f64], &[0.25]);
 }
 
+/// shaderpack-distant / 远景的深度 / 读到画外
+#[test]
+fn depth_fetched_outside_the_image_is_zero() {
+    // 画面是 16×8；对角的一个在里面，另外三个在外面
+    let fsh = frag(
+        "330 compatibility",
+        "01",
+        "uniform sampler2D dhDepthTex0;\nuniform sampler2D colortex0;\nuniform sampler2D depthtex1;\nfloat at(int x, int y) { return texelFetch(dhDepthTex0, ivec2(x, y), 0).x; }",
+        "    gl_FragData[0] = vec4(at(15, 7), at(-1, 0), at(16, 0), at(0, 8));
+    gl_FragData[1] = vec4(texelFetch(depthtex1, ivec2(0, -1), 0).x, texelFetch(depthtex1, ivec2(0), 0).x, texelFetch(colortex0, ivec2(99), 0).x, 1.0);",
+    );
+    let t = shaderpack::translate(&load(&[("composite.vsh", VSH), ("composite.fsh", &*fsh)]));
+    let p = prog(&t, "composite");
+    let sample = |name: &str, s: &Sample| if name == "dhDepthTex0" { [0.1, 0.0, 0.0, 1.0] } else { depth_sample(name, s) };
+    let out = p.draw(&Run { sample: &sample, ..Run::default() });
+    p.check(&out, 0, [0.9, 0.0, 0.0, 0.0]);
+    p.check(&out, 1, [0.0, 0.7, 0.4, 1.0]);
+}
+
 /// shaderpack-glsl / Vulkan 和 OpenGL 的差别 / 读深度（包用自己的贴图顶掉深度图的名字时不换算，design.md D5）
 #[test]
 fn overridden_depth_texture_is_read_as_is() {
