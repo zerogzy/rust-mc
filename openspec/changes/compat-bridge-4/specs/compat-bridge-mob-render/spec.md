@@ -32,7 +32,7 @@
 
 ### Requirement: 每帧
 
-画一只走桥的生物 SHALL 进一次 JVM：把引擎的渲染状态（幼年、走路动画的位置和速度、头的左右角和俯仰、存在几刻）填进 Java 的渲染状态，依次调渲染器的 `extractRenderState`、`getTextureLocation` 和模型的 `setupAnim`，零件的姿势和贴图名回到引擎。`setupAnim` 之前零件 SHALL 是初始姿势。副本还没建的那只这一帧 SHALL 不画。
+画一只走桥的生物 SHALL 进一次 JVM：把引擎的渲染状态（幼年、走路动画的位置和速度、头的左右角和俯仰、存在几刻）填进 Java 的渲染状态，依次调渲染器的 `extractRenderState`、`getTextureLocation` 和模型的 `setupAnim`，零件的姿势和贴图名回到引擎。`setupAnim` 之前零件 SHALL 是初始姿势。副本还没建的那只（还没走过一刻、或者没有任何每刻回调）SHALL 在画它的时候建；建不出来的这一帧 SHALL 不画。
 
 #### Scenario: 动画
 

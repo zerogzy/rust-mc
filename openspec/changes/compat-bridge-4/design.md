@@ -103,7 +103,7 @@ Java 的 `MeshDefinition`、`PartDefinition`、`CubeListBuilder`、`PartPose`、
 
 发 `RegisterRenderers`，每个类型的 `EntityRendererProvider` 在引擎造渲染器时调一次：`context.bakeLayer(层名)` 在 Java 里给一棵 Java 的 `ModelPart`（只有姿势和子零件），同时记下这个模型用的是哪个层。Rust 这边的渲染器是 `JavaRenderer`，手里是两棵（`AgeableMobRenderer`）或一棵引擎的 `ModelPart`，由对应的层烘焙。
 
-每帧每只：`extract_render_state` 里进一次 JVM，传引擎填好的渲染状态（幼年、走路动画的位置和速度、头的左右和俯仰、存在几刻……）和副本编号，Java 里依次：填 Java 的渲染状态、调渲染器的 `extractRenderState(副本, 状态, partialTick)`、`getTextureLocation(状态)`、选模型（`AgeableMobRenderer` 幼年用幼年的）、`resetPose`、`setupAnim(状态)`，把贴图（渲染器见过的第几张）和所有零件的姿势一次拿回来。后面引擎调的 `get_texture_location`、`model`、`setup_anim` 用这次拿回来的结果，不再进 JVM。副本还没建（这只还没走过一刻）时这一帧不画。
+每帧每只：`extract_render_state` 里进一次 JVM，传引擎填好的渲染状态（幼年、走路动画的位置和速度、头的左右和俯仰、存在几刻……）和副本编号，Java 里依次：填 Java 的渲染状态、调渲染器的 `extractRenderState(副本, 状态, partialTick)`、`getTextureLocation(状态)`、选模型（`AgeableMobRenderer` 幼年用幼年的）、`resetPose`、`setupAnim(状态)`，把贴图（渲染器见过的第几张）和所有零件的姿势一次拿回来。后面引擎调的 `get_texture_location`、`model`、`setup_anim` 用这次拿回来的结果，不再进 JVM。副本还没建（这只还没走过一刻，或者类里没有任何每刻回调）时在画它的时候建，建不出来这一帧不画。原先写的是"还没建就不画"，试玩视图 `entities:show` 里按住不动的企鹅因此一只都不画，所以改了。
 
 贴图要先声明才进图集：声明这个模组 jar 里 `assets/*/textures/entity/` 下的全部 png。渲染器回答了别处的贴图时，引擎已有的处理是警告一次、用第一张。
 
