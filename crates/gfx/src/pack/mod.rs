@@ -536,7 +536,7 @@ impl PackRenderer {
                 // 几何体阶段 0～3 号不给，和 Iris 一样
                 For::Geometry(g) if n >= 4 => {
                     let plan = &self.source.plan;
-                    let flipped = if matches!(g, Geometry::Water) { &plan.translucent } else { &plan.opaque };
+                    let flipped = plan.flips(g);
                     s.color.get(&n).map_or(blank, |c| of(&c[flipped.contains(&n) as usize], false))
                 }
                 _ => blank,
@@ -631,7 +631,6 @@ impl PackRenderer {
         }
 
         let atlas = self.atlas.size;
-        let flags = |g: Geometry| if g == Geometry::Water { &plan.translucent } else { &plan.opaque };
         let depth_view = terrain.depth_view();
         // 开始渲染、绑好一种几何体的管线，画完收尾
         let swap = |g: Geometry, stage: i32, wipe: bool, set: vk::DescriptorSet, draw: &dyn Fn()| {
@@ -643,7 +642,7 @@ impl PackRenderer {
                 }
                 return;
             };
-            let views: Vec<_> = d.writes.iter().map(|n| s.color[n][flags(g).contains(n) as usize].write()).collect();
+            let views: Vec<_> = d.writes.iter().map(|n| s.color[n][plan.flips(g).contains(n) as usize].write()).collect();
             self.begin(dev, cmd, &views, Some((depth_view, wipe.then_some(0.0))), s.extent);
             self.bind(dev, cmd, frame, &d.program, s.geometry_sets[&g], 0, Some(set));
             self.push(dev, cmd, &d.program, atlas, d.alpha, stage, 0);
@@ -663,7 +662,7 @@ impl PackRenderer {
         );
         {
             use Geometry::*;
-            self.draw_entities(dev, cmd, frame, s, terrain, &batches, &[Entities, Block, DamagedBlock, Line, Particles]);
+            self.draw_entities(dev, cmd, frame, s, terrain, &batches, &[Entities, Block, Particles]);
         }
         mark(5);
 
@@ -696,8 +695,10 @@ impl PackRenderer {
         {
             use Geometry::*;
             transition(dev, cmd, &[(depth, DEPTH, DEPTH_READ, DEPTH_WRITE)]);
+            // 先后照 26.3 LevelRenderer.executeClassicTransparency：半透明的东西、选中框、裂纹、水、天气，最后是手
+            self.draw_entities(dev, cmd, frame, s, terrain, &batches, &[EntitiesTranslucent, BlockTranslucent, ParticlesTranslucent, Line, DamagedBlock]);
             terrain.record_glass(dev, cmd, frame, input, Some(&|_, _, set, draw| swap(Geometry::Water, 17, false, set, draw)));
-            self.draw_entities(dev, cmd, frame, s, terrain, &batches, &[BlockTranslucent, EntitiesTranslucent, ParticlesTranslucent, Weather, HandWater]);
+            self.draw_entities(dev, cmd, frame, s, terrain, &batches, &[Weather, HandWater]);
             transition(dev, cmd, &[(depth, DEPTH, DEPTH_WRITE, DEPTH_READ)]);
         }
         mark(6);
@@ -780,8 +781,7 @@ impl PackRenderer {
             let list: Vec<_> = batches.iter().filter_map(|b| Some((b, *s.entity_sets.get(&(g, b.skin)).filter(|_| b.geometry == g)?))).collect();
             let Some(d) = self.built.geometry.get(&g).filter(|_| !list.is_empty()) else { continue };
             let shadow = g.is_shadow();
-            let late = matches!(g, BlockTranslucent | EntitiesTranslucent | HandWater | ParticlesTranslucent | Weather);
-            let flipped = if late { &plan.translucent } else { &plan.opaque };
+            let flipped = plan.flips(g);
             let views: Vec<_> = d.writes.iter().map(|n| if shadow { self.shadow.color[n][0].write() } else { s.color[n][flipped.contains(n) as usize].write() }).collect();
             let (depth, extent) = if shadow { (self.shadow.depth[0].view, self.shadow.depth[0].extent) } else { (terrain.depth_view(), s.extent) };
             let stage = match g {

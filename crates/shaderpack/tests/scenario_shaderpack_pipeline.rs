@@ -285,6 +285,12 @@ fn geometry_follows_the_flips() {
     assert_eq!(p.opaque, Flipped::from([1, 2]));
     // deferred 把 2 翻回主的，把 3 翻到副的
     assert_eq!(p.translucent, Flipped::from([1, 3]));
+    // 选中框、裂纹、半透明的东西都在 deferred 之后画
+    use Geometry::*;
+    for g in Geometry::ALL {
+        let late = [Water, BlockTranslucent, EntitiesTranslucent, HandWater, ParticlesTranslucent, Weather, Clouds, Line, DamagedBlock].contains(&g);
+        assert_eq!(p.flips(g), if late { &p.translucent } else { &p.opaque }, "{g:?}");
+    }
     // 几何体画的就是接下来的全屏程序读的
     assert_eq!(p.deferred[0].reads, p.opaque);
     assert_eq!(p.composite[0].reads, p.translucent);

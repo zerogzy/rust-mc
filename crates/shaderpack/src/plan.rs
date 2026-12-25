@@ -141,6 +141,19 @@ impl Geometry {
     pub fn is_shadow(self) -> bool {
         self.program().contains("shadow")
     }
+
+    /// 在 `deferred` 之后画（26.3 LevelRenderer.executeClassicTransparency，Iris 在它前面跑 `deferred`）。
+    pub fn after_deferred(self) -> bool {
+        use Geometry::*;
+        matches!(self, Water | BlockTranslucent | EntitiesTranslucent | HandWater | ParticlesTranslucent | Weather | Clouds | Line | DamagedBlock)
+    }
+}
+
+impl FramePlan {
+    /// 画这一类几何体时哪些目标是翻过的；读和写用同一份。
+    pub fn flips(&self, g: Geometry) -> &Flipped {
+        if g.after_deferred() { &self.translucent } else { &self.opaque }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
