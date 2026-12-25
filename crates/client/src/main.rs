@@ -46,6 +46,7 @@ mod ui_play;
 mod parity_play;
 mod uiwire;
 mod commands;
+mod tick_rate;
 mod vanilla_commands;
 mod modworld;
 mod modblockentity;
@@ -6223,14 +6224,28 @@ impl App {
             self.close_screen();
         }
         self.camera.release_all();
-        self.set_grab(false);
-        self.center_mouse();
-        if let Some(g) = self.gui.as_mut() {
+        // 规则 `show_death_messages`：开着时聊天栏里说一句、死亡界面写死因，关着时都不写（`ServerPlayer.die`）
+        let rules = &self.camera.game.lv.game_rules;
+        let (show, immediate) = (rules.on(sim::gamerules::Rule::SHOW_DEATH_MESSAGES), rules.on(sim::gamerules::Rule::IMMEDIATE_RESPAWN));
+        let text = self.gui.as_ref().filter(|_| show).map_or(String::new(), |g| {
             let you = if self.options.language.starts_with("zh") { "你" } else { "Player" };
             // 动物打死的：冒号后面是谁
             let (key, who) = key.split_once(':').unwrap_or((&key, ""));
-            let t = g.tr(key).replace("%1$s", you).replace("%2$s", &g.mob_name(who));
-            g.death = Some(gui::death::Death::new(t));
+            g.tr(key).replace("%1$s", you).replace("%2$s", &g.mob_name(who))
+        });
+        if show {
+            self.camera.game.cmd.chat.push((text.clone(), gui::chat::WHITE));
+        }
+        // 规则 `immediate_respawn`：不出死亡界面，当场重生（`ClientPacketListener.handlePlayerCombatKill`）
+        if immediate {
+            self.camera.respawn();
+            self.hold_pressed();
+            return;
+        }
+        self.set_grab(false);
+        self.center_mouse();
+        if let Some(g) = self.gui.as_mut() {
+            g.death = Some(gui::death::Death::new(text));
         }
     }
 
