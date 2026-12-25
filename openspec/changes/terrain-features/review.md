@@ -51,6 +51,11 @@
 | 去掉"能被替换的不顶掉别人" | vf `same_as_by_hand` 失败 |
 | 不看以前的名单 | vf `old_world_keeps_its_chunks`、cf `jar_old_world_keeps_visited_chunks_bare` 失败。第一次改坏的写法连对照世界（`"features": false`）也长了树，两边一起变，测试没失败；换成只去掉名单那一半重做的 |
 
+## 全量测试和端到端
+
+- 两半在 `c8b51ba` 上通过：CI 运行 51726955429，本机 `tools/ci/test.ps1 -Local` 281 条。之后只有文档和归档。
+- `demo\run.ps1` 的 16 个视图在 `4a283e9` 上跑过，全部退出码 0，逐张看过。`terrain:*` 八个和 `terrain-play:vanilla` 在 `4bc20ae` 上跑过。**之后的改动（蜂巢和缓存、合进 authority-split、shaderpack-pipeline、game-crate）没有重跑这些视图**，只有单元、场景测试和飞行跑分（`ec5d3b3`）。
+
 ## 没有测试守着的
 
 - 紧挨着旧区块的新区块长什么样（树冠齐着旧区块切断）：场景只查了隔 3 个区块的。

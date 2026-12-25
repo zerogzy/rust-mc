@@ -40,4 +40,4 @@
 - [x] 5.1 自查，写 `review.md`（场景对照表、查出来的）、`debt.md`；真实踩到的坑记 `docs/lessons.md`。
 - [x] 5.2 跑 `rust-mc-wt\demo\run.ps1` 的 16 个视图，逐张看，和以前一样。验证：退出码 0。
 - [x] 5.3 合 `origin/main`，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过。
-- [ ] 5.4 写收尾说明 `summary.md`；拿 `merge.lock`，归档，合回 main（2026-12-25 22:00 到 2026-12-26 06:36 之间不合），推送，删分支。
+- [x] 5.4 写收尾说明 `summary.md`；拿 `merge.lock`，归档，合回 main（2026-12-25 22:00 到 2026-12-26 06:36 之间不合），推送，删分支。
