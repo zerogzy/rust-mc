@@ -658,6 +658,9 @@ pub struct WorldData {
     /// 原版命令的数据：记分板、标签、存储、排期（`vanilla_commands::save`）；没有这一项的旧存档是空的。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commands: Option<serde_json::Value>,
+    /// 世界出生点；没有这一项的世界（别的预设、旧存档）用原点（openspec 变更 vanilla-spawn）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world_spawn: Option<[i32; 3]>,
 }
 
 /// 养殖的零碎：牛肚子下面的桶、喂食器、采空了的花（还要多久）、说过的提示。
@@ -938,7 +941,7 @@ impl WorldData {
                 Some(Drop { pos: i.pos.to_array(), delta: i.delta.to_array(), item: pack(Some(i.stack))?, age: i.age, pickup_delay: i.pickup_delay })
             })
             .collect();
-        Self { version: VERSION, name: name.into(), seed, terrain: if earth.is_some() { EARTH } else { FLAT }.into(), earth, generator: None, bare: Vec::new(), time, player, drops, level, mobs: Some(mobs), hives, ranch, ess: Default::default(), commands: None }
+        Self { version: VERSION, name: name.into(), seed, terrain: if earth.is_some() { EARTH } else { FLAT }.into(), earth, generator: None, bare: Vec::new(), time, player, drops, level, mobs: Some(mobs), hives, ranch, ess: Default::default(), commands: None, world_spawn: None }
     }
 
     /// 记下这个世界的地形从哪来（真实地球和超平坦不记，照旧）。

@@ -1,6 +1,7 @@
 //! 原版地形试玩（`--ui-test terrain-play:vanilla`，openspec 变更 vanilla-terrain 任务 7.1）：在临时目录（`rmc-test-` 开头，做完就删）
 //! 新建一个 `minecraft:normal` 的世界，全程走真实的按键和存读档：
-//! 1. 站在平原上，按住前进和跳走 100 刻，要走出去 8 格以上；
+//! 1. 照新世界的规则出生（`--seed` 换种子）：离世界出生点不超过 11 格，脚下踩着东西，身体不在水里也不在方块里
+//!    （openspec 变更 vanilla-spawn）；再按住前进和跳走 100 刻，要走出去 8 格以上；
 //! 2. 到地下 y = −40（小室是直接挖出来的，有火把），左键挖掉墙上两格石头，右键在其中一格放木板；
 //! 3. 存好退出世界，再从存档打开，三处都要还在；
 //! 4. 看着那面墙截图。
@@ -86,6 +87,28 @@ impl App {
         self.bind_event(self.options.bind(a), down, false);
     }
 
+    /// 刚出生的地方对不对。
+    fn check_spawn(&self) -> Result<(), String> {
+        let at = self.camera.game.player.pos;
+        let home = self.camera.game.world_spawn.ok_or("没有世界出生点")?;
+        let block = |d: f64| {
+            let p = (at + DVec3::Y * d).floor().as_ivec3();
+            self.streamer.block(p.x, p.y, p.z).unwrap_or(AIR)
+        };
+        let all = [block(-0.5), block(0.1), block(1.6)];
+        println!("原版地形试玩 种子 {}：世界出生点 {home}，落在 {at:.1}，脚下、身体、头是 {:?}", self.seed, all.map(world::name_of));
+        let far = (at - self.camera.game.home()).with_y(0.0).abs().max_element();
+        if far > 11.0 {
+            return Err(format!("离世界出生点 {far:.1} 格"));
+        }
+        let body = sim::Aabb::at_feet(at, 0.6, 1.8).deflate(0.01);
+        let wet = all.iter().any(|&id| world::blocks::reg().state(id).fluid != 0);
+        if all[0] == AIR || wet || !sim::collide::no_collision(&crate::WorldView(&self.streamer), &body, Default::default()) {
+            return Err("没站在能站的地方".into());
+        }
+        Ok(())
+    }
+
     fn terrain_step(&mut self, p: &mut TerrainPlay) -> Result<(), String> {
         let t = self.camera.game.ticks;
         // 重新打开世界以后刻数从头数
@@ -95,6 +118,7 @@ impl App {
         let late = |what: &str| if waited > LIMIT { Err(format!("{LIMIT} 刻还没{what}")) } else { Ok(()) };
         match p.step {
             Step::Start if self.camera.game.player.on_ground && waited > 20 => {
+                self.check_spawn()?;
                 self.terrain_key(Act::Forward, true);
                 self.terrain_key(Act::Jump, true);
                 p.step = Step::Walk { from: self.camera.game.player.pos };
