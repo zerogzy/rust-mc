@@ -57,6 +57,8 @@ impl DedicatedServer {
 
 `server-port` 和 `rmc-websocket-port` 写 `0` 时由系统分配（测试用）。
 
+`white-list` 的默认值照 26.3 是 `true`：第一次开服谁都进不来，要先在控制台加白名单或改配置，和原版一样；启动时白名单开着又是空的，日志里提醒一行。
+
 `online-mode` 默认值照原版是 `true`，但不做正版验证：读到 `true` 时照离线模式跑，启动日志里写一行。不改默认值，免得文件和原版对不上；记进 `debt.md`，写留言板「要定：」。
 
 ## D3 名单文件
@@ -101,6 +103,8 @@ impl DedicatedServer {
 - `hide-online-players=true` 时 `sample` 是空的（照 `MinecraftServer.buildPlayerStatus`），人数照给。`sample` 最多 12 个（原版 `MAX_STATUS_PLAYER_SAMPLE`）。
 - 客户端一侧：`protocol::status::query(connection, protocols, timeout) -> Result<(ServerStatus, Duration), StatusError>`，阻塞到拿到回答和往返时间，给服务器列表在后台线程里用。
 
+`protocol::Component` 为此加一种 `Compound`（几段接起来，照 `MutableComponent.append`）：限时封禁的原因是两段，原来表示不了。线上开头那个字节从布尔变成种类编号，0、1 的意思不变。
+
 ## D8 身份证书
 
 `dir/rmc-identity.pem`：没有就 `net::Identity::self_signed` 生成并存下，有就读。客户端按指纹固定（`ServerAuth::Pinned`、`FilePins`），重启后指纹不变才不会被当成换了服务器。文件坏了：启动失败并说明，不悄悄换一个新的。
@@ -111,7 +115,7 @@ impl DedicatedServer {
 
 `stop`：`halt()`。收尾照 `MinecraftServer.stopServer` 里和世界无关的部分：所有玩家断开，原因 `multiplayer.disconnect.server_shutdown`；存四个名单文件；关监听。`run` 返回 0。
 
-日志格式：`[HH:MM:SS] [Server thread/INFO]: 内容`，照原版的样子，时间是本机时间。IP 在 `log-ips=false` 时写成 `<ip address withheld>`（照原版）。
+日志格式：`[HH:MM:SS] [Server thread/INFO]: 内容`，照原版的样子，时间在 Windows 上是本机时间，别处是 UTC（标准库不给时区，不为它加依赖）。IP 在 `log-ips=false` 时写成 `<ip address withheld>`（照原版）。
 
 ## D10 测试
 

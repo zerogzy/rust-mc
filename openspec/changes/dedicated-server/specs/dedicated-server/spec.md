@@ -7,7 +7,7 @@
 #### Scenario: 首次启动生成
 
 - **WHEN** 在空目录启动服务器
-- **THEN** 目录里出现 `server.properties`，第一行是 `#Minecraft server properties`，里面有 `motd=A Minecraft Server`、`max-players=20`、`server-port=25565`、`white-list=false`、`rmc-websocket-port=25566`，键按字典序
+- **THEN** 目录里出现 `server.properties`，第一行是 `#Minecraft server properties`，里面有 `motd=A Minecraft Server`、`max-players=20`、`server-port=25565`、`white-list=true`、`rmc-websocket-port=25566`，键按字典序
 
 #### Scenario: 读已有的值
 
