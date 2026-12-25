@@ -64,7 +64,7 @@ fn run(cmd: &str, c: &mut Controller, w: &mut impl EditWorld) -> Vec<Feedback> {
         let source = CommandSource { actor: &actor, name: PLAYER_NAME, level: LEVEL };
         c.game.lv.with_ctx(&Sight(&*w), &actor, |ctx: &mut Ctx| d.execute(cmd, &source, ctx, c.game.inv.carry.as_deref()))
     };
-    crate::hooks::apply(cmds, &mut c.game.player, &mut c.game.inv, w, &mut c.game.lv, &mut c.interact.note);
+    crate::hooks::apply(cmds, &mut c.game.player, &mut c.game.inv, w, &mut c.game.lv, &mut c.game.hands_on.note);
     out.feedback
 }
 

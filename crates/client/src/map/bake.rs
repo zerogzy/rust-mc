@@ -936,17 +936,19 @@ impl Baker {
     fn far_square(&self, s: i32, x0: i32, z0: i32) -> Option<Square> {
         let (looks, tints) = (self.looks(), self.tint(SQ as i32 * s, x0, z0));
         let n = SQ * 2;
-        let g = self.terrain.sketch(x0, z0, s / 2, n)?;
+        let mut g = self.terrain.sketch(x0, z0, s / 2, n)?;
+        // 真实地球的由 wooded 掺颜色
+        let crowns = if self.terrain.planet().is_none() { world::lod::canopy(&self.terrain, n, &mut g, s.ilog2() - 1, x0, z0, &Default::default()) } else { vec![(0, AIR); n * n] };
         let mut q = Square::new();
         for j in 0..SQ {
             for i in 0..SQ {
                 let (mut h, mut top) = (0, [0f32; 3]);
                 for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                     let (ii, jj) = (i * 2 + a, j * 2 + b);
-                    let g = &g[jj * n + ii];
+                    let (g, crown) = (&g[jj * n + ii], crowns[jj * n + ii]);
                     let (x, z) = (x0 + ii as i32 * s / 2 + s / 4, z0 + jj as i32 * s / 2 + s / 4);
                     let t = tints.at(x as f64, z as f64);
-                    let c = spot(looks, g, (0, AIR), &t);
+                    let c = spot(looks, g, crown, &t);
                     let color = natural(self.wooded(g, x, z, &t, c.2), g, 7);
                     h += c.0;
                     (0..3).for_each(|k| top[k] += color[k] * 0.25);
@@ -983,7 +985,8 @@ impl Baker {
                 }
             }
         }
-        let mut crowns = if level <= 3 { world::lod::canopy(&self.terrain, n, &ground, level as u32, gx, gz, &over) } else { vec![(0, AIR); n * n] };
+        // 真实地球再远的由 wooded 掺颜色
+        let mut crowns = if level <= 3 || self.terrain.planet().is_none() { world::lod::canopy(&self.terrain, n, &mut ground, level as u32, gx, gz, &over) } else { vec![(0, AIR); n * n] };
         for (k, (y, id, count)) in cells {
             let g = &mut ground[k];
             // 只有零星几格改过、又没高出来的，看不出来

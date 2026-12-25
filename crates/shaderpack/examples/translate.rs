@@ -45,7 +45,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (pack, load_ms) = time(load);
     let pack = pack?;
     let (t, all_ms) = time(|| translate(&pack));
-    let (_, one_ms) = time(|| translate_with(&pack, 1));
+    let (_, one_ms) = time(|| translate_with(&pack, 1, None));
 
     let mut ok = 0;
     let mut bytes = 0;
@@ -70,8 +70,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("{ok}/{} 个程序翻译得过，警告 {} 条，SPIR-V {:.1} MB", t.programs.len(), pack.warnings.len(), bytes as f64 / 1e6);
     println!("读包 {load_ms:.0} ms，翻译 {all_ms:.0} ms（一个线程 {one_ms:.0} ms），{ROUNDS} 遍的中位数");
     if let Some(d) = cache {
-        translate_cached(&pack, &d);
-        let ((_, status), ms) = time(|| translate_cached(&pack, &d));
+        translate_cached(&pack, &d, None);
+        let ((_, status), ms) = time(|| translate_cached(&pack, &d, None));
         println!("有缓存 {ms:.0} ms（{status:?}）");
     }
     Ok(())

@@ -274,7 +274,7 @@ fn hit_sheep_with_chest(r: &mut Rig) -> (f32, f32) {
     assert!(carries_chest(r), "前提：应搬起了箱子，实际：{}", carry_desc(r));
     let sheep = r.mob_ahead(Kind::Sheep, false);
     let before = r.mob(sheep).unwrap().health;
-    assert!(r.it.attack_strength() >= 20, "前提：攻击冷却应是蓄满的，实际 {}", r.it.attack_strength());
+    assert!(r.it.hands.attack_strength() >= 20, "前提：攻击冷却应是蓄满的，实际 {}", r.it.hands.attack_strength());
     r.left_click();
     assert!(carries_chest(r), "打完以后应还搬着箱子，实际：{}", carry_desc(r));
     (before, r.mob(sheep).expect("羊应还活着").health)

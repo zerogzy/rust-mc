@@ -1,6 +1,6 @@
 //! 原版 26.3 的地物（树、花草、冰刺、珊瑚……）：在铺好地表的地形上放方块。
 //!
-//! 只有算法，还没接进游戏。读写世界走 [`WorldGenLevel`]，自带一份 3×3 区块的 [`Region`]；方块状态用自己的
+//! 游戏里由 `world::vanilla` 用。读写世界走 [`WorldGenLevel`]，自带一份 3×3 区块的 [`Region`]；方块状态用自己的
 //! [`State`]，接进游戏时按名字对。命名照原版类名。取随机数的次序和原版逐次相同，改动任何一处都要重跑
 //! `tests/jar_levelgen_*.rs`。设计见 `openspec/` 的 levelgen-features。
 
@@ -29,7 +29,7 @@ pub use decoration::{Decorator, is_underground, sort_features};
 pub use placement::PlacedFeature;
 pub use providers::{HeightContext, HeightProvider, IntProvider};
 pub use random::WorldgenRandom;
-pub use region::{FeatureChunk, Region};
+pub use region::{Change, FeatureChunk, Region};
 pub use structure::{BlockPos, Heightmap};
 pub use world::WorldGenLevel;
 

@@ -10,7 +10,8 @@
 //! cargo 的测试多线程并行跑：处理器要记东西就写进 `thread_local!`，每个测试开头清空。
 
 use crate::hooks;
-use crate::interact::{EditWorld, Event as Ui, Interact};
+use crate::interact::{EditWorld, Event as Ui};
+use crate::testkit::Interact;
 use crate::inventory::{Inventory, Stack};
 use crate::testkit::{Flat, nobody};
 use glam::{DVec3, IVec3};
@@ -126,7 +127,7 @@ impl Rig {
     }
 
     fn opened(&self) -> bool {
-        self.it.events.iter().any(|e| matches!(e, Ui::Open(_)))
+        self.it.hands.events.iter().any(|e| matches!(e, Ui::Open(_)))
     }
 }
 
@@ -206,7 +207,7 @@ fn give_overflow_drops_at_feet() {
     }
     let before = snapshot(&g.inv);
     g.lv.events.clear();
-    hooks::player_tick(1, &mut g.p, &mut g.inv, &mut g.w, &mut g.lv, &mut g.it.note);
+    hooks::player_tick(1, &mut g.p, &mut g.inv, &mut g.w, &mut g.lv, &mut g.it.hands.note);
     assert_eq!(snapshot(&g.inv), before, "物品栏不应有变化");
     assert!(g.inv.offhand.is_none(), "副手也不应多出东西");
     let feet = g.p.pos.floor().as_ivec3();
@@ -242,7 +243,7 @@ fn damage_fire_potion_message() {
     assert!(g.p.vitals.fire >= 60, "着火剩余刻数 {} 应不少于 60", g.p.vitals.fire);
     let speed: Vec<_> = g.p.vitals.effects.iter().filter(|e| e.0 == Effect::Speed).map(|e| (e.1, e.2)).collect();
     assert_eq!(speed, vec![(100, 1)], "速度效果：剩余 100 刻，等级 1（从 0 数）");
-    assert_eq!(g.it.note.as_deref(), Some("不许砍"), "快捷栏上方的提示");
+    assert_eq!(g.it.hands.note.as_deref(), Some("不许砍"), "快捷栏上方的提示");
 }
 
 // ---------------- 没有处理器时行为不变 ----------------
@@ -342,7 +343,7 @@ fn place_cancel_keeps_block_reaction() {
     g.p.x_rot = 48.0; // 朝 +Z 看向 (0,64,1) 的箱子
     g.inv.items[0] = Some(stack("dirt", 64));
     g.right_click();
-    assert!(g.opened(), "箱子的界面应打开：{} 个界面事件", g.it.events.len());
+    assert!(g.opened(), "箱子的界面应打开：{} 个界面事件", g.it.hands.events.len());
 }
 
 // 下面三个场景在 sim 层（`crates/sim/tests/scenario_mod_events.rs`）断言了世界和 `place_as` 的返回值，
@@ -468,7 +469,7 @@ fn left_click_cancel_no_dig() {
     for _ in 0..10 {
         g.tick();
     }
-    let (digging, progress) = g.it.digging();
+    let (digging, progress) = g.it.hands.digging();
     g.it.attack_down = false;
     assert!(count("left") >= 1, "左键方块事件应触发过");
     assert_eq!(progress, 0.0, "挖掘进度应是 0");
@@ -603,7 +604,7 @@ fn use_item_cancel_no_eat() {
     g.inv.items[0] = Some(stack("apple", 3));
     g.right_click();
     assert!(count("use") >= 1, "使用物品事件应触发");
-    assert!(g.it.eating.is_none() && !g.p.vitals.using, "玩家不应开始吃");
+    assert!(g.it.hands.eating.is_none() && !g.p.vitals.using, "玩家不应开始吃");
     let s = g.inv.items[0].expect("苹果应还在");
     assert_eq!((s.name(), s.count), ("apple", 3), "手里的苹果数量不变");
 }
@@ -624,7 +625,7 @@ fn use_item_no_handlers_eats() {
         g.tick();
         n += 1;
     }
-    assert!(g.p.vitals.using && g.it.eating.is_some(), "玩家应开始吃苹果（等了 {n} 刻）");
+    assert!(g.p.vitals.using && g.it.hands.eating.is_some(), "玩家应开始吃苹果（等了 {n} 刻）");
 }
 
 // ---------------- 生物生成事件 ----------------
@@ -663,7 +664,7 @@ const TICK_REC: ModDef = ModDef { id: "tickrec", deps: &[], init: record_ticks }
 /// 走 `k` 刻玩家每刻事件，游戏刻从 `start` 起。
 fn run_ticks(g: &mut Rig, start: u64, k: u64) {
     for n in start..start + k {
-        hooks::player_tick(n, &mut g.p, &mut g.inv, &mut g.w, &mut g.lv, &mut g.it.note);
+        hooks::player_tick(n, &mut g.p, &mut g.inv, &mut g.w, &mut g.lv, &mut g.it.hands.note);
     }
 }
 
@@ -736,7 +737,7 @@ fn controller(mods: &[&ModDef]) -> crate::camera::Controller {
 /// 对 `Controller` 走一刻玩家每刻事件（client 每刻的真实路径），之后把 `lv.events` 全部挪进 `log`，
 /// 免得别处取走或清掉，整个过程里出现过的世界事件都留在 `log` 里。
 fn ctl_tick(c: &mut crate::camera::Controller, w: &mut Flat, n: u64, log: &mut Vec<Event>) {
-    hooks::player_tick(n, &mut c.game.player, &mut c.game.inv, w, &mut c.game.lv, &mut c.interact.note);
+    hooks::player_tick(n, &mut c.game.player, &mut c.game.inv, w, &mut c.game.lv, &mut c.game.hands_on.note);
     log.extend(c.game.lv.events.drain(..));
 }
 
@@ -854,8 +855,8 @@ const ADD_3: ModDef = ModDef { id: "add3", deps: &[], init: add_3 };
 /// 走一刻玩家每刻事件（client 每刻的真实路径，交出的命令当场执行）；返回这一刻里出现过的世界事件。
 fn run_add(g: &mut Rig) -> Vec<Event> {
     g.lv.events.clear();
-    assert!(g.it.note.is_none(), "前提：开始时没有提示");
-    hooks::player_tick(1000, &mut g.p, &mut g.inv, &mut g.w, &mut g.lv, &mut g.it.note);
+    assert!(g.it.hands.note.is_none(), "前提：开始时没有提示");
+    hooks::player_tick(1000, &mut g.p, &mut g.inv, &mut g.w, &mut g.lv, &mut g.it.hands.note);
     g.lv.events.drain(..).collect()
 }
 
@@ -878,7 +879,7 @@ fn inventory_add_splits_over_a_stack() {
     assert_eq!(s[1], Some(("diamond", 36)), "第 2 格应是 36 个钻石：{s:?}");
     assert!(s[2..].iter().all(|x| x.is_none()), "其余格应是空的：{s:?}");
     assert!(g.inv.offhand.is_none(), "副手应是空的");
-    assert_eq!(g.it.note, None, "快捷栏上方不应有提示");
+    assert_eq!(g.it.hands.note, None, "快捷栏上方不应有提示");
     assert_eq!(on_ground(&log, "diamond"), 0, "地上不应有钻石");
 }
 
@@ -897,7 +898,7 @@ fn inventory_add_partial_runs_or_else() {
     let s = snapshot(&g.inv);
     assert_eq!(s[EMPTY], Some(("diamond", 64)), "空着的那一格应是 64 个钻石：{s:?}");
     assert!(s.iter().enumerate().filter(|(i, _)| *i != EMPTY).all(|(_, x)| *x == Some(("stone", 64))), "其余格应还是石头：{s:?}");
-    assert_eq!(g.it.note.as_deref(), Some("满了"), "快捷栏上方的提示");
+    assert_eq!(g.it.hands.note.as_deref(), Some("满了"), "快捷栏上方的提示");
     assert_eq!(on_ground(&log, "diamond"), 0, "地上不应有钻石");
 }
 
@@ -908,7 +909,7 @@ fn inventory_add_zero_fails() {
     let mut g = empty_rig(&[&ADD_0]);
     run_add(&mut g);
     assert!(inv_contents(&g.inv).is_empty(), "物品栏应还是空的：{:?}", inv_contents(&g.inv));
-    assert_eq!(g.it.note.as_deref(), Some("满了"), "快捷栏上方的提示");
+    assert_eq!(g.it.hands.note.as_deref(), Some("满了"), "快捷栏上方的提示");
 }
 
 // mod-events / 往玩家物品栏里加物品的命令 / 创造模式放不下也算成功
@@ -924,7 +925,7 @@ fn inventory_add_creative_full_succeeds() {
     let log = run_add(&mut g);
     assert_eq!(snapshot(&g.inv), before, "物品栏不应有变化");
     assert!(g.inv.offhand.is_none(), "副手也不应多出东西");
-    assert_eq!(g.it.note, None, "快捷栏上方不应有提示");
+    assert_eq!(g.it.hands.note, None, "快捷栏上方不应有提示");
     assert_eq!(on_ground(&log, "diamond"), 0, "地上不应有钻石");
 }
 

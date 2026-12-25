@@ -82,6 +82,16 @@ pub struct Varying {
     pub noperspective: bool,
 }
 
+/// 几何着色器一次收什么、出什么。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Primitive {
+    pub from: String,
+    /// 收几个顶点
+    pub corners: u32,
+    pub to: String,
+    pub max: u32,
+}
+
 #[derive(Debug, Default)]
 pub struct Module {
     pub vars: Vec<VarInfo>,
@@ -99,7 +109,13 @@ pub struct Module {
     pub gathers: Vec<Gather>,
     /// 用到的顶点输入，`VERTEX_INPUTS` 的下标
     pub inputs: BTreeSet<usize>,
+    /// 顶点着色器写的，片元、几何着色器读的
     pub varyings: Vec<Varying>,
+    /// 几何着色器写的
+    pub emits: Vec<Varying>,
+    pub primitive: Option<Primitive>,
+    /// 几何着色器读的 `gl_in[i].gl_Position`
+    pub corners: Option<VarId>,
     /// 片元输出的位置
     pub outputs: BTreeMap<u32, VarId>,
     pub frame: BTreeMap<String, String>,
@@ -210,6 +226,9 @@ pub fn lower(unit: &Unit, setup: &Setup) -> Res<Module> {
                 }
             }
         }
+    }
+    if setup.stage == Stage::Geometry {
+        l.m.primitive = Some(l.primitive()?);
     }
     let end = unit.functions.last().map_or(0, |f| f.pos);
     let main = l.funcs.get("main").and_then(|v| v.iter().copied().find(|i| unit.functions[*i].params.is_empty()));
@@ -688,10 +707,10 @@ impl Lower<'_> {
             }
             // 片元着色器里没有 attribute，写了就当 in
             Storage::Varying | Storage::In | Storage::Attribute => {
-                let ty = self.ty(&var.ty)?;
+                let ty = self.varying_ty(&var.ty, &g.quals)?;
                 self.varying(name.to_string(), ty, &g.quals)?
             }
-            Storage::Out if vertex => {
+            Storage::Out if self.setup.stage != Stage::Fragment => {
                 let ty = self.ty(&var.ty)?;
                 self.varying(name.to_string(), ty, &g.quals)?
             }
@@ -742,11 +761,56 @@ impl Lower<'_> {
         let mut ty = ty(self)?;
         if let Some((_, dims)) = &b.instance {
             for d in dims.iter().rev() {
-                let Some(d) = d else { return fail(pos, "数组没有写长度") };
-                ty = Ty::Array(ty.into(), self.whole(d)?);
+                let n = match (d, &self.m.primitive) {
+                    (Some(d), _) => self.whole(d)?,
+                    (None, Some(p)) if b.quals.storage == Storage::In => p.corners,
+                    _ => return fail(pos, "数组没有写长度"),
+                };
+                ty = Ty::Array(ty.into(), n);
             }
         }
         Ok(ty)
+    }
+
+    fn primitive(&mut self) -> Res<Primitive> {
+        let unit = self.unit;
+        let (mut from, mut to, mut max) = (None, None, 0);
+        for q in &unit.layouts {
+            for (key, value) in &q.layout {
+                match (q.storage, &**key, value) {
+                    (Storage::In, k, None) => {
+                        let n = match k {
+                            "points" => 1,
+                            "lines" => 2,
+                            "triangles" => 3,
+                            "lines_adjacency" => 4,
+                            "triangles_adjacency" => 6,
+                            _ => continue,
+                        };
+                        from = Some((k.to_string(), n));
+                    }
+                    (Storage::In, "invocations", Some(_)) => return Err(Fail { pos: None, message: "几何着色器的 invocations".into(), unsupported: true }),
+                    (Storage::Out, "max_vertices", Some(e)) => max = self.whole(e)?,
+                    (Storage::Out, k @ ("points" | "line_strip" | "triangle_strip"), None) => to = Some(k.to_string()),
+                    _ => {}
+                }
+            }
+        }
+        match (from, to) {
+            (Some((from, corners)), Some(to)) if max > 0 => Ok(Primitive { from, corners, to, max }),
+            _ => Err(Fail { pos: None, message: "几何着色器没有写明收什么、出什么".into(), unsupported: false }),
+        }
+    }
+
+    /// 几何着色器的输入没写长度的，按收几个顶点。
+    fn varying_ty(&mut self, t: &TypeRef, q: &Qualifiers) -> Res<Ty> {
+        match &self.m.primitive {
+            Some(p) if q.storage != Storage::Out => {
+                let n = p.corners;
+                self.ty_with(t, Some(n))
+            }
+            _ => self.ty(t),
+        }
     }
 
     /// 整数常量。
@@ -765,7 +829,8 @@ impl Lower<'_> {
             None => None,
         };
         let var = self.private(&name, ty);
-        self.m.varyings.push(Varying { name, location, var, flat: q.flat, noperspective: q.noperspective });
+        let list = if self.m.primitive.is_some() && q.storage == Storage::Out { &mut self.m.emits } else { &mut self.m.varyings };
+        list.push(Varying { name, location, var, flat: q.flat, noperspective: q.noperspective });
         Ok(self.var(var))
     }
 
@@ -997,7 +1062,7 @@ impl Lower<'_> {
             self.snippet(source)?
         } else {
             match name {
-                "gl_Position" if vertex => {
+                "gl_Position" if self.setup.stage != Stage::Fragment => {
                     let v = self.private("position", vec4);
                     self.m.position = Some(v);
                     self.var(v)
@@ -1198,6 +1263,24 @@ impl Lower<'_> {
                 }
                 let [a, i]: [Ex; 2] = self.many(&[a, i])?.try_into().unwrap_or_else(|_| unreachable!("两个进两个出"));
                 self.index(a, i, pos)?
+            }
+            Kind::Member(a, m) if self.m.primitive.is_some() && matches!(&a.kind, Kind::Index(g, _) if matches!(&g.kind, Kind::Name(n) if &**n == "gl_in")) => {
+                let Kind::Index(_, i) = &a.kind else { unreachable!("上面看过") };
+                if &**m != "gl_Position" {
+                    return unsupported(pos, format!("gl_in[].{m}"));
+                }
+                let i = self.ex(i)?;
+                let v = match self.m.corners {
+                    Some(v) => v,
+                    None => {
+                        let n = self.m.primitive.as_ref().map_or(1, |p| p.corners);
+                        let v = self.private("corners", Ty::Array(Ty::Vec(Scalar::Float, 4).into(), n));
+                        self.m.corners = Some(v);
+                        v
+                    }
+                };
+                let list = self.var(v);
+                self.index(list, i, pos)?
             }
             Kind::Member(a, m) => {
                 let a = self.ex(a)?;
@@ -2058,6 +2141,12 @@ impl Lower<'_> {
         // 翻译器和 Iris 自己的几个
         match (name, args.len()) {
             ("ftransform", 0) => return self.snippet("gl_ModelViewProjectionMatrix * gl_Vertex"),
+            ("EmitVertex" | "EndPrimitive", 0) if self.setup.stage == Stage::Geometry => {
+                self.ctx.impure = true;
+                let e = Ex { ty: Ty::Void, kind: ExKind::Builtin(if name == "EmitVertex" { "iris_emit" } else { "EndPrimitive" }, vec![]) };
+                self.emit(St::Expr(e.clone()));
+                return Ok(e);
+            }
             ("dh_hasTexture" | "mc_hasGlint", 0) => return Ok(Ex::constant(super::types::BOOL, [C::B(false)])),
             ("dh_sampleTexture", 0) => return self.snippet("vec4(1.0)"),
             ("mc_sampleGlint", 0) => return self.snippet("vec3(0.0)"),

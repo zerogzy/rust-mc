@@ -6,6 +6,7 @@ use crate::glsl::parse::parse;
 use crate::glsl::print::{self, Link, link, print, std140};
 use crate::glsl::types::Scalar;
 use crate::glsl::{PUSH, TRANSFORM, VERTEX_INPUTS};
+use crate::shaderc::Shaderc;
 use crate::{CompareFunc, Pack, Program, ProgramSet, Stage, TextureStage};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -99,8 +100,14 @@ pub struct Manifest {
 pub struct TranslatedProgram {
     pub vertex: Vec<u32>,
     pub fragment: Vec<u32>,
+    /// 几何着色器，在两个阶段中间；只有 [`Shaderc`] 编得了
+    pub geometry: Option<Vec<u32>>,
+    /// 画地形用的另一个顶点着色器：自己从 set 2、set 3 取数，没有顶点输入。只有画几何体的程序有；
+    /// 编不过时是原因
+    pub terrain: Option<Result<Vec<u32>, String>>,
     /// 中间产物：规整过的 Vulkan GLSL，查问题用
     pub vertex_glsl: String,
+    pub geometry_glsl: Option<String>,
     pub fragment_glsl: String,
     pub manifest: Manifest,
 }
@@ -128,24 +135,34 @@ struct Half {
 
 struct Ready {
     vertex: Half,
+    geometry: Option<Half>,
     fragment: Half,
+    /// 顶点写的；没有几何着色器时也是片元读的
     links: Vec<Link>,
+    /// 几何着色器写的
+    emits: Vec<Link>,
     samplers: Vec<SamplerUse>,
+}
+
+impl Ready {
+    fn halves(&self) -> impl Iterator<Item = &Module> {
+        [Some(&self.vertex), self.geometry.as_ref(), Some(&self.fragment)].into_iter().flatten().map(|h| &h.module)
+    }
 }
 
 /// 用全部线程翻译。
 pub fn translate(pack: &Pack) -> Translated {
-    translate_with(pack, 0)
+    translate_with(pack, 0, None)
 }
 
 /// 工作线程的栈。语法树、naga 的前端都是递归的，层数有上限，栈给够（只占地址，用到才占内存）。
 pub(crate) const STACK: usize = 256 << 20;
 
-/// `threads` 是 0 时用全部线程。
-pub fn translate_with(pack: &Pack, threads: usize) -> Translated {
+/// `threads` 是 0 时用全部线程。给了 `shaderc` 就能翻带几何着色器的程序。
+pub fn translate_with(pack: &Pack, threads: usize, shaderc: Option<&Shaderc>) -> Translated {
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).stack_size(STACK).build();
     match pool {
-        Ok(p) => p.install(|| run(pack)),
+        Ok(p) => p.install(|| run(pack, shaderc)),
         Err(e) => {
             let programs = raster(pack).map(|(_, p)| (p.path(), Outcome::Error(format!("开不了线程：{e}")))).collect();
             Translated { frame: BlockLayout::default(), programs }
@@ -160,7 +177,7 @@ fn raster(pack: &Pack) -> impl Iterator<Item = (&ProgramSet, &Program)> {
     })
 }
 
-fn run(pack: &Pack) -> Translated {
+fn run(pack: &Pack, shaderc: Option<&Shaderc>) -> Translated {
     let mut custom = BTreeMap::new();
     let known: BTreeSet<String> = pack.custom_uniforms().names().map(str::to_string).collect();
     for c in pack.properties.custom.iter().filter(|c| c.is_uniform && known.contains(&c.name)) {
@@ -168,10 +185,10 @@ fn run(pack: &Pack) -> Translated {
     }
     let list: Vec<&Program> = raster(pack).map(|p| p.1).collect();
     // 第一遍：处理全部程序，收集用到的每帧 uniform
-    let first: Vec<Result<Ready, Outcome>> = list.par_iter().map(|p| guard(|| prepare(pack, p, &custom))).collect();
+    let first: Vec<Result<Ready, Outcome>> = list.par_iter().map(|p| guard(|| prepare(pack, p, &custom, shaderc.is_some()))).collect();
     let mut members: BTreeMap<&str, &str> = BTreeMap::new();
     for r in first.iter().flatten() {
-        for m in [&r.vertex.module, &r.fragment.module] {
+        for m in r.halves() {
             members.extend(m.frame.iter().map(|(a, b)| (a.as_str(), b.as_str())));
         }
     }
@@ -182,7 +199,7 @@ fn run(pack: &Pack) -> Translated {
         .zip(&first)
         .map(|(p, r)| {
             let out = match r {
-                Ok(r) => guard(|| finish(pack, p, r, &frame)).map_or_else(|o| o, |t| Outcome::Ok(Box::new(t))),
+                Ok(r) => guard(|| finish(pack, p, r, &frame, shaderc)).map_or_else(|o| o, |t| Outcome::Ok(Box::new(t))),
                 Err(o) => o.clone(),
             };
             (p.path(), out)
@@ -214,7 +231,8 @@ fn family(name: &str) -> Family {
     }
 }
 
-fn texture_stage(name: &str) -> TextureStage {
+/// 程序算在 `texture.<阶段>.…` 的哪个阶段里。
+pub fn texture_stage(name: &str) -> TextureStage {
     match crate::programs::numbered(name).map(|n| n.0) {
         Some("setup") => TextureStage::Setup,
         Some("begin") => TextureStage::Begin,
@@ -227,9 +245,9 @@ fn texture_stage(name: &str) -> TextureStage {
     }
 }
 
-fn prepare(pack: &Pack, p: &Program, custom: &BTreeMap<String, String>) -> Result<Ready, Outcome> {
+fn prepare(pack: &Pack, p: &Program, custom: &BTreeMap<String, String>, shaderc: bool) -> Result<Ready, Outcome> {
     let mut missing = Vec::new();
-    if p.stages.contains_key(&Stage::Geometry) {
+    if p.stages.contains_key(&Stage::Geometry) && !shaderc {
         missing.push("几何着色器".to_string());
     }
     if p.stages.contains_key(&Stage::TessControl) || p.stages.contains_key(&Stage::TessEval) {
@@ -259,14 +277,19 @@ fn prepare(pack: &Pack, p: &Program, custom: &BTreeMap<String, String>) -> Resul
         Ok(Half { module })
     };
     let (vertex, fragment) = (half(Stage::Vertex)?, half(Stage::Fragment)?);
-    let links = link(&vertex.module, &fragment.module).map_err(|f| Outcome::Error(f.message))?;
-    let mut samplers: Vec<SamplerUse> = vertex.module.samplers.iter().chain(&fragment.module.samplers).cloned().collect();
+    let geometry = if p.stages.contains_key(&Stage::Geometry) { Some(half(Stage::Geometry)?) } else { None };
+    let link = |a: &Half, b: &Half| link(&a.module, &b.module).map_err(|f| if f.unsupported { Outcome::Unsupported(vec![f.message]) } else { Outcome::Error(f.message) });
+    let links = link(&vertex, geometry.as_ref().unwrap_or(&fragment))?;
+    let emits = geometry.as_ref().map_or(Ok(Vec::new()), |g| link(g, &fragment))?;
+    let mut r = Ready { vertex, geometry, fragment, links, emits, samplers: Vec::new() };
+    let mut samplers: Vec<SamplerUse> = r.halves().flat_map(|m| &m.samplers).cloned().collect();
     samplers.sort();
     samplers.dedup();
-    Ok(Ready { vertex, fragment, links, samplers })
+    r.samplers = samplers;
+    Ok(r)
 }
 
-fn finish(pack: &Pack, p: &Program, r: &Ready, frame: &BlockLayout) -> Result<TranslatedProgram, Outcome> {
+fn finish(pack: &Pack, p: &Program, r: &Ready, frame: &BlockLayout, shaderc: Option<&Shaderc>) -> Result<TranslatedProgram, Outcome> {
     let shadow = is_shadow(&p.name);
     let (v, f) = (&r.vertex.module, &r.fragment.module);
     let target = |i: u32| {
@@ -283,23 +306,51 @@ fn finish(pack: &Pack, p: &Program, r: &Ready, frame: &BlockLayout) -> Result<Tr
         None => Some(CompareFunc::Greater),
     };
     let kept: BTreeSet<u32> = outputs.iter().map(|o| o.location).collect();
-    let text = |m: &Module, vertex: bool| {
-        print(m, &print::Target { vertex, links: &r.links, frame, samplers: &r.samplers, shadow, outputs: &kept, alpha_test })
+    let raw = r.geometry.is_some();
+    // 开了调试开关时全部阶段都用 shaderc
+    let every = shaderc.filter(|s| s.every);
+    let text = |m: &Module, stage: Stage, pull: Option<print::Pull>| {
+        let (from, to): (&[Link], &[Link]) = match stage {
+            Stage::Vertex => (&[], &r.links),
+            Stage::Geometry => (&r.links, &r.emits),
+            _ => (if raw { &r.emits } else { &r.links }, &[]),
+        };
+        let shaderc = every.is_some() || stage == Stage::Geometry;
+        print(m, &print::Target { stage, from, to, shaderc, frame, samplers: &r.samplers, shadow, outputs: &kept, alpha_test, raw, pull })
     };
-    let (vertex_glsl, fragment_glsl) = (text(v, true), text(f, false));
+    let build = |glsl: &str, stage: Stage, m: &Module| match (stage, every, shaderc) {
+        (Stage::Geometry, _, Some(s)) | (_, Some(s), _) => s.compile(glsl, stage),
+        _ => compile(glsl, stage, m),
+    };
+    let (vertex_glsl, fragment_glsl) = (text(v, Stage::Vertex, None), text(f, Stage::Fragment, None));
+    let geometry_glsl = r.geometry.as_ref().map(|g| text(&g.module, Stage::Geometry, None));
     let spirv = |glsl: &str, stage: Stage, m: &Module| {
-        compile(glsl, stage, m).map_err(|e| Outcome::Error(format!("{} 翻译出来的 GLSL 编不过：{e}", if stage == Stage::Vertex { "顶点着色器" } else { "片元着色器" })))
+        let what = match stage {
+            Stage::Vertex => "顶点着色器",
+            Stage::Geometry => "几何着色器",
+            _ => "片元着色器",
+        };
+        build(glsl, stage, m).map_err(|e| Outcome::Error(format!("{what} 翻译出来的 GLSL 编不过：{e}")))
     };
     let (vertex, fragment) = (spirv(&vertex_glsl, Stage::Vertex, v)?, spirv(&fragment_glsl, Stage::Fragment, f)?);
-    let union = |a: BTreeSet<String>, b: BTreeSet<String>| a.union(&b).cloned().collect::<Vec<_>>();
-    let mut push: BTreeSet<String> = f.push.clone();
+    let geometry = match (&r.geometry, &geometry_glsl) {
+        (Some(g), Some(glsl)) => Some(spirv(glsl, Stage::Geometry, &g.module)?),
+        _ => None,
+    };
+    let terrain = (family(&p.name) != Family::Fullscreen).then(|| {
+        let ao_level = pack.sets.get(&p.dir).map_or(1.0, |s| s.directives.ambient_occlusion_level);
+        let pull = print::Pull { separate_ao: pack.properties.flag("separateAo", false), ao_level };
+        build(&text(v, Stage::Vertex, Some(pull)), Stage::Vertex, v)
+    });
+    let union = |of: &dyn Fn(&Module) -> Vec<String>| r.halves().flat_map(of).collect::<BTreeSet<_>>();
+    let mut push = union(&|m| m.push.iter().cloned().collect());
     if alpha_test.is_some() {
         push.insert("iris_currentAlphaTest".into());
     }
     let manifest = Manifest {
-        frame_uniforms: union(v.frame.keys().cloned().collect(), f.frame.keys().cloned().collect()),
-        transform_uniforms: union(v.transform.clone(), f.transform.clone()),
-        push_uniforms: union(v.push.clone(), push),
+        frame_uniforms: union(&|m| m.frame.keys().cloned().collect()).into_iter().collect(),
+        transform_uniforms: union(&|m| m.transform.iter().cloned().collect()).into_iter().collect(),
+        push_uniforms: push.into_iter().collect(),
         samplers: r
             .samplers
             .iter()
@@ -315,7 +366,11 @@ fn finish(pack: &Pack, p: &Program, r: &Ready, frame: &BlockLayout) -> Result<Tr
                     _ => SamplerKind::Float,
                 },
                 binding: i as u32 * 2,
-                stages: [(Stage::Vertex, v), (Stage::Fragment, f)].iter().filter(|m| m.1.samplers.contains(s)).map(|m| m.0).collect(),
+                stages: [(Stage::Vertex, Some(v)), (Stage::Geometry, r.geometry.as_ref().map(|g| &g.module)), (Stage::Fragment, Some(f))]
+                    .iter()
+                    .filter(|m| m.1.is_some_and(|m| m.samplers.contains(s)))
+                    .map(|m| m.0)
+                    .collect(),
             })
             .collect(),
         inputs: v.inputs.iter().map(|i| VertexInput { name: VERTEX_INPUTS[*i].0.into(), location: *i as u32, ty: VERTEX_INPUTS[*i].1.into() }).collect(),
@@ -323,7 +378,7 @@ fn finish(pack: &Pack, p: &Program, r: &Ready, frame: &BlockLayout) -> Result<Tr
         depth: if shadow { DepthMode::Forward } else { DepthMode::Reversed },
         alpha_test,
     };
-    Ok(TranslatedProgram { vertex, fragment, vertex_glsl, fragment_glsl, manifest })
+    Ok(TranslatedProgram { vertex, geometry, fragment, terrain, vertex_glsl, geometry_glsl, fragment_glsl, manifest })
 }
 
 /// 规整过的 GLSL → SPIR-V 1.3。
@@ -427,7 +482,7 @@ mod tests {
         let files = [("composite.vsh", vsh), ("composite.fsh", fsh)].map(|(n, s)| (n, s.as_bytes().to_vec()));
         let source = crate::Source::from_files("t", files);
         let pack = Pack::load(&source, &BTreeMap::new(), &crate::Env::default()).unwrap();
-        match &translate_with(&pack, 1).programs["composite"] {
+        match &translate_with(&pack, 1, None).programs["composite"] {
             Outcome::Ok(p) => assert!(p.fragment_glsl.contains("noperspective in vec2")),
             o => panic!("{o:?}"),
         }
@@ -441,7 +496,7 @@ mod tests {
         let vsh = "#version 130\nout vec2 uv;\nvoid main() { gl_Position = ftransform(); uv = gl_Vertex.xy; }";
         let source = crate::Source::from_files("t", [("composite.vsh", vsh.to_string()), ("composite.fsh", fsh)]);
         let pack = Pack::load(&source, &BTreeMap::new(), &crate::Env::default()).unwrap();
-        let o = &translate_with(&pack, 1).programs["composite"];
+        let o = &translate_with(&pack, 1, None).programs["composite"];
         assert!(matches!(o, Outcome::Ok(_)), "{o:?}");
     }
 }

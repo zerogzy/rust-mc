@@ -6,7 +6,7 @@
 //!
 //! 测试模组 `rmc_test_a` 的食物在 `crates/modtest/src/testfood.rs`；每个测试都用 `with_test_mods` 在子进程里先装测试模组。
 
-use crate::interact::Interact;
+use crate::testkit::Interact;
 use crate::inventory::{Inventory, Slot, Stack};
 use crate::testkit::{Flat, nobody, with_test_mods};
 use glam::DVec3;

@@ -17,7 +17,7 @@
 
 use crate::gui::Gui;
 use crate::gui::screen::Tab;
-use crate::interact::Interact;
+use crate::testkit::Interact;
 use crate::inventory::{Inventory, Slot, Stack};
 use crate::testkit::{Flat, nobody};
 use glam::DVec3;
