@@ -1,0 +1,15 @@
+{
+  "display": {
+    "icon": {"id": "minecraft:diamond_sword"},
+    "title": "拿到演示剑",
+    "description": "物品栏里有了钻石剑",
+    "background": "minecraft:gui/advancements/backgrounds/stone"
+  },
+  "criteria": {
+    "sword": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {"items": [{"items": "minecraft:diamond_sword"}]}
+    }
+  },
+  "rewards": {"function": "demo:got_sword"}
+}

@@ -4,6 +4,7 @@
 use super::Env;
 use super::cond::fits;
 use super::read::{P, R, boolean, ids, list, map, opt, string, unknown};
+use crate::commands::advancement::Want;
 use crate::commands::args::{Bounds, Members};
 use crate::commands::entity::{self, EType, EntityId};
 use crate::commands::exec::Ctx;
@@ -19,9 +20,9 @@ use world::BlockId;
 use world::blocks::{NO_FLUID, WATER, fluid, reg};
 
 /// 在哪个位置。
-type At = Arc<dyn Fn(&mut Env, DVec3) -> bool + Send + Sync>;
+pub(in crate::commands) type At = Arc<dyn Fn(&mut Env, DVec3) -> bool + Send + Sync>;
 /// 哪个实体，从哪里看（`distance` 要）。
-type Test = Arc<dyn Fn(&mut Env, EntityId, Option<DVec3>) -> bool + Send + Sync>;
+pub(in crate::commands) type Test = Arc<dyn Fn(&mut Env, EntityId, Option<DVec3>) -> bool + Send + Sync>;
 
 /// `MinMaxBounds.Doubles.CODEC`
 fn doubles(t: &Tag) -> R<Bounds<f64>> {
@@ -35,7 +36,7 @@ fn doubles(t: &Tag) -> R<Bounds<f64>> {
     })
 }
 
-fn opt_doubles(c: &Compound, k: &str) -> R<Bounds<f64>> {
+pub(in crate::commands) fn opt_doubles(c: &Compound, k: &str) -> R<Bounds<f64>> {
     Ok(opt(c, k, doubles)?.unwrap_or(Bounds { min: None, max: None }))
 }
 
@@ -102,7 +103,7 @@ enum Block {
 }
 
 /// `BlockPredicate`
-pub(super) struct BlockTest {
+pub(in crate::commands) struct BlockTest {
     blocks: Option<Vec<Block>>,
     states: Option<States>,
     nbt: Option<Tag>,
@@ -158,7 +159,25 @@ fn cell(p: DVec3) -> IVec3 {
 }
 
 impl P<'_> {
-    pub(super) fn block_test(&self, t: &Tag) -> R<BlockTest> {
+    /// `MinMaxBounds.Doubles` 的一个字段；没写是什么都行。
+    pub(in crate::commands) fn doubles(&self, c: &Compound, k: &str) -> R<Bounds<f64>> {
+        opt_doubles(c, k)
+    }
+
+    /// `DistancePredicate`：给它两个位置的差。
+    pub(in crate::commands) fn distance_test(&self, t: &Tag) -> R<impl Fn(DVec3) -> bool + Send + Sync + use<>> {
+        let c = map(t)?;
+        let axis = [opt_doubles(c, "x")?, opt_doubles(c, "y")?, opt_doubles(c, "z")?];
+        let (flat, all) = (opt_doubles(c, "horizontal")?, opt_doubles(c, "absolute")?);
+        Ok(move |d: DVec3| {
+            // 原版先换成 float
+            let d = d.as_vec3();
+            let near = axis.iter().zip(d.to_array()).all(|(b, v)| b.has(v.abs() as f64));
+            near && flat.has_square((d.x * d.x + d.z * d.z) as f64) && all.has_square((d.x * d.x + d.y * d.y + d.z * d.z) as f64)
+        })
+    }
+
+    pub(in crate::commands) fn block_test(&self, t: &Tag) -> R<BlockTest> {
         let c = map(t)?;
         let one = |id: String| match id.strip_prefix('#') {
             Some(tag) => self.book.block(tag).map(Block::Tag).ok_or_else(|| format!("Missing tag: '{tag}' in 'minecraft:block'")),
@@ -206,7 +225,7 @@ impl P<'_> {
     }
 
     /// `LocationPredicate`
-    pub(super) fn place_test(&self, t: &Tag) -> R<At> {
+    pub(in crate::commands) fn place_test(&self, t: &Tag) -> R<At> {
         let c = map(t)?;
         let position = opt(c, "position", |t| {
             let c = map(t)?;
@@ -260,7 +279,7 @@ impl P<'_> {
     }
 
     /// `DamageSourcePredicate`
-    pub(super) fn damage_test(&self, t: &Tag) -> R<At> {
+    pub(in crate::commands) fn damage_test(&self, t: &Tag) -> R<At> {
         let c = map(t)?;
         let tags = opt(c, "tags", |t| {
             list(t)?
@@ -287,7 +306,7 @@ impl P<'_> {
     // ---------------- 实体 ----------------
 
     /// `EntityPredicate`：每一项都要对得上。
-    pub(super) fn entity_test(&self, t: &Tag) -> R<Test> {
+    pub(in crate::commands) fn entity_test(&self, t: &Tag) -> R<Test> {
         let mut parts: Vec<(i32, Test)> = Vec::new();
         for (k, t) in map(t)? {
             let id = crate::commands::full_id(k);
@@ -314,7 +333,7 @@ impl P<'_> {
         Ok(Arc::new(move |e, who, from| parts.iter().all(|(_, f)| f(e, who, from))))
     }
 
-    fn entity_part(&self, name: &str, t: &Tag) -> R<Test> {
+    pub(in crate::commands) fn entity_part(&self, name: &str, t: &Tag) -> R<Test> {
         /// 有这个关系的实体里有一个对得上。
         fn related(relation: &'static str, test: Test) -> Test {
             Arc::new(move |e, who, from| crate::commands::cmd::on::related(e.c, who, relation).into_iter().any(|x| test(e, x, from)))
@@ -347,15 +366,10 @@ impl P<'_> {
                 })
             }
             "distance" => {
-                let c = map(t)?;
-                let axis = [opt_doubles(c, "x")?, opt_doubles(c, "y")?, opt_doubles(c, "z")?];
-                let (flat, all) = (opt_doubles(c, "horizontal")?, opt_doubles(c, "absolute")?);
+                let near = self.distance_test(t)?;
                 Arc::new(move |e, who, from| {
                     let (Some(from), Some(x)) = (from, entity::get(e.c.cmds, e.c.host, who)) else { return false };
-                    // 原版先换成 float
-                    let d = (from - x.pos).as_vec3();
-                    let near = axis.iter().zip(d.to_array()).all(|(b, v)| b.has(v.abs() as f64));
-                    near && flat.has_square((d.x * d.x + d.z * d.z) as f64) && all.has_square((d.x * d.x + d.y * d.y + d.z * d.z) as f64)
+                    near(from - x.pos)
                 })
             }
             "movement" => {
@@ -497,7 +511,7 @@ impl P<'_> {
         }))
     }
 
-    /// `PlayerPredicate`。经验、统计都是 0，进度都没有。
+    /// `PlayerPredicate`。经验、统计都是 0。
     fn player(&self, c: &Compound) -> R<Test> {
         let level = opt_ints(c, "level")?;
         let (food, saturation) = match c.get("food") {
@@ -507,7 +521,13 @@ impl P<'_> {
         let modes = opt(c, "gamemode", |t| super::read::all(t, string))?;
         let stats = opt(c, "stats", |t| super::read::all(t, |t| opt_ints(map(t)?, "value")))?.unwrap_or_default();
         let recipes = opt(c, "recipes", |t| map(t)?.iter().map(|(k, t)| Ok((crate::commands::full_id(k), boolean(t)?))).collect::<R<Vec<_>>>())?.unwrap_or_default();
-        let never = c.get("advancements").and_then(Tag::as_compound).is_some_and(|c| !c.is_empty()) || c.contains_key("looking_at") || c.contains_key("input");
+        // 真假是整个进度完成没有，写成表的是各条条件
+        let want = |t: &Tag| match t {
+            Tag::Compound(c) => c.iter().map(|(k, t)| Ok((k.clone(), boolean(t)?))).collect::<R<Vec<_>>>().map(Want::Each),
+            t => boolean(t).map(Want::Done),
+        };
+        let advancements = opt(c, "advancements", |t| map(t)?.iter().map(|(k, t)| Ok((crate::commands::full_id(k), want(t)?))).collect::<R<Vec<_>>>())?.unwrap_or_default();
+        let never = c.contains_key("looking_at") || c.contains_key("input");
         Ok(Arc::new(move |e, who, _| {
             if who != EntityId::Player || never {
                 return false;
@@ -524,6 +544,7 @@ impl P<'_> {
                 && modes.as_ref().is_none_or(|l| l.iter().any(|m| m == mode))
                 && stats.iter().all(|b| b.has(0))
                 && recipes.iter().all(|(id, want)| e.c.cmds.knows_recipe(id) == *want)
+                && advancements.iter().all(|(id, want)| e.c.cmds.has_advancement(id, want))
         }))
     }
 }
