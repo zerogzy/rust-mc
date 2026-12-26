@@ -80,6 +80,8 @@ mod scenario_mod_key_modifiers;
 #[cfg(test)]
 mod scenario_mod_level_stage;
 #[cfg(test)]
+mod scenario_mod_language;
+#[cfg(test)]
 mod scenario_mousetweaks_config_screen;
 #[cfg(test)]
 mod scenario_mod_events;

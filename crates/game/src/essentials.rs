@@ -289,6 +289,7 @@ impl Run<'_, '_> {
                 e.fly = !e.fly;
                 let on = e.fly;
                 let p = &mut self.g.player;
+                p.wings = on;
                 if !on && p.mode == GameMode::Survival {
                     p.flying = false;
                 }
@@ -298,11 +299,13 @@ impl Run<'_, '_> {
                 let e = &mut self.g.ess;
                 e.god = !e.god;
                 let on = e.god;
+                self.g.player.god = on;
                 self.overlay(if on { "ftbessentials.god_mode.enabled" } else { "ftbessentials.god_mode.disabled" });
             }
             "speed" => {
                 if let Some(n) = args.first().and_then(|s| s.parse::<i32>().ok()) {
                     self.g.ess.speed = n.clamp(-100, 2000);
+                    self.g.player.set_speed_modifier(world::Identifier::AIR, None);
                 }
                 let you = self.you();
                 match self.g.ess.speed {

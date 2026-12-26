@@ -106,14 +106,19 @@ impl Game {
         self.vehicle_before(host);
         crate::bus::player_tick(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         self.vehicle_after(host);
+        // 上面几步交出的传送、开菜单（ftb-essentials-mod D2）
+        self.answer(w);
         // 函数文件在世界更新之前（vanilla-commands D7）；命令改了时刻，这一刻余下的就按新的算
         self.command_tick(w);
         crate::pack_work::tick(&mut self.pack_work, self.ticks, &mut self.player, &mut self.inv, &mut self.lv, &mut self.drops.list);
         self.gear.tick(&mut self.player, &self.inv);
         self.carry_tick(w);
         // Carry On：抱着东西慢（创造也慢，slownessInCreative 能关）
-        (self.player.wings, self.player.god) = (self.ess.fly, self.ess.god);
-        self.player.quick = (1.0 + self.ess.speed as f32 / 100.0).max(0.0);
+        self.player.wings |= self.ess.fly;
+        self.player.god |= self.ess.god;
+        if self.ess.speed != 0 {
+            self.player.set_speed_modifier(world::Identifier::AIR, Some(self.ess.speed as f32 / 100.0));
+        }
         self.player.burden = self.inv.carry.as_ref().map_or(1.0, |l| l.burden_by(&sim::haul::rules(&self.lv.hooks), self.player.mode == GameMode::Creative));
         let (keys, aim) = (self.hands_on.keys, self.hands_on.aim);
         self.steer_tick();

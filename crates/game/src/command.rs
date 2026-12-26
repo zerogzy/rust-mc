@@ -5,8 +5,7 @@ use crate::Game;
 use crate::access::{EditWorld, Sight};
 use glam::{DVec3, IVec3};
 use sim::commands::{ARMOR_SLOT, Commands, Host, ItemView, OFFHAND_SLOT, Outcome, TitleCmd};
-use sim::hooks::command::{CommandSource, Feedback, PLAYER_NAME, PermissionLevel};
-use sim::hooks::Ctx;
+use sim::hooks::command::PermissionLevel;
 use sim::item::{Slot, Stack};
 use sim::level::{Level, View};
 use sim::mob::Mobs;
@@ -196,11 +195,7 @@ impl<W: EditWorld> Host for Seen<'_, W> {
     fn more_usage(&self, level: PermissionLevel) -> Vec<(String, Vec<String>)> {
         let ftb = crate::essentials::COMMANDS;
         let mut out: Vec<_> = ftb.iter().map(|n| (n.to_string(), vec![n.to_string()])).collect();
-        if let Some(d) = self.g.lv.hooks.commands() {
-            let actor = crate::bus::actor(&self.g.player, &self.g.inv);
-            let source = CommandSource { actor: &actor, name: PLAYER_NAME, level };
-            out.extend(d.usage(&source).into_iter().filter(|(n, _)| !ftb.contains(&n.as_str())).map(|(n, u)| (n, vec![u])));
-        }
+        out.extend(self.g.mod_usage(level).into_iter().filter(|(n, _)| !ftb.contains(&n.as_str())).map(|(n, u)| (n, vec![u])));
         out
     }
     fn debug_dir(&self) -> Option<PathBuf> {
@@ -290,7 +285,7 @@ impl Game {
         }
         let level = self.command_level();
         let feedback = if self.lv.hooks.commands().is_some_and(|d| d.roots().contains(&name)) {
-            self.run_mod(cmd, w)
+            self.run_mod(cmd, w, tr)
         } else if self.cmd.engine.has_command(name, level) {
             self.execute(cmd, level, w).feedback
         } else {
@@ -298,24 +293,8 @@ impl Game {
         };
         // 命令自己说的话（say、tellraw）在反馈前面
         let mut lines = std::mem::take(&mut self.cmd.chat);
-        lines.extend(feedback.iter().map(|f| match f {
-            Feedback::Success(t) => (t.render(tr), WHITE),
-            Feedback::Failure(t) => (t.render(tr), RED),
-        }));
+        lines.extend(feedback.iter().map(|f| crate::mod_host::line(f, tr)));
         lines
-    }
-
-    /// 执行一行模组指令（不带 `/`），交出的命令当场执行。返回反馈。
-    fn run_mod(&mut self, cmd: &str, w: &mut impl EditWorld) -> Vec<Feedback> {
-        let hooks = self.lv.hooks.clone();
-        let Some(d) = hooks.commands() else { return Vec::new() };
-        let (out, cmds) = {
-            let actor = crate::bus::actor(&self.player, &self.inv);
-            let source = CommandSource { actor: &actor, name: PLAYER_NAME, level: self.command_level() };
-            self.lv.with_ctx(&Sight(&*w), &actor, |ctx: &mut Ctx| d.execute(cmd, &source, ctx, self.inv.carry.as_deref()))
-        };
-        crate::bus::apply(cmds, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
-        out.feedback
     }
 }
 
