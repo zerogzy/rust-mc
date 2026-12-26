@@ -149,10 +149,15 @@ impl Drops {
     /// 每游戏刻：移动、合并、拾取。返回这一刻捡起来的东西在哪（播声音用）。
     /// `p` 是玩家（碰撞箱、捡起事件里的玩家，mod-interaction-events design.md D7）。
     pub fn tick(&mut self, w: &impl crate::access::EditWorld, p: &sim::player::Player, player_alive: bool, inv: &mut Inventory, lv: &mut sim::level::Level, infinite: bool) -> Vec<DVec3> {
-        let player_box = &p.bbox();
-        let mut picked = Vec::new();
+        self.drift(w, &lv.border.bounds());
+        let picked = if player_alive { self.pick_up(w, p, inv, lv, infinite) } else { Vec::new() };
+        self.sweep();
+        picked
+    }
+
+    /// 一刻的前一半：移动、合并。有几个玩家时也只走一遍。
+    pub(crate) fn drift(&mut self, w: &impl crate::access::EditWorld, border: &sim::border::Bounds) {
         let void = w.height().void();
-        let border = lv.border.bounds();
         for it in &mut self.list {
             // 所在的列还没加载：原地等着（不然读档时会掉进虚空）
             if !w.column_loaded(it.pos.x.floor() as i32, it.pos.z.floor() as i32) {
@@ -257,42 +262,48 @@ impl Drops {
                 self.list[gone].stack.count = 0;
             }
         }
-        // 玩家拾取（Player.aiStep → touch → ItemEntity.playerTouch）
-        if player_alive {
-            let reach = player_box.inflate(DVec3::new(1.0, 0.5, 1.0));
-            // 捡起事件（mod-interaction-events D7，照 NeoForge ItemEntity.playerTouch）：碰到了就先问 Pre，延迟没到也问
-            let ask = lv.hooks.has::<sim::hooks::ItemEntityPickupPre>();
-            for it in &mut self.list {
-                if it.picked.is_some() || it.stack.count == 0 || !ask && it.pickup_delay > 0 || !reach.intersects(&it.bbox()) {
-                    continue;
-                }
-                if ask {
-                    match crate::bus::pickup_pre(lv, w, p, inv, it.stack) {
-                        sim::hooks::TriState::False => continue,
-                        sim::hooks::TriState::Default if it.pickup_delay > 0 => continue,
-                        _ => {}
-                    }
-                }
-                let (before, original) = (it.stack.count, it.stack);
-                // 精妙背包：拾取 / 磁铁升级先收
-                let kept = crate::pack_work::pickup(inv, lv, it.stack);
-                let left = match it.stack.with(kept) {
-                    Some(rest) => inv.add(rest, infinite),
-                    None => 0,
-                };
-                if left < before {
-                    picked.push(it.pos);
-                    if left == 0 {
-                        it.picked = Some(0);
-                    } else {
-                        it.stack.count = left;
-                    }
-                    crate::bus::pickup_post(lv, w, p, inv, original, crate::inventory::Stack { count: left, ..original });
+    }
+
+    /// 一个玩家拾取（Player.aiStep → touch → ItemEntity.playerTouch）。
+    pub(crate) fn pick_up(&mut self, w: &impl crate::access::EditWorld, p: &sim::player::Player, inv: &mut Inventory, lv: &mut sim::level::Level, infinite: bool) -> Vec<DVec3> {
+        let mut picked = Vec::new();
+        let reach = p.bbox().inflate(DVec3::new(1.0, 0.5, 1.0));
+        // 捡起事件（mod-interaction-events D7，照 NeoForge ItemEntity.playerTouch）：碰到了就先问 Pre，延迟没到也问
+        let ask = lv.hooks.has::<sim::hooks::ItemEntityPickupPre>();
+        for it in &mut self.list {
+            if it.picked.is_some() || it.stack.count == 0 || !ask && it.pickup_delay > 0 || !reach.intersects(&it.bbox()) {
+                continue;
+            }
+            if ask {
+                match crate::bus::pickup_pre(lv, w, p, inv, it.stack) {
+                    sim::hooks::TriState::False => continue,
+                    sim::hooks::TriState::Default if it.pickup_delay > 0 => continue,
+                    _ => {}
                 }
             }
+            let (before, original) = (it.stack.count, it.stack);
+            // 精妙背包：拾取 / 磁铁升级先收
+            let kept = crate::pack_work::pickup(inv, lv, it.stack);
+            let left = match it.stack.with(kept) {
+                Some(rest) => inv.add(rest, infinite),
+                None => 0,
+            };
+            if left < before {
+                picked.push(it.pos);
+                if left == 0 {
+                    it.picked = Some(0);
+                } else {
+                    it.stack.count = left;
+                }
+                crate::bus::pickup_post(lv, w, p, inv, original, crate::inventory::Stack { count: left, ..original });
+            }
         }
+        picked
+    }
+
+    /// 一刻的末尾：没了的、放太久的收走。
+    pub(crate) fn sweep(&mut self) {
         // 精妙背包的永恒升级：背包掉在地上不消失
         self.list.retain(|it| it.stack.count > 0 && (it.age < 6000 || sim::backpack::is_backpack(it.stack.id) && sim::backpack::look(it.stack.tag).forever) && it.picked.is_none_or(|t| t < 3));
-        picked
     }
 }

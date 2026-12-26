@@ -3845,6 +3845,7 @@ dependencies = [
  "game",
  "glam",
  "jobs",
+ "levelgen",
  "net",
  "profile",
  "protocol",
