@@ -8,8 +8,9 @@
 
 ## 2. 实现
 
-- [ ] 2.1 `crates/world/src/flat.rs`、不列出的预设、自测世界改用 `rmc:thick_flat`；场景测试在 `crates/world/tests/scenario_world_generator.rs`、`crates/client/src/scenario_world_generator.rs`、两份 `scenario_vanilla_spawn.rs`。靠 y = 64 草面的旧测试改用 `rmc:thick_flat`，断言不动。
+- [x] 2.1 `crates/world/src/flat.rs`、不列出的预设、自测世界改用 `rmc:thick_flat`；场景测试在 `crates/world/tests/scenario_world_generator.rs`、`crates/client/src/scenario_world_generator.rs`、两份 `scenario_vanilla_spawn.rs`。靠 y = 64 草面的旧测试改用 `rmc:thick_flat`，断言不动。
 
 ## 3. 收尾
 
-- [ ] 3.1 自查，写 `review.md`、`debt.md`；截一张超平坦世界的图；合 origin/main，两半全量在同一个提交上通过；归档、合回。
+- [ ] 3.1 自查，写 `review.md`、`debt.md`；叠到第 5 趟以后重跑 2.1 的单项测试；变异检查挑两处（层从最低一层往上铺、存档记下层），写进 `review.md`；归档。
+- [ ] 3.2 两半全量和截图（超平坦世界一张）跟着成批合回的第 5 趟，在最上层各跑一次；合回。
