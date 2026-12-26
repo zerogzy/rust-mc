@@ -162,6 +162,7 @@ impl Controller {
         }
         let shift = self.keys.shift && g.ride.is_none() && g.seat.is_none();
         let mut b = crate::interact::Beasts { env: g.mob_env(), mobs: &mut g.mobs, ride: g.ride };
+        self.predictor.seen = self.replica.entities.shown(1.0);
         self.predictor.tick(&mut self.interact, &mut g.player, shift, &mut g.inv, &mut self.replica.chunk, &mut g.lv, &mut b);
         for p in self.predictor.out.drain(..) {
             // 发不出去的已经断了
