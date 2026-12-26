@@ -151,7 +151,7 @@ RSA 4096、SHA1withRSA，私钥第一次启动时生成，存成 PKCS#8 PEM。�
 
 ### D12 新依赖（都是纯 Rust）
 
-`axum`、`hyper`、`hyper-util`、`tower-service`、`multer`（随 axum 的 multipart）、`redb`、`argon2`、`rsa`、`sha1`、`sha2`、`regex`（自定义角色名规则）。已经在工作区的：`tokio`、`tokio-rustls`、`rustls`、`serde`、`serde_json`、`png`、`base64`、`getrandom`、`time`。
+`axum`、`hyper`、`hyper-util`、`redb`、`argon2`、`rsa`、`sha1`、`sha2`、`regex`（自定义角色名规则）、`yaml-rust2`（界面文字）；只在测试里用的 `ureq`、`rcgen`。已经在工作区的：`tokio`、`tokio-rustls`、`rustls`、`serde`、`serde_json`、`png`、`base64`、`getrandom`、`time`。
 
 ### D13 测试
 
