@@ -110,6 +110,7 @@ pub fn lang(jar: &Jar, code: &str) -> HashMap<String, String> {
             out.extend(t);
         }
         out.extend(mod_lang(jar.mods(), c));
+        jar.packs().lang(c, jar.mods(), &mut out);
     }
     out
 }

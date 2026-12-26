@@ -30,8 +30,6 @@ def tag(n):
             if x in have and x not in r: r.append(x)
     return r
 
-# 没有下界、弓、末影人：相关配方换成能拿到的东西
-SWAP = {"quartz": "amethyst_shard", "glowstone": "torch", "bow": "string", "blaze_rod": "torch", "ender_eye": "amethyst_shard"}
 def ing(v):
     """原料 → 'a|b' 或 '#标签'；一个都没有返回 None"""
     if isinstance(v, list):
@@ -39,7 +37,6 @@ def ing(v):
         return "|".join(l) if l else None
     v = short(v)
     if v[0] == "#": return v if tag(v[1:]) else None
-    v = SWAP.get(v, v) if v not in have else v
     return v if v in have else None
 
 shaped, loose, trans, smelt, camp, cut = [], [], [], [], [], []

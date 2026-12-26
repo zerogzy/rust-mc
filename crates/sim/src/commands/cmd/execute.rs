@@ -1,7 +1,9 @@
 //! `execute`，照抄原版 26.3 `ExecuteCommand`。
 
+use super::item::{count_items, count_slots, providers};
 use super::{Res, data, loaded_pos, never, world::summon};
 use crate::commands::args::Ty;
+use crate::commands::loot::{Kind, Params};
 use crate::commands::coords::Anchor;
 use crate::commands::entity;
 use crate::commands::exec::{Ctx, Map, Modifier, Run};
@@ -166,12 +168,6 @@ fn conditions(name: &'static str) -> Node {
     let target = |n| arg(n, Ty::Holder { multiple: false });
     let compare = |op| lit(op).then(target("source").then(test(arg("sourceObjective", Ty::Objective), if_score, end_score)));
     let blocks = |m| test(lit(m), if_blocks, end_blocks);
-    let items = |last: &dyn Fn() -> Node| {
-        vec![
-            lit("entity").then(arg("source", Ty::ENTITIES).then(last())),
-            lit("block").missing("容器方块里的物品").then(pos("sourcePos").then(last())),
-        ]
-    };
     lit(name)
         .then(lit("block").then(pos("pos").then(test(arg("block", Ty::BlockTest), if_block, end_block))))
         .then(lit("biome").then(pos("pos").then(test(arg("biome", Ty::Biome), if_biome, end_biome))))
@@ -184,12 +180,12 @@ fn conditions(name: &'static str) -> Node {
         )))
         .then(lit("blocks").then(pos("start").then(pos("end").then(pos("destination").then(blocks("all")).then(blocks("masked"))))))
         .then(lit("entity").then(test(arg("entities", Ty::ENTITIES), if_entity, end_entity)))
-        .then(lit("predicate").missing("谓词").then(arg("predicate", Ty::Inline).fork(same).run(never)))
+        .then(lit("predicate").then(test(arg("predicate", Ty::Loot(Kind::Predicate)), if_predicate, end_predicate)))
         .then(lit("function").then(arg("name", Ty::Function).modifier(TO, Modifier::IfFunction { expected: name == "if" }, true)))
         .then(lit("stopwatch").missing("秒表").then(arg("id", Ty::Id).then(arg("range", Ty::FloatRange).fork(same).run(never))))
         .then(lit("data").then_all(data::providers("source", &|| vec![test(arg("path", Ty::Path), if_data, end_data)], None)))
-        .then(lit("items").then_all(items(&|| arg("slots", Ty::Slots).then(test(arg("item_predicate", Ty::ItemTest), if_items, end_items)))))
-        .then(lit("slots").missing("execute if slots").then_all(items(&|| arg("slots", Ty::Slots).fork(same).run(never))))
+        .then(lit("items").then_all(providers("source", &|| vec![arg("slots", Ty::SlotSource).then(test(arg("item_predicate", Ty::ItemTest), if_items, end_items))])))
+        .then(lit("slots").then_all(providers("source", &|| vec![test(arg("slots", Ty::SlotSource), if_slots, end_slots)])))
 }
 
 /// `expect`
@@ -249,11 +245,13 @@ conditions! {
     loaded => if_loaded, end_loaded;
     dimension => if_dimension, end_dimension;
     score => if_score, end_score;
+    predicate => if_predicate, end_predicate;
 }
 counts! {
     entities => if_entity, end_entity;
     matching => if_data, end_data;
-    item_count => if_items, end_items;
+    count_items => if_items, end_items;
+    count_slots => if_slots, end_slots;
 }
 
 fn block(c: &mut Ctx, s: &Source, a: &Args) -> Res<bool> {
@@ -271,11 +269,16 @@ fn block(c: &mut Ctx, s: &Source, a: &Args) -> Res<bool> {
 fn biome(c: &mut Ctx, s: &Source, a: &Args) -> Res<bool> {
     let p = loaded_pos(c, s, a.coords("pos")?)?;
     let (tag, id) = a.function("biome")?;
-    if let Some(is) = c.host.view().is_biome(p, &format!("{}{id}", if tag { "#" } else { "" })) {
-        return Ok(is);
+    Ok(is_biome(c, p, &format!("{}{id}", if tag { "#" } else { "" })))
+}
+
+/// 这一格是不是这个群系；`#` 开头的是标签。
+pub(in crate::commands) fn is_biome(c: &Ctx, p: IVec3, id: &str) -> bool {
+    if let Some(is) = c.host.view().is_biome(p, id) {
+        return is;
     }
     let band = Band::of(&c.host.view().climate(p.x, p.z), p.y);
-    Ok(tag && band.tags().contains(&id))
+    id.strip_prefix('#').is_some_and(|tag| band.tags().contains(&tag))
 }
 
 fn loaded(c: &mut Ctx, s: &Source, a: &Args) -> Res<bool> {
@@ -360,13 +363,8 @@ fn matching(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     Ok(a.path("path")?.count(&t) as i32)
 }
 
-/// 生物身上没有物品栏，只数玩家的。
-fn item_count(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    let found = c.entities(s, a.target("source")?)?;
-    if !found.contains(&entity::EntityId::Player) {
-        return Ok(0);
-    }
-    let test = a.item_test("item_predicate")?;
-    let list = a.slots("slots")?.indices(c.host.selected());
-    Ok(list.into_iter().filter_map(|i| c.host.slot(i)).filter(|s| test.has(s)).map(|s| s.count as i32).sum())
+/// `checkCustomPredicate`
+fn predicate(c: &mut Ctx, s: &Source, a: &Args) -> Res<bool> {
+    let test = a.loot("predicate")?.cond()?;
+    Ok(c.test_loot(&test, Params { origin: s.pos, this: s.entity, ..Params::default() }))
 }

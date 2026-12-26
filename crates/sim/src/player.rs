@@ -127,13 +127,13 @@ pub struct Player {
     pub y_head_rot: f32,
     pub y_head_rot_o: f32,
     pub on_ground: bool,
-    /// 鞘翅现在走全速的几成（前面没加载时会慢下来）。
-    eased: f64,
     pub horizontal_collision: bool,
     pub minor_horizontal_collision: bool,
     pub vertical_collision: bool,
     pub fall_distance: f64,
     pub mode: GameMode,
+    /// 上一个模式（`getPreviousGameModeForPlayer`），没换过就是 None。
+    pub previous_mode: Option<GameMode>,
     pub flying: bool,
     pub sprinting: bool,
     /// LocalPlayer.crouching（决定是否慢走）。
@@ -202,10 +202,11 @@ pub struct Player {
     pub burden: f32,
     /// 上回被花椒叶扎的时刻（tick_count + 1；0 = 没扎过）。
     pub sting: u32,
-    /// /fly 给的飞行、/god 无敌、/speed 的速度倍数（外面每刻填）。
+    /// 模组给的飞行、无敌（`Cmd::SetAbilities`）；不存档，重生后没有。
     pub wings: bool,
     pub god: bool,
-    pub quick: f32,
+    /// 移动速度属性上的修饰符（`Cmd::SetSpeedModifier`，`ADD_MULTIPLIED_BASE`）；不存档，重生后没有。
+    pub speed_modifiers: Vec<(world::Identifier, f32)>,
     /// 世界的规则和难度里玩家要用的（`Level::brief` 每刻抄来；默认是原版默认值）。
     pub world: crate::gamerules::ForPlayer,
     /// 举着望远镜（WarBorn，UseAnim.SPYGLASS）：0 没有、1 右手、2 左手。
@@ -220,6 +221,9 @@ pub struct Player {
     /// 翅膀张开的角度 (x, y, z) 和上一刻的。
     pub wing: glam::Vec3,
     pub wing_o: glam::Vec3,
+    /// 披风跟到哪了（`ClientAvatarState` 的 `xCloak` 等）。
+    pub cloak: DVec3,
+    pub cloak_o: DVec3,
     /// 最后爬过的东西（死亡消息用），落地清掉。
     pub(crate) climbed: Option<&'static str>,
     /// 跑酷（ParCool）。
@@ -266,12 +270,12 @@ impl Player {
             y_head_rot: 0.0,
             y_head_rot_o: 0.0,
             on_ground: false,
-            eased: 1.0,
             horizontal_collision: false,
             minor_horizontal_collision: false,
             vertical_collision: false,
             fall_distance: 0.0,
             mode,
+            previous_mode: None,
             flying: mode == GameMode::Spectator,
             sprinting: false,
             crouching: false,
@@ -314,7 +318,7 @@ impl Player {
             sting: 0,
             wings: false,
             god: false,
-            quick: 1.0,
+            speed_modifiers: Vec::new(),
             world: Default::default(),
             scoping: 0,
             shaking: 0,
@@ -323,6 +327,8 @@ impl Player {
             gliding: 0,
             wing: WING_REST,
             wing_o: WING_REST,
+            cloak: DVec3::ZERO,
+            cloak_o: DVec3::ZERO,
             swimming: false,
             water_vision: 0,
             first_tick: true,
@@ -344,6 +350,9 @@ impl Player {
     }
 
     pub fn set_mode(&mut self, mode: GameMode) {
+        if mode != self.mode {
+            self.previous_mode = Some(self.mode);
+        }
         self.mode = mode;
         match mode {
             GameMode::Survival => self.flying = false,
@@ -622,7 +631,14 @@ impl Player {
         let speed = self.vitals.amp(crate::vitals::Effect::Speed).map_or(1.0, |a| 1.0 + 0.2 * (a as f32 + 1.0));
         // 缓慢：ADD_MULTIPLIED_TOTAL 每级 −15%
         let speed = speed * self.vitals.amp(crate::vitals::Effect::Slowness).map_or(1.0, |a| (1.0 - 0.15 * (a as f32 + 1.0)).max(0.0));
-        (if self.sprinting { base * SPRINT_MULTIPLIER } else { base }) * self.burden * self.quick * speed
+        let more = (1.0 + self.speed_modifiers.iter().map(|m| m.1).sum::<f32>()).max(0.0);
+        (if self.sprinting { base * SPRINT_MULTIPLIER } else { base }) * self.burden * more * speed
+    }
+
+    /// 换掉移动速度属性上这个 id 的修饰符；None 是去掉。
+    pub fn set_speed_modifier(&mut self, id: world::Identifier, amount: Option<f32>) {
+        self.speed_modifiers.retain(|m| m.0 != id);
+        self.speed_modifiers.extend(amount.map(|a| (id, a)));
     }
 
     /// 原版 Entity.turn：鼠标位移 × 0.15 度。
@@ -652,6 +668,7 @@ impl Player {
         // Entity.baseTick / ClientAvatarState.tick
         self.old_pos = self.pos;
         self.walk_dist_o = self.walk_dist;
+        self.move_cloak();
         self.y_body_rot_o = self.y_body_rot;
         self.y_head_rot_o = self.y_head_rot;
         self.tick_count += 1;
@@ -693,6 +710,7 @@ impl Player {
 
     /// 骑着动物的一刻：位置由坐骑定，自己不走（代替 tick）。
     pub fn ride(&mut self, w: &impl Blocks, pos: DVec3) {
+        self.move_cloak();
         (self.old_pos, self.pos, self.delta) = (self.pos, pos, DVec3::ZERO);
         (self.walk_dist_o, self.bob_o) = (self.walk_dist, self.bob);
         (self.y_body_rot_o, self.y_head_rot_o) = (self.y_body_rot, self.y_head_rot);
@@ -711,6 +729,20 @@ impl Player {
         self.gliding = 0;
         self.move_wings();
         self.smooth_view();
+    }
+
+    /// ClientAvatarState.moveCloak：每刻跟上 1/4；差得太远（传送）直接跳过去，三个轴各管各的。
+    fn move_cloak(&mut self) {
+        self.cloak_o = self.cloak;
+        for i in 0..3 {
+            let d = self.pos[i] - self.cloak[i];
+            if d.abs() > 10.0 {
+                self.cloak[i] = self.pos[i];
+                self.cloak_o[i] = self.pos[i];
+            } else {
+                self.cloak[i] += d * 0.25;
+            }
+        }
     }
 
     /// ElytraAnimationState.tick：翅膀往目标角度靠。
@@ -1138,14 +1170,16 @@ impl Player {
         self.elytra && !self.grounded() && !self.riding && self.alive()
     }
 
-    /// 张着鞘翅飞的一刻。升力、俯冲换速度、转向照原版 updateFallFlyingMovement 和 FireworkRocketEntity.tick，
-    /// 只有速度不封顶：往下看时完全没有阻力，平飞时只剩一点点；烟花一直往前加速，不会被拉回固定速度。
-    /// 按住潜行 = 刹车。
+    /// 张着鞘翅飞的一刻：LivingEntity.travelFallFlying、updateFallFlyingMovement；身上连着的每支烟花先各推一下
+    /// （FireworkRocketEntity.tick）。
     fn glide(&mut self, w: &impl Blocks, opts: &Options) {
         let look = self.look_vector().as_dvec3();
         let lean = (self.x_rot as f64).to_radians();
         let flat = look.x.hypot(look.z);
         let mut v = self.delta;
+        for _ in 0..self.boost {
+            v += look * 0.1 + (look * 1.5 - v) * 0.5;
+        }
         let pace = v.x.hypot(v.z);
         let lift = lean.cos().powi(2);
         v.y += self.gravity() * (lift * 0.75 - 1.0);
@@ -1154,42 +1188,20 @@ impl Player {
             v += DVec3::new(look.x * c / flat, c, look.z * c / flat);
         }
         if lean < 0.0 && flat > 0.0 {
-            // 往上拉：拿速度换高度。原版靠阻力压着，没有阻力就不能让它越拉越快
-            let was = v.length();
             let c = pace * -lean.sin() * 0.04;
             v += DVec3::new(-look.x * c / flat, c * 3.2, -look.z * c / flat);
-            if v.length() > was {
-                v *= was / v.length();
-            }
         }
         if flat > 0.0 {
             v.x += (look.x / flat * pace - v.x) * 0.1;
             v.z += (look.z / flat * pace - v.z) * 0.1;
         }
-        let drag = if self.keys.shift { 0.94 } else if self.x_rot > 5.0 { 1.0 } else { 0.998 };
-        v = DVec3::new(v.x * drag, v.y * if self.keys.shift { 0.94 } else { 1.0 }, v.z * drag);
-        for _ in 0..self.boost {
-            let s = v.length().max(1.5);
-            v += (look * s - v) * 0.5 + look * 0.1;
-        }
-        self.delta = v;
-        // 一刻能飞很远：分几小步走。前面低处还没加载就提前慢下来，速度记着，加载好了再提回去
-        let step = v * self.ease(w, v);
-        let n = (step.length() / 4.0).ceil().clamp(1.0, 256.0);
-        for _ in 0..n as u32 {
-            if !w.open(self.pos + step / n) {
-                return;
-            }
-            self.do_move(w, step / n, opts);
-            if self.horizontal_collision || self.vertical_collision {
-                break;
-            }
-        }
+        self.delta = v * DVec3::new(0.99, 0.98, 0.99);
+        self.do_move(w, self.delta, opts);
         // handleFallFlyingCollisions
         if self.horizontal_collision {
-            let damage = ((v.x.hypot(v.z) - self.delta.x.hypot(self.delta.z)) * 10.0 - 3.0) as f32;
+            let damage = ((pace - self.delta.x.hypot(self.delta.z)) * 10.0 - 3.0) as f32;
             if damage > 0.0 {
-                self.sound(if damage > 4.0 { "entity.player.big_fall" } else { "entity.player.small_fall" }, 1.0, 1.0, 0.0);
+                self.sound(if damage as i32 > 4 { "entity.player.big_fall" } else { "entity.player.small_fall" }, 1.0, 1.0, 0.0);
                 self.harm(w, crate::vitals::Cause::Wall, damage);
             }
         }
@@ -1197,21 +1209,6 @@ impl Player {
         if self.delta.y > -0.5 && self.fall_distance > 1.0 {
             self.fall_distance = 1.0;
         }
-    }
-
-    /// 这一刻走全速的几成：离没加载的地方越近越慢，不会一头停住。
-    fn ease(&mut self, w: &impl Blocks, v: DVec3) -> f64 {
-        let len = v.length();
-        if len < 1.0e-6 {
-            return 1.0;
-        }
-        // 看前面一秒多要走的路，每 8 格一查
-        let far = (len * 24.0).clamp(32.0, 1024.0);
-        let dir = v / len;
-        let free = (1..=(far / 8.0) as i32).map(|i| i as f64 * 8.0).find(|&d| !w.open(self.pos + dir * d)).map_or(f64::MAX, |d| d - 8.0);
-        let most = (free / 10.0 / len).min(1.0);
-        self.eased = if most < self.eased { most } else { (self.eased * 1.15 + 0.03).min(most) };
-        self.eased
     }
 
     /// 原版 Entity.moveRelative + getInputVector。
@@ -1601,6 +1598,15 @@ impl Player {
         -(self.walk_dist + wda * pt)
     }
 
+    /// ClientAvatarState.getInterpolatedWalkDistance。
+    pub fn walk_dist_at(&self, pt: f32) -> f32 {
+        self.walk_dist_o + (self.walk_dist - self.walk_dist_o) * pt
+    }
+
+    pub fn cloak_at(&self, pt: f32) -> DVec3 {
+        self.cloak_o.lerp(self.cloak, pt as f64)
+    }
+
     pub fn swim_amount_at(&self, pt: f32) -> f32 {
         self.swim_amount_o + (self.swim_amount - self.swim_amount_o) * pt
     }
@@ -1691,35 +1697,60 @@ mod edge_tests {
         p
     }
 
+    /// elytra-flight / 鞘翅照原版飞 / 和原版公式一样、潜行不刹车。参照数是照 26.3 `updateFallFlyingMovement` 和
+    /// `FireworkRocketEntity.tick` 另外写的一遍双精度算式算出来的；原版的 `Mth.sin` 查表、阻力是 float，所以容差 0.01 格。
+    #[test]
+    fn glides_like_vanilla() {
+        let fly = |n: u32, speed: f64, pitch: f32, rockets: u32, shift: bool| {
+            let mut p = flyer(900.0);
+            (p.delta.x, p.x_rot) = (speed, pitch);
+            for _ in 0..n {
+                p.boost = rockets;
+                p.tick(&Sky { edge: 100_000 }, Keys { shift, ..Keys::default() }, &Options::default());
+            }
+            [p.pos.x, p.pos.y - 900.0]
+        };
+        for (n, speed, pitch, rockets, want) in [
+            (100, 1.0, 0.0, 0, [112.1786, -13.8318]),
+            (60, 1.0, 30.0, 0, [73.2259, -17.0791]),
+            (40, 1.5, -30.0, 0, [35.5180, 20.4632]),
+            (60, 1.0, 0.0, 1, [99.6946, -1.8685]),
+            (60, 1.0, 0.0, 3, [100.8764, -1.1871]),
+        ] {
+            for shift in [false, true] {
+                let got = fly(n, speed, pitch, rockets, shift);
+                assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.01), "{n} 刻、初速 {speed}、低头 {pitch}、{rockets} 支烟花、潜行 {shift}：{got:?}，应是 {want:?}");
+            }
+        }
+    }
+
     #[test]
     fn high_flight_crosses_unloaded_land() {
         let mut p = flyer(900.0);
         for _ in 0..60 {
             p.tick(&Sky { edge: 200 }, Keys::default(), &Options::default());
         }
-        assert!(p.pos.x > 800.0, "{:?}", p.pos);
+        // 每刻有 1% 的阻力（原版），60 刻飞不到 900 格，但早就越过了没加载的边
+        assert!(p.pos.x > 600.0, "{:?}", p.pos);
     }
 
+    /// elytra-flight / 飞到没加载的地方等着 / 低空停住再接着飞：不提前减速，进了没加载的列停住，加载好了接着飞。
     #[test]
-    fn low_flight_slows_smoothly_before_unloaded_land() {
+    fn low_flight_waits_at_unloaded_land() {
         let o = Options::default();
         let mut p = flyer(60.0);
-        let (mut last, mut hardest) = (15.0f64, 0.0f64);
-        for _ in 0..60 {
+        let mut slowest = f64::MAX;
+        while p.pos.x < 400.0 {
             p.tick(&Sky { edge: 400 }, Keys::default(), &o);
-            let step = p.pos.x - p.old_pos.x;
-            hardest = hardest.max(last - step);
-            last = step;
+            slowest = slowest.min(p.pos.x - p.old_pos.x);
         }
-        assert!(p.pos.x < 400.0 && last < 1.0, "{:?} {last}", p.pos);
-        assert!(hardest < 3.0, "一刻里慢了 {hardest}");
-        assert!(p.delta.x > 10.0, "速度要留着");
-        // 加载好了：很快回到原来的速度，但不是一下子窜出去
+        assert!(slowest > 10.0, "到边上之前不该减速，最慢的一刻走了 {slowest}");
+        let at = p.pos;
+        for _ in 0..20 {
+            p.tick(&Sky { edge: 400 }, Keys::default(), &o);
+        }
+        assert_eq!(p.pos, at, "没加载的地方应停着等");
         p.tick(&Sky { edge: 100_000 }, Keys::default(), &o);
-        assert!(p.pos.x - p.old_pos.x < 3.0);
-        for _ in 0..30 {
-            p.tick(&Sky { edge: 100_000 }, Keys::default(), &o);
-        }
-        assert!(p.pos.x - p.old_pos.x > 10.0, "{}", p.pos.x - p.old_pos.x);
+        assert!(p.pos.x - at.x > 10.0, "加载好了应接着原来的速度飞，走了 {}", p.pos.x - at.x);
     }
 }

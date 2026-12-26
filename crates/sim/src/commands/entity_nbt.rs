@@ -221,6 +221,18 @@ pub(crate) fn save(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Op
     if let Some(extra) = cmds.extra.get(&id) {
         c.extend(extra.iter().map(|(k, v)| (k.clone(), v.clone())));
     }
+    // 玩家不写（`saveAsPassenger`：存不了的种类）
+    let mut riders = Vec::new();
+    for p in cmds.passengers(host, id) {
+        let Some(e) = entity::get(cmds, host, p).filter(|_| p != EntityId::Player) else { continue };
+        if let Some(mut c) = save(cmds, host, p) {
+            c.insert("id".into(), Tag::String(e.ty.id()));
+            riders.push(Tag::Compound(c));
+        }
+    }
+    if !riders.is_empty() {
+        c.insert("Passengers".into(), Tag::List(riders));
+    }
     Some(c)
 }
 
@@ -236,7 +248,7 @@ pub(crate) fn for_test(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -
 }
 
 /// 每种实体都认的键；`load` 里这些不进"多出来的"。
-const BASE: [&str; 7] = ["Pos", "Motion", "Rotation", "fall_distance", "OnGround", "UUID", "Tags"];
+const BASE: [&str; 9] = ["Pos", "Motion", "Rotation", "fall_distance", "OnGround", "UUID", "Tags", "Passengers", "id"];
 
 /// 把一份 NBT 载入实体（`Entity.load`）。玩家不能载入，什么也不做。认得的键写进字段，类型不对的忽略；别的键整份换掉"多出来的"。
 /// `Tags` 没写就是没有标签；UUID 不改。
@@ -374,17 +386,55 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
     }
 }
 
-/// 召唤一个实体并载入 NBT（`SummonCommand.createEntity`）。Err：这种实体召唤不了；Ok(None)：召唤了，但它随即消失（没给物品的掉落物）。
-pub(crate) fn spawn(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DVec3, nbt: &Compound) -> Result<Option<EntityId>, &'static str> {
-    const FAILED: &str = "commands.summon.failed";
-    // NBT 里写了 UUID 就用它；已经有实体用着这个 UUID 时召唤不了（`tryAddFreshEntityWithPassengers`）
-    let uuid = match nbt.get("UUID") {
+/// `Passengers` 里的每一项：种类和它的 NBT。种类不认识、引擎没有的跳过（`EntityType.loadEntityRecursive`）。
+fn riders(nbt: &Compound) -> Vec<(EType, &Compound)> {
+    let Some(Tag::List(l)) = nbt.get("Passengers") else { return Vec::new() };
+    fn one(t: &Tag) -> Option<(EType, &Compound)> {
+        let c = t.as_compound()?;
+        let ty = EType::parse(&super::full_id(c.get("id")?.as_str()?)).ok()??;
+        (ty != EType::Player).then_some((ty, c))
+    }
+    l.iter().filter_map(one).collect()
+}
+
+fn uuid_in(nbt: &Compound) -> Option<[i32; 4]> {
+    match nbt.get("UUID") {
         Some(Tag::IntArray(v)) => <[i32; 4]>::try_from(v.as_slice()).ok(),
         _ => None,
-    };
-    if uuid.is_some_and(|u| cmds.by_uuid(u).is_some()) {
+    }
+}
+
+/// 召唤一个实体并载入 NBT，连同骑着它的（`SummonCommand.createEntity`）。Err：这种实体召唤不了；Ok(None)：召唤了，但它随即消失
+/// （没给物品的掉落物）。
+pub(crate) fn spawn(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DVec3, nbt: &Compound) -> Result<Option<EntityId>, &'static str> {
+    // 已经有实体用着这个 UUID 时召唤不了，骑着的也查（`tryAddFreshEntityWithPassengers`）
+    fn taken(cmds: &Commands, nbt: &Compound) -> bool {
+        uuid_in(nbt).is_some_and(|u| cmds.by_uuid(u).is_some()) || riders(nbt).iter().any(|r| taken(cmds, r.1))
+    }
+    if taken(cmds, nbt) {
         return Err("commands.summon.failed.uuid");
     }
+    spawn_tree(cmds, host, ty, pos, nbt)
+}
+
+fn spawn_tree(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DVec3, nbt: &Compound) -> Result<Option<EntityId>, &'static str> {
+    let Some(id) = spawn_one(cmds, host, ty, pos, nbt)? else { return Ok(None) };
+    // 坐不上去的乘客不进世界（`addFreshEntityWithPassengers` 只放骑着的）；`marker` 不收乘客
+    if ty == EType::Thing(super::entities::ThingKind::Marker) {
+        return Ok(Some(id));
+    }
+    for (ty, nbt) in riders(nbt) {
+        if let Ok(Some(rider)) = spawn_tree(cmds, host, ty, pos, nbt) {
+            cmds.mount(host, rider, id);
+        }
+    }
+    Ok(Some(id))
+}
+
+fn spawn_one(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DVec3, nbt: &Compound) -> Result<Option<EntityId>, &'static str> {
+    const FAILED: &str = "commands.summon.failed";
+    // NBT 里写了 UUID 就用它
+    let uuid = uuid_in(nbt);
     let id = match ty {
         EType::Player => return Err(FAILED),
         EType::Mob(kind) => {
@@ -420,7 +470,7 @@ pub(crate) fn spawn(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DV
 pub(crate) fn holder_name(cmds: &Commands, host: &dyn Host, name: &str) -> String {
     match super::entities::parse_uuid(name).and_then(|u| cmds.by_uuid(u)) {
         Some(id) if id != EntityId::Player => entity::display_name(cmds, host, id),
-        _ if name == crate::hooks::command::PLAYER_NAME => entity::display_name(cmds, host, EntityId::Player),
+        _ if name == cmds.me.name => entity::display_name(cmds, host, EntityId::Player),
         _ => name.to_string(),
     }
 }

@@ -11,12 +11,14 @@ use glam::{EulerRot, Mat4, Quat, Vec3};
 use sim::player::Player;
 use world::BlockId;
 
-use crate::player_model::{Cube, PartPose, emit_cube};
+use crate::player_model::{PartPose, emit_cube};
 
 #[derive(Default, Clone, Copy)]
 pub struct Swing {
     pub active: bool,
     pub ticks: u32,
+    /// 这一下挥几刻。
+    pub duration: u32,
     pub animation: f32,
     pub old: f32,
 }
@@ -26,14 +28,21 @@ const SWING_DURATION: u32 = 6;
 impl Swing {
     /// LivingEntity.swing → SwingState.startIfAble。
     pub fn start(&mut self) {
-        if self.active && self.ticks > 0 && self.ticks <= SWING_DURATION / 2 {
+        self.start_for(SWING_DURATION);
+    }
+
+    /// 同上，挥 `ticks` 刻（`swing` 命令能改时长）。
+    pub fn start_for(&mut self, ticks: u32) {
+        if self.active && self.ticks > 0 && self.ticks <= self.duration / 2 {
             return;
         }
-        if !self.active {
+        // 和正在挥的不一样就从头画
+        if !self.active || self.duration != ticks {
             self.animation = 0.0;
             self.old = 0.0;
         }
         self.active = true;
+        self.duration = ticks;
         self.ticks = 0;
     }
 
@@ -41,10 +50,10 @@ impl Swing {
     pub fn tick(&mut self) {
         self.old = self.animation;
         if self.active {
-            self.animation = (self.ticks as f32 / SWING_DURATION as f32).min(1.0);
+            self.animation = (self.ticks as f32 / self.duration.max(1) as f32).min(1.0);
             let t = self.ticks;
             self.ticks += 1;
-            if t > SWING_DURATION {
+            if t > self.duration {
                 self.active = false;
                 self.animation = 0.0;
             }
@@ -64,6 +73,8 @@ impl Swing {
 
 #[derive(Default)]
 pub struct Hands {
+    /// 自己的皮肤（披风、鞘翅也在里面）。
+    pub look: crate::skins::Look,
     pub swing: Swing,
     pub height: f32,
     pub height_o: f32,
@@ -194,7 +205,7 @@ impl Hands {
             m
         };
         match self.shown {
-            None => arm(out, &reach(m), 1.0, &to_world, light),
+            None => arm(out, &reach(m), 1.0, &to_world, light, &self.look),
             Some(id) if let Some(h) = map.filter(|h| h.id == id) => {
                 let s = a.sqrt();
                 let (xs, zs) = ((s * pi).sin(), (a * pi).sin());
@@ -207,12 +218,12 @@ impl Hands {
                     m *= Mat4::from_rotation_x(deg(tilt * -85.0));
                     for side in [1.0, -1.0] {
                         let hand = m * Mat4::from_rotation_y(deg(182.0)) * Mat4::from_rotation_x(deg(45.0)) * Mat4::from_rotation_z(deg(side * -41.0)) * Mat4::from_translation(Vec3::new(side * 0.3, -1.1, 0.45));
-                        arm(out, &hand, side, &to_world, light);
+                        arm(out, &hand, side, &to_world, light, &self.look);
                     }
                     m *= Mat4::from_rotation_x(deg(xs * 20.0)) * Mat4::from_scale(Vec3::splat(2.0));
                 } else {
                     m *= Mat4::from_translation(Vec3::new(0.125, -0.125, 0.0));
-                    arm(out, &reach(m * Mat4::from_rotation_z(deg(10.0))), 1.0, &to_world, light);
+                    arm(out, &reach(m * Mat4::from_rotation_z(deg(10.0))), 1.0, &to_world, light, &self.look);
                     m *= Mat4::from_translation(Vec3::new(0.51, -0.08 - 1.2 * inv_h, -0.75));
                     m *= Mat4::from_translation(Vec3::new(-0.5 * xs, 0.4 * (s * pi * 2.0).sin() - 0.3 * xs, -0.3 * zs));
                     m *= Mat4::from_rotation_x(deg(xs * -45.0)) * Mat4::from_rotation_y(deg(xs * -30.0));
@@ -325,16 +336,16 @@ pub struct HeldMap<'a> {
 }
 
 /// 一条胳膊（renderRightHand / renderLeftHand）：resetPose 后 zRot = ±0.1，袖子外扩 0.25。side = 1 右、−1 左。
-fn arm(out: &mut Vec<gfx::EntityVertex>, m: &Mat4, side: f32, to_world: &Mat4, light: [f32; 2]) {
+fn arm(out: &mut Vec<gfx::EntityVertex>, m: &Mat4, side: f32, to_world: &Mat4, light: [f32; 2], look: &crate::skins::Look) {
     let start = out.len();
     let right = side > 0.0;
     let pm = *m * PartPose { x: -5.0 * side, y: 2.0, z_rot: 0.1 * side, ..Default::default() }.matrix();
-    let x = if right { -3.0 } else { -1.0 };
-    let (inner, sleeve) = if right { ((40.0, 16.0), (40.0, 32.0)) } else { ((32.0, 48.0), (48.0, 48.0)) };
-    emit_cube(out, &pm, &Cube { u: inner.0, v: inner.1, min: [x, -2.0, -2.0], size: [4.0, 12.0, 4.0], grow: 0.0 });
+    let [inner, sleeve] = crate::player_model::arm_cubes(right, look.slim);
+    emit_cube(out, &pm, &inner);
     if crate::player_model::outer(if right { 2 } else { 1 }) {
-        emit_cube(out, &pm, &Cube { u: sleeve.0, v: sleeve.1, min: [x, -2.0, -2.0], size: [4.0, 12.0, 4.0], grow: 0.25 });
+        emit_cube(out, &pm, &sleeve);
     }
+    look.body.apply(&mut out[start..], 64.0);
     for v in &mut out[start..] {
         v.normal = to_world.transform_vector3(Vec3::from(v.normal)).normalize_or_zero().to_array();
         v.light = light;

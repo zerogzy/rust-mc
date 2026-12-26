@@ -362,7 +362,7 @@ impl ConnectionHandle {
                 s.push(&mut out, CONTROL, Message::packet(frame));
             }
         }
-        let mut text = reason.to_string();
+        let mut text = close_text(&reason);
         text.truncate(text.floor_char_boundary(MAX_CLOSE_REASON));
         out.closed = Some(reason);
         s.net.close(&text);
@@ -817,11 +817,31 @@ fn parse(m: &Message, lane: Lane) -> Result<Parsed<'_>, CodecError> {
     }
 }
 
+/// 关闭文字里翻译键的开头，和各个参数的分隔。
+const KEY_MARK: char = '\u{1}';
+
+/// 关传输时带的文字。正在切换阶段时断开包发不出去，对端只看得到它，所以翻译键要认得出来。
+fn close_text(reason: &Component) -> String {
+    match reason {
+        Component::Translatable { key, args } => {
+            args.iter().fold(format!("{KEY_MARK}{key}"), |s, a| format!("{s}{KEY_MARK}{}", a.to_string().replace(KEY_MARK, "")))
+        }
+        other => other.to_string(),
+    }
+}
+
+fn parse_close_text(s: String) -> Component {
+    let Some(rest) = s.strip_prefix(KEY_MARK) else { return Component::Literal(s) };
+    let mut parts = rest.split(KEY_MARK).map(str::to_owned);
+    let key = parts.next().unwrap_or_default().into();
+    Component::Translatable { key, args: parts.map(Component::Literal).collect() }
+}
+
 /// 传输层报的原因对到原版的说法。
 fn close_reason(r: CloseReason) -> Component {
     match r {
         CloseReason::TimedOut => Component::translatable("disconnect.timeout"),
-        CloseReason::Remote(s) | CloseReason::Local(s) if !s.is_empty() => Component::Literal(s),
+        CloseReason::Remote(s) | CloseReason::Local(s) if !s.is_empty() => parse_close_text(s),
         CloseReason::Protocol(s) => generic(s),
         _ => Component::translatable("disconnect.endOfStream"),
     }
@@ -833,6 +853,21 @@ mod tests {
     use crate::codec::of;
     use crate::info::{PacketSpec, ProtocolInfoBuilder};
     use net::Packet as _;
+
+    /// 切换阶段时断开包发不出去，只有关闭文字；翻译键和参数要留得住。
+    #[test]
+    fn close_text_keeps_the_key() {
+        let whole = [
+            Component::translatable("multiplayer.disconnect.server_shutdown"),
+            Component::translatable_with("disconnect.genericReason", ["坏了", ""]),
+            Component::literal("踢了你"),
+        ];
+        for c in whole {
+            assert_eq!(close_reason(CloseReason::Remote(close_text(&c))), c);
+        }
+        let nested = Component::translatable_with("a", [Component::translatable("b")]);
+        assert_eq!(parse_close_text(close_text(&nested)), Component::translatable_with("a", ["b"]));
+    }
 
     struct Broken;
 

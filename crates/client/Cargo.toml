@@ -7,10 +7,14 @@ edition.workspace = true
 tracy = ["profile/tracy"]
 # 只给截图用：能装测试模组 rmc_test_g（`--ui-test worldgen:*`，mod-worldgen design.md D8）。发布的游戏不开。
 # modtest 本身是普通依赖（mod-fluids design.md D7），这个特性只管 RMC_TEST_JARS 那条路
-testmods = []
+# 还带假账号服务器（`--ui-test account:*`）
+testmods = ["account/fake-server"]
 
 [dependencies]
 gfx.workspace = true
+account = { path = "../account" }
+protocol = { path = "../protocol" }
+net = { path = "../net" }
 shaderpack.workspace = true
 audio = { path = "../audio" }
 geo = { path = "../geo" }
@@ -21,7 +25,6 @@ sim.workspace = true
 game = { path = "../game" }
 # 内嵌的服务端和连它的协议（embedded-server）
 server = { path = "../server" }
-protocol = { path = "../protocol" }
 modlist = { path = "../modlist" }
 jvmbridge = { path = "../jvmbridge" }
 # 模组的客户端扩展点接口（mod-client-ui D1）：client 实现其中的画图接口、玩家数据、容器界面
@@ -38,6 +41,8 @@ egui = "0.36"
 egui-winit = { version = "0.36", default-features = false, features = ["clipboard", "links"] }
 serde.workspace = true
 serde_json.workspace = true
+# 服务器列表里的图标
+base64 = "0.22"
 zip.workspace = true
 png.workspace = true
 rayon.workspace = true
@@ -46,8 +51,8 @@ rayon.workspace = true
 modtest = { path = "../modtest" }
 
 [dev-dependencies]
-# 区块发给网络上的玩家，测试走真的连接（openspec 变更 chunk-sync）
-net = { path = "../net" }
+# 测试用的假账号服务器
+account = { path = "../account", features = ["fake-server"] }
 # 真实地球的平地替身（openspec 变更 earth-mod，design.md D10）；游戏里只经 modlist 装它
 real_earth = { path = "../../mods/real_earth" }
 
