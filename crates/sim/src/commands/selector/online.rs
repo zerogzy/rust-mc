@@ -31,7 +31,7 @@ impl Selector {
             return Ok(players.into_iter().filter(|p| p.id == id).collect());
         }
         if self.needs_world() {
-            return Err(not_yet("服务器上按位置、模式、标签、NBT 选玩家"));
+            return Err(not_yet("服务器上按位置、模式、标签、NBT、进度选玩家"));
         }
         let executor = (s.entity == Some(EntityId::Player)).then_some(me);
         let mut found: Vec<_> = players.into_iter().filter(|p| (!self.current || Some(p.id) == executor) && self.fits_name(c, &p.name)).collect();
@@ -60,7 +60,7 @@ impl Selector {
             || self.delta.iter().any(Option::is_some)
             || self.rot.iter().any(Option::is_some)
             || !self.nbt.is_empty()
-            || self.tests.iter().any(|t| matches!(t, Test::Tag(..) | Test::Mode(..)))
+            || self.tests.iter().any(|t| matches!(t, Test::Tag(..) | Test::Mode(..) | Test::Advancements(..)))
     }
 
     fn fits_name(&self, c: &Commands, name: &str) -> bool {
@@ -70,7 +70,7 @@ impl Selector {
                 Test::Scores(list) => list.iter().all(|(o, b)| c.scoreboard.get(name, o).is_some_and(|v| b.has(v))),
                 Test::Team(team, not) => (c.scoreboard.team_of(name).map_or("", |t| t.0) == team) != *not,
                 // `needs_world` 挡掉了
-                Test::Tag(..) | Test::Mode(..) => false,
+                Test::Tag(..) | Test::Mode(..) | Test::Advancements(..) => false,
             })
     }
 }

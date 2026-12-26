@@ -3,7 +3,10 @@
 
 mod online;
 
+use super::advancement::Want;
 use super::args::{Bounds, KindSet, read_id};
+use super::exec::Ctx;
+use super::loot::{Kind, Made, Params};
 use super::coords::wrap;
 use super::entity::{self, EType, Entity, EntityId};
 use super::nbt::{Compound, Tag};
@@ -35,6 +38,7 @@ enum Test {
     /// None = 引擎没有的模式。
     Mode(Option<GameMode>, bool),
     Team(String, bool),
+    Advancements(Vec<(String, Want)>),
 }
 
 /// `EntitySelector`
@@ -60,6 +64,8 @@ pub(crate) struct Selector {
     names: Vec<(String, bool)>,
     /// `nbt=`：(要有的, 反过来)。
     nbt: Vec<(Compound, bool)>,
+    /// `predicate=`：(谓词的 id, 反过来)。
+    conds: Vec<(String, bool)>,
 }
 
 /// `InvertableSetOptionState`
@@ -122,6 +128,7 @@ pub(crate) fn read(r: &mut Reader, tags: &TagBook, missing: &mut Missing) -> Res
         tests: Vec::new(),
         names: Vec::new(),
         nbt: Vec::new(),
+        conds: Vec::new(),
     };
     if r.peek() != Some('@') {
         let start = r.cursor;
@@ -371,14 +378,12 @@ impl Selector {
                 self.tests.push(Test::Scores(list));
             }
             "advancements" => {
-                advancements(r)?;
+                self.tests.push(Test::Advancements(advancements(r)?));
                 (self.entities, u.advancements) = (false, true);
-                missing.fatal.push("选择器的 advancements=".into());
             }
             _ => {
-                flag(r, '!');
-                read_id(r)?;
-                missing.fatal.push("选择器的 predicate=".into());
+                let not = flag(r, '!');
+                self.conds.push((read_id(r)?, not));
             }
         }
         Ok(())
@@ -454,6 +459,7 @@ impl Selector {
                 let got = super::entity_nbt::for_test(c, host, e.id);
                 got.is_some_and(|g| Tag::Compound(pattern.clone()).matches(Some(&Tag::Compound(g)))) != *not
             })
+            && self.conds.iter().all(|(id, not)| holds(c, host, id, *not, e, e.pos))
     }
 
     /// `getSelector` 里的 AABB（相对于起点）。
@@ -489,31 +495,36 @@ impl Selector {
                     c.known_name(e.id).is_some_and(|name| list.iter().all(|(o, b)| c.scoreboard.get(&name, o).is_some_and(|v| b.has(v))))
                 }
                 Test::Mode(mode, not) => e.mode.is_some_and(|m| (Some(m) == *mode) != *not),
+                Test::Advancements(list) => e.ty == EType::Player && list.iter().all(|(id, want)| c.has_advancement(id, want)),
                 Test::Team(name, not) => (c.team_of(e.id).map_or("", |t| t.0) == name) != *not,
             })
     }
 }
 
-/// `advancements={…}` 的写法，只检查。
-fn advancements(r: &mut Reader) -> Res<()> {
+/// `advancements={…}`；同一个进度写了几次的算最后一次。
+fn advancements(r: &mut Reader) -> Res<Vec<(String, Want)>> {
+    let mut all: Vec<(String, Want)> = Vec::new();
     r.expect('{')?;
     r.skip_whitespace();
     while r.peek().is_some_and(|c| c != '}') {
         r.skip_whitespace();
-        read_id(r)?;
+        let id = read_id(r)?;
         r.skip_whitespace();
         r.expect('=')?;
         r.skip_whitespace();
-        if r.peek() == Some('{') {
+        let want = if r.peek() == Some('{') {
+            let mut each: Vec<(String, bool)> = Vec::new();
             r.cursor += 1;
             r.skip_whitespace();
             while r.peek().is_some_and(|c| c != '}') {
                 r.skip_whitespace();
-                r.read_unquoted();
+                let name = r.read_unquoted();
                 r.skip_whitespace();
                 r.expect('=')?;
                 r.skip_whitespace();
-                r.read_bool()?;
+                let v = r.read_bool()?;
+                each.retain(|x| x.0 != name);
+                each.push((name, v));
                 r.skip_whitespace();
                 if r.peek() == Some(',') {
                     r.cursor += 1;
@@ -521,13 +532,24 @@ fn advancements(r: &mut Reader) -> Res<()> {
             }
             r.skip_whitespace();
             r.expect('}')?;
+            Want::Each(each)
         } else {
-            r.read_bool()?;
-        }
+            Want::Done(r.read_bool()?)
+        };
+        all.retain(|x| x.0 != id);
+        all.push((id, want));
         r.skip_whitespace();
         if r.peek() == Some(',') {
             r.cursor += 1;
         }
     }
-    r.expect('}')
+    r.expect('}')?;
+    Ok(all)
+}
+
+/// `predicate=`：没有这个谓词时，反过来写也不成立。
+fn holds(c: &mut Commands, host: &mut dyn Host, id: &str, not: bool, e: &Entity, at: DVec3) -> bool {
+    let book = c.lib.book.clone();
+    let Some(Made::Cond(f)) = book.loot.get(Kind::Predicate, id, &book) else { return false };
+    Ctx::new(c, host).test_loot(&f, Params { origin: at, this: Some(e.id), ..Params::default() }) != not
 }
