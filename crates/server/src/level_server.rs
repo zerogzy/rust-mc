@@ -2,13 +2,17 @@
 //! （openspec 变更 embedded-server D1）。单人和专用服务器用同一个，差别只在监听和 [`ServerHooks`]。
 
 use crate::sync::Seen;
+use crate::sync::chunk::Chunks;
 use game::Game;
 use net::{ClientConfig, Listener, ServerConfig};
+use protocol::game::chunk::ServerboundChunkBatchReceived;
 use protocol::{
     ClientConnection, ClientEvent, ClientOptions, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, ProtocolError, Protocols, ServerConnectionListener, ServerData, ServerEvent, ServerHooks,
     ServerOptions,
 };
 use std::sync::Arc;
+use world::chunks::ChunkStore;
+use world::wire::View;
 
 /// 内存连接上来回几次还没进游戏就算失败。现在三次就够，留出以后配置阶段多几轮的余地。
 const MAX_ROUNDS: usize = 64;
@@ -25,6 +29,8 @@ pub struct Server {
     listener: ServerConnectionListener,
     /// 按进来的先后。
     pub players: Vec<ServerPlayer>,
+    /// 编好的区块，所有玩家共用。
+    pub chunks: Chunks,
 }
 
 /// 单人：都放行。
@@ -40,7 +46,7 @@ impl Server {
     /// `listener` 由调用方给：专用服务器给开了端口的，单人给内存的（[`Server::embedded`]）。
     pub fn new(listener: Listener, options: ServerOptions) -> Result<Server, ProtocolError> {
         let protocols = Protocols::game(Arc::default())?;
-        Ok(Server { listener: ServerConnectionListener::new(listener, protocols, options), players: Vec::new() })
+        Ok(Server { listener: ServerConnectionListener::new(listener, protocols, options), players: Vec::new(), chunks: Chunks::default() })
     }
 
     /// 单人：只收内存连接的服务端，加上已经连好、进了游戏阶段的本地玩家。不起线程，不开端口。
@@ -85,8 +91,14 @@ impl Server {
                     self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), seen: Seen::default() });
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.players.retain(|p| p.connection != *connection),
-                // 上行包还没有哪一类接上（动作现在直接调 `Game::act`）
-                ServerEvent::Packet { .. } => {}
+                // 别的上行包还没有接上（动作现在直接调 `Game::act`）
+                ServerEvent::Packet { connection, packet } => {
+                    if let Some(r) = packet.get::<ServerboundChunkBatchReceived>()
+                        && let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection)
+                    {
+                        p.seen.chunk.sender.acknowledged(r.desired_chunks_per_tick);
+                    }
+                }
             }
         }
         events
@@ -107,7 +119,14 @@ impl Server {
         }
     }
 
-    pub fn listener(&self) -> &ServerConnectionListener {
+    /// 一刻走完、[`Self::send`] 之后：把区块和这一刻的方块改动发给玩家（openspec 变更 chunk-sync D1）。取走 `store.out`，
+    /// 所以不能和单人的 `Streamer` 用同一份。`at` = 这个玩家在哪一列、看多远，None 是不发给他。
+    pub fn send_chunks(&mut self, store: &mut ChunkStore, at: impl Fn(&ServerPlayer) -> Option<View>) {
+        let views: Vec<_> = self.players.iter().map(at).collect();
+        self.chunks.send(store, &mut self.players, &views);
+    }
+
+    pub fn listener(&self)-> &ServerConnectionListener {
         &self.listener
     }
 

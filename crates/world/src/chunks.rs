@@ -249,6 +249,10 @@ impl ChunkStore {
         &self.terrain
     }
 
+    pub fn pools(&self) -> &Arc<jobs::Pools> {
+        &self.pools
+    }
+
     /// 世界从哪一层到哪一层。
     #[inline]
     pub fn height(&self) -> LevelHeight {
