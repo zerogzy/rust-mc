@@ -10,6 +10,17 @@ use world::lights::Lights;
 use world::terrain_gen::Terrain;
 use world::{BlockId, Column, LevelHeight};
 
+/// 拿得到区块仓库的世界：存档要写它的改动。
+pub trait Stored: EditWorld {
+    fn store_mut(&mut self) -> &mut ChunkStore;
+}
+
+impl Stored for StoreEdit {
+    fn store_mut(&mut self) -> &mut ChunkStore {
+        &mut self.store
+    }
+}
+
 pub struct StoreEdit {
     pub store: ChunkStore,
     /// 刷怪、作物、草要读。不发给客户端，它自己算。
