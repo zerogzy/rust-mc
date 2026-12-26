@@ -90,6 +90,8 @@ impl Gui {
                     ctx.right_height += 10;
                 }
                 (_, AIR_LEVEL) if mortal => self.meters_back(cv, p, &mut rng),
+                (_, CONTEXTUAL_INFO_BAR_BACKGROUND) if p.mode == GameMode::Survival && !s.no_hotbar => self.experience_bar(cv, &p.xp),
+                (_, EXPERIENCE_LEVEL) if p.mode == GameMode::Survival && !s.no_hotbar => self.experience_level(cv, &p.xp),
                 (_, SELECTED_ITEM_NAME) if !spectator && !s.no_hotbar => self.hud_item_name(cv, s.inv, p.mode == GameMode::Creative),
                 (_, EFFECTS) => {
                     self.meters_front(cv, p);

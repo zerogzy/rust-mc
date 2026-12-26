@@ -224,6 +224,8 @@ mod scenario_menu_actions;
 #[cfg(test)]
 mod scenario_account_screen;
 #[cfg(test)]
+mod scenario_player_experience;
+#[cfg(test)]
 mod scenario_player_skin;
 #[cfg(test)]
 mod scenario_multiplayer;
@@ -4957,6 +4959,9 @@ impl App {
                     }
                     if !walk && !matches!(g.page, Some(guns::ui::Page::Parts(_))) {
                         g.hud_sidebar(&mut cv);
+                        if p.mode == sim::player::GameMode::Survival {
+                            g.experience(&mut cv, &p.xp);
+                        }
                         g.hud(&mut cv, &self.camera.game.inv, creative, spectator, self.camera.pt());
                         g.hud_titles(&mut cv, self.camera.pt());
                     }
@@ -6393,8 +6398,9 @@ impl App {
         }
         self.set_grab(false);
         self.center_mouse();
+        let score = self.camera.game.player.xp.score;
         if let Some(g) = self.gui.as_mut() {
-            g.death = Some(gui::death::Death::new(text));
+            g.death = Some(gui::death::Death::new(text, score));
         }
     }
 
