@@ -10,12 +10,12 @@ use super::ids::{Registry, vanilla};
 use super::item_nbt;
 use super::nbt::{Compound, Tag};
 use super::tree::Missing;
-use super::{err, full_id, snbt};
+use super::{Host, err, full_id, snbt, stack_name};
 use crate::components::{self, Patch};
 use crate::hooks::command::CommandError;
 use crate::hooks::command::reader::Reader;
-use crate::item::Stack;
-use world::BlockId;
+use crate::item::{Slot, Stack};
+use world::{AIR, BlockId};
 use world::blocks::reg;
 
 type Res<T> = Result<T, CommandError>;
@@ -37,14 +37,21 @@ impl ItemInput {
         s
     }
 
-    /// `createItemStack`
-    pub fn create(&self, count: i32) -> Res<Stack> {
-        let max = self.stack(1).max() as i32;
+    /// `createItemStack`；`air` 造出来的是空的一叠，最多叠 1 个（空的没有组件）。
+    pub fn create(&self, count: i32) -> Res<Slot> {
+        let air = self.id == AIR;
+        let max = if air { 1 } else { self.stack(1).max() as i32 };
         if count > max {
-            let id = reg().item_ident(self.id).map_or("", |i| i.as_str());
+            let id = if air { "minecraft:air" } else { reg().item_ident(self.id).map_or("", |i| i.as_str()) };
             return Err(err("arguments.item.overstacked", &[id, &max.to_string()]));
         }
-        Ok(self.stack(count as u8))
+        Ok((!air).then(|| self.stack(count as u8)))
+    }
+
+    /// 反馈里的名字（`ItemStack.getDisplayName`）。
+    pub fn shown(&self, host: &dyn Host) -> String {
+        let name = if self.id == AIR { host.translate("block.minecraft.air", &[]) } else { stack_name(host, &self.stack(1)) };
+        format!("[{name}]")
     }
 }
 
@@ -64,7 +71,14 @@ fn item_id(r: &mut Reader, start: usize, missing: &mut Vec<String>) -> Res<Optio
 /// `ItemParser.parse`；引擎没有这种物品是 None。
 pub(crate) fn read_item(r: &mut Reader, missing: &mut Missing) -> Res<Option<ItemInput>> {
     let start = r.cursor;
-    let id = item_id(r, start, &mut missing.fatal)?;
+    // 引擎的物品表里没有 `air`，不算缺
+    let air = read_id(r).is_ok_and(|id| id == "minecraft:air");
+    let id = if air {
+        Some(AIR)
+    } else {
+        r.cursor = start;
+        item_id(r, start, &mut missing.fatal)?
+    };
     let patch = read_components(r)?;
     Ok(id.map(|id| ItemInput { id, patch }))
 }

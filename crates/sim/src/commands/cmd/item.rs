@@ -8,8 +8,8 @@ use crate::commands::loot::{Kind, Params, SlotsArg};
 use crate::commands::slots::{Place, SlotRef};
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
-use crate::commands::{err, stack_name};
-use crate::item::{Slot, Stack};
+use crate::commands::err;
+use crate::item::Slot;
 use glam::IVec3;
 
 const TARGET_KEYS: [&str; 3] = ["commands.item.target.not_a_container", "commands.item.target.no_such_slot", "commands.item.target.no_such_slot.unnamed"];
@@ -76,12 +76,12 @@ fn write(c: &mut Ctx, list: Vec<(SlotRef, Slot)>) -> i32 {
 /// `replace`、`fill`、`override`
 fn set(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let slots = a.slots("slots")?.clone();
-    let mut known: Option<Stack> = None;
+    let mut known = None;
     let items: Vec<Slot> = match a.opt_item("item") {
         Some(i) => {
             let one = i.create(a.opt_int("count").unwrap_or(1))?;
-            known = Some(one);
-            vec![Some(one)]
+            known = Some(i.shown(c.host));
+            vec![one]
         }
         None => {
             let from = a.slots("sourceSlots")?.clone();
@@ -116,7 +116,7 @@ fn set(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     if selected == 0 {
         return Err(no_slot(&slots, &TARGET_KEYS));
     }
-    report(c, s, a, tally, "replace", known.as_ref())
+    report(c, s, a, tally, "replace", known)
 }
 
 fn modify(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
@@ -154,8 +154,7 @@ fn shown(c: &Ctx, p: Place) -> Who {
 }
 
 /// `getReplaceSuccess`、`getModifySuccess`
-fn report(c: &mut Ctx, s: &Source, a: &Args, tally: Tally, what: &str, known: Option<&Stack>) -> Res<i32> {
-    let item = known.map(|k| format!("[{}]", stack_name(c.host, k)));
+fn report(c: &mut Ctx, s: &Source, a: &Args, tally: Tally, what: &str, item: Option<String>) -> Res<i32> {
     if tally.none() {
         return Err(match &item {
             Some(i) => err("commands.item.target.failed.known_item", &[i]),

@@ -99,7 +99,7 @@ fn roll(c: &mut Ctx, s: &Source, a: &Args) -> Res<(Vec<Stack>, Option<String>)> 
 
 fn tool(c: &mut Ctx, s: &Source, a: &Args) -> Res<Slot> {
     if let Some(i) = a.opt_item("tool") {
-        return i.create(1).map(Some);
+        return i.create(1);
     }
     let hand = match (a.has("mainhand"), a.has("offhand")) {
         (true, _) => MAIN_HAND,

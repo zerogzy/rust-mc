@@ -8,7 +8,7 @@ use crate::commands::entity::{self, EntityId};
 use crate::commands::exec::{Ctx, Tally, Who};
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, To, arg, lit};
-use crate::commands::{ALL_SLOTS, err, stack_name};
+use crate::commands::{ALL_SLOTS, err};
 use crate::effect::MobEffectInstance;
 use crate::item::take;
 use crate::level::Event;
@@ -55,13 +55,14 @@ fn give(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     c.players(s, a.target("targets")?)?;
     let item = a.item("item")?;
     let one = item.create(1)?;
-    let name = format!("[{}]", stack_name(c.host, &one));
+    let name = item.shown(c.host);
     let count = a.opt_int("count").unwrap_or(1);
-    let max = one.max().max(1) as i32;
+    let max = one.map_or(1, |o| o.max().max(1) as i32);
     if count > max * 100 {
         return Err(err("commands.give.failed.toomanyitems", &[&(max * 100).to_string(), &name]));
     }
-    let mut left = count;
+    // 给空气：照样报成功，什么也没有
+    let mut left = if one.is_some() { count } else { 0 };
     while left > 0 {
         let n = left.min(max);
         left -= n;
