@@ -231,6 +231,9 @@ fn growing() {
         }
     }
     s.set([4, 9, 4], "water");
+    // 旁边的树苗自己会不会长由 vanilla_saplings 守着；留在这里是因为随机刻的次序跟着它走
+    s.set([12, 9, 12], "grass_block");
+    s.set([12, 10, 12], "oak_sapling");
     s.run(8000);
     let ages: u32 = (0..9).flat_map(|x| (0..9).map(move |z| [x, 10, z])).filter(|p| s.block(*p) == "wheat").map(|p| s.prop(p, "age").parse::<u32>().unwrap()).sum();
     assert!(ages > 60, "8000 刻总共只长了 {ages}");
