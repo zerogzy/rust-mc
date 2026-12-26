@@ -39,6 +39,7 @@ pub mod trees;
 pub mod turn;
 pub mod vanilla;
 pub mod visual;
+pub mod wire;
 pub mod warborn;
 pub mod stream;
 pub mod swap;
@@ -92,6 +93,8 @@ pub struct Column {
     pub tops: Option<[i16; 9]>,
     /// 模组的地物：挖开地底时接着放（worldgen）。None = 没有模组加地物。
     pub mods: Option<Arc<worldgen::ColumnMods>>,
+    /// 每 4×4×4 格的群系，照种子算的，发给客户端用（wire）；服务端自己照旧问地形，那里有命令改过的。None = 这个世界没有群系。
+    pub biomes: Option<Arc<levelgen::ChunkBiomes>>,
 }
 
 impl Column {
@@ -101,7 +104,7 @@ impl Column {
     }
 
     pub fn with_height(height: LevelHeight) -> Self {
-        Self { sections: [const { None }; SECTIONS_PER_COLUMN], height, tops: None, mods: None }
+        Self { sections: [const { None }; SECTIONS_PER_COLUMN], height, tops: None, mods: None, biomes: None }
     }
 
     /// 列内坐标取方块；y 超出范围是空气（26.3 `LevelChunk.getBlockState`）。

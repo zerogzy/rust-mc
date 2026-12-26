@@ -13,6 +13,8 @@ levelgen = { path = "../levelgen" }
 structure = { path = "../structure" }
 profile.workspace = true
 zip.workspace = true
+# 整列上线路之前压一次（wire）；版本和特性同 net
+lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-encode", "safe-decode"] }
 
 [dev-dependencies]
 # 平地替身（tests/band_features.rs）；只能给 tests/ 用，单元测试里会编出两份 world
