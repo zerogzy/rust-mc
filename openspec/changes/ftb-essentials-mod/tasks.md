@@ -2,7 +2,7 @@
 
 - [ ] 1.1 `PlayerLoggedIn` 事件：`sim` 的事件表，`Life` 里记"还没触发过"，`game` 和 `modtest` 都走 `life_events`
 - [ ] 1.2 `Text::Styled` 和颜色，聊天栏按最外层的颜色画
-- [ ] 1.3 `ServerView`，`CommandContext::server`；宿主（`game::command`）和 `modtest` 各实现一份
+- [ ] 1.3 `ServerView`、`CommandSource::server`、`CommandContext::with_level`、`SavedStacks`；宿主在 `game::mod_host`，`modtest` 用 `NoServer`，要看结果的测试走 `game::Game::command`
 - [ ] 1.4 玩家命令：传送、开菜单、血量、吃、灭火、清效果、飞行无敌、速度、物品栏格子；`Player` 的 `wings`、`god`、`quick` 不再从 `ess` 抄
 - [ ] 1.5 `Registrar::language`，`Gui` 载入语言时并进去
 - [ ] 1.6 场景测试（子代理写）：`crates/game/tests/scenario_mod_server_commands.rs`（语言那条在 `client`）；跑 `cargo test -p sim -p game -p modtest`；提交

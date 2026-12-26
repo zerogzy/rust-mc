@@ -33,11 +33,16 @@ FTB 的 26 条指令写死在 `crates/game/src/essentials.rs`：抢在命令树�
 
 - 事件 `PlayerLoggedIn { actor }`（NeoForge `PlayerEvent.PlayerLoggedInEvent`）：进世界后玩家走第一刻时触发一次，重生不触发。发自动套件用。
 - `Text::Styled { color, text }`，用 `Text::color(ChatFormatting)` 建。聊天栏一行只有一种颜色，取最外面那层的；里面几段的颜色存着但不画，写进 `debt.md`。反馈没有颜色时照旧：成功白、失败红。
-- `CommandContext::server: &dyn ServerView`：物品栏 36 格、世界出生点和朝向、重生点和朝向、视距、某一列的地面和群系（不要求区块加载过）。宿主执行时当场给，模组不能留着。
+- `CommandSource::server: &dyn ServerView`：物品栏（主栏 36 格、盔甲、副手）、世界出生点和朝向、重生点和朝向、视距、某一列的地面（`surface`）和群系（不要求区块加载过）。宿主执行时当场给，模组不能留着；没有宿主的地方（`modtest`、补全）是 `NoServer`，要看结果的测试走 `game::Game::command`。
+- `CommandSource::level_data(key)`、`player_data(key)`：补全时读附件用，补全拿不到 `Ctx`。
+- `Ctx::pick_block`、`has_collision`、`is_suffocating`：看着的方块、挡不挡人、闷不闷人，照 `Level.clip`、`getCollisionShape`、`isSuffocating`。
+- `CommandContext::with_level(f)`：要当场改世界、反馈又取决于结果的一步（往箱子里放套件）。执行函数返回、交出的命令执行完以后，宿主马上走这一步；里面用 `LevelCtx` 的 `items`、`insert`、`level_data`、`cmd`。
+- `SavedStacks(Vec<Stack>)`：能存进附件的物品，写法和存档里的一样（烟花、枪、染色都留着），由客户端启动时装上。
+- `ArgumentType::Uuid`、`Text::TranslatableWith`（参数本身要翻译）、`Text::ItemName`、`Cmd::Overlay`（快捷栏上方、要翻译的一行）。
 - 玩家命令（`Cmd`）：`Teleport { pos, rot }`、`OpenMenu { menu, title }`、`SetHealth(f32)`、`Eat { food, saturation }`、`ClearFire`、`RemoveAllEffects`、`SetAbilities(Abilities)`、`SetSpeedModifier { id, amount }`、`SetInventorySlot { slot, stack }`。名字照原版的方法：`teleportTo`、`openMenu`、`setHealth`、`FoodData.eat`、`clearFire`、`removeAllEffects`、`Abilities`。
 - `Registrar::language(code, json)`：模组自带的文字。以前文字只能从 `run/mods` 的 jar 读，移植的模组是 1.21.1 的，不该要求玩家放那个 jar。
 
-`Teleport`、`OpenMenu` 要动 `Game`，`bus::apply` 只拿得到玩家和物品栏：这两种交进 `Level` 的待办列表，由拿着 `Game` 的一方在 `apply` 之后当场取走执行。指令返回时位置已经变了。
+`Teleport`、`OpenMenu` 要动 `Game`，`Overlay` 要翻译，`bus::apply` 只拿得到玩家和物品栏：这三种交进 `Level` 的待办列表，由拿着 `Game` 的一方在 `apply` 之后当场取走执行。指令返回时位置已经变了。
 
 ### D3 飞行、无敌、速度
 
@@ -50,7 +55,7 @@ FTB 的 26 条指令写死在 `crates/game/src/essentials.rs`：抢在命令树�
 - `spawn`、`playerspawn` 共用一份冷却。`/back` 弹出一步，别的传送往历史里加一步；`/jump` 两样都不做，返回 0。
 - 死亡的位置在重生时记（jar 在 `PLAYER_CLONE` 里），不带朝向。
 - `/back` 的落点照 `safeForPlayer`：从那里往外螺旋 16 格，每格先往上 0～3、再往下 1～3，找两格都不闷人的；两个方向都找不到就用原处。
-- `/rtp` 找地面用 `ServerView::ground`，不生成区块；不看区块里长出来的树和建筑，写进 `debt.md`。
+- `/rtp` 找地面用 `ServerView::surface`，不生成区块；不看区块里长出来的树和建筑，写进 `debt.md`。
 
 ### D5 底层去掉以后
 
