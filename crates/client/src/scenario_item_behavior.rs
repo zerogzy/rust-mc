@@ -2,7 +2,7 @@
 //! specs/item-behavior/spec.md）。由子代理写。
 //!
 //! 只写要走按键和计时的场景：按住使用键、每刻调 `Interact::tick`（结尾会执行 `lv.events` 里的命令），
-//! 到时结算。只和结算有关的场景在 `crates/sim/tests/scenario_item_behavior.rs`。
+//! 到时结算。只和结算有关的场景在 `crates/sim/tests/scenario/item_behavior.rs`。
 //!
 //! 测试模组 `rmc_test_a` 的食物在 `crates/modtest/src/testfood.rs`；每个测试都用 `with_test_mods` 在子进程里先装测试模组。
 

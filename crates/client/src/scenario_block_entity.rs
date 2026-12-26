@@ -7,7 +7,7 @@
 //! - 「格子里的东西随存档」全部 3 个（存档在 client）；
 //! - 「打开通用容器界面」里的「右键打开三排」「排数跟着格子数」「放进去的东西在方块实体里」（界面在 client 的 `gui::screen`）。
 //!
-//! 其余 16 个场景在 `crates/sim/tests/scenario_block_entity.rs`。
+//! 其余 16 个场景在 `crates/sim/tests/scenario/block_entity.rs`。
 //!
 //! 约定：
 //! - 要用测试模组 `rmc_test_a` 的方块（`crate` 等，见 `modtest::testbe`），测试本体用 `testkit::with_test_mods` 在子进程里跑；
