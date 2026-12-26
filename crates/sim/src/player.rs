@@ -132,6 +132,8 @@ pub struct Player {
     pub vertical_collision: bool,
     pub fall_distance: f64,
     pub mode: GameMode,
+    /// 上一个模式（`getPreviousGameModeForPlayer`），没换过就是 None。
+    pub previous_mode: Option<GameMode>,
     pub flying: bool,
     pub sprinting: bool,
     /// LocalPlayer.crouching（决定是否慢走）。
@@ -269,6 +271,7 @@ impl Player {
             vertical_collision: false,
             fall_distance: 0.0,
             mode,
+            previous_mode: None,
             flying: mode == GameMode::Spectator,
             sprinting: false,
             crouching: false,
@@ -341,6 +344,9 @@ impl Player {
     }
 
     pub fn set_mode(&mut self, mode: GameMode) {
+        if mode != self.mode {
+            self.previous_mode = Some(self.mode);
+        }
         self.mode = mode;
         match mode {
             GameMode::Survival => self.flying = false,

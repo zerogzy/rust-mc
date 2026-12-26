@@ -277,15 +277,6 @@ impl Controller {
         };
     }
 
-    pub fn cycle_mode(&mut self) {
-        let next = match self.game.player.mode {
-            GameMode::Survival => GameMode::Creative,
-            GameMode::Creative => GameMode::Spectator,
-            GameMode::Spectator => GameMode::Survival,
-        };
-        self.game.player.set_mode(next);
-    }
-
     pub fn mouse(&mut self, dx: f64, dy: f64) {
         self.mouse.0 += dx;
         self.mouse.1 += dy;

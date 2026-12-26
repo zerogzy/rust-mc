@@ -43,6 +43,8 @@ impl App {
         let one = |id| Some(Key { id, n: 0 });
         if g.death.is_some() {
             one("minecraft:death")
+        } else if g.modes.is_some() {
+            one("minecraft:gamemode_switcher")
         } else if g.chat.open.is_some() {
             one("minecraft:chat")
         } else if g.sign.is_some() {
@@ -158,6 +160,7 @@ impl App {
                 self.hold_pressed();
                 self.update_cursor();
             }
+            "minecraft:gamemode_switcher" => self.close_modes(),
             "minecraft:sign" => self.close_sign(),
             "minecraft:container" => self.close_screen(),
             "rust_mc:map" => self.close_map(),
