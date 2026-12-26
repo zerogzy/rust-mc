@@ -34,8 +34,8 @@ pub(in crate::commands) fn related(c: &Ctx, me: EntityId, relation: &str) -> Vec
     let riding = c.host.riding();
     let one = |e: Option<EntityId>| e.into_iter().collect::<Vec<_>>();
     match (relation, me) {
-        // OwnableEntity.getOwner：认了主人的宠物
-        ("owner", EntityId::Mob(n)) => one(mobs.get(n).filter(|m| m.kind.pet() && m.has(flag::TAME)).map(|_| EntityId::Player)),
+        // OwnableEntity.getOwner：认了主人的宠物；主人不是这里认得的人就没有
+        ("owner", EntityId::Mob(n)) => one(mobs.get(n).filter(|m| m.kind.pet() && m.has(flag::TAME) && m.owner.is_none_or(|u| u == c.cmds.me.uuid)).map(|_| EntityId::Player)),
         // Leashable.getLeashHolder：拴在栅栏上的那个结引擎里不是实体
         ("leasher", EntityId::Mob(n)) => one(mobs.get(n).and_then(|m| match m.leash {
             Some(Tie::Player) => Some(EntityId::Player),

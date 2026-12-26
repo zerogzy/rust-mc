@@ -288,6 +288,7 @@ fn vanilla_color(e: Effect) -> Option<u32> {
         Effect::Unluck => 12624973,
         Effect::SlowFalling => 15978425,
         Effect::BadOmen => 745784,
+        Effect::Invisibility => 16185078,
         _ => return None,
     })
 }

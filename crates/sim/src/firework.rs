@@ -63,7 +63,8 @@ impl Edits<'_> {
                 r.vel = DVec3::new(r.vel.x * 1.15, r.vel.y + 0.04, r.vel.z * 1.15);
             }
             let to = r.pos + r.vel;
-            if let Some(p) = raycast(self, r.pos, to) {
+            let wall = raycast(self, r.pos, to);
+            if let Some(p) = self.lv.border.bounds().clip(r.pos, wall.unwrap_or(to)).or(wall) {
                 r.pos = p - r.vel.normalize_or_zero() * 0.05;
                 hit = stars; // 没有星的撞墙就停着，到点消失
                 r.vel = DVec3::ZERO;

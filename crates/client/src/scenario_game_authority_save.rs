@@ -2,6 +2,7 @@
 //!
 //! 固定样本 `tests/data/save-authority` 是拆分之前的代码（`ee0bd5c`）写的：超平坦、生存玩家、背包里有东西、
 //! 地上两样掉落物、一头牛、床的重生点、时刻带小数。用 `session::open` 建新世界、摆好、`session::close` 写出来的。
+//! 那时玩家还在 `world.json` 里；现在挪到了他自己的文件（openspec 变更 player-data）。
 
 use crate::options::Options;
 use crate::save;
@@ -36,7 +37,28 @@ fn 旧存档读进来再存不变() {
     assert_eq!(o.camera.game.time.now(), 13000.375);
     session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, bare: &o.bare });
 
-    let after = read();
+    // 玩家、重生点、末影箱、说过的提示挪到了房主的文件里；拼回原来的地方，每个字段都要和原来一样
+    let (mut after, mut host) = (read(), save::testkit::host_json(&root, WORLD));
+    let (b, h) = (after.as_object_mut().unwrap(), host.as_object_mut().unwrap());
+    assert!(b.remove("singleplayer_uuid").is_some(), "world.json 应记着房主是谁");
+    for k in ["player", "spawn_forced"] {
+        assert!(!b.contains_key(k), "world.json 里不该再有 {k}");
+    }
+    let level = b["level"].as_object_mut().unwrap();
+    for k in ["spawn", "ender"] {
+        assert!(!level.contains_key(k), "world.json 的 level 里不该再有 {k}");
+    }
+    assert!(!before["level"]["spawn"].is_null(), "前提：样本里有床的重生点");
+    let r = h.remove("respawn").expect("房主的文件里应有重生点");
+    assert!(r.get("pitch").is_none(), "睡床定的重生点没有俯仰");
+    level.insert("spawn".into(), serde_json::json!([r["pos"], r["yaw"]]));
+    level.insert("ender".into(), h.remove("ender").expect("房主的文件里应有末影箱"));
+    // 样本的 `ranch` 里只有说过的提示有东西，提示挪走以后整个不写了
+    assert!(!b.contains_key("ranch"), "world.json 里不该再有说过的提示");
+    let told = h.remove("told").expect("房主的文件里应有说过的提示");
+    b.insert("ranch".into(), serde_json::json!({ "pails": [], "feeders": [], "spent": [], "told": told }));
+    assert_eq!(h.remove("version"), Some(3.into()));
+    b.insert("player".into(), host);
     let (a, b) = (before.as_object().unwrap(), after.as_object().unwrap());
     assert_eq!(a.keys().collect::<Vec<_>>(), b.keys().collect::<Vec<_>>());
     for k in a.keys() {

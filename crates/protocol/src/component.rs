@@ -14,6 +14,8 @@ pub enum Component {
     Translatable { key: Cow<'static, str>, args: Vec<Component> },
     /// 几段接在一起，照 `MutableComponent.append`。至少一段。
     Compound(Vec<Component>),
+    /// 有颜色的（`0xRRGGBB`），照 `MutableComponent.withColor`。样式里别的（粗体、点击事件）还没有。
+    Styled { color: u32, text: Box<Component> },
 }
 
 impl Component {
@@ -40,6 +42,15 @@ impl Component {
         Component::Compound(parts)
     }
 
+    pub fn with_color(self, color: u32) -> Component {
+        Component::Styled { color, text: Box::new(self) }
+    }
+
+    /// 最外面那层的颜色。
+    pub fn color(&self) -> Option<u32> {
+        if let Component::Styled { color, .. } = self { Some(*color) } else { None }
+    }
+
     /// 各段；不是接起来的就只有自己。
     pub fn parts(&self) -> &[Component] {
         match self {
@@ -54,6 +65,7 @@ impl Component {
             Component::Literal(_) => None,
             Component::Translatable { key, .. } => Some(key),
             Component::Compound(parts) => parts.first()?.key(),
+            Component::Styled { text, .. } => text.key(),
         }
     }
 
@@ -62,6 +74,7 @@ impl Component {
             Component::Literal(_) => &[],
             Component::Translatable { args, .. } => args,
             Component::Compound(parts) => parts.first().map_or(&[], Component::args),
+            Component::Styled { text, .. } => text.args(),
         }
     }
 
@@ -85,6 +98,11 @@ impl Component {
                 out.write_count(parts.len())?;
                 parts.iter().try_for_each(|p| p.encode(out))
             }
+            Component::Styled { color, text } => {
+                out.write_byte(3);
+                out.write_int(*color as i32);
+                text.encode(out)
+            }
         }
     }
 
@@ -107,6 +125,7 @@ impl Component {
                 parts if parts.is_empty() => Err(CodecError::new("接起来的文字一段也没有")),
                 parts => Ok(Component::Compound(parts)),
             },
+            3 => Ok(Component::Styled { color: input.read_int()? as u32, text: Box::new(Self::decode_at(input, depth + 1)?) }),
             n => Err(CodecError(format!("没有第 {n} 种文字"))),
         }
     }
@@ -137,6 +156,7 @@ impl fmt::Display for Component {
                 if args.is_empty() { Ok(()) } else { f.write_str("]") }
             }
             Component::Compound(parts) => parts.iter().try_for_each(|p| write!(f, "{p}")),
+            Component::Styled { text, .. } => write!(f, "{text}"),
         }
     }
 }
@@ -159,6 +179,26 @@ mod tests {
         assert_eq!(Component::decode(&mut ByteReader::new(&encode(&c))).unwrap(), c);
         let deeper = Component::translatable_with("k", [c]);
         assert!(Component::decode(&mut ByteReader::new(&encode(&deeper))).is_err());
+    }
+
+    #[test]
+    fn color_round_trips_and_is_transparent() {
+        let inner = Component::translatable_with("k", [Component::literal("x").with_color(0x55FF55)]);
+        let c = inner.clone().with_color(0xFFAA00);
+        assert_eq!((c.color(), inner.color(), c.key(), c.args().len()), (Some(0xFFAA00), None, Some("k"), 1));
+        assert_eq!(c.to_string(), "k[x]");
+        let mut out = FriendlyByteBuf::new();
+        c.encode(&mut out).unwrap();
+        let bytes = out.into_vec();
+        assert_eq!(Component::decode(&mut ByteReader::new(&bytes)).unwrap(), c);
+        for n in 0..bytes.len() {
+            assert!(Component::decode(&mut ByteReader::new(&bytes[..n])).is_err(), "截到 {n} 字节");
+        }
+        // 颜色也算一层
+        let deep = (0..MAX_DEPTH).fold(Component::literal("x"), |c, _| c.with_color(0));
+        let mut out = FriendlyByteBuf::new();
+        deep.encode(&mut out).unwrap();
+        assert!(Component::decode(&mut ByteReader::new(&out.into_vec())).is_err());
     }
 
     #[test]

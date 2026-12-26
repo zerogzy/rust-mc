@@ -23,6 +23,10 @@ pub struct WorldOptions {
     pub allow_commands: bool,
     /// 玩家现在有没有 2 级权限（`Permissions.COMMANDS_GAMEMASTER`）。
     pub gamemaster: bool,
+    /// 对局域网开放着的端口（openspec 变更 open-to-lan）。
+    pub lan: Option<u16>,
+    pub guest_commands: bool,
+    pub force_mode: bool,
     pub rules: GameRules,
 }
 
@@ -34,11 +38,24 @@ pub struct Values {
     pub default_mode: GameMode,
     pub personal_mode: GameMode,
     pub allow_commands: bool,
+    /// 对局域网开放的端口，0 是由系统分配；None 是不开放。
+    pub lan: Option<u16>,
+    pub guest_commands: bool,
+    pub force_mode: bool,
 }
 
 impl From<&WorldOptions> for Values {
     fn from(w: &WorldOptions) -> Self {
-        Self { difficulty: w.difficulty, locked: w.difficulty_locked, default_mode: w.default_mode, personal_mode: w.personal_mode, allow_commands: w.allow_commands }
+        Self {
+            difficulty: w.difficulty,
+            locked: w.difficulty_locked,
+            default_mode: w.default_mode,
+            personal_mode: w.personal_mode,
+            allow_commands: w.allow_commands,
+            lan: w.lan,
+            guest_commands: w.guest_commands,
+            force_mode: w.force_mode,
+        }
     }
 }
 
@@ -62,11 +79,20 @@ impl WorldEdits {
         if want.allow_commands != from.allow_commands {
             g.set_world_allow_commands(want.allow_commands);
         }
+        if want.force_mode != from.force_mode {
+            g.set_force_mode(want.force_mode);
+        }
         if want.default_mode != from.default_mode {
             g.set_world_game_type(want.default_mode);
         }
         if want.personal_mode != from.personal_mode {
             g.set_personal_game_type(want.personal_mode);
+        }
+        if want.guest_commands != from.guest_commands {
+            g.set_guest_commands(want.guest_commands);
+        }
+        if want.lan != from.lan {
+            g.change_lan(want.lan);
         }
     }
 }
@@ -80,6 +106,9 @@ impl Game {
             personal_mode: self.player.mode,
             allow_commands: self.allow_commands,
             gamemaster: self.is_gamemaster(),
+            lan: self.lan.port(),
+            guest_commands: self.lan.guest_commands,
+            force_mode: self.lan.force_mode,
             rules: self.lv.game_rules.clone(),
         }
     }
@@ -102,10 +131,26 @@ impl Game {
         }
         for (r, v) in entries {
             if self.lv.game_rules.set(r, v) {
-                let key = "commands.gamerule.set";
-                let words = self.cmd.words.get(key).cloned().unwrap_or_else(|| key.to_string());
-                self.cmd.chat.push((fill(words, &[r.def().id.to_string(), r.text(v)]), WHITE));
+                self.say("commands.gamerule.set", &[r.def().id.to_string(), r.text(v)]);
             }
+        }
+    }
+
+    /// 往聊天栏加一行。
+    fn say(&mut self, key: &str, args: &[String]) {
+        let words = self.cmd.words.get(key).cloned().unwrap_or_else(|| key.to_string());
+        self.cmd.chat.push((fill(words, args), WHITE));
+    }
+
+    /// `WorldOptionsScreen.changeMultiplayerScope`：换端口是先关再开。
+    fn change_lan(&mut self, port: Option<u16>) {
+        if self.unpublish() {
+            self.say("menu.multiplayerOptions.publish.stopped", &[]);
+        }
+        let Some(port) = port else { return };
+        match self.publish(port) {
+            Some(port) => self.say("menu.multiplayerOptions.publish.started.lan", &[port.to_string()]),
+            None => self.say("commands.publish.failed", &[]),
         }
     }
 
@@ -128,9 +173,9 @@ impl Game {
         }
     }
 
-    /// 没有 2 级权限的玩家换成默认模式（`forceGameMode` 单人时一直是真）。
-    fn update_game_mode_based_on_permission(&mut self) {
-        if !self.is_gamemaster() {
+    /// 没有 2 级权限的玩家换成默认模式；`forceGameMode` 关着时不管。
+    pub(crate) fn update_game_mode_based_on_permission(&mut self) {
+        if self.lan.force_mode && !self.is_gamemaster() {
             self.set_personal_game_type(self.lv.default_mode);
         }
     }
