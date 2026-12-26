@@ -15,11 +15,14 @@ use crate::buf::CodecError;
 use crate::codec::{StreamCodec, of};
 use crate::component::Component;
 use crate::info::{PacketChannel, PacketSpec, ProtocolInfoBuilder};
+use net::Bytes;
 
 const PLAYER_ACTION: PacketSpec = PacketSpec::on(PacketChannel::PlayerAction);
 
 /// 一个界面最多多少个格子。原版 `OPTIONAL_LIST_STREAM_CODEC` 没有上限。
 pub const MAX_CONTAINER_SLOTS: usize = 4096;
+/// 打开界面时带的数据最多多少字节：每格几个字节，照格子的上限留够。
+pub const MAX_OPEN_DATA: usize = 32 << 10;
 
 game_packet! {
     /// 打开一个容器界面。`type` 是 `menu` 注册表里的编号。
@@ -28,6 +31,17 @@ game_packet! {
         ty: u32 = VAR_U32,
         title: Component = COMPONENT,
     }
+}
+
+game_packet! {
+    /// 打开一个容器界面，带上客户端画它要用的东西（NeoForge 的 `AdvancedOpenScreenPayload`）。
+    /// `data` 的内容见 `server::sync::inventory::write_menu`。
+    "neoforge:advanced_open_screen" ClientboundAdvancedOpenScreen {
+        container_id: i32 = VAR_INT,
+        title: Component = COMPONENT,
+        data: Bytes = bytes(MAX_OPEN_DATA),
+    }
+    size(p) { 32 + p.data.len() }
 }
 
 game_packet! {
@@ -179,6 +193,7 @@ game_packet! {
 
 pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
     b.add::<ClientboundOpenScreen>(PLAYER_ACTION)
+        .add::<ClientboundAdvancedOpenScreen>(PLAYER_ACTION)
         .add::<ClientboundContainerClose>(PLAYER_ACTION)
         .add::<ClientboundContainerSetContent>(PLAYER_ACTION)
         .add::<ClientboundContainerSetData>(PLAYER_ACTION)
@@ -210,6 +225,7 @@ pub(super) fn samples() -> Vec<Sample> {
     vec![
         s2c(ClientboundOpenScreen { container_id: 3, ty: 2, title: Component::translatable("container.chest") }),
         s2c(ClientboundOpenScreen { container_id: i32::MAX, ty: u32::MAX, title: Component::literal("我的箱子") }),
+        s2c(ClientboundAdvancedOpenScreen { container_id: 7, title: Component::literal(""), data: net::Bytes::from_static(&[2, 9, 0, 1]) }),
         s2c(ClientboundContainerClose { container_id: 3 }),
         s2c(ClientboundContainerSetContent {
             container_id: 3,
