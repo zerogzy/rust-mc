@@ -36,7 +36,7 @@
 #### Scenario: 加和查
 
 - **WHEN** 执行 `experience add @s 20`、`xp add @s 3 levels`、`experience query @s levels`、`experience query @s points`
-- **THEN** 前两条返回 1，反馈是 `commands.experience.add.points.success.single`、`commands.experience.add.levels.success.single`；后两条返回 5、4
+- **THEN** 前两条返回 1，反馈是 `commands.experience.add.points.success.single`、`commands.experience.add.levels.success.single`；后两条返回 5、6（加等级不动进度，4/11 × 17 去掉小数）
 
 #### Scenario: 设
 
@@ -52,6 +52,11 @@
 
 - **WHEN** 10 级、进度 0.5，执行 `data get entity @s XpLevel`、`data get entity @s XpP 100`
 - **THEN** 返回 10、50
+
+#### Scenario: 按等级选
+
+- **WHEN** 玩家 10 级，执行 `execute if entity @a[level=10]`、`execute if entity @a[level=..9]`，再用条件是 `type_specific` 玩家 `level` 至少 10 的谓词执行 `execute if predicate`
+- **THEN** 第一条成功，第二条失败，谓词成功
 
 ### Requirement: 经验条
 
