@@ -4732,6 +4732,7 @@ impl App {
         self.ui_play(el);
         self.options_play_frame(el);
         self.parity_play(el);
+        self.command_play_options(el);
         self.ui_sync();
         self.ui_ticks(dt as f64);
         self.ui_sync();
