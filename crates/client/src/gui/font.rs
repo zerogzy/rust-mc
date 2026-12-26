@@ -32,6 +32,17 @@ struct BitmapProvider {
     ascent: f32,
 }
 
+/// 放进图集：原来的格子大小一样就改写它。
+fn put(atlas: &mut Atlas, old: Option<Rect>, w: u32, h: u32, px: Vec<u8>) -> Rect {
+    match old {
+        Some(r) if (r.w, r.h) == (w, h) => {
+            atlas.update(r, px);
+            r
+        }
+        _ => atlas.add_raw(w, h, px),
+    }
+}
+
 pub struct Font {
     bitmaps: Vec<BitmapProvider>,
     /// unifont：码点 → 位图行（每行 u32，左对齐）、宽（位）。
@@ -40,10 +51,19 @@ pub struct Font {
     cache: HashMap<char, Glyph>,
     /// Minecraft.UNIFORM_FONT（空格 + unifont，没有位图）的字形。
     ucache: HashMap<char, Glyph>,
+    /// 换资源包以前画过的字占着的格子，重画时接着用。
+    reuse: HashMap<char, Rect>,
 }
 
 impl Font {
-    pub fn load(jar: &mut assets::Jar, index: Option<&assets::AssetIndex>) -> Self {
+    /// 重读位图字的图（换资源包）；字形的定义和 unifont 不从包里来，不重读。大小没变的字还用图集里原来的格子。
+    pub fn reload(&mut self, jar: &mut assets::Jar) {
+        self.bitmaps = Self::bitmaps(jar);
+        let drawn = std::mem::take(&mut self.cache);
+        self.reuse.extend(drawn.into_iter().filter_map(|(c, g)| Some((c, g.rect?))));
+    }
+
+    fn bitmaps(jar: &mut assets::Jar) -> Vec<BitmapProvider> {
         let mut bitmaps = Vec::new();
         if let Ok(b) = jar.read("assets/minecraft/font/include/default.json")
             && let Ok(v) = serde_json::from_slice::<serde_json::Value>(&b)
@@ -74,6 +94,11 @@ impl Font {
                 bitmaps.push(BitmapProvider { img, chars, cell_w, cell_h, height, ascent });
             }
         }
+        bitmaps
+    }
+
+    pub fn load(jar: &mut assets::Jar, index: Option<&assets::AssetIndex>) -> Self {
+        let bitmaps = Self::bitmaps(jar);
         let mut hex = HashMap::new();
         let mut overrides = Vec::new();
         if let Some(idx) = index {
@@ -119,11 +144,11 @@ impl Font {
                 }
             }
         }
-        Self { bitmaps, hex, overrides, cache: HashMap::new(), ucache: HashMap::new() }
+        Self { bitmaps, hex, overrides, cache: HashMap::new(), ucache: HashMap::new(), reuse: HashMap::new() }
     }
 
     pub fn load_empty() -> Self {
-        Self { bitmaps: Vec::new(), hex: HashMap::new(), overrides: Vec::new(), cache: HashMap::new(), ucache: HashMap::new() }
+        Self { bitmaps: Vec::new(), hex: HashMap::new(), overrides: Vec::new(), cache: HashMap::new(), ucache: HashMap::new(), reuse: HashMap::new() }
     }
 
     fn glyph(&mut self, c: char, atlas: &mut Atlas) -> Glyph {
@@ -154,6 +179,7 @@ impl Font {
         if c == '\u{200c}' {
             return Glyph { rect: None, w: 0.0, h: 0.0, top: 0.0, advance: 0.0, shadow: 1.0, bold: 1.0 };
         }
+        let reuse = if uniform { None } else { self.reuse.remove(&c) };
         for b in self.bitmaps.iter().filter(|_| !uniform) {
             let Some(&(ci, cj)) = b.chars.get(&c) else { continue };
             let (x0, y0) = (ci * b.cell_w, cj * b.cell_h);
@@ -172,7 +198,7 @@ impl Font {
             }
             let scale = b.height / b.cell_h as f32;
             let advance = ((0.5 + actual as f32 * scale) as i32 + 1) as f32;
-            let rect = atlas.add_raw(b.cell_w, b.cell_h, px);
+            let rect = put(atlas, reuse, b.cell_w, b.cell_h, px);
             let top = 7.0 - b.ascent;
             return Glyph { rect: Some(rect), w: b.cell_w as f32 * scale, h: b.cell_h as f32 * scale, top, advance, shadow: 1.0, bold: 1.0 };
         }
@@ -195,7 +221,7 @@ impl Font {
                     }
                 }
             }
-            let rect = atlas.add_raw(w, 16, px);
+            let rect = put(atlas, reuse, w, 16, px);
             return Glyph { rect: Some(rect), w: w as f32 / 2.0, h: 8.0, top: 0.0, advance: (w / 2 + 1) as f32, shadow: 0.5, bold: 0.5 };
         }
         // 缺字：5×8 空心框
@@ -208,7 +234,7 @@ impl Font {
                 }
             }
         }
-        let rect = atlas.add_raw(5, 8, px);
+        let rect = put(atlas, reuse, 5, 8, px);
         Glyph { rect: Some(rect), w: 5.0, h: 8.0, top: 0.0, advance: 6.0, shadow: 1.0, bold: 1.0 }
     }
 

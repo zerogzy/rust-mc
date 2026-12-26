@@ -82,6 +82,8 @@ pub struct Ships {
     dry_uploads: Vec<(u32, Option<Arc<Vec<u8>>>)>,
     /// 最近一份快照（统计用）。
     pub snap: Arc<Snapshot>,
+    /// 不派新的网格任务，等在途的收完（换资源包前）。
+    pub hold: bool,
 }
 
 impl Default for Ships {
@@ -101,6 +103,7 @@ impl Default for Ships {
             removals: Vec::new(),
             dry_uploads: Vec::new(),
             snap: Arc::default(),
+            hold: false,
         }
     }
 }
@@ -117,6 +120,23 @@ impl Ships {
             std::thread::spawn(move || drop(r.stop()));
         }
         *self = Self::default();
+    }
+
+    /// 没有在途的网格任务。
+    pub fn idle(&self) -> bool {
+        !self.ships.values().any(|s| s.pending)
+    }
+
+    /// 方块外观换了、渲染端的网格全删了（换资源包）：每艘船的网格重出，干格子表照旧。要先 `hold` 到 `idle`。
+    pub fn restart(&mut self) {
+        self.hold = false;
+        self.meshes.clear();
+        self.removals.clear();
+        for s in self.ships.values_mut() {
+            s.versions = (u32::MAX, u32::MAX);
+            s.keys.clear();
+            s.glass.clear();
+        }
     }
 
     /// 放一艘船：blocks 是局部坐标，origin 是局部 (0,0,0) 在世界里的位置。
@@ -229,7 +249,7 @@ impl Ships {
                 self.removals.append(&mut s.keys);
                 *s = Ship { id: b.id, versions: (u32::MAX, u32::MAX), pending: false, keys: Vec::new(), glass: Vec::new(), lamps: Vec::new(), dry: None };
             }
-            if !s.pending && s.versions != (b.blocks_version, b.dry_version) {
+            if !self.hold && !s.pending && s.versions != (b.blocks_version, b.dry_version) {
                 s.pending = true;
                 want.push((b.id, (b.blocks_version, b.dry_version)));
             }

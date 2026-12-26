@@ -435,8 +435,6 @@ pub struct Def {
     pub gun: Option<Gun>,
     pub part: Option<Part>,
     pub shot: Option<Shot>,
-    /// 有立体模型。
-    pub solid: bool,
 }
 
 /// 打印机能做的一样东西。
@@ -561,8 +559,7 @@ pub fn data() -> &'static Data {
             let Some(id) = r.item(&name) else { return };
             d.by_id.insert(id, d.defs.len());
             d.by_name.insert(name.clone(), d.defs.len());
-            let solid = super::look::solid(&name);
-            d.defs.push(Def { id, name, feats, gun, part, shot, solid });
+            d.defs.push(Def { id, name, feats, gun, part, shot });
         };
         for g in v["guns"].as_array().unwrap() {
             let (g, f) = gun(g);
