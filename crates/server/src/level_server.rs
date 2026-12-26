@@ -12,6 +12,7 @@ use protocol::{
     AnyPacket, ClientConnection, ClientEvent, ClientOptions, Component, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, ProtocolError, Protocols, ServerConnectionListener, ServerData,
     ServerEvent, ServerHooks, ServerOptions, Uuid,
 };
+use sim::hooks::command::{Feedback, Text};
 use std::sync::Arc;
 
 /// 内存连接上来回几次还没进游戏就算失败。现在三次就够，留出以后配置阶段多几轮的余地。
@@ -21,6 +22,8 @@ const MAX_ROUNDS: usize = 64;
 pub struct ServerPlayer {
     pub connection: ConnectionHandle,
     pub profile: GameProfile,
+    /// 从 [`Server::lan`] 进来的。他还没有自己的身份，`Game` 执行的命令都算房主的，所以不替他执行。
+    pub guest: bool,
     /// 已经发给他的是什么。
     pub seen: Seen,
     /// 他的玩家列表里有谁。
@@ -89,13 +92,14 @@ impl Server {
         self.listener.tick(hooks);
         let mut events = Vec::new();
         self.listener.process(host, |_, e| events.push(e));
+        let own = events.len();
         if let Some(lan) = &self.lan {
             lan.poll(host, &mut events);
         }
-        for e in &events {
+        for (i, e) in events.iter().enumerate() {
             match e {
                 ServerEvent::PlayerJoined { connection, profile, .. } => {
-                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), seen: Seen::default(), listed: Vec::new() });
+                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), guest: i >= own, seen: Seen::default(), listed: Vec::new() });
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.players.retain(|p| p.connection != *connection),
                 // 别的上行包还没有接（动作现在直接调 `Game::act`）
@@ -119,6 +123,12 @@ impl Server {
                 Request::Chat(message) => {
                     let said = Component::translatable_with("chat.type.text", [p.profile.name.clone(), message]);
                     self.send_to_all(chat::system(said));
+                }
+                Request::Command(_) if p.guest => {
+                    let _ = from.send(chat::system(chat::feedback(&Feedback::Failure(Text::translatable("command.unknown.command", &[])))));
+                }
+                Request::Suggestions { id, command } if p.guest => {
+                    let _ = from.send(chat::suggestions(id, &command, Vec::new()));
                 }
                 Request::Command(line) => {
                     // 之前函数说的话不能排到这条命令后面
