@@ -1,7 +1,7 @@
 //! 拼图拼接、片的方块、选址、密度、确定性的场景测试。只用测试包（`tests/data/pack`）和自己造的小包，不读官方 jar。
 //! 对照数据 `pack.txt`、`beard.txt` 由 `tools/结构导出/Dump.java` 从原版 26.3 导出。
 
-mod common;
+use crate::common;
 
 use ::structure::beardifier::Rigid;
 use ::structure::structure::JigsawJunction;

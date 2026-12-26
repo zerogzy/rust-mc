@@ -733,7 +733,7 @@ impl FarCell {
     }
 }
 
-/// 远景一格宽 `1 << cell` 那一级里盖住 (x, z) 的那一格。问法同 `scenario_vanilla_features_far.rs` 的 `far`：
+/// 远景一格宽 `1 << cell` 那一级里盖住 (x, z) 的那一格。问法同 `vanilla_features_far.rs` 的 `far`：
 /// 先 `grounds` 再 `canopy`（细的两级 `canopy` 会把地面换成装饰完的）。格子对齐到格宽的整数倍，取样在格子中间
 /// （`lod::mesh_tile` 也是这样对齐的）：宽 1 格取的就是 (x, z)，宽 2 格取的是 x、z 都是奇数的那一列。
 fn far_cell(t: &Terrain, x: i32, z: i32, cell: u32) -> FarCell {

@@ -1,5 +1,5 @@
 //! 导出脚本用：把现有的方块名、物品名写到 DUMP_NAMES 指的文件（每行 "b 名字" 或 "i 名字"）。
-//! cargo test --release -p world --test dump_names -- --ignored
+//! cargo test --release -p world --test integration -- dump_names:: --ignored
 
 #[test]
 #[ignore]

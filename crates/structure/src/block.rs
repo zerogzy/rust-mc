@@ -181,7 +181,7 @@ impl BlockTable {
         format!("{}[{}]", def.id, props.join(","))
     }
 
-    /// 旋转按属性名算，每个方块都和原版导出的结果核对过（tests/scenario_structure_templates.rs）。
+    /// 旋转按属性名算，每个方块都和原版导出的结果核对过（tests/scenario/structure_templates.rs）。
     fn compute_rotation(&self, s: BlockState, r: Rotation) -> BlockState {
         let block = self.block_of(s);
         let def = &self.entry(block).def;

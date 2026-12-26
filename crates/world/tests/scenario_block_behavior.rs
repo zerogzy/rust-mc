@@ -1,6 +1,8 @@
 //! block-behavior 能力在 world 层的场景测试（openspec 变更 mod-registry，任务 7.2，
 //! 规格 `openspec/specs/block-behavior/spec.md`）。
 //!
+//! 单独成一个程序：全局注册表一个进程只能装一次，这里要装带 `rmc_test_a:watcher` 的，别的测试用自动装的那份。
+//!
 //! 只有「外形、遮挡和挡光在注册时定下 / 不遮挡的方块不剔除邻居的面」一个场景：world 不能用 modtest、sim，
 //! 所以测试方块 `rmc_test_a:watcher` 在本文件里用 `Builder` 注册（和测试模组 `rmc_test_a` 的一样：
 //! 属性 `covered`，`no_occlusion`，形状整格），装进全局注册表（这个测试二进制只有本文件的测试，第一件事就装）。

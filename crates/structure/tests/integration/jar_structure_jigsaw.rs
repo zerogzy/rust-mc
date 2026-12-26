@@ -5,7 +5,7 @@
 //! `common::katters_jar`）。都不进仓库，找不到直接失败，所以这个文件在 `tools/ci/test.ps1` 的本机清单里。
 //! 对照数据是 `tests/data/jar_pieces.txt` 和 `jar_structures.txt`，由 `tools/结构导出/` 导出；导出时的群系条件恒真。
 
-mod common;
+use crate::common;
 
 use common::*;
 use rayon::prelude::*;

@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 use world::seed::{parse, random};
 
-const SEEDS: &str = include_str!("data/seed/seeds.tsv");
+const SEEDS: &str = include_str!("../data/seed/seeds.tsv");
 
 /// world-seed / 种子框的字怎么变成种子 / 整数
 #[test]

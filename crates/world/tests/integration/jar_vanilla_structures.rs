@@ -3,7 +3,7 @@
 //!
 //! - 对照数据在 `tests/data/structures-vanilla/`，是 `tools/结构导出/Terrain.java` 把同一个数据包放进原版的世界生成里
 //!   跑出来的（种子 12345，底层取法的 `minecraft:overworld`；格式和重新导出的命令见那里的 `说明.md`）。
-//! - 引擎这边照 `scenario_vanilla_structures.rs` 的办法建地形：预设 `minecraft:normal`、同一个数据包、同一个种子；
+//! - 引擎这边照 `../scenario/vanilla_structures.rs` 的办法建地形：预设 `minecraft:normal`、同一个数据包、同一个种子；
 //!   "游戏里第一次生成的列" = 没结构的列（`column`）套上差别（`structures`）。
 //! - 逐格比，不一样的格子**按类别统计**，打出每类的格数和前几个例子。已知的类别各有一个应有的格数；归不进已知类别的要是 0。
 //! - 要本机的官方 26.3 jar，没有就失败。

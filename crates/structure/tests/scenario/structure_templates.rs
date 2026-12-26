@@ -1,7 +1,7 @@
 //! 能力 structure-templates 的场景测试：读模板、旋转、处理器。只用测试包和自己造的小模板，CI 上能跑；
 //! 要读官方 jar 的两个场景在 `jar_structure_templates.rs`。
 
-mod common;
+use crate::common;
 
 use ::structure::nbt::{self, Compound, Tag};
 use ::structure::processor::{StructurePlaceSettings, process_block_infos};

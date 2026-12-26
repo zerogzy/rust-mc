@@ -1,7 +1,7 @@
 //! 场景测试：生成器和世界预设的登记（openspec 变更 vanilla-terrain，specs/world-generator/spec.md 的「注册生成器和世界预设」
 //! 「现有两种世界不变」，一个场景一个测试）。
 //!
-//! 这里直接用 [`Registry`]，不经过模组的登记入口。「真实地球的代码」在 mods/real_earth/tests/terrain_unchanged.rs。
+//! 这里直接用 [`Registry`]，不经过模组的登记入口。「真实地球的代码」在 mods/real_earth/tests/integration/terrain_unchanged.rs。
 
 use serde_json::json;
 use std::path::Path;
