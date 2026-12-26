@@ -8,6 +8,7 @@ use glam::DVec3;
 use modtest::commandhost::CommandGame;
 use modtest::stack;
 use sim::hooks::command::{CommandError, PLAYER_NAME, PermissionLevel};
+use sim::item::{Stack, title_id};
 use sim::mob::Kind;
 
 /// 执行一行，要报错，得到错误。
@@ -217,7 +218,7 @@ fn summon_with_tags() {
 #[test]
 fn missing_content_is_listed() {
     let g = CommandGame::new();
-    for line in ["summon zombie ~ ~ ~", r#"give @s stone[custom_name="x"]"#, "loot spawn ~ ~ ~ loot a:b", "advancement grant @s everything"] {
+    for line in ["summon zombie ~ ~ ~", "give @s enchanted_book", "advancement grant @s everything"] {
         let m = missing(&g, line);
         assert!(!m.is_empty(), "{line} 没有列出缺的东西");
         assert!(m.iter().all(|s| !s.trim().is_empty()), "{line} 列出的是空字：{m:?}");
@@ -229,7 +230,14 @@ fn missing_content_is_listed() {
         assert_eq!(missing(&g, line), Vec::<String>::new(), "{line} 不该缺东西");
     }
     // commands-entity-data 以后引擎有了的：命令实体、实体的 NBT、方块条件里的 NBT。
-    for line in [r#"summon item_display ~ ~ ~ {Tags:["a"]}"#, "data get entity @s Pos", "execute if block ~ ~ ~ chest{Items:[]}"] {
+    // commands-items 以后：物品的组件，引擎用不上的也不算缺。
+    for line in [
+        r#"summon item_display ~ ~ ~ {Tags:["a"]}"#,
+        "data get entity @s Pos",
+        "execute if block ~ ~ ~ chest{Items:[]}",
+        r#"give @s stone[custom_name="x"]"#,
+        r#"give @s stone[item_model="a:b"]"#,
+    ] {
         assert_eq!(missing(&g, line), Vec::<String>::new(), "{line} 不该缺东西");
     }
 }
@@ -240,10 +248,10 @@ fn missing_content_when_executed() {
     let mut g = CommandGame::new();
     assert_eq!(g.ok(r#"give @s stone[custom_name="x"] 2"#), 1);
     let got: Vec<_> = g.host.items.iter().flatten().copied().collect();
-    // 组件忽略：和没起名的石头一样。
-    assert_eq!(got, [stack("stone", 2)]);
+    // 组件原样带上：叫 x。
+    assert_eq!(got, [Stack { title: title_id("x"), ..stack("stone", 2) }]);
 
-    let line = "loot spawn ~ ~ ~ loot a:b";
+    let line = "advancement grant @s everything";
     let what = missing(&g, line);
     assert!(!what.is_empty(), "{line} 没有列出缺的东西");
     let e = error(&mut g, line);
