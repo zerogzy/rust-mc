@@ -2,7 +2,7 @@
 
 ### Requirement: 树叶能穿过
 
-装着模组 `passablefoliage` 时，标签 `minecraft:leaves` 的方块 SHALL 不挡玩家、生物。模组 SHALL 在默认的模组名单里。
+装着模组 `passablefoliage` 时，标签 `minecraft:leaves` 的方块 SHALL 不挡玩家、生物。模组 SHALL 在游戏的模组列表里，默认不装。
 
 #### Scenario: 人穿过树叶落到地上
 
