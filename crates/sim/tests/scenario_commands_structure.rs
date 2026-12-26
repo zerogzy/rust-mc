@@ -690,12 +690,8 @@ fn place_template() {
     // 完整度的范围是 0..1
     assert_eq!(g.fail_key("place template ws:hut 40 80 -90 none none 1.5 7"), "argument.float.big");
 
-    // ---- 镜像还没有：报错，不照没镜像的放 ----
+    // ---- 没有的镜像（有的那两种在 scenario_commands_terrain.rs）----
     let mut g = Game::new();
-    for m in ["front_back", "left_right"] {
-        assert_eq!(g.fail_key(&format!("place template ws:hut 40 80 -90 none {m}")), "command.exception", "镜像 {m}");
-        assert_eq!(g.fail_key(&format!("place template ws:hut 40 80 -90 clockwise_90 {m} 0.5 7")), "command.exception", "镜像 {m}");
-    }
     assert_eq!(g.fail_key("place template ws:hut 40 80 -90 none upside_down"), "argument.enum.invalid");
     assert!(g.world.written.is_empty() && g.mob_count() == 0, "报错的几条不动世界");
 

@@ -47,6 +47,8 @@ $localTests = @(
     'scenario_vanilla_structures'      # world：原版 jar 里的地形，加仓库里的结构测试包
     'scenario_vanilla_structures_save' # world：同上
     'scenario_commands_structure'      # sim：同上
+    'scenario_commands_terrain'        # sim：原版 jar 里的地形、群系、兴趣点标签
+    'scenario_commands_terrain_edit'   # sim：同上，加仓库里的结构测试包
     'jar_vanilla_structures'           # world：同上，和原版 26.3 导出的起点、方块逐格比
     'jar_levelgen_placement'    # levelgen：原版 jar 里的地物、放置配置、群系清单
     'jar_levelgen_features'      # levelgen：同上，加结构模板
@@ -69,6 +71,7 @@ $localUnit = @(
     'scenario_world_seed::jar_'     # client：原版 jar 里的世界生成数据，超出 32 位的种子（读 jar 的测试都以 jar_ 开头）
     'scenario_vanilla_features::jar_' # client：原版 jar 里的地形和地物（读 jar 的测试都以 jar_ 开头）
     'scenario_vanilla_spawn::jar_'    # client：同上
+    'scenario_commands_terrain_save::' # client：原版 jar 里的地形和群系
     'chunk::tests::jar_'            # levelgen：原版 jar 里的世界生成数据（读 jar 的测试都以 jar_ 开头）
     'surface::tests::jar_'          # levelgen：同上
     'vanilla::tests::jar_'          # world：同上

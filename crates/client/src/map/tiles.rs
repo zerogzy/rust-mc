@@ -124,6 +124,8 @@ pub struct Tiles {
     /// 改过、还没告诉后台的列。
     touched: HashSet<(i32, i32)>,
     touched_at: Instant,
+    /// 上次看到群系改过几次（`Terrain::biome_version`）。
+    biome_version: u32,
     pub uploads: Vec<(u32, Vec<u8>)>,
     /// 大地图上还缺几块。
     pub missing: usize,
@@ -152,6 +154,7 @@ impl Tiles {
             version: 0,
             touched: HashSet::new(),
             touched_at: Instant::now() - Duration::from_secs(60),
+            biome_version: 0,
             uploads: Vec::new(),
             missing: 0,
             blank: if edges.is_some() { [0.05, 0.07, 0.1, 1.0] } else { [0.33, 0.5, 0.2, 1.0] },
@@ -173,6 +176,12 @@ impl Tiles {
         self.frame += 1;
         self.missing = 0;
         self.touched.extend(streamer.store.touched.drain());
+        // 命令改过群系的地方颜色变了
+        let terrain = streamer.store.terrain();
+        if terrain.biome_version() != self.biome_version {
+            self.biome_version = terrain.biome_version();
+            self.touched.extend(terrain.edited_biomes().map(|e| e.chunks()).unwrap_or_default());
+        }
         let wait = Duration::from_millis(if open { 700 } else { 2500 });
         if self.version == 0 || !self.touched.is_empty() && self.touched_at.elapsed() > wait {
             let changed = std::mem::take(&mut self.touched);
