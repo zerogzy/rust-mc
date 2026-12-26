@@ -61,13 +61,13 @@ pub(crate) fn status_response() -> impl StreamCodec<Value = StatusResponse> {
             |o, p: &StatusPlayers| {
                 o.write_var_int(p.max);
                 o.write_var_int(p.online);
-                list_max(GAME_PROFILE, MAX_PLAYER_SAMPLE).encode(o, &p.sample)
+                list_max(NAME_AND_ID, MAX_PLAYER_SAMPLE).encode(o, &p.sample)
             },
             |i| {
                 Ok(StatusPlayers {
                     max: i.read_var_int()?,
                     online: i.read_var_int()?,
-                    sample: list_max(GAME_PROFILE, MAX_PLAYER_SAMPLE).decode(i)?,
+                    sample: list_max(NAME_AND_ID, MAX_PLAYER_SAMPLE).decode(i)?,
                 })
             },
         )

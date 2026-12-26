@@ -1570,8 +1570,8 @@ impl Mobs {
         }
         if land {
             if m.fall > spec.safe_fall {
-                let k = if m.kind == Kind::Reindeer { 0.5 } else { 1.0 };
-                self.wound(w.0, m, Cause::Fall, ((m.fall - spec.safe_fall) * k).ceil());
+                let (d, k) = (m.fall, if m.kind == Kind::Reindeer { 0.5 } else { 1.0 });
+                self.fall_damage(w.0, m, d, k);
             }
             m.fall = 0.0;
         } else if mv.y < 0.0 {
@@ -1579,14 +1579,23 @@ impl Mobs {
         }
         m.on_ground = land;
         m.vel = DVec3::new(m.vel.x * drag, (m.vel.y - gravity) * if m.wet { 0.8 } else { 0.98 }, m.vel.z * drag);
-        // 在树叶里：慢一点，摔不疼
-        if leafy && m.vel.y <= 0.0 && collide::leaves_in(w, &m.bbox()).is_some() {
-            m.vel *= 0.9;
-            m.fall = m.fall.min(1.0);
+        if leafy {
+            let b = m.bbox();
+            crate::entity_inside::run(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m });
         }
         if m.vel.x * m.vel.x + m.vel.z * m.vel.z < 9e-6 {
             (m.vel.x, m.vel.z) = (0.0, 0.0);
         }
+    }
+
+    /// 摔了 `distance` 格，伤害乘 `k`（LivingEntity.causeFallDamage）。
+    pub(crate) fn fall_damage(&mut self, v: &dyn View, m: &mut Mob, distance: f32, k: f32) {
+        self.wound(v, m, Cause::Fall, ((distance - m.kind.spec().safe_fall) * k).ceil());
+    }
+
+    /// 走过的刻数。
+    pub(crate) fn tick_count(&self) -> u64 {
+        self.tick
     }
 
     /// 互相挤开（Entity.push）。

@@ -165,6 +165,8 @@ mod scenario_mousetweaks_config;
 #[cfg(test)]
 mod scenario_mod_commands;
 #[cfg(test)]
+mod scenario_chat_commands;
+#[cfg(test)]
 mod scenario_carryon_command;
 #[cfg(test)]
 mod scenario_commands_terrain_save;
@@ -203,6 +205,8 @@ mod scenario_game_tick_trace;
 #[cfg(test)]
 mod scenario_game_tick;
 #[cfg(test)]
+mod scenario_embedded_server;
+#[cfg(test)]
 mod scenario_menu_actions;
 mod modkeys;
 mod sound;
@@ -210,6 +214,7 @@ use game::inventory;
 mod curio;
 mod warborn;
 mod options;
+mod replica;
 mod paths;
 mod packswap;
 mod packs_view;
@@ -1124,7 +1129,7 @@ impl App {
                 // 下雨、打雷（每两秒劈一下避雷针）。
                 "rain" | "thunder" => {
                     self.lids_scene();
-                    let w = &mut self.camera.game.lv.weather;
+                    let w = &mut self.camera.game.lv.weather; // 摆场景，改权威的那一份
                     w.set(if mode == "rain" { 1 } else { 2 }, 1_000_000);
                     (w.rain, w.thunder, w.wet) = (1.0, w.thundering as u8 as f32, 1.0);
                 }
@@ -1682,7 +1687,7 @@ impl App {
         let ticks_before = self.camera.game.ticks;
         self.camera.game.sim_radius = self.view.min(10);
         {
-            let [rain, thunder] = self.camera.game.lv.weather.levels(self.camera.pt());
+            let [rain, thunder] = self.camera.replica.level.weather.levels(self.camera.pt());
             let t = self.app_start.elapsed().as_secs_f32();
             self.fx.world.wind = [t, 1.0 + rain * 0.5 + thunder * 0.8];
         }
@@ -1872,7 +1877,7 @@ impl App {
                 }
             }
             iewire::emit(&mut entities, &self.camera.game.lv, &mut self.fx.iewire, cam_pos, |x, y, z| st.light_at(x, y, z));
-            weather::emit(&mut entities, &self.camera.game.lv, st, cam_pos, pt);
+            weather::emit(&mut entities, &self.camera.game.lv, &self.camera.replica.level.weather, st, cam_pos, pt);
             let light = |c: glam::IVec3| {
                 let (s, b) = st.light_at(c.x, c.y, c.z);
                 [s as f32 / 15.0, b as f32 / 15.0]
@@ -1883,17 +1888,18 @@ impl App {
             self.fx.cc_audio.frame(&self.fx.sounds, &self.camera.game.lv, cam_pos, dt);
         }
         // 画面用的时刻；太阳、月亮方向在画之前算（光影模块可以让轨迹倾斜；阴影贴图要用）。
-        let now_time = self.camera.game.time.view(self.camera.pt());
+        let now_time = self.camera.replica.level.clock.view(self.camera.pt());
         let mut attrs = vanilla_attrs(now_time, (self.view * 16) as f32, self.lod_reach());
         {
-            let w = &self.camera.game.lv.weather;
+            let w = &self.camera.replica.level.weather;
             let levels = w.levels(self.camera.pt());
             let c = self.streamer.climate(cam_pos.x.floor() as i32, cam_pos.z.floor() as i32);
             // 雨雾：头顶没遮住才有，慢慢变（AtmosphericFogEnvironment.updateRainFogState）
             let to = levels[0] * ((eye_light[0] * 15.0 - 8.0) / 7.0).clamp(0.0, 1.0) * if c.rain { 1.0 } else { 0.5 };
             self.rain_fog += (to - self.rain_fog) * (dt * 4.0).min(1.0);
             weather::tint(&mut attrs, levels, self.rain_fog);
-            if w.flash > 0 {
+            // 闪电还没同步（embedded-server 的 debt.md），直接读权威的那一份
+            if self.camera.game.lv.weather.flash > 0 { // 权威的那一份
                 // 闪电照亮天空
                 for (i, f) in [0.8, 0.8, 1.0].into_iter().enumerate() {
                     attrs[0][i] += (f - attrs[0][i]) * 0.22;
@@ -2179,7 +2185,7 @@ impl App {
             let (s, b) = self.streamer.light_at(v.x.floor() as i32, v.y.floor() as i32, v.z.floor() as i32);
             [b as i32, s as i32]
         };
-        let levels = self.camera.game.lv.weather.levels(pt);
+        let levels = self.camera.replica.level.weather.levels(pt);
         let climate = self.streamer.climate(pos.x.floor() as i32, pos.z.floor() as i32);
         let screen = self.renderer.as_ref().map_or((16, 9), |r| r.extent());
         let height = self.streamer.height();
@@ -4777,7 +4783,7 @@ impl App {
                 // 模组插了层、订阅了层事件时照完整的层顺序画（mod-client-events D6），下面各处不再画这些层
                 let content = modapi::client::ClientContent::of(&hooks);
                 let walk = self.in_world && gui::hudwalk::wanted(content, bus);
-                let sleep = gui::hudwalk::Sleep { in_bed: self.camera.game.sleep.is_some(), timer: self.camera.game.sleep_timer, clock: (game::time::celestial_angle(self.camera.game.time.now()) * 64.0 + 0.5) as usize % 64 };
+                let sleep = gui::hudwalk::Sleep { in_bed: self.camera.game.sleep.is_some(), timer: self.camera.game.sleep_timer, clock: (game::time::celestial_angle(self.camera.replica.level.clock.now()) * 64.0 + 0.5) as usize % 64 };
                 if walk {
                     let first_person = self.camera.camera_type == camera::CameraType::FirstPerson;
                     let scoped = first_person && guns::ui::through_scope(&self.camera.guns);
@@ -4865,7 +4871,7 @@ impl App {
                     }
                     if !spectator && g.page.is_none() && g.screen.is_none() {
                         let top = if self.show_fps { 14.0 } else { 4.0 };
-                        curio::hud(g, &mut cv, &self.camera.game, &mut self.maps, top);
+                        curio::hud(g, &mut cv, &self.camera.game, self.camera.replica.level.clock.now(), &mut self.maps, top);
                     }
                     if !spectator && g.page.is_none() {
                         let view = WorldView(&self.streamer);
@@ -4998,7 +5004,7 @@ impl App {
                 let stats = panel::Stats { fps: self.fps_shown, gpu_ms: self.gpu_shown };
                 let was = self.options.bob_view;
                 let (post, time, pst, bob) = (renderer.post(), &mut self.camera.game.time, &mut self.panel, &mut self.options.bob_view);
-                let out = self.egui_ctx.run_ui(raw, |ui| panel::draw(ui, post, time, &mut self.camera.game.lv.weather, bob, &stats, pst, &paths::presets()));
+                let out = self.egui_ctx.run_ui(raw, |ui| panel::draw(ui, post, time, &mut self.camera.game.lv.weather, bob, &stats, pst, &paths::presets())); // 面板改权威的那一份
                 if was != self.options.bob_view {
                     self.camera.apply_options(&self.options);
                     if !self.automated {
@@ -5341,9 +5347,9 @@ impl App {
         self.tint = tint::ClimateTint::new(&o.terrain);
         (self.streamer, self.lod) = (o.streamer, o.lod);
         // 面板上的倍速换世界不变
-        let speed = self.camera.game.time.speed;
+        let speed = self.camera.game.time.speed; // 权威的那一份
         self.camera = o.camera;
-        (self.camera.game.time.speed, self.camera.game.time.paused) = (speed, self.args.time.is_some());
+        (self.camera.game.time.speed, self.camera.game.time.paused) = (speed, self.args.time.is_some()); // 权威的那一份
         if let Some(g) = self.gui.as_mut() {
             g.chat.clear();
             g.titles = Default::default();
@@ -6066,7 +6072,7 @@ impl App {
         }
         if let guns::ui::Page::Home(h) = &mut p {
             let w = WorldView(&self.streamer);
-            h.frame(&c.game.lv, &|p| sim::Blocks::block(&w, p.x, p.y, p.z), c.game.time.now(), dt, &mut out);
+            h.frame(&c.game.lv, &|p| sim::Blocks::block(&w, p.x, p.y, p.z), c.replica.level.clock.now(), dt, &mut out);
         }
         if let Some(g) = self.gui.as_mut() {
             g.page = Some(p);
