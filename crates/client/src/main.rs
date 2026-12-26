@@ -237,6 +237,8 @@ mod scenario_account_screen;
 mod scenario_player_skin;
 #[cfg(test)]
 mod scenario_multiplayer;
+#[cfg(test)]
+mod scenario_net_id_tables;
 mod modeswitch;
 mod modkeys;
 mod sound;
