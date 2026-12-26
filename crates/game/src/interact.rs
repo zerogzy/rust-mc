@@ -32,6 +32,9 @@ use sim::vitals::{Food, food};
 use world::blocks::reg;
 use world::{AIR, BlockId};
 
+mod dig;
+pub use dig::Dig;
+
 /// 右键走的是哪条路（`ServerPlayerGameMode.useItemOn`、`useItem`）。
 #[derive(Clone, Copy, PartialEq)]
 enum Route {
@@ -228,6 +231,10 @@ pub struct Interact {
     /// 手里的面团拉到哪了、串吃到第几口（写法同 client 的 `gui::PULL`、`gui::BITE`，本地一侧抄过去给画手用）。
     pub pull: u8,
     pub bite: u32,
+    /// 联机玩家的挖掘，自己这边算到哪了。
+    check: dig::Check,
+    /// 挖掘的每一步（[`Interact::record_digs`]）。None = 不记。
+    told: Option<Vec<(Dig, IVec3, IVec3)>>,
 }
 
 /// 动物那边：都有谁、玩家这一刻什么样、正骑着谁。
@@ -271,6 +278,8 @@ impl Default for Interact {
             note: None,
             pull: 0,
             bite: 0,
+            check: Default::default(),
+            told: None,
         }
     }
 }
@@ -353,6 +362,7 @@ impl Interact {
                 self.stop_destroy();
                 return self.out;
             }
+            Action::Dig { act, pos, .. } if *act != Dig::Abort && !border.has_block(*pos) => return self.out,
             Action::UseItemOn { hit } if !border.has_block(hit.pos) => return self.out,
             // 站在外面的生物不能打、不能点（`ServerGamePacketListenerImpl`）
             Action::Attack { entity } | Action::Interact { entity, .. } => {
@@ -383,6 +393,11 @@ impl Interact {
             Action::PlayerAction { action: PlayerAct::AbortDestroyBlock, .. } => {
                 self.mining = None;
                 self.stop_destroy();
+            }
+            Action::Dig { act, pos, face } => {
+                if p.mode != GameMode::Spectator {
+                    self.dig(act, pos, face, p, inv, w, lv);
+                }
             }
             Action::PlayerAction { action: PlayerAct::ReleaseUseItem, .. } => self.use_down = false,
             // 归 `menu` 管
@@ -479,11 +494,8 @@ impl Interact {
 
     /// 一刻的结尾：按着的那格接着挖，执行事件交出的命令。
     pub fn end(&mut self, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level) {
-        if let Some(h) = self.mining.filter(|h| at(w, h.pos) != AIR)
-            && self.continue_destroy(p, inv, w, lv, h)
-        {
-            self.events.push(Event::Swing);
-        }
+        self.check_dig(p, inv, w, lv);
+        self.keep_digging(p, inv, w, lv);
         // 事件交出的玩家命令（挖、放、左右键里触发的）
         crate::bus::drain(p, inv, w, lv, &mut self.note);
         p.vitals.using = self.eating.is_some();
@@ -1373,8 +1385,15 @@ impl Interact {
 
     fn start_destroy(&mut self, p: &Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, h: BlockHit) {
         let pos = h.pos;
+        let fresh = !self.destroying || !self.same_target(inv, pos);
+        if p.mode == GameMode::Creative || fresh {
+            if self.destroying && p.mode != GameMode::Creative {
+                self.tell(Dig::Abort, self.destroy_pos, h.normal);
+            }
+            self.tell(Dig::Start, pos, h.normal);
+        }
         // 只在刚按下、或者换了目标时
-        if !self.destroying || !self.same_target(inv, pos) {
+        if fresh {
             // 左键方块事件：取消了就不开始挖
             let mut ev = sim::hooks::LeftClickBlock { pos, state: at(w, pos), actor: &crate::bus::actor(p, inv), cancel: false };
             if crate::bus::fire::<sim::hooks::LeftClickBlock>(lv, w, &mut ev) {
@@ -1421,6 +1440,7 @@ impl Interact {
             true
         } else if p.mode == GameMode::Creative {
             self.destroy_delay = 5;
+            self.tell(Dig::Start, pos, h.normal);
             self.destroy(p, inv, w, lv, pos);
             true
         } else if self.same_target(inv, pos) {
@@ -1434,6 +1454,7 @@ impl Interact {
             self.destroy_ticks += 1;
             if self.progress >= 1.0 {
                 self.destroying = false;
+                self.tell(Dig::Stop, pos, h.normal);
                 self.destroy(p, inv, w, lv, pos);
                 self.progress = 0.0;
                 self.destroy_ticks = 0;
@@ -1448,6 +1469,7 @@ impl Interact {
 
     fn stop_destroy(&mut self) {
         if self.destroying {
+            self.tell(Dig::Abort, self.destroy_pos, IVec3::NEG_Y);
             self.destroying = false;
             self.progress = 0.0;
             self.events.push(Event::ResetSwap);

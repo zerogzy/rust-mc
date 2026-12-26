@@ -506,6 +506,14 @@ game_packet! {
     }
 }
 
+game_packet! {
+    /// 原版没有：对着方块按使用键之前先说朝向。原版靠前面的移动包，这里移动包走不可靠通道，会丢、会晚到。
+    "rmc:look" ServerboundLook {
+        y_rot: f32 = FLOAT,
+        x_rot: f32 = FLOAT,
+    }
+}
+
 pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
     b.add::<ClientboundPlayerPosition>(ACTION)
         .add::<ClientboundSetHealth>(ACTION)
@@ -534,6 +542,7 @@ pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ServerboundSetCarriedItem>(ACTION)
         .add::<ServerboundUseItemOn>(ACTION)
         .add::<ServerboundUseItem>(ACTION)
+        .add::<ServerboundLook>(ACTION)
 }
 
 pub(super) fn samples() -> Vec<Sample> {
@@ -624,6 +633,7 @@ pub(super) fn samples() -> Vec<Sample> {
         c2s(ServerboundPunch {}),
         c2s(ServerboundPickItemFromBlock { pos: [-30_000_000, -64, 29_999_999], include_data: true }),
         c2s(ServerboundPickItemFromEntity { id: 9, include_data: false }),
+        c2s(ServerboundLook { y_rot: -179.5, x_rot: 90.0 }),
         c2s(ServerboundPlayerAbilities { is_flying: true }),
         c2s(ServerboundPlayerAbilities { is_flying: false }),
         c2s(ServerboundPlayerAction {

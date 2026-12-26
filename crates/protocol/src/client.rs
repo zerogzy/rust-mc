@@ -167,6 +167,11 @@ impl ClientConnection {
         self.handle().send(packet)
     }
 
+    /// 发一个已经包好的，见 [`ConnectionHandle::send_any`]。
+    pub fn send_any(&self, packet: crate::AnyPacket) -> Result<(), SendError> {
+        self.handle().send_any(packet)
+    }
+
     /// 照 NeoForge `ClientPacketDistributor.sendToServer`。
     pub fn send_payload(&self, payloads: impl Into<Payloads>) -> Result<(), SendError> {
         self.handle().send_payload(payloads)

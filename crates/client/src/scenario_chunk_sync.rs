@@ -159,7 +159,7 @@ pub(crate) fn varied(threads: Arc<Mutex<Vec<ThreadId>>>, gate: Arc<RwLock<()>>) 
 
 pub(crate) struct Client {
     name: String,
-    connection: ClientConnection,
+    pub(crate) connection: ClientConnection,
     pub(crate) replica: Replica,
     /// 副本出过的变化，按先后。
     pub(crate) log: Vec<Change>,
@@ -206,8 +206,8 @@ impl Client {
 }
 
 pub(crate) struct Stage {
-    server: Server,
-    game: Game,
+    pub(crate) server: Server,
+    pub(crate) game: Game,
     pub(crate) store: ChunkStore,
     /// 数据那一半加载范围的中心。
     center: Col,
@@ -311,7 +311,7 @@ impl Stage {
     }
 
     /// 等到已经发出去的包客户端都收完了。
-    fn fence(&mut self) {
+    pub(crate) fn fence(&mut self) {
         let start = Instant::now();
         // 栅栏：整列和方块改动走两条通道，各发一个副本不认的包。同一条通道按次序到，数到它就是前面的都收完了
         let before: Vec<u32> = self.clients.iter().map(Client::fences).collect();
