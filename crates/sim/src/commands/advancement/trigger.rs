@@ -509,8 +509,7 @@ fn opt_map<'t>(c: &'t Compound, k: &str) -> R<Option<&'t Compound>> {
 
 #[derive(Default)]
 pub(crate) struct Rewards {
-    /// 引擎没有经验，先记着（`experience` 变更用）。
-    #[allow(dead_code)]
+    /// 给多少点经验。
     pub experience: i32,
     pub loot: Vec<String>,
     pub recipes: Vec<String>,

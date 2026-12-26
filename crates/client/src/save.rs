@@ -616,6 +616,9 @@ struct VitalsData {
     /// 改过的属性。
     #[serde(default, skip_serializing_if = "sim::attribute::SavedAttrs::is_empty")]
     attributes: sim::attribute::SavedAttrs,
+    /// 经验和分数。
+    #[serde(default, skip_serializing_if = "sim::experience::Xp::is_empty")]
+    xp: sim::experience::Xp,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -850,6 +853,7 @@ impl PlayerData {
                     effect_flags: v.flags.iter().filter(|x| v.has(x.0)).map(|(e, f)| (e.name().into(), f.visible, f.show_icon)).collect(),
                     dead: v.dead.clone(),
                     attributes: v.attrs.save(),
+                    xp: p.xp.clone(),
                 }
             }),
             attachments: p.attachments.save(),
@@ -869,6 +873,7 @@ impl PlayerData {
         let Some(d) = &self.vitals else { return };
         let effect = sim::vitals::Effect::parse;
         p.fall_distance = d.fall;
+        p.xp = d.xp.clone();
         p.vitals = sim::vitals::Vitals {
             health: d.health,
             absorption: d.absorption,

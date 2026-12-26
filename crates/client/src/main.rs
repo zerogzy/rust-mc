@@ -216,11 +216,15 @@ mod scenario_menu_actions_trace;
 #[cfg(test)]
 mod scenario_game_tick_trace;
 #[cfg(test)]
+mod scenario_entity_sync_trace;
+#[cfg(test)]
 mod scenario_game_mods_trace;
 #[cfg(test)]
 mod scenario_game_tick;
 #[cfg(test)]
 mod scenario_embedded_server;
+#[cfg(test)]
+mod scenario_entity_sync;
 #[cfg(test)]
 mod scenario_net_commands;
 #[cfg(test)]
@@ -233,6 +237,8 @@ mod scenario_effortless;
 mod scenario_menu_actions;
 #[cfg(test)]
 mod scenario_account_screen;
+#[cfg(test)]
+mod scenario_player_experience;
 #[cfg(test)]
 mod scenario_player_skin;
 #[cfg(test)]
@@ -292,6 +298,9 @@ mod scenario_camera_controller;
 mod guns;
 mod effortless;
 mod chat_commands;
+mod dialogs;
+#[cfg(test)]
+mod scenario_dialog;
 mod backpack;
 mod iedyn;
 mod mekdyn;
@@ -1804,6 +1813,7 @@ impl App {
             }
         }
         self.eff_out();
+        self.dialogs(self.gui.as_ref().is_some_and(|g| g.sidebar.0 != self.camera.game.ticks));
         if let Some(g) = self.gui.as_mut() {
             let lv = &self.camera.game.lv.packs;
             let mut packs = gui::PACKS.write().unwrap();
@@ -1819,7 +1829,10 @@ impl App {
         self.chat_frame();
         if let Some(g) = self.gui.as_mut() {
             if g.sidebar.0 != self.camera.game.ticks {
-                g.sidebar = (self.camera.game.ticks, self.camera.game.cmd.engine.sidebar());
+                let game = &self.camera.game;
+                g.sidebar = (game.ticks, game.cmd.engine.sidebar());
+                g.bars.set(game.cmd.engine.boss_bars());
+                g.bars.points = game.cmd.engine.waypoints(&game.lv, &game.player, &game.mobs, game.ride);
             }
             g.toasts.add(self.camera.game.cmd.engine.take_toasts());
             for s in g.toasts.update() {
@@ -1899,6 +1912,7 @@ impl App {
         if let Some(g) = self.gui.as_mut() {
             for _ in ticks_before..self.camera.game.ticks {
                 g.tick(self.camera.game.inv.selected_stack());
+                g.bars.recent.tick(&self.camera.game.player);
                 if let Some((volume, pitch)) = g.meters.tick(&self.camera.game.player) {
                     self.fx.sounds.play(options::SND_PLAYER, "ui.hud.bubble_pop", None, volume, pitch);
                 }
@@ -1939,7 +1953,7 @@ impl App {
             let target = glam::DVec3::new(pp.x, pp.y + p.eye_height_target() as f64 / 2.0, pp.z);
             let q = glam::Quat::from_euler(glam::EulerRot::YXZ, std::f32::consts::PI - p.y_rot.to_radians(), -p.x_rot.to_radians(), 0.0);
             let st = &self.streamer;
-            self.fx.world.emit(&self.camera.game.drops.list, &mut entities, cam_pos, pt, q, target, |x, y, z| st.light_at(x, y, z));
+            self.fx.world.emit(self.camera.replica.entities.drops(), &mut entities, cam_pos, pt, q, target, |x, y, z| st.light_at(x, y, z));
             if let Some(g) = self.gui.as_mut() {
                 let view = WorldView(st);
                 live::emit(&mut entities, &self.camera.game.lv, &self.fx.lids, &self.fx.home, g, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, self.camera.game.seat.map(|s| {
@@ -1966,7 +1980,7 @@ impl App {
                 if [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand].iter().flatten().any(|s| s.name() == "auto_lubricator") {
                     iedyn::lube_ghosts(&mut entities, &self.camera.game.lv, &|q: glam::IVec3| sim::Blocks::block(&view, q.x, q.y, q.z), cam_pos, pp.floor().as_ivec3());
                 }
-                let scene = things::Scene { cam: cam_pos, forward: camera.view.transpose().transform_vector3(glam::Vec3::NEG_Z), pt, lv: &self.camera.game.lv, mobs: &self.camera.game.mobs, player: p, first_person: first_person && !body,
+                let scene = things::Scene { cam: cam_pos, forward: camera.view.transpose().transform_vector3(glam::Vec3::NEG_Z), pt, lv: &self.camera.game.lv, entities: &self.camera.replica.entities, player: p, first_person: first_person && !body,
                     turn: glam::Quat::from_mat4(&camera.view).conjugate(), aimed: self.camera.interact.mob(), held: [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand].map(|s| s.map(|s| s.name())), home: self.camera.game.home() };
             scene.emit(&mut entities, g, &mut self.maps, |x, y, z| st.light_at(x, y, z));
                 if interact::wrench(&self.camera.game.inv) && !self.hide_gui {
@@ -2114,13 +2128,13 @@ impl App {
         let hit = self.camera.frame_hit(&WorldView(&self.streamer)).filter(|_| !self.hide_gui);
         let (view, pt, day) = (WorldView(&self.streamer), self.camera.pt(), now_time.rem_euclid(24000.0));
         let st = &self.streamer;
-        mobs::shots(&mut entities, &self.camera.game.mobs.shots, cam_pos, glam::Quat::from_mat4(&camera.view).conjugate(), pt, |x, y, z| st.light_at(x, y, z));
+        mobs::shots(&mut entities, self.camera.replica.entities.shots(), cam_pos, glam::Quat::from_mat4(&camera.view).conjugate(), pt, |x, y, z| st.light_at(x, y, z));
         let night = (13000.0..23000.0).contains(&day);
         let hens = mobs::caged(&self.camera.game.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos);
         let clock = (self.camera.game.ticks % 72_000) as f32 + pt;
         let held = std::mem::take(&mut entities.beasts);
         let unseen = self.camera.unseen();
-        let herd =self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.game.mobs.list.iter().filter(|m| unseen != Some(sim::commands::EntityId::Mob(m.id))).chain(&hens), &held, cam_pos, &camera, aspect, pt, night, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
+        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.replica.entities.mobs().iter().filter(|m| unseen != Some(sim::commands::EntityId::Mob(m.id))).chain(&hens), &held, cam_pos, &camera, aspect, pt, night, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
         drop(view);
         // 沉浸工程画在世界里的提示（旋转台箭头、传送带象限、栈道叉）
         let ie_world = hit.map(|h| {
@@ -2153,7 +2167,7 @@ impl App {
                 if p.on_ground && p.mode != GameMode::Spectator {
                     self.tread.press(cam_pos, p.pos_at(pt as f64), 0.3);
                 }
-                for m in self.camera.game.mobs.list.iter().filter(|m| m.on_ground) {
+                for m in self.camera.replica.entities.mobs().iter().filter(|m| m.on_ground) {
                     self.tread.press(cam_pos, m.old.lerp(m.pos, pt as f64), m.width() as f32 / 2.0);
                 }
                 self.tread.update(dt)
@@ -2350,7 +2364,7 @@ impl App {
             ..Default::default()
         };
         let inv = &self.camera.game.inv;
-        let hands = [inv.selected_stack(), inv.offhand].map(|h| h.map(|h| (h.name(), world::reg().state(h.id).light as i32)));
+        let hands = [inv.selected_stack(), inv.offhand].map(|h| h.map(|h| (h.name(), shaderpacks::light_of(h.id))));
         s.held = self.packs.held.values(hands);
         shaderpacks::clock(&mut s);
         s
@@ -2942,7 +2956,7 @@ impl App {
                     }
                 }
             }
-            for it in &self.camera.game.drops.list {
+            for it in &self.camera.game.drops.list { // 权威的那一份：测试视图查掉在哪
                 println!("窗户试玩 掉落 {} ×{} 在 ({:.1},{:.1},{:.1})", r.full_id(it.stack.id), it.stack.count, it.pos.x, it.pos.y, it.pos.z);
             }
             println!("窗户试玩 做完 {} 步（共 {} 步），模式 {:?}，出错 {} 处（方块只写和默认值不同的属性）", p.at, p.script.len(), self.camera.game.player.mode, p.errors);
@@ -4871,6 +4885,7 @@ impl App {
         let bus = modapi::client::event::ClientBus::of(&hooks);
         let modal = self.ui.modal();
         let mut scene = self.in_world.then(|| self.world_frame(el, now, dt));
+        self.post_effects();
         self.page_frame(dt as f64);
         if let (Some((input, _)), Some(g), Some(r)) = (scene.as_mut(), self.gui.as_mut(), self.renderer.as_ref()) {
             // 改枪、打印机界面里立体的枪，标枪的瞄准画面
@@ -4897,6 +4912,14 @@ impl App {
             return;
         }
         let modes_key = self.modes_key_name();
+        if let (Some((input, _)), Some(g)) = (scene.as_ref(), self.gui.as_mut()) {
+            let (c, p) = (&self.camera, &self.camera.game.player);
+            // 正面的第三人称视角转过身来看（`Camera.setup`）
+            let (yaw, pitch) = if c.camera_type == camera::CameraType::ThirdFront { (p.y_rot + 180.0, -p.x_rot) } else { (p.y_rot, p.x_rot) };
+            let cam = &input.camera;
+            let eye = gui::bars::Eye { pos: cam.block.as_dvec3() + cam.frac.as_dvec3(), yaw, pitch, fov: cam.fov_y.to_degrees(), body: p.pos };
+            g.bars.track(&c.game.mobs, eye, c.pt() as f64);
+        }
         let gui_draw = match self.gui.as_mut() {
             Some(g) => {
                 let mut map_tiles = Vec::new();
@@ -4986,6 +5009,8 @@ impl App {
                         }
                     }
                     if !walk && !matches!(g.page, Some(guns::ui::Page::Parts(_))) {
+                        g.contextual(&mut cv, p);
+                        g.hud_boss_bars(&mut cv);
                         g.hud_sidebar(&mut cv);
                         g.hud(&mut cv, &self.camera.game.inv, creative, spectator, self.camera.pt());
                         g.hud_titles(&mut cv, self.camera.pt());
@@ -5500,6 +5525,7 @@ impl App {
             g.titles = Default::default();
             g.sidebar = Default::default();
             g.toasts.clear();
+            g.bars = Default::default();
             self.camera.game.cmd.words = g.words();
         }
         self.flicker.1 = i64::MIN;
@@ -5589,7 +5615,9 @@ impl App {
 
     /// 打开暂停菜单。
     fn pause(&mut self) {
-        self.menu = Some(Menu::pause());
+        let mut m = Menu::pause();
+        m.library = self.camera.game.cmd.engine.dialogs().clone();
+        self.menu = Some(m);
         self.fx.sounds.end_loops();
         self.camera.release_all();
         self.set_grab(false);
@@ -5755,47 +5783,63 @@ impl App {
                     m.key_up(g, o, code);
                 }
             }
-            WindowEvent::Ime(winit::event::Ime::Commit(t)) => m.ime(t),
+            WindowEvent::Ime(winit::event::Ime::Commit(t)) => {
+                if !m.ime_area(g, t) {
+                    m.ime(t);
+                }
+            }
             WindowEvent::Ime(winit::event::Ime::Preedit(t, _)) => m.preedit(t),
             WindowEvent::Ime(_) => {}
             WindowEvent::DroppedFile(p) => m.drop_file(g, p.clone()),
             _ => return false,
         }
-        for c in std::mem::take(&mut m.cmds) {
-            match c {
-                Cmd::Click => self.fx.sounds.click(),
-                Cmd::Resume => {
-                    self.menu = None;
-                    self.set_grab(true);
-                    self.hold_pressed();
-                }
-                Cmd::QuitToTitle => self.close_world(),
-                Cmd::Quit => el.exit(),
-                Cmd::ShaderPanel => {
-                    self.menu = None;
-                    self.panel_open = true;
-                }
-                Cmd::Open { dir, new } => self.open_world(&dir, new),
-                Cmd::Changed(o) => self.apply_option(o),
-                Cmd::Save => self.save_options(),
-                Cmd::Language => {
-                    if let Some(g) = self.gui.as_mut() {
-                        g.load_lang(&self.options.language);
-                    }
-                }
-                Cmd::PackOptions { edits, reset } => self.packs.apply_options(&edits, reset),
-                Cmd::World(edits) => edits.apply(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)),
-                Cmd::GameRules(entries) => drop(self.camera.game.act(::game::Action::SetGameRules { entries }, &mut WorldEdit(&mut self.streamer, &self.lod))),
-                Cmd::ResourcePacks(chosen) => self.choose_packs(&chosen),
-                Cmd::Copy(t) => {
-                    if let Some(s) = self.egui_state.as_mut().filter(|_| !t.is_empty()) {
-                        s.set_clipboard_text(t);
-                    }
-                }
+        // 办一件事可能又添上几件
+        while let Some(m) = self.menu.as_mut().filter(|m| !m.cmds.is_empty()) {
+            for c in std::mem::take(&mut m.cmds) {
+                self.menu_cmd(el, c);
             }
         }
         self.update_cursor();
         true
+    }
+
+    fn menu_cmd(&mut self, el: &ActiveEventLoop, c: Cmd) {
+        match c {
+            Cmd::Click => self.fx.sounds.click(),
+            Cmd::Resume => self.close_menu(),
+            Cmd::Check { line, after } => {
+                let why = self.camera.game.check_command(&line);
+                if let Some(m) = self.menu.as_mut() {
+                    m.command_checked(line, after, why);
+                }
+            }
+            Cmd::Run(line) => self.say_line(&format!("/{line}")),
+            Cmd::Suggest(text) => self.open_chat(&text),
+            Cmd::OpenUrl(url) => gui::menu::open_url(&url),
+            Cmd::QuitToTitle => self.close_world(),
+            Cmd::Quit => el.exit(),
+            Cmd::ShaderPanel => {
+                self.menu = None;
+                self.panel_open = true;
+            }
+            Cmd::Open { dir, new } => self.open_world(&dir, new),
+            Cmd::Changed(o) => self.apply_option(o),
+            Cmd::Save => self.save_options(),
+            Cmd::Language => {
+                if let Some(g) = self.gui.as_mut() {
+                    g.load_lang(&self.options.language);
+                }
+            }
+            Cmd::PackOptions { edits, reset } => self.packs.apply_options(&edits, reset),
+            Cmd::World(edits) => edits.apply(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)),
+            Cmd::GameRules(entries) => drop(self.camera.game.act(::game::Action::SetGameRules { entries }, &mut WorldEdit(&mut self.streamer, &self.lod))),
+            Cmd::ResourcePacks(chosen) => self.choose_packs(&chosen),
+            Cmd::Copy(t) => {
+                if let Some(s) = self.egui_state.as_mut().filter(|_| !t.is_empty()) {
+                    s.set_clipboard_text(t);
+                }
+            }
+        }
     }
 
     /// 指针样子和输入法开关（打字时才开，不然中文输入法会吃掉 WASD）。
@@ -5888,13 +5932,11 @@ impl App {
         let playing = self.camera.game.player.mode != GameMode::Spectator;
         match a {
             Act::Inventory => self.open_inventory(),
-            Act::Chat | Act::Command => {
-                let Some(g) = self.gui.as_mut() else { return };
-                let c = &self.camera;
-                g.chat.start(if a == Act::Command { "/" } else { "" }, &|b| commands::hints(b, c));
-                self.camera.release_all();
-                self.set_grab(false);
-                self.update_cursor();
+            Act::Chat | Act::Command => self.open_chat(if a == Act::Command { "/" } else { "" }),
+            Act::QuickActions => {
+                if let Some(d) = self.camera.game.cmd.engine.dialogs().quick_actions() {
+                    self.show_dialog(d);
+                }
             }
             Act::PackOpen => {
                 if let Some(w) = backpack::first(&self.camera.game.inv) {
@@ -6443,8 +6485,9 @@ impl App {
         }
         self.set_grab(false);
         self.center_mouse();
+        let score = self.camera.game.player.xp.score;
         if let Some(g) = self.gui.as_mut() {
-            g.death = Some(gui::death::Death::new(text));
+            g.death = Some(gui::death::Death::new(text, score));
         }
     }
 
