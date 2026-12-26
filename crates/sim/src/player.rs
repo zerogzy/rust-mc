@@ -207,6 +207,9 @@ pub struct Player {
     /// 翅膀张开的角度 (x, y, z) 和上一刻的。
     pub wing: glam::Vec3,
     pub wing_o: glam::Vec3,
+    /// 披风跟到哪了（`ClientAvatarState` 的 `xCloak` 等）。
+    pub cloak: DVec3,
+    pub cloak_o: DVec3,
     /// 最后爬过的东西（死亡消息用），落地清掉。
     pub(crate) climbed: Option<&'static str>,
     /// 模组的扩展（parcool-mod design.md D1）。
@@ -314,6 +317,8 @@ impl Player {
             gliding: 0,
             wing: WING_REST,
             wing_o: WING_REST,
+            cloak: DVec3::ZERO,
+            cloak_o: DVec3::ZERO,
             swimming: false,
             water_vision: 0,
             first_tick: true,
@@ -653,6 +658,7 @@ impl Player {
         // Entity.baseTick / ClientAvatarState.tick
         self.old_pos = self.pos;
         self.walk_dist_o = self.walk_dist;
+        self.move_cloak();
         self.y_body_rot_o = self.y_body_rot;
         self.y_head_rot_o = self.y_head_rot;
         self.tick_count += 1;
@@ -694,6 +700,7 @@ impl Player {
 
     /// 骑着动物的一刻：位置由坐骑定，自己不走（代替 tick）。
     pub fn ride(&mut self, w: &impl Blocks, pos: DVec3) {
+        self.move_cloak();
         (self.old_pos, self.pos, self.delta) = (self.pos, pos, DVec3::ZERO);
         (self.walk_dist_o, self.bob_o) = (self.walk_dist, self.bob);
         (self.y_body_rot_o, self.y_head_rot_o) = (self.y_body_rot, self.y_head_rot);
@@ -712,6 +719,20 @@ impl Player {
         self.gliding = 0;
         self.move_wings();
         self.smooth_view();
+    }
+
+    /// ClientAvatarState.moveCloak：每刻跟上 1/4；差得太远（传送）直接跳过去，三个轴各管各的。
+    fn move_cloak(&mut self) {
+        self.cloak_o = self.cloak;
+        for i in 0..3 {
+            let d = self.pos[i] - self.cloak[i];
+            if d.abs() > 10.0 {
+                self.cloak[i] = self.pos[i];
+                self.cloak_o[i] = self.pos[i];
+            } else {
+                self.cloak[i] += d * 0.25;
+            }
+        }
     }
 
     /// ElytraAnimationState.tick：翅膀往目标角度靠。
@@ -1565,6 +1586,15 @@ impl Player {
     pub fn backwards_walk_dist_at(&self, pt: f32) -> f32 {
         let wda = self.walk_dist - self.walk_dist_o;
         -(self.walk_dist + wda * pt)
+    }
+
+    /// ClientAvatarState.getInterpolatedWalkDistance。
+    pub fn walk_dist_at(&self, pt: f32) -> f32 {
+        self.walk_dist_o + (self.walk_dist - self.walk_dist_o) * pt
+    }
+
+    pub fn cloak_at(&self, pt: f32) -> DVec3 {
+        self.cloak_o.lerp(self.cloak, pt as f64)
     }
 
     pub fn swim_amount_at(&self, pt: f32) -> f32 {

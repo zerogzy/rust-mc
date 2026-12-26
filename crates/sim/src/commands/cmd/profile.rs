@@ -4,13 +4,12 @@
 use super::Res;
 use crate::commands::args::Ty;
 use crate::commands::component::color;
-use crate::commands::entities::{offline_uuid, uuid_text};
+use crate::commands::entities::uuid_text;
 use crate::commands::entity::EntityId;
 use crate::commands::err;
 use crate::commands::exec::Ctx;
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
-use crate::hooks::command::PLAYER_NAME;
 
 pub fn node() -> Node {
     lit("fetchprofile")
@@ -40,7 +39,7 @@ fn by_entity(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     if e != EntityId::Player {
         return Err(err("commands.fetchprofile.no_profile", &[&name]));
     }
-    let head = format!("[{PLAYER_NAME} {}]", uuid_text(offline_uuid(PLAYER_NAME)));
+    let head = format!("[{} {}]", c.cmds.me.name, uuid_text(c.cmds.me.uuid));
     let parts = ["copy_component", "give_item", "summon_mannequin", "copy_text"].map(|k| format!("[{}]", c.host.translate(&format!("commands.fetchprofile.{k}"), if k == "copy_text" { std::slice::from_ref(&head) } else { &[] })));
     c.success(s, "commands.fetchprofile.entity.success", &[&name, &parts.join(" ")]);
     Ok(1)

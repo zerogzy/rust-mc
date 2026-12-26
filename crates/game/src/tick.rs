@@ -308,7 +308,7 @@ impl Game {
         }
         let looks = (!looks.is_empty() || lv.cc.is_some()).then_some(looks);
         let list = lv.tick_world(&crate::access::Sight(&*w), &[p.pos.floor().as_ivec3()], self.sim_radius);
-        crate::cc_jobs::run(lv, p, &self.mobs);
+        crate::cc_jobs::run(lv, p, &self.cmd.me.name, &self.mobs);
         if !list.is_empty() {
             w.apply(&list);
         }
