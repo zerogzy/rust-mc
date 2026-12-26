@@ -17,7 +17,9 @@ pub const SND_PLAYER: usize = 7;
 pub const SND_AMBIENT: usize = 8;
 pub const SND_UI: usize = 10;
 /// 皮肤外层（PlayerModelPart，披风没有）。
-pub const MODEL_PARTS: [&str; 6] = ["jacket", "left_sleeve", "right_sleeve", "left_pants_leg", "right_pants_leg", "hat"];
+pub const MODEL_PARTS: [&str; 7] = ["jacket", "left_sleeve", "right_sleeve", "left_pants_leg", "right_pants_leg", "hat", "cape"];
+/// `cape` 在 [`MODEL_PARTS`] 里的下标。
+pub const CAPE: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Bind {
@@ -378,6 +380,12 @@ pub struct Options {
     pub sound_device: Option<String>,
     /// `run/shaderpacks/` 里的哪个，没有就是关。
     pub shader_pack: Option<String>,
+    /// 选中的资源包，照原版 `options.txt`：编号，最下面的在最前，`vanilla` 是官方资源。空的就是一个也没选。
+    #[serde(rename = "resourcePacks")]
+    pub resource_packs: Vec<String>,
+    /// 里面不兼容、玩家点过"是"的。
+    #[serde(rename = "incompatibleResourcePacks")]
+    pub incompatible_resource_packs: Vec<String>,
     /// 0 默认 1 频繁 2 持续。
     pub music_frequency: u8,
     pub toggle_sneak: bool,
@@ -431,6 +439,8 @@ impl Default for Options {
             volumes: BTreeMap::new(),
             sound_device: None,
             shader_pack: None,
+            resource_packs: Vec::new(),
+            incompatible_resource_packs: Vec::new(),
             music_frequency: 0,
             toggle_sneak: false,
             toggle_sprint: false,
