@@ -163,7 +163,7 @@ impl Seen {
         }
         self.hurt_time = v.hurt_time;
         if self.knocks.is_some_and(|n| n != p.knocks) {
-            let _ = to.send(ClientboundPlayerMotion { movement: p.delta.to_array() });
+            let _ = to.send(ClientboundPlayerMotion { movement: p.knock.to_array() });
         }
         self.knocks = Some(p.knocks);
         let before = self.dead.replace(dead);
