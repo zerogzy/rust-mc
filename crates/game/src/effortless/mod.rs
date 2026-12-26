@@ -1,9 +1,12 @@
 //! 轻松建造（Effortless Building 3.x）归权威一侧的部分：形状、图案、一批格子怎么做、撤销记的东西（openspec 变更 game-mods D4）。
 //! 选点、预览、提示和界面在 `client/src/effortless`。来源和许可证见那边的文件头。
 
+mod act;
 pub mod build;
 pub mod pattern;
 pub mod shape;
+
+pub use act::{Build, Built, History, Plan, bounds};
 
 use glam::{DVec3, IVec3};
 use pattern::{Op, What};

@@ -104,6 +104,10 @@ pub struct Game {
     pub shows: Vec<crate::Show>,
     /// 飞着的火箭、枪瞄没瞄着（openspec 变更 game-mods）。不存档。
     pub arms: crate::guns::Arms,
+    /// 成片放置的撤销、重做（openspec 变更 game-mods D4）。不存档。
+    pub builds: crate::effortless::History,
+    /// 刚做的一批成片放置的结果，等本地一侧取走；None = 没让做，或者没有可撤的。
+    pub built: Option<crate::effortless::Built>,
     /// 枪能不能放腰带，见 [`crate::curio::gun_fits`]。
     pub guns: crate::menu::GunFits,
     /// 身上的护甲（openspec 变更 game-tick D5）。
@@ -160,6 +164,8 @@ impl Game {
             who: String::new(),
             shows: Vec::new(),
             arms: Default::default(),
+            builds: Default::default(),
+            built: None,
             guns: |_| None,
             gear: Default::default(),
             charge: 0,

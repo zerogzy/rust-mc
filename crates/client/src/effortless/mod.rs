@@ -14,8 +14,8 @@ pub mod wheel;
 
 use crate::inventory::Inventory;
 use glam::{DVec3, IVec3};
-pub use ::game::effortless::{Batch, Done, HISTORY, MAX_REACH, MAX_VOLUME, Res, Snapshot, State, Strategy, Transform, build, pattern, shape};
-use pattern::{Op, Pattern, What};
+pub use ::game::effortless::{Batch, Build, Built, Done, MAX_REACH, MAX_VOLUME, Plan, Snapshot, State, Strategy, Transform, bounds, build, pattern, shape};
+use pattern::Pattern;
 use serde::{Deserialize, Serialize};
 pub use shape::MODES;
 use shape::{Eye, Features, First, Hit, Mode, Traced};
@@ -165,8 +165,6 @@ pub struct Eff {
     pub snapshot: Snapshot,
     /// Context.Extras.seed：每刻换一个（预览里的随机每刻都变，和原版一样）。
     seed: i64,
-    undo: Vec<Batch>,
-    redo: Vec<Batch>,
     pub preview: Preview,
     pub tips: Vec<Tip>,
     pub out: Vec<Out>,
@@ -189,13 +187,18 @@ pub enum Click {
     Use,
 }
 
+/// 一下点击怎么处理了。
+pub enum Took {
+    /// 不要，还给平常的左右键。
+    No,
+    Yes,
+    /// 点够了：提示框的编号、要做的一批。
+    Build(u64, Box<Build>),
+}
+
 /// 手里那叠是不是方块物品（ItemStack.isBlock）。
 fn is_block(inv: &Inventory) -> bool {
     inv.selected_stack().is_some_and(|s| reg().as_block(s.id).is_some())
-}
-
-fn bounds(hits: &[Hit]) -> (IVec3, IVec3) {
-    build::span(hits.iter().map(|h| h.pos)).unwrap_or_default()
 }
 
 /// 剪贴板挪一下的方向（Effortless 的 moveLeft/Right/Forward/Backward/Up/Down：按玩家朝向）。
@@ -262,18 +265,12 @@ impl Eff {
     }
 
     fn who(&self, cfg: &Config, p: &Player, shift: bool) -> build::Who {
-        build::Who {
-            creative: p.mode == GameMode::Creative,
-            spectator: p.mode == GameMode::Spectator,
-            reserved: cfg.reserved,
-            strategy: self.strategy,
-            yaw: p.y_rot,
-            pitch: p.x_rot,
-            shift,
-            bbox: p.bbox(),
-            eye: Self::eye(p).eye,
-            hungry: p.can_eat(false),
-        }
+        build::Who::of(p, self.strategy, cfg.reserved, shift)
+    }
+
+    /// 照现在的设置，对着这几下点击要做什么。
+    fn plan<'a>(&'a self, state: State, hits: &'a [Hit], cfg: &Config) -> Plan<'a> {
+        Plan { state, mode: self.mode, features: cfg.features(self.mode), hits, pattern: &self.pattern, snapshot: &self.snapshot, seed: self.seed }
     }
 
     /// Context.trace：下一下会点在哪。
@@ -306,20 +303,6 @@ impl Eff {
         shape::trace(self.mode, &cfg.features(self.mode), index, &eye, &first, &self.hits)
     }
 
-    /// 体积：点过的格子外框（或者剪贴板）× 图案倍数。
-    fn volume(&self, state: State, hits: &[Hit]) -> i64 {
-        let base = if state == State::Paste {
-            self.snapshot.volume()
-        } else if hits.is_empty() {
-            0
-        } else {
-            let (lo, hi) = bounds(hits);
-            let s = hi - lo + 1;
-            s.x as i64 * s.y as i64 * s.z as i64
-        };
-        (base as f64 * self.pattern.multiplier() as f64) as i64
-    }
-
     /// 没在建时按手里的东西猜要做什么（getContextTraced）。
     fn guess(&self, inv: &Inventory) -> State {
         if self.state != State::Idle {
@@ -334,35 +317,6 @@ impl Eff {
         } else {
             State::Interact
         }
-    }
-
-    /// 收集要做的格子（collectInteractions + BatchBuildSession.create）。
-    fn ops(&self, state: State, hits: &[Hit], cfg: &Config, inv: &Inventory, who: &build::Who, e: &mut Edits) -> Vec<Op> {
-        let Some(h0) = hits.first().copied() else { return Vec::new() };
-        let at = |pos: IVec3, what: What| Op { pos, face: h0.face, at: h0.point + (pos - h0.pos).as_dvec3(), inside: h0.inside, what };
-        let base: Vec<Op> = match state {
-            State::Idle => Vec::new(),
-            State::Paste => self.snapshot.ids.iter().map(|&(rel, id)| at(h0.pos + rel, What::Update(Some(id)))).collect(),
-            _ => {
-                let pts: Vec<IVec3> = hits.iter().map(|h| h.pos).collect();
-                let what = match state {
-                    State::Break | State::Place => What::Update(Some(world::AIR)),
-                    State::Interact => What::Interact,
-                    _ => What::Copy,
-                };
-                shape::collect(self.mode, &cfg.features(self.mode), &pts).list.into_iter().map(|p| at(p, what)).collect()
-            }
-        };
-        let b = pattern::Build {
-            base: &base,
-            placing: state == State::Place,
-            hand: inv.selected_stack().map(|s| s.id),
-            seed: self.seed,
-            survival: !who.creative,
-        };
-        let bbox = who.bbox;
-        // 点了第一下以后手里可能换成了不是方块的东西：这几格放不出来
-        pattern::apply(&self.pattern, &b, inv, &mut |item, op| reg().as_block(item).and_then(|_| e.placement_state(item, who.use_at(op), &bbox)))
     }
 
     /// 提示框的内容（showSummaryTooltip）。
@@ -464,7 +418,7 @@ impl Eff {
             hits.push(h);
         }
         let missing = traced == Traced::Miss;
-        let volume = self.volume(state, &hits);
+        let volume = self.plan(state, &hits, cfg).volume();
         let who = self.who(cfg, p, shift);
         self.preview = Preview { bounds: (!hits.is_empty()).then(|| bounds(&hits)), hits: hits.iter().map(|h| h.pos).collect(), ..Default::default() };
         if hits.is_empty() || volume > cfg.max_render {
@@ -472,7 +426,7 @@ impl Eff {
             let body = self.tip_body(cfg, None);
             self.show_tip(0, 0, body, false);
         } else {
-            let ops = self.ops(state, &hits, cfg, inv, &who, e);
+            let ops = self.plan(state, &hits, cfg).ops(inv, &who, e);
             let mut copy = inv.clone();
             let (done, _) = build::run(&ops, &who, &mut copy, e, false);
             let batch = Batch { state, mode: self.mode, done };
@@ -506,13 +460,13 @@ impl Eff {
         }
     }
 
-    /// 点了一下（onPlayerInteract）。返回 true = 吃掉了这一下（不交给原来的挖 / 放）。`e` 会写回世界。
-    pub fn click(&mut self, c: Click, cfg: &Config, p: &Player, inv: &mut Inventory, shift: bool, e: &mut Edits) -> bool {
+    /// 点了一下（onPlayerInteract）。点够了的返回要交给权威一侧做的那一批（BuildSession.commit），做完用 [`Self::built`] 收结果。`e` 只看不写。
+    pub fn click(&mut self, c: Click, cfg: &Config, p: &Player, inv: &Inventory, shift: bool, e: &mut Edits) -> Took {
         if !self.active(cfg) || p.mode == GameMode::Spectator {
-            return false;
+            return Took::No;
         }
         if self.cooldown > 0 {
-            return true;
+            return Took::Yes;
         }
         self.cooldown = 1;
         let state = match c {
@@ -527,7 +481,7 @@ impl Eff {
         let h = match traced {
             Traced::None => {
                 self.reset();
-                return true;
+                return Took::Yes;
             }
             Traced::Miss => {
                 let eye = Self::eye(p);
@@ -535,51 +489,59 @@ impl Eff {
                 let d = if far < 0.0 { "∞".to_string() } else { format!("{far:.0}") };
                 self.chat(Line::tr("effortless.message.building.client.cannot_reach_target", 0xFFFFFF).push(Line::raw(format!(" ({d}/{MAX_REACH:.0})"), 0xFF5555)));
                 self.reset();
-                return true;
+                return Took::Yes;
             }
             Traced::Hit(h) => h,
         };
         if self.building() && state != self.state {
             self.chat(Line::tr(&format!("effortless.message.building.client.{}", canceled(self.state)), 0xFFFFFF));
             self.reset();
-            return true;
+            return Took::Yes;
         }
         if !self.building() && state == State::Copy && c == Click::Attack && !self.snapshot.is_empty() {
             self.chat(Line::tr("effortless.message.building.client.structure_pasting_canceled", 0xFFFFFF));
             self.snapshot = Snapshot::default();
             self.reset();
-            return true;
+            return Took::Yes;
         }
         let mut hits = self.hits.clone();
         hits.push(h);
-        let volume = self.volume(state, &hits);
+        let volume = self.plan(state, &hits, cfg).volume();
         if volume > MAX_VOLUME {
             self.chat(
                 Line::tr(&format!("effortless.message.building.client.{}", too_large(state)), 0xFFFFFF)
                     .push(Line::raw(format!(" ({volume}/{MAX_VOLUME})"), 0xFF5555)),
             );
             self.reset();
-            return true;
+            return Took::Yes;
         }
         self.state = state;
         self.hits = hits;
         let fulfilled = state == State::Paste && self.hits.len() == 1 || self.hits.len() >= self.mode.clicks();
-        if fulfilled {
-            self.commit(state, cfg, p, inv, shift, e);
+        if !fulfilled {
+            return Took::Yes;
         }
-        true
+        let (id, hits) = (self.ctx_id, std::mem::take(&mut self.hits));
+        self.reset();
+        Took::Build(id, Box::new(Build {
+            state,
+            mode: self.mode,
+            features: cfg.features(self.mode),
+            hits,
+            pattern: self.pattern.clone(),
+            // 只有粘贴用得着，别的不带
+            snapshot: if state == State::Paste { self.snapshot.clone() } else { Snapshot::default() },
+            seed: self.seed,
+            strategy: self.strategy,
+            reserved: cfg.reserved,
+            shift,
+        }))
     }
 
-    /// 点够了：真做（BuildSession.commit）。
-    fn commit(&mut self, state: State, cfg: &Config, p: &Player, inv: &mut Inventory, shift: bool, e: &mut Edits) {
-        let hits = std::mem::take(&mut self.hits);
-        let id = self.ctx_id;
-        self.reset();
-        let who = self.who(cfg, p, shift);
-        let ops = self.ops(state, &hits, cfg, inv, &who, e);
-        let (done, broke) = build::run(&ops, &who, inv, e, true);
-        let batch = Batch { state, mode: self.mode, done };
-        if state == State::Copy {
+    /// 权威一侧做完了一批：提示框、声音、挥手，复制到的记进剪贴板。`id`、`hits` 是点够那时的；None = 没让做。
+    pub fn built(&mut self, id: u64, hits: &[Hit], built: Option<Built>, cfg: &Config, p: &Player) {
+        let Some(Built { batch, broke }) = built else { return };
+        if batch.state == State::Copy {
             let h0 = hits[0].pos;
             let ids: Vec<(IVec3, BlockId)> = batch.done.iter().filter(|d| d.res.ok() && d.before != world::AIR).map(|d| (d.op.pos - h0, d.before)).collect();
             if !ids.is_empty() {
@@ -596,43 +558,22 @@ impl Eff {
             self.out.push(Out::ToolBroke);
         }
         self.out.push(Out::Swing);
-        if batch.affected() > 0 && state != State::Copy {
-            self.redo.clear();
-            self.undo.push(batch);
-            if self.undo.len() > HISTORY {
-                self.undo.remove(0);
-            }
-        }
     }
 
-    /// 撤销 / 重做：把成功改过的格子改回 before（照样要工具、要物品）。
-    fn revert(&mut self, redo: bool, cfg: &Config, p: &Player, inv: &mut Inventory, shift: bool, e: &mut Edits) {
-        let from = if redo { &mut self.redo } else { &mut self.undo };
-        let Some(b) = from.pop() else {
+    /// 撤销、重做做完了；None = 没有可撤的。
+    pub fn reverted(&mut self, redo: bool, built: Option<Built>, p: &Player) {
+        let Some(Built { batch: back, broke }) = built else {
             let key = if redo { "effortless.history.nothing_to_redo" } else { "effortless.history.nothing_to_undo" };
             self.chat(Line::tr(key, 0xFFFFFF));
             return;
         };
-        let ops: Vec<Op> = b.done.iter().rev().filter(|d| d.res == Res::Success && matches!(d.op.what, What::Update(_))).map(|d| Op { what: What::Update(Some(d.before)), ..d.op }).collect();
-        let who = self.who(cfg, p, shift);
-        let (done, broke) = build::run(&ops, &who, inv, e, true);
-        let back = Batch { state: b.state, mode: b.mode, done };
         let at = sound_at(p, back.done.iter().map(|d| d.op.pos), 12.0);
         self.out.push(Out::Sounds(build::sounds(&back.done), at));
         if broke {
             self.out.push(Out::ToolBroke);
         }
         let key = if redo { "effortless.message.history.server.redo" } else { "effortless.message.history.server.undo" };
-        self.chat(Line::tr_args(key, 0xFFFFFF, vec![format!("effortless.state.{}", b.state.key()), back.affected().to_string()]));
-        if redo { self.undo.push(back) } else { self.redo.push(back) }
-    }
-
-    pub fn undo(&mut self, cfg: &Config, p: &Player, inv: &mut Inventory, shift: bool, e: &mut Edits) {
-        self.revert(false, cfg, p, inv, shift, e);
-    }
-
-    pub fn redo(&mut self, cfg: &Config, p: &Player, inv: &mut Inventory, shift: bool, e: &mut Edits) {
-        self.revert(true, cfg, p, inv, shift, e);
+        self.chat(Line::tr_args(key, 0xFFFFFF, vec![format!("effortless.state.{}", back.state.key()), back.affected().to_string()]));
     }
 
     pub fn toggle_clip(&mut self) {

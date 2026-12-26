@@ -44,7 +44,7 @@
 - 搬进 `game/src/effortless`：`shape.rs`、`pattern.rs`、`build.rs` 和 `mod.rs` 里算格子、真做、撤销重做的部分。
 - 留在本地：选点（`trace`）、预览、提示框、轮盘和界面。预览调的是 `game` 里同一份算格子的函数，不会和真做的不一样。
 - `Action::Build(Box<Build>)`：状态、点的几下、形状和它的选项、图案、策略、剪贴板、工具留几点耐久。`Game` 查：不是旁观、点离玩家不超过够得着的上限、体积不超过 `MAX_VOLUME`、剪贴板的格数也不超过它。
-- `Action::BuildHistory { redo }`。历史在 `Game::builds`，条数上限照旧。
+- `Action::BuildHistory { redo, strategy, reserved, shift }`（撤销也照现在的策略和留的耐久来，和原来一样）。历史在 `Game::builds`，条数上限照旧。
 - 结果（每格成没成、工具坏了没有、复制到的剪贴板）放进 `Game::built`，本地当场取走：提示框、声音、挥手、聊天照原来的次序。
 
 点击的先后：现在是一刻开头先处理成片放置的点击，不要的还给平常的左右键。改成本地先判断要不要、点够没点够，够了就在同一个位置调 `g.act`。

@@ -734,11 +734,9 @@ impl Controller {
 
     /// 轻松建造的撤销 / 重做（会写回世界）。
     pub fn eff_history(&mut self, redo: bool, w: &mut impl crate::interact::EditWorld) {
-        let before = self.game.lv.events.len();
-        let shift = self.keys.shift;
-        let (eff, cfg, p, inv) = (&mut self.eff, &self.eff_cfg, &self.game.player, &mut self.game.inv);
-        crate::interact::edit(w, &mut self.game.lv, |e| if redo { eff.redo(cfg, p, inv, shift, e) } else { eff.undo(cfg, p, inv, shift, e) });
-        thin_breaks(&mut self.game.lv.events, before);
+        let (strategy, reserved, shift) = (self.eff.strategy, self.eff_cfg.reserved, self.keys.shift);
+        self.game.act(::game::Action::BuildHistory { redo, strategy, reserved, shift }, w);
+        self.eff.reverted(redo, self.game.built.take(), &self.game.player);
     }
 
     /// 轻松建造的预览（只看不写）。
@@ -868,25 +866,6 @@ mod tests {
     }
 }
 
-/// 一批里挖掉的格子：碎屑和破坏声最多留 64 个（均匀挑）。
-fn thin_breaks(events: &mut Vec<sim::level::Event>, from: usize) {
-    const KEEP: usize = 64;
-    let n = events[from..].iter().filter(|e| matches!(e, sim::level::Event::Broke { .. })).count();
-    if n <= KEEP {
-        return;
-    }
-    let (mut i, mut k) = (0usize, 0usize);
-    events.retain(|e| {
-        i += 1;
-        if i <= from || !matches!(e, sim::level::Event::Broke { .. }) {
-            return true;
-        }
-        k += 1;
-        (k - 1) * KEEP / n != k * KEEP / n
-    });
-}
-
-
 /// 一刻里本地交给权威一侧的：按键变成的动作（openspec 变更 game-tick D1）。
 struct Local<'a> {
     interact: &'a mut crate::interact::Interact,
@@ -919,21 +898,24 @@ impl<W: crate::interact::EditWorld> ::game::Host<W> for Local<'_> {
         let env = g.mob_env();
         self.env = Some(env.clone());
         let shift = self.keys.shift && g.ride.is_none() && g.seat.is_none();
-        // 轻松建造的点击（会写回世界）；它不要的还给平常的左右键
-        let clicks = std::mem::take(self.eff_clicks);
-        if !clicks.is_empty() {
-            let before = g.lv.events.len();
-            for c in clicks {
-                let (eff, cfg, p, inv) = (&mut *self.eff, self.eff_cfg, &g.player, &mut g.inv);
-                let took = crate::interact::edit(w, &mut g.lv, |e| eff.click(c, cfg, p, inv, shift, e));
-                if !took {
-                    match c {
-                        crate::effortless::Click::Attack => self.interact.press_attack(),
-                        crate::effortless::Click::Use => self.interact.press_use(),
-                    }
+        // 轻松建造的点击：点够了的交给权威一侧做；它不要的还给平常的左右键
+        for c in std::mem::take(self.eff_clicks) {
+            let took = {
+                let v = crate::interact::Sight(&*w);
+                self.eff.click(c, self.eff_cfg, &g.player, &g.inv, shift, &mut sim::place::Edits::new(&v, &mut g.lv))
+            };
+            match took {
+                crate::effortless::Took::Yes => {}
+                crate::effortless::Took::No => match c {
+                    crate::effortless::Click::Attack => self.interact.press_attack(),
+                    crate::effortless::Click::Use => self.interact.press_use(),
+                },
+                crate::effortless::Took::Build(id, b) => {
+                    let hits = b.hits.clone();
+                    g.act(::game::Action::Build(b), w);
+                    self.eff.built(id, &hits, g.built.take(), self.eff_cfg, &g.player);
                 }
             }
-            thin_breaks(&mut g.lv.events, before);
         }
         let mut b = crate::interact::Beasts { mobs: &mut g.mobs, env, ride: g.ride };
         self.interact.input(&mut g.hands_on, &mut g.player, shift, &mut g.inv, w, &mut g.lv, &mut b);

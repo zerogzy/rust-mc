@@ -14,7 +14,7 @@
 ## 3. 成片放置
 
 - [x] 3.1 `shape.rs`、`pattern.rs`、`build.rs` 搬进 `game`（只搬，单独提交）。
-- [ ] 3.2 `Action::Build`、`BuildHistory`（D4）。验证：「成片放置由权威一侧结算」的场景通过，逐刻对照相同。
+- [x] 3.2 `Action::Build`、`BuildHistory`（D4）。验证：「成片放置由权威一侧结算」的场景通过，逐刻对照相同。
 
 ## 4. 老界面
 

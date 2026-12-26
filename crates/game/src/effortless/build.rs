@@ -6,6 +6,7 @@ use crate::inventory::{Inventory, Slot};
 use glam::{DVec3, IVec3};
 use sim::Aabb;
 use sim::place::{Edits, Use, dir_of};
+use sim::player::{GameMode, Player};
 use sim::rules::{can_harvest, mine_speed};
 use sim::uses::{Did, Hand};
 use world::blocks::{flag, reg};
@@ -29,6 +30,21 @@ pub struct Who {
 }
 
 impl Who {
+    pub fn of(p: &Player, strategy: Strategy, reserved: u16, shift: bool) -> Self {
+        Self {
+            creative: p.mode == GameMode::Creative,
+            spectator: p.mode == GameMode::Spectator,
+            reserved,
+            strategy,
+            yaw: p.y_rot,
+            pitch: p.x_rot,
+            shift,
+            bbox: p.bbox(),
+            eye: p.pos + DVec3::Y * p.eye_height_target() as f64,
+            hungry: p.can_eat(false),
+        }
+    }
+
     pub fn use_at(&self, op: &Op) -> Use {
         Use { pos: op.pos, face: dir_of(op.face), point: op.at, inside: op.inside, yaw: self.yaw, pitch: self.pitch, shift: self.shift }
     }

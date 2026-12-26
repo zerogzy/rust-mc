@@ -1,8 +1,11 @@
-//! 场景测试：枪由权威一侧结算，只用权威 crate（openspec 变更 game-mods，`specs/game-authority/spec.md`）。
+//! 场景测试：枪和成片放置由权威一侧结算，只用权威 crate（openspec 变更 game-mods，`specs/game-authority/spec.md`）。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。
 
-use game::access::EditWorld;
+use game::access::{EditWorld, Sight};
+use game::effortless::pattern::Pattern;
+use game::effortless::shape::{Hit, Mode};
+use game::effortless::{Build, Plan, Res, Snapshot, State, Strategy, build};
 use game::guns::{GunAct, stack};
 use game::{Action, Game, NoHost, PlayerAct, Show, Ticked};
 use glam::{DVec3, IVec3};
@@ -185,4 +188,98 @@ fn 手雷疾跑和副手() {
 
     g.act(Action::PlayerAction { action: PlayerAct::SwapItemWithOffhand, pos: IVec3::ZERO, direction: IVec3::ZERO }, &mut w);
     assert!(g.inv.offhand.is_none() && count(&g, "ak47") == 1, "长枪退回背包");
+}
+
+/// 从 a 到 b 放一条线。
+fn line(a: IVec3, b: IVec3) -> Build {
+    let hit = |pos: IVec3| Hit { pos, face: IVec3::Y, point: pos.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), inside: false };
+    Build {
+        state: State::Place,
+        mode: Mode::Line,
+        features: Default::default(),
+        hits: vec![hit(a), hit(b)],
+        pattern: Pattern::default(),
+        snapshot: Snapshot::default(),
+        seed: 1,
+        strategy: Strategy::Disabled,
+        reserved: 1,
+        shift: false,
+    }
+}
+
+const FROM: IVec3 = IVec3::new(-2, 64, 4);
+
+fn stones(n: u8) -> (Game, Flat) {
+    let mut g = Game::new(FEET, GameMode::Survival);
+    g.player.flying = false;
+    g.inv.items[0] = Some(item("stone", n));
+    (g, Flat::default())
+}
+
+fn put(g: &mut Game, w: &mut Flat, b: Build) {
+    g.act(Action::Build(Box::new(b)), w);
+}
+
+fn row(w: &Flat) -> Vec<BlockId> {
+    (0..5).map(|i| w.block(FROM.x + i, FROM.y, FROM.z)).collect()
+}
+
+// game-authority / 成片放置由权威一侧结算 / 放一条线再撤销
+#[test]
+fn 放一条线再撤销() {
+    let (mut g, mut w) = stones(10);
+    // 生存模式拆石头要带着镐子
+    g.inv.items[1] = Some(item("iron_pickaxe", 1));
+    put(&mut g, &mut w, line(FROM, FROM + IVec3::X * 4));
+    assert_eq!((row(&w), count(&g, "stone")), (vec![STONE; 5], 5));
+    assert_eq!(g.built.take().map(|b| b.batch.affected()), Some(5));
+    let back = |redo| Action::BuildHistory { redo, strategy: Strategy::Disabled, reserved: 1, shift: false };
+    g.act(back(false), &mut w);
+    assert_eq!(row(&w), vec![AIR; 5]);
+    assert_eq!(g.built.take().map(|b| b.batch.affected()), Some(5));
+    g.act(back(false), &mut w);
+    assert!(g.built.is_none(), "没有可撤的了");
+}
+
+// game-authority / 成片放置由权威一侧结算 / 太大的不做
+#[test]
+fn 太大的不做() {
+    let (mut g, mut w) = stones(10);
+    let mut wall = line(FROM, FROM + IVec3::new(120, 120, 0));
+    wall.mode = Mode::Wall;
+    put(&mut g, &mut w, wall);
+    // 下数不对、点得太远、坐标不是数
+    let mut one = line(FROM, FROM + IVec3::X * 4);
+    one.hits.pop();
+    put(&mut g, &mut w, one);
+    put(&mut g, &mut w, line(FROM + IVec3::X * 1000, FROM + IVec3::X * 1004));
+    let mut nan = line(FROM, FROM + IVec3::X * 4);
+    nan.hits[0].point.x = f64::NAN;
+    put(&mut g, &mut w, nan);
+    assert!(g.built.is_none() && w.0.is_empty(), "{:?}", w.0);
+    assert_eq!(count(&g, "stone"), 10);
+}
+
+// game-authority / 成片放置由权威一侧结算 / 预览和真做一样
+#[test]
+fn 预览和真做一样() {
+    // 石头不够 5 格，中间还挡着一块木板：有成有不成
+    let (mut g, mut w) = stones(3);
+    w.apply(&[([FROM.x + 1, FROM.y, FROM.z], world::id_of("oak_planks").unwrap())]);
+    let b = line(FROM, FROM + IVec3::X * 4);
+    let who = build::Who::of(&g.player, b.strategy, b.reserved, b.shift);
+    let seen = {
+        let v = Sight(&w);
+        let mut e = sim::place::Edits::new(&v, &mut g.lv);
+        let p = Plan { state: b.state, mode: b.mode, features: b.features, hits: &b.hits, pattern: &b.pattern, snapshot: &b.snapshot, seed: b.seed };
+        let ops = p.ops(&g.inv, &who, &mut e);
+        build::run(&ops, &who, &mut g.inv.clone(), &mut e, false).0
+    };
+    put(&mut g, &mut w, b);
+    let done = g.built.take().expect("应做了").batch.done;
+    // 成了的，预览记 Consume、真做记 Success
+    let res = |r: Res| if r.ok() { Res::Success } else { r };
+    let cells = |l: &[game::effortless::Done]| l.iter().map(|d| (d.op.pos, d.op.what, res(d.res))).collect::<Vec<_>>();
+    assert_eq!(cells(&seen), cells(&done));
+    assert!(done.iter().any(|d| d.res.ok()) && done.iter().any(|d| !d.res.ok()), "前提：有成有不成：{:?}", cells(&done));
 }
