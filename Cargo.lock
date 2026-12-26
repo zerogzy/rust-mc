@@ -415,6 +415,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "betteranimalmodels"
+version = "0.1.0"
+dependencies = [
+ "modapi",
+]
+
+[[package]]
 name = "betterdays"
 version = "0.1.0"
 dependencies = [
@@ -2364,6 +2371,7 @@ name = "modlist"
 version = "0.1.0"
 dependencies = [
  "appleskin",
+ "betteranimalmodels",
  "betterdays",
  "carryon",
  "diorama",
