@@ -3,11 +3,12 @@
 //! `ExecuteCommand.ExecuteIfFunctionCustomModifier`（design.md D4）。
 //! 改动：回调写成枚举（`source::Callback`）；函数的各行、一条命令的各个执行者不一次全排进队，一个做完再排下一个，次序一样。
 
-use super::args::Holder;
+use super::args::{Holder, Message};
 use super::entity::{self, EntityId};
 use super::function::Function;
 use super::selector::Selector;
 use super::source::{Callback, Source};
+use super::trace::Tracer;
 use super::tree::{Args, Parsed, Stage};
 use super::{Commands, Host, err};
 use crate::gamerules::Rule;
@@ -33,6 +34,8 @@ pub(crate) enum Exec {
     Return,
     /// `return fail`
     ReturnFail,
+    /// `debug function`
+    Trace,
 }
 
 #[derive(Clone, Copy)]
@@ -52,6 +55,8 @@ pub(crate) struct Ctx<'a> {
     pub feedback: Vec<Feedback>,
     pub results: Vec<(bool, i32)>,
     pub error: Option<CommandError>,
+    /// `debug function` 正在写的跟踪文件（`ExecutionContext.tracer`）。
+    pub trace: Option<Box<Tracer>>,
 }
 
 /// `ChainModifiers`
@@ -80,7 +85,12 @@ enum Task {
     Execute { cmd: Arc<Parsed>, at: usize, mods: Mods, sources: Rc<Vec<Source>>, next: usize },
     /// 函数从第 `next` 行起（`CallFunction` 排进去的各行）。
     Lines { lines: Arc<Vec<Arc<Parsed>>>, next: usize, source: Rc<Source> },
-    Call { lines: Arc<Vec<Arc<Parsed>>>, source: Rc<Source>, result: Vec<Callback>, from_parent: bool },
+    /// `id` 只在跟踪时有。
+    Call { id: Option<String>, lines: Arc<Vec<Arc<Parsed>>>, source: Rc<Source>, result: Vec<Callback>, from_parent: bool },
+    /// 跟踪的函数，先写它的名字再调。
+    Traced { id: String, lines: Arc<Vec<Arc<Parsed>>>, source: Rc<Source> },
+    /// 跟踪的函数都跑完了：给反馈。
+    TraceDone { source: Rc<Source>, tally: Tally, file: String },
     Fallthrough,
     /// `IsolatedCall`：在自己的一帧里跑这几样。
     Isolated { tasks: Vec<Task>, result: Vec<Callback> },
@@ -113,16 +123,64 @@ impl Queue {
 
 impl<'a> Ctx<'a> {
     pub fn new(cmds: &'a mut Commands, host: &'a mut dyn Host) -> Self {
-        Self { cmds, host, feedback: Vec::new(), results: Vec::new(), error: None }
+        Self { cmds, host, feedback: Vec::new(), results: Vec::new(), error: None, trace: None }
     }
 
     // ---------------- 反馈 ----------------
 
     /// `sendSuccess`：规则 `send_command_feedback` 关着时玩家看不到（`ServerPlayer` 的 `acceptsSuccess`）。
     pub fn success(&mut self, s: &Source, key: &'static str, args: &[&str]) {
-        if !s.silent && self.host.level().game_rules.on(Rule::SEND_COMMAND_FEEDBACK) {
-            self.feedback.push(Feedback::Success(Text::translatable(key, args)));
+        self.tell_success(s, Text::translatable(key, args));
+    }
+
+    /// 同 [`Self::success`]，不翻译的字。
+    pub fn literal(&mut self, s: &Source, text: String) {
+        self.tell_success(s, Text::Literal(text));
+    }
+
+    fn tell_success(&mut self, s: &Source, t: Text) {
+        if s.silent || self.traced(s, &t) {
+            return;
         }
+        if self.host.level().game_rules.on(Rule::SEND_COMMAND_FEEDBACK) {
+            self.feedback.push(Feedback::Success(t));
+        }
+    }
+
+    /// 执行者是跟踪器时，给它的话写进文件；返回写了没有。
+    fn traced(&mut self, s: &Source, t: &Text) -> bool {
+        match self.trace.as_mut().filter(|_| s.traced) {
+            Some(trace) => {
+                trace.message(&t.render(&|k, a| self.host.translate(k, a)));
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// `sendSystemMessage`：不看规则。
+    pub fn system(&mut self, s: &Source, text: String, color: Option<u32>) {
+        if s.silent {
+            return;
+        }
+        match self.trace.as_mut().filter(|_| s.traced) {
+            Some(trace) => trace.message(&text),
+            None => self.host.message(text, color),
+        }
+    }
+
+    /// 消息参数，里面的选择器换成名字（`MessageArgument.Message.toComponent`）。
+    pub fn message_text(&mut self, s: &Source, m: &Message) -> Res<String> {
+        let mut text = String::new();
+        let mut from = 0;
+        for (start, end, sel) in &m.parts {
+            text.extend(&m.text[from..*start]);
+            let names: Vec<String> = self.find(s, sel)?.into_iter().map(|e| self.name(e)).collect();
+            text.push_str(&names.join(", "));
+            from = *end;
+        }
+        text.extend(&m.text[from..]);
+        Ok(text)
     }
 
     pub fn name(&self, e: EntityId) -> String {
@@ -224,7 +282,7 @@ impl<'a> Ctx<'a> {
     pub fn run_function(&mut self, f: &Function, source: Source) {
         let Ok(lines) = f.instantiate(None, self.cmds) else { return };
         let frame = Rc::new(Frame { depth: 0, result: Vec::new(), discard: 0 });
-        self.run_queue(frame, Task::Call { lines, source: Rc::new(source), result: Vec::new(), from_parent: false });
+        self.run_queue(frame, Task::Call { id: None, lines, source: Rc::new(source), result: Vec::new(), from_parent: false });
     }
 
     /// `runCommandQueue`
@@ -243,6 +301,8 @@ impl<'a> Ctx<'a> {
                 q.tasks.push_front(t);
             }
         }
+        // `ExecutionContext.close`
+        self.trace = None;
     }
 
     fn step(&mut self, q: &mut Queue, frame: &Rc<Frame>, task: Task) {
@@ -252,7 +312,7 @@ impl<'a> Ctx<'a> {
                 q.cost();
                 let s = &sources[next];
                 if let Some(stage) = cmd.stages.get(at) {
-                    self.execute(q, frame, stage, mods, s);
+                    self.execute(frame, &cmd, stage, mods, s);
                 }
                 if next + 1 < sources.len() {
                     q.push(frame, Task::Execute { cmd, at, mods, sources, next: next + 1 });
@@ -266,8 +326,21 @@ impl<'a> Ctx<'a> {
                     q.push(frame, Task::Lines { lines, next: next + 1, source });
                 }
             }
-            Task::Call { lines, source, result, from_parent } => {
+            Task::Traced { id, lines, source } => {
+                if let Some(t) = &mut self.trace {
+                    t.title(&id);
+                }
+                self.step(q, frame, Task::Call { id: Some(id), lines, source, result: Vec::new(), from_parent: false });
+            }
+            Task::TraceDone { source, tally, file } => {
+                let keys = ["commands.debug.function.success.single", "commands.debug.function.success.multiple"];
+                tally.send_any(self, &source, keys, |who, total| vec![total.to_string(), who.to_string(), file.clone()]);
+            }
+            Task::Call { id, lines, source, result, from_parent } => {
                 q.cost();
+                if let (Some(t), Some(id)) = (&mut self.trace, &id) {
+                    t.call(frame.depth, id, lines.len());
+                }
                 let depth = frame.depth + 1;
                 let f = Rc::new(Frame { depth, result, discard: if from_parent { frame.discard } else { depth } });
                 q.push(&f, Task::Lines { lines, next: 0, source });
@@ -298,6 +371,10 @@ impl<'a> Ctx<'a> {
     /// `BuildContexts.execute`
     #[allow(clippy::too_many_arguments)]
     fn stage(&mut self, q: &mut Queue, frame: &Rc<Frame>, cmd: Arc<Parsed>, mut at: usize, mut mods: Mods, original: Rc<Source>, sources: Sources) {
+        // 从头开始的才是一条新命令（`BuildContexts.traceCommandStart`）
+        if let Some(t) = self.trace.as_mut().filter(|_| at == 0) {
+            t.command(frame.depth, &cmd.line);
+        }
         let mut now: Vec<Source> = sources.take();
         while let Some(stage) = cmd.stages.get(at).filter(|_| at + 1 < cmd.stages.len()) {
             if let Some(m) = &stage.missing {
@@ -378,14 +455,19 @@ impl<'a> Ctx<'a> {
     }
 
     /// `ExecuteCommand.execute`
-    fn execute(&mut self, _q: &mut Queue, _frame: &Rc<Frame>, stage: &Stage, mods: Mods, s: &Source) {
+    fn execute(&mut self, frame: &Rc<Frame>, cmd: &Parsed, stage: &Stage, mods: Mods, s: &Source) {
         let r = match (&stage.missing, stage.exec) {
             (Some(m), _) => Err(not_yet(m)),
             (None, Some(Exec::Run(f))) => f(self, s, &stage.args),
             _ => return,
         };
         match r {
-            Ok(v) => self.call(&s.callbacks, true, v),
+            Ok(v) => {
+                self.call(&s.callbacks, true, v);
+                if let Some(t) = &mut self.trace {
+                    t.ret(frame.depth, &cmd.line, v);
+                }
+            }
             Err(e) => self.fail(s, e, mods.forked),
         }
     }
@@ -408,8 +490,55 @@ impl<'a> Ctx<'a> {
                 self.call(&frame.result, false, 0);
                 q.discard(frame);
             }
+            Some(Exec::Trace) => {
+                if let Err(e) = self.trace_function(q, frame, stage, mods, s) {
+                    self.fail(s, e, mods.forked);
+                }
+            }
             _ => {}
         }
+    }
+
+    /// `DebugCommand.TraceCustomExecutor.runGuarded`
+    fn trace_function(&mut self, q: &mut Queue, frame: &Rc<Frame>, stage: &Stage, mods: Mods, s: &Source) -> Res<()> {
+        if mods.ret {
+            return Err(err("commands.debug.function.noReturnRun", &[]));
+        }
+        if self.trace.is_some() {
+            return Err(err("commands.debug.function.noRecursion", &[]));
+        }
+        let (tag, id) = stage.args.function("name")?;
+        let list = self.cmds.lib.find(tag, id)?;
+        let file = format!("debug-trace-{}.txt", super::cmd::debug::file_time(self.host));
+        let open = self.host.debug_dir().ok_or_else(|| "没有放跟踪文件的目录".to_string()).and_then(|d| {
+            std::fs::create_dir_all(&d).and_then(|()| Tracer::create(&d.join(&file))).map_err(|e| e.to_string())
+        });
+        let mut tally = Tally::default();
+        match open {
+            Ok(t) => {
+                self.trace = Some(Box::new(t));
+                let source = Rc::new(s.with(|x| {
+                    (x.traced, x.level) = (true, x.level.max(PermissionLevel::Gamemasters));
+                    // 各行的结果不算这条命令的
+                    x.callbacks.retain(|c| !matches!(c, Callback::Top));
+                }));
+                for f in &list {
+                    match f.instantiate(None, self.cmds) {
+                        Ok(lines) => {
+                            tally.add(Who::Name(f.id.clone()), lines.len() as i32);
+                            q.push(frame, Task::Traced { id: f.id.clone(), lines, source: source.clone() });
+                        }
+                        Err(why) => self.complain(s, why),
+                    }
+                }
+            }
+            Err(e) => {
+                world::log::warn(format!("跟踪函数失败：{e}"));
+                self.complain(s, Text::translatable("commands.debug.function.traceFailed", &[]));
+            }
+        }
+        q.push(frame, Task::TraceDone { source: Rc::new(s.clone()), tally, file });
+        Ok(())
     }
 
     /// `FunctionCommand.FunctionCustomExecutor.runGuarded`、`queueFunctions`
@@ -425,10 +554,8 @@ impl<'a> Ctx<'a> {
             let names: Vec<&str> = list.iter().map(|f| f.id.as_str()).collect();
             self.success(s, "commands.function.scheduled.multiple", &[&names.join(", ")]);
         }
-        let inner = Rc::new(s.with(|x| {
-            (x.silent, x.level) = (true, x.level.max(PermissionLevel::Gamemasters));
-            x.callbacks.clear();
-        }));
+        let inner = in_function(s);
+        let original = Rc::new(s.clone());
         let sum = Rc::new(Cell::new(None));
         let many = list.len() > 1 && !s.callbacks.is_empty() && !mods.ret;
         let mut result = if many { vec![Callback::Sum(sum.clone())] } else { s.callbacks.clone() };
@@ -442,9 +569,10 @@ impl<'a> Ctx<'a> {
             })?;
             let mut result = result.clone();
             if !s.silent {
-                result.insert(0, Callback::FunctionResult(f.id.as_str().into()));
+                result.insert(0, Callback::FunctionResult(f.id.as_str().into(), original.clone()));
             }
-            q.push(frame, Task::Call { lines, source: inner.clone(), result, from_parent: mods.ret });
+            let id = self.trace.as_ref().map(|_| f.id.clone());
+            q.push(frame, Task::Call { id, lines, source: inner.clone(), result, from_parent: mods.ret });
         }
         if mods.ret {
             q.push(frame, Task::Fallthrough);
@@ -471,11 +599,10 @@ impl<'a> Ctx<'a> {
         }
         let passed: Sources = Rc::default();
         for s in now {
-            let inner = Rc::new(s.with(|x| {
-                (x.silent, x.level) = (true, x.level.max(PermissionLevel::Gamemasters));
-                x.callbacks.clear();
-            }));
-            let mut tasks: Vec<Task> = bodies.iter().map(|b| Task::Call { lines: b.clone(), source: inner.clone(), result: Vec::new(), from_parent: true }).collect();
+            let inner = in_function(s);
+            let id = |i: usize| self.trace.as_ref().map(|_| list[i].id.clone());
+            let mut tasks: Vec<Task> =
+                bodies.iter().enumerate().map(|(i, b)| Task::Call { id: id(i), lines: b.clone(), source: inner.clone(), result: Vec::new(), from_parent: true }).collect();
             tasks.push(Task::Fallthrough);
             let result = vec![Callback::Cond { expected, source: Rc::new(s.clone()), out: passed.clone() }];
             q.push(frame, Task::Isolated { tasks, result });
@@ -508,11 +635,7 @@ impl<'a> Ctx<'a> {
                         out.borrow_mut().push((**source).clone());
                     }
                 }
-                Callback::FunctionResult(id) => {
-                    if self.host.level().game_rules.on(Rule::SEND_COMMAND_FEEDBACK) {
-                        self.feedback.push(Feedback::Success(Text::translatable("commands.function.result", &[&**id, &v.to_string()])));
-                    }
-                }
+                Callback::FunctionResult(id, s) => self.success(s, "commands.function.result", &[id, &v.to_string()]),
             }
         }
     }
@@ -520,12 +643,31 @@ impl<'a> Ctx<'a> {
     /// `ExecutionCommandSource.handleError`：分叉过的不报。
     fn fail(&mut self, s: &Source, e: CommandError, forked: bool) {
         self.call(&s.callbacks, false, 0);
-        if s.silent || forked {
+        if let Some(t) = &mut self.trace {
+            t.error(&e.message.render(&|k, a| self.host.translate(k, a)));
+        }
+        if s.silent || forked || self.traced(s, &e.message) {
             return;
         }
         self.feedback.push(Feedback::Failure(e.message.clone()));
         self.error.get_or_insert(e);
     }
+
+    /// `sendFailure`，不算命令出错。
+    fn complain(&mut self, s: &Source, t: Text) {
+        if !s.silent && !self.traced(s, &t) {
+            self.feedback.push(Feedback::Failure(t));
+        }
+    }
+}
+
+/// `FunctionCommand.modifySenderForExecution`：函数里不显示反馈；给跟踪器的照样给（`alwaysAccepts`）。
+fn in_function(s: &Source) -> Rc<Source> {
+    Rc::new(s.with(|x| {
+        x.silent |= !x.traced;
+        x.level = x.level.max(PermissionLevel::Gamemasters);
+        x.callbacks.clear();
+    }))
 }
 
 fn not_yet(what: &str) -> CommandError {
@@ -533,7 +675,7 @@ fn not_yet(what: &str) -> CommandError {
 }
 
 /// 数每个目标的结果，再选单数还是复数的反馈（`CommandResponseTracker`）。
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Tally {
     pub total: i32,
     any: (usize, Option<Who>),
