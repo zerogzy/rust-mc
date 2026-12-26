@@ -82,6 +82,11 @@ impl AccountServer {
     pub fn site(&self) -> &Arc<Site> {
         &self.site
     }
+
+    /// 还没装过时，安装向导要填的安装码。
+    pub fn setup_code(&self) -> Option<String> {
+        self.site.setup_code()
+    }
 }
 
 impl Drop for AccountServer {
