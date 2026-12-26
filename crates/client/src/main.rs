@@ -18,6 +18,7 @@
 //!   编译时加 `--features tracy` 可以用 Tracy 看函数级耗时。
 
 extern crate game;
+mod border;
 mod boxes;
 mod shaderpacks;
 mod skins;
@@ -2079,6 +2080,7 @@ impl App {
                 let (s, b) = st.light_at(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
                 [s as f32 / 15.0, b as f32 / 15.0]
             });
+            border::draw(&mut paint, &self.camera.game.lv.border, cam_pos, &cam.clip, cam.pt, (self.view * 16) as f64, START.elapsed().as_millis());
         }
         let mut glass = self.glass.collect(&camera, aspect);
         let (bodies, dry_uploads, point_lights) = self.ships.frame(cam_pos, &mut glass);
@@ -7258,6 +7260,10 @@ impl interact::EditWorld for WorldEdit<'_> {
 
     fn column(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
         self.0.column(cx, cz)
+    }
+
+    fn peek(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
+        self.0.peek(cx, cz)
     }
 
     fn roof(&self, x: i32, z: i32) -> i32 {

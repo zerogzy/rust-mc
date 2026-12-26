@@ -394,7 +394,14 @@ impl Gui {
         let img = img.or_else(|| (name == "parcool/stamina_bar").then(|| assets::decode_png(include_bytes!("../../data/parcool/stamina_bar.png")).ok()).flatten());
         let img = img.or_else(|| name.strip_prefix("guns/").and_then(|_| assets::decode_png(assets::extra(&format!("{name}.png"))?).ok()));
         let img = img.or_else(|| self.index.as_ref().and_then(|i| i.texture(name)));
-        img.or_else(|| self.jar.as_mut().and_then(|j| j.texture(name).ok()))
+        let mut img = img.or_else(|| self.jar.as_mut().and_then(|j| j.texture(name).ok()));
+        // 暗角贴图的深浅写在颜色里（原版用乘的混合），界面只会按透明度盖：挪到透明度上
+        if name == "misc/vignette"
+            && let Some(img) = &mut img
+        {
+            img.pixels.chunks_exact_mut(4).for_each(|p| p.copy_from_slice(&[255, 255, 255, p[0]]));
+        }
+        img
     }
 
     /// 官方 jar 根目录里的图（`pack.png`）。

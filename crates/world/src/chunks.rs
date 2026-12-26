@@ -565,6 +565,24 @@ impl ChunkStore {
         self.cols.get(&(cx, cz)).and_then(|s| s.data.clone())
     }
 
+    /// 同 [`Self::column`]，没加载就当场生成一份（带第一次生成时的结构和玩家的改动），不记下来，世界不变。
+    pub fn peek(&self, cx: i32, cz: i32) -> Option<Arc<Column>> {
+        let key = (cx, cz);
+        if let Some(c) = self.column(cx, cz) {
+            return Some(c);
+        }
+        let first = self.generated.index_of(key).is_none();
+        let Done::Gen(_, _, col, baked) = generate(&self.terrain, key, self.open.get(&key).copied().unwrap_or(0), first) else { return None };
+        let mut col = col?;
+        let mut put = |k: u32, id: BlockId| {
+            let (x, y, z) = uncell(k);
+            Arc::make_mut(&mut col).set(x, y, z, id);
+        };
+        baked.into_iter().flat_map(|b| b.blocks).for_each(|(k, id)| put(k, id));
+        self.edits.get(&key).into_iter().flat_map(|e| e.iter()).for_each(|(&k, &id)| put(k, id));
+        Some(col)
+    }
+
     pub fn column_loaded(&self, x: i32, z: i32) -> bool {
         self.cols.get(&(x >> 4, z >> 4)).is_some_and(|s| s.data.is_some())
     }

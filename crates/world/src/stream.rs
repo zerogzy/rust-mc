@@ -138,6 +138,11 @@ impl Streamer {
         self.store.column(cx, cz)
     }
 
+    /// 见 [`ChunkStore::peek`]。
+    pub fn peek(&self, cx: i32, cz: i32) -> Option<Arc<Column>> {
+        self.store.peek(cx, cz)
+    }
+
     pub fn column_loaded(&self, x: i32, z: i32) -> bool {
         self.store.column_loaded(x, z)
     }

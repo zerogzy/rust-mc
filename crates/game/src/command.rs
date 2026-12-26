@@ -130,6 +130,9 @@ impl<W: EditWorld> Host for Seen<'_, W> {
     fn column(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
         self.w.0.column(cx, cz)
     }
+    fn peek(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
+        self.w.0.peek(cx, cz)
+    }
     fn player(&self) -> &Player {
         &self.g.player
     }
