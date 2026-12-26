@@ -686,7 +686,6 @@ dependencies = [
  "server",
  "shaderpack",
  "sim",
- "windows-sys 0.61.2",
  "winit",
  "world",
  "zip",
@@ -3843,17 +3842,22 @@ version = "0.1.0"
 dependencies = [
  "account",
  "account_server",
+ "assets",
  "game",
  "glam",
  "jobs",
  "levelgen",
+ "modlist",
  "net",
  "profile",
  "protocol",
+ "serde",
  "serde_json",
  "sim",
  "socket2",
+ "windows-sys 0.61.2",
  "world",
+ "zip",
 ]
 
 [[package]]
