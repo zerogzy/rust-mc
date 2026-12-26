@@ -46,6 +46,7 @@ mod stagelines;
 mod ui_play;
 mod parity_play;
 mod account_play;
+mod multiplayer_play;
 mod uiwire;
 mod commands;
 mod tick_rate;
@@ -222,6 +223,8 @@ mod scenario_menu_actions;
 mod scenario_account_screen;
 #[cfg(test)]
 mod scenario_player_skin;
+#[cfg(test)]
+mod scenario_multiplayer;
 mod modeswitch;
 mod modkeys;
 mod sound;
@@ -229,6 +232,7 @@ use game::inventory;
 mod curio;
 mod warborn;
 mod options;
+mod multiplayer;
 mod replica;
 mod paths;
 mod packswap;
@@ -653,6 +657,8 @@ struct App {
     parity_play: Option<parity_play::ParityPlay>,
     /// 账号试玩（`--ui-test account:<哪一个>`，见 `account_play.rs`）。
     account_play: Option<account_play::AccountPlay>,
+    /// 多人界面试玩（`--ui-test multiplayer:<哪一个>`，见 `multiplayer_play.rs`）。
+    multiplayer_play: Option<multiplayer_play::MultiplayerPlay>,
     /// 兼容桥的测试视图（`--ui-test bridge:show`、`bridge-play:*`，见 `bridge_play.rs`）走到哪一步。
     bridge_play: Option<bridge_play::BridgePlay>,
     /// 家具的测试场景：过一会儿打开哪个界面。
@@ -1411,6 +1417,8 @@ impl App {
                 m if m.starts_with("parity:") => {}
                 // 账号试玩（account-client）：在 account_play.rs 里每帧走
                 m if m.starts_with("account:") => {}
+                // 多人界面试玩（multiplayer-screens）：在 multiplayer_play.rs 里每帧走
+                m if m.starts_with("multiplayer:") => {}
                 // 兼容桥（compat-bridge）：bridge:show、bridge-play:<trapdoor|path|eat>
                 "bridge:show" => self.bridge_show(),
                 m if m.starts_with("bridge-play:") => self.bridge_play_start(&m["bridge-play:".len()..]),
@@ -1577,7 +1585,7 @@ impl App {
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.account_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.account_play.is_none() && self.multiplayer_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
             && self.modes_shot_ready()
@@ -4747,6 +4755,9 @@ impl App {
 
     /// 收登录和皮肤的后台结果，算出自己这一帧的外观。
     fn dress(&mut self) {
+        if let Some(mp) = self.gui.as_mut().and_then(|g| g.multiplayer.as_mut()) {
+            mp.poll();
+        }
         let (Some(g), Some(w)) = (self.gui.as_mut(), self.wardrobe.as_mut()) else { return };
         let Some(login) = g.login.as_mut() else { return };
         login.poll();
@@ -4799,6 +4810,7 @@ impl App {
         self.parity_play(el);
         self.command_play_options(el);
         self.account_play(el);
+        self.multiplayer_play(el);
         self.ui_sync();
         self.ui_ticks(dt as f64);
         self.ui_sync();
@@ -5123,6 +5135,7 @@ impl App {
                     || self.ui_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.parity_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.account_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.multiplayer_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.bridge_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.worldgen_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.terrain_play.as_ref().is_some_and(|p| p.errors > 0)
@@ -6831,6 +6844,7 @@ impl ApplicationHandler for App {
             let mut g = gui::Gui::new(jar, index.as_ref(), &self.options.language);
             g.max_scale = self.options.gui_scale;
             g.login = Some(account::Login::load(if self.automated { test_file("account.json") } else { paths::account() }));
+            g.multiplayer = Some(multiplayer::Multiplayer::new(if self.automated { test_file("multiplayer") } else { paths::multiplayer() }));
             let sz = window.inner_size();
             g.resize(sz.width.max(1), sz.height.max(1));
             if !self.in_world {
@@ -7553,7 +7567,7 @@ fn main() {
     }
     let (view, lod_levels) = (args.view.unwrap_or(options.render_distance).max(2), args.lod.unwrap_or(options.lod_levels));
     player_model::OUTER_LAYERS.store(options.model_mask(), std::sync::atomic::Ordering::Relaxed);
-    let menu_test = args.ui_test.as_deref().is_some_and(|m| Page::parse(m).is_some() || m == "ui-play:config" || parity_play::from_title(Some(m)) || account_play::is_view(Some(m)));
+    let menu_test = args.ui_test.as_deref().is_some_and(|m| Page::parse(m).is_some() || m == "ui-play:config" || parity_play::from_title(Some(m)) || account_play::is_view(Some(m)) || multiplayer_play::is_view(Some(m)));
     let direct = !menu_test && (automated || args.world.is_some() || args.start.is_some());
     let (ptx, panorama) = std::sync::mpsc::channel();
     if !direct || !automated {
@@ -7670,6 +7684,7 @@ fn main() {
         options_play: None,
         parity_play: None,
         account_play: None,
+        multiplayer_play: None,
         home_open: None,
         jitter_index: 0,
         fx,
@@ -7729,6 +7744,7 @@ fn main() {
     app.ui_play_start();
     app.parity_play_start();
     app.account_play_start();
+    app.multiplayer_play_start();
     let event_loop = EventLoop::new().expect("创建事件循环失败");
     event_loop.set_control_flow(ControlFlow::Poll);
     if let Err(e) = event_loop.run_app(&mut app) {
