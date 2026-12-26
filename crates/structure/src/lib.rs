@@ -22,13 +22,14 @@ pub mod template;
 
 pub use beardifier::Beardifier;
 pub use block::{BlockDef, BlockId, BlockState, BlockTable};
-pub use geom::{BlockPos, BoundingBox, ChunkPos, Direction, Rotation};
+pub use geom::{BlockPos, BoundingBox, ChunkPos, Direction, Mirror, Rotation};
 pub use pack::Pack;
 pub use placement::{ChunkGeneratorStructureState, Spreading, StructurePlacement, StructureSet};
 pub use pool::Projection;
 pub use registry::StructureData;
 pub use structure::{
-    GENERATION_STEPS, JigsawStructure, PiecePart, PlacedTemplate, PoolElementStructurePiece, StructureStart, TerrainAdjustment, generate_jigsaw, place_template, template_size,
+    GENERATION_STEPS, JigsawStructure, PiecePart, PlacedTemplate, PoolElementStructurePiece, StructureStart, TerrainAdjustment, generate_jigsaw, place_template, place_template_mirrored,
+    template_size,
 };
 pub use template::{StructureBlockInfo, StructureEntityInfo, StructureTemplate};
 

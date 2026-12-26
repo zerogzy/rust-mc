@@ -57,9 +57,9 @@ pub struct Opened {
 /// `loaded` = None：不读写存档（基准、自测）。地形建不出来（没有官方 jar、设置不对）时说明原因，什么也不写。
 pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, dir: &str) -> Result<Opened, String> {
     let loaded_or_new = loaded.is_some() || new.is_some();
-    let (sv, saved, edits, old_regions, mut generated) = match loaded {
-        Some(l) => (Some(l.save), l.world, l.edits, l.old_regions, l.generated),
-        None => (None, None, Default::default(), Vec::new(), Default::default()),
+    let (sv, saved, edits, old_regions, mut generated, biomes) = match loaded {
+        Some(l) => (Some(l.save), l.world, l.edits, l.old_regions, l.generated, l.biomes),
+        None => (None, None, Default::default(), Vec::new(), Default::default(), Default::default()),
     };
     let seed = saved.as_ref().map(|w| w.seed).or(new.map(|n| n.seed)).unwrap_or(cfg.seed);
     let name = match (&saved, new) {
@@ -77,6 +77,9 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     let mut packs = structure_packs(datapacks.as_deref());
     packs.extend(EXTRA_PACKS.get().into_iter().flatten().cloned());
     let terrain = generator.terrain(seed, &bare, &generated, &packs)?;
+    if !biomes.is_empty() {
+        terrain.generator().load_biomes(&biomes);
+    }
     // 从现在起新生成的列算现在这组地物；超平坦没有地物，不记（mod-worldgen design.md D6）
     if terrain.stem().generator != world::generator::flat_id() {
         generated.set_current(terrain.feature_set());

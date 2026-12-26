@@ -29,7 +29,7 @@ pub(crate) struct Target {
 }
 
 /// 测试数据包在哪（按编译时的源码目录找，和 `run\` 一样）。
-fn test_pack() -> PathBuf {
+pub(crate) fn test_pack() -> PathBuf {
     PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../world/tests/data/structures-pack"))
 }
 

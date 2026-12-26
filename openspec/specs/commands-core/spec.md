@@ -109,7 +109,7 @@
 
 ### Requirement: 目标选择器
 
-照 `EntitySelectorParser`、`EntitySelectorOptions`。SHALL 支持 `@s`、`@p`、`@a`、`@r`、`@e`、`@n` 和玩家名，条件 `type`（可以是标签、可以取反）、`tag`、`distance`、`x`、`y`、`z`、`dx`、`dy`、`dz`、`scores`、`limit`、`sort`、`name`、`gamemode`、`level`、`x_rotation`、`y_rotation`。能重复和不能重复的条件照原版；写错时的语言键照原版。选不到时要目标的命令报 `argument.entity.notfound.entity` 或 `argument.entity.notfound.player`。
+照 `EntitySelectorParser`、`EntitySelectorOptions`。SHALL 支持 `@s`、`@p`、`@a`、`@r`、`@e`、`@n` 和玩家名，条件 `type`（可以是标签、可以取反）、`tag`、`distance`、`x`、`y`、`z`、`dx`、`dy`、`dz`、`scores`、`limit`、`sort`、`name`、`gamemode`、`level`、`team`、`x_rotation`、`y_rotation`。能重复和不能重复的条件照原版；写错时的语言键照原版。选不到时要目标的命令报 `argument.entity.notfound.entity` 或 `argument.entity.notfound.player`。
 
 #### Scenario: 距离、个数、次序
 
@@ -140,6 +140,11 @@
 
 - **WHEN** 依次用 `@x`、`@e[foo=1]`、`@e[limit=0]`、`@e[type=pig,type=cow]`、`@e[type=pig` 执行 `kill`
 - **THEN** 分别报 `argument.entity.selector.unknown`、`argument.entity.options.unknown`、`argument.entity.options.limit.toosmall`、`argument.entity.options.inapplicable`、`argument.entity.options.unterminated`
+
+#### Scenario: 队伍条件
+
+- **WHEN** 没有队伍，执行 `execute if entity @a[team=]` 和 `execute if entity @a[team=r]`
+- **THEN** 前一条选到玩家，后一条选不到
 
 ### Requirement: 命令存储和 NBT 文字
 
@@ -172,7 +177,7 @@
 
 ### Requirement: 记分板
 
-照 `ScoreboardCommand`、`Scoreboard`。SHALL 有 `scoreboard objectives add|remove|list|modify|setdisplay` 和 `scoreboard players list|get|set|add|remove|reset|enable|operation`；分数属于名字，不要求有这个玩家；`*` 是所有有分数的。引擎不统计 `dummy`、`trigger` 以外的准则：能建，列为缺，分数不会自己变。侧边栏等显示位置记住但不画，列为缺。
+照 `ScoreboardCommand`、`Scoreboard`。SHALL 有 `scoreboard objectives add|remove|list|modify|setdisplay` 和 `scoreboard players list|get|set|add|remove|reset|enable|operation`；分数属于名字，不要求有这个玩家；`*` 是所有有分数的。统计类的准则（引擎没有统计）能建，列为缺，分数不会自己变。`list`、`below_name` 两个显示位置记住但不画，列为缺。
 
 #### Scenario: 建、改、读
 
@@ -210,7 +215,7 @@
 
 ### Requirement: 改世界的命令
 
-照 26.3 的同名命令。SHALL 有 `setblock`（`replace`、`destroy`、`keep`、`strict`）、`fill`（`replace [条件]`、`destroy`、`keep`、`outline`、`hollow`、`strict`，最多 32768 格）、`summon`、`kill`、`time set|add|query`、`weather`、`random value|roll|reset`。改动 SHALL 当场生效，方块更新照引擎自己放方块那样发生。
+照 26.3 的同名命令。SHALL 有 `setblock`（`replace`、`destroy`、`keep`、`strict`）、`fill`（`replace [条件]`、`destroy`、`keep`、`outline`、`hollow`、`strict`，最多 32768 格）、`summon`、`kill`、`time set|add|query|pause|resume|rate|of <钟>`、`weather`、`random value|roll|reset`。改动 SHALL 当场生效，方块更新照引擎自己放方块那样发生。
 
 #### Scenario: setblock
 
@@ -241,6 +246,21 @@
 
 - **WHEN** 执行 `random value 3..5` 100 次，和 `random value 5..5`
 - **THEN** 每次都在 3 到 5 之间，三个数都出现过；最后一条报 `commands.random.error.range_too_small`
+
+#### Scenario: 停住和快慢
+
+- **WHEN** 执行 `time pause`，过 20 刻，再 `time pause`；`time resume`、`time rate 0.5`，过 20 刻
+- **THEN** 前 20 刻时刻不变，第二次 `time pause` 报 `commands.time.pause.already_paused`；后 20 刻走 10；世界时间（`time query gametime`）照走 40
+
+#### Scenario: 末地的钟
+
+- **WHEN** 执行 `time of minecraft:the_end set 100`、`time of minecraft:the_end set day`、`time of minecraft:nosuch pause`
+- **THEN** 第一条返回 100，主世界的时刻不变；第二条报 `commands.time.no_time_marker_found`；第三条报 `argument.resource.not_found`
+
+#### Scenario: 随机序列和原版一样
+
+- **WHEN** 种子是 1 和 -7 的世界，各对两个序列名连抽 20 次 `random value 1..100 <序列>`，再 `random reset <序列> 5 false true` 后抽 20 次
+- **THEN** 和官方 26.3 的 `RandomSequences` 导出的数逐个相同；中间存档再读，接着抽的数也相同
 
 ### Requirement: 改玩家的命令
 
