@@ -8,7 +8,7 @@
 |---|---|
 | 玩家的经验 | 加点数 `add_points`；减到上一级 `remove_points`；升级的声音 `level_up_sound`、`level_up_sound_edges`、game `重生后升级照样响`；重生 game `重生`、`旁观者重生`；存和读 client `save_and_load`、`old_save_has_no_experience`；正文 `same_as_java_step_by_step`、`add_and_remove_levels` |
 | experience 命令 | 加和查 `command_add_and_query_levels`、`command_query_points`、`command_alias_and_units`；设 `command_set`；写错的 `command_malformed`；NBT `nbt`；按等级选 `select_by_level` |
-| 经验条 | 生存 client `bar_numbers`、`survival_bar_by_layers`、`survival_bar_direct`；0 级和创造 `level_zero_has_only_background`、`creative_and_spectator_have_none`；要的点数溢出时不画 `no_bar_when_needed_points_overflow` |
+| 经验条 | 生存 client `bar_numbers`、`survival_bar_by_layers`、`survival_bar_direct`；0 级和创造 `level_zero_has_only_background`、`creative_and_spectator_have_none`；和定位栏同一个位置 `shares_the_place_with_the_locator_bar`；要的点数溢出时不画 `no_bar_when_needed_points_overflow` |
 | 死亡界面的分数 | 分数 client `death_screen_score`、`death_screen_draws_score` |
 | 经验奖励（advancements） | 给经验 `advancement_reward` |
 | 经验的准则（commands-scoreboard） | 跟着变 `criteria` |

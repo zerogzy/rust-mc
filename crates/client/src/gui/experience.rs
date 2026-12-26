@@ -3,9 +3,42 @@
 use super::Gui;
 use super::canvas::Canvas;
 use sim::experience::Xp;
+use sim::player::{GameMode, Player};
 
 /// 条的宽、高。
 const BAR: [f32; 2] = [182.0, 5.0];
+/// 经验变了以后，有定位栏时也先画这么多刻经验条（`Hud.willPrioritizeExperienceInfo`）。
+const PRIORITY: u32 = 100;
+
+/// 经验条里的进度是不是刚变过（`LocalPlayer.experienceDisplayStartTick`、`setExperienceValues`）。
+#[derive(Default)]
+pub struct Recent {
+    progress: f32,
+    /// 变过一次了。第一次不算：原版刚进世界、刚重生时服务端发来的就是第一次。
+    seen: bool,
+    dead: bool,
+    /// 还要先画几刻。
+    left: u32,
+}
+
+impl Recent {
+    /// 每刻一次。只看进度，正好加整级的不算，和原版一样。
+    pub fn tick(&mut self, p: &Player) {
+        let dead = !p.alive();
+        if self.dead && !dead {
+            // 重生的是一个新的玩家
+            *self = Self::default();
+        }
+        self.dead = dead;
+        self.left = self.left.saturating_sub(1);
+        if p.xp.progress != self.progress {
+            self.progress = p.xp.progress;
+            if std::mem::replace(&mut self.seen, true) {
+                self.left = PRIORITY;
+            }
+        }
+    }
+}
 
 /// 条的左上角。
 pub fn at(size: (f32, f32)) -> [f32; 2] {
@@ -41,8 +74,24 @@ impl Gui {
         }
     }
 
-    pub(super) fn experience_level(&mut self, cv: &mut Canvas, xp: &Xp) {
-        let Some(n) = shown(xp) else { return };
+    /// 这个位置画经验条，不画定位栏（`Hud.nextContextualInfoState`；跳跃条等有了马）。
+    fn experience_wins(&self, p: &Player) -> bool {
+        p.mode == GameMode::Survival && (self.bars.dots.is_none() || self.bars.recent.left > 0)
+    }
+
+    pub(super) fn contextual_back(&mut self, cv: &mut Canvas, p: &Player) {
+        if self.experience_wins(p) { self.experience_bar(cv, &p.xp) } else { self.hud_locator_back(cv) }
+    }
+
+    pub(super) fn contextual_front(&mut self, cv: &mut Canvas, p: &Player) {
+        if !self.experience_wins(p) {
+            self.hud_locator(cv);
+        }
+    }
+
+    /// 等级：生存就画，不看下面是哪一条。
+    pub(super) fn experience_level(&mut self, cv: &mut Canvas, p: &Player) {
+        let Some(n) = shown(&p.xp).filter(|_| p.mode == GameMode::Survival) else { return };
         let s = self.tr("gui.experience.level").replace("%s", &n);
         let x = ((self.size.0 - self.text_width(&s)) / 2.0).trunc();
         let y = self.size.1 - 35.0;
@@ -52,9 +101,10 @@ impl Gui {
         self.text(cv, &s, x, y, 0xFF80_FF20, false);
     }
 
-    /// 不逐层画 HUD 时用：条和等级一起画。
-    pub fn experience(&mut self, cv: &mut Canvas, xp: &Xp) {
-        self.experience_bar(cv, xp);
-        self.experience_level(cv, xp);
+    /// 不逐层画 HUD 时用：条、等级、条上的点依次画。
+    pub fn contextual(&mut self, cv: &mut Canvas, p: &Player) {
+        self.contextual_back(cv, p);
+        self.experience_level(cv, p);
+        self.contextual_front(cv, p);
     }
 }

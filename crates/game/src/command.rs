@@ -5,7 +5,8 @@ use crate::Game;
 use crate::access::{EditWorld, Sight};
 use glam::{DVec3, IVec3};
 use sim::commands::{ARMOR_SLOT, Commands, EntityId, Host, ItemView, OFFHAND_SLOT, Outcome, TitleCmd};
-use sim::hooks::command::PermissionLevel;
+use sim::commands::share::SharedTree;
+use sim::hooks::command::{Feedback, PermissionLevel, Text};
 use sim::item::{Slot, Stack};
 use sim::level::{Level, View};
 use sim::mob::Mobs;
@@ -129,6 +130,9 @@ impl<W: EditWorld> Host for Seen<'_, W> {
     fn column(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
         self.w.0.column(cx, cz)
     }
+    fn peek(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
+        self.w.0.peek(cx, cz)
+    }
     fn player(&self) -> &Player {
         &self.g.player
     }
@@ -183,6 +187,9 @@ impl<W: EditWorld> Host for Seen<'_, W> {
     fn title(&mut self, t: TitleCmd) {
         self.g.cmd.titles.push(t);
     }
+    fn dialog(&mut self, d: Option<std::sync::Arc<sim::commands::dialog::Dialog>>) {
+        self.g.cmd.dialogs.push(d);
+    }
     fn translate(&self, key: &str, args: &[String]) -> String {
         fill(self.g.cmd.words.get(key).cloned().unwrap_or_else(|| key.to_string()), args)
     }
@@ -195,6 +202,16 @@ impl<W: EditWorld> Host for Seen<'_, W> {
     fn players(&self) -> Vec<(u128, String)> {
         let me = &self.g.cmd.me;
         vec![(me.id(), me.name.clone())]
+    }
+    fn published(&self) -> Option<u16> {
+        self.g.lan.port()
+    }
+    fn publish(&mut self, guest_commands: bool, port: u16) -> Option<u16> {
+        self.g.set_guest_commands(guest_commands);
+        self.g.publish(port)
+    }
+    fn unpublish(&mut self) -> bool {
+        self.g.unpublish()
     }
     fn debug_dir(&self) -> Option<PathBuf> {
         self.g.cmd.debug_dir.clone()
@@ -267,6 +284,7 @@ impl Game {
     pub fn set_me(&mut self, me: sim::commands::Me) {
         self.cmd.engine.me = me.clone();
         self.cmd.me = me;
+        self.name_people();
     }
 
     fn with_engine<W: EditWorld, R>(&mut self, w: &mut W, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {
@@ -286,6 +304,17 @@ impl Game {
     pub fn command_tick(&mut self, w: &mut impl EditWorld) {
         self.with_engine(w, |engine, host| engine.tick(host));
         self.limit_crafting();
+        for id in self.ids().into_iter().filter(|id| *id != self.id).collect::<Vec<_>>() {
+            self.as_player(id, |g| {
+                g.with_engine(w, |engine, host| engine.own_tick(host));
+                g.limit_crafting();
+            });
+        }
+    }
+
+    /// 几个人在场时，一个人做完一段：引起的击杀、进度算他的。
+    pub(crate) fn settle_own(&mut self, w: &mut impl EditWorld) {
+        self.with_engine(w, |engine, host| engine.settle_own(host));
     }
 
     /// 命令让玩家骑着东西（commands-entity-actions design.md D3）：潜行下来；坐到别处、睡下、死了就不算了。
@@ -339,24 +368,91 @@ impl Game {
         self.with_engine(w, |engine, host| engine.tick_schedule(host));
     }
 
-    /// 玩家发出一行指令。`line` 是带 `/` 的原文，`tr` 给语言键和参数、返回翻译好的字。
+    /// 玩家发出一行指令，返回反馈，不翻译；命令自己说的话（say、tellraw）留在 `cmd.chat` 里，要显示在反馈前面。
     /// 重名时模组的优先；权限看世界允不允许作弊（[`Game::command_level`]）。玩家死着时照常执行，同原版。
-    pub fn command(&mut self, line: &str, w: &mut impl EditWorld, tr: Tr) -> Lines {
+    pub fn run_line(&mut self, line: &str, w: &mut impl EditWorld) -> Vec<Feedback> {
+        let words = self.cmd.words.clone();
+        self.run_line_with(line, w, &|key, args| fill(words.get(key).cloned().unwrap_or_else(|| key.to_string()), args))
+    }
+
+    /// `tr` 翻译模组开的界面的标题。
+    fn run_line_with(&mut self, line: &str, w: &mut impl EditWorld, tr: Tr) -> Vec<Feedback> {
         let cmd = line.strip_prefix('/').unwrap_or(line).trim_start();
         let Some(name) = cmd.split_whitespace().next() else { return Vec::new() };
         let level = self.command_level();
-        let feedback = if self.lv.hooks.commands().is_some_and(|d| d.roots().contains(&name)) {
+        if self.mod_command(name) {
             self.run_mod(cmd, w, tr)
         } else if self.cmd.engine.has_command(name, level) {
             self.execute(cmd, level, w).feedback
         } else {
-            return vec![(tr("command.unknown.command", &[]), RED), (format!("{cmd}{}", tr("command.context.here", &[])), RED)];
-        };
-        // 命令自己说的话（say、tellraw）在反馈前面
+            let here = Text::Joined(vec![Text::literal(cmd), Text::translatable("command.context.here", &[])]);
+            vec![Feedback::Failure(Text::translatable("command.unknown.command", &[])), Feedback::Failure(here)]
+        }
+    }
+
+    /// 同 [`Self::run_line`]，变成要显示的几行。`line` 是带 `/` 的原文，`tr` 给语言键和参数、返回翻译好的字。
+    /// 给没有连接的地方用（只有 `Game` 的测试）；玩家发的走包，见 `server::Server::requests`。
+    pub fn command(&mut self, line: &str, w: &mut impl EditWorld, tr: Tr) -> Lines {
+        let feedback = self.run_line_with(line, w, tr);
         let mut lines = std::mem::take(&mut self.cmd.chat);
         lines.extend(feedback.iter().map(|f| crate::mod_host::line(f, tr)));
         lines
     }
+
+    /// 是不是模组指令。
+    fn mod_command(&self, name: &str) -> bool {
+        self.lv.hooks.commands().is_some_and(|d| d.roots().contains(&name))
+    }
+
+    /// 玩家能用的全部命令，要发给客户端的。和模组指令重名的原版命令不在内，执行时也轮不到它。
+    pub fn command_tree(&self) -> SharedTree {
+        let mut tree = SharedTree::default();
+        self.share_mod(&mut tree);
+        self.cmd.engine.share(self.command_level(), &|name| !self.mod_command(name), &mut tree);
+        tree
+    }
+
+    /// 输入打到这里时（不带 `/`），最后那个词的候选：模组的在前，再是原版的。
+    pub fn completions(&self, input: &str) -> Vec<String> {
+        let mut v = self.suggest_mod(input);
+        // 和模组指令重名的归模组
+        if !input.trim_start().split_once(' ').is_some_and(|(name, _)| self.mod_command(name)) {
+            for s in self.cmd.engine.suggest(input, self.command_level()) {
+                if !v.contains(&s) {
+                    v.push(s);
+                }
+            }
+        }
+        v
+    }
+
+    /// 界面上的按钮要替玩家执行这一行（不带 `/`），放不放心（`ClientPacketListener.verifyCommand`）。
+    pub fn check_command(&self, line: &str) -> Unattended {
+        let name = line.split_whitespace().next().unwrap_or("");
+        if self.mod_command(name) {
+            // 模组的命令没有只解析不执行的办法，只看要不要权限
+            let open = self.mod_usage(PermissionLevel::All).iter().any(|u| u.0 == name);
+            return if open { Unattended::Fine } else { Unattended::Elevated };
+        }
+        match self.cmd.engine.parse(line, self.command_level()) {
+            Err(_) => Unattended::Broken,
+            Ok(p) if p.signable() => Unattended::Signed,
+            Ok(_) if self.cmd.engine.parse(line, PermissionLevel::All).is_err() => Unattended::Elevated,
+            Ok(_) => Unattended::Fine,
+        }
+    }
+}
+
+/// [`Game::check_command`] 的结果。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Unattended {
+    Fine,
+    /// 写错了，或者没有这条命令。
+    Broken,
+    /// 会以玩家的名义说话。
+    Signed,
+    /// 要权限。
+    Elevated,
 }
 
 #[cfg(test)]

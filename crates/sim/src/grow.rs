@@ -37,6 +37,12 @@ pub(crate) fn columns(centers: &[IVec3], radius: i32) -> impl Iterator<Item = (i
 }
 
 impl Edits<'_> {
+    /// `/forceload` 的区块里不在各个玩家周围的（[`columns`] 走不到的）。
+    pub(crate) fn far_forceloads(&self, centers: &[IVec3], radius: i32) -> Vec<(i32, i32)> {
+        let near = |c: &IVec3, x: i32, z: i32| ((c.x >> 4) - x).abs() <= radius && ((c.z >> 4) - z).abs() <= radius;
+        self.lv.forceloads.iter().copied().filter(|&(x, z)| !centers.iter().any(|c| near(c, x, z))).collect()
+    }
+
     fn air(&self, p: IVec3) -> bool {
         self.get(p) == AIR && self.height.contains(p.y)
     }
@@ -45,7 +51,7 @@ impl Edits<'_> {
     pub fn random_ticks(&mut self, centers: &[IVec3], radius: i32) {
         // 规则 `random_tick_speed`：每个区段每刻挑几格
         let speed = self.lv.game_rules.get(Rule::RANDOM_TICK_SPEED);
-        for (x, z) in columns(centers, radius) {
+        for (x, z) in columns(centers, radius).chain(self.far_forceloads(centers, radius)) {
             let mask = self.world.growing(x, z);
             if mask == 0 || !self.world.loaded(x, z) {
                 continue;

@@ -2,6 +2,7 @@
 //! `arguments/*`（design.md D1、D5）。
 
 use super::coords::{self, Anchor, Coords};
+use super::dialog::Dialog;
 use super::function::TagBook;
 use super::loot::arg::{LootArg, SlotsArg};
 use super::loot::{self, Kind};
@@ -33,6 +34,7 @@ pub(crate) enum Ty {
     Int(i32, i32),
     Float(f32, f32),
     Double,
+    DoubleIn(f64, f64),
     /// `StringArgumentType.word`
     Word,
     /// `StringArgumentType.string`：可以加引号。
@@ -63,6 +65,10 @@ pub(crate) enum Ty {
     DisplaySlot,
     Operation,
     BlockPos,
+    /// x、z 两个整数（`ColumnPosArgument`）；y 是执行者的。
+    ColumnPos,
+    /// x、z（`Vec2Argument.vec2()`）；y 是执行者的。
+    Vec2,
     Vec3,
     /// 整数不挪到格子中间的（`Vec3Argument.vec3(false)`）。
     Delta,
@@ -115,6 +121,20 @@ pub(crate) enum Ty {
     Uuid,
     /// 玩家的档案，不在线的也行（`GameProfileArgument`）。
     Profiles,
+    /// 自己定的 id，执行时才查，补全时列现有的。
+    Named(Named),
+    /// `HexColorArgument`：三位或六位十六进制。
+    HexColor,
+    /// 对话框：id 或者写在这里的内容（`ResourceOrIdArgument.dialog`）。
+    Dialog,
+}
+
+/// [`Ty::Named`] 是哪一种。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Named {
+    BossBar,
+    Stopwatch,
+    PostEffect,
 }
 
 /// 读到的值。
@@ -125,6 +145,8 @@ pub(crate) enum Arg {
     Num(f64),
     Str(String),
     Ints(Bounds<i32>),
+    Doubles(Bounds<f64>),
+    Dialog(Arc<Dialog>),
     Target(Arc<Selector>),
     Holder(Holder),
     Pos(Coords),
@@ -487,7 +509,7 @@ impl Ty {
                 Arg::Str(name)
             }
             Ty::Rest => Arg::Str(r.rest()),
-            Ty::Id => Arg::Str(read_id(r)?),
+            Ty::Id | Ty::Named(_) => Arg::Str(read_id(r)?),
             Ty::Resource(registry, all) => {
                 let id = read_id(r)?;
                 if !all.contains(&id.as_str()) {
@@ -502,15 +524,32 @@ impl Ty {
                 // Math.round
                 let ticks = (v as f64 * k as f64 + 0.5).floor() as i32;
                 if ticks < min {
-                    return Err(r.error("argument.time.tick_count_too_low", &[&ticks.to_string(), &min.to_string()]));
+                    return Err(r.error("argument.time.tick_count_too_low", &[&min.to_string(), &ticks.to_string()]));
                 }
                 Arg::Int(ticks)
             }
             Ty::IntRange => Arg::Ints(Bounds::read(r, "parsing.int.invalid", true)?),
-            Ty::FloatRange => {
-                Bounds::<f64>::read(r, "parsing.double.invalid", true)?;
-                Arg::Bool(false)
+            Ty::FloatRange => Arg::Doubles(Bounds::read(r, "parsing.double.invalid", true)?),
+            Ty::HexColor => {
+                let s = r.read_unquoted();
+                let v = u32::from_str_radix(&s, 16).ok().filter(|_| s.chars().all(|c| c.is_ascii_hexdigit()));
+                Arg::Int(match (s.len(), v) {
+                    (6, Some(v)) => v as i32,
+                    (3, Some(v)) => ((v >> 8) * 0x11_0000 + (v >> 4 & 15) * 0x1100 + (v & 15) * 0x11) as i32,
+                    _ => return Err(r.error("argument.hexcolor.invalid", &[&s])),
+                })
             }
+            Ty::Dialog => match r.peek() {
+                Some('{') => {
+                    let t = snbt::read_tag(r)?;
+                    Arg::Dialog(tags.dialogs.read(&t).map_err(|why| r.error("argument.resource_or_id.failed_to_parse", &[&why]))?)
+                }
+                _ => {
+                    let id = read_id(r)?;
+                    let d = tags.dialogs.get(&id).ok_or_else(|| r.error("argument.resource_or_id.no_such_element", &[&id, "minecraft:dialog"]))?;
+                    Arg::Dialog(d.clone())
+                }
+            },
             Ty::Target { .. } if missing.plain && r.peek() == Some('@') => return Err(r.error("argument.entity.selector.not_allowed", &[])),
             Ty::Target { single, players } => Arg::Target(Arc::new(selector::read_target(r, single, players, tags, missing)?)),
             Ty::Holder { multiple } => Arg::Holder(if r.peek() == Some('@') {
@@ -554,7 +593,13 @@ impl Ty {
                 }
                 Arg::Str(name)
             }
+            Ty::DoubleIn(min, max) => {
+                const DOUBLE: [&str; 4] = ["parsing.double.expected", "parsing.double.invalid", "argument.double.low", "argument.double.big"];
+                Arg::Num(number(r, DOUBLE, min, max)?)
+            }
             Ty::BlockPos => Arg::Pos(coords::read(r, true, false)?),
+            Ty::ColumnPos => Arg::Pos(coords::read_flat(r, true)?),
+            Ty::Vec2 => Arg::Pos(coords::read_flat(r, false)?),
             Ty::Vec3 => Arg::Pos(coords::read(r, false, true)?),
             Ty::Delta => Arg::Pos(coords::read(r, false, false)?),
             Ty::Rotation => Arg::Pos(coords::read_rotation(r)?),
@@ -757,19 +802,20 @@ impl Ty {
     pub fn examples(&self) -> &'static [&'static str] {
         match self {
             Ty::Bool => &["true", "false"],
-            Ty::Target { players: true, .. } => &["@a", "@p", "@r", "@s"],
             Ty::Profiles => &["@a", "@p", "@r"],
+            // 只能选玩家的也全列，照 `EntitySelectorParser.fillSelectorSuggestions`
             Ty::Target { .. } | Ty::Holder { .. } => &["@a", "@e", "@n", "@p", "@r", "@s"],
             Ty::GameMode => &["survival", "creative", "spectator"],
             Ty::Anchor => &["feet", "eyes"],
             Ty::SwingAnimation => &["none", "whack", "stab"],
             Ty::BlockPos | Ty::Vec3 => &["~ ~ ~"],
-            Ty::Rotation => &["~ ~"],
+            Ty::Rotation | Ty::ColumnPos | Ty::Vec2 => &["~ ~"],
             Ty::Operation => &["=", "+=", "-=", "*=", "/=", "%=", "<", ">", "><"],
             Ty::Heightmap => &["world_surface", "ocean_floor", "motion_blocking", "motion_blocking_no_leaves"],
             Ty::Criteria => &["dummy", "trigger"],
             Ty::TeamColor => super::component::COLOR_NAMES,
             Ty::Resource(_, all) => all,
+            Ty::HexColor => &["F00", "FF0000"],
             _ => &[],
         }
     }
@@ -818,6 +864,8 @@ getters! {
     num, opt_num: Arg::Num(v) => *v, f64;
     str, opt_str: Arg::Str(v) => v, &str;
     ints, opt_ints: Arg::Ints(v) => *v, Bounds<i32>;
+    doubles, opt_doubles: Arg::Doubles(v) => *v, Bounds<f64>;
+    dialog, opt_dialog: Arg::Dialog(v) => v, &Arc<Dialog>;
     target, opt_target: Arg::Target(v) => v, &Arc<Selector>;
     holder, opt_holder: Arg::Holder(v) => v, &Holder;
     coords, opt_coords: Arg::Pos(v) => v, &Coords;

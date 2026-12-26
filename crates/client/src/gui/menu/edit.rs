@@ -30,9 +30,29 @@ pub enum Reply {
     Cut(String),
 }
 
+/// 有几个 UTF-16 单位：原版的长度都这么算。
+pub(super) fn utf16(s: &[char]) -> usize {
+    s.iter().map(|c| c.len_utf16()).sum()
+}
+
+/// 前 `room` 个 UTF-16 单位。
+pub(super) fn cut(text: impl Iterator<Item = char>, room: usize) -> Vec<char> {
+    let mut n = 0;
+    text.take_while(|c| {
+        n += c.len_utf16();
+        n <= room
+    })
+    .collect()
+}
+
+/// 能不能写进输入框（`StringUtil.isAllowedChatCharacter`）。
+pub(super) fn allowed(c: char) -> bool {
+    c >= ' ' && c != '\u{7f}' && c != '§'
+}
+
 impl Edit {
     pub fn new(text: &str, max: usize) -> Self {
-        let text: Vec<char> = text.chars().take(max).collect();
+        let text = cut(text.chars(), max);
         Self { cursor: text.len(), anchor: text.len(), text, first: 0, max, focused_at: Instant::now(), preedit: String::new(), color: 0xFFE0_E0E0, secret: false }
     }
 
@@ -75,11 +95,11 @@ impl Edit {
         self.focused_at = Instant::now();
     }
 
-    /// 替换选中的部分。控制字符去掉，超长截断。
+    /// 替换选中的部分。`§` 和控制字符去掉，超长截断；长度按 UTF-16 算，同原版。
     pub fn insert(&mut self, s: &str) {
         let (a, b) = self.selection();
-        let room = self.max + (b - a) - self.text.len();
-        let new: Vec<char> = s.chars().filter(|c| !c.is_control()).take(room).collect();
+        let room = self.max + utf16(&self.text[a..b]) - utf16(&self.text);
+        let new = cut(s.chars().filter(|&c| allowed(c)), room);
         let n = new.len();
         self.preedit.clear();
         self.text.splice(a..b, new);

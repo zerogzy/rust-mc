@@ -29,9 +29,9 @@ mod uuid;
 /// 内容照哪个版本的原版，服务器列表里显示它。
 pub const GAME_VERSION: &str = "26.3";
 /// 协议的版本，包或者编码改得两边对不上时加一。
-pub const PROTOCOL_VERSION: i32 = 3;
+pub const PROTOCOL_VERSION: i32 = 5;
 /// 传输层握手时比的版本（`net::ServerConfig::game_version`）：两端要一样才连得上。
-pub const HANDSHAKE_VERSION: &str = "26.3/3";
+pub const HANDSHAKE_VERSION: &str = "26.3/5";
 
 pub use auth::{SessionJoiner, SessionVerifier, Unavailable};
 pub use buf::{ByteReader, CodecError, FriendlyByteBuf};

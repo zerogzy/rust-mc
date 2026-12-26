@@ -20,11 +20,11 @@ pub const VANILLA_LAYERS: [&str; 24] = [
     AIR_LEVEL,
     CONTEXTUAL_INFO_BAR_BACKGROUND,
     EXPERIENCE_LEVEL,
-    "minecraft:contextual_info_bar",
+    CONTEXTUAL_INFO_BAR,
     SELECTED_ITEM_NAME,
     "minecraft:spectator_tooltip",
     EFFECTS,
-    "minecraft:boss_overlay",
+    BOSS_OVERLAY,
     SLEEP_OVERLAY,
     "minecraft:demo_overlay",
     SCOREBOARD_SIDEBAR,
@@ -42,6 +42,8 @@ pub const AIR_LEVEL: &str = "minecraft:air_level";
 pub const CONTEXTUAL_INFO_BAR_BACKGROUND: &str = "minecraft:contextual_info_bar_background";
 pub const EXPERIENCE_LEVEL: &str = "minecraft:experience_level";
 pub const SELECTED_ITEM_NAME: &str = "minecraft:selected_item_name";
+pub const CONTEXTUAL_INFO_BAR: &str = "minecraft:contextual_info_bar";
+pub const BOSS_OVERLAY: &str = "minecraft:boss_overlay";
 pub const EFFECTS: &str = "minecraft:effects";
 pub const SLEEP_OVERLAY: &str = "minecraft:sleep_overlay";
 pub const SCOREBOARD_SIDEBAR: &str = "minecraft:scoreboard_sidebar";

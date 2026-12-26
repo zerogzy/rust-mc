@@ -5,13 +5,13 @@
 //! 没有官方 jar 也能跑：每个字都画成缺字框，但是各占图集里自己的一格，所以从画出来的四边形认得出是哪个字。
 
 use crate::camera::Controller;
-use crate::commands::{Reply, hints, say};
+use crate::commands::{Reply, say};
 use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
 use crate::gui::chat::{RED, WHITE};
 use crate::gui::menu::{Cmd, Menu, Page};
 use crate::options::Options;
-use crate::testkit::Flat;
+use crate::testkit::{Flat, hints};
 use account::Status;
 use account::fake::{FakeProfile, FakeServer};
 use glam::DVec3;

@@ -2,8 +2,7 @@
 //! 照原版 26.3 `client/gui/contextualbar/{ExperienceBar,ContextualBar}.java`、`client/gui/screens/DeathScreen.java`。
 //!
 //! 画面用假的原版 jar 建界面、画进画布，看画布里有哪些四边形；假 jar 里没有字体，每个字是 5×8 的缺字框，各占图集里的一格。
-//! 两条画 HUD 的路：`Gui::walk_hud`，和不逐层画时 `main.rs` 调的 `Gui::experience`（后一条「生存才画」的判断写在 `main.rs`
-//! 的画帧里，要窗口，这里测不到）。
+//! 两条画 HUD 的路：`Gui::walk_hud`，和不逐层画时 `main.rs` 调的 `Gui::contextual`。
 //! 别的场景在 `crates/sim/tests/scenario/player_experience.rs`、`crates/game/tests/scenario/player_experience.rs`。
 
 use crate::gui::Gui;
@@ -26,6 +25,7 @@ use std::path::PathBuf;
 
 const BACK: &str = "hud/experience_bar_background";
 const FRONT: &str = "hud/experience_bar_progress";
+const LOCATOR: &str = "hud/locator_bar_background";
 const GREEN: u32 = 0xFF80_FF20;
 const BLACK: u32 = 0xFF00_0000;
 const WHITE: u32 = 0xFFFF_FFFF;
@@ -61,6 +61,7 @@ fn gui(test: &str) -> (Temp, Gui) {
     let files = [
         (format!("textures/gui/sprites/{BACK}.png"), png([40, 40, 40, 255])),
         (format!("textures/gui/sprites/{FRONT}.png"), png([128, 255, 32, 255])),
+        (format!("textures/gui/sprites/{LOCATOR}.png"), png([80, 80, 80, 255])),
         ("lang/en_us.json".to_string(), br#"{"gui.experience.level":"%s","deathScreen.score.value":"Score: %s","deathScreen.title":"You Died!"}"#.to_vec()),
     ];
     for (name, bytes) in files {
@@ -92,9 +93,11 @@ fn walk(g: &mut Gui, mode: GameMode, xp: Xp) -> Canvas {
 }
 
 /// 不逐层画的那条路。
-fn direct(g: &mut Gui, xp: &Xp) -> Canvas {
+fn direct(g: &mut Gui, mode: GameMode, xp: Xp) -> Canvas {
+    let mut p = Player::new(glam::DVec3::new(0.5, 64.0, 0.5), mode);
+    p.xp = xp;
     let mut cv = Canvas::new(1.0, g.atlas.white);
-    g.experience(&mut cv, xp);
+    g.contextual(&mut cv, &p);
     cv
 }
 
@@ -222,7 +225,7 @@ fn survival_bar_by_layers() {
 #[test]
 fn survival_bar_direct() {
     let (_tmp, mut g) = gui("direct");
-    let cv = direct(&mut g, &xp(7, 0.5));
+    let cv = direct(&mut g, GameMode::Survival, xp(7, 0.5));
     check_half(&mut g, &cv, "不逐层画");
 }
 
@@ -230,7 +233,7 @@ fn survival_bar_direct() {
 #[test]
 fn level_zero_has_only_background() {
     let (_tmp, mut g) = gui("zero");
-    for (what, cv) in [("逐层画", walk(&mut g, GameMode::Survival, xp(0, 0.0))), ("不逐层画", direct(&mut g, &xp(0, 0.0)))] {
+    for (what, cv) in [("逐层画", walk(&mut g, GameMode::Survival, xp(0, 0.0))), ("不逐层画", direct(&mut g, GameMode::Survival, xp(0, 0.0)))] {
         assert_eq!(sprite(&mut g, &cv, BACK).len(), 1, "{what}：底图");
         assert!(sprite(&mut g, &cv, FRONT).is_empty(), "{what}：没有亮的部分");
         assert!(colored(&cv, GREEN).is_empty() && colored(&cv, BLACK).is_empty(), "{what}：没有数字");
@@ -242,11 +245,56 @@ fn level_zero_has_only_background() {
 fn creative_and_spectator_have_none() {
     let (_tmp, mut g) = gui("creative");
     for mode in [GameMode::Creative, GameMode::Spectator] {
-        let cv = walk(&mut g, mode, xp(7, 0.5));
-        assert!(sprite(&mut g, &cv, BACK).is_empty(), "{mode:?}：底图");
-        assert!(sprite(&mut g, &cv, FRONT).is_empty(), "{mode:?}：亮的部分");
-        assert!(colored(&cv, GREEN).is_empty() && colored(&cv, BLACK).is_empty(), "{mode:?}：数字");
+        for cv in [walk(&mut g, mode, xp(7, 0.5)), direct(&mut g, mode, xp(7, 0.5))] {
+            assert!(sprite(&mut g, &cv, BACK).is_empty(), "{mode:?}：底图");
+            assert!(sprite(&mut g, &cv, FRONT).is_empty(), "{mode:?}：亮的部分");
+            assert!(colored(&cv, GREEN).is_empty() && colored(&cv, BLACK).is_empty(), "{mode:?}：数字");
+        }
     }
+}
+
+/// 两条路各画一帧，要画的是经验条（真）还是定位栏（假），等级的数字有没有。
+#[track_caller]
+fn check_bar(g: &mut Gui, mode: GameMode, experience: bool, number: bool, what: &str) {
+    for (path, cv) in [("逐层画", walk(g, mode, xp(7, 0.5))), ("不逐层画", direct(g, mode, xp(7, 0.5)))] {
+        let r = g.sprite(LOCATOR).expect("假的原版 jar 里有定位栏的底");
+        let locator = cv.verts.chunks(6).map(quad).any(|q| q.2[0] >= r.x as f32 && q.2[1] >= r.y as f32 && q.3[0] <= (r.x + r.w) as f32 && q.3[1] <= (r.y + r.h) as f32);
+        assert_eq!((sprite(g, &cv, BACK).len(), locator), (experience as usize, !experience), "{what}，{path}：（经验条, 定位栏）");
+        assert_eq!(!colored(&cv, GREEN).is_empty(), number, "{what}，{path}：数字");
+    }
+}
+
+// player-experience / 经验条 / 和定位栏同一个位置（`Hud.nextContextualInfoState`、`LocalPlayer.setExperienceValues`）
+#[test]
+fn shares_the_place_with_the_locator_bar() {
+    let (_tmp, mut g) = gui("locator");
+    let mut p = Player::new(glam::DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+    let mut step = |g: &mut Gui, progress: f32, level: i32, n: usize| {
+        (p.xp.progress, p.xp.level) = (progress, level);
+        (0..n).for_each(|_| g.bars.recent.tick(&p));
+    };
+    // 有谁在发信号；背后的也算，所以不用真有这只生物
+    g.bars.points = vec![sim::commands::display::Waypoint { mob: 1, color: 0, style: "minecraft:default".into() }];
+    let eye = crate::gui::bars::Eye { pos: glam::DVec3::ZERO, yaw: 0.0, pitch: 0.0, fov: 70.0, body: glam::DVec3::ZERO };
+    g.bars.track(&sim::mob::Mobs::new(1), eye, 1.0);
+
+    // 刚进世界，读档读到的进度不算变
+    step(&mut g, 0.5, 7, 1);
+    check_bar(&mut g, GameMode::Survival, false, true, "刚进世界");
+    check_bar(&mut g, GameMode::Creative, false, false, "创造");
+    // 变了以后的 100 刻里先画经验条
+    step(&mut g, 0.6, 7, 100);
+    check_bar(&mut g, GameMode::Survival, true, true, "变了以后第 100 刻");
+    check_bar(&mut g, GameMode::Creative, false, false, "创造，刚变过");
+    step(&mut g, 0.6, 7, 1);
+    check_bar(&mut g, GameMode::Survival, false, true, "过了 100 刻");
+    // 只变了等级，进度没变，不算
+    step(&mut g, 0.6, 9, 1);
+    check_bar(&mut g, GameMode::Survival, false, true, "只加了整级");
+    // 没有谁发信号：照旧画经验条
+    g.bars.points.clear();
+    g.bars.track(&sim::mob::Mobs::new(1), eye, 1.0);
+    check_bar(&mut g, GameMode::Survival, true, true, "没有路径点");
 }
 
 // player-experience / 经验条（原版 `ExperienceBar.extractBackground`：`getXpNeededForNextLevel() > 0` 才画条，数字照画）
@@ -256,7 +304,7 @@ fn no_bar_when_needed_points_overflow() {
     let (_tmp, mut g) = gui("overflow");
     let x = xp(300_000_000, 0.5);
     assert!(x.needed() < 0, "前提：和 Java 一样溢出，是 {}", x.needed());
-    let cv = direct(&mut g, &x);
+    let cv = direct(&mut g, GameMode::Survival, x);
     assert_eq!(colored(&cv, GREEN).len(), 9, "9 位数字照画");
     assert!(sprite(&mut g, &cv, BACK).is_empty(), "底图不画");
     assert!(sprite(&mut g, &cv, FRONT).is_empty(), "亮的部分不画");
