@@ -1,12 +1,11 @@
 //! 命令在权威一侧执行（openspec 变更 game-tick D3）：聊天栏里 `/` 开头的一行归谁、原版命令引擎要的宿主、每刻跑函数文件。
-//! 次序：写死的（`essentials.rs`）、模组的、原版的（引擎在 `sim::commands`）。
+//! 次序：模组的（`mod_host.rs`）、原版的（引擎在 `sim::commands`）。
 
 use crate::Game;
 use crate::access::{EditWorld, Sight};
 use glam::{DVec3, IVec3};
 use sim::commands::{ARMOR_SLOT, Commands, Host, ItemView, OFFHAND_SLOT, Outcome, TitleCmd};
-use sim::hooks::command::{CommandSource, Feedback, PermissionLevel};
-use sim::hooks::Ctx;
+use sim::hooks::command::PermissionLevel;
 use sim::item::{Slot, Stack};
 use sim::level::{Level, View};
 use sim::mob::Mobs;
@@ -21,9 +20,6 @@ use world::climate::Climate;
 /// 聊天栏的颜色（`ChatFormatting`）。
 pub const WHITE: u32 = 0xFFFF_FFFF;
 pub const RED: u32 = 0xFFFF_5555;
-pub const GOLD: u32 = 0xFFFF_AA00;
-pub const AQUA: u32 = 0xFF55_FFFF;
-pub const GRAY: u32 = 0xFFAA_AAAA;
 
 /// 语言键和参数换成字。
 pub type Tr<'a> = &'a dyn Fn(&str, &[String]) -> String;
@@ -193,16 +189,8 @@ impl<W: EditWorld> Host for Seen<'_, W> {
     fn item_name(&self, id: BlockId) -> String {
         item_name_in(&self.g.cmd.words, id)
     }
-    /// 写死的 FTB 指令（不看权限，只有名字），再是模组的。
     fn more_usage(&self, level: PermissionLevel) -> Vec<(String, Vec<String>)> {
-        let ftb = crate::essentials::COMMANDS;
-        let mut out: Vec<_> = ftb.iter().map(|n| (n.to_string(), vec![n.to_string()])).collect();
-        if let Some(d) = self.g.lv.hooks.commands() {
-            let actor = crate::bus::actor(&self.g.player, &self.g.inv);
-            let source = CommandSource { actor: &actor, name: &self.g.cmd.me.name, level };
-            out.extend(d.usage(&source).into_iter().filter(|(n, _)| !ftb.contains(&n.as_str())).map(|(n, u)| (n, vec![u])));
-        }
-        out
+        self.g.mod_usage(level).into_iter().map(|(n, u)| (n, vec![u])).collect()
     }
     fn players(&self) -> Vec<(u128, String)> {
         let me = &self.g.cmd.me;
@@ -217,7 +205,7 @@ impl<W: EditWorld> Host for Seen<'_, W> {
     fn local_time(&self) -> [u16; 6] {
         self.g.cmd.local_time.unwrap_or(sim::commands::utc)(std::time::SystemTime::now())
     }
-    /// 世界重生点同 `/spawn`：世界出生点，没有就是原点那一列的地面。
+    /// 世界出生点，没有就是原点那一列的地面。
     fn spawn_point(&self) -> DVec3 {
         if self.g.world_spawn.is_some() {
             return self.g.home();
@@ -310,16 +298,13 @@ impl Game {
     }
 
     /// 玩家发出一行指令。`line` 是带 `/` 的原文，`tr` 给语言键和参数、返回翻译好的字。
-    /// 写死的指令优先，不问权限；别的看世界允不允许作弊（[`Game::command_level`]）。玩家死着时照常执行，同原版。
+    /// 重名时模组的优先；权限看世界允不允许作弊（[`Game::command_level`]）。玩家死着时照常执行，同原版。
     pub fn command(&mut self, line: &str, w: &mut impl EditWorld, tr: Tr) -> Lines {
         let cmd = line.strip_prefix('/').unwrap_or(line).trim_start();
         let Some(name) = cmd.split_whitespace().next() else { return Vec::new() };
-        if crate::essentials::COMMANDS.contains(&name) {
-            return self.essentials(cmd, w, tr);
-        }
         let level = self.command_level();
         let feedback = if self.lv.hooks.commands().is_some_and(|d| d.roots().contains(&name)) {
-            self.run_mod(cmd, w)
+            self.run_mod(cmd, w, tr)
         } else if self.cmd.engine.has_command(name, level) {
             self.execute(cmd, level, w).feedback
         } else {
@@ -327,24 +312,8 @@ impl Game {
         };
         // 命令自己说的话（say、tellraw）在反馈前面
         let mut lines = std::mem::take(&mut self.cmd.chat);
-        lines.extend(feedback.iter().map(|f| match f {
-            Feedback::Success(t) => (t.render(tr), WHITE),
-            Feedback::Failure(t) => (t.render(tr), RED),
-        }));
+        lines.extend(feedback.iter().map(|f| crate::mod_host::line(f, tr)));
         lines
-    }
-
-    /// 执行一行模组指令（不带 `/`），交出的命令当场执行。返回反馈。
-    fn run_mod(&mut self, cmd: &str, w: &mut impl EditWorld) -> Vec<Feedback> {
-        let hooks = self.lv.hooks.clone();
-        let Some(d) = hooks.commands() else { return Vec::new() };
-        let (out, cmds) = {
-            let actor = crate::bus::actor(&self.player, &self.inv);
-            let source = CommandSource { actor: &actor, name: &self.cmd.me.name, level: self.command_level() };
-            self.lv.with_ctx(&Sight(&*w), &actor, |ctx: &mut Ctx| d.execute(cmd, &source, ctx, self.inv.carry.as_deref()))
-        };
-        crate::bus::apply(cmds, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
-        out.feedback
     }
 }
 

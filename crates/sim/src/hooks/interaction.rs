@@ -54,6 +54,11 @@ pub struct PlayerClone<'a> {
     pub was_death: bool,
 }
 
+/// 玩家进了世界（NeoForge `PlayerEvent.PlayerLoggedInEvent`）：打开世界后玩家走第一刻时触发一次，重生不触发。不能取消。
+pub struct PlayerLoggedIn<'a> {
+    pub actor: &'a Actor<'a>,
+}
+
 /// 三值（NeoForge `net.neoforged.neoforge.common.util.TriState`）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TriState {
@@ -94,6 +99,7 @@ macro_rules! cancel {
 }
 cancel!(EntityInteract<'_>, AttackEntity<'_>, BreakSpeed<'_>, ItemToss<'_>);
 impl Cancel for PlayerClone<'_> {}
+impl Cancel for PlayerLoggedIn<'_> {}
 impl Cancel for ItemEntityPickupPre<'_> {}
 impl Cancel for ItemEntityPickupPost<'_> {}
 
@@ -110,6 +116,8 @@ pub struct Life {
     was_alive: Option<bool>,
     /// 刚重生：旧玩家死时的位置和没筛过的附件，下一刻触发 `PlayerClone` 后丢掉。
     reborn: Option<(DVec3, Attachments)>,
+    /// 触发过 `PlayerLoggedIn` 了。
+    logged_in: bool,
 }
 
 impl Life {
@@ -124,6 +132,9 @@ impl Life {
 /// 返回交出的命令，由调用方执行（client 的 `hooks::apply`、`modtest::Game::apply`）。没人订阅时不建事件。
 pub fn life_events(lv: &mut Level, view: &dyn View, life: &mut Life, actor: &Actor, hurts: Vec<(Cause, f32, f32)>) -> Vec<Cmd> {
     let mut cmds = Vec::new();
+    if !std::mem::replace(&mut life.logged_in, true) {
+        cmds.extend(lv.fire::<PlayerLoggedIn>(view, &mut PlayerLoggedIn { actor }));
+    }
     // 死因：这一刻最后一次伤害的原因；没有记录（直接把血量改成 0 的路径）用魔法
     let last = hurts.last().map_or(Cause::Magic, |h| h.0);
     if lv.hooks.has::<LivingDamagePost>() {
