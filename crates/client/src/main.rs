@@ -179,6 +179,8 @@ mod scenario_vanilla_commands;
 #[cfg(test)]
 mod scenario_allow_commands;
 #[cfg(test)]
+mod scenario_world_options;
+#[cfg(test)]
 mod scenario_world_seed;
 #[cfg(test)]
 mod scenario_world_generator;
@@ -4786,6 +4788,7 @@ impl App {
         self.ui_play(el);
         self.options_play_frame(el);
         self.parity_play(el);
+        self.command_play_options(el);
         self.account_play(el);
         self.ui_sync();
         self.ui_ticks(dt as f64);
@@ -5621,6 +5624,7 @@ impl App {
     /// 菜单打开时截住输入。返回 true = 用掉了。
     fn menu_input(&mut self, el: &ActiveEventLoop, event: &WindowEvent) -> bool {
         let (Some(m), Some(g)) = (self.menu.as_mut(), self.gui.as_mut()) else { return false };
+        m.world = m.in_world.then(|| self.camera.game.world_options());
         let o = &mut self.options;
         match event {
             WindowEvent::CursorMoved { position, .. } => {
@@ -5679,6 +5683,8 @@ impl App {
                     }
                 }
                 Cmd::PackOptions { edits, reset } => self.packs.apply_options(&edits, reset),
+                Cmd::World(edits) => edits.apply(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)),
+                Cmd::GameRules(entries) => drop(self.camera.game.act(::game::Action::SetGameRules { entries }, &mut WorldEdit(&mut self.streamer, &self.lod))),
                 Cmd::ResourcePacks(chosen) => self.choose_packs(&chosen),
                 Cmd::Copy(t) => {
                     if let Some(s) = self.egui_state.as_mut().filter(|_| !t.is_empty()) {
