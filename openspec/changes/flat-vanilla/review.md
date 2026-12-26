@@ -24,3 +24,12 @@
 ## 单项测试
 
 `cargo test -p world -p game -p sim -p modlist -p real_earth -p client`：只有 `every_recipe_is_listed` 失败，是 vanilla-basics 已经修掉的那条（本分支开出时还没有它），合 main 以后再确认。
+
+叠到第 5 趟以后，在更上面一层（`curios-mod` 的 `1687ace1`，带着这一层）重跑：`world`、`sim`、`game`、`modapi`、`modlist` 全过；`client` 893 条只败一条，是饰品栏那层自己的存档对照测试，和这里无关。`every_recipe_is_listed` 过了。
+
+## 变异检查
+
+挑的两处守着这次最要紧的两条需求（层铺得对、存了再开还是那些层），一次只改坏一处：
+
+- 层从最上面一层往下铺：`vanilla_flat_layers`、`flat_layers_come_from_settings` 失败。
+- 存档不记层的设置：`flat_saves_keep_their_layers` 失败。
