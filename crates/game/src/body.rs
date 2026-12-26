@@ -172,6 +172,11 @@ impl Game {
 
     /// 点了床（ServerPlayer.startSleepInBed）。
     pub fn lie_down(&mut self, head: IVec3, w: &impl Blocks) {
+        // 别人躺着（原版看床的 occupied，BedBlock.useWithoutItem）
+        if self.others.iter().any(|o| o.present && o.sleep.is_some_and(|s| s.0 == head)) {
+            self.out.push(Out::Say("block.minecraft.bed.occupied", Vec::new()));
+            return;
+        }
         let get = |p: IVec3| w.block(p.x, p.y, p.z);
         let id = get(head);
         let r = world::blocks::reg();
@@ -220,11 +225,14 @@ impl Game {
                 let gone = sim::level::kind(w.block(head.x, head.y, head.z)) != sim::level::Kind::Bed;
                 let rules = &self.lv.game_rules;
                 let (weather, time) = (rules.on(sim::gamerules::Rule::ADVANCE_WEATHER), rules.on(sim::gamerules::Rule::ADVANCE_TIME));
+                // 几个人一起睡的，天气只算一次：到早上最后一个醒的清，快进由编号最大的那个做
+                let waking = self.others.iter().any(|o| o.morning && o.sleep.is_some());
+                let first = self.others.iter().all(|o| !o.present || o.sleep.is_none() || o.id < self.id);
                 let cx = self.time_ctx();
                 let service = self.lv.hooks.time_service();
                 if std::mem::take(&mut self.morning) {
                     // 规则 `advance_weather` 关着时天气不清，本来没下雨也不清（`ServerLevel.tick`）
-                    let clear = weather && (service.always_clears_weather() || self.lv.weather.is_raining());
+                    let clear = weather && !waking && (service.always_clears_weather() || self.lv.weather.is_raining());
                     if let Some(s) = service.wake_message() {
                         self.out.push(Out::Say(s, Vec::new()));
                     }
@@ -234,7 +242,7 @@ impl Game {
                     self.wake(w);
                 } else if gone {
                     self.wake(w);
-                } else if n > 1 && weather && time && cx.sleeping {
+                } else if n > 1 && first && weather && time && cx.sleeping {
                     let more = service.weather_ticks(&cx);
                     if more > 0 {
                         self.lv.weather.pass(more);
@@ -290,6 +298,7 @@ impl Game {
         let spectator = self.player.mode == sim::player::GameMode::Spectator;
         let previous_mode = self.player.previous_mode;
         let attrs = self.player.vitals.attrs.after_death();
+        let xp = std::mem::take(&mut self.player.xp);
         self.player = Player::new(at, self.player.mode);
         self.player.previous_mode = previous_mode;
         self.player.attachments = keep;
@@ -298,6 +307,9 @@ impl Game {
         // 不保留物品栏：新玩家是新的物品栏，全空、选中第 0 格，死着期间进去的东西也没了；
         // 旁观者和规则 `keep_inventory` 开着时整份留着（26.3 `ServerPlayer.restoreFrom`，vanilla-parity design.md D3）
         let keep_inventory = self.lv.game_rules.on(sim::gamerules::Rule::KEEP_INVENTORY);
+        if spectator || keep_inventory {
+            self.player.xp = xp.for_new_body();
+        }
         let inv = &mut self.inv;
         if !spectator && !keep_inventory {
             for s in inv.items.iter_mut().chain(&mut inv.armor).chain([&mut inv.offhand, &mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.curios.slots) {

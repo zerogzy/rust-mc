@@ -23,7 +23,7 @@ const GRAY: u32 = 0xFFA0_A0A0;
 
 impl B<'_> {
     pub(super) fn add(&mut self, id: Do, kind: Kind, label: String, x: f32, y: f32, w: f32, h: f32) -> &mut Widget {
-        self.out.push(Widget { id, kind, label, r: [x.floor(), y.floor(), w, h], active: true, tip: None, list: self.list.is_some(), value: 0.0, aux: String::new() });
+        self.out.push(Widget { id, kind, label, lines: Vec::new(), r: [x.floor(), y.floor(), w, h], active: true, tip: None, list: self.list.is_some(), value: 0.0, aux: String::new() });
         self.out.last_mut().unwrap()
     }
 
@@ -140,6 +140,11 @@ impl Menu {
         let server_tip = self.server_tip(g, w);
         self.follow_link(g, o);
         let page = self.page();
+        if let Some((out, list)) = self.dialog_layout(g) {
+            (self.widgets, self.list, self.popup, self.under) = (out, list, None, 0);
+            self.clamp_scroll();
+            return;
+        }
         // 确认 / 提示页的正文（折行要量字宽，先算好）
         let (body_title, body) = match page {
             Page::Delete => {
@@ -217,8 +222,11 @@ impl Menu {
             Page::Pause => {
                 let t = tr("menu.game");
                 b.text(t, cx, 40.0, WHITE, Align::Center);
+                // 数据包加的按钮在“选项”上面单独一行
+                let added = self.library.pause_additions();
+                let more = if added.is_some() { 24.0 } else { 0.0 };
                 // 网格 212 × (50+20)+24·4，对齐到 (0.5, 0.25)
-                let y = ((h - 166.0) * 0.25).floor() + 50.0;
+                let y = ((h - 166.0 - more) * 0.25).floor() + 50.0;
                 b.button(Do::Resume, "menu.returnToGame", cx - 102.0, y, 204.0);
                 b.button(Do::None, "gui.advancements", cx - 102.0, y + 24.0, 98.0).active = false;
                 b.button(Do::None, "gui.stats", cx + 4.0, y + 24.0, 98.0).active = false;
@@ -235,6 +243,13 @@ impl Menu {
                 }
                 // NeoForge PauseScreen 的补丁：这一行最前面加“模组”
                 b.add(Do::Open(Page::Mods), Kind::Button, "模".into(), cx - 58.0, y + 48.0, 20.0, 20.0).tip = Some("模组".into());
+                if let Some(d) = added {
+                    let label = dialog::say(g_ref, d.outside_title());
+                    let t = tr("menu.custom_options.tooltip");
+                    let wd = b.add(Do::PauseDialog, Kind::Button, label.to_string(), cx - 102.0, y + 72.0, 204.0, 20.0);
+                    (wd.lines, wd.tip) = (vec![label], Some(t));
+                }
+                let y = y + more;
                 b.button(Do::Open(Page::Options), "menu.options", cx - 102.0, y + 72.0, 98.0);
                 b.button(Do::Open(Page::World), "options.worldOptions.button", cx + 4.0, y + 72.0, 98.0);
                 b.button(Do::QuitToTitle, "menu.returnToMenu", cx - 102.0, y + 96.0, 204.0);
@@ -272,7 +287,7 @@ impl Menu {
                     Row::Header("options.video.display.header"),
                     Row::Small(&[FramerateLimit, Vsync, InactivityFps, GuiScale, Fullscreen, Gamma]),
                     Row::Header("options.video.quality.header"),
-                    Row::Small(&[RenderDistance, LodLevels, Blur]),
+                    Row::Small(&[RenderDistance, Blur, FarView, LodLevels]),
                     Row::Header("options.video.preferences.header"),
                     Row::Small(&[BobView]),
                 ]);
@@ -280,6 +295,9 @@ impl Menu {
                     && let Some(b) = b.out.iter_mut().find(|b| b.id == Do::ShaderPanel)
                 {
                     b.tip = Some("进入世界后才能调光影。".into());
+                }
+                if let Some(b) = b.out.iter_mut().find(|b| b.id == Do::Opt(LodLevels)) {
+                    b.active = o.far_view;
                 }
             }
             Page::PackOptions => {
@@ -549,7 +567,8 @@ impl Menu {
                 let servers = g_ref.multiplayer.as_ref().map_or(&[][..], |mp| mp.list.servers());
                 let any = self.server.is_some_and(|i| i < servers.len());
                 let y = h - 52.0;
-                b.button(Do::JoinServer, "selectServer.select", cx - 154.0, y, 100.0).active = any;
+                let lan = g_ref.multiplayer.as_ref().map_or(&[][..], |mp| &mp.lan);
+                b.button(Do::JoinServer, "selectServer.select", cx - 154.0, y, 100.0).active = any || self.lan.is_some_and(|i| i < lan.len());
                 b.button(Do::Open(Page::Direct), "selectServer.direct", cx - 50.0, y, 100.0);
                 b.button(Do::Open(Page::AddServer), "selectServer.add", cx + 54.0, y, 100.0);
                 b.button(Do::Open(Page::EditServer), "selectServer.edit", cx - 154.0, y + 24.0, 74.0).active = any;
@@ -561,6 +580,12 @@ impl Menu {
                 for (i, s) in servers.iter().enumerate() {
                     let tip = server_tip.as_ref().filter(|t| t.0 == i).map(|t| t.1.clone());
                     b.add(Do::Server(i), Kind::Server(i), s.name.clone(), row_left(w), y, ROW, 36.0).tip = tip;
+                    y += 36.0;
+                }
+                b.add(Do::None, Kind::LanHeader, tr("lanServer.scanning"), row_left(w), y, ROW, 36.0).active = false;
+                y += 36.0;
+                for (i, s) in lan.iter().enumerate() {
+                    b.add(Do::Lan(i), Kind::Lan(i), s.motd.clone(), row_left(w), y, ROW, 36.0);
                     y += 36.0;
                 }
                 b.end_list(y);
@@ -695,6 +720,8 @@ impl Menu {
                 b.button(Do::PackFolder, "pack.openFolder", cx - 154.0, h - 27.0, 150.0).tip = Some(tip);
                 b.button(Do::Back, "gui.done", cx + 4.0, h - 27.0, 150.0);
             }
+            // 上面摆过了
+            Page::Dialog | Page::DialogWarning | Page::DialogAsk | Page::Waiting(_) => {}
             Page::Delete | Page::DeleteServer | Page::Message | Page::Confirm | Page::DiscardRules => {
                 let total = 9.0 + 8.0 + body.len() as f32 * 9.0 + 8.0 + 16.0 + 20.0;
                 let mut y = ((h - total) / 2.0).floor();

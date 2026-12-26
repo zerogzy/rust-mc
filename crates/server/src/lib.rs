@@ -7,6 +7,8 @@ pub mod chat;
 pub mod console;
 pub mod dedicated;
 pub mod effects;
+pub mod lan;
+pub mod lan_ping;
 pub mod level_server;
 pub mod lists;
 mod name_cache;
@@ -16,4 +18,5 @@ pub mod sync;
 mod words;
 
 pub use dedicated::{DedicatedServer, StartError, Tuning};
+pub use lan::{Lan, LanOptions};
 pub use level_server::{EmbeddedHooks, Server, ServerPlayer};

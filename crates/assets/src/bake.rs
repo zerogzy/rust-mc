@@ -427,6 +427,32 @@ fn entry(out: &mut Out, q: Quad, cull: u8, offset: bool) -> Entry {
     Entry { quad: out.quad(q), bucket, cull, translucent: q.flags & qflag::TRANSLUCENT != 0 }
 }
 
+/// 半砖、楼梯、玻璃在远景里当不透明的整格画，六面各用什么材质（openspec 变更 far-roofs，design.md D2）。
+/// 整格的模型用原来的六面；拼起来的每个朝向取第一个朝那边的四边形，没有就用顶面的，顶面也没有用碎屑的贴图。
+fn roofs(out: &mut Out, looks: &[Look], of_state: &[u32], particle: &[(u32, u32)]) -> world::fast::Map<u32, [u16; 6]> {
+    const HOLES: u32 = mflag::CUTOUT | mflag::TRANSLUCENT;
+    let mut all = world::fast::Map::default();
+    for id in (0..of_state.len() as u32).filter(|&id| world::is_roof(id)) {
+        let sides: [Material; 6] = match &looks[of_state[id as usize] as usize] {
+            Look::Cube(c) => c.list[0].1.map(|m| out.materials[m as usize]),
+            look => {
+                let parts: &[Choice<u32>] = if let Look::Parts { parts, .. } = look { parts } else { &[] };
+                let quads: Vec<&Quad> = parts.iter().flat_map(|p| &out.models[p.list[0].1 as usize]).map(|e| &out.quads[e.quad as usize]).filter(|q| q.layer & BIG == 0).collect();
+                let plain = |layer: u32, tint: u32, flags: u32| Material { base: layer, overlay: u32::MAX, flags: flags | if tint == WHITE { 0 } else { mflag::TINT_BASE }, tint: linear(tint) };
+                let side = |d: usize| {
+                    let q = quads.iter().find(|q| q.dir() == d)?;
+                    Some(plain(q.layer, q.tint, (q.flags >> qflag::EMIT & 15) << mflag::EMIT | (q.flags >> qflag::CLIMATE & 3) << mflag::CLIMATE))
+                };
+                let (layer, tint) = particle[id as usize];
+                let top = side(2).unwrap_or_else(|| plain(if layer & BIG == 0 { layer } else { 0 }, tint, 0));
+                std::array::from_fn(|d| side(d).unwrap_or(top))
+            }
+        };
+        all.insert(id, sides.map(|m| out.material(Material { flags: m.flags & !HOLES, ..m })));
+    }
+    all
+}
+
 /// 箱子、旗帜、头颅这些：导出时就已经是四边形了，这里只接上贴图。
 fn special_quads(r: &Registry, tex: &HashMap<String, Tex>, special: u16) -> Vec<Quad> {
     r.specials[special as usize]
@@ -1377,6 +1403,7 @@ pub fn bake_with_fluids(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Opti
             out.quads.extend(visual::leaf_cards(l, colors.tint(r, b.base, 0)));
         }
     }
+    let roofs = roofs(&mut out, &looks, &of_state, &particle);
 
     let item_tint = |v: &Value| match strip(v["type"].as_str().unwrap_or("")) {
         "constant" => v["value"].as_i64().map_or(WHITE, from_argb),
@@ -1461,6 +1488,7 @@ pub fn bake_with_fluids(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Opti
     let extra = extra.iter().filter_map(|n| tex.get(n).map(|t| (n.clone(), (t.layer, t.scale)))).collect();
     let visuals = Visuals {
         far_water: out.material(Material { base: WATER_LAYER, overlay: u32::MAX, flags: mflag::TINT_BASE | mflag::FAR_WATER | 3 << mflag::CLIMATE, tint: linear(0xe4763f) }),
+        roofs,
         fluids: fluid_looks,
         plains,
         colormaps,

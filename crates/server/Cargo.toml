@@ -4,19 +4,26 @@ version.workspace = true
 edition.workspace = true
 
 [features]
+default = ["embedded-accounts"]
+# 专用服务器能带着账号服务器跑（rmc-account-server=embedded）。客户端只用这个库的其余部分，关着
+embedded-accounts = ["dep:account_server"]
 tracy = ["profile/tracy"]
 
 [dependencies]
+account_server = { path = "../account_server", optional = true }
 jobs.workspace = true
 profile.workspace = true
 account = { path = "../account" }
 game = { path = "../game" }
+levelgen = { path = "../levelgen" }
 net = { path = "../net" }
 protocol = { path = "../protocol" }
 sim.workspace = true
 world.workspace = true
 glam.workspace = true
 serde_json.workspace = true
+# 局域网广播要让几个客户端共用一个端口，标准库设不了
+socket2 = "0.6"
 
 [dev-dependencies]
 account = { path = "../account", features = ["fake-server"] }
