@@ -1,6 +1,8 @@
 //! 场景测试：原版命令接到客户端上（openspec 变更 vanilla-commands）：`specs/commands-core/spec.md` 的「聊天栏执行原版命令」
 //! 「命令数据随存档保存」，`specs/commands-functions/spec.md` 的「载入和每刻」里要客户端的一个场景。
 //! 还有 openspec 变更 commands-entity-data 的 `specs/commands-entities/spec.md`「展示实体的画面」，和命令经客户端宿主改掉落物。
+//! 还有 openspec 变更 commands-items 里要客户端、要一局游戏的：带组件的物品和战利品箱随存档、打开箱子才装东西、
+//! 规则 `limited_crafting`、带参数的粒子。
 //! 命令本身的场景在 `crates/sim/tests/scenario_commands_*.rs`。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
@@ -16,7 +18,9 @@ use crate::display_entities::{Label, Shape, Shown, collect};
 use crate::gui::chat::{Chat, WHITE};
 use crate::interact::Event;
 use crate::testkit::{Flat, in_child};
-use ::game::{Action, PlayerAct};
+use ::game::access::Sight;
+use ::game::menu::ContainerInput;
+use ::game::{Action, PlayerAct, Show};
 use glam::{DVec3, IVec3, Mat4, Vec3};
 use sim::Blocks;
 use sim::collide::BlockHit;
@@ -26,6 +30,7 @@ use sim::hooks::command::{PermissionLevel, Text, literal};
 use sim::hooks::{Env, ModDef, Registrar, build};
 use sim::item::Stack;
 use sim::player::GameMode;
+use sim::uses::Menu;
 use std::cell::Cell;
 use std::sync::Arc;
 use winit::keyboard::KeyCode;
@@ -176,7 +181,7 @@ fn collects_block_and_text_displays() {
 fn display_matrix_carries_entity_rotation() {
     let (mut c, mut w) = (controller(&[]), Flat::default());
     let summon = |rotation: &str| {
-        format!(r#"summon block_display 1.5 70 2.5 {{block_state:{{Name:"minecraft:stone"}},Rotation:{rotation},transformation:{{translation:[0f,0f,3f],left_rotation:[0f,0f,0f,1f],scale:[2f,2f,2f],right_rotation:[0f,0f,0f,1f]}}}}"#)
+        format!(r#"summon block_display 1.5 70 2.5 {{block_state:"minecraft:stone",Rotation:{rotation},transformation:{{translation:[0f,0f,3f],left_rotation:[0f,0f,0f,1f],scale:[2f,2f,2f],right_rotation:[0f,0f,0f,1f]}}}}"#)
     };
     run(&mut c, &mut w, &summon("[90f,0f]"));
     run(&mut c, &mut w, &summon("[90f,30f]"));
@@ -451,6 +456,240 @@ fn tellraw_shows_entity_nbt() {
     assert_eq!(out, [("3".to_string(), WHITE)]);
 }
 
+// ---------------- 粒子的参数（openspec 变更 commands-items） ----------------
+
+/// 执行一条 `particle`，照游戏里的路（`Game::settle` 的事件表 → `World::put_particles`）放出来。镜头在玩家眼睛的位置。
+fn particles(line: &str) -> crate::entities::World {
+    let (mut c, mut w) = (controller(&[]), Flat::default());
+    assert_eq!(run(&mut c, &mut w, line), [(true, 1)], "`{line}`");
+    let mut world = crate::entities::World::new();
+    // 只用原版粒子的一份，不看全局装了什么
+    world.fx = crate::particles::Particles::with_kinds(crate::particles::Kinds::new(&sim::hooks::Hooks::shared_empty(), Default::default()));
+    let cmds: Vec<_> = c.game.settle(&Sight(&w)).into_iter().filter_map(|s| if let Show::Particles(p) = s { Some(p) } else { None }).collect();
+    assert_eq!(cmds.len(), 1, "`{line}` 应交出一条放粒子的命令");
+    world.put_particles(&cmds[0], DVec3::new(0.5, 65.62, 0.5));
+    world
+}
+
+// commands-core / 输出的命令 / 粒子的参数
+//
+// 石头的方块粒子贴图、物品贴图各给一个别处没有的层号，看碎屑用的是不是石头的。样子一个进程只能设一次，所以在子进程里跑。
+// 颜色照 `TerrainParticle`（0.6，石头不染色）、`BreakingItemParticle`（不变暗）。
+#[test]
+fn block_and_item_particles_are_stone_crumbs() {
+    use crate::entities::Kind;
+    in_child(concat!(module_path!(), "::block_and_item_particles_are_stone_crumbs"), || {
+        const BLOCK_LAYER: u32 = 7;
+        const ITEM_LAYER: u32 = 9;
+        let mut v = world::visual::fallback();
+        v.particle[world::STONE as usize] = (BLOCK_LAYER, 0xFF_FFFF);
+        let r = world::blocks::reg();
+        let stone = r.item_of(Stack::named("stone", 1).expect("应有石头").id).expect("石头是物品").ident;
+        let i = r.items.iter().position(|it| it.ident == stone).expect("物品表里应有石头");
+        v.items[i].quads = vec![v.quads.len() as u32];
+        v.quads.push(world::visual::Quad { pos: [[0.0; 3]; 4], uv: [[0.0; 2]; 4], layer: ITEM_LAYER, flags: 0, tint: 0xFF_FFFF, pad: 0 });
+        world::visual::set(v);
+        assert_eq!(world::visual::visuals().particle[world::STONE as usize].0, BLOCK_LAYER, "前提：样子还没设过");
+
+        for (what, kind, layer, color) in [(r#"block{block_state:"stone"}"#, Kind::Block, BLOCK_LAYER, 0.6), (r#"item{item:"stone"}"#, Kind::Crumb, ITEM_LAYER, 1.0)] {
+            // 没写个数：就在那个位置放一个
+            let world = particles(&format!("particle {what} ~ ~ ~"));
+            assert_eq!(world.queued().iter().map(|p| (p.kind, p.layer, p.pos)).collect::<Vec<_>>(), [(kind, layer, DVec3::new(0.5, 64.0, 0.5))], "{what}");
+            let world = particles(&format!("particle {what} 0.5 70 0.5 0.1 0.1 0.1 0 20"));
+            assert_eq!(world.queued().len(), 20, "{what}：个数照参数");
+            for p in world.queued() {
+                assert_eq!((p.kind, p.layer), (kind, layer), "{what}");
+                assert!(p.color.iter().all(|c| (c - color).abs() < 1e-5), "{what} 的颜色：{:?}", p.color);
+            }
+            assert_eq!(world.fx.iter().count(), 0, "{what} 只放碎屑，不再放别的");
+        }
+    });
+}
+
+// commands-core / 输出的命令 / 粒子的参数
+//
+// 范围照 `DustParticle`、`DustParticleBase`、`SingleQuadParticle` 手算：
+// 红 = 1 × (0.8～1) × (0.6～1)；大小 = (0.1～0.2) × 0.75 × 2；寿命 = (int)(8 / (0.2～1)) × 2。
+#[test]
+fn dust_particle_takes_color_and_scale() {
+    let world = particles("particle dust{color:[1,0,0],scale:2} 0.5 70 0.5 0.1 0.1 0.1 0 200");
+    assert!(world.queued().is_empty(), "不是碎屑");
+    let list: Vec<_> = world.fx.iter().collect();
+    assert_eq!(list.len(), 200);
+    for (id, p) in &list {
+        assert_eq!(id.as_str(), "minecraft:dust");
+        assert!((0.479..=1.0).contains(&p.color[0]) && p.color[1] == 0.0 && p.color[2] == 0.0, "应是红的：{:?}", p.color);
+        assert!((0.1499..=0.3001).contains(&p.quad_size), "大小 {}", p.quad_size);
+        assert!((16..=80).contains(&p.lifetime), "寿命 {}", p.lifetime);
+    }
+    // 没乘倍数时最大 0.15、最长 40 刻
+    assert!(list.iter().any(|(_, p)| p.quad_size > 0.2), "倍数要乘到大小上");
+    assert!(list.iter().any(|(_, p)| p.lifetime > 40), "倍数要乘到寿命上");
+}
+
+// ---------------- 战利品箱（openspec 变更 commands-items） ----------------
+
+/// 数据包的文件：表 `t:a` 一定掉 3 个石头。
+const LOOT_PACK: [(&str, &str); 2] = [
+    ("pack.mcmeta", r#"{"pack":{"description":"","min_format":107,"max_format":107}}"#),
+    ("data/t/loot_table/a.json", r#"{"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:stone","modifier":{"type":"minecraft:set_count","count":3}}]}]}"#),
+];
+
+/// 临时目录，丢掉时（断言失败也算）删掉。
+struct TempDir(std::path::PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// 装着 [`LOOT_PACK`] 的一局。目录要留到测完。
+fn with_loot_pack() -> (Controller, Flat, TempDir) {
+    let dir = TempDir(crate::save::testkit::temp_root("commands-loot"));
+    for (path, text) in LOOT_PACK {
+        let f = dir.0.join("rmc-test-pack").join(path);
+        std::fs::create_dir_all(f.parent().expect("应有上级目录")).expect("建数据包目录");
+        std::fs::write(f, text).expect("写数据包文件");
+    }
+    let mut c = controller(&[]);
+    c.game.cmd.engine = sim::commands::Commands::new(Some(dir.0.clone()), &c.game.lv.hooks);
+    (c, Flat::default(), dir)
+}
+
+/// 这一格的方块实体里有什么：(名字, 一共几个)，全是同一种东西；空的是 None。
+fn inside(c: &Controller, at: IVec3) -> Option<(&'static str, u32)> {
+    let items: Vec<Stack> = c.game.lv.entities[&at].items.iter().flatten().copied().collect();
+    let first = items.first()?.name();
+    assert!(items.iter().all(|s| s.name() == first), "应只有一种东西：{items:?}");
+    Some((first, items.iter().map(|s| s.count as u32).sum()))
+}
+
+/// 开着的界面里一共几个东西。
+fn shown_in_menu(c: &Controller) -> u32 {
+    c.game.menu.bag.iter().flatten().map(|s| s.count as u32).sum()
+}
+
+fn close_menu(c: &mut Controller, w: &mut Flat) {
+    let container_id = c.game.menu.id;
+    c.game.act(Action::ContainerClose { container_id }, w);
+    assert_eq!(c.game.menu.menu, None, "前提：界面关了");
+}
+
+// commands-entities / 方块的 NBT / 箱子的战利品表
+#[test]
+fn opening_loot_chest_fills_it_once() {
+    let (mut c, mut w, _dir) = with_loot_pack();
+    let at = IVec3::new(2, 70, 2);
+    run(&mut c, &mut w, r#"setblock 2 70 2 chest{LootTable:"t:a",LootTableSeed:5L}"#);
+    let out = lines(&mut c, &mut w, "/data get block 2 70 2 LootTable");
+    assert!(out.len() == 1 && out[0].0.contains("\"t:a\"") && out[0].1 == WHITE, "没打开时读得到表：{out:?}");
+    for _ in 0..3 {
+        c.game.command_tick(&mut w);
+    }
+    assert_eq!(inside(&c, at), None, "没打开、只读过，箱子还是空的");
+
+    let chest = w.block(2, 70, 2);
+    c.game.open_menu(Menu::Chest(at, None), chest, &mut w);
+    assert_eq!(shown_in_menu(&c), 3, "头一次打开，界面里就有东西");
+    assert_eq!(inside(&c, at), Some(("stone", 3)));
+    assert_eq!(c.game.lv.entities[&at].loot, None, "LootTable 没有了");
+    let out = crate::vanilla_commands::execute("data get block 2 70 2 LootTable", PermissionLevel::Owners, &mut c, &mut w);
+    assert!(out.error.is_some() || out.results.iter().all(|r| !r.0), "读不到 LootTable 了：{:?}", out.results);
+
+    close_menu(&mut c, &mut w);
+    c.game.open_menu(Menu::Chest(at, None), chest, &mut w);
+    assert_eq!((shown_in_menu(&c), inside(&c, at)), (3, Some(("stone", 3))), "再打开一次不再装");
+
+    // 拿空了再打开也不再装
+    close_menu(&mut c, &mut w);
+    c.game.lv.entities.get_mut(&at).expect("箱子应在").items.fill(None);
+    c.game.open_menu(Menu::Chest(at, None), chest, &mut w);
+    assert_eq!((shown_in_menu(&c), inside(&c, at)), (0, None), "拿空了的不再装");
+}
+
+// commands-entities / 方块的 NBT / 箱子的战利品表
+//
+// 双箱子打开时两半都装（`ChestBlock.MENU_PROVIDER_COMBINER`）。
+#[test]
+fn opening_double_chest_fills_both_halves() {
+    let (mut c, mut w, _dir) = with_loot_pack();
+    let (a, b) = (IVec3::new(2, 70, 2), IVec3::new(3, 70, 2));
+    for p in [a, b] {
+        run(&mut c, &mut w, &format!(r#"setblock {} {} {} chest{{LootTable:"t:a",LootTableSeed:5L}}"#, p.x, p.y, p.z));
+    }
+    let chest = w.block(2, 70, 2);
+    c.game.open_menu(Menu::Chest(a, Some(b)), chest, &mut w);
+    assert_eq!(shown_in_menu(&c), 6);
+    assert_eq!([inside(&c, a), inside(&c, b)], [Some(("stone", 3)); 2]);
+    assert_eq!([&c.game.lv.entities[&a].loot, &c.game.lv.entities[&b].loot], [&None, &None]);
+}
+
+// ---------------- 只能合成学会的（openspec 变更 commands-items） ----------------
+
+/// 点一下开着的容器的第 `slot_num` 格；`button_num` 0 左 1 右。
+fn click_slot(c: &mut Controller, w: &mut Flat, slot_num: i16, button_num: u8) {
+    let container_id = c.game.menu.id;
+    c.game.act(Action::ContainerClick { container_id, slot_num, button_num, input: ContainerInput::Pickup }, w);
+}
+
+// commands-items / recipe 命令 / 只能合成学会的
+//
+// 工作台和身上的合成格都试。结果格是第 0 格，合成格从第 1 格开始（`CraftingMenu`、`InventoryMenu`）。
+#[test]
+fn limited_crafting_needs_the_recipe() {
+    let bench = world::id_of("crafting_table").expect("应有工作台");
+    let at = IVec3::new(0, 64, 2);
+    let sticks = Stack::named("stick", 4);
+    assert!(sticks.is_some(), "前提：有木棍");
+    // 上下摆两块木板的两格
+    for (name, menu, cells) in [("工作台", Some(Menu::Craft(at)), [1, 4]), ("身上的合成格", None, [1, 3])] {
+        let (mut c, mut w) = (controller(&[]), Flat::default());
+        w.0.insert(at.to_array(), bench);
+        match menu {
+            Some(m) => c.game.open_menu(m, bench, &mut w),
+            None => c.game.open_own(),
+        }
+        let lay = |c: &mut Controller, w: &mut Flat| {
+            assert!(c.game.inv.craft.iter().all(|s| s.is_none()), "前提：{name}里是空的");
+            c.game.inv.carried = Stack::named("oak_planks", 2);
+            cells.iter().for_each(|&i| click_slot(c, w, i, 1));
+            assert_eq!((c.game.inv.carried, c.game.inv.craft.iter().flatten().count()), (None, 2), "前提：{name}里摆了两块木板");
+        };
+
+        c.game.command_tick(&mut w);
+        lay(&mut c, &mut w);
+        assert_eq!(c.game.menu.result, sticks, "{name}：规则关着，没学会也出");
+
+        run(&mut c, &mut w, "gamerule limited_crafting true");
+        c.game.command_tick(&mut w);
+        click_slot(&mut c, &mut w, 0, 0);
+        assert_eq!((c.game.menu.result, c.game.inv.carried), (None, None), "{name}：没学会，出不来、拿不走");
+        assert_eq!(c.game.inv.craft.iter().flatten().count(), 2, "{name}：木板没用掉");
+
+        // 学会别的没用
+        assert_eq!(run(&mut c, &mut w, "recipe give @s chest"), [(true, 1)]);
+        c.game.command_tick(&mut w);
+        click_slot(&mut c, &mut w, 0, 0);
+        assert_eq!((c.game.menu.result, c.game.inv.carried), (None, None), "{name}：只学会了箱子");
+
+        assert_eq!(run(&mut c, &mut w, "recipe give @s stick"), [(true, 1)]);
+        c.game.command_tick(&mut w);
+        click_slot(&mut c, &mut w, 0, 0);
+        assert_eq!(c.game.inv.carried, sticks, "{name}：学会以后做得出 4 根木棍");
+
+        // 忘掉以后又不行，关掉规则就行
+        assert_eq!(run(&mut c, &mut w, "recipe take @s stick"), [(true, 1)]);
+        c.game.command_tick(&mut w);
+        lay(&mut c, &mut w);
+        assert_eq!(c.game.menu.result, None, "{name}：忘掉了，又出不来");
+        run(&mut c, &mut w, "gamerule limited_crafting false");
+        c.game.command_tick(&mut w);
+        click_slot(&mut c, &mut w, 0, 0);
+        assert_eq!(c.game.inv.carried, sticks, "{name}：关掉规则，没学会也做得出");
+    }
+}
+
 // ---------------- 存档 ----------------
 
 mod saved {
@@ -530,6 +769,22 @@ mod saved {
 
         fn camera(&mut self) -> &mut Controller {
             &mut self.opened().camera
+        }
+
+        /// 等 (`x`, `z`) 那一列加载好，命令才改得到那里的方块。
+        fn load(&mut self, x: i32, z: i32) {
+            let start = Instant::now();
+            let o = self.opened();
+            while !o.streamer.column_loaded(x, z) {
+                assert!(start.elapsed() < Duration::from_secs(60), "60 秒了 ({x}, {z}) 还没加载好");
+                o.streamer.update((x >> 4, z >> 4), (0.0, 0.0));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+
+        /// 物品栏里的石头，照格子的次序。
+        fn stones(&mut self) -> Vec<Stack> {
+            self.camera().game.inv.items.iter().flatten().filter(|s| s.name() == "stone").copied().collect()
         }
 
         /// 玩家执行一行，不许报错。
@@ -736,6 +991,93 @@ mod saved {
         for key in ["things", "uuids", "extra"] {
             assert!(saved.get(key).is_none(), "没有命令实体时不该有 {key}：{saved}");
         }
+    }
+
+    /// 物品的一个组件，写成 SNBT。
+    fn comp(s: &Stack, key: &str) -> Option<String> {
+        sim::components::get(s, key).map(|t| t.to_string())
+    }
+
+    // commands-items / 物品组件 / 随存档
+    #[test]
+    fn item_components_survive_reopen() {
+        const TAGGED: &str = "stone[custom_data={a:1},max_stack_size=16]";
+        let mut g = Game::new("commands-components");
+        g.create();
+        g.load(2, 2);
+        assert_eq!(g.stones(), [], "前提：新玩家没有石头");
+        g.ok(&format!("give @s {TAGGED} 10"));
+        g.ok(r#"give @s stone[lore=["a"]]"#);
+        let at = IVec3::new(2, 70, 2);
+        g.ok(r#"setblock 2 70 2 chest{Items:[{Slot:3b,id:"minecraft:stone",count:2,components:{"minecraft:custom_data":{a:1},"minecraft:custom_name":{text:"x",color:"red"}}},{Slot:4b,id:"minecraft:stone",count:5}]}"#);
+        let bag = g.stones();
+        assert_eq!(bag.iter().map(|s| s.count).collect::<Vec<_>>(), [10, 1], "前提：两种石头各占一格");
+        let boxed = g.camera().game.lv.entities[&at].items.clone();
+        assert_eq!(boxed.iter().flatten().count(), 2, "前提：箱子里有两叠");
+
+        g.close();
+        g.reopen();
+        g.load(2, 2);
+
+        // 物品栏里的
+        let back = g.stones();
+        assert_eq!(back, bag, "物品栏里的应和存之前一样");
+        assert_eq!(comp(&back[0], "minecraft:custom_data").as_deref(), Some("{a:1}"));
+        assert_eq!(comp(&back[0], "minecraft:max_stack_size").as_deref(), Some("16"));
+        assert_eq!(comp(&back[1], "minecraft:lore").as_deref(), Some(r#"["a"]"#));
+        // 箱子里的
+        let items = g.camera().game.lv.entities[&at].items.clone();
+        assert_eq!(items, boxed, "箱子里的应和存之前一样");
+        let (tagged, plain) = (items[3].expect("第 3 格应有石头"), items[4].expect("第 4 格应有石头"));
+        assert_eq!(comp(&tagged, "minecraft:custom_data").as_deref(), Some("{a:1}"));
+        assert_eq!(comp(&tagged, "minecraft:custom_name"), comp(&boxed[3].expect("存之前就有"), "minecraft:custom_name"));
+        assert!(comp(&tagged, "minecraft:custom_name").is_some_and(|t| t.contains("red")), "名字的颜色还在");
+        assert!(!tagged.same(&plain), "和普通的叠不到一起");
+
+        // 读回来的还照组件叠：普通的另占一格，一样的叠到 16 个为止
+        g.ok("give @s stone 3");
+        g.ok(&format!("give @s {TAGGED} 8"));
+        let mut now: Vec<_> = g.stones().iter().map(|s| (comp(s, "minecraft:custom_data"), comp(s, "minecraft:lore").filter(|l| l != "[]"), s.count)).collect();
+        now.sort();
+        let (a, lore) = (Some("{a:1}".to_string()), Some(r#"["a"]"#.to_string()));
+        assert_eq!(now, [(None, None, 3), (None, lore, 1), (a.clone(), None, 2), (a, None, 16)]);
+    }
+
+    // commands-entities / 方块的 NBT / 箱子的战利品表
+    //
+    // 还没打开的箱子随存档记着 `LootTable`、`LootTableSeed`（`RandomizableContainer.trySaveLootTable`），读档以后打开照样装；
+    // 打开过的再存再读不会又装一遍。
+    #[test]
+    fn unopened_loot_chest_survives_reopen() {
+        let mut g = Game::new("commands-loot-chest");
+        for (path, text) in LOOT_PACK {
+            g.write_pack(path, text);
+        }
+        g.create();
+        g.load(2, 2);
+        let at = IVec3::new(2, 70, 2);
+        g.ok(r#"setblock 2 70 2 chest{LootTable:"t:a",LootTableSeed:5L}"#);
+        g.close();
+
+        g.reopen();
+        g.load(2, 2);
+        assert_eq!(g.camera().game.lv.entities.get(&at).and_then(|b| b.loot.clone()), Some(("t:a".to_string(), 5)), "表和种子都还在");
+        assert_eq!(inside(g.camera(), at), None, "还没打开，箱子是空的");
+        // 字符串的返回值是长度
+        assert_eq!(g.results("data get block 2 70 2 LootTable"), [(true, 3)]);
+        assert_eq!(g.results("data get block 2 70 2 LootTableSeed"), [(true, 5)]);
+
+        let o = g.opened();
+        let mut w = crate::WorldEdit(&mut o.streamer, &o.lod);
+        let chest = w.block(at.x, at.y, at.z);
+        o.camera.game.open_menu(Menu::Chest(at, None), chest, &mut w);
+        assert_eq!(inside(g.camera(), at), Some(("stone", 3)), "读档以后打开，照表装 3 个石头");
+        g.close();
+
+        g.reopen();
+        g.load(2, 2);
+        assert_eq!(g.camera().game.lv.entities[&at].loot, None, "打开过的不再记着表");
+        assert_eq!(inside(g.camera(), at), Some(("stone", 3)), "装好的东西还在");
     }
 
     // commands-functions / 载入和每刻 / 游戏里每刻跑

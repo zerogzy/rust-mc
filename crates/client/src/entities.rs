@@ -374,6 +374,12 @@ impl World {
         self.pending.push(q);
     }
 
+    /// 刚放出来、还在排队的粒子。
+    #[cfg(test)]
+    pub fn queued(&self) -> &[Particle] {
+        &self.pending
+    }
+
     /// 执行放粒子的命令：方块、物品的碎屑在这里放，别的归 `fx`。`eye` 是镜头的位置。
     pub fn put_particles(&mut self, c: &sim::particle::ParticleCmd, eye: DVec3) {
         let name = c.particle.as_str().strip_prefix("minecraft:").unwrap_or("");

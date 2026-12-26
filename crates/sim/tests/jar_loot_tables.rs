@@ -24,6 +24,22 @@ fn every_file_parses() {
     assert!(bad.is_empty(), "读不懂 {} 份：{bad:#?}", bad.len());
 }
 
+/// 能力 commands-items / 战利品表、谓词、修饰器从哪里读 / 官方 jar 的表
+#[test]
+fn official_table_drops_items() {
+    let mut g = game();
+    let n = g.ok("loot spawn ~ ~ ~ loot minecraft:chests/simple_dungeon");
+    assert!(n > 0, "什么都没掉");
+    assert_eq!(g.host.drops.len(), n as usize, "一叠一个掉落物");
+    assert!(g.host.drops.iter().all(|d| d.pos == g.host.game.player.pos), "{:?}", g.host.drops);
+
+    // 对照：官方 jar 里也没有的，和没给 jar 的
+    assert_eq!(g.fail("loot spawn ~ ~ ~ loot minecraft:chests/rmc_nosuch"), "argument.resource_or_id.no_such_element");
+    let mut bare = CommandGame::new();
+    assert_eq!(bare.fail("loot spawn ~ ~ ~ loot minecraft:chests/simple_dungeon"), "argument.resource_or_id.no_such_element");
+    assert!(bare.host.drops.is_empty());
+}
+
 /// 引擎有的那些：没有的物品照样占权重、照样掷随机数，只是最后不给。
 fn known(t: Tag) -> Vec<Tag> {
     let Tag::List(l) = t else { panic!("不是列表：{t}") };
@@ -68,6 +84,8 @@ fn same_seed_same_items() {
                 g.ok(&format!("setblock 0 70 0 chest{{LootTable:\"{table}\",LootTableSeed:{seed}L}} replace"));
                 // 数一遍里面的东西就装好了
                 g.run("execute if items block 0 70 0 container.* *");
+                // 和上一箱一模一样时，`set` 会报"没有改动"
+                g.run("data remove storage t:t b");
                 g.ok("data modify storage t:t b set from block 0 70 0");
                 let b = snbt::parse(&g.storage("t:t").expect("存储")).expect("SNBT");
                 g.ok("setblock 0 70 0 air");

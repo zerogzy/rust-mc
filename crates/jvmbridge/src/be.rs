@@ -236,8 +236,9 @@ mod tests {
     #[test]
     fn empty_and_bad_stacks() {
         assert_eq!(numbers(&None), [-1, 0, 0, 0, 0, 0]);
-        assert_eq!(stack(&[-1, 5, 0, 0, 0]), Ok(None));
-        assert_eq!(stack(&[3, 0, 0, 0, 0]), Ok(None));
+        assert_eq!(stack(&[-1, 5, 0, 0, 0, 0]), Ok(None));
+        assert_eq!(stack(&[3, 0, 0, 0, 0, 0]), Ok(None));
         assert!(stack(&[1, 1]).is_err());
+        assert!(stack(&[3, 1, 0, 0, 0]).is_err(), "加组件编号以前的五个数");
     }
 }

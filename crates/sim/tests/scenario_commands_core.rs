@@ -1,6 +1,7 @@
 //! 场景测试：commands-core 的前一半（openspec 变更 vanilla-commands，specs/commands-core/spec.md）。
 //!
-//! 管 5 条需求：命令树、execute 改执行者、execute 条件、execute store、目标选择器；一个场景一个测试。别的需求在别的文件。
+//! 管 5 条需求：命令树、execute 改执行者、execute 条件、execute store、目标选择器；一个场景一个测试。另外有「输出的命令」里
+//! 的「粒子的参数」（openspec 变更 commands-items）。别的需求在别的文件。
 //!
 //! 用 `modtest::commandhost::CommandGame`：y < 64 是石头，其余空气，玩家在 (0.5, 64, 0.5)，生存模式，朝向 0。文字不翻译，
 //! 反馈是 `键(参数…)`。出错的位置是第几个字，从 0 数，整行不带斜杠；规格没写数字的，照 26.3 源码里 `setCursor` 的地方数出来。
@@ -10,7 +11,9 @@ use modtest::commandhost::{CommandGame, text};
 use modtest::{block, stack};
 use sim::commands::Host;
 use sim::hooks::command::{PLAYER_NAME, PermissionLevel};
+use sim::level::Event;
 use sim::mob::Kind;
+use sim::particle::ParticleCmd;
 use sim::player::GameMode;
 
 // ---------------- 辅助 ----------------
@@ -267,6 +270,37 @@ fn condition_mainhand_items() {
     assert_eq!(c.fail("execute if items entity @s weapon.mainhand stone"), FAIL);
 }
 
+/// 能力 commands-core / 需求：execute 条件 / 场景：箱子里的物品
+#[test]
+fn condition_chest_items() {
+    let mut c = CommandGame::new();
+    c.ok(r#"setblock 2 70 2 chest{Items:[{Slot:0b,id:"minecraft:stone",count:5},{Slot:7b,id:"minecraft:dirt",count:2}]}"#);
+    assert_eq!(c.ok("execute if items block 2 70 2 container.* stone"), 5);
+    assert_eq!(c.ok("execute if items block 2 70 2 container.* *"), 7);
+    assert_eq!(c.fail("execute if items block 2 70 2 container.* diamond"), FAIL);
+    let e = c.run("execute if items block 0 60 0 container.* *").error.expect("石头不是容器");
+    assert_eq!((e.key(), e.args()), (Some("commands.item.source.not_a_container"), &["0", "60", "0"].map(String::from)[..]));
+}
+
+/// 能力 commands-core / 需求：execute 条件 / 场景：谓词
+#[test]
+fn condition_predicate() {
+    let mut c = CommandGame::new();
+    c.write("data/t/predicate/wet.json", r##"{"type":"minecraft:location_check","predicate":{"fluid":{"fluids":"#minecraft:water"}}}"##);
+    c.reload();
+    // 玩家站在 (0, 64, 0) 这一格
+    assert_eq!(c.fail("execute if predicate t:wet"), FAIL, "在空气里");
+    c.host.game.world.set(IVec3::new(0, 64, 0), block("water"));
+    passes(&mut c, "execute if predicate t:wet");
+    assert_eq!(c.fail("execute unless predicate t:wet"), FAIL);
+    assert_eq!(c.fail("execute positioned 0 80 0 if predicate t:wet"), FAIL, "看的是执行的位置");
+
+    passes(&mut c, r#"execute if predicate {type:"random_chance",chance:1}"#);
+    assert_eq!(c.fail(r#"execute if predicate {type:"random_chance",chance:0}"#), FAIL);
+    assert_eq!(c.fail("execute if predicate t:nosuch"), "argument.resource_or_id.no_such_element");
+    assert_eq!(c.fail(r#"execute if predicate {type:"nosuch"}"#), "argument.resource_or_id.failed_to_parse");
+}
+
 // ---------------- execute store ----------------
 
 /// 能力 commands-core / 需求：execute store / 场景：存进记分板
@@ -396,4 +430,51 @@ fn selector_errors() {
     }
     assert!(c.host.game.mobs.get(p).is_some_and(|m| m.alive()), "写错了还是杀了猪");
     assert_eq!(c.host.game.player.vitals.health, health);
+}
+
+// ---------------- 输出的命令：粒子的参数 ----------------
+
+/// 执行一行 `particle`，正好放出一次粒子。
+fn puff(c: &mut CommandGame, line: &str) -> ParticleCmd {
+    c.events();
+    assert_eq!(c.ok(line), 1, "{line}");
+    let all: Vec<_> = c.events().into_iter().filter_map(|e| if let Event::Particles(p) = e { Some(p) } else { None }).collect();
+    let [p] = all[..] else { panic!("{line} 应该正好放一次：{all:?}") };
+    p
+}
+
+/// 能力 commands-core / 需求：输出的命令 / 场景：粒子的参数
+#[test]
+fn particle_options() {
+    let mut c = CommandGame::new();
+    let p = puff(&mut c, r#"particle block{block_state:"stone"} ~ ~ ~"#);
+    assert_eq!((p.particle.as_str(), p.thing, p.color), ("minecraft:block", Some(block("stone")), None));
+    // 带属性的方块状态（`BlockState.CODEC`）
+    let p = puff(&mut c, r#"particle block{block_state:{id:"oak_log",properties:{axis:"x"}}} ~ ~ ~"#);
+    assert_eq!(p.thing, Some(world::blocks::reg().with(block("oak_log"), "axis", "x")));
+    let p = puff(&mut c, r#"particle item{item:"stone"} ~ ~ ~"#);
+    assert_eq!((p.particle.as_str(), p.thing), ("minecraft:item", Some(stack("stone", 1).id)));
+
+    // 颜色是一列 0..1 的数，或者一个整数；`ARGB.as8BitChannel` 是乘 255 往下取整
+    let p = puff(&mut c, "particle dust{color:[1.0,0.5,0.0],scale:2} ~ ~ ~");
+    assert_eq!((p.particle.as_str(), p.color, p.scale, p.thing), ("minecraft:dust", Some(0xFF_7F00), 2.0, None));
+    let p = puff(&mut c, "particle dust{color:255,scale:0.5} ~ ~ ~");
+    assert_eq!((p.color, p.scale), (Some(0x00_00FF), 0.5));
+
+    // 少写、写错
+    for bad in [
+        "block",
+        r#"block{block_state:"nosuch"}"#,
+        "item",
+        r#"item{item:"nosuch"}"#,
+        "dust",
+        "dust{color:[1.0,0.5,0.0]}",
+        "dust{color:[1.0,0.5],scale:1}",
+        "dust{color:[1.0,0.5,0.0],scale:5}",
+    ] {
+        c.events();
+        assert_eq!(c.fail(&format!("particle {bad} ~ ~ ~")), "particle.invalidOptions", "{bad}");
+        assert!(c.events().is_empty(), "{bad} 报了错还放了粒子");
+    }
+    assert_eq!(c.fail("particle nosuch ~ ~ ~"), "particle.notFound");
 }
