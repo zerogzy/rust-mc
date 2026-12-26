@@ -32,4 +32,4 @@
 - [x] 6.2 展示清单 16 个视图照旧通过（草和花的样子会变回原版，写明）。
 - [x] 6.3 `计划.md`、`docs/交接单/材质包交接.md` 里写着"做进游戏本体"的几行改掉。
 - [x] 6.4 自查，写 `review.md`、`debt.md`、`summary.md`。
-- [ ] 6.5 合 origin/main，推分支跑 CI，本机 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过；归档、合回。
+- [x] 6.5 合 origin/main，推分支跑 CI，本机 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过；归档、合回。
