@@ -8,4 +8,5 @@
 - `ClientboundSoundEntity` 还没有人发，也就没有写怎么收。
 - 自己的粒子用命名空间 `rust_mc`，登记模组时没有保留这个名字；真有模组叫这个名字，它的粒子会当成我们的。
 - 守护测试按字面找 `t.shows` 这类写法，拆结构体（`let Ticked { shows, .. } = t`）认不出来。
+- 捡起的声音还是单独一个声音包。`entity-sync` 合进来以后改由 `ClientboundTakeItemEntity` 带出来，免得响两遍；归档时它还没合回，合 main 时先看有没有重复。
 - 变异检查只做了三处最要紧的（见 `review.md`），其余没做。
