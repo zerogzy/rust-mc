@@ -6,7 +6,7 @@
 
 ## What Changes
 
-- 服务端把每个玩家的位置、朝向、姿势、标志位、受伤和死亡、手里和身上的东西、骑着谁、挥手，发给别的玩家。
+- 服务端把每个玩家的位置、朝向、姿势、标志位、受伤和死亡、手里和身上的东西、是不是坐着、挥手，发给别的玩家。
 - 客户端为每个别的玩家建一份副本，步幅、身体转向、披风、鞘翅由客户端照位置自己算（照原版 `RemotePlayer`），用现在第三人称画自己的那一套画出来，用他自己的皮肤。
 - 头顶显示名字，距离和潜行的规则照原版。
 - 单人里没有别的玩家，画面和性能不变。
@@ -27,5 +27,6 @@
 
 - `crates/sim`：新 `player/shown.rs`；`player.rs` 抽出动作那一段给两边用。
 - `crates/server`：新 `sync/player.rs`。
-- `crates/client`：新 `replica/player.rs`、`people.rs`（画人和名字）；`camera.rs` 加一处调用。
+- `crates/client`：新 `replica/player.rs`、`people.rs`（画人和名字）；`main.rs` 每帧调一次。
+- `crates/game`：数每人挥了几次手，`Game::people` 列出在场的人。
 - 协议加几项状态编号，`PROTOCOL_VERSION` 加一。
