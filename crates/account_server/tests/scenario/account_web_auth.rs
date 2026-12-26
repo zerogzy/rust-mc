@@ -1,9 +1,7 @@
 //! 能力 `account-web` 的场景测试，第一部分：网页接口的格式、登录、验证码、注册、安装向导、换语言。
 //! 每条起一个真的服务器，像浏览器那样请求它。时间都用手动时钟拨，不真的等。
 
-mod common;
-#[path = "common/web.rs"]
-mod web;
+use crate::{common, web};
 
 use account_server::Permission;
 use common::*;

@@ -2,9 +2,7 @@
 //! 还有 design D6 的积分和材质的联动。
 //! 路径和字段照 blessing-skin-server 的 `routes/web.php` 和控制器。每条起一个真的服务器，时间用手动时钟拨。
 
-mod common;
-#[path = "common/web.rs"]
-mod web;
+use crate::{common, web};
 
 use account_server::Permission;
 use common::*;

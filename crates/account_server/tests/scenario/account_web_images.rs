@@ -1,9 +1,7 @@
 //! 能力 `account-web` 的场景测试：头像图和预览图。
 //! 皮肤用 Yggdrasil 的材质上传接口传上去，图从真的服务器取回来解码了看像素。
 
-mod common;
-#[path = "common/web.rs"]
-mod web;
+use crate::{common, web};
 
 use std::path::Path;
 

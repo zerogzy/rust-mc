@@ -1,9 +1,7 @@
 //! 能力 `account-web` 的场景测试：页面里的文字不会变成代码；每个页面都能打开，引用的静态文件都在。
 //! 列表是脚本取 JSON 画的，这里不跑脚本，只看服务器直接出的 HTML 和 JSON 的 `Content-Type`。
 
-mod common;
-#[path = "common/web.rs"]
-mod web;
+use crate::{common, web};
 
 use std::collections::BTreeSet;
 

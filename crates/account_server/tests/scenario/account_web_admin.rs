@@ -1,9 +1,7 @@
 //! 能力 `account-web` 的场景测试，管理后台那部分：站内通知、管理用户和角色、搜索用户、站点设置、改界面文字、接口日志。
 //! 每条起一个真的服务器，像浏览器那样请求它。时间都用手动时钟拨，不真的等。
 
-mod common;
-#[path = "common/web.rs"]
-mod web;
+use crate::{common, web};
 
 use account_server::Permission;
 use common::*;
