@@ -20,3 +20,4 @@ mod open_to_lan;
 mod player_state;
 mod player_sync;
 mod remote_world;
+mod server_mods;
