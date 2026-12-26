@@ -1,6 +1,8 @@
 //! net-transport 的场景测试：通道收发、背压、统计、关闭、压缩。
+//!
+//! 单独成一个程序：断言时限（一次收发 50 毫秒内、往返时间、多久发现对端没了），和别的能力的测试同时跑会抢 CPU 而超时。
 
-use crate::common;
+mod common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

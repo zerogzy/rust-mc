@@ -1,6 +1,8 @@
 //! net-transport 的场景测试：「保护」「拥塞控制」「压测」三个需求，和「压缩」里已经压过的消息。
+//!
+//! 单独成一个程序：断言时限（丢包 5% 时 10 秒发完 10 MB），自己又占满网络线程，和别的能力的测试同时跑会互相抢 CPU 而超时。
 
-use crate::common;
+mod common;
 
 use std::io::{ErrorKind, Read};
 use std::net::TcpStream;
