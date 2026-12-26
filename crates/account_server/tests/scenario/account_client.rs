@@ -1,7 +1,7 @@
 //! 账号服务器和游戏客户端（crate `account`）对接：客户端的登录、皮肤、进服验证，走真的服务器。
 //! 能力 `account-auth`、`player-skin` 的规格，用假服务器的那些测试在 `account` 里。
 
-mod common;
+use crate::common;
 
 use std::time::{Duration, Instant};
 

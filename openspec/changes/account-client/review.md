@@ -2,10 +2,10 @@
 
 | 能力 / 需求 | 场景 | 测试 |
 |---|---|---|
-| account-auth / 客户端登录 | 登录并记住、选角色、登录失败、令牌要刷新、令牌被吊销、账号服务器连不上、退出、旧请求回来晚了、文件坏了 | `account` 的 `scenario_account_login::{sign_in_is_remembered, choose_the_second_role, failed_sign_in_says_why_and_writes_nothing, stale_token_is_refreshed, revoked_token_signs_out_but_keeps_the_name, unreachable_server_keeps_the_login, sign_out_clears_everything, late_answer_after_cancel_is_dropped, broken_file_means_signed_out}` |
+| account-auth / 客户端登录 | 登录并记住、选角色、登录失败、令牌要刷新、令牌被吊销、账号服务器连不上、退出、旧请求回来晚了、文件坏了 | `account` 的 `account_login::{sign_in_is_remembered, choose_the_second_role, failed_sign_in_says_why_and_writes_nothing, stale_token_is_refreshed, revoked_token_signs_out_but_keeps_the_name, unreachable_server_keeps_the_login, sign_out_clears_everything, late_answer_after_cancel_is_dropped, broken_file_means_signed_out}` |
 | account-auth / 账号页 | 用键盘登录、密码不露出来、明文地址 | `client` 的 `scenario_account_screen::{sign_in_with_keyboard, password_stays_hidden, plain_http_address_warns}`，另有 `choose_and_sign_out_with_mouse` |
 | account-auth / 单人游戏的身份 | 登录后进世界、没登录进世界 | `scenario_account_screen::{signed_in_player_enters_as_account, offline_player_keeps_identity}`；开世界时的接线由 `account:*` 视图核对 |
-| player-skin / 取得皮肤 | 下载并缓存、默认皮肤、旧格式、坏贴图、签名 | `account` 的 `scenario_player_skin::{downloaded_then_read_from_cache, default_skin_matches_vanilla, legacy_skin_is_upgraded, bad_textures_fall_back_to_default, broken_cache_file_is_removed, forbidden_domain_is_never_requested, others_need_a_valid_signature}` |
+| player-skin / 取得皮肤 | 下载并缓存、默认皮肤、旧格式、坏贴图、签名 | `account` 的 `player_skin::{downloaded_then_read_from_cache, default_skin_matches_vanilla, legacy_skin_is_upgraded, bad_textures_fall_back_to_default, broken_cache_file_is_removed, forbidden_domain_is_never_requested, others_need_a_valid_signature}` |
 | player-skin / 画出皮肤 | 细手臂、披风的动作、什么时候不画披风、贴图满了、光影包开着 | `client` 的 `scenario_player_skin::{slim_arms_are_three_wide, cape_hangs_when_standing, cape_leans_when_sprinting, cape_lifts_when_falling, cape_does_not_trail_after_teleport, cape_hidden_by_option_and_spectator, elytra_replaces_cape, full_sheet_replaces_least_recent, changed_skin_is_uploaded_and_used, players_do_not_share_textures, preview_keeps_cape_angles}`；光影包抄的那一份看截图（BSL） |
 
 - 场景测试由两个子代理照规格写，主代理没有改它们的断言。子代理对照规格发现的几处都改了实现：缺 `serverName` 仍算已登录、重开后连不上账号服务器时自己的皮肤出不来、一张贴图坏了没有照原版整套用默认的、签名不同共用一份缓存、换账号时旧令牌可能没吊销、查不到档案时丢掉存着的皮肤、披风前倾在不滑翔时差 1%、贴图满了一次清掉几张、补全里自己的名字没按前缀筛选。
