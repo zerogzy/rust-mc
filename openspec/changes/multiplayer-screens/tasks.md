@@ -13,7 +13,7 @@
 
 - [x] 2.1 列表页、直接连接页、编辑页、删除确认页。
 - [x] 2.2 连接页、断开页、已连上页；标题画面的按钮。
-- [ ] 2.3 视图 `--ui-test multiplayer:<add|list|delete|direct|connecting|joined|closed|refused>`，本机起服务器，看截图。
+- [x] 2.3 视图 `--ui-test multiplayer:<add|list|delete|direct|connecting|joined|closed|refused>`，本机起服务器，看截图。
 
 ## 3. 收尾
 

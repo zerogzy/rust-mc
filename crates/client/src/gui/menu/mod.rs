@@ -879,6 +879,7 @@ impl Menu {
             Some(w) if !w.active => CursorIcon::NotAllowed,
             Some(w) => match w.kind {
                 Kind::Edit(_) => CursorIcon::Text,
+                Kind::Server(i) if self.on_server_icon(i, g.mouse, self.rect(w)) => CursorIcon::Pointer,
                 Kind::Lang | Kind::World(_) | Kind::Server(_) => CursorIcon::Default,
                 _ => CursorIcon::Pointer,
             },
@@ -1212,6 +1213,7 @@ impl Menu {
         }
         if code == KeyCode::Escape {
             if !repeat {
+                self.leave_direct(o);
                 self.back();
             }
             return;
@@ -1396,7 +1398,10 @@ impl Menu {
                 }
             }
             Do::Open(p) => self.open(p, g, o),
-            Do::Back => self.back(),
+            Do::Back => {
+                self.leave_direct(o);
+                self.back();
+            }
             // 键盘（回车）点的：按着 Shift 是上一个值（BaseOptionElementWidget.keyPressed）
             Do::PackCell(cell) => self.pack_click(o, cell, if shift { -1 } else { 1 }, false),
             Do::PackBack => {
@@ -1972,6 +1977,8 @@ pub(crate) fn world_line(info: &save::Info, tr: &dyn Fn(&str) -> String) -> Stri
     if info.allow_commands { format!("{mode}, {}", tr("selectWorld.commands")) } else { mode }
 }
 
+#[cfg(test)]
+mod scenario_multiplayer_screens;
 #[cfg(test)]
 mod scenario_resource_packs;
 

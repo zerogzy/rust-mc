@@ -62,6 +62,8 @@ pub struct Gui {
     jar: Option<assets::Jar>,
     index: Option<assets::AssetIndex>,
     sprites: HashMap<String, Option<Rect>>,
+    /// 服务器图标，按内容的哈希。不放进 `sprites`：那些换资源包时要重读。
+    server_icons: HashMap<u64, Option<Rect>>,
     /// 选择界面里各个资源包的图标。
     pack_icons: HashMap<String, Rect>,
     /// CC 平滑字体画好的字（字、GUI 缩放）。
@@ -136,6 +138,7 @@ impl Gui {
             jar,
             index: index.cloned(),
             sprites: HashMap::new(),
+            server_icons: HashMap::new(),
             pack_icons: HashMap::new(),
             cc_glyphs: HashMap::new(),
             lang: Default::default(),
@@ -376,8 +379,8 @@ impl Gui {
     pub fn server_icon(&mut self, png: &[u8]) -> Option<Rect> {
         let mut hash = std::hash::DefaultHasher::new();
         std::hash::Hash::hash(png, &mut hash);
-        let name = format!("server_icon/{:016x}", std::hash::Hasher::finish(&hash));
-        if let Some(r) = self.sprites.get(&name) {
+        let key = std::hash::Hasher::finish(&hash);
+        if let Some(r) = self.server_icons.get(&key) {
             return *r;
         }
         let r = assets::decode_png(png).ok().filter(|i| i.width > 0 && i.height > 0).map(|i| {
@@ -387,7 +390,7 @@ impl Gui {
             let pixels = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).flat_map(|(x, y)| i.pixels[at(x, y)..at(x, y) + 4].to_vec()).collect();
             self.atlas.add_raw(w, h, pixels)
         });
-        self.sprites.insert(name, r);
+        self.server_icons.insert(key, r);
         r
     }
 

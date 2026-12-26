@@ -65,13 +65,12 @@ impl Menu {
                 Link::Connecting(..) => Page::Connecting,
                 Link::Joined(_) => Page::Joined,
                 Link::Failed(_) => Page::Disconnected,
-                // 取消了、看完了：回列表页，重新查
+                // 取消了、看完了：回列表页，还是原来那些，没查完的接着查
                 Link::None => {
                     self.pages.pop();
                     self.focus = None;
                     if self.page() == Page::Servers {
-                        self.server = None;
-                        mp.refresh();
+                        mp.resume();
                     }
                     return;
                 }
@@ -126,10 +125,10 @@ impl Menu {
         let go = |m: &mut Menu, mp: &mut Multiplayer, ip: Option<String>| {
             let Some(ip) = ip else { return };
             match m.page() {
-                Page::Direct => mp.direct(default_name, &ip, options),
+                Page::Direct => mp.direct(default_name.clone(), &ip, options),
                 _ => mp.join(&ip, options),
             }
-            mp.close();
+            mp.pause();
             // 直接连接页让位：看完断开的原因回到列表页
             m.pages.truncate(m.pages.iter().position(|p| p.0 == Page::Servers).map_or(m.pages.len(), |i| i + 1));
             m.pages.push((Page::Connecting, 0.0));
@@ -142,16 +141,20 @@ impl Menu {
                 go(self, mp, ip);
             }
             Do::DirectJoin => {
-                o.last_mp_ip = self.server_ip.text();
-                self.cmds.push(Cmd::Save);
+                self.leave_direct(o);
                 go(self, mp, Some(o.last_mp_ip.clone()));
             }
+            // 原版是新开一页，选中的、滚到哪都不留
             Do::RefreshServers => {
-                self.server = None;
+                (self.server, self.focus) = (None, None);
+                self.set_scroll(0.0);
                 mp.refresh();
             }
             Do::SaveServer => {
-                let (name, ip) = (self.server_name.text(), self.server_ip.text());
+                let (mut name, ip) = (self.server_name.text(), self.server_ip.text());
+                if name.is_empty() {
+                    name = default_name;
+                }
                 if self.page() == Page::AddServer {
                     mp.add(list::ServerData::new(name, ip));
                     self.server = None;
@@ -179,7 +182,7 @@ impl Menu {
         let up = icon && x < 16.0 && y < 16.0 && i > 0;
         let down = icon && x < 16.0 && y >= 16.0 && i + 1 < count;
         if up || down {
-            self.swap_server(g, i, if up { i - 1 } else { i + 1 });
+            self.move_server(g, i, if up { i - 1 } else { i + 1 });
             return;
         }
         self.server = Some(i);
@@ -188,28 +191,38 @@ impl Menu {
         }
     }
 
-    /// 换位置，选中的跟着走。
-    fn swap_server(&mut self, g: &mut Gui, a: usize, b: usize) {
+    /// 把第 `from` 个挪到 `to`，选中它、滚到看得见。
+    fn move_server(&mut self, g: &mut Gui, from: usize, to: usize) {
         if let Some(mp) = &mut g.multiplayer {
-            mp.swap(a, b);
-            self.server = match self.server {
-                Some(s) if s == a => Some(b),
-                Some(s) if s == b => Some(a),
-                s => s,
-            };
+            mp.swap(from, to);
+            self.server = Some(to);
+            self.set_focus(Do::Server(to));
         }
     }
 
-    /// 选中一行时按 Shift+上下。
+    /// 离开直接连接页：填的地址记下来，照 `DirectJoinServerScreen.removed`。
+    pub(super) fn leave_direct(&mut self, o: &mut Options) {
+        if self.page() == Page::Direct {
+            o.last_mp_ip = self.server_ip.text();
+            self.cmds.push(Cmd::Save);
+        }
+    }
+
+    /// 鼠标在第 `i` 行图标上能点的地方。
+    pub(super) fn on_server_icon(&self, i: usize, mouse: (f32, f32), [x, y, ..]: [f32; 4]) -> bool {
+        let (x, y) = (mouse.0 - x - 2.0, mouse.1 - y - 2.0);
+        let last = !self.widgets.iter().any(|w| w.id == Do::Server(i + 1));
+        (0.0..32.0).contains(&x) && (0.0..32.0).contains(&y) && (x >= 16.0 || if y < 16.0 { i > 0 } else { !last })
+    }
+
+    /// 选中一行时按 Shift+上下；到头了是普通的方向键。
     pub(super) fn shift_server(&mut self, g: &mut Gui, up: bool) -> bool {
         let (Some(Do::Server(i)), Some(mp)) = (self.focus, &g.multiplayer) else { return false };
         let to = if up { i.checked_sub(1) } else { Some(i + 1).filter(|&n| n < mp.list.servers().len()) };
         if let Some(to) = to {
-            self.swap_server(g, i, to);
-            self.server = Some(to);
-            self.focus = Some(Do::Server(to));
+            self.move_server(g, i, to);
         }
-        true
+        to.is_some()
     }
 
     /// 鼠标指着第几行的状态图标或者人数时的提示。

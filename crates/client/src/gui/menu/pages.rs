@@ -616,7 +616,7 @@ impl Menu {
             Page::Disconnected => {
                 let changed = matches!(g_ref.multiplayer.as_ref().map(|mp| &mp.link), Some(Link::Failed(f)) if f.changed_certificate.is_some());
                 let buttons = if changed { 48.0 } else { 24.0 };
-                let mut y = ((h - 58.0 - 9.0 * body.len() as f32 - buttons) / 2.0).floor() + 10.0;
+                let mut y = ((h - 49.0 - 9.0 * body.len() as f32 - buttons) / 2.0).floor() + 10.0;
                 b.text(body_title, cx, y, WHITE, Align::Center);
                 y += 29.0;
                 for line in body {

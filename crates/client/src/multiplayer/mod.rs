@@ -69,6 +69,12 @@ impl Multiplayer {
     /// 打开列表页，或者按了刷新：重读文件，每个都查一遍。
     pub fn refresh(&mut self) {
         self.list = ServerList::load(self.dir.join("servers.json"));
+        self.rows = vec![(0, None); self.list.servers().len()];
+        self.resume();
+    }
+
+    /// 回到列表页：查到过的留着，没查完的重新查。
+    pub fn resume(&mut self) {
         self.pinger = match self.online() {
             Ok(o) => Some(Pinger::new(o.net.clone(), o.protocols.clone())),
             Err(e) => {
@@ -76,13 +82,20 @@ impl Multiplayer {
                 None
             }
         };
-        self.rows = vec![(0, None); self.list.servers().len()];
         for i in 0..self.rows.len() {
-            self.ping(i);
+            if self.rows[i].1.is_none() {
+                self.ping(i);
+            }
         }
     }
 
-    /// 关掉列表页：没查完的作废。
+    /// 去连接了，列表页还要回来：没查完的作废，查到过的留着。
+    pub fn pause(&mut self) {
+        self.pinger = None;
+        self.rows.iter_mut().for_each(|r| r.0 = 0);
+    }
+
+    /// 关掉列表页：没查完的作废，查到过的也不留。
     pub fn close(&mut self) {
         self.pinger = None;
         self.rows.fill((0, None));
