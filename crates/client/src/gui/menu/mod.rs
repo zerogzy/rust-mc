@@ -5,6 +5,7 @@
 
 pub mod edit;
 mod pages;
+mod servers;
 
 use std::path::Path;
 use std::time::Instant;
@@ -49,6 +50,16 @@ pub enum Page {
     PackOptions,
     /// 登录、选角色、退出（account-client）。
     Account,
+    /// 多人游戏的几页（multiplayer-screens）。
+    Servers,
+    Direct,
+    AddServer,
+    EditServer,
+    DeleteServer,
+    Connecting,
+    /// 连上了，还没有接上世界。
+    Joined,
+    Disconnected,
 }
 
 impl Page {
@@ -77,13 +88,19 @@ impl Page {
             Mods => "minecraft:menu/mods",
             PackOptions => "minecraft:menu/shaderpack_options",
             Account => "minecraft:menu/account",
+            Servers => "minecraft:menu/join_multiplayer",
+            Direct => "minecraft:menu/direct_join_server",
+            AddServer | EditServer => "minecraft:menu/manage_server",
+            DeleteServer => "minecraft:menu/delete_server",
+            Connecting | Joined => "minecraft:menu/connect",
+            Disconnected => "minecraft:menu/disconnected",
         }
     }
 
     /// --ui-test 用的名字。
     pub fn parse(s: &str) -> Option<Self> {
         use Page::*;
-        let all = [Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, RealCamera, World, Worlds, Create, Edit, Delete, Mods, PackOptions, Account];
+        let all = [Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, RealCamera, World, Worlds, Create, Edit, Delete, Mods, PackOptions, Account, Servers, Direct, AddServer];
         all.into_iter().find(|p| format!("{p:?}").eq_ignore_ascii_case(s))
     }
 }
@@ -100,6 +117,9 @@ pub enum Field {
     Address,
     Email,
     Password,
+    /// 服务器的名字、地址。
+    ServerName,
+    ServerIp,
 }
 
 /// 控件做什么；也当控件的身份用（焦点、悬停）。
@@ -158,6 +178,16 @@ pub enum Do {
     SignOut,
     /// 用浏览器打开账号站。
     AccountSite,
+    /// 选中服务器列表的第几个。
+    Server(usize),
+    JoinServer,
+    DirectJoin,
+    SaveServer,
+    DeleteServer,
+    RefreshServers,
+    /// 取消连接、断开、看完断开的原因。
+    LeaveServer,
+    ForgetCertificate,
 }
 
 /// 光影包选项的一格怎么画（Iris BaseOptionElementWidget、LinkElementWidget）。
@@ -202,6 +232,7 @@ enum Kind {
     Tab(bool),
     Lang,
     World(usize),
+    Server(usize),
     Pack(PackLook),
 }
 
@@ -372,6 +403,12 @@ pub struct Menu {
     address: Edit,
     email: Edit,
     password: Edit,
+    server_name: Edit,
+    server_ip: Edit,
+    /// 选中服务器列表的第几个。
+    server: Option<usize>,
+    /// 刚打开、还没准备好的页（`open` 拿不到可变的 `Gui`，下次重摆时准备）。
+    opening: Option<Page>,
     message: (String, String),
     splash: String,
     /// 游戏标题大字。
@@ -432,6 +469,10 @@ impl Menu {
             address: Edit::new("", ADDRESS_MAX),
             email: Edit::new("", 100),
             password: Edit::secret(PASSWORD_MAX),
+            server_name: Edit::new("", servers::SERVER_NAME_MAX),
+            server_ip: Edit::new("", servers::IP_MAX),
+            server: None,
+            opening: None,
             message: Default::default(),
             splash: String::new(),
             logo: String::new(),
@@ -483,6 +524,7 @@ impl Menu {
             Page::Video => self.packs = crate::shaderpacks::list(),
             Page::PackOptions => (self.pack_edits, self.pack_nav) = Default::default(),
             Page::Sound => self.devices = audio::Audio::devices(),
+            Page::Servers | Page::Direct | Page::AddServer | Page::EditServer => self.opening = Some(p),
             Page::Account => {
                 let (address, email) = g.login.as_ref().map_or(("", ""), |l| (l.address.as_str(), l.username.as_str()));
                 (self.address, self.email) = (Edit::new(address, ADDRESS_MAX), Edit::new(email, 100));
@@ -618,6 +660,8 @@ impl Menu {
             Field::Address => &mut self.address,
             Field::Email => &mut self.email,
             Field::Password => &mut self.password,
+            Field::ServerName => &mut self.server_name,
+            Field::ServerIp => &mut self.server_ip,
         }
     }
 
@@ -731,7 +775,7 @@ impl Menu {
             Some(w) if !w.active => CursorIcon::NotAllowed,
             Some(w) => match w.kind {
                 Kind::Edit(_) => CursorIcon::Text,
-                Kind::Lang | Kind::World(_) => CursorIcon::Default,
+                Kind::Lang | Kind::World(_) | Kind::Server(_) => CursorIcon::Default,
                 _ => CursorIcon::Pointer,
             },
             None => CursorIcon::Default,
@@ -809,6 +853,10 @@ impl Menu {
                     self.cmds.push(Cmd::Click);
                     self.activate(g, o, Do::Play, false);
                 }
+            }
+            Kind::Server(i) => {
+                let [_, y, ..] = self.rect(&self.widgets[self.hit(mx, my).expect("刚点中的")]);
+                self.click_server(g, o, i, mx - x - 2.0, my - y - 2.0, double);
             }
             Kind::Lang => {
                 self.activate(g, o, id, shift);
@@ -1066,6 +1114,8 @@ impl Menu {
                     }
                 }
             }
+            KeyCode::ArrowUp | KeyCode::ArrowDown if shift && self.shift_server(g, code == KeyCode::ArrowUp) => {}
+            KeyCode::F5 if self.page() == Page::Servers => self.press(g, o, Do::RefreshServers),
             KeyCode::ArrowUp => self.move_focus(g, o, 0.0, -1.0),
             KeyCode::ArrowDown => self.move_focus(g, o, 0.0, 1.0),
             KeyCode::ArrowLeft => self.move_focus(g, o, -1.0, 0.0),
@@ -1085,8 +1135,17 @@ impl Menu {
                             self.press(g, o, Do::SignIn);
                         }
                     }
+                    Kind::Edit(Field::ServerIp) => {
+                        if let Some(id) = self.server_enter() {
+                            self.press(g, o, id);
+                        }
+                    }
                     Kind::Edit(_) => {}
                     Kind::World(_) => self.press(g, o, Do::Play),
+                    Kind::Server(_) => {
+                        self.activate(g, o, id, shift);
+                        self.press(g, o, Do::JoinServer);
+                    }
                     Kind::Lang => self.press(g, o, Do::ApplyLang),
                     _ => {
                         self.cmds.push(Cmd::Click);
@@ -1138,7 +1197,7 @@ impl Menu {
         }
         if let Some((_, id)) = best {
             self.set_focus(id);
-            if matches!(id, Do::World(_) | Do::Lang(_)) {
+            if matches!(id, Do::World(_) | Do::Lang(_) | Do::Server(_)) {
                 self.activate(g, o, id, false);
             }
         }
@@ -1162,7 +1221,8 @@ impl Menu {
         self.capture = None;
         self.capture_mod = None;
         match self.page() {
-            Page::Title => {}
+            // 这几页 Esc 关不掉，照原版的 `shouldCloseOnEsc`；它们照连接的状态自己换页
+            Page::Title | Page::Connecting | Page::Joined | Page::Disconnected => {}
             Page::Pause => self.cmds.push(Cmd::Resume),
             page => {
                 // 完成、Esc：有改动先应用再走（Iris ShaderPackScreen.onClose）
@@ -1239,6 +1299,14 @@ impl Menu {
                     open_url(&url);
                 }
             }
+            Do::Server(_)
+            | Do::JoinServer
+            | Do::DirectJoin
+            | Do::SaveServer
+            | Do::DeleteServer
+            | Do::RefreshServers
+            | Do::LeaveServer
+            | Do::ForgetCertificate => self.activate_server(g, o, id),
             Do::Resume => self.cmds.push(Cmd::Resume),
             Do::QuitToTitle => self.cmds.push(Cmd::QuitToTitle),
             Do::Quit => self.cmds.push(Cmd::Quit),
@@ -1591,6 +1659,7 @@ impl Menu {
                 g.text(cv, &wd.label, (x + w / 2.0 - tw / 2.0).floor(), y + 5.0, 0xFFFF_FFFF, true);
             }
             Kind::World(i) => self.draw_world(g, cv, r, i, hover, focused),
+            Kind::Server(i) => self.draw_server(g, cv, r, i, hover, focused),
             Kind::Pack(look) => {
                 button(g, cv);
                 // 凹下去的一块、滑块：Iris 用自己的贴图，这里用原版滑条的

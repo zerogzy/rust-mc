@@ -99,6 +99,8 @@ pub struct Gui {
     pub size: (f32, f32),
     /// 账号；测试里没有。
     pub login: Option<account::Login>,
+    /// 多人游戏；测试里没有，自己要的自己放。
+    pub multiplayer: Option<crate::multiplayer::Multiplayer>,
     pub preview: Option<preview::Preview>,
     /// 鸡笼界面里的鸡：(宽, 高, 在图集哪)。
     hen: Option<(u32, u32, Rect)>,
@@ -155,6 +157,7 @@ impl Gui {
             scale: 1,
             size: (0.0, 0.0),
             login: None,
+            multiplayer: None,
             preview: Some(preview::Preview::new()),
             hen: None,
             creative_tab: screen::Tab::Items(0),
@@ -319,6 +322,25 @@ impl Gui {
         let img = img.or_else(|| self.jar.as_mut().and_then(|j| j.texture(name).ok()));
         let r = img.map(|img| self.atlas.add_raw(img.width, img.height, img.pixels));
         self.sprites.insert(name.to_string(), r);
+        r
+    }
+
+    /// 服务器图标，最大画 64×64；解不出来的没有。
+    pub fn server_icon(&mut self, png: &[u8]) -> Option<Rect> {
+        let mut hash = std::hash::DefaultHasher::new();
+        std::hash::Hash::hash(png, &mut hash);
+        let name = format!("server_icon/{:016x}", std::hash::Hasher::finish(&hash));
+        if let Some(r) = self.sprites.get(&name) {
+            return *r;
+        }
+        let r = assets::decode_png(png).ok().filter(|i| i.width > 0 && i.height > 0).map(|i| {
+            let (w, h) = (i.width.min(64), i.height.min(64));
+            // 大的隔点取，不占图集
+            let at = |x: u32, y: u32| ((y * i.height / h * i.width + x * i.width / w) * 4) as usize;
+            let pixels = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).flat_map(|(x, y)| i.pixels[at(x, y)..at(x, y) + 4].to_vec()).collect();
+            self.atlas.add_raw(w, h, pixels)
+        });
+        self.sprites.insert(name, r);
         r
     }
 

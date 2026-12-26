@@ -214,12 +214,15 @@ mod scenario_menu_actions;
 mod scenario_account_screen;
 #[cfg(test)]
 mod scenario_player_skin;
+#[cfg(test)]
+mod scenario_multiplayer;
 mod modkeys;
 mod sound;
 use game::inventory;
 mod curio;
 mod warborn;
 mod options;
+mod multiplayer;
 mod replica;
 mod paths;
 mod gui;
@@ -4716,6 +4719,9 @@ impl App {
 
     /// 收登录和皮肤的后台结果，算出自己这一帧的外观。
     fn dress(&mut self) {
+        if let Some(mp) = self.gui.as_mut().and_then(|g| g.multiplayer.as_mut()) {
+            mp.poll();
+        }
         let (Some(g), Some(w)) = (self.gui.as_mut(), self.wardrobe.as_mut()) else { return };
         let Some(login) = g.login.as_mut() else { return };
         login.poll();
@@ -6769,6 +6775,7 @@ impl ApplicationHandler for App {
             let mut g = gui::Gui::new(jar, index.as_ref(), &self.options.language);
             g.max_scale = self.options.gui_scale;
             g.login = Some(account::Login::load(if self.automated { test_file("account.json") } else { paths::account() }));
+            g.multiplayer = Some(multiplayer::Multiplayer::new(if self.automated { test_file("multiplayer") } else { paths::multiplayer() }));
             let sz = window.inner_size();
             g.resize(sz.width.max(1), sz.height.max(1));
             if !self.in_world {
