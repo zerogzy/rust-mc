@@ -275,7 +275,6 @@ impl App {
         self.fells = Default::default();
         self.fx.world.looks_changed();
         self.tint = crate::tint::ClimateTint::new(self.streamer.terrain());
-        self.map.looks_changed();
         if let Some(g) = self.gui.as_mut() {
             g.icons.set_textures(terrain.layers, terrain.big);
             g.reload(&self.options.language);

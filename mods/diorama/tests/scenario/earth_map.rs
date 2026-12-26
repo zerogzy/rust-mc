@@ -6,15 +6,15 @@
 //! - 界面走真实的地图界面 [`Screen`]：在搜索框里打字、打开设置，再看上面的字；
 //! - 两种世界的数据来源都从只装了 `real_earth` 的事件总线取，不装进全局；
 //! - 不画图，不下载数据。
+//!
+//! 地图搬成模组以后（变更 diorama-mod）从客户端挪到这里。
 
-use crate::map::screen::Screen;
-use glam::DVec3;
+use diorama::MapView as Screen;
 use modapi::client::ClientContent;
 use modapi::client::map_source::MapSource;
+use modapi::{DVec3, Env, Identifier, build};
 use serde_json::{Value, json};
-use sim::hooks::{Env, build};
 use std::sync::Arc;
-use world::Identifier;
 
 /// 真实地球的生成器。
 const EARTH: &str = "real_earth:earth";
@@ -26,8 +26,7 @@ const CREDITS: [&str; 4] = ["Mapterhorn", "ESA WorldCover", "AWS Terrain Tiles",
 
 /// 装了 `real_earth` 时，这种生成器登记的数据来源。
 fn source(generator: Identifier, settings: &Value) -> Option<Arc<dyn MapSource>> {
-    let mods = modlist::selected(Some(&["real_earth"])).unwrap_or_else(|e| panic!("模组列表里应有 real_earth：{e}"));
-    let hooks = build(&mods, &Env::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
+    let hooks = build(&[&real_earth::MOD],&Env::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
     ClientContent::of(&hooks).map_sources().create(generator, settings)
 }
 
@@ -47,8 +46,8 @@ fn earth_map() -> Screen {
 
 /// `minecraft:normal` 的地图。也装着 `real_earth`，只是这个世界的生成器没有登记。
 fn normal_map() -> Screen {
-    let registry = world::generator::installed();
-    let stem = &registry.preset(NORMAL).unwrap_or_else(|| panic!("应有预设 {NORMAL}")).overworld;
+    let built = modapi::build_all(&[&real_earth::MOD], &Env::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
+    let stem = &built.generators.preset(NORMAL).unwrap_or_else(|| panic!("应有预设 {NORMAL}")).overworld;
     let s = source(stem.generator, &stem.settings);
     assert!(s.is_none(), "{NORMAL} 的生成器不应有地图的数据来源");
     screen(s)

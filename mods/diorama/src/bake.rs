@@ -1,4 +1,4 @@
-//! 把地图的一块（256×256 像素）算成图片，在后台线程里跑。画法照 Diorama（MIT，见 data/map/LICENSE-Diorama.txt）：
+//! 把地图的一块（256×256 像素）算成图片，在后台线程里跑。画法照 Diorama（见 assets/diorama/LICENSE.txt）：
 //! 从南边 50° 俯视的平行投影，太阳在西南，带阴影、转角压暗、露天程度和轮廓线。
 //!
 //! 坐标：横 u = 方块 x；竖 v = z − K·(y − 63)（把原来的画面竖着拉开 1/sin50°，这样远处就是普通的俯视地图）。
@@ -9,6 +9,7 @@
 
 use super::looks::{self, Face, Looks, linear};
 use modapi::client::map_source::MapSource;
+use modapi::mapping as world;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
@@ -273,11 +274,10 @@ fn grade(c: [f32; 3]) -> [u8; 3] {
 }
 
 impl Baker {
-    /// `hooks` 里登记了这种地形的数据来源就用它的。
-    pub fn new(terrain: Arc<Terrain>, hooks: &sim::hooks::Hooks, textures: Textures, looks: Arc<OnceLock<Looks>>) -> Self {
-        let stem = terrain.stem();
+    /// `source`：这种地形登记的数据来源。
+    pub fn new(terrain: Arc<Terrain>, source: Option<Arc<dyn MapSource>>, textures: Textures, looks: Arc<OnceLock<Looks>>) -> Self {
         Self {
-            source: modapi::client::ClientContent::of(hooks).map_sources().create(stem.generator, &stem.settings),
+            source,
             terrain,
             textures,
             looks,
@@ -415,7 +415,6 @@ impl Baker {
 
     /// 一块图。None = 数据还没下到。
     pub fn tile(&self, level: i32, tu: i32, tv: i32) -> Option<Tile> {
-        profile::zone!("map_tile");
         let mut out = None;
         let mut draw = || out = if level <= 0 { Trace::run(self, level, tu, tv) } else { self.field(level, tu, tv) };
         match &self.source {

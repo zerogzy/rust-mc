@@ -68,8 +68,6 @@ impl App {
             })
         } else if let Some(s) = &g.screen {
             Some(Key { id: "minecraft:container", n: s.menu.map_or(0, |m| at(m.pos()) | 1) })
-        } else if self.map.screen.is_some() {
-            one("rust_mc:map")
         } else {
             None
         }
@@ -94,9 +92,7 @@ impl App {
         g.chat.open.is_some()
             || g.sign.is_some()
             || g.page.as_ref().is_some_and(|p| p.typing().is_some())
-            || g.screen.as_ref().is_some_and(|s| s.typing().is_some() || g.jei.as_ref().is_some_and(|j| j.field().is_some()))
-            || self.map.screen.as_ref().is_some_and(|s| s.typing().is_some())
-    }
+            || g.screen.as_ref().is_some_and(|s| s.typing().is_some() || g.jei.as_ref().is_some_and(|j| j.field().is_some()))    }
 
     /// 按着的修饰键。
     pub(crate) fn mods(&self) -> Mods {
@@ -169,7 +165,6 @@ impl App {
             "minecraft:gamemode_switcher" => self.close_modes(),
             "minecraft:sign" => self.close_sign(),
             "minecraft:container" => self.close_screen(),
-            "rust_mc:map" => self.close_map(),
             "minecraft:death" | "minecraft:in_bed_chat" => {} // 关不掉
             _ => {
                 self.close_page();

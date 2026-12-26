@@ -345,7 +345,6 @@ impl Gui {
         // 资源索引里有的优先：同名的在 jar 里只是占位小图
         let img = name.strip_prefix("jei/").and_then(jei::png);
         let img = img.or_else(|| name.strip_prefix("curios/").and_then(crate::curio::png));
-        let img = img.or_else(|| name.strip_prefix("map/").and_then(crate::map::picture));
         let img = img.or_else(|| name.strip_prefix("effortless/").and_then(crate::effortless::draw::png));
         let img = img.or_else(|| name.strip_prefix("guns/").and_then(|_| assets::decode_png(assets::extra(&format!("{name}.png"))?).ok()));
         let img = img.or_else(|| self.index.as_ref().and_then(|i| i.texture(name)));

@@ -112,7 +112,7 @@ fn dynamic_texture_is_made_once() {
             })
         },
     };
-    const FILE: &[u8] = include_bytes!("../data/map/home.png");
+    const FILE: &[u8] = include_bytes!("../../../mods/diorama/assets/diorama/textures/icon/home.png");
     let mut jars = modjar::Jars::empty();
     jars.add_bundled("rmc_test_tex", &[("assets/rmc_test_tex/textures/file.png", FILE)]);
     let mut g = Gui::new(None, None, "en_us");

@@ -2,15 +2,16 @@
 //!
 //! 顶着的顺序：整个世界的底图（世界的数据来源给的，`MapSource::base_tile`）→ 上一级放大 → 下一级缩小 → 自己（淡入）。
 
-use super::bake::{BASE, Baker, CELLS, Edits, K, SIZE, Tile};
-use crate::gui::canvas::Canvas;
-use gfx::{MAP_LAYERS, MAP_UPLOADS};
+use crate::bake::{BASE, Baker, CELLS, Edits, K, SIZE, Tile};
+use crate::pen::Pen;
+use modapi::client::frame::{ClientLevel, MAP_LAYERS, MAP_UPLOADS, Pools};
 use modapi::client::map_source::MapSource;
+use modapi::mapping as world;
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use world::stream::Streamer;
+use world::terrain_gen::Terrain;
 
 /// 最细、最粗的一级（一个像素 2^级 格）；再远就只有底图。
 pub const FINE: i32 = -2;
@@ -104,7 +105,7 @@ type Wanted = Arc<Mutex<HashSet<Key>>>;
 
 pub struct Tiles {
     baker: Arc<Baker>,
-    pools: Arc<jobs::Pools>,
+    pools: Arc<Pools>,
     /// 世界的四条边（西、北、东、南），超平坦没有。
     edges: Option<[f64; 4]>,
     slots: Vec<Option<Slot>>,
@@ -130,11 +131,11 @@ pub struct Tiles {
     /// 大地图上还缺几块。
     pub missing: usize,
     /// 空白处的颜色。
-    blank: [f32; 4],
+    blank: u32,
 }
 
 impl Tiles {
-    pub fn new(baker: Baker, pools: Arc<jobs::Pools>) -> Self {
+    pub fn new(baker: Baker, pools: Arc<Pools>) -> Self {
         let edges = baker.source.as_ref().map(|s| s.edges());
         let (tx, rx) = channel();
         Self {
@@ -157,8 +158,13 @@ impl Tiles {
             biome_version: 0,
             uploads: Vec::new(),
             missing: 0,
-            blank: if edges.is_some() { [0.05, 0.07, 0.1, 1.0] } else { [0.33, 0.5, 0.2, 1.0] },
+            blank: if edges.is_some() { 0xFF0D_121A } else { 0xFF54_8033 },
         }
+    }
+
+    /// 是不是这个世界的图块。
+    pub fn is_for(&self, terrain: &Arc<Terrain>) -> bool {
+        Arc::ptr_eq(&self.baker.terrain, terrain)
     }
 
     /// 地形的数据要下载、现在又连不上网。
@@ -172,12 +178,12 @@ impl Tiles {
     }
 
     /// 每帧开头：收改动、收算好的图。`open` = 大地图开着（后台可以多用点力，改动也更快跟上）。
-    pub fn begin(&mut self, streamer: &mut Streamer, open: bool) {
+    pub fn begin(&mut self, level: &mut dyn ClientLevel, open: bool) {
         self.frame += 1;
         self.missing = 0;
-        self.touched.extend(streamer.store.touched.drain());
+        self.touched.extend(level.take_touched());
         // 命令改过群系的地方颜色变了
-        let terrain = streamer.store.terrain();
+        let terrain = level.terrain();
         if terrain.biome_version() != self.biome_version {
             self.biome_version = terrain.biome_version();
             self.touched.extend(terrain.edited_biomes().map(|e| e.chunks()).unwrap_or_default());
@@ -187,9 +193,9 @@ impl Tiles {
             let changed = std::mem::take(&mut self.touched);
             self.version += 1;
             self.touched_at = Instant::now();
-            self.baker.set_edits(Edits { version: self.version, map: streamer.edits().clone() }, &changed);
+            self.baker.set_edits(Edits { version: self.version, map: level.edits().clone() }, &changed);
             for &(cx, cz) in &changed {
-                let keys = streamer.edits().get(&(cx, cz));
+                let keys = level.edits().get(&(cx, cz));
                 let (lo, hi) = keys.into_iter().flat_map(|e| e.keys()).fold((256, 0), |(a, b), &k| {
                     let y = world::height::uncell(k).1;
                     (a.min(y), b.max(y))
@@ -230,13 +236,6 @@ impl Tiles {
         Some((i, s.born.elapsed().as_secs_f32() / FADE))
     }
 
-    /// 画一块的一部分：屏幕矩形，图里从 (tx, ty) 起 n 个像素见方。
-    fn quad(cv: &mut Canvas, layer: usize, r: [f32; 4], t: [f32; 2], n: [f32; 2], alpha: f32) {
-        cv.layer = layer as f32 + 1.0;
-        cv.quad_px(r[0], r[1], r[2], r[3], t[0], t[1], t[0] + n[0], t[1] + n[1], [1.0, 1.0, 1.0, alpha]);
-        cv.layer = 0.0;
-    }
-
     /// 这个缩放用第几级（比最粗的还粗 = 只画底图）。
     fn level(&self, view: &View) -> i32 {
         let l = (-view.zoom.log2()).round() as i32;
@@ -254,12 +253,10 @@ impl Tiles {
     }
 
     /// 画一个视图，并记下缺哪些。urgent = 先算它的。
-    pub fn draw(&mut self, cv: &mut Canvas, view: &View, urgent: bool) {
-        let r = view.rect;
-        let s = cv.scale;
-        let old = cv.clip(r[0] / s, r[1] / s, r[2] / s, r[3] / s);
-        let w = cv.white;
-        cv.quad_px(r[0], r[1], r[2], r[3], w.x as f32 + 0.5, w.y as f32 + 0.5, w.x as f32 + 0.5, w.y as f32 + 0.5, self.blank);
+    pub fn draw(&mut self, g: &mut Pen, view: &View, urgent: bool) {
+        let r = view.rect.map(|v| v / g.scale);
+        g.clip(r[0], r[1], r[2], r[3]);
+        g.fill(r[0], r[1], r[2], r[3], self.blank);
         let level = self.level(view);
         let b = view.bounds();
         let span = SIZE as f64 * (level as f64).exp2();
@@ -277,7 +274,7 @@ impl Tiles {
         }
         let solid = |t: &mut Self, k: Key| t.layer(k).is_some_and(|l| l.1 >= 1.0);
         if keys.is_empty() || !keys.iter().all(|k| solid(self, *k)) {
-            self.draw_world(cv, view, &b, urgent);
+            self.draw_world(g,view, &b, urgent);
         }
         let rect = |u: f64, v: f64, span: f64| {
             let (a, c) = (view.to_screen(u, v), view.to_screen(u + span, v + span));
@@ -298,7 +295,7 @@ impl Tiles {
                     let (n, p) = (SIZE as f32 / (1 << up) as f32, Key { level: level + up, u: k.u >> up, v: k.v >> up });
                     if let Some((i, a)) = self.layer(p) {
                         let m = (1 << up) - 1;
-                        Self::quad(cv, i, rect(u, v, span), [(k.u & m) as f32 * n, (k.v & m) as f32 * n], [n, n], a.min(1.0));
+                        g.tile(i,rect(u, v, span), [(k.u & m) as f32 * n, (k.v & m) as f32 * n], [n, n], a.min(1.0));
                         if a >= 1.0 {
                             break;
                         }
@@ -310,20 +307,20 @@ impl Tiles {
                         let c = Key { level: level - 1, u: k.u * 2 + (q & 1), v: k.v * 2 + (q >> 1) };
                         if let Some((i, a)) = self.layer(c) {
                             let h = span / 2.0;
-                            Self::quad(cv, i, rect(u + (q & 1) as f64 * h, v + (q >> 1) as f64 * h, h), [0.0; 2], [SIZE as f32; 2], a.min(1.0));
+                            g.tile(i,rect(u + (q & 1) as f64 * h, v + (q >> 1) as f64 * h, h), [0.0; 2], [SIZE as f32; 2], a.min(1.0));
                         }
                     }
                 }
             }
             if let Some((i, a)) = own {
-                Self::quad(cv, i, rect(u, v, span), [0.0; 2], [SIZE as f32; 2], a.min(1.0));
+                g.tile(i,rect(u, v, span), [0.0; 2], [SIZE as f32; 2], a.min(1.0));
             }
         }
-        cv.unclip(old);
+        g.unclip();
     }
 
     /// 整个世界的底图（墨卡托，和方块坐标成正比）。
-    fn draw_world(&mut self, cv: &mut Canvas, view: &View, b: &[f64; 4], urgent: bool) {
+    fn draw_world(&mut self, g: &mut Pen, view: &View, b: &[f64; 4], urgent: bool) {
         let Some([west, north, east, south]) = self.edges else { return };
         let levels = self.baker.source.as_ref().map_or(0, |s| s.base_levels());
         if levels == 0 {
@@ -345,7 +342,7 @@ impl Tiles {
                     match self.layer(k) {
                         Some((i, a)) => {
                             let (p, q) = (view.to_screen(west + x as f64 * span, north + y as f64 * span), view.to_screen(west + (x + 1) as f64 * span, north + (y + 1) as f64 * span));
-                            Self::quad(cv, i, [p[0], p[1], q[0], q[1]], [0.0; 2], [SIZE as f32; 2], a.min(1.0));
+                            g.tile(i,[p[0], p[1], q[0], q[1]], [0.0; 2], [SIZE as f32; 2], a.min(1.0));
                         }
                         None if keep => self.wants.push((if urgent { -1e6 } else { 5e5 } + z as f64, k)),
                         None => {}

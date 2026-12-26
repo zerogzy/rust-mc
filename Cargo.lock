@@ -1076,6 +1076,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "diorama"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "modapi",
+ "modtest",
+ "rayon",
+ "real_earth",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "dispatch"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2267,6 +2280,7 @@ name = "modapi"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "jobs",
  "serde_json",
  "sim",
  "world",
@@ -2288,6 +2302,7 @@ dependencies = [
  "appleskin",
  "betterdays",
  "carryon",
+ "diorama",
  "incontrol",
  "ls_spooky_foods",
  "mcwfurnitures",

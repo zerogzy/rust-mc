@@ -2,7 +2,7 @@
 //! 背上：鞘翅、枪、背包、电子战背包；腰上：能单手拿的枪；护符：指南针、时钟、地图——戴着就直接显示在屏幕上；
 //! 手臂、腿部：绷带；吉利服：兜帽、上衣、裤子（叠在盔甲外面）。
 
-use glam::{Mat4, Vec3};
+use glam::{Affine2, Mat4, Vec2, Vec3};
 use world::BlockId;
 
 use crate::blockitem::{Solid, Verts};
@@ -11,6 +11,14 @@ use crate::guns::data::gun_of;
 use crate::inventory::Inventory;
 pub use ::game::curio::*;
 use crate::things::Maps;
+
+/// 玩家的箭头，(x, y) 是屏幕像素。
+fn arrow(g: &mut Gui, cv: &mut Canvas, x: f32, y: f32, yaw: f32, k: f32) {
+    let Some(r) = g.tex("map/decorations/player") else { return };
+    cv.xf = Some(Affine2::from_angle_translation((yaw + 180.0).to_radians(), Vec2::new(x, y)));
+    cv.blit(r, -4.0 * k, -4.0 * k, 8.0 * k, 8.0 * k);
+    cv.xf = None;
+}
 
 /// 格子的名字（贴图、文字都用它）。
 pub fn name(k: usize) -> &'static str {
@@ -173,7 +181,7 @@ pub fn hud(g: &mut Gui, cv: &mut Canvas, game: &::game::Game, now: f64, maps: &m
             if let Some(([mx, my], _, off)) = m.marker(p.pos, p.y_rot) {
                 let [x, v] = [5.0 + (mx + 64.0) * N / 128.0, y + 2.0 + (my + 64.0) * N / 128.0].map(|v| v * cv.scale);
                 let k = if off { 0.5 } else { 0.75 } * cv.scale;
-                crate::map::arrow(g, cv, x, v, p.y_rot, k);
+                arrow(g, cv, x, v, p.y_rot, k);
             }
             y += N + 7.0;
             continue;

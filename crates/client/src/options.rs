@@ -67,11 +67,7 @@ pub enum Act {
     Stats,
     Occlusion,
     FreezeCull,
-    Map,
-    NewPoint,
-    PointList,
-    MinimapIn,
-    MinimapOut,
+    ProjectorFlip,
     Reload,
     FireMode,
     Inspect,
@@ -158,11 +154,8 @@ pub static KEYS: &[KeyDef] = &[
     k(Act::Fullscreen, "key.fullscreen", MISC, KeyCode::F11),
     k(Act::ToggleGui, "key.toggleGui", MISC, KeyCode::F1),
     k(Act::ShaderPanel, "光影面板", MISC, KeyCode::F7),
-    k(Act::Map, "世界地图", MISC, KeyCode::KeyM),
-    k(Act::NewPoint, "新建路标", MISC, KeyCode::KeyB),
-    k(Act::PointList, "路标列表", MISC, KeyCode::KeyU),
-    k(Act::MinimapIn, "小地图放大", MISC, KeyCode::Equal),
-    k(Act::MinimapOut, "小地图缩小", MISC, KeyCode::Minus),
+    // 沉浸原油 `key.projector_flip`；以前写在开地图的键里
+    k(Act::ProjectorFlip, "镜像投影", MISC, KeyCode::KeyM),
     KeyDef { act: Act::Use, name: "key.use", category: PLAY, default: Bind::Mouse(1) },
     KeyDef { act: Act::Attack, name: "key.attack", category: PLAY, default: Bind::Mouse(0) },
     KeyDef { act: Act::Pick, name: "key.pickItem", category: PLAY, default: Bind::Mouse(2) },
@@ -296,7 +289,6 @@ pub struct Options {
     /// 配方书（工作台和背包、熔炉、高炉、烟熏炉）：开着没、只看能做的没。
     pub recipe_book: [[bool; 2]; 4],
     pub jei: crate::gui::jei::Config,
-    pub map: crate::map::Config,
     /// 轻松建造的设置（各模式的选项、被动模式、预览、图案预设、剪贴板收藏）。
     pub effortless: crate::effortless::Config,
     /// 10–260，260 = 不限。
@@ -363,7 +355,6 @@ impl Default for Options {
             cursor_changes: true,
             recipe_book: [[false; 2]; 4],
             jei: Default::default(),
-            map: Default::default(),
             effortless: Default::default(),
             framerate_limit: UNLIMITED,
             vsync: false,
@@ -473,8 +464,6 @@ impl Options {
         o.gamma = o.gamma.clamp(0.0, 1.0);
         o.render_distance = o.render_distance.clamp(2, 32);
         o.lod_levels = o.lod_levels.min(7);
-        o.map.size = o.map.size.clamp(40, 300);
-        o.map.zoom_by(0);
         o.blur = o.blur.clamp(0, 10);
         o.sprint_window = o.sprint_window.clamp(0, 10);
         // JEI 书签里的物品写完整 id：旧设置里的旧名字按别名找到（design.md D5），下次写出时就是全名；

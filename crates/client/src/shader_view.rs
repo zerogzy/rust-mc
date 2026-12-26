@@ -35,7 +35,6 @@ fn split(test: &str) -> Option<(&str, &str)> {
 pub(crate) fn prepare(a: &mut Args) {
     let Some(test) = a.ui_test.clone() else { return };
     let Some((pack, scene)) = split(&test) else { return };
-    a.minimap = false;
     a.fov.get_or_insert(70.0);
     a.time.get_or_insert(if matches!(scene, "night" | "dig") { 17000.0 } else { 6000.0 });
     match pack {

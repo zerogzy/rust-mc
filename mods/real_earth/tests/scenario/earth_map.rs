@@ -1,6 +1,6 @@
 //! 场景测试：真实地球的地图数据来源（openspec 变更 earth-mod，specs/earth-mod/spec.md「地图的数据来源」）。
 //!
-//! 这里写了场景「经纬度」；「找地名」「出处」要走地图界面，在 `crates/client/src/scenario_earth_map.rs`。
+//! 这里写了场景「经纬度」；「找地名」「出处」要走地图界面，在 `mods/diorama/tests/scenario/earth_map.rs`。
 //!
 //! 事件总线只装 `real_earth`，不装进全局；只换算坐标，不下载数据。
 

@@ -112,6 +112,37 @@ pub mod generator {
     pub use world::visual::visuals;
     pub use world::{DIRT, GRASS, SAND, STONE};
 }
+/// 把地形画成地图用得着的（diorama-mod design.md D4）：模块的分法照引擎里的，用的时候 `use modapi::mapping as world`。
+pub mod mapping {
+    pub use world::{AIR, BlockId, Column, GRASS, branch, idx, reg};
+    pub mod blocks {
+        pub use world::blocks::{Box6, DIR_VEC, flag};
+    }
+    pub mod fast {
+        pub use world::fast::Map;
+    }
+    pub mod height {
+        pub use world::height::uncell;
+    }
+    pub mod lod {
+        pub use world::lod::{TopOverrides, canopy};
+    }
+    pub mod stream {
+        pub use world::stream::{ColumnEdits, opened};
+    }
+    pub mod terrain_gen {
+        pub use world::terrain_gen::{Ground, Terrain};
+    }
+    pub mod tint {
+        pub use world::tint::biome_area;
+    }
+    pub mod trees {
+        pub use world::trees::{Kind, STAGES, shape};
+    }
+    pub mod visual {
+        pub use world::visual::{BIG, Look, Quad, Visuals, mflag, qflag, version, visuals};
+    }
+}
 // mod-fluids：流体的登记（design.md D2），画面在 [`client::fluid`]
 pub use world::blocks::{FluidDef, FluidKey, FluidMover, FluidProps, FluidTypeKey, FluidTypeProps};
 // mod-recipes-loot：配方类型、战利品修改器、规则表
