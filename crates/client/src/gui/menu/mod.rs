@@ -4,6 +4,7 @@
 //! 菜单自己只改 Options 和自己的输入框，其余的事（开世界、换窗口模式、放声音）以 Cmd 交给 main。
 
 pub mod edit;
+pub mod packs;
 mod pages;
 
 use std::path::Path;
@@ -47,6 +48,19 @@ pub enum Page {
     Mods,
     /// 光影包的选项（shaderpack-options）。
     PackOptions,
+    /// 选资源包（texture-packs-out，见 `packs.rs`）。
+    ResourcePacks,
+    /// 问一句，是或否（ConfirmScreen）。
+    Confirm,
+}
+
+/// 确认界面问的是什么。
+#[derive(Clone, PartialEq, Debug)]
+enum Asking {
+    /// 选不兼容的资源包。
+    Select(String),
+    /// 把拖进来的文件复制进资源包文件夹。
+    Drop(Vec<std::path::PathBuf>),
 }
 
 impl Page {
@@ -74,13 +88,15 @@ impl Page {
             Message => "minecraft:menu/message",
             Mods => "minecraft:menu/mods",
             PackOptions => "minecraft:menu/shaderpack_options",
+            ResourcePacks => "minecraft:menu/resource_packs",
+            Confirm => "minecraft:menu/confirm",
         }
     }
 
     /// --ui-test 用的名字。
     pub fn parse(s: &str) -> Option<Self> {
         use Page::*;
-        let all = [Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, RealCamera, World, Worlds, Create, Edit, Delete, Mods, PackOptions];
+        let all = [Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, RealCamera, World, Worlds, Create, Edit, Delete, Mods, PackOptions, ResourcePacks];
         all.into_iter().find(|p| format!("{p:?}").eq_ignore_ascii_case(s))
     }
 }
@@ -93,6 +109,7 @@ pub enum Field {
     /// 预设自己的选项里的输入框（编号由编辑器定，earth-mod D4）。
     Preset(u8),
     LangSearch,
+    PackSearch,
 }
 
 /// 控件做什么；也当控件的身份用（焦点、悬停）。
@@ -143,6 +160,10 @@ pub enum Do {
     PackReset,
     PackApply,
     PackCancel,
+    /// 打开资源包文件夹。
+    PackFolder,
+    /// 确认界面的"是"。
+    Yes,
 }
 
 /// 光影包选项的一格怎么画（Iris BaseOptionElementWidget、LinkElementWidget）。
@@ -297,6 +318,8 @@ pub enum Cmd {
     Copy(String),
     /// 光影包选项点了应用：攒着的改动；`reset` 是全部回默认。
     PackOptions { edits: shaderpack::menu::Edits, reset: bool },
+    /// 资源包选好了：编号，最上面的在最前（有没有变由 main 看）。
+    ResourcePacks(Vec<String>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -333,6 +356,10 @@ pub struct Menu {
     /// 光影包选项：攒着没应用的改动，和一路点进来的子屏。
     pack_edits: shaderpack::menu::Edits,
     pack_nav: Vec<String>,
+    /// 资源包选择界面；开着那一页才有。
+    choosing: Option<Box<packs::Packs>>,
+    pack_search: Edit,
+    asking: Option<Asking>,
 
     worlds: Vec<save::Info>,
     selected: Option<usize>,
@@ -394,6 +421,9 @@ impl Menu {
             pending: None,
             pack_edits: Default::default(),
             pack_nav: Vec::new(),
+            choosing: None,
+            pack_search: Edit::new("", 32),
+            asking: None,
             worlds: Vec::new(),
             selected: None,
             search: Edit::new("", 100),
@@ -425,7 +455,61 @@ impl Menu {
     /// 鼠标是不是在一个能用的控件或滚动条上（按上次摆的位置）。
     pub fn pointing(&self, g: &Gui) -> bool {
         let (mx, my) = g.mouse;
-        self.on_scrollbar(mx, my) || self.hit(mx, my).is_some_and(|i| self.widgets[i].active)
+        self.on_scrollbar(mx, my) || self.hit(mx, my).is_some_and(|i| self.widgets[i].active) || self.on_pack()
+    }
+
+    /// 鼠标在资源包图标上能点的地方。
+    fn on_pack(&self) -> bool {
+        self.page() == Page::ResourcePacks && self.choosing.as_ref().is_some_and(|p| p.pointing())
+    }
+
+    /// 弹出确认界面。
+    fn ask(&mut self, title: String, body: String, what: Asking) {
+        self.message = (title, body);
+        self.asking = Some(what);
+        self.pages.push((Page::Confirm, 0.0));
+        (self.focus, self.drag) = (None, None);
+    }
+
+    /// 资源包那一页要先问的事。
+    fn pack_ask(&mut self, g: &Gui, ask: packs::Ask) {
+        let packs::Ask::Confirm(id) = ask;
+        let why = self.choosing.as_ref().and_then(|c| c.choice.pack(&id)).and_then(|p| p.compat.key()).unwrap_or("unknown");
+        self.ask(g.tr("pack.incompatible.confirm.title"), g.tr(&format!("pack.incompatible.confirm.{why}")), Asking::Select(id));
+    }
+
+    /// 文件拖进了窗口（一次拖几个就来几次）。只有资源包那一页认（`PackSelectionScreen.onFilesDrop`）。
+    pub fn drop_file(&mut self, g: &Gui, file: std::path::PathBuf) {
+        match (self.page(), &mut self.asking) {
+            (Page::Confirm, Some(Asking::Drop(files))) => {
+                files.push(file);
+                self.message.1 = packs::names(files);
+            }
+            (Page::ResourcePacks, _) => self.ask(g.tr("pack.dropConfirm"), packs::names(std::slice::from_ref(&file)), Asking::Drop(vec![file])),
+            _ => {}
+        }
+    }
+
+    /// 确认界面点了"是"。
+    fn agreed(&mut self, g: &Gui) {
+        self.pages.pop();
+        self.focus = None;
+        let (Some(what), Some(c)) = (self.asking.take(), self.choosing.as_mut()) else { return };
+        match what {
+            Asking::Select(id) => c.choice.select(&id),
+            Asking::Drop(files) => {
+                let (good, bad) = packs::sort_drop(files);
+                let failed = packs::copy_in(&good, c.dir());
+                let dir = c.dir().display().to_string();
+                c.reload();
+                if !failed.is_empty() {
+                    self.say(g.tr("pack.copyFailure"), dir);
+                }
+                if !bad.is_empty() {
+                    self.say(g.tr("pack.dropRejected.title"), crate::options::format(&g.tr("pack.dropRejected.message"), &[&packs::names(&bad)]));
+                }
+            }
+        }
     }
 
     /// 打开一个子页面。
@@ -457,6 +541,11 @@ impl Menu {
             }
             Page::Video => self.packs = crate::shaderpacks::list(),
             Page::PackOptions => (self.pack_edits, self.pack_nav) = Default::default(),
+            Page::ResourcePacks => {
+                self.choosing = Some(Box::new(packs::Packs::open(crate::packswap::dir(), crate::packswap::top_first(o))));
+                self.pack_search = Edit::new("", 32);
+                self.focus = Some(Do::Field(Field::PackSearch));
+            }
             Page::Sound => self.devices = audio::Audio::devices(),
             Page::Language => {
                 self.langs = g.languages();
@@ -572,6 +661,7 @@ impl Menu {
                 boxes.and_then(|b| b.iter_mut().find(|b| b.0 == id)).map(|b| &mut b.1).expect("这个输入框是按编辑器的控件摆的")
             }
             Field::LangSearch => &mut self.lang_search,
+            Field::PackSearch => &mut self.pack_search,
         }
     }
 
@@ -659,6 +749,20 @@ impl Menu {
         self.focus = None;
     }
 
+    /// 资源包选择界面（试玩视图、测试用）。
+    pub fn packs(&mut self) -> Option<&mut packs::Packs> {
+        self.choosing.as_deref_mut()
+    }
+
+    /// 测试用：在资源包页上点一个包的 `select`、`unselect`、`up`、`down`，不兼容的弹确认界面。
+    #[cfg(test)]
+    pub fn test_pack(&mut self, g: &mut Gui, o: &Options, id: &str, part: &str) {
+        self.layout(g, o);
+        if let Some(a) = self.choosing.as_mut().expect("没开资源包页").test_press(id, part) {
+            self.pack_ask(g, a);
+        }
+    }
+
     /// 测试用：点一下 id 的 Debug 写法是 `id` 的控件，或者在等绑定时按一个键。
     #[cfg(test)]
     pub fn test_click(&mut self, g: &mut Gui, o: &mut Options, id: &str) {
@@ -688,6 +792,7 @@ impl Menu {
                 Kind::Lang | Kind::World(_) => CursorIcon::Default,
                 _ => CursorIcon::Pointer,
             },
+            None if self.on_pack() => CursorIcon::Pointer,
             None => CursorIcon::Default,
         }
     }
@@ -724,6 +829,15 @@ impl Menu {
         }
         if self.on_scrollbar(mx, my) {
             self.drag = Some(Drag::Scroll);
+            return;
+        }
+        if self.page() == Page::ResourcePacks
+            && let Some((true, ask)) = self.choosing.as_mut().map(|c| c.click(g))
+        {
+            self.focus = None;
+            if let Some(a) = ask {
+                self.pack_ask(g, a);
+            }
             return;
         }
         let Some(i) = self.hit(mx, my).filter(|&i| self.widgets[i].active) else {
@@ -780,6 +894,9 @@ impl Menu {
 
     pub fn mouse_move(&mut self, g: &mut Gui, o: &mut Options, dy: f32) {
         let (mx, _) = g.mouse;
+        if let Some(c) = self.choosing.as_mut() {
+            c.drag(g, dy);
+        }
         match self.drag {
             Some(Drag::Slider(op)) => {
                 if let Some(w) = self.widgets.iter().find(|w| w.id == Do::Opt(op)) {
@@ -809,6 +926,9 @@ impl Menu {
     }
 
     pub fn mouse_up(&mut self) {
+        if let Some(c) = self.choosing.as_mut() {
+            c.release();
+        }
         match self.drag.take() {
             Some(Drag::Slider(_)) => {
                 self.cmds.push(Cmd::Click);
@@ -870,10 +990,15 @@ impl Menu {
 
     /// 这一页的列表能不能滚（滚轮算不算用掉，照 `AbstractScrollArea.mouseScrolled`）。
     pub fn scrolls(&self) -> bool {
-        self.list.as_ref().is_some_and(|l| l.max_scroll() > 0.0)
+        self.list.as_ref().is_some_and(|l| l.max_scroll() > 0.0) || self.page() == Page::ResourcePacks && self.choosing.as_ref().is_some_and(|c| c.scrolls())
     }
 
     pub fn wheel(&mut self, dy: f32) {
+        if self.page() == Page::ResourcePacks
+            && let Some(c) = self.choosing.as_mut()
+        {
+            c.wheel(dy);
+        }
         if let Some(l) = &self.list {
             let s = self.scroll() - dy * l.rate;
             self.set_scroll(s);
@@ -1009,8 +1134,18 @@ impl Menu {
                 }
             }
         }
+        if self.page() == Page::ResourcePacks
+            && self.focus.is_none()
+            && !repeat
+            && let Some((true, ask)) = self.choosing.as_mut().map(|c| c.key(g, code, shift))
+        {
+            if let Some(a) = ask {
+                self.pack_ask(g, a);
+            }
+            return;
+        }
         match code {
-            KeyCode::Tab => self.step_focus(if shift { -1 } else { 1 }),
+            KeyCode::Tab =>self.step_focus(if shift { -1 } else { 1 }),
             KeyCode::ArrowLeft | KeyCode::ArrowRight if self.slider_edit => {
                 if let Some(Do::Opt(op)) = self.focus {
                     let w = self.widgets.iter().find(|w| w.id == Do::Opt(op)).map_or(150.0, |w| w.r[2]);
@@ -1118,6 +1253,16 @@ impl Menu {
                 if page == Page::PackOptions {
                     self.pack_apply();
                 }
+                match page {
+                    // 完成、Esc 都算选好了（PackSelectionScreen.onClose）
+                    Page::ResourcePacks => {
+                        if let Some(c) = self.choosing.take() {
+                            self.cmds.push(Cmd::ResourcePacks(c.choice.selected));
+                        }
+                    }
+                    Page::Confirm => self.asking = None,
+                    _ => {}
+                }
                 self.pages.pop();
                 (self.focus, self.slider_edit, self.drag) = (None, false, None);
                 self.commit();
@@ -1157,6 +1302,12 @@ impl Menu {
                 self.pack_edits.clear();
                 self.back();
             }
+            Do::PackFolder => {
+                if let Some(c) = &self.choosing {
+                    open_folder(c.dir());
+                }
+            }
+            Do::Yes => self.agreed(g),
             Do::Resume => self.cmds.push(Cmd::Resume),
             Do::QuitToTitle => self.cmds.push(Cmd::QuitToTitle),
             Do::Quit => self.cmds.push(Cmd::Quit),
@@ -1310,6 +1461,11 @@ impl Menu {
         }
         if page == Page::Create {
             self.draw_tab_bar(g, cv);
+        }
+        if page == Page::ResourcePacks
+            && let Some(c) = self.choosing.as_mut()
+        {
+            c.draw(g, cv, self.in_world);
         }
         let scroll = self.scroll().floor();
         let hover = if self.drag.is_none() { self.hit(g.mouse.0, g.mouse.1) } else { None };
@@ -1661,6 +1817,9 @@ pub(crate) fn world_line(info: &save::Info, tr: &dyn Fn(&str) -> String) -> Stri
     let mode = tr(&format!("gameMode.{}", info.mode));
     if info.allow_commands { format!("{mode}, {}", tr("selectWorld.commands")) } else { mode }
 }
+
+#[cfg(test)]
+mod scenario_resource_packs;
 
 #[cfg(test)]
 mod tests {

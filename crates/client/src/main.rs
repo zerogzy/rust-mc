@@ -211,6 +211,8 @@ mod curio;
 mod warborn;
 mod options;
 mod paths;
+mod packswap;
+mod packs_view;
 mod gui;
 mod fx;
 mod fireworks;
@@ -470,6 +472,10 @@ struct App {
     /// 基准、自测、屏幕外运行：不读写设置和存档、不限帧、不自动暂停。
     automated: bool,
     packs: shaderpacks::Loader,
+    /// 换资源包走到哪一步（`packswap.rs`）。
+    swap: packswap::Swap,
+    /// 换资源包的视图（`--ui-test packs:swap`，见 `packs_view.rs`）走到哪一步。
+    packs_play: Option<packs_view::Play>,
     pools: Arc<jobs::Pools>,
     /// 现在的视距和远景级数（设置里的，命令行可以盖过）。
     view: i32,
@@ -1536,7 +1542,7 @@ impl App {
             || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
-            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(self.commands_terrain_shot()) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
+            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
         {
             self.shot_asked = true;
             self.renderer.as_mut().unwrap().want_shot();
@@ -4702,6 +4708,8 @@ impl App {
             self.walk_max_dt = self.walk_max_dt.max(dt);
         }
         self.last_sim = Some(now);
+        self.packs_play_frame(el);
+        self.packs_frame();
 
         if let Ok(p) = self.panorama.try_recv()
             && let Some(Err(e)) = self.renderer.as_mut().map(|r| r.set_panorama(&p))
@@ -4956,6 +4964,14 @@ impl App {
                     }
                     self.ui.render_post(bus, g, &mut cv, pt);
                 }
+                if self.swap.busy() {
+                    // 原版是盖住全屏的载入画面；这里在后台装，只写一行
+                    let t = "正在换资源包……";
+                    let (x, y) = ((g.size.0 / 2.0).floor(), g.size.1 - 46.0);
+                    let half = (g.text_width(t) / 2.0).ceil();
+                    cv.fill(x - half - 3.0, y - 3.0, x + half + 3.0, y + 11.0, 0xC000_0000);
+                    g.text(&mut cv, t, x - half, y, 0xFFFF_FFFF, true);
+                }
                 if self.show_fps && self.in_world {
                     // 原版 F3 的样子：灰底、浅色字、不带阴影
                     let t = format!("{:.0} fps   显卡 {:.1} 毫秒", self.fps_shown, self.gpu_shown);
@@ -5004,7 +5020,13 @@ impl App {
             }
         };
         profile::frame_mark();
-        if let Some(shot) = renderer.take_shot() {
+        let mut shot = renderer.take_shot();
+        if let Some(p) = self.packs_play.as_mut().filter(|p| p.takes())
+            && let Some(s) = shot.take()
+        {
+            p.take(s);
+        }
+        if let Some(shot) = shot {
             if self.args.ui_test.is_some()
                 && let Some(out) = &self.args.out
             {
@@ -5033,6 +5055,7 @@ impl App {
                     || !self.commands_terrain_ok()
                     || self.shader_switch.as_ref().is_some_and(|p| p.errors > 0)
                     || self.options_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.packs_play.as_ref().is_some_and(|p| p.errors > 0)
                     || !self.shader_view_ok(&shot)
                 {
                     std::process::exit(1);
@@ -5567,6 +5590,7 @@ impl App {
             WindowEvent::Ime(winit::event::Ime::Commit(t)) => m.ime(t),
             WindowEvent::Ime(winit::event::Ime::Preedit(t, _)) => m.preedit(t),
             WindowEvent::Ime(_) => {}
+            WindowEvent::DroppedFile(p) => m.drop_file(g, p.clone()),
             _ => return false,
         }
         for c in std::mem::take(&mut m.cmds) {
@@ -5592,6 +5616,7 @@ impl App {
                     }
                 }
                 Cmd::PackOptions { edits, reset } => self.packs.apply_options(&edits, reset),
+                Cmd::ResourcePacks(chosen) => self.choose_packs(&chosen),
                 Cmd::Copy(t) => {
                     if let Some(s) = self.egui_state.as_mut().filter(|_| !t.is_empty()) {
                         s.set_clipboard_text(t);
@@ -6713,6 +6738,12 @@ impl ApplicationHandler for App {
         let size = window.inner_size();
         let Loaded { herd, terrain: assets, skin, animations } = self.assets.take().and_then(|h| h.join().ok()).unwrap_or_default();
         self.animations = animations;
+        if assets::packs::active().is_empty() && self.options.resource_packs.iter().any(|i| i != assets::packs::VANILLA) {
+            // 启动时没装上，退回去了（`packswap::first_bake`）
+            self.options.resource_packs.clear();
+            self.options.incompatible_resource_packs.clear();
+            self.save_options();
+        }
         let (herd, models) = herd.unwrap_or_else(mobs::Herd::load_shared);
         self.herd = Some(herd);
         // 游戏界面：自己开一个 jar 句柄（界面贴图第一次用时才读）。
@@ -7149,7 +7180,7 @@ impl interact::EditWorld for WorldEdit<'_> {
 /// 准星贴图（gui/sprites/hud/crosshair.png）。
 /// 进程开始的时候（准星转圈这种按真实时间走的动画用）。
 static START: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
-static CROSSHAIR: std::sync::OnceLock<assets::Rgba> = std::sync::OnceLock::new();
+static CROSSHAIR: world::swap::Swap<assets::Rgba> = world::swap::Swap::new();
 /// 裂纹贴图 destroy_stage_0..9 在贴图数组里的第一层。
 const CRACK_LAYER: u32 = 0;
 
@@ -7233,34 +7264,10 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
     let load = || -> Result<Loaded, assets::Error> {
         let t = Instant::now();
         let mut jar = assets::Jar::open(&path)?;
-        let crack: Vec<String> = (0..10).map(|i| format!("block/destroy_stage_{i}")).collect();
-        // 层号写死在着色器里（terrain.wgsl 的 WATER_STILL…）：裂纹 0..9，水 10..15，岩浆 16..20，后面是粒子
-        let quarters = |n: &str| (0..4).map(|k| format!("block/{n}_flow#{k}")).collect::<Vec<_>>();
-        let mut extra = [
-            crack.clone(),
-            vec!["block/water_still".into()],
-            quarters("water"),
-            vec!["block/water_overlay".into(), "block/lava_still".into()],
-            quarters("lava"),
-            entities::sprite_names(),
-            weather::textures(),
-            things::textures(),
-            home::draw::textures(),
-            iewire::textures(),
-            iedyn::textures(),
-        ]
-        .concat();
-        // 命令放的粒子（mod-effects-particles D10）
-        let particle_defs = particles::definitions(&mut jar, &hooks::shared());
-        extra.extend(particles::textures(&particle_defs, &extra));
-        let baked = assets::bake::bake_with_fluids(&jar, &extra, &fluid_play::sprites)?;
-        particles::install(particles::Kinds::new(&hooks::shared(), particles::resolve(&particle_defs, &baked.extra)));
-        debug_assert!(extra[..21].iter().zip(CRACK_LAYER..).all(|(n, i)| baked.extra.get(n).is_some_and(|e| e.0 == i)));
-        let _ = entities::SPRITES.set(baked.extra);
-        world::visual::set(baked.visuals);
-        if let Ok(c) = jar.texture("gui/sprites/hud/crosshair") {
-            let _ = CROSSHAIR.set(c);
-        }
+        let looks = packswap::first_bake(&mut jar)?;
+        let (terrain, animations) = looks.install(true);
+        // 下面这些取出来以后一直留着，或者只在启动时读一次：不跟着资源包走，一律用官方的
+        let mut jar = jar.with_packs(Default::default());
         // 原版天空用的贴图：取出来放到 shaders/vanilla/，光影模块用 //! load 读。
         let out_dir = paths::shaders().join("vanilla");
         let _ = std::fs::create_dir_all(&out_dir);
@@ -7386,7 +7393,7 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
             eprintln!("读不到 Steve 皮肤，第三人称不画玩家");
         }
         println!("从 {} 读取原版资源：{:.1} ms", path.display(), t.elapsed().as_secs_f32() * 1000.0);
-        Ok(Loaded { herd: Some(mobs::Herd::load_shared()), terrain: terrain_assets(baked.layers, baked.big), skin, animations: baked.animations })
+        Ok(Loaded { herd: Some(mobs::Herd::load_shared()), terrain, skin, animations })
     };
     match load() {
         Ok(a) => a,
@@ -7435,13 +7442,17 @@ fn main() {
         pools.background_threads
     );
 
+    // 基准、自测、屏幕外运行默认不碰存档和设置，直接进世界（--ui-test 菜单页面除外）。
+    let automated = args.bench.is_some() || args.test_walk || args.test_edit || args.ui_test.is_some() || (args.offscreen && !args.normal);
+    let mut options = if automated { Options::default() } else { Options::load() };
+    packs_view::prepare(&args, &mut options);
+    if packswap::at_start(&mut options) && !automated {
+        options.save();
+    }
     let assets = {
         let jar = args.jar.clone();
         std::thread::spawn(move || load_assets(jar.as_deref()))
     };
-    // 基准、自测、屏幕外运行默认不碰存档和设置，直接进世界（--ui-test 菜单页面除外）。
-    let automated = args.bench.is_some() || args.test_walk || args.test_edit || args.ui_test.is_some() || (args.offscreen && !args.normal);
-    let mut options = if automated { Options::default() } else { Options::load() };
     modkeys::apply(&mut options, modapi::client::ClientContent::of(&hooks::shared()));
     options.map.minimap &= args.minimap;
     if let Some(f) = args.fov {
@@ -7466,6 +7477,8 @@ fn main() {
         options,
         automated,
         packs: Default::default(),
+        swap: Default::default(),
+        packs_play: None,
         pools,
         view,
         lod_levels,
