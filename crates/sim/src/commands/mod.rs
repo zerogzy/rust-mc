@@ -5,13 +5,17 @@
 //! - [`Host`]：引擎要用的世界、玩家、生物、物品栏、聊天栏，client 和测试各实现一份。
 
 mod args;
+mod block_nbt;
 mod cmd;
 mod component;
 mod coords;
+pub mod entities;
 mod entity;
+mod entity_nbt;
 mod exec;
 mod function;
 mod ids;
+mod item_nbt;
 pub mod nbt;
 pub mod path;
 pub mod scoreboard;
@@ -20,6 +24,7 @@ pub mod snbt;
 mod source;
 mod tree;
 
+pub use entities::{ItemView, Thing, ThingKind};
 pub use entity::EntityId;
 pub use tree::Parsed;
 
@@ -34,6 +39,7 @@ use glam::DVec3;
 use modjar::pack::Pack;
 use nbt::Tag;
 use scoreboard::Scoreboard;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use source::Source;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -91,6 +97,24 @@ pub trait Host {
     fn item_name(&self, id: world::BlockId) -> String;
     /// 世界重生点。
     fn spawn_point(&self) -> DVec3;
+    /// 掉在地上的物品（openspec 变更 commands-entity-data design.md D4）。默认是这局游戏没有掉落物。
+    fn items(&self) -> Vec<ItemView> {
+        Vec::new()
+    }
+    fn item(&self, id: u32) -> Option<ItemView> {
+        self.items().into_iter().find(|v| v.id == id)
+    }
+    /// 把 [`ItemView::id`] 那个掉落物改成这样。
+    fn set_item(&mut self, _v: &ItemView) {}
+    /// 放一个掉落物（`id` 不用填），得到编号；放不了是 None。
+    fn add_item(&mut self, _v: ItemView) -> Option<u32> {
+        None
+    }
+    fn remove_item(&mut self, _id: u32) {}
+    /// 玩家骑着哪只生物。
+    fn riding(&self) -> Option<u32> {
+        None
+    }
     /// 改世界出生点和朝向（`ServerLevel.setRespawnData`）。没有出生点的宿主不用管。
     fn set_world_spawn(&mut self, _pos: glam::IVec3, _yaw: f32, _pitch: f32) {}
     /// 改玩家的重生点，强制的（`ServerPlayer.setRespawnPosition`，`forced` 是真）。
@@ -125,6 +149,13 @@ pub struct Commands {
     pub scoreboard: Scoreboard,
     storage: BTreeMap<String, Tag>,
     tags: HashMap<EntityId, BTreeSet<String>>,
+    /// 命令实体（`marker`、展示实体、`interaction`）和下一个的编号。
+    things: Vec<Thing>,
+    next_thing: u32,
+    /// 非玩家实体的 UUID，用到时才给（design.md D2）。
+    uuids: HashMap<EntityId, [i32; 4]>,
+    /// 实体的 NBT 里引擎没有对应东西的键（design.md D3）。
+    extra: HashMap<EntityId, nbt::Compound>,
     lib: function::Library,
     /// 按时刻排，同一刻的先排的在前（`TimerQueue`）。
     schedule: Vec<Scheduled>,
@@ -205,6 +236,7 @@ impl Commands {
 
     /// 每刻一次，在世界更新之前（`ServerFunctionManager.tick`，再加这一刻世界更新里的 `TimerQueue.tick`）。
     pub fn tick(&mut self, host: &mut dyn Host) {
+        self.sweep(host);
         if std::mem::take(&mut self.fresh) {
             self.run_all(host, self.lib.tagged("minecraft:load"));
         }
@@ -257,34 +289,46 @@ impl Commands {
         self.schedule.iter().map(|s| (s.id.clone(), s.at)).collect()
     }
 
-    // ---------------- 存档（design.md D8） ----------------
+    // ---------------- 存档（vanilla-commands design.md D8、commands-entity-data「Migration Plan」） ----------------
 
-    /// 存成 json。`mobs` 是一起存进存档的生物的编号，按存的次序：编号读档后会变，标签和分数记的是第几只。`now` 是世界时间。
-    pub fn save(&self, mobs: &[u32], now: u64) -> Value {
-        let nth: HashMap<u32, usize> = mobs.iter().enumerate().map(|(i, id)| (*id, i)).collect();
-        let mut board = self.scoreboard.clone();
-        board.rename(|n| match entity::parse_mob_uuid(n) {
-            Some(id) => nth.get(&id).map(|i| format!("{MOB}{i}")),
-            None => Some(n.to_string()),
-        });
-        let tags: BTreeMap<String, &BTreeSet<String>> = self
-            .tags
-            .iter()
-            .filter(|t| !t.1.is_empty())
-            .filter_map(|(id, t)| {
-                Some(match id {
-                    EntityId::Player => ("player".to_string(), t),
-                    EntityId::Mob(id) => (nth.get(id)?.to_string(), t),
-                })
+    /// 存成 json。`mobs`、`items` 是一起存进存档的生物、掉落物的编号，按存的次序：编号读档后会变，它们的 UUID、标签、
+    /// 多出来的 NBT 记的是第几个。`now` 是世界时间。
+    pub fn save(&self, mobs: &[u32], items: &[u32], now: u64) -> Value {
+        let nth = |list: &[u32], id: u32| list.iter().position(|x| *x == id);
+        let key = |id: &EntityId| {
+            Some(match *id {
+                EntityId::Player => "player".to_string(),
+                EntityId::Mob(n) => format!("mob:{}", nth(mobs, n)?),
+                EntityId::Item(n) => format!("item:{}", nth(items, n)?),
+                EntityId::Thing(n) => format!("thing:{n}"),
             })
+        };
+        let tags: BTreeMap<String, &BTreeSet<String>> = self.tags.iter().filter_map(|(id, t)| Some((key(id)?, t))).collect();
+        let uuids: BTreeMap<String, [i32; 4]> = self.uuids.iter().filter_map(|(id, u)| Some((key(id)?, *u))).collect();
+        let extra: BTreeMap<String, String> = self.extra.iter().filter_map(|(id, c)| Some((key(id)?, Tag::Compound(c.clone()).to_string()))).collect();
+        let things: Vec<Value> = self
+            .things
+            .iter()
+            .map(|t| json!({ "id": t.id, "kind": t.kind.id(), "pos": t.pos.to_array(), "rot": [t.yaw, t.pitch], "data": Tag::Compound(t.data.clone()).to_string() }))
             .collect();
         let storage: BTreeMap<&String, String> = self.storage.iter().map(|(k, v)| (k, v.to_string())).collect();
         let schedule: Vec<(&String, u64)> = self.schedule.iter().map(|s| (&s.id, s.at.saturating_sub(now))).collect();
-        json!({ "scoreboard": board, "tags": tags, "storage": storage, "schedule": schedule, "random": self.sequences })
+        let mut v = json!({ "scoreboard": self.scoreboard, "tags": tags, "storage": storage, "schedule": schedule, "random": self.sequences });
+        // 空的不写
+        if !uuids.is_empty() {
+            v["uuids"] = json!(uuids);
+        }
+        if !extra.is_empty() {
+            v["extra"] = json!(extra);
+        }
+        if !things.is_empty() {
+            v["things"] = json!(things);
+        }
+        v
     }
 
     /// 读 [`Self::save`] 存的。读不懂的部分写日志、当成没有。
-    pub fn restore(&mut self, v: &Value, mobs: &[u32], now: u64) {
+    pub fn restore(&mut self, v: &Value, mobs: &[u32], items: &[u32], now: u64) {
         fn part<T: serde::de::DeserializeOwned + Default>(v: &Value, key: &str) -> T {
             let Some(v) = v.get(key) else { return T::default() };
             T::deserialize(v).unwrap_or_else(|e| {
@@ -292,20 +336,50 @@ impl Commands {
                 T::default()
             })
         }
+        let compound = |s: &str| match snbt::parse(s) {
+            Ok(Tag::Compound(c)) => Some(c),
+            _ => None,
+        };
         self.scoreboard = part(v, "scoreboard");
-        self.scoreboard.rename(|n| match n.strip_prefix(MOB) {
-            Some(i) => i.parse::<usize>().ok().and_then(|i| mobs.get(i)).map(|id| entity::mob_uuid(*id)),
-            None => Some(n.to_string()),
-        });
-        self.tags = part::<BTreeMap<String, BTreeSet<String>>>(v, "tags")
-            .into_iter()
-            .filter_map(|(k, t)| Some((if k == "player" { EntityId::Player } else { EntityId::Mob(*mobs.get(k.parse::<usize>().ok()?)?) }, t)))
-            .collect();
+        // 旧存档（vanilla-commands）里生物的分数按第几只记，认不回来了
+        let before = self.scoreboard.holders().count();
+        self.scoreboard.rename(|n| (!n.starts_with('\u{1}')).then(|| n.to_string()));
+        let bare = |k: &String| k.parse::<usize>().is_ok();
+        if v["tags"].as_object().is_some_and(|t| t.keys().any(bare)) || self.scoreboard.holders().count() != before {
+            world::log::warn("存档的命令数据是旧写法：生物的标签和分数读不回来".to_string());
+        }
+        (self.things, self.next_thing) = (Vec::new(), 0);
+        for t in part::<Vec<Value>>(v, "things") {
+            let kind = t["kind"].as_str().and_then(|k| ThingKind::ALL.into_iter().find(|x| x.id() == k));
+            let pos = <[f64; 3]>::deserialize(&t["pos"]).ok();
+            let (Some(kind), Some(pos), Some(id)) = (kind, pos, t["id"].as_u64()) else { continue };
+            let rot = <[f32; 2]>::deserialize(&t["rot"]).unwrap_or_default();
+            let data = t["data"].as_str().and_then(compound).unwrap_or_default();
+            self.next_thing = self.next_thing.max(id as u32);
+            self.things.push(Thing { id: id as u32, kind, pos: pos.into(), yaw: rot[0], pitch: rot[1], data });
+        }
+        self.things.sort_by_key(|t| t.id);
+        // 存档里的名字 → 现在的编号；没跟着存回来的是 None
+        let find = |key: &str| {
+            let (kind, n) = key.split_once(':').unwrap_or((key, "0"));
+            let n = n.parse::<usize>().ok()?;
+            let live = |list: &[u32]| list.get(n).copied().filter(|id| *id != u32::MAX);
+            match kind {
+                "player" => Some(EntityId::Player),
+                "mob" => live(mobs).map(EntityId::Mob),
+                "item" => live(items).map(EntityId::Item),
+                "thing" => Some(EntityId::Thing(n as u32)),
+                _ => None,
+            }
+        };
+        self.tags = part::<BTreeMap<String, BTreeSet<String>>>(v, "tags").into_iter().filter_map(|(k, t)| Some((find(&k)?, t))).collect();
+        self.uuids = part::<BTreeMap<String, [i32; 4]>>(v, "uuids").into_iter().filter_map(|(k, u)| Some((find(&k)?, u))).collect();
+        self.extra = part::<BTreeMap<String, String>>(v, "extra").into_iter().filter_map(|(k, s)| Some((find(&k)?, compound(&s)?))).collect();
         self.storage = part::<BTreeMap<String, String>>(v, "storage")
             .into_iter()
-            .filter_map(|(k, s)| match snbt::parse(&s) {
-                Ok(t @ Tag::Compound(_)) => Some((k, t)),
-                _ => {
+            .filter_map(|(k, s)| match compound(&s) {
+                Some(c) => Some((k, Tag::Compound(c))),
+                None => {
                     world::log::warn(format!("存档的命令存储 {k} 读不懂"));
                     None
                 }
@@ -316,6 +390,3 @@ impl Commands {
         self.sequences = part(v, "random");
     }
 }
-
-/// 存档里第几只生物的分数的名字前缀；玩家打不出这个字，不会和假人重名。
-const MOB: char = '\u{1}';

@@ -38,8 +38,8 @@ fn pick(c: &mut CommandGame, selector: &str) -> Vec<String> {
 }
 
 /// 这几只生物的名字，排过序，和 [`pick`] 比。
-fn names(ids: &[u32]) -> Vec<String> {
-    let mut v: Vec<String> = ids.iter().map(|id| CommandGame::mob_name(*id)).collect();
+fn names(c: &mut CommandGame, ids: &[u32]) -> Vec<String> {
+    let mut v: Vec<String> = ids.iter().map(|id| c.mob_name(*id)).collect();
     v.sort();
     v
 }
@@ -122,7 +122,7 @@ fn execute_as_forks() {
     assert!(o.error.is_none(), "{:?}", o.error);
     assert_eq!(o.results, [(true, 1); 3]);
     // 不带 type：玩家没有被加上
-    assert_eq!(pick(&mut c, "@e[tag=x]"), names(&pigs));
+    assert_eq!(pick(&mut c, "@e[tag=x]"), names(&mut c, &pigs));
 }
 
 /// 能力 commands-core / 需求：execute 改执行者 / 场景：as 不换位置
@@ -306,10 +306,10 @@ fn selector_distance_limit_sort() {
     let p5 = pig(&mut c, 5.5, 64.0, 0.5);
     let p9 = pig(&mut c, 9.5, 64.0, 0.5);
     let p2 = pig(&mut c, 2.5, 64.0, 0.5);
-    assert_eq!(pick(&mut c, "@e[type=pig,distance=..6]"), names(&[p2, p5]));
-    assert_eq!(pick(&mut c, "@e[type=pig,sort=furthest,limit=1]"), names(&[p9]));
-    assert_eq!(pick(&mut c, "@n[type=pig]"), names(&[p2]));
-    assert_eq!(pick(&mut c, "@e[type=pig,distance=4..6]"), names(&[p5]));
+    assert_eq!(pick(&mut c, "@e[type=pig,distance=..6]"), names(&mut c, &[p2, p5]));
+    assert_eq!(pick(&mut c, "@e[type=pig,sort=furthest,limit=1]"), names(&mut c, &[p9]));
+    assert_eq!(pick(&mut c, "@n[type=pig]"), names(&mut c, &[p2]));
+    assert_eq!(pick(&mut c, "@e[type=pig,distance=4..6]"), names(&mut c, &[p5]));
 }
 
 /// 能力 commands-core / 需求：目标选择器 / 场景：标签和取反
@@ -321,14 +321,14 @@ fn selector_tags_and_negation() {
     let none = pig(&mut c, 9.5, 64.0, 0.5);
     assert_eq!(c.ok("tag @e[type=pig,distance=..7] add a"), 2);
     assert_eq!(c.ok("tag @e[type=pig,distance=5..7] add b"), 1);
-    assert_eq!(pick(&mut c, "@e[type=pig,tag=a,tag=!b]"), names(&[a]));
-    assert_eq!(pick(&mut c, "@e[type=pig,tag=]"), names(&[none]));
+    assert_eq!(pick(&mut c, "@e[type=pig,tag=a,tag=!b]"), names(&mut c, &[a]));
+    assert_eq!(pick(&mut c, "@e[type=pig,tag=]"), names(&mut c, &[none]));
     assert!(pick(&mut c, "@e[type=!pig,type=!player]").is_empty());
     assert_eq!(c.fail("tag @e[type=!pig,type=!player] add z"), "argument.entity.notfound.entity");
     // 对照：有两个标签的那头选得到；多一头牛，取反的就选到它
-    assert_eq!(pick(&mut c, "@e[tag=a,tag=b]"), names(&[ab]));
+    assert_eq!(pick(&mut c, "@e[tag=a,tag=b]"), names(&mut c, &[ab]));
     let cow = c.mob(Kind::Cow, DVec3::new(12.5, 64.0, 0.5));
-    assert_eq!(pick(&mut c, "@e[type=!pig,type=!player]"), names(&[cow]));
+    assert_eq!(pick(&mut c, "@e[type=!pig,type=!player]"), names(&mut c, &[cow]));
 }
 
 /// 能力 commands-core / 需求：目标选择器 / 场景：体积
@@ -337,8 +337,8 @@ fn selector_volume() {
     let mut c = CommandGame::new();
     let inside = pig(&mut c, 3.5, 64.0, 3.5);
     let outside = pig(&mut c, 8.5, 64.0, 3.5);
-    assert_eq!(pick(&mut c, "@e[type=pig]"), names(&[inside, outside]));
-    assert_eq!(pick(&mut c, "@e[type=pig,x=2,y=64,z=2,dx=3,dy=1,dz=3]"), names(&[inside]));
+    assert_eq!(pick(&mut c, "@e[type=pig]"), names(&mut c, &[inside, outside]));
+    assert_eq!(pick(&mut c, "@e[type=pig,x=2,y=64,z=2,dx=3,dy=1,dz=3]"), names(&mut c, &[inside]));
 }
 
 /// 能力 commands-core / 需求：目标选择器 / 场景：分数条件

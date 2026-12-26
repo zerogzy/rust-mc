@@ -1,12 +1,14 @@
-//! `data`，照抄原版 26.3 `server/commands/data/{DataCommands,StorageDataAccessor}`。只有命令存储；实体、方块的 NBT 能解析，列为缺。
+//! `data`，照抄原版 26.3 `server/commands/data/{DataCommands,StorageDataAccessor,EntityDataAccessor,BlockDataAccessor}`。
 
-use super::{Res, never, undone};
+use super::{Res, loaded_pos, never, undone};
 use crate::commands::args::Ty;
+use crate::commands::entity::EntityId;
 use crate::commands::exec::Ctx;
 use crate::commands::nbt::{self, Compound, Tag};
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
-use crate::commands::{err, exec::Run};
+use crate::commands::{block_nbt, entity_nbt, err, exec::Run};
+use glam::IVec3;
 
 /// `DataCommands.TARGET_PROVIDERS`（`target`）、`SOURCE_PROVIDERS`（`source`）：三种来源后面都接 `rest`；`run` 是接在来源后面就能执行的。
 pub fn providers(name: &'static str, rest: &dyn Fn() -> Vec<Node>, run: Option<super::super::exec::Exec>) -> Vec<Node> {
@@ -15,11 +17,87 @@ pub fn providers(name: &'static str, rest: &dyn Fn() -> Vec<Node>, run: Option<s
         n.then_all(rest())
     };
     let pos = if name == "target" { "targetPos" } else { "sourcePos" };
-    vec![
-        lit("entity").missing("实体的 NBT").then(end(arg(name, Ty::ENTITY))),
-        lit("block").missing("方块的 NBT").then(end(arg(pos, Ty::BlockPos))),
-        lit("storage").then(end(arg(name, Ty::Id))),
-    ]
+    vec![lit("entity").then(end(arg(name, Ty::ENTITY))), lit("block").then(end(arg(pos, Ty::BlockPos))), lit("storage").then(end(arg(name, Ty::Id)))]
+}
+
+/// NBT 放在哪（`DataAccessor`）。
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Place {
+    Entity(EntityId),
+    Block(IVec3),
+    Storage(String),
+}
+
+impl Place {
+    /// 读命令里写的那一个：`name` 是 `target` 或 `source`。实体要正好一个；方块那一格要有方块实体。
+    pub fn read(c: &mut Ctx, s: &Source, a: &Args, name: &str) -> Res<Place> {
+        let pos = if name == "target" { "targetPos" } else { "sourcePos" };
+        if let Some(p) = a.opt_coords(pos) {
+            let p = loaded_pos(c, s, p)?;
+            let place = Place::Block(p);
+            place.load(c)?;
+            return Ok(place);
+        }
+        match a.opt_target(name) {
+            Some(t) => Ok(Place::Entity(c.entity(s, t)?)),
+            None => Ok(Place::Storage(a.str(name)?.to_string())),
+        }
+    }
+
+    /// `getData`
+    pub fn load(&self, c: &mut Ctx) -> Res<Tag> {
+        Ok(match self {
+            Place::Entity(e) => Tag::Compound(entity_nbt::save(c.cmds, c.host, *e).unwrap_or_default()),
+            Place::Block(p) => {
+                let mut got = None;
+                c.host.edit(&mut |e| got = block_nbt::save(e, *p));
+                Tag::Compound(got.ok_or_else(|| err("commands.data.block.invalid", &[]))?)
+            }
+            // 没有写过是空的
+            Place::Storage(id) => c.cmds.storage.get(id).cloned().unwrap_or_else(Tag::compound),
+        })
+    }
+
+    /// `setData`
+    pub fn store(&self, c: &mut Ctx, t: Tag) -> Res<()> {
+        match self {
+            Place::Entity(EntityId::Player) => return Err(err("commands.data.entity.invalid", &[])),
+            Place::Entity(e) => entity_nbt::load(c.cmds, c.host, *e, t.as_compound().unwrap_or(&Compound::new())),
+            Place::Block(p) => c.host.edit(&mut |e| block_nbt::load(e, *p, t.as_compound().unwrap_or(&Compound::new()))),
+            Place::Storage(id) => {
+                c.cmds.storage.insert(id.clone(), t);
+            }
+        }
+        Ok(())
+    }
+
+    /// 反馈的语言键 `commands.data.<哪种>.<what>` 和开头的参数。
+    fn words(&self, c: &Ctx, what: &str) -> (&'static str, Vec<String>) {
+        let key = |kind: &str| -> &'static str {
+            match (kind, what) {
+                ("entity", "modified") => "commands.data.entity.modified",
+                ("entity", "query") => "commands.data.entity.query",
+                ("entity", _) => "commands.data.entity.get",
+                ("block", "modified") => "commands.data.block.modified",
+                ("block", "query") => "commands.data.block.query",
+                ("block", _) => "commands.data.block.get",
+                (_, "modified") => "commands.data.storage.modified",
+                (_, "query") => "commands.data.storage.query",
+                _ => "commands.data.storage.get",
+            }
+        };
+        match self {
+            Place::Entity(e) => (key("entity"), vec![c.name(*e)]),
+            Place::Block(p) => (key("block"), p.to_array().map(|v| v.to_string()).to_vec()),
+            Place::Storage(id) => (key("storage"), vec![id.clone()]),
+        }
+    }
+
+    fn say(&self, c: &mut Ctx, s: &Source, what: &str, before: &[&str], after: &[&str]) {
+        let (key, mid) = self.words(c, what);
+        let args: Vec<&str> = before.iter().copied().chain(mid.iter().map(String::as_str)).chain(after.iter().copied()).collect();
+        c.success(s, key, &args);
+    }
 }
 
 pub fn node() -> Node {
@@ -53,16 +131,10 @@ fn sources() -> Vec<Node> {
     ]
 }
 
-/// `StorageDataAccessor.getData`：没有写过是空的。
-fn load(c: &Ctx, a: &Args, name: &str) -> Res<Tag> {
-    Ok(c.cmds.storage.get(a.str(name)?).cloned().unwrap_or_else(Tag::compound))
-}
-
 /// `setData` 加上反馈。
-fn store(c: &mut Ctx, s: &Source, a: &Args, t: Tag) -> Res<()> {
-    let id = a.str("target")?;
-    c.cmds.storage.insert(id.to_string(), t);
-    c.success(s, "commands.data.storage.modified", &[id]);
+fn store(c: &mut Ctx, s: &Source, place: &Place, t: Tag) -> Res<()> {
+    place.store(c, t)?;
+    place.say(c, s, "modified", &[], &[]);
     Ok(())
 }
 
@@ -71,11 +143,12 @@ fn unchanged() -> crate::hooks::command::CommandError {
 }
 
 fn merge(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let place = Place::read(c, s, a, "target")?;
     let new = a.compound("nbt")?;
     if a.tag("nbt")?.too_deep(0) {
         return Err(err("arguments.nbtpath.too_deep", &[]));
     }
-    let old = load(c, a, "target")?;
+    let old = place.load(c)?;
     let mut t = old.clone();
     if let Tag::Compound(t) = &mut t {
         nbt::merge(t, new);
@@ -83,19 +156,20 @@ fn merge(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     if t == old {
         return Err(unchanged());
     }
-    store(c, s, a, t)?;
+    store(c, s, &place, t)?;
     Ok(1)
 }
 
 fn get_all(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    let t = load(c, a, "target")?;
-    c.success(s, "commands.data.storage.query", &[a.str("target")?, &t.to_string()]);
+    let place = Place::read(c, s, a, "target")?;
+    let t = place.load(c)?;
+    place.say(c, s, "query", &[], &[&t.pretty()]);
     Ok(1)
 }
 
 /// `getSingleTag`
-fn single(c: &Ctx, a: &Args, from: &str, path: &str) -> Res<Tag> {
-    let mut v = a.path(path)?.get(&load(c, a, from)?)?;
+fn single(c: &mut Ctx, a: &Args, place: &Place, path: &str) -> Res<Tag> {
+    let mut v = a.path(path)?.get(&place.load(c)?)?;
     if v.len() > 1 {
         return Err(err("commands.data.get.multiple", &[]));
     }
@@ -103,43 +177,46 @@ fn single(c: &Ctx, a: &Args, from: &str, path: &str) -> Res<Tag> {
 }
 
 fn get(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    let t = single(c, a, "target", "path")?;
+    let place = Place::read(c, s, a, "target")?;
+    let t = single(c, a, &place, "path")?;
     let n = match &t {
         Tag::Compound(m) => m.len() as i32,
         // String.length：按 UTF-16 数
         Tag::String(s) => s.encode_utf16().count() as i32,
         t => t.collection_len().map_or_else(|| t.as_f64().unwrap_or(0.0).floor() as i32, |n| n as i32),
     };
-    c.success(s, "commands.data.storage.query", &[a.str("target")?, &t.to_string()]);
+    place.say(c, s, "query", &[], &[&t.pretty()]);
     Ok(n)
 }
 
 fn get_scaled(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let place = Place::read(c, s, a, "target")?;
     let path = a.path("path")?.as_str();
     let scale = a.num("scale")?;
-    let v = single(c, a, "target", "path")?.as_f64().ok_or_else(|| err("commands.data.get.invalid", &[path]))?;
+    let v = single(c, a, &place, "path")?.as_f64().ok_or_else(|| err("commands.data.get.invalid", &[path]))?;
     let n = (v * scale).floor() as i32;
     // String.format("%.2f")
-    c.success(s, "commands.data.storage.get", &[path, a.str("target")?, &format!("{scale:.2}"), &n.to_string()]);
+    place.say(c, s, "get", &[path], &[&format!("{scale:.2}"), &n.to_string()]);
     Ok(n)
 }
 
 fn remove(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    let mut t = load(c, a, "target")?;
+    let place = Place::read(c, s, a, "target")?;
+    let mut t = place.load(c)?;
     let n = a.path("path")?.remove(&mut t);
     if n == 0 {
         return Err(unchanged());
     }
-    store(c, s, a, t)?;
+    store(c, s, &place, t)?;
     Ok(n)
 }
 
 /// 来源的值（`getSingletonSource`、`resolveSourcePath`、`stringifyTagList`）。
-fn values(c: &Ctx, a: &Args) -> Res<Vec<Tag>> {
+fn values(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Tag>> {
     if let Some(t) = a.opt_tag("value") {
         return Ok(vec![(**t).clone()]);
     }
-    let root = load(c, a, "source")?;
+    let root = Place::read(c, s, a, "source")?.load(c)?;
     let list = match a.opt_path("sourcePath") {
         Some(p) => p.get(&root)?,
         None => vec![root],
@@ -174,9 +251,10 @@ fn substring(s: &str, start: Option<i32>, end: Option<i32>) -> Res<String> {
 
 /// `manipulateData`
 fn modify(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    let list = values(c, a)?;
+    let place = Place::read(c, s, a, "target")?;
+    let list = values(c, s, a)?;
     let path = a.path("targetPath")?;
-    let mut t = load(c, a, "target")?;
+    let mut t = place.load(c)?;
     let n = if a.has("insert") {
         path.insert(&mut t, a.int("index")?, &list)?
     } else if a.has("prepend") {
@@ -198,21 +276,22 @@ fn modify(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     if n == 0 {
         return Err(unchanged());
     }
-    store(c, s, a, t)?;
+    store(c, s, &place, t)?;
     Ok(n)
 }
 
 /// `function` 命令的参数（`FunctionCommand` 的几个 `arguments`、`getArgumentTag`）。
-pub fn function_arguments(c: &Ctx, a: &Args) -> Res<Option<Compound>> {
+pub fn function_arguments(c: &mut Ctx, s: &Source, a: &Args) -> Res<Option<Compound>> {
     if a.opt_tag("arguments").is_some() {
         return a.compound("arguments").map(|m| Some(m.clone()));
     }
     if !a.has("with") {
         return Ok(None);
     }
+    let place = Place::read(c, s, a, "source")?;
     let t = match a.opt_path("path") {
-        Some(_) => single(c, a, "source", "path")?,
-        None => load(c, a, "source")?,
+        Some(_) => single(c, a, &place, "path")?,
+        None => place.load(c)?,
     };
     match t {
         Tag::Compound(m) => Ok(Some(m)),

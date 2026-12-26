@@ -5,6 +5,7 @@ pub mod action;
 pub mod body;
 pub mod bus;
 pub mod cc_jobs;
+mod click_thing;
 pub mod cmd;
 pub mod curio;
 pub mod drops;
