@@ -166,5 +166,7 @@ pub use world::blocks::{FluidDef, FluidKey, FluidMover, FluidProps, FluidTypeKey
 pub use sim::loot::{LootCx, LootModifier};
 pub use sim::recipes::{Recipe, RecipeCx, RecipeHolder, RecipeType};
 pub use sim::rules::{Ids, rules};
+/// 配方表里的一条（`rules().book`）：原版的和模组 jar 的，合成和熔炼都在里面（jei-mod design.md D2）。
+pub use sim::rules::Recipe as BookRecipe;
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;

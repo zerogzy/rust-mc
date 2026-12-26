@@ -186,6 +186,17 @@ pub trait GuiGraphics {
     fn item(&mut self, _stack: &Stack, _x: i32, _y: i32) {}
     /// 一叠物品的提示框，鼠标在 (x, y)（照 `renderTooltip(Font, ItemStack, int, int)`）。默认不画。
     fn item_tooltip(&mut self, _stack: &Stack, _x: i32, _y: i32) {}
+    /// 几行字的提示框，鼠标在 (x, y)，每行 (字, 颜色)（照 `setComponentTooltipForNextFrame`）。默认不画。
+    fn tooltip(&mut self, _lines: &[(String, u32)], _x: i32, _y: i32) {}
+    /// 精灵按九宫格画：四边 `border` 像素不拉伸（照 `blitNineSlicedSprite`，边框宽原版写在 `.mcmeta` 里）。默认整张拉伸。
+    #[allow(clippy::too_many_arguments)]
+    fn blit_nine_sliced(&mut self, sprite: &str, x: i32, y: i32, width: i32, height: i32, _border: f32, color: u32) {
+        self.blit_sprite(sprite, x, y, width, height, color);
+    }
+    /// 物品现在的语言里的名字（照 `ItemStack.getHoverName`）。默认是它的 id。
+    fn item_name(&mut self, stack: &Stack) -> String {
+        stack.name().to_owned()
+    }
     /// 界面缩放：一个界面像素是几个屏幕像素（照 `Window.getGuiScale`）。
     fn gui_scale(&self) -> f32 {
         1.0
@@ -484,6 +495,7 @@ pub struct ClientContent {
     preset_editors: preset_editor::PresetEditors,
     map_sources: map_source::MapSources,
     camera: camera::CameraSlot,
+    overlays: overlay::Overlays,
 }
 
 impl Default for ClientContent {
@@ -504,6 +516,7 @@ impl Default for ClientContent {
             preset_editors: Default::default(),
             map_sources: Default::default(),
             camera: Default::default(),
+            overlays: Default::default(),
         }
     }
 }
@@ -555,6 +568,11 @@ impl ClientContent {
     /// 世界预设的选项（earth-mod design.md D4）。
     pub fn preset_editors(&self) -> &preset_editor::PresetEditors {
         &self.preset_editors
+    }
+
+    /// 盖在容器界面上的几层（jei-mod design.md D1）。
+    pub fn overlays(&self) -> &overlay::Overlays {
+        &self.overlays
     }
 
     /// 地图的数据来源（earth-mod design.md D5）。
@@ -723,6 +741,8 @@ pub trait ClientRegistrar {
     fn register_map_source(&mut self, generator: world::Identifier, f: map_source::MapSourceFactory);
     /// 管第一人称的镜头（本项目自己的口子，见 [`camera`]）；登记两次时启动失败。
     fn register_camera_controller(&mut self, c: impl camera::CameraController + 'static);
+    /// 盖在容器界面上的一层（本项目自己的口子，见 [`overlay`]）。
+    fn register_container_overlay(&mut self, o: impl overlay::ContainerOverlay + 'static);
 }
 
 impl ClientRegistrar for Registrar<'_> {
@@ -781,6 +801,10 @@ impl ClientRegistrar for Registrar<'_> {
         self.ext::<ClientContent>().map_sources.register(generator, f);
     }
 
+    fn register_container_overlay(&mut self, o: impl overlay::ContainerOverlay + 'static) {
+        self.ext::<ClientContent>().overlays.add(Box::new(o));
+    }
+
     fn register_camera_controller(&mut self, c: impl camera::CameraController + 'static) {
         let m = self.mod_id();
         if let Err(e) = self.ext::<ClientContent>().camera.register(m, Box::new(c)) {
@@ -821,6 +845,10 @@ pub mod animation;
 pub mod camera;
 
 pub mod edit_box;
+/// 盖在容器界面上的一层（jei-mod design.md D1）。
+pub mod overlay;
+/// 配方查看里的一类配方怎么摆（jei-mod design.md D2）。
+pub mod recipe_view;
 
 pub mod cli;
 pub mod foliage;

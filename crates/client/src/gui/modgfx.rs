@@ -133,6 +133,18 @@ impl GuiGraphics for ModGfx<'_> {
             }
         }
     }
+    fn tooltip(&mut self, lines: &[(String, u32)], x: i32, y: i32) {
+        super::screen::tooltip(self.gui, self.cv, lines, x as f32, y as f32, true);
+    }
+    fn blit_nine_sliced(&mut self, sprite: &str, x: i32, y: i32, width: i32, height: i32, border: f32, color: u32) {
+        if let Some(r) = self.gui.mod_sprite(sprite) {
+            let [x, y, w, h] = [x, y, width, height].map(|v| v as f32);
+            self.cv.nine_slice(r, x, y, w, h, [border.min(w / 2.0).min(h / 2.0); 4], color, false);
+        }
+    }
+    fn item_name(&mut self, stack: &modapi::Stack) -> String {
+        self.gui.item_name(stack.id)
+    }
     fn gui_scale(&self) -> f32 {
         self.cv.scale
     }
