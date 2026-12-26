@@ -27,6 +27,8 @@ FTB 的 26 条指令写死在 `crates/game/src/essentials.rs`：抢在命令树�
 | 速度 | 玩家 | 存 | 不留 | 移动速度属性上的永久修饰符 |
 | 路径点、套件 | 世界 | 存 | — | `FTBEWorldData` |
 
+NeoForge 不许"死后保留"的附件不存档，所以传送冷却在 `PlayerClone` 里从旧玩家身上抄过来。
+
 时间用墙上时钟的毫秒。`Actor` 只读，改数据一律交 `Cmd::set_data`；一条指令里先读出来改好，最后交一次。
 
 ### D2 模组接口加什么

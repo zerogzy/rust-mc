@@ -62,7 +62,7 @@
 
 ### Requirement: 模组自带的文字
 
-模组 SHALL 能注册某个语言的翻译表。当前语言没有的键 SHALL 用 `en_us` 的，资源包里的同名键 SHALL 盖过它。
+模组 SHALL 能注册某个语言的翻译表。当前语言没有的键 SHALL 用 `en_us` 的，`run\mods` 里模组 jar 的同名键 SHALL 盖过它。
 
 #### Scenario: 中文
 - **WHEN** 模组注册了 `zh_cn` 和 `en_us` 两张表，游戏语言是 `zh_cn`
