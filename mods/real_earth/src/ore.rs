@@ -3,9 +3,21 @@
 //!   再深的都和最深处一样。高山表层另有煤、铁、绿宝石。
 //! - 每个区段的矿脉只由坐标决定，随时能单独算：没挖到的地底一直共用那份纯石头，挖到附近才把矿放进去（`fill`）。
 
-use crate::*;
-use glam::{DVec3, IVec3};
-use std::sync::LazyLock;
+use modapi::generator::{BandOres, Column, SECTIONS_PER_COLUMN, STONE, WORLD_HEIGHT, idx};
+use modapi::{BlockId, DVec3, IVec3, reg};
+use std::sync::{Arc, LazyLock};
+
+/// 交给 [`modapi::generator::BandFeatures`] 的那份。
+pub struct Ores;
+
+impl BandOres for Ores {
+    fn rows_of(&self, placed: &str) -> u64 {
+        rows_of(placed)
+    }
+    fn fill(&self, col: &mut Column, cx: i32, cz: i32, seed: u64, tops: &[i16; 9], which: u128, off: &[u64; 9]) {
+        fill_without(col, cx, cz, seed, tops, which, off);
+    }
+}
 
 /// 原版海平面到基岩多厚。
 const SPAN: f32 = 127.0;
@@ -54,8 +66,8 @@ impl Kind {
     }
 }
 
-/// 引擎里的矿：(对应的原版放置地物, 方块, 大小, 每区块几条, 分布)。模组可以按原版的放置名去掉（`neoforge:remove_features`）；
-/// 沉浸工程、通用机械的没有原版名，去不掉。去掉的按行号记在 u64 里，不能超过 64 行。
+/// 放哪些矿：(对应的原版放置地物, 方块, 大小, 每区块几条, 分布)。模组可以按原版的放置名去掉（`neoforge:remove_features`）；
+/// 沉浸工程、通用机械的没有原版名，去不掉；那两个模组搬出底层时，它们的行跟着走。去掉的按行号记在 u64 里，不能超过 64 行。
 const ROWS: &[(&str, &str, u32, f32, Spread)] = &[
     ("minecraft:ore_coal_lower", "coal_ore", 17, 20.0, Tent(0.0, 192.0)),
     ("minecraft:ore_coal_upper", "coal_ore", 17, 0.16, Hill(80.0)),
@@ -99,14 +111,9 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
     ROWS.iter().enumerate().filter_map(|(i, &(_, n, size, count, spread))| Some(Kind { id: reg().default_of(n)?, size, count, spread, row: 1 << i })).collect()
 });
 
-/// 原版放置地物 `placed` 对应哪几行（按位）；引擎里没有的是 0。
-pub(crate) fn rows_of(placed: &str) -> u64 {
+/// 原版放置地物 `placed` 对应哪几行（按位）；没有的是 0。
+fn rows_of(placed: &str) -> u64 {
     ROWS.iter().enumerate().filter(|(_, r)| !r.0.is_empty() && r.0 == placed).fold(0, |m, (i, _)| m | 1 << i)
-}
-
-/// 反过来：这些行的原版放置名。
-pub(crate) fn names_of(rows: u64) -> Vec<&'static str> {
-    ROWS.iter().enumerate().filter(|(i, _)| rows >> i & 1 != 0).map(|(_, r)| r.0).collect()
 }
 
 /// splitmix64。
@@ -187,13 +194,8 @@ fn lay(v: &Vein, mut put: impl FnMut(IVec3)) {
     }
 }
 
-/// 把矿放进这些区段（按位）。tops = 3×3 列的地面高度。放过的区段不再是共用的那份。
-pub fn fill(col: &mut Column, cx: i32, cz: i32, seed: u64, tops: &[i16; 9], which: u128) {
-    fill_without(col, cx, cz, seed, tops, which, &[0; 9]);
-}
-
-/// 同 [`fill`]，off = 3×3 列里模组去掉了哪几行（[`rows_of`]）。
-pub(crate) fn fill_without(col: &mut Column, cx: i32, cz: i32, seed: u64, tops: &[i16; 9], which: u128, off: &[u64; 9]) {
+/// 把矿放进这些区段（按位）。tops = 3×3 列的地面高度，off = 这 9 列里模组去掉了哪几行（[`rows_of`]）。放过的区段不再是共用的那份。
+fn fill_without(col: &mut Column, cx: i32, cz: i32, seed: u64, tops: &[i16; 9], which: u128, off: &[u64; 9]) {
     if which == 0 {
         return;
     }
@@ -237,10 +239,14 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
+    fn fill(col: &mut Column, cx: i32, cz: i32, seed: u64, tops: &[i16; 9], which: u128) {
+        fill_without(col, cx, cz, seed, tops, which, &[0; 9]);
+    }
+
     fn solid(top: i32) -> Column {
         let mut c = Column::empty();
         for s in &mut c.sections[..(top >> 4) as usize] {
-            *s = Some(Arc::new(crate::section::Section::filled(STONE)));
+            *s = Some(Arc::new(world::section::Section::filled(STONE)));
         }
         c
     }

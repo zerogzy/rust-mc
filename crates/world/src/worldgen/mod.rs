@@ -3,7 +3,7 @@
 //! 26.3 的 `Feature` 自己带着配置（没有 `ConfiguredFeature` 了），`PlacedFeature` 是地物加一串放置修饰器。
 //! 模组 jar 里的 json 由 [`Builder`] 读成一张冻结的只读表 [`Table`]，生成区块时用。
 //!
-//! 每一列各算各的（和 `ore.rs` 一样）：生成一列时把周围 3×3 列的地物各走一遍，只写落在这一列里的方块，所以结果和生成的
+//! 每一列各算各的：生成一列时把周围 3×3 列的地物各走一遍，只写落在这一列里的方块，所以结果和生成的
 //! 先后、线程无关。为此地物的 `place` 只能用给它的随机数，读到的方块只有地形本身和自己这一次写过的。
 
 use crate::biome::Biomes;
@@ -156,7 +156,7 @@ impl WorldGenLevel<'_> {
     }
 }
 
-/// 原版的 y（63 到 −64）和这里的 y 怎么换（design.md D3，和 `ore.rs` 的 `veins` 一样）。
+/// 原版的 y（63 到 −64）和这里的 y 怎么换（design.md D3，和真实地球模组 `ore.rs` 的 `veins` 一样）。
 #[derive(Clone, Copy)]
 struct Depth {
     top: i32,
@@ -343,10 +343,8 @@ pub struct Table {
     placed: Vec<Placed>,
     /// 每个气候带：(步骤, `placed` 的下标)，按步骤排好，同一步骤里按加的先后。
     bands: [Vec<(usize, usize)>; 5],
-    /// 每个气候带里去掉了哪些自带的矿（按位，`ore::ROWS` 的行）。
-    no_ore: [u64; 5],
-    /// 上面这些矿的原版放置名。
-    removed: Vec<&'static str>,
+    /// 每个气候带里去掉了哪些原版放置地物。生成器自带的矿照着它去掉（[`bands::BandOres`]）。
+    removed: [Vec<String>; 5],
     /// 有群系的世界用的规则，按先后；到建世界时才按那里的群系展开（[`Rules::by_biome`]）。
     by_biome: Vec<BiomeRule>,
 }
@@ -375,14 +373,15 @@ impl Table {
         self.bands[b.index()].iter().map(|&(s, i)| (s, self.placed[i].id.as_str())).collect()
     }
 
-    /// 按气候带的世界用不用得上这张表。
-    fn has_bands(&self) -> bool {
-        !self.removed.is_empty() || self.bands.iter().any(|l| !l.is_empty())
+    /// `list` 里的原版放置地物对应 `ores` 的哪几种矿（按位）。
+    fn rows<'a>(ores: &dyn bands::BandOres, list: impl IntoIterator<Item = &'a String>) -> u64 {
+        list.into_iter().fold(0, |m, n| m | ores.rows_of(n))
     }
 
-    fn view(&self, set: Option<&Vec<String>>) -> View {
+    /// `gone` 是去掉了的矿：(原版放置名, 对应哪几种)。
+    fn view(&self, set: Option<&Vec<String>>, gone: &[(String, u64)]) -> View {
         let has = |n: &str| set.is_none_or(|s| s.iter().any(|x| x == n));
-        let no_ore = self.removed.iter().filter(|n| has(&format!("!{n}"))).fold(0, |m, n| m | crate::ore::rows_of(n));
+        let no_ore = gone.iter().filter(|(n, _)| has(&format!("!{n}"))).fold(0, |m, (_, rows)| m | rows);
         View { on: self.placed.iter().map(|p| has(&p.id)).collect(), no_ore }
     }
 }
@@ -406,6 +405,9 @@ pub(crate) struct Rules {
     real: Option<LevelHeight>,
     /// 有没有自定义地物。
     custom: bool,
+    /// 去掉了的自带矿的原版放置名，和每个气候带里去掉了哪几种（按位）。按群系的世界没有自带的矿。
+    gone: Vec<String>,
+    no_ore: [u64; 5],
 }
 
 /// 一列放地物要的东西，和这一列一起存着（`Column::mods`），挖开地底时不用再查地形。
@@ -418,17 +420,22 @@ pub struct ColumnMods {
 }
 
 impl Rules {
-    fn build(table: Arc<Table>, past: &Generated, biomes: HashMap<BiomeKey, Vec<(usize, usize)>>, real: Option<LevelHeight>) -> Self {
-        let views = std::iter::once(table.view(None)).chain(past.sets().iter().map(|s| table.view(Some(s)))).collect();
-        let mut r = Self { custom: false, table, past: past.clone(), views, biomes, real };
+    fn build(table: Arc<Table>, past: &Generated, biomes: HashMap<BiomeKey, Vec<(usize, usize)>>, real: Option<LevelHeight>, ores: Option<&dyn bands::BandOres>) -> Self {
+        let mut gone: Vec<(String, u64)> = ores.map_or(Vec::new(), |o| table.removed.iter().flatten().map(|n| (n.clone(), o.rows_of(n))).filter(|r| r.1 != 0).collect());
+        gone.sort();
+        gone.dedup();
+        let no_ore = std::array::from_fn(|b| ores.map_or(0, |o| Table::rows(o, &table.removed[b])));
+        let views = std::iter::once(table.view(None, &gone)).chain(past.sets().iter().map(|s| table.view(Some(s), &gone))).collect();
+        let mut r = Self { custom: false, table, past: past.clone(), views, biomes, real, gone: gone.into_iter().map(|g| g.0).collect(), no_ore };
         let custom = r.used().any(|i| matches!(*r.table.placed[i].body, Body::Custom(_)));
         r.custom = custom;
         r
     }
 
-    /// 按气候带的世界。表里没有给气候带的东西时是 None。
-    pub fn by_band(table: Arc<Table>, past: &Generated) -> Option<Self> {
-        table.has_bands().then(|| Self::build(table, past, HashMap::new(), None))
+    /// 按气候带的世界，`ores` 是生成器自带的矿。表里没有给气候带的东西、也没去掉哪种矿时是 None。
+    pub fn by_band(table: Arc<Table>, past: &Generated, ores: &dyn bands::BandOres) -> Option<Self> {
+        let used = table.bands.iter().any(|l| !l.is_empty()) || Table::rows(ores, table.removed.iter().flatten()) != 0;
+        used.then(|| Self::build(table, past, HashMap::new(), None, Some(ores)))
     }
 
     /// 有群系的世界：把规则按 `data` 里的群系和标签展开。一个群系都没对上时是 None。
@@ -452,7 +459,7 @@ impl Rules {
                 biomes.insert(key, list);
             }
         }
-        (!biomes.is_empty()).then(|| Self::build(table, past, biomes, Some(height)))
+        (!biomes.is_empty()).then(|| Self::build(table, past, biomes, Some(height), None))
     }
 
     /// 用到的放置地物（下标，有重复）。
@@ -464,9 +471,7 @@ impl Rules {
     /// 地物名单（记进 [`Generated`]）：用到的放置地物，加上去掉的自带矿 `!<原版放置名>`。
     pub fn set(&self) -> Vec<String> {
         let mut v: Vec<String> = self.used().map(|i| self.table.placed[i].id.clone()).collect();
-        if self.real.is_none() {
-            v.extend(self.table.removed.iter().map(|n| format!("!{n}")));
-        }
+        v.extend(self.gone.iter().map(|n| format!("!{n}")));
         v.sort();
         v.dedup();
         v
@@ -492,11 +497,11 @@ impl Rules {
 }
 
 impl ColumnMods {
-    /// 每一列里去掉了哪些自带的矿（给 `ore::fill`）。
+    /// 每一列里去掉了哪几种自带的矿（给 [`bands::BandOres::fill`]）。
     pub fn no_ore(&self) -> [u64; 9] {
         let v = &self.rules.views;
         self.around.map(|(z, o)| match z {
-            Zone::Band(b) => self.rules.table.no_ore[b.index()] & v[self.around[4].1 as usize].no_ore & v[o as usize].no_ore,
+            Zone::Band(b) => self.rules.no_ore[b.index()] & v[self.around[4].1 as usize].no_ore & v[o as usize].no_ore,
             Zone::Biome(_) => 0, // 自带的矿不放在有群系的世界里
         })
     }

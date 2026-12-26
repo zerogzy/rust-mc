@@ -102,7 +102,8 @@ pub mod generator {
     pub use world::{Column, LevelHeight};
     // 堆出一列、放矿和模组的地物
     pub use world::terrain_gen::{biome, buried, layered};
-    pub use world::worldgen::bands::{BandFeatures, write_features};
+    pub use world::worldgen::bands::{BandFeatures, BandOres, write_features};
+    pub use world::{SECTIONS_PER_COLUMN, WORLD_HEIGHT, idx};
     pub use world::worldgen::{Table, VEGETAL};
     // 树：形状、枝干方块、按坐标算的随机数；远景的树冠
     pub use world::lod::{Crown, TopOverrides, is_leaf};

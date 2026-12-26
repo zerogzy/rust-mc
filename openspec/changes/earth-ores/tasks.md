@@ -8,7 +8,7 @@
 
 ## 2. 搬
 
-- [x] 2.1 `ore.rs` 移到 `mods/real_earth/src/`（移动单独一个提交），`BandOres` 接口，规则表改记名字。测试：`real_earth` 的 `--lib`（`ore::tests` 三个跟着搬，哈希不变）、`sim` 的 `scenario -- mod_worldgen::`、`world` 的 `--test integration`。
+- [x] 2.1 `ore.rs` 移到 `mods/real_earth/src/`（引擎正用着它，只移动编不过，和改接口放在一个提交里，git 认得出是改名），`BandOres` 接口，规则表改记名字。测试：`real_earth` 的 `--lib`（`ore::tests` 三个跟着搬，哈希不变）、`sim` 的 `scenario -- mod_worldgen::`、`world` 的 `--test integration`。
 - [x] 2.2 计划.md 里的路径。
 
 ## 3. 收尾
