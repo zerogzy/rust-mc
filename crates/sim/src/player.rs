@@ -4,6 +4,7 @@
 //! 坐标和角度沿用原版：yRot 是偏航（度，0 = 朝 +Z），xRot 是俯仰（度，正 = 往下看）。
 
 pub mod parkour;
+pub mod shown;
 mod fluids;
 
 use crate::attribute;
@@ -702,23 +703,11 @@ impl Player {
 
         self.update_fluids(w);
 
-        // LivingEntity.updateSwimAmount
-        self.swim_amount_o = self.swim_amount;
-        self.swim_amount = if self.pose == Pose::Crawling { (self.swim_amount + 0.09).min(1.0) } else { (self.swim_amount - 0.09).max(0.0) };
+        self.move_swim();
 
         self.local_ai_step(w, keys, opts);
 
-        // LivingEntity.tick：身体朝向
-        let xd = self.pos.x - self.old_pos.x;
-        let zd = self.pos.z - self.old_pos.z;
-        let side = (xd * xd + zd * zd) as f32;
-        let mut body_target = self.y_body_rot;
-        if side > 0.002_500_000_2 {
-            let walk_dir = (zd.atan2(xd) as f32).to_degrees() - 90.0;
-            let diff = (wrap_degrees(self.y_rot) - walk_dir).abs();
-            body_target = if 95.0 < diff && diff < 265.0 { walk_dir - 180.0 } else { walk_dir };
-        }
-        self.tick_head_turn(body_target);
+        self.turn_body();
 
         // Player.tick 末尾
         self.update_pose(w);

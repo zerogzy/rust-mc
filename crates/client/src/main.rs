@@ -229,6 +229,8 @@ mod scenario_embedded_server;
 #[cfg(test)]
 mod scenario_entity_sync;
 #[cfg(test)]
+mod scenario_player_sync;
+#[cfg(test)]
 mod scenario_net_commands;
 #[cfg(test)]
 mod scenario_net_effects;
@@ -306,6 +308,8 @@ mod action_play;
 mod play_ai;
 mod worldgen_play;
 mod player_model;
+mod people;
+mod people_view;
 mod parkour;
 mod camctl;
 #[cfg(test)]
@@ -550,6 +554,8 @@ struct App {
     wardrobe: Option<skins::Wardrobe>,
     /// 拿枪的手现在用的皮肤。
     own_skin: Option<Arc<account::Image>>,
+    /// 别的玩家这一帧的外观。
+    looks: people::Looks,
     pools: Arc<jobs::Pools>,
     /// 现在的视距和远景级数（设置里的，命令行可以盖过）。
     view: i32,
@@ -1440,6 +1446,7 @@ impl App {
                         (pl.old_pos, pl.y_rot, pl.x_rot, pl.flying) = (pl.pos, 180.0, 0.0, true);
                     }
                 }
+                "people" => people_view::scene(&mut self.camera),
                 m if m.starts_with("things") => self.things_scene(m[6..].trim_start_matches(':')),
                 // 三个材质包：面前一片花草（Wild Vanilla），手里铁锭、地上一排矿物（Fresh Ores）；texpacks:back 第三人称
                 // 食物模组：food:<页签 0..7>[:<从第几个起>]，把那页能放的方块按默认状态摆 18 个（6 列）
@@ -1982,6 +1989,11 @@ impl App {
             let target = glam::DVec3::new(pp.x, pp.y + p.eye_height_target() as f64 / 2.0, pp.z);
             let q = glam::Quat::from_euler(glam::EulerRot::YXZ, std::f32::consts::PI - p.y_rot.to_radians(), -p.x_rot.to_radians(), 0.0);
             let st = &self.streamer;
+            let eye = people::Eye { pos: cam_pos, turn: glam::Quat::from_mat4(&camera.view).conjugate(), yaw: p.y_rot + if self.camera.camera_type == camera::CameraType::ThirdFront { 180.0 } else { 0.0 }, pt };
+            people::emit(&mut entities, &self.camera.replica, &self.camera.game, &self.looks, eye, |x, y, z| st.light_at(x, y, z));
+            if let Some(g) = self.gui.as_mut().filter(|_| !self.hide_gui) {
+                people::emit_names(&mut entities, &self.camera.replica, g, eye, |x, y, z| st.light_at(x, y, z));
+            }
             self.fx.world.emit(self.camera.replica.entities.drops(), &mut entities, cam_pos, pt, q, target, |x, y, z| st.light_at(x, y, z));
             if let Some(g) = self.gui.as_mut() {
                 let view = WorldView(st);
@@ -4867,6 +4879,13 @@ impl App {
         if let Some(i) = w.body(&skin).filter(|i| self.own_skin.as_ref().is_none_or(|o| !Arc::ptr_eq(o, i))) {
             guns::look::set_skin(&w.key(&skin), || gfx::ModelTexture { width: i.width, height: i.height, pixels: i.pixels.clone() });
             self.own_skin = Some(i);
+        }
+        let r = &self.camera.replica;
+        // 他们开没开着披风还没有发过来，当成开着
+        self.looks.clear();
+        for o in r.entities.people.list().iter().filter_map(|p| r.chat.profiles.get(&p.uuid)) {
+            let skin = w.skin(o, login.server(), true);
+            self.looks.insert(o.id, w.look(&skin, true));
         }
         for p in w.take_uploads() {
             if let Some(r) = self.renderer.as_mut() {
@@ -7812,6 +7831,7 @@ fn main() {
         packs_play: None,
         wardrobe: None,
         own_skin: None,
+        looks: Default::default(),
         pools,
         view,
         lod_levels,
