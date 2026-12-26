@@ -36,6 +36,9 @@ mod grilling;
 mod tavern;
 mod kgrack;
 mod latency;
+// 第 3 组接进来就用上了
+#[cfg_attr(not(test), allow(dead_code))]
+mod render_thread;
 mod manual;
 mod survey;
 mod projector;
