@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
-use net::{Bytes, FilePins, Identity, Net, NetConfig, PinStore, QuicBind, ServerConfig, TransportKind, WsBind};
+use net::{Bytes, FilePins, Identity, Net, NetConfig, PinStore, QuicBind, ServerAuth, ServerConfig, TransportKind, WsBind};
 use protocol::game::login::ClientboundLogin;
 use protocol::status::{StatusPlayers, StatusVersion};
 use protocol::{
@@ -510,7 +510,7 @@ fn closing_drops_the_queries_not_started() {
 /// 开始连，像按了「加入服务器」。
 #[track_caller]
 fn dial(pins: &Arc<FilePins>, address: &str, name: &str) -> Connector {
-    Connector::start(&NET, pins.clone(), address, protocols(), ClientOptions::new(name))
+    Connector::start(&NET, ServerAuth::Pinned(pins.clone()), address, protocols(), ClientOptions::new(name))
         .unwrap_or_else(|f| panic!("{address} 没有开始连：{f:?}"))
 }
 
@@ -595,7 +595,7 @@ fn bad_addresses_fail_with_a_reason() {
         "a.example.test:x", "http://a.example.test", "quic://", "quic://a.example.test/x", "ws://",
     ] {
         assert!(addresses(text).is_err(), "「{text}」不该是对的");
-        let started = Connector::start(&NET, dir.pins(), text, protocols(), ClientOptions::new("Alice"));
+        let started = Connector::start(&NET, ServerAuth::Pinned(dir.pins()), text, protocols(), ClientOptions::new("Alice"));
         let failure = started.err().unwrap_or_else(|| panic!("「{text}」不该开始连"));
         assert_eq!(failure.title, "connect.failed", "「{text}」");
         assert!(!failure.reason.to_string().is_empty(), "「{text}」要有原因");
