@@ -343,7 +343,7 @@ impl Controller {
                     let mut host = Local { interact, keys: *keys, eff, eff_cfg, eff_clicks, env: None };
                     game.tick(w, &mut host)
                 };
-                self.local.ticked(&mut self.game, &mut self.replica);
+                self.local.ticked(&mut self.game, &mut ticked, &*w, &mut self.replica);
                 self.guns_ticked(&mut ticked, w, fx);
                 self.ticked(ticked, now, w, fx);
             }
@@ -369,7 +369,7 @@ impl Controller {
             let eye = p.pos_at(self.pt as f64) + DVec3::Y * p.eye_height_at(self.pt) as f64;
             // 画面插值在上一刻和这一刻之间
             let seen = self.game.ticks as f64 - 1.0 + self.pt as f64;
-            let mut l = Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, eye, seen };
+            let mut l = Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, local: &mut self.local, replica: &mut self.replica, eye, seen };
             self.guns.frame(dt, self.keys, &mut l, self.camera_type == CameraType::FirstPerson);
             self.guns.pose(&self.game.player, self.pt);
             let now = self.guns.now;
@@ -425,7 +425,7 @@ impl Controller {
         }
         world::visual::set_frames(crate::things::compass_frame(self.needle[0].0), (self.needle[1].0 * 64.0).round() as u32 % 64);
         // Bee.tick：带着花粉的时不时往下掉一点
-        for m in self.game.mobs.list.iter().filter(|m| m.has(sim::mob::flag::NECTAR) && m.alive() && m.pos.distance_squared(self.game.player.pos) < 1024.0) {
+        for m in self.replica.entities.mobs().iter().filter(|m| m.has(sim::mob::flag::NECTAR) && m.alive() && m.pos.distance_squared(self.game.player.pos) < 1024.0) {
             if fx.sounds.rand() < 0.05 {
                 for _ in 0..1 + (fx.sounds.rand() * 2.0) as u32 {
                     let (a, b) = (fx.sounds.rand() as f64, fx.sounds.rand() as f64);
@@ -436,7 +436,7 @@ impl Controller {
         }
         // BeeSoundInstance：最近的四只
         let at = self.game.player.pos;
-        let mut bees: Vec<_> = self.game.mobs.list.iter().filter(|m| m.kind == sim::mob::Kind::Bee && m.alive()).map(|m| (m.pos.distance_squared(at), m)).filter(|b| b.0 < 256.0).collect();
+        let mut bees: Vec<_> = self.replica.entities.mobs().iter().filter(|m| m.kind == sim::mob::Kind::Bee && m.alive()).map(|m| (m.pos.distance_squared(at), m)).filter(|b| b.0 < 256.0).collect();
         bees.sort_by(|a, b| a.0.total_cmp(&b.0));
         for (_, m) in bees.into_iter().take(4) {
             let speed = (m.pos - m.old).with_y(0.0).length() as f32;
@@ -452,7 +452,7 @@ impl Controller {
         if !sim::mob::bee::managed(id) {
             return None;
         }
-        let h = self.game.mobs.hives.get(&p);
+        let h = self.game.mobs.hives.get(&p); // 权威的那一份：蜂箱里的数归背包和容器那一批
         Some([h.map_or(0, |h| h.bees.len() as u32), sim::place::num(id, "honey_level"), h.map_or(sim::mob::bee::RATION, |h| h.ration) as u32])
     }
 
@@ -497,7 +497,9 @@ impl Controller {
         }
         let p = &self.game.player;
         let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
-        fx.show(std::mem::take(&mut t.shows), p.pos, eye);
+        // 平常 `guns_ticked` 已经放掉了，只走世界的一刻才在这里放
+        fx.show(self.replica.effects.take(), eye);
+        fx.tick(p.pos);
         fx.lids.tick(|p| w.block(p.x, p.y, p.z));
         fx.home.tick(&self.game.lv, |p| w.block(p.x, p.y, p.z), eye, &mut fx.world, &mut fx.sounds);
         crate::ambient::tick(&*w, &self.game.lv, &self.replica.level.weather, &mut fx.world, &mut fx.sounds, self.game.player.pos.floor().as_ivec3());
@@ -509,7 +511,7 @@ impl Controller {
         let p = &self.game.player;
         let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
         let seen = self.game.ticks as f64;
-        self.guns.tick(t, &mut Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, eye, seen });
+        self.guns.tick(t, &mut Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, local: &mut self.local, replica: &mut self.replica, eye, seen });
         let now = self.guns.now;
         self.guns.printers.tick(now, &self.game.lv, &*w, &self.game.player);
         if self.guns.printers.working() {

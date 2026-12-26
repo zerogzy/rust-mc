@@ -47,6 +47,7 @@ mod stagelines;
 mod ui_play;
 mod parity_play;
 mod account_play;
+mod accept_play;
 mod multiplayer_play;
 mod uiwire;
 mod commands;
@@ -218,13 +219,19 @@ mod scenario_menu_actions_trace;
 #[cfg(test)]
 mod scenario_game_tick_trace;
 #[cfg(test)]
+mod scenario_entity_sync_trace;
+#[cfg(test)]
 mod scenario_game_mods_trace;
 #[cfg(test)]
 mod scenario_game_tick;
 #[cfg(test)]
 mod scenario_embedded_server;
 #[cfg(test)]
+mod scenario_entity_sync;
+#[cfg(test)]
 mod scenario_net_commands;
+#[cfg(test)]
+mod scenario_net_effects;
 #[cfg(test)]
 mod scenario_chunk_sync;
 #[cfg(test)]
@@ -241,6 +248,8 @@ mod scenario_player_experience;
 mod scenario_player_skin;
 #[cfg(test)]
 mod scenario_multiplayer;
+#[cfg(test)]
+mod scenario_net_id_tables;
 mod modeswitch;
 mod modkeys;
 mod sound;
@@ -688,6 +697,8 @@ struct App {
     account_play: Option<account_play::AccountPlay>,
     /// 多人界面试玩（`--ui-test multiplayer:<哪一个>`，见 `multiplayer_play.rs`）。
     multiplayer_play: Option<multiplayer_play::MultiplayerPlay>,
+    /// 联机总验收的遥控（`--ui-test accept:<名字>`，见 `accept_play.rs`）。
+    accept_play: Option<accept_play::AcceptPlay>,
     /// 兼容桥的测试视图（`--ui-test bridge:show`、`bridge-play:*`，见 `bridge_play.rs`）走到哪一步。
     bridge_play: Option<bridge_play::BridgePlay>,
     /// 家具的测试场景：过一会儿打开哪个界面。
@@ -1480,6 +1491,8 @@ impl App {
                 m if m.starts_with("account:") => {}
                 // 多人界面试玩（multiplayer-screens）：在 multiplayer_play.rs 里每帧走
                 m if m.starts_with("multiplayer:") => {}
+                // 联机总验收（net-acceptance）：在 accept_play.rs 里每帧走
+                m if m.starts_with("accept:") => self.camera.game.drops.list.clear(),
                 // 兼容桥（compat-bridge）：bridge:show、bridge-play:<trapdoor|path|eat>
                 "bridge:show" => self.bridge_show(),
                 m if m.starts_with("bridge-play:") => self.bridge_play_start(&m["bridge-play:".len()..]),
@@ -1951,7 +1964,7 @@ impl App {
             let target = glam::DVec3::new(pp.x, pp.y + p.eye_height_target() as f64 / 2.0, pp.z);
             let q = glam::Quat::from_euler(glam::EulerRot::YXZ, std::f32::consts::PI - p.y_rot.to_radians(), -p.x_rot.to_radians(), 0.0);
             let st = &self.streamer;
-            self.fx.world.emit(&self.camera.game.drops.list, &mut entities, cam_pos, pt, q, target, |x, y, z| st.light_at(x, y, z));
+            self.fx.world.emit(self.camera.replica.entities.drops(), &mut entities, cam_pos, pt, q, target, |x, y, z| st.light_at(x, y, z));
             if let Some(g) = self.gui.as_mut() {
                 let view = WorldView(st);
                 live::emit(&mut entities, &self.camera.game.lv, &self.fx.lids, &self.fx.home, g, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, self.camera.game.seat.map(|s| {
@@ -1978,7 +1991,7 @@ impl App {
                 if [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand].iter().flatten().any(|s| s.name() == "auto_lubricator") {
                     iedyn::lube_ghosts(&mut entities, &self.camera.game.lv, &|q: glam::IVec3| sim::Blocks::block(&view, q.x, q.y, q.z), cam_pos, pp.floor().as_ivec3());
                 }
-                let scene = things::Scene { cam: cam_pos, forward: camera.view.transpose().transform_vector3(glam::Vec3::NEG_Z), pt, lv: &self.camera.game.lv, mobs: &self.camera.game.mobs, player: p, first_person: first_person && !body,
+                let scene = things::Scene { cam: cam_pos, forward: camera.view.transpose().transform_vector3(glam::Vec3::NEG_Z), pt, lv: &self.camera.game.lv, entities: &self.camera.replica.entities, player: p, first_person: first_person && !body,
                     turn: glam::Quat::from_mat4(&camera.view).conjugate(), aimed: self.camera.interact.mob(), held: [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand].map(|s| s.map(|s| s.name())), home: self.camera.game.home() };
             scene.emit(&mut entities, g, &mut self.maps, |x, y, z| st.light_at(x, y, z));
                 if interact::wrench(&self.camera.game.inv) && !self.hide_gui {
@@ -2126,13 +2139,13 @@ impl App {
         let hit = self.camera.frame_hit(&WorldView(&self.streamer)).filter(|_| !self.hide_gui);
         let (view, pt, day) = (WorldView(&self.streamer), self.camera.pt(), now_time.rem_euclid(24000.0));
         let st = &self.streamer;
-        mobs::shots(&mut entities, &self.camera.game.mobs.shots, cam_pos, glam::Quat::from_mat4(&camera.view).conjugate(), pt, |x, y, z| st.light_at(x, y, z));
+        mobs::shots(&mut entities, self.camera.replica.entities.shots(), cam_pos, glam::Quat::from_mat4(&camera.view).conjugate(), pt, |x, y, z| st.light_at(x, y, z));
         let night = (13000.0..23000.0).contains(&day);
         let hens = mobs::caged(&self.camera.game.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos);
         let clock = (self.camera.game.ticks % 72_000) as f32 + pt;
         let held = std::mem::take(&mut entities.beasts);
         let unseen = self.camera.unseen();
-        let herd =self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.game.mobs.list.iter().filter(|m| unseen != Some(sim::commands::EntityId::Mob(m.id))).chain(&hens), &held, cam_pos, &camera, aspect, pt, night, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
+        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.replica.entities.mobs().iter().filter(|m| unseen != Some(sim::commands::EntityId::Mob(m.id))).chain(&hens), &held, cam_pos, &camera, aspect, pt, night, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
         drop(view);
         // 沉浸工程画在世界里的提示（旋转台箭头、传送带象限、栈道叉）
         let ie_world = hit.map(|h| {
@@ -2165,7 +2178,7 @@ impl App {
                 if p.on_ground && p.mode != GameMode::Spectator {
                     self.tread.press(cam_pos, p.pos_at(pt as f64), 0.3);
                 }
-                for m in self.camera.game.mobs.list.iter().filter(|m| m.on_ground) {
+                for m in self.camera.replica.entities.mobs().iter().filter(|m| m.on_ground) {
                     self.tread.press(cam_pos, m.old.lerp(m.pos, pt as f64), m.width() as f32 / 2.0);
                 }
                 self.tread.update(dt)
@@ -2954,7 +2967,7 @@ impl App {
                     }
                 }
             }
-            for it in &self.camera.game.drops.list {
+            for it in &self.camera.game.drops.list { // 权威的那一份：测试视图查掉在哪
                 println!("窗户试玩 掉落 {} ×{} 在 ({:.1},{:.1},{:.1})", r.full_id(it.stack.id), it.stack.count, it.pos.x, it.pos.y, it.pos.z);
             }
             println!("窗户试玩 做完 {} 步（共 {} 步），模式 {:?}，出错 {} 处（方块只写和默认值不同的属性）", p.at, p.script.len(), self.camera.game.player.mode, p.errors);
@@ -4876,6 +4889,7 @@ impl App {
         self.command_play_options(el);
         self.account_play(el);
         self.multiplayer_play(el);
+        self.accept_play(el);
         self.ui_sync();
         self.ui_ticks(dt as f64);
         self.ui_sync();
@@ -7673,7 +7687,7 @@ fn main() {
     }
     let (view, lod_levels) = (args.view.unwrap_or(options.render_distance).max(2), args.lod.unwrap_or(options.levels()));
     player_model::OUTER_LAYERS.store(options.model_mask(), std::sync::atomic::Ordering::Relaxed);
-    let menu_test = args.ui_test.as_deref().is_some_and(|m| Page::parse(m).is_some() || m == "ui-play:config" || parity_play::from_title(Some(m)) || account_play::is_view(Some(m)) || multiplayer_play::is_view(Some(m)));
+    let menu_test = args.ui_test.as_deref().is_some_and(|m| Page::parse(m).is_some() || m == "ui-play:config" || parity_play::from_title(Some(m)) || account_play::is_view(Some(m)) || multiplayer_play::is_view(Some(m)) || accept_play::is_menu_view(Some(m)));
     let direct = !menu_test && (automated || args.world.is_some() || args.start.is_some());
     let (ptx, panorama) = std::sync::mpsc::channel();
     if !direct || !automated {
@@ -7792,6 +7806,7 @@ fn main() {
         parity_play: None,
         account_play: None,
         multiplayer_play: None,
+        accept_play: None,
         home_open: None,
         jitter_index: 0,
         fx,
@@ -7856,6 +7871,7 @@ fn main() {
     app.parity_play_start();
     app.account_play_start();
     app.multiplayer_play_start();
+    app.accept_play_start();
     let event_loop = EventLoop::new().expect("创建事件循环失败");
     event_loop.set_control_flow(ControlFlow::Poll);
     if let Err(e) = event_loop.run_app(&mut app) {

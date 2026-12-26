@@ -138,6 +138,8 @@ impl Mob {
 /// 放在牛肚子下面的奶桶。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pail {
+    /// 和飞着的东西一起数；0 = 刚放下，下一刻才编。
+    pub id: u32,
     pub pos: DVec3,
     pub old: DVec3,
     pub fall: f64,
@@ -149,7 +151,7 @@ pub struct Pail {
 
 impl Pail {
     pub fn new(pos: DVec3, milk: u8) -> Self {
-        Self { pos, old: pos, fall: 0.0, milk, spilt: 0 }
+        Self { id: 0, pos, old: pos, fall: 0.0, milk, spilt: 0 }
     }
     pub fn bbox(&self) -> Aabb {
         Aabb::at_feet(self.pos, 0.5, 0.5)
@@ -745,6 +747,10 @@ impl Mobs {
 
     pub(super) fn tick_pails(&mut self, w: &Land<impl View>) {
         for p in &mut self.pails {
+            if p.id == 0 {
+                p.id = self.next_shot;
+                self.next_shot += 1;
+            }
             p.old = p.pos;
             if p.spilt > 0 {
                 p.spilt = p.spilt.saturating_add(1);

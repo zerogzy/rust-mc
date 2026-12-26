@@ -5,6 +5,7 @@
 pub mod chat;
 pub mod console;
 pub mod dedicated;
+pub mod effects;
 pub mod lan;
 pub mod lan_ping;
 pub mod level_server;
@@ -12,6 +13,7 @@ pub mod lists;
 mod name_cache;
 pub mod players;
 pub mod properties;
+pub mod stack;
 pub mod sync;
 mod words;
 pub mod world;

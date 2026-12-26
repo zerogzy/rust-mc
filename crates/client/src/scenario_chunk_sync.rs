@@ -10,8 +10,9 @@ use crate::replica::{Replica, deliver};
 use ::game::Game;
 use glam::DVec3;
 use net::{Address, ClientConfig, Identity, Net, NetConfig, QuicBind, Scheme, ServerAuth, ServerConfig, Target, WsBind};
-use protocol::game::block::{ClientboundBlockEvent, ClientboundBlockUpdate};
+use protocol::game::block::ClientboundBlockUpdate;
 use protocol::game::chunk::{ChunkBody, ClientboundChunkBatchStart, ClientboundLevelChunk, ClientboundLevelChunkWithLight, ClientboundLevelNames};
+use protocol::game::misc::{ClientboundDebugSample, RemoteDebugSampleType};
 use protocol::{ClientConnection, ClientOptions, ConnectionHandle, HANDSHAKE_VERSION, Protocols, ServerOptions};
 use server::{EmbeddedHooks, Server};
 use sim::player::GameMode;
@@ -201,7 +202,7 @@ impl Client {
 
     /// 收到过几个栅栏（[`Stage::finish`]）。
     fn fences(&self) -> u32 {
-        self.replica.unknown.iter().filter(|(n, _)| n.contains("block_event") || n.contains("level_chunk_with_light")).map(|(_, n)| n).sum()
+        self.replica.unknown.iter().filter(|(n, _)| n.contains("debug_sample") || n.contains("level_chunk_with_light")).map(|(_, n)| n).sum()
     }
 }
 
@@ -316,7 +317,7 @@ impl Stage {
         // 栅栏：整列和方块改动走两条通道，各发一个副本不认的包。同一条通道按次序到，数到它就是前面的都收完了
         let before: Vec<u32> = self.clients.iter().map(Client::fences).collect();
         for p in &self.server.players {
-            p.connection.send(ClientboundBlockEvent { pos: [0, 0, 0], b0: 0, b1: 0, block: 0 }).unwrap();
+            p.connection.send(ClientboundDebugSample { sample: Vec::new(), debug_sample_type: RemoteDebugSampleType::TickTime }).unwrap();
             p.connection.send(ClientboundLevelChunkWithLight { x: 0, z: 0, chunk_data: Default::default(), light_data: Default::default() }).unwrap();
         }
         while !self.clients.iter().zip(&before).all(|(c, b)| c.fences() == b + 2) {

@@ -47,7 +47,7 @@ impl UnaryOp {
                 let c = mth::clamp(v, -1.0, 1.0);
                 c / 2.0 - c * c * c / 24.0
             }
-            Self::Log => (v as f64).ln() as f32,
+            Self::Log => libm::log(v as f64) as f32,
             Self::Sign => {
                 if v == 0.0 {
                     v

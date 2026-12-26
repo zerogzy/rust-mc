@@ -183,7 +183,7 @@ impl DedicatedServer {
             Level::open(dir, &properties, &setup).map_err(|e| StartError(format!("世界 {} 打不开：{e}", properties.level_name)))?;
         let mut state = State {
             dir: dir.to_owned(),
-            data: Arc::new(ServerData { brand: "rust-mc".into(), ..Default::default() }),
+            data: Arc::new(ServerData { brand: "rust-mc".into(), registries: protocol::content::registries(), ..Default::default() }),
             player_list,
             names: NameCache::load(dir.join("usercache.json")),
             account_server: account_server.clone(),
@@ -257,8 +257,9 @@ impl DedicatedServer {
         }
         self.state.save_failed = failed;
 
-        let Level { game, edit, view, .. } = &mut self.level;
+        let Level { game, edit, round, view, .. } = &mut self.level;
         self.server.chat(game);
+        self.server.effects_of(game, std::mem::take(round), &|p| edit.store.block(p.x, p.y, p.z).unwrap_or(world::AIR));
         self.server.send(game);
         let (game, view) = (&*game, *view);
         self.server.send_chunks(&mut edit.store, |p| level::view_of(game, p.id?, view));

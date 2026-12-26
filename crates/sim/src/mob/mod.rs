@@ -15,6 +15,7 @@ pub mod farm;
 mod harm;
 pub mod kind;
 pub mod leash;
+pub mod shown;
 mod path;
 mod pest;
 pub mod teams;
@@ -198,6 +199,10 @@ pub struct Mob {
     pub effects: Vec<crate::effect::MobEffectInstance>,
     /// 模组加的数据：字段、附件、属性修饰符、Goal 的运行状态（mod-entity-ai design.md D5）。没有时是 None。
     pub(crate) ext: Option<Box<ext::Ext>>,
+    /// 这一刻没让它走（离玩家太远）。
+    still: bool,
+    /// 副本：服务端发来的最大血量，修饰符不发。
+    seen_max: Option<f32>,
 }
 
 impl Mob {
@@ -242,6 +247,9 @@ impl Mob {
         self.death == 0
     }
     pub fn max_hp(&self) -> f32 {
+        if let Some(max) = self.seen_max {
+            return max;
+        }
         if self.modified(types::Attribute::MaxHealth) {
             return self.attribute_value(types::Attribute::MaxHealth) as f32;
         }
@@ -276,11 +284,56 @@ impl Mob {
     fn wake(&mut self) {
         self.set(flag::SLEEP | flag::LIE | flag::CROUCH, false);
     }
+    /// 一刻开头：上一刻的位置、朝向、动作记下来，画面在两者之间插值。
+    fn remember(&mut self) {
+        (self.old, self.yaw_o, self.head_o, self.pitch_o, self.stride_o) = (self.pos, self.yaw, self.head, self.pitch, self.stride);
+        (self.stand_o, self.flap_o, self.spread_o) = (self.stand, self.flap, self.spread);
+    }
+    /// 扇翅膀，在移动之前：看的是上一刻着没着地。
+    fn wings(&mut self) {
+        self.spread = (self.spread + if self.on_ground { -0.3 } else { 1.2 }).clamp(0.0, 1.0);
+        if !self.on_ground {
+            self.beat = if self.kind == Kind::Chicken { 1.0 } else { 0.3 };
+        }
+        self.beat *= 0.9;
+        self.flap += self.beat * 2.0;
+    }
+    /// 立起来的进度、走路动作（calculateEntityAnimation），在移动之后。返回水平挪了多远。
+    fn legs(&mut self) -> f32 {
+        let up = if self.has(flag::STAND) { 1.0f32 / 6.0 } else { -1.0 / 6.0 };
+        self.stand = (self.stand + up).clamp(0.0, 1.0);
+        let d = (self.pos.x - self.old.x).hypot(self.pos.z - self.old.z) as f32;
+        self.stride += ((d * 4.0).min(1.0) - self.stride) * 0.4;
+        if self.stride < 0.001 {
+            self.stride = 0.0;
+        }
+        self.walk += self.stride * if self.baby() { 3.0 } else { 1.0 };
+        d
+    }
+    /// 副本走一刻的动作：先 [`Self::remember`]，挪到 pos，算出翅膀和腿。和 `Mobs::tick_one` 里的次序一样，
+    /// 标志位、死没死、摞没摞着要先换成这一刻的（openspec 变更 entity-sync D3）。
+    pub fn limbs(&mut self, pos: DVec3, on_ground: bool) {
+        self.remember();
+        // 服务端没让它走：动作停在原处
+        if self.still {
+            (self.pos, self.on_ground) = (pos, on_ground);
+            return;
+        }
+        if self.on == 0 && self.alive() && self.kind.spec().egg.is_some() {
+            self.wings();
+        }
+        (self.pos, self.on_ground) = (pos, on_ground);
+        if self.on == 0 {
+            self.legs();
+        }
+    }
 }
 
 /// 扔出来的东西：蛋、獾刨的土。
 #[derive(Clone, Copy, Debug)]
 pub struct Shot {
+    /// 从 1 数，一次运行里不重复。
+    pub id: u32,
     pub pos: DVec3,
     pub old: DVec3,
     pub vel: DVec3,
@@ -289,6 +342,13 @@ pub struct Shot {
     /// 孵出什么；None = 打人的土块。
     hatch: Option<Kind>,
     age: u16,
+}
+
+impl Shot {
+    /// 客户端的副本：画它只要位置和样子。
+    pub fn replica(id: u32, pos: DVec3, item: BlockId) -> Shot {
+        Shot { id, pos, old: pos, vel: DVec3::ZERO, item, hatch: None, age: 0 }
+    }
 }
 
 /// 一个玩家这一刻的样子，连同世界的时间和天气（同一刻的各个玩家这几项都一样）。
@@ -493,6 +553,7 @@ impl Grid {
 pub struct Mobs {
     pub list: Vec<Mob>,
     pub shots: Vec<Shot>,
+    next_shot: u32,
     next_id: u32,
     rng: u64,
     tick: u64,
@@ -567,6 +628,7 @@ impl Mobs {
         Self {
             list: Vec::new(),
             shots: Vec::new(),
+            next_shot: 1,
             next_id: 1,
             rng: seed.wrapping_mul(0x2545_F491_4F6C_DD1D) | 1,
             tick: 0,
@@ -1154,6 +1216,11 @@ impl Mobs {
         }
     }
 
+    fn launch(&mut self, pos: DVec3, vel: DVec3, item: BlockId, hatch: Option<Kind>) {
+        self.shots.push(Shot { id: self.next_shot, pos, old: pos, vel, item, hatch, age: 0 });
+        self.next_shot += 1;
+    }
+
     /// 扔一个蛋。
     pub fn throw_egg(&mut self, name: &str, eye: DVec3, dir: DVec3) -> bool {
         let hatch = match name {
@@ -1167,7 +1234,7 @@ impl Mobs {
         let mut g = || (self.f() - self.f()) as f64 * 0.017_227_5;
         let vel = (dir.normalize_or_zero() + DVec3::new(g(), g(), g())) * 1.5;
         let pos = eye - DVec3::Y * 0.1;
-        self.shots.push(Shot { pos, old: pos, vel, item, hatch: Some(hatch), age: 0 });
+        self.launch(pos, vel, item, Some(hatch));
         let pitch = 0.4 / (self.f() * 0.4 + 0.8);
         self.out.cry(pos, "entity.egg.throw", 0.5, pitch);
         true
@@ -1258,6 +1325,7 @@ impl Mobs {
             let watched = self.watchers.iter().any(|p| flat(*p, m.pos) <= radius * radius);
             if d2 > radius * radius && !watched && !kept(&self.forceloads, m.pos) || !w.column_loaded(m.pos.x.floor() as i32, m.pos.z.floor() as i32) {
                 // 冻住
+                m.still = true;
                 (m.old, m.yaw_o, m.head_o, m.pitch_o, m.stride_o) = (m.pos, m.yaw, m.head, m.pitch, m.stride);
                 // 牵着的人一下子走远了：绳子断在原地
                 if matches!(m.leash, Some(Tie::Hand(_))) {
@@ -1311,8 +1379,8 @@ impl Mobs {
 
     /// env = 它理的那个玩家，d2 = 离最近的玩家多远。
     fn tick_one(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, d2: f64) {
-        (m.old, m.yaw_o, m.head_o, m.pitch_o, m.stride_o) = (m.pos, m.yaw, m.head, m.pitch, m.stride);
-        (m.stand_o, m.flap_o, m.spread_o) = (m.stand, m.flap, m.spread);
+        m.remember();
+        m.still = false;
         m.hurt = m.hurt.saturating_sub(1);
         m.invul = m.invul.saturating_sub(1);
         m.slow = m.slow.saturating_sub(1);
@@ -1372,15 +1440,7 @@ impl Mobs {
         if turn % 10 == 0 {
             self.hazards(w, m);
         }
-        let up = if m.has(flag::STAND) { 1.0f32 / 6.0 } else { -1.0 / 6.0 };
-        m.stand = (m.stand + up).clamp(0.0, 1.0);
-        // 走路动作（calculateEntityAnimation）
-        let d = (m.pos.x - m.old.x).hypot(m.pos.z - m.old.z) as f32;
-        m.stride += ((d * 4.0).min(1.0) - m.stride) * 0.4;
-        if m.stride < 0.001 {
-            m.stride = 0.0;
-        }
-        m.walk += m.stride * if m.baby() { 3.0 } else { 1.0 };
+        let d = m.legs();
         m.moved += d * 0.6;
         if m.moved > m.next_step && m.on_ground {
             m.next_step = m.moved.floor() + 1.0;
@@ -1392,15 +1452,10 @@ impl Mobs {
 
     /// 扇翅膀、啄地、下蛋。
     fn bird(&mut self, w: &Land<impl View>, m: &mut Mob) {
-        m.spread = (m.spread + if m.on_ground { -0.3 } else { 1.2 }).clamp(0.0, 1.0);
-        if !m.on_ground {
-            m.beat = if m.kind == Kind::Chicken { 1.0 } else { 0.3 };
-            if m.vel.y < 0.0 {
-                m.vel.y *= 0.6;
-            }
+        m.wings();
+        if !m.on_ground && m.vel.y < 0.0 {
+            m.vel.y *= 0.6;
         }
-        m.beat *= 0.9;
-        m.flap += m.beat * 2.0;
         if (!m.on_ground || m.goal.is_some() || m.target != 0) && m.peck <= 61 {
             m.peck = 80;
         }
@@ -1675,8 +1730,8 @@ impl Mobs {
         self.wound(v, m, Cause::Fall, ((distance - m.safe_fall()) * k).ceil());
     }
 
-    /// 走过的刻数。
-    pub(crate) fn tick_count(&self) -> u64 {
+    /// 走过的刻数；整群按住、世界停着的时候不变。
+    pub fn tick_count(&self) -> u64 {
         self.tick
     }
 
