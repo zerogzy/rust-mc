@@ -1549,7 +1549,7 @@ impl App {
             || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
-            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(self.commands_terrain_shot()) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
+            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(self.commands_terrain_shot()).or(guns_shot(self.args.ui_test.as_deref())) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
         {
             self.shot_asked = true;
             self.renderer.as_mut().unwrap().want_shot();
@@ -2256,7 +2256,7 @@ impl App {
         s
     }
 
-    /// 枪：“枪名[,动作…]”，截图检查用。off=副手的枪、with=配件+配件；aim、fire、reload、inspect、walk、third、front、drop。
+    /// 枪：“枪名[,动作…]”，截图检查用。off=副手的枪、with=配件+配件；aim、fire、reload、inspect、walk、third、front、drop；shot=第几刻拍（默认 60，换弹、开界面都在那以后）。
     fn guns_scene(&mut self, spec: &str) {
         use guns::{Press, stack};
         let mut words = spec.split(',');
@@ -7116,6 +7116,11 @@ impl sim::Blocks for WorldEdit<'_> {
     fn ceiling(&self, x: i32, z: i32) -> Option<i32> {
         Some(self.1.ceiling(x, z)?.max(self.0.edit_top(x, z) + 1))
     }
+}
+
+/// `guns:` 视图里写的 shot=。
+fn guns_shot(m: Option<&str>) -> Option<u64> {
+    m?.strip_prefix("guns:")?.split(',').find_map(|w| w.strip_prefix("shot="))?.parse().ok()
 }
 
 impl interact::EditWorld for WorldEdit<'_> {
