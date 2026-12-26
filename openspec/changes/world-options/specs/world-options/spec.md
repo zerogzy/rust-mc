@@ -122,3 +122,10 @@
 #### Scenario: 单人
 - **WHEN** 打开限制页
 - **THEN** 四行分别是 `restrictions_screen.permission.` 加 `send_messages`、`send_commands`、`receive_system_messages`、`receive_player_messages` 再加 `.allowed`
+
+### Requirement: 改过名的译文
+读完语言文件后 SHALL 照 26.3 `DeprecatedTranslationsInfo.applyToMap` 套用 jar 里的 `lang/deprecated.json`：`removed` 里的键去掉，`renamed` 里旧键的译文换到新键上；旧键不存在时新键也去掉。没有这个文件时不改。
+
+#### Scenario: 规则的译名
+- **WHEN** 语言文件里只有 `gamerule.keepInventory`，改名表把它改成 `gamerule.minecraft.keep_inventory`
+- **THEN** 用新键查得到译名，旧键查不到
