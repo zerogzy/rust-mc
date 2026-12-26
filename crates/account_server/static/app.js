@@ -43,6 +43,7 @@ async function send(method, url, body) {
   let reply, json;
   try {
     reply = await fetch(url, { method, headers, body, credentials: 'same-origin' });
+    if (reply.status === 204) return { ok: true };
     json = await reply.json();
   } catch (e) {
     return { ok: false, message: reply ? `${reply.status}` : String(e) };
@@ -336,6 +337,42 @@ const pages = {
     document.getElementById('reset-avatar').addEventListener('click', async () => {
       if ((await ask(t('user.resetAvatarConfirm'))) && (await change('POST', '/user/profile/avatar', { tid: 0 }))) setTimeout(() => location.reload(), 800);
     });
+  },
+
+  oauth() {
+    const apps = el('div');
+    const granted = el('div');
+    const none = () => el('p', { class: 'empty' }, t('general.noResult'));
+    const load = async () => {
+      const { body } = await send('GET', '/oauth/clients');
+      if (!Array.isArray(body)) return;
+      const edit = async (item, name, title) => {
+        const got = await ask(t(title), [{ name, value: item[name] }]);
+        if (got && (await change('PUT', `/oauth/clients/${item.id}`, { name: item.name, redirect: item.redirect, ...got }))) load();
+      };
+      apps.replaceChildren(body.length ? table(['id', 'name', 'secret', 'redirect'].map((key) => t(`user.oauth.${key}`)).concat(t('admin.operationsTitle')), body.map((item) =>
+        row(String(item.id), item.name, el('code', {}, item.secret ?? ''), item.redirect, [
+          link(t('user.oauth.modifyName'), () => edit(item, 'name', 'user.oauth.name')),
+          link(t('user.oauth.modifyUrl'), () => edit(item, 'redirect', 'user.oauth.redirect')),
+          link(t('site.delete'), async () => {
+            if ((await ask(item.name, [], t('user.oauth.confirmRemove'))) && (await change('DELETE', `/oauth/clients/${item.id}`))) load(), loadGranted();
+          }, true),
+        ]))) : none());
+    };
+    const loadGranted = async () => {
+      const { body } = await send('GET', '/oauth/tokens');
+      if (!Array.isArray(body)) return;
+      granted.replaceChildren(body.length ? table([t('user.oauth.name'), t('site.scopes'), t('site.granted-at'), t('admin.operationsTitle')], body.map((item) =>
+        row(item.client?.name ?? '', item.scopes.join(' '), item.created_at, link(t('site.revoke'), async () => {
+          if ((await ask(item.client?.name ?? '', [], t('site.revoke-confirm'))) && (await change('DELETE', `/oauth/tokens/${item.id}`))) loadGranted();
+        }, true)))) : none());
+    };
+    app.append(el('div', { class: 'row' }, el('button', { type: 'button', class: 'primary', click: async () => {
+      const got = await ask(t('user.oauth.create'), ['name', 'redirect'].map((name) => ({ name, label: t(`user.oauth.${name}`) })));
+      if (got && (await change('POST', '/oauth/clients', got))) load();
+    } }, t('user.oauth.create'))), apps, el('h2', {}, t('site.granted-apps')), granted);
+    load();
+    loadGranted();
   },
 
   ygg() {

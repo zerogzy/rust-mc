@@ -26,6 +26,7 @@ pub fn routes() -> Router<App> {
         .route("/user/profile", full("/user/profile", profile))
         .route("/user/ygg", full("/user/ygg", ygg))
         .route("/user/ygg-log", full("/user/ygg-log", |s, v| Ok(ygg_log(s, v, Area::User, "/user/ygg-log/list"))))
+        .route("/user/oauth/manage", full("/user/oauth/manage", |s, v| Ok(simple(s, v, "oauth", "general.oauth-manage", Area::User))))
         .route("/skinlib", full("/skinlib", |s, v| Ok(simple(s, v, "skinlib", "general.skinlib", Area::None))))
         .route("/skinlib/show/{id}", full("/skinlib/show", texture))
         .route("/skinlib/upload", full("/skinlib/upload", upload))

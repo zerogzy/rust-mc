@@ -2,6 +2,7 @@
 
 mod admin;
 mod library;
+mod oauth;
 mod players;
 mod profile;
 mod render;
@@ -14,6 +15,7 @@ mod web;
 
 pub use admin::Receiver;
 pub use library::{Failure, NewTexture, Search};
+pub use oauth::{AskError, Asked, SCOPES};
 pub use profile::Review;
 pub use render::AvatarOf;
 pub use session::brief;
@@ -105,6 +107,8 @@ pub struct Site {
     certificates: Mutex<HashMap<u64, Certificate>>,
     guests: Mutex<web::Guests>,
     web_fails: Mutex<web::WebFails>,
+    codes: Mutex<oauth::Codes>,
+    rates: Mutex<oauth::Rates>,
     recaptcha_url: String,
     setup_code: String,
 }
@@ -134,6 +138,8 @@ impl Site {
             certificates: Mutex::default(),
             guests: Mutex::default(),
             web_fails: Mutex::default(),
+            codes: Mutex::default(),
+            rates: Mutex::default(),
             recaptcha_url: config.recaptcha_url.clone(),
             setup_code: crate::secret::hex(&crate::secret::random::<8>()),
         })
