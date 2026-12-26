@@ -337,6 +337,11 @@ fn nearest(players: &[Env], pos: DVec3, pick: impl Fn(&Env) -> bool) -> Option<&
     best.map(|b| b.1)
 }
 
+/// 水平距离的平方。
+fn flat(a: DVec3, b: DVec3) -> f64 {
+    a.with_y(0.0).distance_squared(b.with_y(0.0))
+}
+
 /// 离最近的玩家的水平距离的平方。
 fn flat2(players: &[Env], pos: DVec3) -> f64 {
     players.iter().map(|p| p.flat2(pos)).fold(f64::INFINITY, f64::min)
@@ -499,6 +504,9 @@ pub struct Mobs {
     pub feeders: HashSet<IVec3>,
     /// 这一刻（两刻之间是上一刻）的各个玩家。
     players: Vec<Env>,
+    /// 旁观者各在哪：动物不理他们、不因为他们生成（`EntitySelector.NO_SPECTATORS`），只是身边的照样动、不消失。
+    /// 调 [`Self::tick_all`] 之前填，走完清空。
+    pub watchers: Vec<DVec3>,
     /// 屠宰刀宰的（ButcherKnifeItem.killAndDrop：mob.lootTable 换成这张）。
     butcher: Option<&'static str>,
     /// 屠宰工艺 AnimalCare 的营养：原版把一个 AnimalCareProvider 实例注册给所有牛，所有牛共用这一个值，也不存档（每次进游戏回到 0.3）。
@@ -551,6 +559,7 @@ impl Mobs {
             cages: Vec::new(),
             feeders: HashSet::new(),
             players: Vec::new(),
+            watchers: Vec::new(),
             butcher: None,
             cow_care: 0.3,
             spent: HashMap::new(),
@@ -1187,7 +1196,7 @@ impl Mobs {
         for i in 0..self.list.len() {
             let m = &mut self.list[i];
             let d2 = flat2(players, m.pos);
-            if d2 > radius * radius || !w.column_loaded(m.pos.x.floor() as i32, m.pos.z.floor() as i32) {
+            if d2 > radius * radius && !self.watchers.iter().any(|p| flat(*p, m.pos) <= radius * radius) || !w.column_loaded(m.pos.x.floor() as i32, m.pos.z.floor() as i32) {
                 // 冻住
                 (m.old, m.yaw_o, m.head_o, m.pitch_o, m.stride_o) = (m.pos, m.yaw, m.head, m.pitch, m.stride);
                 // 牵着的人一下子走远了：绳子断在原地
@@ -1212,7 +1221,8 @@ impl Mobs {
         self.tick_shots(&w);
         self.tick_hives(&w, players, radius);
         let far = radius + 40.0;
-        let gone = |m: &Mob| !m.has(flag::KEEP) && flat2(players, m.pos) >= far * far;
+        let watchers = std::mem::take(&mut self.watchers);
+        let gone = |m: &Mob| !m.has(flag::KEEP) && flat2(players, m.pos) >= far * far && !watchers.iter().any(|p| flat(*p, m.pos) < far * far);
         for i in 0..self.list.len() {
             if self.list[i].kind == Kind::Bee && gone(&self.list[i]) {
                 let m = self.list[i].clone();
