@@ -34,6 +34,7 @@ dependencies = [
  "account",
  "base64 0.22.1",
  "getrandom 0.4.4",
+ "png 0.17.16",
  "protocol",
  "ring",
  "rsa",
@@ -640,6 +641,7 @@ name = "client"
 version = "0.1.0"
 dependencies = [
  "ab_glyph",
+ "account",
  "assets",
  "audio",
  "computer",
@@ -658,6 +660,7 @@ dependencies = [
  "phys",
  "png 0.17.16",
  "profile",
+ "protocol",
  "rayon",
  "real_earth",
  "serde",

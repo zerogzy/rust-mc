@@ -761,6 +761,7 @@ impl Controller {
     pub fn gear(&self) -> crate::curio::Gear {
         let mut g = self.game.inv.gear();
         g.nvg_age = self.warborn.age(self.game.ticks) + self.pt;
+        g.look = self.hands.look;
         g
     }
 }
