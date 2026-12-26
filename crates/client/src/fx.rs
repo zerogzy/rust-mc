@@ -129,8 +129,8 @@ impl Fx {
                 Show::Tap { pos } => self.home.tap(pos),
                 Show::Flushed { pos, stack } => self.home.flushed.push(crate::home::Flushed { pos, stack, age: 0 }),
                 Show::Bounce { pos, high } => self.world.spark(Kind::Bounce(high), pos, DVec3::ZERO, [1.0; 3]),
-                Show::Parkour(f) => {
-                    use sim::player::parkour::Fx as P;
+                Show::Ext(f) => {
+                    use sim::player::ext::ExtParticle as P;
                     match f {
                         P::Dust { pos, v, id, .. } => self.world.dust(pos, v, id),
                         P::EndRod { pos, v } => self.world.spark(Kind::EndRod, pos, v, [1.0; 3]),

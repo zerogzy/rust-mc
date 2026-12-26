@@ -322,7 +322,7 @@ impl Menu {
                 use Opt::*;
                 b.options(&[
                     Row::Buttons(&[(Do::Open(Page::Mouse), "options.mouse_settings", true), (Do::Open(Page::Keys), "controls.keybinds", true)]),
-                    Row::Small(&[ToggleSneak, ToggleSprint, ToggleAttack, ToggleUse, AutoJump, SprintWindow, ToggleCrawl]),
+                    Row::Small(&[ToggleSneak, ToggleSprint, ToggleAttack, ToggleUse, AutoJump, SprintWindow]),
                 ]);
             }
             Page::Mouse => {

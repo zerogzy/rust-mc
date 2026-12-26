@@ -2,7 +2,7 @@
 //!
 //! 用法：
 //!   client                      正常运行：进标题画面（单人游戏、设置、按键绑定都在里面）
-//!                               键位都能在“选项 → 按键控制 → 按键绑定”里改；默认和原版一样，只有 Ctrl = 趴下、双击 W 疾跑不同
+//!                               键位都能在“选项 → 按键控制 → 按键绑定”里改；默认和原版一样
 //!   client --world 名字         跳过标题画面，直接进 saves 下的这个世界
 //!   client --view 32            完整方块的视距（区块），盖过设置
 //!   client --lod 6              远景级数（每级半径翻倍；0 = 不要远景），盖过设置
@@ -209,6 +209,7 @@ mod scenario_embedded_server;
 #[cfg(test)]
 mod scenario_menu_actions;
 mod modeswitch;
+mod modkey_play;
 mod modkeys;
 mod sound;
 use game::inventory;
@@ -252,10 +253,11 @@ mod action_play;
 mod play_ai;
 mod worldgen_play;
 mod player_model;
-mod parkour;
 mod camctl;
 #[cfg(test)]
 mod scenario_camera_controller;
+#[cfg(test)]
+mod scenario_player_extension;
 mod guns;
 mod effortless;
 mod essentials;
@@ -636,6 +638,8 @@ struct App {
     show_fps: bool,
     /// 按着 F3 用过别的键：松开时不切帧率显示。
     debug_used: bool,
+    /// `--ui-test modkey:…` 在第几刻按下去的。
+    modkey_at: Option<u64>,
     fps_shown: f32,
     gpu_shown: f32,
 }
@@ -1493,7 +1497,8 @@ impl App {
                             c.act(Act::Sneak, true);
                         }
                         "crawl" => {
-                            c.act(Act::Crawl, true);
+                            // 要连 parcool 一起装
+                            modapi::client::ClientContent::of(&c.game.lv.hooks).keys().iter().filter(|k| k.name() == "key.parcool.Crawl").for_each(|k| k.press());
                         }
                         "map" => c.game.inv.items[1] = Stack::named("filled_map", 1),
                         _ => {}
@@ -1519,31 +1524,7 @@ impl App {
             self.camera.game.player.y_rot += 30.0;
             self.camera.game.player.x_rot = 55.0;
         }
-        // 跑酷动作截图：parkour:<动作>:<第几刻>，从背后第三人称看，体力条一直在变（好让它显示）
-        if let Some(m) = self.args.ui_test.as_deref().and_then(|m| m.strip_prefix("parkour:"))
-            && self.load_done.is_some()
-        {
-            use sim::player::parkour::{Anim, Animator, Dir4};
-            let (name, tick) = m.split_once(':').unwrap_or((m, "5"));
-            let kind = match name {
-                "dodge" => Anim::Dodge(Dir4::Left),
-                "dodge_front" => Anim::Dodge(Dir4::Front),
-                "kong" => Anim::KongVault { yrd: 0.0, yrd_o: 0.0 },
-                "speed_vault" => Anim::SpeedVault { right: true },
-                "wall_jump" => Anim::WallJump { right: false },
-                "back_wall_jump" => Anim::BackwardWallJump,
-                "vwall" => Anim::VerticalWallRun,
-                "tap" => Anim::Tap,
-                "charge" => Anim::ChargeJump,
-                _ => Anim::JumpFromBar,
-            };
-            let c = &mut self.camera;
-            if c.camera_type == camera::CameraType::FirstPerson && c.game.ticks > 2 {
-                c.cycle_camera();
-            }
-            c.game.player.pk.anim = Some(Animator { kind, tick: tick.parse().unwrap_or(5) });
-            c.game.player.pk.stamina.value = 1200 + (c.game.ticks % 2) as i32 * 40;
-        }
+        self.modkey_play();
         // 窗户试玩每刻走一步，做完自己截图
         self.windows_play();
         self.entities_play();
@@ -1566,7 +1547,7 @@ impl App {
             || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
-            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(self.commands_terrain_shot()) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
+            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(self.commands_terrain_shot()).or(self.modkey_shot()) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
         {
             self.shot_asked = true;
             self.renderer.as_mut().unwrap().want_shot();
@@ -7584,6 +7565,7 @@ fn main() {
         alt: false,
         show_fps: false,
         debug_used: false,
+        modkey_at: None,
         fps_shown: 0.0,
         gpu_shown: 0.0,
     };

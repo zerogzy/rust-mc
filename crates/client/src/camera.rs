@@ -5,6 +5,7 @@
 use crate::curio::Worn;
 use glam::{DVec3, EulerRot, IVec3, Mat4, Quat, Vec3};
 use modapi::client::camera::{CameraBody, CameraView};
+use modapi::client::render::RenderContent;
 use sim::collide::{Blocks, raycast};
 use sim::player::{GameMode, Keys, Options};
 
@@ -41,7 +42,7 @@ pub struct Controller {
     /// 反胃的画面扭曲：(上一刻强度, 这刻强度, 转了多少度, 这刻转速)（LocalPlayer.tickSpinningEffect）。
     nausea: (f32, f32, f32, f32),
     /// “切换”而不是“按住”的键：潜行、疾跑、趴下、攻击、使用。
-    toggles: [bool; 5],
+    toggles: [bool; 4],
     pub keys: Keys,
     mouse: (f64, f64),
     acc: f64,
@@ -106,7 +107,7 @@ impl Controller {
             invert: (false, false),
             fov_effect: 1.0,
             nausea: (0.0, 0.0, 0.0, 0.0),
-            toggles: [false; 5],
+            toggles: [false; 4],
             keys: Keys::default(),
             mouse: (0.0, 0.0),
             acc: 0.0,
@@ -151,7 +152,7 @@ impl Controller {
             self.eff_cfg = o.effortless.clone();
         }
         self.game.client = ::game::Client { language: o.language.clone(), view_distance: o.render_distance as i32, opts: Options { auto_jump: o.auto_jump, sprint_window: o.sprint_window } };
-        let new = [o.toggle_sneak, o.toggle_sprint, o.toggle_crawl, o.toggle_attack, o.toggle_use];
+        let new = [o.toggle_sneak, o.toggle_sprint, o.toggle_attack, o.toggle_use];
         if new != self.toggles {
             // 改了按住 / 切换方式：先全部松开，免得卡在按下状态
             self.toggles = new;
@@ -166,18 +167,13 @@ impl Controller {
             true => *k ^= down,
             false => *k = down,
         };
-        let [sneak, sprint, crawl, attack, use_] = self.toggles;
+        let [sneak, sprint, attack, use_] = self.toggles;
         let (k, it) = (&mut self.keys, &mut self.interact);
         // 拿着枪：左右键归枪管，对着方块用东西改按 G
         if matches!(a, Act::Attack | Act::Use) && self.guns.armed(&self.game.inv) {
             let left = a == Act::Attack;
             self.guns.press(if left { Press::Left(down) } else { Press::Right(down) });
             *(if left { &mut it.attack_down } else { &mut it.use_down }) = false;
-            return true;
-        }
-        // 拿着枪：R 只换弹，不躲闪 / 受身 / 横向跑墙
-        if matches!(a, Act::Dodge | Act::Breakfall | Act::HWallRun) && self.guns.armed(&self.game.inv) {
-            (k.dodge, k.breakfall, k.hwall) = (false, false, false);
             return true;
         }
         // 轻松建造接管左右键（被动模式下要按着被动建造键）
@@ -205,19 +201,6 @@ impl Controller {
             Act::Jump => k.jump = down,
             Act::Sneak => set(&mut k.shift, sneak),
             Act::Sprint => set(&mut k.sprint, sprint),
-            Act::Crawl => set(&mut k.crawl, crawl),
-            Act::FastRun => k.fast_run = down,
-            Act::Dodge => k.dodge = down,
-            Act::Breakfall => k.breakfall = down,
-            Act::HWallRun => k.hwall = down,
-            Act::Cling => k.cling = down,
-            Act::Vault => k.vault = down,
-            Act::HangDown => k.hang = down,
-            Act::WallSlide => k.wall_slide = down,
-            Act::WallJump => k.wall_jump = down,
-            Act::HideInBlock => k.hide = down,
-            Act::QuickTurn => k.quick_turn = down,
-            Act::Flipping => k.flip = down,
             Act::Attack => {
                 if down {
                     it.press_attack();
@@ -251,8 +234,8 @@ impl Controller {
     /// 打开界面 / 失去焦点：松开所有按住的键；“切换”开着的保持（原版关界面时也会恢复）。
     pub fn release_all(&mut self) {
         let k = self.keys;
-        let [sneak, sprint, crawl, attack, use_] = self.toggles;
-        self.keys = Keys { shift: k.shift && sneak, sprint: k.sprint && sprint, crawl: k.crawl && crawl, ..Keys::default() };
+        let [sneak, sprint, attack, use_] = self.toggles;
+        self.keys = Keys { shift: k.shift && sneak, sprint: k.sprint && sprint, ..Keys::default() };
         self.interact.attack_down &= attack;
         self.interact.use_down &= use_;
         self.eff_held = [false; 2];
@@ -265,7 +248,6 @@ impl Controller {
         let toggled = match a {
             Act::Sneak => self.toggles[0],
             Act::Sprint => self.toggles[1],
-            Act::Crawl => self.toggles[2],
             Act::Attack | Act::Use | Act::Pick => true,
             _ => false,
         };
@@ -343,9 +325,9 @@ impl Controller {
         self.rate_frame(dt, n.min(10), w, fx);
         self.pt = (self.acc / tick) as f32;
         crate::warborn::zoom(&mut self.scope_zoom, self.game.hands_on.scoping.is_some(), self.pt);
-        self.game.player.parkour_frame(self.pt);
-        // ParCool HideInBlock：藏着时强制第三人称（背后）
-        if self.game.player.pk.hiding() {
+        self.game.player.ext_frame(self.pt);
+        // 模组要求从背后看（藏在方块里）
+        if RenderContent::of(&self.game.lv.hooks).animation().is_some_and(|a| a.detached(&self.game.player)) {
             if self.camera_type == CameraType::FirstPerson {
                 (self.camera_type, self.hide_cam) = (CameraType::ThirdBack, true);
             }
@@ -579,8 +561,9 @@ impl Controller {
         let first = self.camera_type == CameraType::FirstPerson;
         if first {
             let s = self.guns.sight();
-            // ParCool 的第一人称镜头动作（翻滚、后蹬墙跳、横向跑墙、挂杠）
-            let (x_rot, roll) = if self.game.sleep.is_none() { crate::parkour::camera(p, pt, x_rot) } else { (x_rot, 0.0) };
+            // 模组的第一人称镜头动作
+            let moves = RenderContent::of(&self.game.lv.hooks).animation().filter(|_| self.game.sleep.is_none());
+            let (x_rot, roll) = moves.map_or((x_rot, 0.0), |a| a.camera(p, pt, x_rot));
             q = Quat::from_euler(EulerRot::YXZ, std::f32::consts::PI - (y_rot + s.yaw).to_radians(), -(x_rot + s.pitch).to_radians(), -(s.roll + roll + tipsy).to_radians());
         }
         if let Some(v) = self.mod_view() {

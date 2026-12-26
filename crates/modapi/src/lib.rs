@@ -82,6 +82,14 @@ pub use sim::mob::ext::EntityFields;
 pub use sim::entity_inside::{EntityInsideFn, InsideCtx, InsideEntity};
 // better-days-mod：时间走多快、睡觉怎么过夜（`Registrar::time_service`，design.md D2）
 pub use sim::hooks::{TimeCtx, TimeService};
+/// 玩家的移动和给玩家的扩展（parcool-mod design.md D1）：`Registrar::player_extension`。这里的 `Player` 是玩家本身，不是方块行为里那个。
+pub mod player {
+    pub use sim::collide;
+    pub use sim::player::ext::{DynBlocks, ExtParticle, ExtSlot, PlayerExt};
+    pub use sim::player::{GameMode, Keys, Options, Player, Pose, WALKING_SPEED, WIDTH};
+    pub use world::blocks::flag;
+}
+pub use world::STONE;
 // mod-worldgen：地物类型（`Registrar::feature_type`，design.md D1）
 pub use world::worldgen::{Feature, FeatureCodec, FeatureLookup, RandomSource, WorldGenLevel};
 /// 区块生成器和世界预设（vanilla-terrain design.md D4）：`Registrar::chunk_generator`、`world_preset`，老名字用

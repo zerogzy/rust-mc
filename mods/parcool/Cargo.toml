@@ -1,0 +1,12 @@
+[package]
+name = "parcool"
+version.workspace = true
+edition.workspace = true
+
+# 跑酷（ParCool 3.4.3.3，NeoForge 1.21.1 版）的移植（openspec 变更 parcool-mod）。引擎里只依赖 modapi。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }

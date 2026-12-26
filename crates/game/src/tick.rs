@@ -530,6 +530,7 @@ impl Game {
     pub fn body_tick(&mut self, w: &mut impl EditWorld, keys: Keys, opts: &Options, alive: bool, aim: Option<IVec3>) -> (DVec3, bool) {
         self.sleep_tick(w);
         self.lv.brief(&mut self.player);
+        self.player.install_ext(&self.lv.hooks);
         let before = self.player.pos;
         let ground = self.player.on_ground;
         self.player.elytra = self.inv.wings().is_some();
@@ -544,7 +545,7 @@ impl Game {
             } else if self.sleep.is_none() {
                 self.ride = None;
                 let keys = if alive { keys } else { Keys::default() };
-                self.player.pk.look_at = aim;
+                self.player.aim = aim;
                 self.player.tick(&solid, keys, opts);
             } else {
                 (self.player.old_pos, self.player.delta) = (before, DVec3::ZERO);

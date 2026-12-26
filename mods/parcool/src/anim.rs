@@ -1,14 +1,70 @@
 //! 跑酷（ParCool 3.4.3.3）的画面部分：玩家模型的动作（各 Animator 的 animatePre/Post、rotatePre/Post，
-//! 角度、缓动照原版抄）、被动的下落动作、第一人称镜头动作。状态都在 sim::player::parkour。
+//! 角度、缓动照原版抄）、被动的下落动作、第一人称镜头动作。状态都在 [`crate::action`]。
 //!
 //! 原版 enable_fpv_animation = false：第一人称下模型动作全关（镜头动作照开）。
 
-use crate::player_model::PartPose;
-use glam::{DVec3, Mat4, Vec3};
-use sim::player::parkour::{A, Anim, Animator, Dir4, DiveHost, Facing, SkyDive, dive_factor, from_yaw, yaw_deg};
-use sim::player::{Player, Pose};
+use crate::action::{A, Anim, Animator, Dir4, DiveHost, Facing, Parkour, SkyDive, dive_factor, from_yaw, yaw_deg};
+use modapi::DVec3;
+use modapi::client::animation::{AnimationCtx, PlayerAnimation};
+use modapi::client::render::{HumanoidPose, Mat4, PartPose, Vec3};
+use modapi::player::{Player, Pose};
 use std::cell::Cell;
 use std::f32::consts::PI;
+
+/// 登记给引擎的动作。
+pub struct Animation;
+
+fn pk(p: &Player) -> &Parkour {
+    p.ext.get().expect("只在玩家有跑酷状态时调")
+}
+
+/// 玩家身上有没有跑酷状态（刚进世界的第一帧还没有）。
+fn has(p: &Player) -> bool {
+    p.ext.get::<Parkour>().is_some()
+}
+
+fn with_parts<R>(c: &AnimationCtx, pose: &mut HumanoidPose, f: impl FnOnce(&mut Tf) -> R) -> R {
+    let mut m = [pose.head, pose.body, pose.right_arm, pose.left_arm, pose.right_leg, pose.left_leg];
+    let r = f(&mut Tf { m: &mut m, age: c.age, limb: c.limb_swing, limb_amt: c.limb_swing_amount, yaw: c.net_head_yaw, pitch: c.head_pitch, pt: c.partial_tick, attack: c.attacking });
+    [pose.head, pose.body, pose.right_arm, pose.left_arm, pose.right_leg, pose.left_leg] = m;
+    r
+}
+
+impl PlayerAnimation for Animation {
+    fn pre(&self, c: &AnimationCtx, pose: &mut HumanoidPose) -> bool {
+        has(c.player) && pk(c.player).animator().is_some_and(|a| with_parts(c, pose, |t| anim_pre(c.player, a, t)))
+    }
+
+    fn post(&self, c: &AnimationCtx, pose: &mut HumanoidPose) {
+        if !has(c.player) {
+            return;
+        }
+        with_parts(c, pose, |t| match pk(c.player).animator() {
+            Some(a) => anim_post(c.player, a, t),
+            None => passive(c.player, t),
+        });
+    }
+
+    /// PlayerModelRotator：rotatePre 换掉原版那一整段，rotatePost 接在后面。
+    fn rotate(&self, c: &AnimationCtx, vanilla: Mat4) -> Mat4 {
+        let Some(a) = c.player.ext.get::<Parkour>().and_then(|k| k.animator()) else { return vanilla };
+        let mut r = Rot::new(c.player, c.partial_tick, c.body_rot);
+        if rot_pre(c.player, a, &mut r) {
+            return r.m;
+        }
+        rot_post(c.player, a, &mut r, c.limb_swing);
+        vanilla * r.m
+    }
+
+    fn camera(&self, p: &Player, pt: f32, x_rot: f32) -> (f32, f32) {
+        if has(p) { camera(p, pt, x_rot) } else { (x_rot, 0.0) }
+    }
+
+    /// HideInBlock：藏着时强制第三人称。
+    fn detached(&self, p: &Player) -> bool {
+        p.ext.get::<Parkour>().is_some_and(|k| k.hiding())
+    }
+}
 
 fn rad(d: f32) -> f32 {
     d.to_radians()
@@ -243,7 +299,7 @@ const TAP_TICKS: f32 = 8.0;
 thread_local!(static DIVE_OLD: Cell<f32> = const { Cell::new(0.0) });
 
 fn dive_ys(p: &Player, pt: f32) -> f64 {
-    p.pk.dive_ys_o + (p.pk.dive_ys - p.pk.dive_ys_o) * pt as f64
+    pk(p).dive_ys_o + (pk(p).dive_ys - pk(p).dive_ys_o) * pt as f64
 }
 
 /// animatePre：返回 true = 不跑原版 setupAnim。
@@ -297,17 +353,17 @@ pub fn anim_pre(p: &Player, a: &Animator, t: &mut Tf) -> bool {
 
 /// JumpChargingAnimator.getAnimFactor。
 fn charging_factor(p: &Player, pt: f32) -> f32 {
-    let pt = if p.pk.charge_not == 0 { pt } else { -pt };
-    let tp = ((p.pk.charge_tick as f32 + pt) / 18.0).min(1.0);
+    let pt = if pk(p).charge_not == 0 { pt } else { -pt };
+    let tp = ((pk(p).charge_tick as f32 + pt) / 18.0).min(1.0);
     ease(tp).sin(0.0, 1.0, 0.0, 1.0).get()
 }
 
 /// 被动的下落动作（PassiveCustomAnimation.animateFalling），没有别的动画时。
 pub fn passive(p: &Player, t: &mut Tf) {
-    if p.pk.falling_tick < 14 || p.pk.doing(A::Dive) {
+    if pk(p).falling_tick < 14 || pk(p).doing(A::Dive) {
         return;
     }
-    let phase = (p.pk.falling_tick as f32 + t.pt - 14.0) / 14.0;
+    let phase = (pk(p).falling_tick as f32 + t.pt - 14.0) / 14.0;
     let f = if phase > 1.0 { 1.0 } else { sin_io(phase) };
     t.add(RA, 0.0, 0.0, rad(80.0 * f))
         .add(LA, 0.0, 0.0, rad(-80.0 * f))
@@ -383,7 +439,7 @@ fn side_rot(r: &mut Rot, left: bool, ty: f32, yaw_f: f32, yaw0: f32, pitch: f32,
 
 /// animatePost（原版 setupAnim 之后）。
 pub fn anim_post(p: &Player, a: &Animator, t: &mut Tf) {
-    let pk = &p.pk;
+    let pk = pk(p);
     let tick = a.tick as f32 + t.pt;
     match a.kind {
         Anim::BackwardWallJump => {
@@ -884,8 +940,8 @@ fn walljump_factor(phase: f32) -> f32 {
 
 /// SlidingAnimator.getAnimFactor。
 fn slide_factor(p: &Player, a: &Animator, pt: f32) -> f32 {
-    let doing = p.pk.doing(A::Slide);
-    let tick = if doing { a.tick } else { p.pk.not_doing_tick(A::Slide) };
+    let doing = pk(p).doing(A::Slide);
+    let tick = if doing { a.tick } else { pk(p).not_doing_tick(A::Slide) };
     let mut f = ((tick as f32 + pt) / 5.0).min(1.0);
     if !doing {
         f = 1.0 - f;
@@ -955,7 +1011,7 @@ fn dive_post(p: &Player, h: &DiveHost, tick: i32, t: &mut Tf) {
         dive(t, ease(phase).sq_out(0.0, 1.0, 0.0, 1.0).get());
         let leg = -45.0 * rad(ease(phase).sq_out(0.0, 0.4, 0.0, 1.0).sin(0.4, 1.0, 1.0, 0.0).get());
         t.add(LL, leg, 0.0, 0.0).add(RL, leg, 0.0, 0.0);
-    } else if let (true, Some(s)) = (p.pk.doing(A::SkyDive), &h.sky) {
+    } else if let (true, Some(s)) = (pk(p).doing(A::SkyDive), &h.sky) {
         let f = trans_factor(h, t.pt);
         if h.trans {
             dive(t, 1.0);
@@ -990,7 +1046,7 @@ pub fn rot_pre(p: &Player, a: &Animator, r: &mut Rot) -> bool {
             true
         }
         Anim::HideInBlock { stand, diving } => {
-            let Some(look) = p.pk.hide_look else { return false };
+            let Some(look) = pk(p).hide_look else { return false };
             let f = ease((tick / 5.0).min(1.0)).sin(0.0, 1.0, 0.0, 1.0).get();
             let yr = yaw_deg(look);
             if stand {
@@ -1004,9 +1060,9 @@ pub fn rot_pre(p: &Player, a: &Animator, r: &mut Rot) -> bool {
             true
         }
         Anim::Sliding => {
-            let Some(v) = p.pk.slide_vec else { return false };
+            let Some(v) = pk(p).slide_vec else { return false };
             let af = slide_factor(p, a, r.pt);
-            let yr = if p.pk.doing(A::Slide) { yaw_deg(v) } else { r.y_rot };
+            let yr = if pk(p).doing(A::Slide) { yaw_deg(v) } else { r.y_rot };
             r.yaw(180.0 + yr).pitch(-55.0 * af).tr(0.35 * af, 0.0, 0.0).yaw(-55.0 * af).tr(0.0, -0.7 * af, -0.3 * af);
             true
         }
@@ -1016,7 +1072,7 @@ pub fn rot_pre(p: &Player, a: &Animator, r: &mut Rot) -> bool {
 
 /// rotatePost（原版 setupRotations 之后）。`limb` = 走路摆动的位置。
 pub fn rot_post(p: &Player, a: &Animator, r: &mut Rot, limb: f32) {
-    let pk = &p.pk;
+    let pk = pk(p);
     let pt = r.pt;
     let tick = a.tick as f32 + pt;
     let bbh = bb_height(p);
@@ -1164,22 +1220,22 @@ pub fn rot_post(p: &Player, a: &Animator, r: &mut Rot, limb: f32) {
 }
 
 fn hang_angle(p: &Player, pt: f32) -> f32 {
-    (-p.pk.hang_swing * 40.0 * ((p.pk.doing_tick(A::HangDown) as f64 + pt as f64) / 10.0 * std::f64::consts::PI).sin()) as f32
+    (-pk(p).hang_swing * 40.0 * ((pk(p).doing_tick(A::HangDown) as f64 + pt as f64) / 10.0 * std::f64::consts::PI).sin()) as f32
 }
 
 /// 第一人称镜头动作（onCameraSetUp；整合包只开了后蹬墙跳、翻滚、横向跑墙、挂杠）。返回 (俯仰, 翻滚)，度。
 pub fn camera(p: &Player, pt: f32, pitch: f32) -> (f32, f32) {
     let (mut x, mut roll) = (pitch, 0.0);
-    let Some(a) = p.pk.animator() else { return (x, roll) };
+    let Some(a) = pk(p).animator() else { return (x, roll) };
     let tick = a.tick as f32 + pt;
     match a.kind {
         Anim::BackwardWallJump => {
             let phase = tick / 12.0;
             x = pitch - sin_io(phase) * 360.0 + if phase > 0.5 { 360.0 } else { 0.0 };
         }
-        Anim::Roll(dir) if p.pk.doing(A::Roll) => match dir {
+        Anim::Roll(dir) if pk(p).doing(A::Roll) => match dir {
             Dir4::Front | Dir4::Back => {
-                let q = (p.pk.doing_tick(A::Roll) as f32 + pt) / ROLL_TICKS;
+                let q = (pk(p).doing_tick(A::Roll) as f32 + pt) / ROLL_TICKS;
                 let f = 1.0 - (q - 1.0) * (q - 1.0);
                 let sign = if dir == Dir4::Front { 1.0 } else { -1.0 };
                 x = sign * (if f > 0.5 { f - 1.0 } else { f }) * 360.0 + pitch;

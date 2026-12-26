@@ -2291,6 +2291,7 @@ dependencies = [
  "modapi",
  "modtest",
  "mousetweaks",
+ "parcool",
  "passablefoliage",
  "polymorph",
  "real_earth",
@@ -2897,6 +2898,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9940e65afd456f5d960fb31337ddc19f3ab0d29683527145bde9b68d6a1cf17f"
 dependencies = [
  "ttf-parser",
+]
+
+[[package]]
+name = "parcool"
+version = "0.1.0"
+dependencies = [
+ "modapi",
+ "modtest",
 ]
 
 [[package]]

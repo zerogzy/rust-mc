@@ -1,18 +1,19 @@
 //! 跑酷（ParCool 3.4.3.3，不带物品：没有滑索、绳索、钩子方块，没有“不竭”药水，没有服务器限制界面）。
 //!
 //! 判定、数值、顺序照原版 common/action/*.java 抄；后端不照搬它的 Action/ByteBuffer/同步那一套，
-//! 每个动作只留状态和几个钩子，直接接进 Player 的移动（这一刻的跑酷处理在 Player::tick 末尾，
+//! 每个动作只留状态和几个钩子，经玩家扩展接进 Player 的移动（这一刻的跑酷处理在 `PlayerExt::tick`，
 //! 对应 ParCool 挂在 PlayerTickEvent.Post 上的 ActionProcessor.onTick）。
 //! 配置取整合包 parcool-client.toml 的值（写死成常量）。动作动画的状态（Animator）也在这里，
-//! 画模型、相机的那部分在 client/src/parkour.rs。
+//! 画模型、相机的那部分在 [`crate::anim`]。
 
-use super::{GameMode, Player, Pose, WIDTH, impulse};
-use crate::collide::{self, Aabb, Blocks};
-use glam::{DVec3, IVec3};
+use crate::keys::{Bound, Held};
+use modapi::player::collide::{self, Aabb, Blocks};
+use modapi::player::{DynBlocks, ExtParticle as Fx, GameMode, Player, PlayerExt, Pose, WIDTH, flag};
+use modapi::{AIR, BlockId, DVec3, IVec3, reg};
+use std::any::Any;
 use std::cell::RefCell;
 use std::f64::consts::PI;
-use world::blocks::{flag, reg};
-use world::{AIR, BlockId};
+use std::ops::{Deref, DerefMut};
 
 /// 所有动作，顺序 = 原版 Parkourability 里的处理顺序（RideZipline 不搬）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -286,16 +287,6 @@ struct St {
     not: i32,
 }
 
-/// 跑跳时要冒的粒子（客户端画）。
-#[derive(Clone, Copy, Debug)]
-pub enum Fx {
-    /// 方块碎屑（BlockParticleOption）：位置、速度、哪个方块、方块在哪（染色用）。
-    Dust { pos: DVec3, v: DVec3, id: BlockId, at: IVec3 },
-    EndRod { pos: DVec3, v: DVec3 },
-    /// ParticleEngine.destroy：这一格（藏身的那种方块）碎掉的样子。
-    Destroy(IVec3, BlockId),
-}
-
 /// 正在播的动作动画（ParCool 的 Animator 子类），tick = 播了几刻。
 #[derive(Clone, Copy, Debug)]
 pub struct Animator {
@@ -374,7 +365,7 @@ enum Start {
     WallSlide(f64),
 }
 
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Default)]
 pub struct Parkour {
     st: [St; N],
     pub props: Props,
@@ -394,8 +385,9 @@ pub struct Parkour {
     pub look_at: Option<IVec3>,
     /// 强制趴下（setForcedPose(SWIMMING)）。
     forced_crawl: bool,
-    /// 这一刻的移动被强制成位置（藏进方块），不碰撞。
-    pub(super) pinned: bool,
+    /// 登记的按键，和这一刻按着的。
+    bound: Bound,
+    held: Held,
 
     cat_cool: i32,
     cat_ready: bool,
@@ -453,8 +445,8 @@ pub struct Parkour {
 }
 
 impl Parkour {
-    pub fn new() -> Self {
-        Self { dive_init_y: 0.42, ..Default::default() }
+    pub fn new(bound: Bound) -> Self {
+        Self { dive_init_y: 0.42, bound, ..Default::default() }
     }
 
     pub fn doing(&self, a: A) -> bool {
@@ -616,9 +608,177 @@ fn is_air(id: BlockId) -> bool {
     id == AIR || matches!(reg().block(id).name, "cave_air" | "void_air")
 }
 
+fn impulse(pos: bool, neg: bool) -> f32 {
+    if pos == neg { 0.0 } else if pos { 1.0 } else { -1.0 }
+}
+
+impl Parkour {
+    /// LivingEntityMixin.onClimbable：爬杆（单根栅栏、玻璃板、铁栏杆，竖着的细木柱、末地烛）。
+    fn climbable(&self, p: &Player, w: &impl Blocks) -> bool {
+        if self.doing(A::ClimbUp) || self.doing(A::ChargeJump) || self.charging() {
+            return false;
+        }
+        let pos = p.pos.floor().as_ivec3();
+        let id = p.block_on(w, 1.0e-5);
+        let r = reg();
+        let b = r.block(id);
+        let cls = |p: IVec3, c: &str| P::loaded(w, p) && r.block(P::at(w, p)).is(c);
+        let stacked = |c: &str| cls(pos + IVec3::Y, c) || cls(pos - IVec3::Y, c);
+        if b.is("CrossCollisionBlock") {
+            let on = |d: &str| r.is(id, d, "true");
+            let z = on("north") as i32 + on("south") as i32;
+            let x = on("east") as i32 + on("west") as i32;
+            (z + x <= 1 || z == 1 && x == 1) && stacked("CrossCollisionBlock")
+        } else if b.is("RotatedPillarBlock") {
+            !r.state(id).flag(flag::COLLISION_FULL) && stacked("RotatedPillarBlock") && r.is(id, "axis", "y")
+        } else if b.is("EndRodBlock") {
+            !r.state(id).flag(flag::COLLISION_FULL) && matches!(r.get(id, "facing"), Some("up" | "down"))
+        } else {
+            false
+        }
+    }
+}
+
+impl PlayerExt for Parkour {
+    fn clone_box(&self) -> Box<dyn PlayerExt> {
+        Box::new(self.clone())
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+
+    fn input(&mut self, p: &mut Player) {
+        self.held = if p.alive() { crate::keys::held(&self.bound) } else { Held::default() };
+        P { p, pk: self }.pk_record_keys();
+    }
+
+    /// PlayerMixin.onJumpFromGround。
+    fn cancel_jump(&self) -> bool {
+        self.marked(self.mark_jump)
+    }
+
+    fn on_jump(&mut self, p: &mut Player) {
+        P { p, pk: self }.pk_on_jump();
+    }
+
+    /// PlayerMixin.onIsStayingOnGroundSurface。
+    fn stay_on_edge(&self) -> bool {
+        self.marked(self.mark_edge)
+    }
+
+    /// EntityMixin.onOnGround：起跳以外离开地面后 3 刻内还算站在地上（土狼时间）。
+    fn on_ground(&self) -> bool {
+        !self.props.in_air_by_jumping && self.props.actual_not_landing < COYOTE
+    }
+
+    /// PlayerMixin.onTryToStartFallFlying。
+    fn cancel_fall_flying(&self) -> bool {
+        self.marked(self.mark_fall_fly) || self.wj_possible
+    }
+
+    /// 疾跑（FastRun）+0.02，体力耗尽 −0.05。
+    fn speed_add(&self) -> f32 {
+        let mut v = 0.0;
+        if self.doing(A::FastRun) {
+            v += FAST_RUN_MODIFIER / 100.0;
+        }
+        if self.stamina.exhausted {
+            v -= 0.05;
+        }
+        v
+    }
+
+    /// 快速游泳 +modifier/8。
+    fn swim_speed(&self) -> f32 {
+        if self.doing(A::FastSwim) { 1.0 + FAST_SWIM_MODIFIER / 8.0 } else { 1.0 }
+    }
+
+    fn on_climbable(&self, p: &Player, w: &DynBlocks) -> bool {
+        self.climbable(p, w)
+    }
+
+    fn fall(&mut self, p: &mut Player, w: &DynBlocks, distance: f64) -> Option<f32> {
+        P { p, pk: self }.pk_fall(w, distance)
+    }
+
+    /// PlayerDamageHandler.onAttack：躲闪的前 10 刻不吃不穿甲的伤害。
+    fn dodging(&self) -> bool {
+        self.doing(A::Dodge) && self.doing_tick(A::Dodge) <= 10
+    }
+
+    /// EntityMixin.onIsInWall：藏在方块里不窒息。
+    fn no_suffocate(&self) -> bool {
+        self.doing(A::HideInBlock) || self.hide_exit.is_some() && self.not_doing_tick(A::HideInBlock) < 2
+    }
+
+    /// EntityMixin.onGetEyeHeight：藏在方块里时的眼高。
+    fn eye_height(&self) -> Option<f32> {
+        let (a, b) = self.hide_area?;
+        if !self.doing(A::HideInBlock) {
+            return None;
+        }
+        let area = (b.y - a.y + 1) as f32;
+        let eye = 1.8 * 0.85;
+        Some(if area < eye { eye } else { area + 0.2 })
+    }
+
+    /// BehaviorEnforcer.getEnforcedPosition（藏进、钻出方块）。
+    fn forced_position(&self) -> Option<DVec3> {
+        if self.doing(A::HideInBlock) {
+            let (p, e) = (self.hide_point?, self.hide_enter?);
+            return Some(if self.doing_tick(A::HideInBlock) == 0 { e + (p - e) * 0.75 } else { p });
+        }
+        let (p, e) = self.hide_exit?;
+        let n = self.not_doing_tick(A::HideInBlock);
+        (n <= 1).then(|| if n == 0 { p + (e - p) * 0.65 } else { e })
+    }
+
+    /// Crawl / Slide 的 setForcedPose。
+    fn forced_crawl(&self) -> bool {
+        self.forced_crawl
+    }
+
+    fn tick(&mut self, p: &mut Player, w: &DynBlocks) {
+        self.look_at = p.aim;
+        P { p, pk: self }.parkour_tick(w);
+    }
+
+    fn frame(&mut self, p: &mut Player, pt: f32) {
+        P { p, pk: self }.parkour_frame(pt);
+    }
+
+    fn take_particles(&mut self) -> Vec<Fx> {
+        std::mem::take(&mut self.fx)
+    }
+}
+
+/// 玩家和他的跑酷状态放在一起，原件写在 `Player` 上的那些方法都在这上面。
+struct P<'a> {
+    p: &'a mut Player,
+    pk: &'a mut Parkour,
+}
+
+impl Deref for P<'_> {
+    type Target = Player;
+    fn deref(&self) -> &Player {
+        self.p
+    }
+}
+
+impl DerefMut for P<'_> {
+    fn deref_mut(&mut self) -> &mut Player {
+        self.p
+    }
+}
+
 thread_local!(static BOXES: RefCell<Vec<Aabb>> = const { RefCell::new(Vec::new()) });
 
-impl Player {
+impl P<'_> {
     fn free(&self, w: &impl Blocks, b: &Aabb) -> bool {
         BOXES.with(|v| {
             let mut v = v.borrow_mut();
@@ -652,9 +812,8 @@ impl Player {
         self.pose == Pose::Crawling && !self.in_water()
     }
 
-    /// EntityMixin.onOnGround：起跳以外离开地面后 3 刻内还算站在地上（土狼时间）。
-    pub(super) fn grounded(&self) -> bool {
-        self.on_ground || !self.pk.props.in_air_by_jumping && self.pk.props.actual_not_landing < COYOTE
+    fn grounded(&self) -> bool {
+        self.on_ground || self.pk.on_ground()
     }
 
     fn creative(&self) -> bool {
@@ -1051,8 +1210,8 @@ impl Player {
     // ---------- 接进移动的钩子 ----------
 
     /// KeyRecorder.onClientTick（在 input.tick 之后），以及 isShiftKeyDown 的取消。
-    pub(super) fn pk_record_keys(&mut self) {
-        let k = self.keys;
+    fn pk_record_keys(&mut self) {
+        let (k, h) = (self.keys, self.pk.held);
         let (fwd, back) = (self.key_fwd(), self.key_back());
         let moving = self.any_move_key();
         let dir = self.move_dir();
@@ -1064,14 +1223,14 @@ impl Player {
         r.sneak.record(k.shift);
         r.jump.record(k.jump);
         r.sprint.record(k.sprint);
-        r.crawl.record(k.crawl);
-        r.fast_run.record(k.fast_run);
-        r.dodge.record(k.dodge);
-        r.breakfall.record(k.breakfall);
-        r.wall_jump.record(k.wall_jump);
-        r.quick_turn.record(k.quick_turn);
-        r.flipping.record(k.flip);
-        r.grab.record(k.cling);
+        r.crawl.record(h.crawl);
+        r.fast_run.record(h.fast_run);
+        r.dodge.record(h.dodge);
+        r.breakfall.record(h.breakfall);
+        r.wall_jump.record(h.wall_jump);
+        r.quick_turn.record(h.quick_turn);
+        r.flipping.record(h.flip);
+        r.grab.record(h.cling);
         if moving {
             r.last_dir = Some(dir);
         }
@@ -1081,28 +1240,13 @@ impl Player {
         }
     }
 
-    /// PlayerMixin.onJumpFromGround。
-    pub(super) fn pk_cancel_jump(&self) -> bool {
-        self.pk.marked(self.pk.mark_jump)
-    }
-
-    /// PlayerMixin.onIsStayingOnGroundSurface。
-    pub(super) fn pk_cancel_edge(&self) -> bool {
-        self.pk.marked(self.pk.mark_edge)
-    }
-
-    /// PlayerMixin.onTryToStartFallFlying。
-    pub(super) fn pk_cancel_fall_flying(&self) -> bool {
-        self.pk.marked(self.pk.mark_fall_fly) || self.pk.wj_possible
-    }
-
     /// PlayerJumpHandler.onJump（跳起来之后）。
-    pub(super) fn pk_on_jump(&mut self) {
-        let pk = &mut self.pk;
+    fn pk_on_jump(&mut self) {
+        let pk = &mut *self.pk;
         pk.props.after_jump = 0;
         pk.props.in_air_by_jumping = true;
         // Dive.onJump
-        pk.dive_init_y = self.delta.y;
+        pk.dive_init_y = self.p.delta.y;
         pk.dive_just_jumped = true;
         // Flipping.onJump
         pk.flip_just_jumped = true;
@@ -1121,50 +1265,29 @@ impl Player {
         }
     }
 
-    /// 移动速度属性上加的值：疾跑（FastRun）+0.02，体力耗尽 −0.05。
-    pub(super) fn pk_speed_add(&self) -> f32 {
-        let mut v = 0.0;
-        if self.pk.doing(A::FastRun) {
-            v += FAST_RUN_MODIFIER / 100.0;
-        }
-        if self.pk.stamina.exhausted {
-            v -= 0.05;
-        }
-        v
+    // 下面几个和玩家自己的同名方法一样，但算上跑酷：调进来的时候玩家身上的扩展是空的
+
+    fn on_climbable(&self, w: &impl Blocks) -> bool {
+        self.p.on_climbable(w) || !self.flying && !self.no_physics() && self.pk.climbable(self.p, w)
     }
 
-    /// 游泳速度属性（NeoForge SWIM_SPEED，基础 1）：快速游泳 +modifier/8。
-    pub(super) fn pk_swim_speed(&self) -> f32 {
-        if self.pk.doing(A::FastSwim) { 1.0 + FAST_SWIM_MODIFIER / 8.0 } else { 1.0 }
+    fn movement_speed_attribute(&self) -> f32 {
+        self.p.movement_speed_with(self.pk.speed_add())
     }
 
-    /// LivingEntityMixin.onClimbable：爬杆（单根栅栏、玻璃板、铁栏杆，竖着的细木柱、末地烛）。
-    pub(super) fn pk_on_climbable(&self, w: &impl Blocks) -> bool {
-        if self.pk.doing(A::ClimbUp) || self.pk.doing(A::ChargeJump) || self.pk.charging() {
-            return false;
-        }
-        let pos = self.pos.floor().as_ivec3();
-        let id = self.block_on(w, 1.0e-5);
-        let r = reg();
-        let b = r.block(id);
-        let cls = |p: IVec3, c: &str| Self::loaded(w, p) && r.block(Self::at(w, p)).is(c);
-        let stacked = |c: &str| cls(pos + IVec3::Y, c) || cls(pos - IVec3::Y, c);
-        if b.is("CrossCollisionBlock") {
-            let on = |d: &str| r.is(id, d, "true");
-            let z = on("north") as i32 + on("south") as i32;
-            let x = on("east") as i32 + on("west") as i32;
-            (z + x <= 1 || z == 1 && x == 1) && stacked("CrossCollisionBlock")
-        } else if b.is("RotatedPillarBlock") {
-            !r.state(id).flag(flag::COLLISION_FULL) && stacked("RotatedPillarBlock") && r.is(id, "axis", "y")
-        } else if b.is("EndRodBlock") {
-            !r.state(id).flag(flag::COLLISION_FULL) && matches!(r.get(id, "facing"), Some("up" | "down"))
-        } else {
-            false
+    fn eye_height_target(&self) -> f32 {
+        self.pk.eye_height().unwrap_or_else(|| self.p.eye_height_target())
+    }
+
+    fn jump_from_ground(&mut self, w: &impl Blocks) {
+        if !self.pk.cancel_jump() {
+            self.p.jump_from_ground(w);
+            self.pk_on_jump();
         }
     }
 
     /// PlayerDamageHandler.onFall：受身、从空中钻进干草/树叶。返回伤害倍数，None = 不受伤。
-    pub(crate) fn pk_fall(&mut self, w: &impl Blocks, d: f64) -> Option<f32> {
+    fn pk_fall(&mut self, w: &impl Blocks, d: f64) -> Option<f32> {
         // 客户端那边：ChargeJump.onLand
         if self.pk.props.not_landing > 5 && d < 0.4 {
             let dash = self.pk.not_doing_tick(A::FastRun);
@@ -1199,7 +1322,7 @@ impl Player {
     fn start_breakfall(&mut self, just: bool) {
         let mut sound = false;
         if just {
-            self.sound("parcool.action.breakfall.just", 1.0, 1.0, 0.0);
+            self.sound("parcool:parcool.action.breakfall.just", 1.0, 1.0, 0.0);
             let pos = self.pos + DVec3::new(0.0, self.bb_h() / 2.0, 0.0);
             for _ in 0..12 {
                 let v = DVec3::new(self.vitals.rand() as f64 - 0.5, self.vitals.rand() as f64 - 0.5, self.vitals.rand() as f64 - 0.5) * 0.5;
@@ -1213,54 +1336,16 @@ impl Player {
         if !self.any_move_key() {
             self.pk.consume(creative, (k * COST[A::Tap as usize].0 as f32) as i32);
             if sound {
-                self.sound("parcool.action.breakfall.tap", 1.0, 1.0, 0.0);
+                self.sound("parcool:parcool.action.breakfall.tap", 1.0, 1.0, 0.0);
             }
             self.pk.tap_start = true;
         } else {
             self.pk.consume(creative, (k * COST[A::Roll as usize].0 as f32) as i32);
             if sound {
-                self.sound("parcool.action.breakfall.roll", 1.0, 1.0, 0.0);
+                self.sound("parcool:parcool.action.breakfall.roll", 1.0, 1.0, 0.0);
             }
             self.pk.roll_start = true;
         }
-    }
-
-    /// PlayerDamageHandler.onAttack：躲闪的前 10 刻不吃不穿甲的伤害。
-    pub(crate) fn pk_dodging(&self) -> bool {
-        self.pk.doing(A::Dodge) && self.pk.doing_tick(A::Dodge) <= 10
-    }
-
-    /// EntityMixin.onIsInWall：藏在方块里不窒息。
-    pub(crate) fn pk_no_suffocate(&self) -> bool {
-        self.pk.doing(A::HideInBlock) || self.pk.hide_exit.is_some() && self.pk.not_doing_tick(A::HideInBlock) < 2
-    }
-
-    /// EntityMixin.onGetEyeHeight：藏在方块里时的眼高。
-    pub(super) fn pk_eye_height(&self) -> Option<f32> {
-        let (a, b) = self.pk.hide_area?;
-        if !self.pk.doing(A::HideInBlock) {
-            return None;
-        }
-        let area = (b.y - a.y + 1) as f32;
-        let eye = 1.8 * 0.85;
-        Some(if area < eye { eye } else { area + 0.2 })
-    }
-
-    /// BehaviorEnforcer.getEnforcedPosition（藏进、钻出方块）。
-    pub(super) fn pk_enforced(&self) -> Option<DVec3> {
-        let pk = &self.pk;
-        if pk.doing(A::HideInBlock) {
-            let (p, e) = (pk.hide_point?, pk.hide_enter?);
-            return Some(if pk.doing_tick(A::HideInBlock) == 0 { e + (p - e) * 0.75 } else { p });
-        }
-        let (p, e) = pk.hide_exit?;
-        let n = pk.not_doing_tick(A::HideInBlock);
-        (n <= 1).then(|| if n == 0 { p + (e - p) * 0.65 } else { e })
-    }
-
-    /// 强制趴下（Crawl / Slide 的 setForcedPose）。
-    pub(super) fn pk_forced_crawl(&self) -> bool {
-        self.pk.forced_crawl
     }
 
     fn hide_standby(&self) -> bool {
@@ -1275,7 +1360,7 @@ impl Player {
     // ---------- 每刻 ----------
 
     /// ActionProcessor.onTick（PlayerTickEvent.Post）。
-    pub(super) fn parkour_tick(&mut self, w: &impl Blocks) {
+    fn parkour_tick(&mut self, w: &impl Blocks) {
         self.pk.fx.clear();
         if !self.alive() {
             return;
@@ -1490,7 +1575,7 @@ impl Player {
                     pk.dodge_count = 0;
                 }
             }
-            A::HideInBlock => self.pk.hide_key = self.keys.hide,
+            A::HideInBlock => self.pk.hide_key = self.pk.held.hide,
             A::HorizontalWallRun => {
                 if self.pk.hwall_cool > 0 {
                     self.pk.hwall_cool -= 1;
@@ -1515,9 +1600,10 @@ impl Player {
             && !self.in_water()
             && !self.any_move_key()
             && !self.pk.doing(A::Crawl);
+        let shift = self.keys.shift;
         let pk = &mut self.pk;
         if ok {
-            if self.keys.shift && pk.keys.sneak.prev_up > 5 {
+            if shift && pk.keys.sneak.prev_up > 5 {
                 pk.charge_tick = (pk.charge_tick + 1).min(18);
                 pk.charge_last = pk.charge_tick;
                 pk.charge_not = 0;
@@ -1620,7 +1706,7 @@ impl Player {
                 && pk.cling_facing == Some(Facing::ToWall)
                 && pk.keys.jump.pressed),
             A::ClingToCliff => {
-                if !(self.delta.y < 0.2 && !pk.doing(A::HorizontalWallRun) && self.keys.cling && !self.keys.shift) {
+                if !(self.delta.y < 0.2 && !pk.doing(A::HorizontalWallRun) && self.pk.held.cling && !self.keys.shift) {
                     return None;
                 }
                 let wall = self.grabbable_wall(w)?;
@@ -1701,14 +1787,14 @@ impl Player {
                     && !pk.doing(A::Dive)
                     && !pk.doing(A::ChargeJump)
                     && !pk.doing(A::HideInBlock)
-                    && !self.pk_cancel_jump()
+                    && !self.pk.cancel_jump()
                     && pk.props.not_landing <= 1)
                     .then_some(Start::Flip(back))
             }
             A::HangDown => {
                 let f = (3.0 * nrm(flat(self.look())).dot(self.delta)).clamp(-1.0, 1.0);
                 (self.delta.y.abs() < 0.2
-                    && self.keys.hang
+                    && self.pk.held.hang
                     && !pk.doing(A::JumpFromBar)
                     && !pk.doing(A::ClingToCliff)
                     && self.hangable_bars(w).is_some()
@@ -1728,7 +1814,7 @@ impl Player {
                     run = -run;
                 }
                 (!pk.wj_jump
-                    && self.keys.hwall
+                    && self.pk.held.hwall
                     && !pk.doing(A::Crawl)
                     && !pk.doing(A::Dodge)
                     && !pk.doing(A::Vault)
@@ -1855,7 +1941,7 @@ impl Player {
         if self.hide_standby() {
             base = Some(self.pos.floor().as_ivec3() - IVec3::Y);
             diving = true;
-        } else if self.keys.hide && self.pose == Pose::Crouching && self.doing_nothing() {
+        } else if self.pk.held.hide && self.pose == Pose::Crouching && self.doing_nothing() {
             base = pk.look_at;
         }
         if !diving && self.vitals.hurt_time > 0 {
@@ -1886,14 +1972,14 @@ impl Player {
         let pk = &self.pk;
         match a {
             A::BreakfallReady => {
-                self.keys.breakfall && !pk.stamina.exhausted && !pk.doing(A::Crawl) && !self.in_water() && (!self.grounded() || pk.props.landing < 3)
+                self.pk.held.breakfall && !pk.stamina.exhausted && !pk.doing(A::Crawl) && !self.in_water() && (!self.grounded() || pk.props.landing < 3)
             }
             A::CatLeap => (pk.doing_tick(A::CatLeap) <= 1 || !self.grounded()) && self.gliding == 0 && !self.in_water() && self.lava <= 0.0,
             A::ChargeJump => pk.doing_tick(A::ChargeJump) < 10,
             A::ClimbPoles => false,
             A::ClimbUp => pk.doing_tick(A::ClimbUp) < 2,
             A::ClingToCliff => {
-                self.keys.cling && !pk.doing(A::HorizontalWallRun) && !pk.doing(A::ClimbUp) && self.grabbable_wall(w).is_some()
+                self.pk.held.cling && !pk.doing(A::HorizontalWallRun) && !pk.doing(A::ClimbUp) && self.grabbable_wall(w).is_some()
             }
             A::HideInBlock => {
                 let changed = pk.hide_area.is_some_and(|(a, b)| {
@@ -1904,10 +1990,10 @@ impl Player {
                 }
                 (self.vitals.hurt_time <= 0 || pk.hide_diving && pk.doing_tick(A::HideInBlock) < 10)
                     && self.pose == Pose::Standing
-                    && (pk.doing_tick(A::HideInBlock) < 6 || self.keys.hide || pk.keys.sneak.down > 0)
+                    && (pk.doing_tick(A::HideInBlock) < 6 || self.pk.held.hide || pk.keys.sneak.down > 0)
             }
             A::Crawl => {
-                if self.can_fit(w, Pose::Standing) && !self.keys.crawl {
+                if self.can_fit(w, Pose::Standing) && !self.pk.held.crawl {
                     return false;
                 }
                 !pk.doing(A::Roll)
@@ -1942,14 +2028,14 @@ impl Player {
                     && !self.swimming
                     && !self.keys.shift
                     && ![A::Crawl, A::ClingToCliff, A::HangDown, A::HideInBlock].iter().any(|&x| pk.doing(x))
-                    && self.keys.fast_run
+                    && self.pk.held.fast_run
             }
             A::FastSwim => {
-                self.in_water() && !self.riding && self.gliding == 0 && self.sprinting && self.swimming && !pk.doing(A::FastRun) && self.keys.fast_run
+                self.in_water() && !self.riding && self.gliding == 0 && self.sprinting && self.swimming && !pk.doing(A::FastRun) && self.pk.held.fast_run
             }
             A::Flipping => !self.grounded() || pk.doing_tick(A::Flipping) <= 10,
             A::HangDown => {
-                !pk.stamina.exhausted && self.keys.hang && !pk.doing(A::JumpFromBar) && !pk.doing(A::ClingToCliff) && self.hangable_bars(w).is_some()
+                !pk.stamina.exhausted && self.pk.held.hang && !pk.doing(A::JumpFromBar) && !pk.doing(A::ClingToCliff) && self.hangable_bars(w).is_some()
             }
             A::HorizontalWallRun => {
                 let Some(wall) = self.runnable_wall(w, WIDTH * 0.65f32 as f64) else { return false };
@@ -1964,7 +2050,7 @@ impl Player {
                     && !pk.doing(A::Crawl)
                     && !pk.doing(A::Dodge)
                     && !pk.doing(A::Vault)
-                    && self.keys.hwall
+                    && self.pk.held.hwall
                     && !self.grounded()
             }
             A::JumpFromBar => pk.doing_tick(A::JumpFromBar) < 2,
@@ -1986,7 +2072,7 @@ impl Player {
                     && !pk.doing(A::Dodge)
                     && !self.flying
                     && self.delta.y <= 0.0
-                    && self.keys.wall_slide
+                    && self.pk.held.wall_slide
                     && !pk.stamina.exhausted
                     && !pk.doing(A::Dive)
                     && !pk.doing(A::ClingToCliff)
@@ -2021,7 +2107,7 @@ impl Player {
     fn on_start(&mut self, w: &impl Blocks, a: A, s: Start) {
         match (a, s) {
             (A::CatLeap, Start::CatLeap(dir)) => {
-                self.sound("parcool.action.catleap", 1.0, 1.0, 0.0);
+                self.sound("parcool:parcool.action.catleap", 1.0, 1.0, 0.0);
                 self.pk.cat_cool = 30;
                 // spawnJumpEffect
                 let at = bp(self.pos + DVec3::new(0.0, -0.2, 0.0));
@@ -2039,12 +2125,12 @@ impl Player {
             }
             (A::ChargeJump, _) => {
                 self.pk.charge_cool = 30;
-                self.sound("parcool.action.charge_jump", 1.0, 1.0, 0.0);
+                self.sound("parcool:parcool.action.charge_jump", 1.0, 1.0, 0.0);
                 self.pk.set_anim(Anim::ChargeJump);
             }
             (A::ClimbUp, _) => {
                 self.delta.y = 0.6;
-                self.sound("parcool.action.cling_to_cliff.jump", 1.0, 1.0, 0.0);
+                self.sound("parcool:parcool.action.cling_to_cliff.jump", 1.0, 1.0, 0.0);
                 self.pk.set_anim(Anim::ClimbUp);
             }
             (A::ClingToCliff, Start::Cling(wall)) => {
@@ -2053,7 +2139,7 @@ impl Player {
                 self.pk.cling_wall = Some(wall);
                 self.pk.cling_facing = Some(Facing::ToWall);
                 self.mark(1, a);
-                self.sound("parcool.action.cling_to_cliff.grab", 1.0, 1.0, 0.0);
+                self.sound("parcool:parcool.action.cling_to_cliff.grab", 1.0, 1.0, 0.0);
                 self.pk.set_anim(Anim::ClingToCliff);
             }
             (A::HideInBlock, Start::Hide { stand, diving, area, point, enter, look }) => {
@@ -2081,7 +2167,7 @@ impl Player {
                 if pk.dodge_count < SUCCESSIVE_DODGE_COUNT {
                     pk.dodge_count += 1;
                 }
-                self.sound("parcool.action.dodge", 1.0, 1.0, 0.0);
+                self.sound("parcool:parcool.action.dodge", 1.0, 1.0, 0.0);
                 self.pk.dodge_scool = SUCCESSIVE_DODGE_COOL;
                 if self.grounded() {
                     // VectorUtil.rotateYDegrees(dodgeVec, 相机的 yRot)
@@ -2103,17 +2189,18 @@ impl Player {
                 self.delta = DVec3::ZERO;
                 self.pk.set_anim(Anim::Hang);
                 self.mark(1, a);
-                self.sound("parcool.action.hang_down.grab", 1.0, 1.0, 0.0);
+                self.sound("parcool:parcool.action.hang_down.grab", 1.0, 1.0, 0.0);
             }
             (A::HorizontalWallRun, Start::HWall { right, wall, run }) => {
                 self.pk.hwall_wall = Some(wall);
                 self.pk.hwall_run = Some(run);
-                self.sound("parcool.action.h_wall_run", 1.0, 1.0, 0.0);
+                self.sound("parcool:parcool.action.h_wall_run", 1.0, 1.0, 0.0);
                 self.pk.set_anim(Anim::HorizontalWallRun { right });
             }
             (A::JumpFromBar, _) => {
-                self.delta += nrm(flat(self.look())) * (WIDTH * 0.75f32 as f64);
-                self.sound("parcool.action.hang_down.jump", 1.0, 1.0, 0.0);
+                let look = nrm(flat(self.look()));
+                self.delta += look * (WIDTH * 0.75f32 as f64);
+                self.sound("parcool:parcool.action.hang_down.jump", 1.0, 1.0, 0.0);
                 self.pk.set_anim(Anim::JumpFromBar);
             }
             (A::QuickTurn, Start::QuickTurn(l)) => {
@@ -2135,7 +2222,7 @@ impl Player {
             }
             (A::Slide, Start::Slide(v)) => {
                 self.pk.slide_vec = Some(v);
-                self.sound("parcool.action.slide", 1.0, 1.0, 0.0);
+                self.sound("parcool:parcool.action.slide", 1.0, 1.0, 0.0);
                 self.pk.set_anim(Anim::Sliding);
                 self.mark(0, a);
             }
@@ -2145,7 +2232,7 @@ impl Player {
                 self.mark(0, a);
             }
             (A::Vault, Start::Vault(kind, dir, h)) => {
-                self.sound("parcool.action.vault", 1.0, 1.0, 0.0);
+                self.sound("parcool:parcool.action.vault", 1.0, 1.0, 0.0);
                 self.pk.vault_dir = Some(dir);
                 self.pk.vault_height = h;
                 self.pk.set_anim(match kind {
@@ -2155,17 +2242,17 @@ impl Player {
                 });
             }
             (A::VerticalWallRun, Start::VWall(h, slip, wall)) => {
-                self.sound("parcool.action.v_wall_run", 1.0, 1.0, 0.0);
+                self.sound("parcool:parcool.action.v_wall_run", 1.0, 1.0, 0.0);
                 self.delta = DVec3::new(self.delta.x, (if slip <= 0.8 { 0.32 } else { 0.16 }) * h.sqrt(), self.delta.z);
                 // 原版这里接着调 onStartInOtherClient，又响一次
                 self.pk.vwall_wall = Some(wall);
-                self.sound("parcool.action.v_wall_run", 1.0, 1.0, 0.0);
+                self.sound("parcool:parcool.action.v_wall_run", 1.0, 1.0, 0.0);
                 self.pk.set_anim(Anim::VerticalWallRun);
             }
             (A::WallJump, Start::WallJump(jd, wall, kind)) => {
                 self.pk.wj_jump = true;
                 self.fall_distance = 0.0;
-                self.sound("parcool.action.wall_jump", 1.0, 1.0, 0.0);
+                self.sound("parcool:parcool.action.wall_jump", 1.0, 1.0, 0.0);
                 let jm = jd * 0.59;
                 let h = self.bb_h();
                 let at = IVec3::new((self.pos.x + wall.x).floor() as i32, (self.pos.y + h * 0.25).floor() as i32, (self.pos.z + wall.z).floor() as i32);
@@ -2439,7 +2526,7 @@ impl Player {
                     if Self::loaded(w, at) {
                         let slip = Self::friction_at(w, at);
                         if slip <= 0.8 {
-                            let scale = 0.2 * (self.movement_speed_attribute() / super::WALKING_SPEED) as f64;
+                            let scale = 0.2 * (self.movement_speed_attribute() / modapi::player::WALKING_SPEED) as f64;
                             let t = self.pk.doing_tick(A::HorizontalWallRun) as f64 / WALL_RUN_TICKS as f64;
                             self.delta = DVec3::new(run.x * scale, self.delta.y * (slip as f64 - 0.1) * t, run.z * scale);
                         }
@@ -2528,7 +2615,7 @@ impl Player {
                     self.pk.ws_dcool = 1;
                     let cool = self.vitals.cooldown;
                     self.vitals.cooldown = 0;
-                    self.harm(w, crate::vitals::Cause::WallSlide, 0.3);
+                    self.harm(w, modapi::Cause::WallSlide, 0.3);
                     self.vitals.cooldown = cool;
                 } else {
                     self.pk.ws_dcool -= 1;
@@ -2608,7 +2695,7 @@ impl Player {
 }
 
 /// 没乘潜行系数的 Input.getMoveVector（HorizontalWallRun 用）。
-fn impulses_raw(p: &Player) -> (f32, f32) {
+fn impulses_raw(p: &P) -> (f32, f32) {
     p.impulses()
 }
 
@@ -2648,12 +2735,27 @@ impl SignumNz for f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::player::{Keys, Options};
+    use modapi::STONE;
+    use modapi::client::{KEY_UNBOUND, KeyMapping};
+    use modapi::player::{ExtSlot, Keys, Options};
+    use std::sync::Arc;
+
+    // 按键在 `Bound` 里的位置
+    const FAST_RUN: usize = 3;
+    const DODGE: usize = 6;
+
+    fn pk(p: &Player) -> &Parkour {
+        p.ext.get().unwrap()
+    }
+
+    fn key(p: &Player, i: usize) -> KeyMapping {
+        pk(p).bound.as_ref().unwrap()[i].clone()
+    }
 
     struct Floor;
     impl Blocks for Floor {
         fn block(&self, _: i32, y: i32, _: i32) -> BlockId {
-            if y < 64 { world::STONE } else { AIR }
+            if y < 64 { STONE } else { AIR }
         }
         fn column_loaded(&self, _: i32, _: i32) -> bool {
             true
@@ -2662,6 +2764,8 @@ mod tests {
 
     fn rested() -> Player {
         let mut p = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+        let keys = std::array::from_fn(|i| KeyMapping::new(&i.to_string(), KEY_UNBOUND, "parcool:parcool"));
+        p.ext = ExtSlot(Some(Box::new(Parkour::new(Some(Arc::new(keys))))));
         for _ in 0..150 {
             p.tick(&Floor, Keys::default(), &Options::default());
         }
@@ -2671,32 +2775,38 @@ mod tests {
     #[test]
     fn stamina_recovers_on_ground() {
         let p = rested();
-        assert_eq!(p.pk.stamina.value, STAMINA_MAX);
-        assert!(!p.pk.exhausted());
+        assert_eq!(pk(&p).stamina.value, STAMINA_MAX);
+        assert!(!pk(&p).exhausted());
     }
 
     #[test]
     fn dodge_left_pushes_sideways_and_costs_stamina() {
         let mut p = rested();
         p.y_rot = 0.0; // 朝 +z，左边是 +x
-        p.tick(&Floor, Keys { left: true, dodge: true, ..Default::default() }, &Options::default());
-        assert!(p.pk.doing(A::Dodge));
+        let dodge = key(&p, DODGE);
+        dodge.press();
+        p.tick(&Floor, Keys { left: true, ..Default::default() }, &Options::default());
+        dodge.release();
+        assert!(pk(&p).doing(A::Dodge));
         // 动作在这一刻末尾开始，下一刻才挪
         p.tick(&Floor, Keys::default(), &Options::default());
         assert!(p.pos.x - 0.5 > 0.3, "{:?}", p.pos);
-        assert_eq!(p.pk.stamina.value, STAMINA_MAX - 80);
-        assert!(matches!(p.pk.animator().map(|a| a.kind), Some(Anim::Dodge(Dir4::Left))));
+        assert_eq!(pk(&p).stamina.value, STAMINA_MAX - 80);
+        assert!(matches!(pk(&p).animator().map(|a| a.kind), Some(Anim::Dodge(Dir4::Left))));
     }
 
     #[test]
     fn fast_run_is_faster_than_sprint() {
         let run = |fast: bool| {
             let mut p = rested();
-            let k = Keys { forward: true, sprint: true, fast_run: fast, ..Default::default() };
+            if fast {
+                key(&p, FAST_RUN).press();
+            }
+            let k = Keys { forward: true, sprint: true, ..Default::default() };
             for _ in 0..40 {
                 p.tick(&Floor, k, &Options::default());
             }
-            ((p.pos - p.old_pos).length(), p.pk.doing(A::FastRun))
+            ((p.pos - p.old_pos).length(), pk(&p).doing(A::FastRun))
         };
         let (slow, a) = (run(false), run(true));
         assert!(!slow.1 && a.1);

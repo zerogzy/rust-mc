@@ -755,7 +755,7 @@ impl Player {
     }
 
     /// 同 [`Self::hurt_in`]，世界是碰撞用的那种（只有方块）。
-    pub(crate) fn harm(&mut self, w: &impl Blocks, cause: Cause, damage: f32) -> bool {
+    pub fn harm(&mut self, w: &impl Blocks, cause: Cause, damage: f32) -> bool {
         self.hurt_in(&|p: IVec3| w.block(p.x, p.y, p.z), cause, damage)
     }
 
@@ -799,9 +799,9 @@ impl Player {
             }
             return false;
         }
-        // ParCool 躲闪的无敌帧：不穿甲的伤害躲得掉（PlayerDamageHandler.onAttack）
+        // 扩展说躲着：不穿甲的伤害躲得掉
         let bypass = cause.bypasses_armor();
-        if !bypass && self.pk_dodging() {
+        if !bypass && self.ask_ext(false, |e| e.dodging()) {
             return false;
         }
         let original = damage;
@@ -900,8 +900,8 @@ impl Player {
         if self.may_fly() || wet || !self.alive() {
             return;
         }
-        // ParCool：受身、钻进干草/树叶（LivingFallEvent）
-        let Some(m) = self.pk_fall(w, d) else { return };
+        // LivingFallEvent
+        let Some(m) = self.with_ext(Some(1.0), |e, p| e.fall(p, &crate::player::ext::DynBlocks(w), d)) else { return };
         let spike = b.name == "pointed_dripstone" && reg().is(id, "vertical_direction", "up") && reg().is(id, "thickness", "tip");
         let (d, k, cause) = match b.name {
             "hay_block" | "honey_block" => (d, 0.2, Cause::Fall),
@@ -1004,7 +1004,7 @@ impl Player {
 
     /// Entity.isInWall：眼睛周围的小方块和会窒息的方块撞上了。
     fn in_wall(&self, w: &impl Blocks) -> bool {
-        if self.pk_no_suffocate() {
+        if self.ask_ext(false, |e| e.no_suffocate()) {
             return false;
         }
         let c = DVec3::new(self.pos.x, self.pos.y + self.eye_height_target() as f64, self.pos.z);

@@ -16,6 +16,7 @@
 //! 矩阵都是 [`Mat4`]，坐标相对相机（原点在相机，朝向是世界的朝向；画手事件里是手的相机空间，见 [`RenderHand::pose`]）。
 
 use super::LocalPlayer;
+use super::animation::{AnimationSlot, PlayerAnimation};
 use crate::{Attachments, BlockId, Hooks, Registrar, Stack};
 
 pub use glam::{Mat4, Quat, Vec3};
@@ -159,9 +160,15 @@ pub struct RenderContent {
     render_hand: Vec<RenderHandHandler>,
     layers: Vec<(String, PlayerLayer)>,
     setup_anim: Vec<SetupAnimHandler>,
+    animation: AnimationSlot,
 }
 
 impl RenderContent {
+    /// 登记的玩家模型动作。
+    pub fn animation(&self) -> Option<&dyn PlayerAnimation> {
+        self.animation.get()
+    }
+
     /// 事件总线里的世界渲染内容；没有模组注册过时给一份共用的空的。
     pub fn of(hooks: &Hooks) -> &RenderContent {
         static EMPTY: std::sync::LazyLock<RenderContent> = std::sync::LazyLock::new(RenderContent::default);
@@ -231,6 +238,8 @@ pub trait RenderRegistrar {
     fn register_player_layer(&mut self, id: &str, layer: impl for<'a> Fn(&mut dyn WorldGraphics, &LayerCtx<'a>) + Send + Sync + 'static);
     /// 玩家模型的姿势算完以后（Mixin 注入点 `HumanoidModel#setupAnim` 末尾的手工移植）。
     fn on_humanoid_setup_anim(&mut self, f: impl for<'a> Fn(&mut HumanoidPose, &HumanoidRenderState<'a>) + Send + Sync + 'static);
+    /// 换玩家模型的动作（本项目自己的口子，见 [`super::animation`]）；登记两次时启动失败。
+    fn register_player_animation(&mut self, a: impl PlayerAnimation + 'static);
 }
 
 impl RenderRegistrar for Registrar<'_> {
@@ -247,6 +256,13 @@ impl RenderRegistrar for Registrar<'_> {
 
     fn on_humanoid_setup_anim(&mut self, f: impl for<'a> Fn(&mut HumanoidPose, &HumanoidRenderState<'a>) + Send + Sync + 'static) {
         self.ext::<RenderContent>().setup_anim.push(Box::new(f));
+    }
+
+    fn register_player_animation(&mut self, a: impl PlayerAnimation + 'static) {
+        let m = self.mod_id();
+        if let Err(e) = self.ext::<RenderContent>().animation.register(m, Box::new(a)) {
+            self.error(e);
+        }
     }
 }
 

@@ -220,9 +220,6 @@ impl Gui {
             let own: HashMap<String, String> = serde_json::from_str(t).expect("自带的文字坏了");
             lang.extend(own);
         }
-        // ParCool 的死亡消息（摩擦烧伤）
-        let wall = if code.starts_with("zh") { "%1$s 无法承受因摩擦产生热量所带来的烧伤" } else { "%1$s couldn't bear the burns caused by the frictional heat." };
-        lang.insert("death.attack.parcool.wall_slide".into(), wall.into());
         self.lang = Arc::new(lang);
         if let Some(j) = &mut self.jei {
             j.forget_names();
@@ -316,7 +313,6 @@ impl Gui {
         let img = img.or_else(|| name.strip_prefix("curios/").and_then(crate::curio::png));
         let img = img.or_else(|| name.strip_prefix("map/").and_then(crate::map::picture));
         let img = img.or_else(|| name.strip_prefix("effortless/").and_then(crate::effortless::draw::png));
-        let img = img.or_else(|| (name == "parcool/stamina_bar").then(|| assets::decode_png(include_bytes!("../../data/parcool/stamina_bar.png")).ok()).flatten());
         let img = img.or_else(|| name.strip_prefix("guns/").and_then(|_| assets::decode_png(assets::extra(&format!("{name}.png"))?).ok()));
         let img = img.or_else(|| self.index.as_ref().and_then(|i| i.texture(name)));
         let img = img.or_else(|| self.jar.as_mut().and_then(|j| j.texture(name).ok()));

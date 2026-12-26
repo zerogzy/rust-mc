@@ -60,7 +60,7 @@ impl Sounds {
     pub fn without_device(index: Option<assets::AssetIndex>) -> Self {
         let mut events = HashMap::new();
         let own = index.as_ref().and_then(|i| i.read("minecraft/sounds.json"));
-        for b in [own.as_deref(), assets::extra("farm_sounds.json"), assets::extra("gun_sounds.json"), assets::extra("furniture_sounds.json"), assets::extra("warborn_sounds.json"), assets::extra("food_sounds.json"), assets::extra("tech_sounds.json"), Some(include_bytes!("../data/parcool/sounds.json"))].into_iter().flatten() {
+        for b in [own.as_deref(), assets::extra("farm_sounds.json"), assets::extra("gun_sounds.json"), assets::extra("furniture_sounds.json"), assets::extra("warborn_sounds.json"), assets::extra("food_sounds.json"), assets::extra("tech_sounds.json")].into_iter().flatten() {
             let v = serde_json::from_slice::<Value>(b).unwrap_or_default();
             for (k, ev) in v.as_object().into_iter().flatten() {
                 let mut list = Vec::new();
@@ -212,7 +212,7 @@ impl Sounds {
         let file = format!("sounds/{n}.ogg");
         let bytes = match audio::read_mod_sound(modjar::get(), n) {
             Some(b) => Some(b),
-            None => parcool_clip(n).or_else(|| assets::extra(&file)).map(|b| b.to_vec()).or_else(|| self.index.as_ref().and_then(|i| i.read(&format!("minecraft/{file}")))),
+            None => assets::extra(&file).map(|b| b.to_vec()).or_else(|| self.index.as_ref().and_then(|i| i.read(&format!("minecraft/{file}")))),
         };
         let c = bytes
             .and_then(|b| audio::decode_ogg(b).ok())
@@ -267,17 +267,3 @@ impl Sounds {
     }
 }
 
-/// ParCool 的声音（随程序带，LGPL-3.0，见 data/parcool/LICENSE.txt）。
-fn parcool_clip(name: &str) -> Option<&'static [u8]> {
-    Some(match name.strip_prefix("parcool:")? {
-        "grabbing" => include_bytes!("../data/parcool/sounds/grabbing.ogg"),
-        "jumping" => include_bytes!("../data/parcool/sounds/jumping.ogg"),
-        "landing" => include_bytes!("../data/parcool/sounds/landing.ogg"),
-        "roll_and_dodge" => include_bytes!("../data/parcool/sounds/roll_and_dodge.ogg"),
-        "sliding_1" => include_bytes!("../data/parcool/sounds/sliding_1.ogg"),
-        "sliding_2" => include_bytes!("../data/parcool/sounds/sliding_2.ogg"),
-        "sliding_3" => include_bytes!("../data/parcool/sounds/sliding_3.ogg"),
-        "wallrun_and_running" => include_bytes!("../data/parcool/sounds/wallrun_and_running.ogg"),
-        _ => return None,
-    })
-}

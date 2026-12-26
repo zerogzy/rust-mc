@@ -12,7 +12,7 @@
 
 ### D2 模型动作 `PlayerAnimation`
 
-`RenderRegistrar::register_player_animation`，最多一个：`pre`（返回真 = 不跑原版的 setupAnim）、`post`、`rotate_pre`（返回真 = 换掉原版的 setupRotations）、`rotate_post`、`camera`（第一人称的俯仰、翻滚）、`detached`（藏在方块里时强制第三人称）。参数是玩家、部分刻和六个部位的姿势。
+`RenderRegistrar::register_player_animation`，最多一个：`pre`（返回真 = 不跑原版的 setupAnim）、`post`、`rotate`（拿到原版 setupRotations 算好的矩阵，返回要用的：原样返回 = 不改，另给一个 = 换掉，乘上去 = 接在后面）、`camera`（第一人称的俯仰、翻滚）、`detached`（藏在方块里时强制第三人称）。参数是玩家、部分刻和六个部位的姿势。
 
 ### D3 粒子和声音
 

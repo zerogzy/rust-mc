@@ -61,8 +61,8 @@ pub enum Show {
     Flushed { pos: DVec3, stack: Stack },
     /// 蹦床：起跳的一大圈（high），落地弹起来的一小圈。
     Bounce { pos: DVec3, high: bool },
-    /// 跑酷动作的粒子。
-    Parkour(sim::player::parkour::Fx),
+    /// 玩家扩展要冒的粒子。
+    Ext(sim::player::ext::ExtParticle),
 }
 
 fn center(p: IVec3) -> DVec3 {
@@ -191,7 +191,9 @@ impl Game {
         out.extend(std::mem::take(&mut p.puffs).into_iter().map(|(name, pos, dist, count)| Show::LevelParticles { particle: Particle::Named(name), pos, dist, count }));
         let at = p.pos;
         out.extend(std::mem::take(&mut p.sounds).into_iter().map(|(sound, volume, pitch, spread)| Show::Sound { sound, source: Source::Players, pos: at, volume, pitch, spread }));
-        out.extend(std::mem::take(&mut p.pk.fx).into_iter().map(Show::Parkour));
+        if let Some(e) = &mut p.ext.0 {
+            out.extend(e.take_particles().into_iter().map(Show::Ext));
+        }
         out
     }
 }
