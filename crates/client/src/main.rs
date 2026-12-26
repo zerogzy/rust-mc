@@ -167,6 +167,8 @@ mod scenario_mousetweaks_config;
 #[cfg(test)]
 mod scenario_mod_commands;
 #[cfg(test)]
+mod scenario_chat_commands;
+#[cfg(test)]
 mod scenario_carryon_command;
 #[cfg(test)]
 mod scenario_commands_terrain_save;
@@ -1568,6 +1570,7 @@ impl App {
             || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
+            && self.modes_shot_ready()
             && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(self.commands_terrain_shot()) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
         {
             self.shot_asked = true;

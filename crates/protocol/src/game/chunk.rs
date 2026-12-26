@@ -1,12 +1,15 @@
 //! 区块和光照。
 
+use std::any::Any;
+use std::sync::{Arc, OnceLock};
+
 use net::Bytes;
 
 use super::AddGamePacket;
-use super::testing::{Sample, s2c};
+use super::testing::{Sample, c2s, s2c};
 use super::types::*;
 use crate::codec::{StreamCodec, of};
-use crate::info::{PacketChannel, PacketSpec, ProtocolInfoBuilder};
+use crate::info::{AnyPacket, PacketChannel, PacketSpec, ProtocolInfoBuilder};
 
 const CHUNK: PacketSpec = PacketSpec::on(PacketChannel::Chunk);
 
@@ -150,6 +153,111 @@ game_packet! {
     }
 }
 
+/// 整列的内容：手里现成的，或者收到的字节。克隆的共用一份，字节只编一次（openspec 变更 chunk-wire，design.md D5）。
+#[derive(Clone)]
+pub struct ChunkBody(Arc<Body>);
+
+struct Body {
+    /// 现成的对象，和怎么编成字节。
+    local: Option<(AnyPacket, fn(&(dyn Any + Send + Sync)) -> Vec<u8>)>,
+    bytes: OnceLock<Bytes>,
+}
+
+impl ChunkBody {
+    /// 现成的对象。`encode` 编出来的要已经压过；走内存连接时用不着它。
+    pub fn local(value: AnyPacket, encode: fn(&(dyn Any + Send + Sync)) -> Vec<u8>) -> ChunkBody {
+        ChunkBody(Arc::new(Body { local: Some((value, encode)), bytes: OnceLock::new() }))
+    }
+
+    pub fn received(bytes: Bytes) -> ChunkBody {
+        ChunkBody(Arc::new(Body { local: None, bytes: OnceLock::from(bytes) }))
+    }
+
+    /// 对面是同一个进程时，直接拿它的对象。
+    pub fn value<T: Any + Send + Sync>(&self) -> Option<Arc<T>> {
+        self.0.local.as_ref()?.0.clone().downcast().ok()
+    }
+
+    /// 压过的字节。第一次要的时候编。
+    pub fn bytes(&self) -> &Bytes {
+        self.0.bytes.get_or_init(|| {
+            let (value, encode) = self.0.local.as_ref().expect("没有对象的一定有字节");
+            Bytes::from(encode(&**value))
+        })
+    }
+
+    /// 字节编好了没有。
+    pub fn is_encoded(&self) -> bool {
+        self.0.bytes.get().is_some()
+    }
+}
+
+impl std::fmt::Debug for ChunkBody {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "ChunkBody({:?} 字节)", self.0.bytes.get().map(|b| b.len()))
+    }
+}
+
+/// 同一份，或者字节一样。
+impl PartialEq for ChunkBody {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || self.bytes() == other.bytes()
+    }
+}
+
+fn chunk_body() -> impl StreamCodec<Value = ChunkBody> {
+    of(
+        |o, v: &ChunkBody| bytes(MAX_CHUNK_BUFFER).encode(o, v.bytes()),
+        |i| Ok(ChunkBody::received(bytes(MAX_CHUNK_BUFFER).decode(i)?)),
+    )
+}
+
+/// 还没编的一列大约多少字节：主世界平均十几 KB。
+const TYPICAL_CHUNK: usize = 16 << 10;
+
+game_packet! {
+    /// 一整列的方块和群系。原版没有这个包：它的那个带光照，这里客户端自己算光照。
+    "rust_mc:level_chunk" ClientboundLevelChunk {
+        x: i32 = INT,
+        z: i32 = INT,
+        body: ChunkBody = chunk_body(),
+    }
+    size(p) { 16 + p.body.0.bytes.get().map_or(TYPICAL_CHUNK, |b| b.len()) }
+}
+
+fn sequence() -> impl StreamCodec<Value = u64> {
+    of(
+        |o, v: &u64| {
+            o.write_var_long(*v as i64);
+            Ok(())
+        },
+        |i| Ok(i.read_var_long()? as u64),
+    )
+}
+
+game_packet! {
+    /// 一批整列的开头。
+    "minecraft:chunk_batch_start" ClientboundChunkBatchStart {
+        /// 原版没有：这一批里的列已经含着发给这个玩家的前几条方块改动（`block_update` 和 `section_blocks_update`）。
+        /// 改动走另一条通道，客户端靠它分得清哪个新。
+        seq: u64 = sequence(),
+    }
+}
+
+game_packet! {
+    /// 一批整列发完了，里面有几列。
+    "minecraft:chunk_batch_finished" ClientboundChunkBatchFinished {
+        batch_size: i32 = VAR_INT,
+    }
+}
+
+game_packet! {
+    /// 客户端收完了一批，报上每刻吃得下几列。
+    "minecraft:chunk_batch_received" ServerboundChunkBatchReceived {
+        desired_chunks_per_tick: f32 = FLOAT,
+    }
+}
+
 game_packet! {
     /// 这个区块不用留了。
     "minecraft:forget_level_chunk" ClientboundForgetLevelChunk {
@@ -173,13 +281,16 @@ game_packet! {
 
 pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
     b.add::<ClientboundLevelChunkWithLight>(CHUNK.compress())
+        .add::<ClientboundLevelChunk>(CHUNK.precompressed())
+        .add::<ClientboundChunkBatchStart>(CHUNK)
+        .add::<ClientboundChunkBatchFinished>(CHUNK)
         .add::<ClientboundForgetLevelChunk>(CHUNK)
         .add::<ClientboundSetChunkCacheCenter>(CHUNK)
         .add::<ClientboundSetChunkCacheRadius>(CHUNK)
 }
 
 pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
-    b
+    b.add::<ServerboundChunkBatchReceived>(CHUNK)
 }
 
 pub(super) fn samples() -> Vec<Sample> {
@@ -206,6 +317,10 @@ pub(super) fn samples() -> Vec<Sample> {
             },
         }),
         s2c(ClientboundLevelChunkWithLight { x: 0, z: 0, chunk_data: Default::default(), light_data: Default::default() }),
+        s2c(ClientboundLevelChunk { x: -3, z: 1_875_000, body: ChunkBody::received(Bytes::from_static(b"\x05\x00\x00\x00chunk")) }),
+        s2c(ClientboundChunkBatchStart { seq: 1 << 40 }),
+        s2c(ClientboundChunkBatchFinished { batch_size: 9 }),
+        c2s(ServerboundChunkBatchReceived { desired_chunks_per_tick: 3.5 }),
         s2c(ClientboundForgetLevelChunk { pos: [-1, 2] }),
         s2c(ClientboundSetChunkCacheCenter { x: -100, z: 100 }),
         s2c(ClientboundSetChunkCacheRadius { radius: 12 }),

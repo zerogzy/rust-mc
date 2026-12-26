@@ -1,7 +1,7 @@
 //! 场景测试：原版命令接到客户端上（openspec 变更 vanilla-commands）：`specs/commands-core/spec.md` 的「聊天栏执行原版命令」
 //! 「命令数据随存档保存」，`specs/commands-functions/spec.md` 的「载入和每刻」里要客户端的一个场景。
 //! 还有 openspec 变更 commands-entity-data 的 `specs/commands-entities/spec.md`「展示实体的画面」，和命令经客户端宿主改掉落物。
-//! 命令本身的场景在 `crates/sim/tests/scenario_commands_*.rs`。
+//! 命令本身的场景在 `crates/sim/tests/scenario/commands_*.rs`。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
 //!
@@ -410,7 +410,7 @@ fn spectator_does_not_click_interaction() {
 
 // commands-entities / 掉落物和命令实体 / 召唤和选中掉落物
 //
-// 引擎里的部分在 `crates/sim/tests/scenario_commands_entities.rs`；这里测命令真的改到游戏的掉落物。
+// 引擎里的部分在 `crates/sim/tests/scenario/commands_entities.rs`；这里测命令真的改到游戏的掉落物。
 #[test]
 fn commands_reach_real_drops() {
     let (mut c, mut w) = (controller(&[]), Flat::default());

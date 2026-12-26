@@ -75,7 +75,7 @@ fn init(r: &mut Registrar) {
     r.resources_from_jar("1.0");
 }
 
-/// 装上 `rmc_test_a`、`rmc_test_b`、`rmc_test_g` 的注册表（一个进程只装一次，再调什么也不做）。每个测试先调它。
+/// 装上带 `rmc_test_g` 的注册表（[`crate::OWN_MODS`]；一个进程只装一次，再调什么也不做）。每个测试先调它。
 pub fn install() {
     crate::install_test_mods_with(&[&MOD]);
 }
@@ -84,7 +84,7 @@ pub fn install() {
 pub fn build(jars: &modjar::Jars) -> Built {
     install();
     let rules = crate::RulesDir::new();
-    build_all_in(&[&crate::TEST_A, &crate::TEST_B, &MOD], &Env { rules_dir: rules.path().to_path_buf() }, jars).unwrap_or_else(|e| panic!("启动应成功，结果失败：{e}"))
+    build_all_in(&crate::OWN_MODS, &Env { rules_dir: rules.path().to_path_buf() }, jars).unwrap_or_else(|e| panic!("启动应成功，结果失败：{e}"))
 }
 
 /// 现场拼的 `rmc_test_g` 的 jar，在系统临时目录的 `rmc-test-<进程号>-<序号>-pack` 里，丢掉时删掉。

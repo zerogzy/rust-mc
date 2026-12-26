@@ -2,7 +2,7 @@
 //! `TitleCommand`、`PlaySoundCommand`、`ParticleCommand`。
 
 use super::Res;
-use crate::commands::args::{Message, Ty};
+use crate::commands::args::Ty;
 use crate::commands::entity::EntityId;
 use crate::commands::exec::{Ctx, Tally, Who};
 use crate::commands::source::Source;
@@ -47,22 +47,8 @@ fn tell(c: &mut Ctx, s: &Source, keys: [&'static str; 2], args: impl Fn(&str) ->
     tally.send(c, s, None, keys, |who, _| args(who))
 }
 
-/// 消息里的选择器换成名字（`MessageArgument.Message.resolveComponent`）。
-pub fn message_text(c: &mut Ctx, s: &Source, m: &Message) -> Res<String> {
-    let mut text = String::new();
-    let mut from = 0;
-    for (start, end, sel) in &m.parts {
-        text.extend(&m.text[from..*start]);
-        let names: Vec<String> = c.find(s, sel)?.into_iter().map(|e| c.name(e)).collect();
-        text.push_str(&names.join(", "));
-        from = *end;
-    }
-    text.extend(&m.text[from..]);
-    Ok(text)
-}
-
 fn say(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    let text = message_text(c, s, a.message("message")?)?;
+    let text = c.message_text(s, a.message("message")?)?;
     let who = s.name(c.cmds, c.host);
     let line = c.host.translate("chat.type.announcement", &[who, text]);
     c.host.message(line, None);

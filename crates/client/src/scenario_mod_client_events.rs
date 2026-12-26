@@ -1,5 +1,5 @@
 //! 场景测试：能力 `mod-client-events` 里界面的打开关闭、初始化、画图、按键、鼠标事件（openspec 变更 mod-client-events，design.md D3～D5）。
-//! 处理器先后和取消的场景在 `crates/modapi/tests/scenario_mod_client_events.rs`；测试台是 `ui_stage.rs`，每个输入走真实流程。
+//! 处理器先后和取消的场景在 `crates/modapi/tests/scenario/mod_client_events.rs`；测试台是 `ui_stage.rs`，每个输入走真实流程。
 //! 每个测试用自己的模组和自己的 static 记录（测试并行跑）。
 
 use crate::gui::screen::{Screen as Container, SlotRef};
