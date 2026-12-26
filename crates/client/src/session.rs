@@ -144,6 +144,8 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         if let Some(v) = &w.game_rules {
             sim::gamerules::restore(&mut camera.game.lv, v);
         }
+        camera.game.lv.border = sim::border::Border::restore(w.border.as_ref());
+        camera.game.lv.forceloads = w.forceloads.iter().copied().collect();
     }
     // 新世界现找世界出生点，进过的用存下来的
     camera.game.world_spawn = match &saved {
@@ -241,6 +243,8 @@ pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, cam
     // 和没有这一项读出来的一样时不写，旧存档读进来再存不变
     let plain = sim::gamerules::is_default(&camera.game.lv, camera.game.player.mode);
     data.game_rules = (!plain).then(|| sim::gamerules::save(&camera.game.lv));
+    data.border = camera.game.lv.border.save();
+    data.forceloads = camera.game.lv.forceloads.iter().copied().collect();
     data.commands = Some(crate::vanilla_commands::save(camera));
     // 和“没有这一项”读出来的一样时不写（见 `WorldData::allows_commands`）
     let on = camera.game.allow_commands;

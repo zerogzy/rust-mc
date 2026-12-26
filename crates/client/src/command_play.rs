@@ -7,6 +7,8 @@
 //!   反馈都在聊天栏里；最后留着没发出去的 `/datapack `，看得到补全。
 //! - `ftb`（openspec 变更 ftb-essentials-mod 第 4 组，要带 `--mods ftbessentials`）：`sethome`、走开、`home`、`back`、
 //!   受伤以后 `heal`、`open crafting`、`kit` 建和看；最后留着 `/kit ` 的补全。
+//! - `world`（openspec 变更 commands-world 第 3 组）：`clone` 带着箱子里的东西，`forceload`，`spreadplayers` 散开四头牛。
+//! - `border`（同上）：`worldborder set` 以后走到墙跟前停住；最后墙在慢慢变大（绿色），屏幕四周发红。
 //! - `options`、`options-rules`、`options-lock`（openspec 变更 world-options 第 3 组）：暂停菜单点进「世界选项」，打开"允许命令"、
 //!   换个人模式和难度，应用；再停在这一页、游戏规则页（改一条、写错一条）、锁难度的弹窗。
 //!
@@ -40,6 +42,8 @@ enum What {
     Rules,
     Chat,
     Ftb,
+    World,
+    Border,
     Options,
     OptionsRules,
     OptionsLock,
@@ -61,11 +65,13 @@ impl App {
             "rules" => What::Rules,
             "chat" => What::Chat,
             "ftb" => What::Ftb,
+            "world" => What::World,
+            "border" => What::Border,
             "options" => What::Options,
             "options-rules" => What::OptionsRules,
             "options-lock" => What::OptionsLock,
             _ => {
-                eprintln!("命令试玩：不认得 {name}（只有 rules、chat、ftb、options、options-rules、options-lock）");
+                eprintln!("命令试玩：不认得 {name}（只有 rules、chat、ftb、world、border、options、options-rules、options-lock）");
                 What::Bad
             }
         };
@@ -92,6 +98,8 @@ impl App {
                     What::Rules => self.play_rules(&mut p),
                     What::Chat => self.play_chat(&mut p),
                     What::Ftb => self.play_ftb(&mut p),
+                    What::World => self.play_world(&mut p),
+                    What::Border => self.play_border(&mut p),
                     What::Bad => self.command_play_finish(&mut p),
                     // 菜单开着不走刻，在 `command_play_options` 里按帧走
                     What::Options | What::OptionsRules | What::OptionsLock => {}
@@ -263,6 +271,82 @@ impl App {
                 self.type_command("kit ", false);
             }
             10 => self.command_play_finish(p),
+            _ => {}
+        }
+    }
+
+    fn block_name(&self, p: IVec3) -> &'static str {
+        let id = sim::Blocks::block(&crate::WorldView(&self.streamer), p.x, p.y, p.z);
+        world::blocks::reg().block(id).name
+    }
+
+    fn play_world(&mut self, p: &mut Play) {
+        let chest = IVec3::new(4, 65, 9);
+        let copy = chest - IVec3::X * 8;
+        let diamonds = |app: &Self, at: IVec3| app.camera.game.lv.entities.get(&at).and_then(|e| e.items.first().copied().flatten()).map_or(0, |s| s.count);
+        match p.step {
+            0 => self.type_command("fill 3 64 8 5 64 10 stone_bricks", true),
+            1 => self.type_command("setblock 4 65 9 chest{Items:[{Slot:0b,id:\"minecraft:diamond\",count:3}]}", true),
+            2 => self.type_command("setblock 3 65 9 torch", true),
+            3 => {
+                p.check(diamonds(self, chest) == 3, "箱子里有 3 个钻石");
+                self.type_command("clone 3 64 8 5 65 10 -5 64 8", true);
+            }
+            4 => {
+                p.check(self.said(1).iter().any(|l| l.contains("18")), "clone 说复制了 18 格");
+                p.check(self.block_name(copy) == "chest" && diamonds(self, copy) == 3, "箱子连里面的 3 个钻石一起过来了");
+                p.check(self.block_name(copy - IVec3::X) == "torch" && self.camera.game.drops.list.is_empty(), "火把也过来了，没有东西掉下来");
+                self.type_command("forceload add 1000 1000", true);
+            }
+            5 => {
+                p.check(self.camera.game.lv.forceloads.contains(&(62, 62)), "forceload 记下了区块 62, 62");
+                for x in 0..4 {
+                    self.camera.game.mobs.spawn(sim::mob::Kind::Cow, DVec3::new(x as f64 + 0.5, 64.0, 0.5), false, false);
+                }
+                self.type_command("spreadplayers 0 20 4 8 false @e[type=cow]", true);
+            }
+            6 => {
+                let cows = self.cows();
+                let near = cows.iter().all(|c| c.x.abs() < 10.0 && (c.z - 20.0).abs() < 10.0);
+                let apart = cows.iter().enumerate().all(|(i, a)| cows[..i].iter().all(|b| a.distance(*b) > 2.0));
+                p.check(cows.len() == 4 && near && apart, &format!("四头牛散开在 0、20 附近：{cows:.1?}"));
+                self.type_command("forceload query", true);
+            }
+            // 等远处那一列生成好
+            7..=9 => {}
+            10 => {
+                p.check(self.streamer.column_loaded(1000, 1000), "远处的区块加载着");
+                self.command_play_finish(p);
+            }
+            _ => {}
+        }
+    }
+
+    fn play_border(&mut self, p: &mut Play) {
+        let g = &self.camera.game;
+        match p.step {
+            0 => self.type_command("worldborder set 20", true),
+            1 => {
+                p.check(g.lv.border.size() == 20.0, "边界是 20 格宽");
+                self.type_command("worldborder warning distance 8", true);
+            }
+            2 => drop(self.camera.act(Act::Forward, true)),
+            // 走到墙跟前，再顶一会儿
+            3..=8 => {}
+            9 => {
+                self.camera.act(Act::Forward, false);
+                let z = self.camera.game.player.pos.z;
+                p.check((9.6..=9.71).contains(&z), &format!("往南走，停在边界上（z = {z:.3}）"));
+                // 斜着看，两面墙都在画面里
+                let at = DVec3::new(6.5, 64.0, 6.5);
+                self.camera.game.place(at, -35.0, 5.0);
+                self.type_command("worldborder set 30 60s", true);
+            }
+            10 => {
+                p.check(g.lv.border.status() == sim::border::Status::Growing && g.lv.border.size() > 20.0, "边界在慢慢变大");
+                self.type_command("worldborder get", true);
+            }
+            11 => self.command_play_finish(p),
             _ => {}
         }
     }

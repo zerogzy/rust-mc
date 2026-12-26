@@ -1,0 +1,201 @@
+//! `clone`：复制一片方块，照抄原版 26.3 `CloneCommands`（openspec 变更 commands-world design.md D6）。
+//! 改动：引擎没有屏障，占位用石头（要放的就是石头时用基岩）；方块实体整个复制，不经 NBT；接着的电线不复制。
+
+use super::Res;
+use crate::commands::args::{BlockTest, Ty};
+use crate::commands::coords::Coords;
+use crate::commands::err;
+use crate::commands::exec::Ctx;
+use crate::commands::source::Source;
+use crate::commands::tree::{Args, Node, arg, lit};
+use crate::hooks::command::PermissionLevel;
+use crate::level::{BlockEntity, Kind, kind};
+use crate::place::{Edits, base};
+use ::world::blocks::{flag, reg};
+use ::world::{AIR, BlockId, STONE};
+use glam::IVec3;
+
+/// `Edits` 一批改动能带动的邻居有个数上限，改这么多格就补满一次。
+const REFILL: usize = 8192;
+const BUDGET: u32 = 200_000;
+
+pub fn node() -> Node {
+    lit("clone")
+        .level(PermissionLevel::Gamemasters)
+        .then(corners())
+        .then(lit("from").then(arg("sourceDimension", Ty::Dimension { goes: true }).then(corners())))
+}
+
+/// `beginEndDestinationAndModeSuffix`
+fn corners() -> Node {
+    let to = lit("to").then(arg("targetDimension", Ty::Dimension { goes: true }).then(destination()));
+    arg("begin", Ty::BlockPos).then(arg("end", Ty::BlockPos).then(destination()).then(to))
+}
+
+fn destination() -> Node {
+    filters(arg("destination", Ty::BlockPos).run(clone)).then(filters(lit("strict").run(clone)))
+}
+
+fn filters(n: Node) -> Node {
+    n.then(modes(lit("replace").run(clone))).then(modes(lit("masked").run(clone))).then(lit("filtered").then(modes(arg("filter", Ty::BlockTest).run(clone))))
+}
+
+fn modes(n: Node) -> Node {
+    n.then_all(["force", "move", "normal"].map(|m| lit(m).run(clone)))
+}
+
+/// 一格要复制的：从哪来、是什么、里面的东西。
+struct Cell {
+    from: IVec3,
+    id: BlockId,
+    be: Option<BlockEntity>,
+}
+
+/// 不留痕迹地换成占位的方块：里面的东西不撒，不通知邻居（原版换成屏障，标志 816）。
+fn blank(e: &mut Edits, p: IVec3, next: BlockId) {
+    let was = e.get(p);
+    if let Some(be) = e.lv.entities.get_mut(&p) {
+        be.items.clear();
+        if let Some(h) = &mut be.home {
+            h.queue.clear();
+        }
+    }
+    // 接着电线、拼成一台机器的，要把线拆掉、机器拆回去
+    let wired = matches!(kind(was), Kind::Tech | Kind::IeMultiblock) || e.lv.entities.get(&p).is_some_and(|b| b.home.is_some());
+    if wired {
+        e.changed(p, was, AIR);
+    }
+    e.lv.entities.remove(&p);
+    e.lv.tickers.remove(&p);
+    e.lv.moving.remove(&p);
+    e.put(p, if next == STONE { base("bedrock") } else { STONE });
+}
+
+/// 放一格（标志 2：邻居的样子跟着变；`strict` 时连这个也没有）。
+fn place(e: &mut Edits, p: IVec3, id: BlockId, strict: bool) {
+    if strict {
+        e.put(p, id);
+        e.lv.adopt(p, id);
+    } else {
+        e.set(p, id);
+    }
+}
+
+/// 把方块实体的内容放进新的那一格。
+fn fill(e: &mut Edits, p: IVec3, id: BlockId, mut be: BlockEntity) {
+    if e.get(p) != id {
+        return;
+    }
+    be.viewers = 0;
+    if let Some(h) = &mut be.home {
+        h.links.clear();
+    }
+    if kind(id) == Kind::Tech && crate::tech::connectable(id)
+        && let Some(t) = &mut be.tech
+    {
+        t.ext.clear();
+    }
+    for s in be.items.iter_mut().flatten() {
+        e.lv.copy_pack(s);
+    }
+    crate::block_entity::fit(id, &mut be);
+    e.lv.restore(p, kind(id), be);
+    e.analog_changed(p);
+}
+
+fn clone(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let (begin, end, to) = (loaded(c, s, a.coords("begin")?)?, loaded(c, s, a.coords("end")?)?, loaded(c, s, a.coords("destination")?)?);
+    let (min, max) = (begin.min(end), begin.max(end));
+    let offset = to - min;
+    let (to_min, to_max) = (to, to + (max - min));
+    let shift = a.has("move");
+    if !shift && !a.has("force") && to_min.cmple(max).all() && to_max.cmpge(min).all() {
+        return Err(err("commands.clone.overlap", &[]));
+    }
+    let size = (max - min + 1).as_i64vec3();
+    let area = size.x.saturating_mul(size.y).saturating_mul(size.z);
+    let limit = c.host.level().game_rules.get(crate::gamerules::Rule::MAX_BLOCK_MODIFICATIONS) as i64;
+    if area > limit {
+        return Err(err("commands.clone.toobig", &[&limit.to_string(), &area.to_string()]));
+    }
+    // `hasChunksAt`：高度也要碰着世界
+    let v = c.host.view();
+    let has = |lo: IVec3, hi: IVec3| {
+        hi.y >= v.height().min_y() && lo.y < v.height().end() && (lo.x >> 4..=hi.x >> 4).all(|x| (lo.z >> 4..=hi.z >> 4).all(|z| v.loaded(x, z)))
+    };
+    if !has(min, max) || !has(to_min, to_max) {
+        return Err(err("argument.pos.unloaded", &[]));
+    }
+    // 目标高出世界的那些格放不下，但 `move` 照样清掉源头
+    let height = v.height();
+    let filter: Option<&BlockTest> = a.opt_block_test("filter").map(|t| &**t);
+    let (masked, strict) = (a.has("masked"), a.has("strict"));
+    let waiting: Vec<_> = c.host.level().waiting().into_iter().filter(|t| !t.3 && t.2.cmpge(min).all() && t.2.cmple(max).all()).collect();
+    let mut count = 0;
+    c.host.edit(&mut |e| {
+        // 整块的先放，有方块实体的其次，靠着别的方块的最后
+        let (mut solid, mut full, mut other) = (Vec::new(), Vec::new(), Vec::new());
+        for z in min.z..=max.z {
+            for y in min.y..=max.y {
+                for x in min.x..=max.x {
+                    let from = IVec3::new(x, y, z);
+                    let id = e.get(from);
+                    if masked && id == AIR || filter.is_some_and(|f| !f.has_at(e, from)) {
+                        continue;
+                    }
+                    let be = e.lv.entities.get(&from).cloned();
+                    let st = reg().state(id);
+                    let list = match be {
+                        Some(_) => &mut full,
+                        None if st.flag(flag::SOLID_RENDER) || st.flag(flag::COLLISION_FULL) => &mut solid,
+                        None => &mut other,
+                    };
+                    list.push(Cell { from, id, be });
+                }
+            }
+        }
+        if shift {
+            // 靠着别的方块的先清
+            let order = || other.iter().rev().chain(&solid).chain(&full);
+            order().for_each(|q| blank(e, q.from, AIR));
+            for (i, q) in order().enumerate() {
+                if i % REFILL == 0 {
+                    e.budget = BUDGET;
+                }
+                place(e, q.from, AIR, strict);
+            }
+        }
+        solid.append(&mut full);
+        solid.append(&mut other);
+        solid.retain(|q| height.contains(q.from.y + offset.y));
+        solid.iter().rev().for_each(|q| blank(e, q.from + offset, q.id));
+        for (i, q) in solid.iter().enumerate() {
+            if i % REFILL == 0 {
+                e.budget = BUDGET;
+            }
+            place(e, q.from + offset, q.id, strict);
+        }
+        count = solid.len() as i32;
+        for q in solid {
+            if let Some(be) = q.be {
+                fill(e, q.from + offset, q.id, be);
+            }
+        }
+        e.budget = BUDGET;
+    });
+    // `LevelTicks.copyAreaFrom`：连没选中的格子的也抄
+    let lv = c.host.level_mut();
+    for (delay, prio, p, _, owner) in waiting {
+        lv.schedule_by(p + offset, delay, prio, false, owner);
+    }
+    if count == 0 {
+        return Err(err("commands.clone.failed", &[]));
+    }
+    c.success(s, "commands.clone.success", &[&count.to_string()]);
+    Ok(count)
+}
+
+/// `BlockPosArgument.getLoadedBlockPos`
+fn loaded(c: &Ctx, s: &Source, p: &Coords) -> Res<IVec3> {
+    super::loaded_pos(c, s, p)
+}
