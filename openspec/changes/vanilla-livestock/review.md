@@ -6,3 +6,4 @@
 
 ## 截图
 
+调试版客户端（叠着 `vanilla-animal-models` 编的），`--ui-test entities:animals`，默认启动：七种动物旁边没有模组的提示和物品，正常。
