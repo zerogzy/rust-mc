@@ -1,6 +1,6 @@
 //! net-transport 的场景测试：「保护」「拥塞控制」「压测」三个需求，和「压缩」里已经压过的消息。
 
-mod common;
+use crate::common;
 
 use std::io::{ErrorKind, Read};
 use std::net::TcpStream;

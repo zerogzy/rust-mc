@@ -1,6 +1,6 @@
 //! net-transport 的场景测试：通道收发、背压、统计、关闭、压缩。
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

@@ -1,6 +1,6 @@
 //! 能力 net-protocol 的场景测试：需求「状态查询」（openspec 变更 dedicated-server）。
 
-mod common;
+use crate::common;
 
 use std::any::Any;
 use std::fmt::Debug;

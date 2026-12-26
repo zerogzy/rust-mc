@@ -3,7 +3,7 @@
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。每条都测默认时的表现和改了以后的表现。
 //! 命令本身（`gamerule`、`difficulty`、`spawnpoint`、`setworldspawn`、`tick`）的语法和反馈在
-//! `crates/sim/tests/scenario_world_rules_commands.rs`，这里直接改 `game.lv.game_rules`、`game.lv.difficulty`、
+//! `crates/sim/tests/scenario/world_rules_commands.rs`，这里直接改 `game.lv.game_rules`、`game.lv.difficulty`、
 //! `game.spawn`、`game.spawn_forced`、`game.world_spawn`、`game.lv.tick`，看 `Game` 的一刻里它们起不起作用。
 //!
 //! 原版对照：26.3 `ServerPlayer`（`findRespawnAndUseSpawnBlock`、`startSleepInBed`、`setRespawnPosition`、`restoreFrom`）、

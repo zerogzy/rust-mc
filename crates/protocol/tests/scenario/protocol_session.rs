@@ -1,6 +1,6 @@
 //! 能力 net-protocol 的场景测试：登录、回到配置阶段、保活和延迟、断开。
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

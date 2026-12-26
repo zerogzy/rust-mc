@@ -3,49 +3,17 @@
 //! 期望的字节都是按原版 26.3 的规则（`VarInt`、`Utf8String`、`FriendlyByteBuf`、`BlockPos.asLong`、`ChunkPos.pack`）
 //! 手算的，不拿被测代码算。
 
-mod common;
-
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt::Debug;
 
-use common::*;
+use crate::alloc::largest_alloc;
+use crate::common::*;
 use net::{Channel, Limits, Message};
 use protocol::codec::{StreamCodec, byte_buf_codecs as c, unit};
 use protocol::*;
 use world::id::Identifier;
 
 // ---------- 准备 ----------
-
-thread_local! {
-    static LARGEST: Cell<usize> = const { Cell::new(0) };
-}
-
-/// 记下每个线程单次分配的最大字节数，用来查"按对方声明的长度分配内存"。
-struct Watch;
-
-// SAFETY: 分配和释放原样交给系统分配器，另外只改一个不分配内存的线程局部变量。
-unsafe impl GlobalAlloc for Watch {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let _ = LARGEST.try_with(|m| m.set(m.get().max(layout.size())));
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(p, layout) }
-    }
-}
-
-#[global_allocator]
-static WATCH: Watch = Watch;
-
-/// 执行 `f`，返回结果和期间最大的一次分配。
-fn largest_alloc<T>(f: impl FnOnce() -> T) -> (T, usize) {
-    LARGEST.set(0);
-    let r = f();
-    (r, LARGEST.get())
-}
 
 /// 测试自己的 VarInt 写法，照 `VarInt.write`，和被测代码无关。
 fn vi(v: i32) -> Vec<u8> {

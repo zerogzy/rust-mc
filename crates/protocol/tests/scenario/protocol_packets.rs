@@ -3,12 +3,11 @@
 //! 往返和坏数据的检查都对 `protocol::game::samples()` 的每个例子做，加包的人只要补一个例子。
 //! 手工拼的字节用测试自己的 VarInt 写法，不拿被测代码算。
 
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
 use std::collections::{BTreeSet, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
+use crate::alloc::largest_alloc;
 use net::Bytes;
 use protocol::buf::{ByteReader, FriendlyByteBuf};
 use protocol::codec::StreamCodec;
@@ -19,41 +18,6 @@ use protocol::{ConnectionProtocol, PacketChannel, PacketFlow, PacketSpec, Protoc
 use world::id::Identifier;
 
 // ---------- 准备 ----------
-
-thread_local! {
-    static LARGEST: Cell<usize> = const { Cell::new(0) };
-}
-
-/// 记下每个线程单次分配的最大字节数，用来查"照着对端给的数量分配内存"。
-/// 分配器对整个测试程序生效；按线程记，别的测试同时在跑也不会混进来，只有「数量不照着分配」那条读它。
-struct Watch;
-
-// SAFETY: 分配和释放原样交给系统分配器，另外只改一个不分配内存的线程局部变量。
-unsafe impl GlobalAlloc for Watch {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let _ = LARGEST.try_with(|m| m.set(m.get().max(layout.size())));
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(p, layout) }
-    }
-
-    unsafe fn realloc(&self, p: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        let _ = LARGEST.try_with(|m| m.set(m.get().max(new_size)));
-        unsafe { System.realloc(p, layout, new_size) }
-    }
-}
-
-#[global_allocator]
-static WATCH: Watch = Watch;
-
-/// 执行 `f`，返回结果和期间本线程最大的一次分配。
-fn largest_alloc<T>(f: impl FnOnce() -> T) -> (T, usize) {
-    LARGEST.set(0);
-    let r = f();
-    (r, LARGEST.get())
-}
 
 /// 测试自己的 VarInt 写法，照 `VarInt.write`，和被测代码无关。
 fn vi(v: i32) -> Vec<u8> {

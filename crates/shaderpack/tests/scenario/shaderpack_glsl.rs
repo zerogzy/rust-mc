@@ -1,7 +1,7 @@
 //! 能力 shaderpack-glsl 的场景测试（openspec/changes/shaderpack-core/specs/shaderpack-glsl/spec.md）。
 //! 小光影包在内存里造。数值结果用 `common` 里的解释器跑翻译后的 SPIR-V 得到，对照值按 GLSL 规范手算。
 //! 「真实的包翻译得过」和标准 uniform 表里试点包那一半在 `jar_shaderpack_pilots`。
-mod common;
+use crate::common;
 
 use common::{Host, Inputs, Io, Outputs, Resource, Sample, Shader};
 use shaderpack::directives::Target;

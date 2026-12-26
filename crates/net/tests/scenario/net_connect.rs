@@ -1,6 +1,6 @@
 //! net-transport 的场景测试：地址和选路、握手、证书、WebSocket 过代理。
 
-mod common;
+use crate::common;
 
 use std::net::{IpAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::PathBuf;

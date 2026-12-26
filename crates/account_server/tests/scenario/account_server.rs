@@ -1,7 +1,7 @@
 //! 能力 `account-server` 的场景测试：每条起一个真的服务器，用 HTTP 请求它。
 //! 时间都用手动时钟拨，不真的等。
 
-mod common;
+use crate::common;
 
 use std::io::Write;
 use std::net::TcpListener;

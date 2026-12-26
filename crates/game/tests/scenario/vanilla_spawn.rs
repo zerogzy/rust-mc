@@ -115,7 +115,7 @@ impl Case {
 /// 全部种子只算一遍，三个对照测试共用。
 static CASES: LazyLock<Vec<Case>> = LazyLock::new(|| {
     let jar = jar();
-    let lines: Vec<&str> = include_str!("data/vanilla_spawn.txt").lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()).collect();
+    let lines: Vec<&str> = include_str!("../data/vanilla_spawn.txt").lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()).collect();
     assert!(lines.len() >= 30, "对照数据至少要 30 个种子，只有 {}", lines.len());
     std::thread::scope(|s| {
         let work = |part: &[&str]| part.iter().map(|l| Case::new(l, &jar)).collect::<Vec<_>>();

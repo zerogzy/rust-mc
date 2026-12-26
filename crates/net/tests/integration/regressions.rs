@@ -1,5 +1,5 @@
 //! 开发中修过的问题的复现测试。
-mod common;
+use crate::common;
 
 use std::time::{Duration, Instant};
 

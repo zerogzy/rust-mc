@@ -1,6 +1,6 @@
 //! 连接的阶段、阶段切换不乱序、通道分配、内存通道不编码、发送出错。
 
-mod common;
+use crate::common;
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

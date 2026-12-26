@@ -1,5 +1,5 @@
 //! 场景测试：模组消息的注册、协商、收发，和选择发给哪些玩家（能力 net-protocol）。
-mod common;
+use crate::common;
 
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};

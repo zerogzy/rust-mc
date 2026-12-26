@@ -1,7 +1,7 @@
 //! 配置阶段的场景测试：编号对照、数据驱动的注册表、标签、功能开关、同步配置、配置任务。
 //! 照 openspec 变更 net-protocol 的规格写，只走公开接口，只用回环地址。
 
-mod common;
+use crate::common;
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};

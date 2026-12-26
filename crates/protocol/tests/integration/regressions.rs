@@ -1,6 +1,6 @@
 //! 开发中修过的问题的复现。没有单独的规格场景，各自写明是什么问题。
 
-mod common;
+use crate::common;
 
 use std::time::{Duration, Instant};
 
