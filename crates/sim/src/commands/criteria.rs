@@ -34,16 +34,16 @@ impl Commands {
         let (health, dead) = (v.health + v.absorption, v.dead.is_some());
         let rest = [v.food, v.air, v.guard.armor.floor() as i32, 0, 0];
         if std::mem::replace(&mut self.seen.health, Some(health)) != Some(health) {
-            self.score_all("health", PLAYER_NAME, |_| health.ceil() as i32);
+            self.score_all(host, "health",PLAYER_NAME, |_| health.ceil() as i32);
         }
         for (i, name) in REST.into_iter().enumerate() {
             if self.seen.rest[i].replace(rest[i]) != Some(rest[i]) {
-                self.score_all(name, PLAYER_NAME, |_| rest[i]);
+                self.score_all(host, name,PLAYER_NAME, |_| rest[i]);
             }
         }
         // 躺着存的档读回来，不再算一次
         if dead && !self.seen.dead && !std::mem::take(&mut self.seen.loaded) {
-            self.score_all("deathCount", PLAYER_NAME, |v| v.wrapping_add(1));
+            self.score_all(host, "deathCount",PLAYER_NAME, |v| v.wrapping_add(1));
         }
         (self.seen.dead, self.seen.loaded) = (dead, false);
         for id in slain {
@@ -54,35 +54,40 @@ impl Commands {
     /// 玩家打死了 `victim`（`ServerPlayer.awardKillScore`；单人时不会是玩家，`playerKillCount` 不动）。
     fn killed(&mut self, host: &mut dyn Host, victim: EntityId) {
         let one = |v: i32| v.wrapping_add(1);
-        self.score_all("totalKillCount", PLAYER_NAME, one);
+        self.score_all(host, "totalKillCount",PLAYER_NAME, one);
         let color = |t: Option<(&String, &super::team::Team)>| t.and_then(|t| t.1.color.clone());
         if let Some(c) = color(self.team_of(victim)) {
-            self.score_all(&format!("teamkill.{c}"), PLAYER_NAME, one);
+            self.score_all(host, &format!("teamkill.{c}"), PLAYER_NAME, one);
         }
         if let Some(c) = color(self.team_of(EntityId::Player)) {
             let criteria = format!("killedByTeam.{c}");
             if self.scoreboard.objectives().any(|o| o.1.criteria == criteria) {
                 let name = self.scoreboard_name(host, victim);
-                self.score_all(&criteria, &name, one);
+                self.score_all(host, &criteria,&name, one);
             }
         }
     }
 
     /// `Scoreboard.forAllObjectives`：这种准则的记分项都改。
-    fn score_all(&mut self, criteria: &str, holder: &str, f: impl Fn(i32) -> i32) {
+    fn score_all(&mut self, host: &dyn Host, criteria: &str, holder: &str, f: impl Fn(i32) -> i32) {
         let names: Vec<String> = self.scoreboard.objectives().filter(|o| o.1.criteria == criteria).map(|o| o.0.clone()).collect();
         for o in names {
             let v = f(self.scoreboard.get_or_create(holder, &o));
-            self.scoreboard.set(holder, &o, v);
+            self.write_score(host, holder, &o, v);
         }
     }
 
-    /// 命令改分数（`ScoreAccess.set`）：只读的不动；`displayautoupdate` 开着的，实体的显示名跟着换。
+    /// 命令改分数：只读的不动。
     pub(super) fn set_score(&mut self, host: &dyn Host, holder: &str, objective: &str, v: i32) {
-        let Some(o) = self.scoreboard.objective(objective).filter(|o| !o.read_only()) else { return };
-        let auto = o.auto_update;
+        if self.scoreboard.objective(objective).is_some_and(|o| !o.read_only()) {
+            self.write_score(host, holder, objective, v);
+        }
+    }
+
+    /// `ScoreAccess.set`：`displayautoupdate` 开着的，实体的显示名跟着换。
+    fn write_score(&mut self, host: &dyn Host, holder: &str, objective: &str, v: i32) {
         self.scoreboard.set(holder, objective, v);
-        if !auto {
+        if !self.scoreboard.objective(objective).is_some_and(|o| o.auto_update) {
             return;
         }
         let who = if holder == PLAYER_NAME { Some(EntityId::Player) } else { super::entities::parse_uuid(holder).and_then(|u| self.by_uuid(u)) };
