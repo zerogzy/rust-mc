@@ -4,10 +4,11 @@
 
 `ConnectionHandle::is_memory_connection()` 为真的玩家，`Chunks::send` 走另一条分支：
 
-- 名字表不发：同一个进程，编号本来就一样。客户端从 `level_chunk` 里的值就能用。
-- `Load` 到的列只要在视野里当场发，正文是 `ChunkBody::local(Arc<LocalColumn { column, climate }>, encode)`，不排队、不等确认。
-- `Blocks` 原样发一条只走内存的包，带 `rev`、改到的列的新 `Arc` 和格子表。不拆成 `section_blocks_update`：网格要整批一起重建，光照要同一个 `rev` 才对得上。
+- 新包 `rust_mc:level_changes`，正文是 `ChunkBody::local(Arc<Vec<Change>>)`：把 `ChunkStore::out` 原样递过去。次序、`rev`、每列的 `Arc` 都和服务端的一样，网格整批一起重建，光照的 `rev` 也对得上。不排队、不等确认。它编不成字节，网络上收到就当服务器出错。
+- 名字表不发：同一个进程，编号本来就一样。
 - 视野 = `ChunkStore` 有的全部列（含强制加载的），`Unload` 才撤，和现在的行为一样。
+- 第一次发的时候递现在有的全部列，不管之前的变化有没有人取走过。
+- 气候不带：单人的副本要用时问本机的地形，和 `ChunkStore` 现在的做法一样，不在加载时一列列先算。
 
 一个进程里只有这一个取 `ChunkStore::out` 的人。
 

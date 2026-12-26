@@ -2,8 +2,8 @@
 
 ## 1. 内存连接
 
-- [ ] 1.1 `ChunkBody::local` 带 `Arc<Column>` 和气候；只走内存的改动包；`Chunks::send` 的内存分支（D1）。验证：`cargo test -p protocol -p server`。
-- [ ] 1.2 `replica/chunk.rs` 认这两样。验证：`cargo test -p client scenario_chunk`。
+- [ ] 1.1 只走内存的 `rust_mc:level_changes`；`Chunks::send` 的内存分支（D1）。验证：`cargo test -p protocol -p server`。
+- [ ] 1.2 `replica/chunk.rs` 认它。验证：`cargo test -p client scenario_chunk`。
 
 ## 2. 画面读副本
 
