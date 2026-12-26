@@ -44,7 +44,7 @@
   关联：<OpenSpec 变更名 + 任务编号；按审查意见改的写明是哪条意见>
   ```
 
-- 模块取目录名：crate 名（`client`、`sim`、`world`、`gfx`、`assets`、`phys`、`geo`、`computer`、`server`、`earth`、`audio`、`jobs`、`profile`），以及 `shaders`、`rules`、`tools`、`research`、`docs`、`openspec`；根目录的配置（`Cargo.toml`、`.gitignore` 等）用 `repo`。跨模块的写主要的那个，正文里列出其他的。
+- 模块取目录名：`crates/` 下的用 crate 的目录名，`mods/` 下的用模组的目录名，以及 `shaders`、`rules`、`tools`、`research`、`docs`、`openspec`；根目录的配置（`Cargo.toml`、`.gitignore` 等）用 `repo`。跨模块的写主要的那个，正文里列出其他的。
 - 纯文档提交可以只写标题和「为什么」。
 - 修 bug 的提交写上引入问题的提交：`引入：<commit>`；查不到的写 `引入：未查到`。
 - 每个提交都要能单独构建（`cargo build --workspace` 能过）、相关单项测试能过，出问题时才能用 `git bisect` 二分找到是哪个提交搞坏的。分支上的中间提交只保证相关测试能过，所以在 main 上先用 `git bisect --first-parent` 定位到是哪一次合并，再到那个分支的提交里找。
