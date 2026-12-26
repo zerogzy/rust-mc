@@ -80,7 +80,7 @@
 
 #### Scenario: 专用服务器的权限
 - **WHEN** 普通玩家进专用服务器，之后控制台执行 `op` 他，再 `deop` 他
-- **THEN** 他先收到没有 `ban` 的树，再收到有 `ban` 的，再收到没有的；要有世界才能用的 `give` 一直不在里面
+- **THEN** 他先收到没有 `ban`、`give` 的树，再收到两样都有的，再收到都没有的
 
 ### Requirement: 补全读收到的命令树
 客户端 SHALL 只用收到的命令树和玩家列表补全，不问本地的命令引擎。候选要看服务端状态的 SHALL 用 `ServerboundCommandSuggestion` 去问，回答到了更新候选。
