@@ -5,7 +5,6 @@
 
 use crate::blocks::{self, Lcg, flag, pos_seed, reg};
 use crate::*;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 /// 贴图层号的最高位：在 64×64 的大图数组里（箱子、告示牌、旗帜……）。
@@ -272,16 +271,33 @@ pub fn set_frames(compass: u32, clock: u32) {
     FRAME[1].store(clock % 64, Relaxed);
 }
 
-static VIS: OnceLock<Visuals> = OnceLock::new();
+static VIS: crate::swap::Swap<Visuals> = crate::swap::Swap::new();
+static VERSION: AtomicU32 = AtomicU32::new(0);
 
-/// 程序启动时设置一次；没设置过就用纯色的后备（没有 jar、单元测试）。
+/// 程序启动时设置一次（先到的算数）；没设置过就用纯色的后备（没有 jar、单元测试）。
 pub fn set(v: Visuals) {
-    let _ = VIS.set(v);
+    VIS.first(v);
+}
+
+/// 换资源包：换成新的一份。编号全变了，照旧的一份做的网格要重做；换之前先让后台的网格任务停下来。
+/// 别的表（精灵、粒子）要先换，最后换这个，照它们算的缓存（[`crate::swap::PerLook`]）才会一起作废。
+pub fn replace(v: Visuals) {
+    VIS.replace(v);
+    VERSION.fetch_add(1, std::sync::atomic::Ordering::Release);
+}
+
+/// 外观换过几次。
+#[inline]
+pub fn version() -> u32 {
+    VERSION.load(std::sync::atomic::Ordering::Acquire)
 }
 
 #[inline]
 pub fn visuals() -> &'static Visuals {
-    VIS.get_or_init(fallback)
+    match VIS.get() {
+        Some(v) => v,
+        None => VIS.first(fallback()),
+    }
 }
 
 /// 每个露在外面的面铺一片树叶（两面）：朝向 6 × 样子 4 × 2 个四边形。

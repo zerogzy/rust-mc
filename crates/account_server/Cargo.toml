@@ -33,4 +33,6 @@ ureq = "2"
 yaml-rust2 = { version = "0.13", default-features = false }
 
 [dev-dependencies]
+# 拿游戏客户端的那一半连一遍
+account = { path = "../account" }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }

@@ -17,7 +17,9 @@ pub const SND_PLAYER: usize = 7;
 pub const SND_AMBIENT: usize = 8;
 pub const SND_UI: usize = 10;
 /// 皮肤外层（PlayerModelPart，披风没有）。
-pub const MODEL_PARTS: [&str; 6] = ["jacket", "left_sleeve", "right_sleeve", "left_pants_leg", "right_pants_leg", "hat"];
+pub const MODEL_PARTS: [&str; 7] = ["jacket", "left_sleeve", "right_sleeve", "left_pants_leg", "right_pants_leg", "hat", "cape"];
+/// `cape` 在 [`MODEL_PARTS`] 里的下标。
+pub const CAPE: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Bind {
@@ -42,7 +44,6 @@ pub enum Act {
     Fullscreen,
     ToggleGui,
     GameMode,
-    AutoJump,
     Use,
     Attack,
     Pick,
@@ -64,7 +65,6 @@ pub enum Act {
     Hotbar8,
     Hotbar9,
     ShaderPanel,
-    PauseTime,
     Stats,
     Occlusion,
     FreezeCull,
@@ -193,10 +193,7 @@ pub static KEYS: &[KeyDef] = &[
     k(Act::Perspective, "key.togglePerspective", MISC, KeyCode::F5),
     k(Act::Fullscreen, "key.fullscreen", MISC, KeyCode::F11),
     k(Act::ToggleGui, "key.toggleGui", MISC, KeyCode::F1),
-    k(Act::GameMode, "切换游戏模式", MISC, KeyCode::F4),
-    k(Act::AutoJump, "开关自动跳跃", MISC, KeyCode::KeyJ),
     k(Act::ShaderPanel, "光影面板", MISC, KeyCode::F7),
-    k(Act::PauseTime, "暂停/继续时间", MISC, KeyCode::KeyP),
     k(Act::Map, "世界地图", MISC, KeyCode::KeyM),
     k(Act::NewPoint, "新建路标", MISC, KeyCode::KeyB),
     k(Act::PointList, "路标列表", MISC, KeyCode::KeyU),
@@ -223,6 +220,8 @@ pub static KEYS: &[KeyDef] = &[
     k(Act::Hotbar8, "key.hotbar.8", INV, KeyCode::Digit8),
     k(Act::Hotbar9, "key.hotbar.9", INV, KeyCode::Digit9),
     k(Act::Stats, "显示帧率", DEBUG, KeyCode::F3),
+    // 按着 F3 才算（原版 keyDebugSwitchGameMode）
+    k(Act::GameMode, "key.debug.switchGameMode", DEBUG, KeyCode::F4),
     k(Act::Occlusion, "开关遮挡剔除", DEBUG, KeyCode::F8),
     k(Act::FreezeCull, "冻结剔除相机", DEBUG, KeyCode::F9),
     k(Act::Reload, "换弹", GUNS, KeyCode::KeyR),
@@ -383,6 +382,12 @@ pub struct Options {
     pub sound_device: Option<String>,
     /// `run/shaderpacks/` 里的哪个，没有就是关。
     pub shader_pack: Option<String>,
+    /// 选中的资源包，照原版 `options.txt`：编号，最下面的在最前，`vanilla` 是官方资源。空的就是一个也没选。
+    #[serde(rename = "resourcePacks")]
+    pub resource_packs: Vec<String>,
+    /// 里面不兼容、玩家点过"是"的。
+    #[serde(rename = "incompatibleResourcePacks")]
+    pub incompatible_resource_packs: Vec<String>,
     /// 0 默认 1 频繁 2 持续。
     pub music_frequency: u8,
     pub toggle_sneak: bool,
@@ -400,7 +405,8 @@ pub struct Options {
     pub day_speed: [i32; 2],
     pub model_parts: BTreeMap<String, bool>,
     pub language: String,
-    /// 只存改过的键位。
+    /// 只存改过的键位。读的时候跳过认不得的（以前有、后来去掉的操作），不让整份设置作废。
+    #[serde(deserialize_with = "known_keys")]
     pub keys: BTreeMap<Act, Bind>,
     /// 模组按键的绑定，键是按键名字；启动时只留已注册的（mod-client-ui D3，见 `modkeys.rs`）。
     pub mod_keys: BTreeMap<String, Bind>,
@@ -437,6 +443,8 @@ impl Default for Options {
             volumes: BTreeMap::new(),
             sound_device: None,
             shader_pack: None,
+            resource_packs: Vec::new(),
+            incompatible_resource_packs: Vec::new(),
             music_frequency: 0,
             toggle_sneak: false,
             toggle_sprint: false,
@@ -501,6 +509,11 @@ fn int_to_slider(v: i32, min: i32, max: i32) -> f32 {
 
 fn slider_to_int(s: f32, min: i32, max: i32) -> i32 {
     min + (s.clamp(0.0, 0.99999) * (max + 1 - min) as f32).floor() as i32
+}
+
+fn known_keys<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<Act, Bind>, D::Error> {
+    let all = BTreeMap::<String, Bind>::deserialize(d)?;
+    Ok(all.into_iter().filter_map(|(k, b)| Some((serde_json::from_value(k.into()).ok()?, b))).collect())
 }
 
 impl Options {
@@ -898,6 +911,17 @@ mod tests {
         assert_eq!(p.keys, o.keys);
         assert_eq!(p.bind(Act::Right), Bind::Key(KeyCode::KeyD));
         assert_eq!(p.acts(Bind::Mouse(4)), [Act::Forward]);
+    }
+
+    /// 去掉了的操作（J 自动跳跃、P 停时间）留在旧设置里：只跳过它们，别的设置照读。
+    #[test]
+    fn removed_acts_are_skipped() {
+        let o = Options::parse(r#"{"fov": 90, "keys": {"AutoJump": {"Key": "KeyK"}, "PauseTime": "None", "Jump": {"Mouse": 4}}}"#).unwrap();
+        assert_eq!(o.fov, 90);
+        assert_eq!(o.keys, BTreeMap::from([(Act::Jump, Bind::Mouse(4))]));
+        for c in [KeyCode::KeyJ, KeyCode::KeyP] {
+            assert_eq!(o.acts(Bind::Key(c)), [], "{c:?} 原版没有绑东西");
+        }
     }
 
     #[test]
