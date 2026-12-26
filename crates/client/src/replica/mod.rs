@@ -137,7 +137,7 @@ impl Local {
     pub fn ticked(&mut self, game: &mut Game, t: &mut Ticked, w: &impl EditWorld, to: &mut Replica) {
         if self.remote {
             // 表现照服务器发的放，影子自己出的不要
-            (t.guns, t.shows, t.missiles) = Default::default();
+            t.mute();
         } else {
             self.server.chat(game);
             self.server.effects(game, Some(t), &|p| w.block(p.x, p.y, p.z));
