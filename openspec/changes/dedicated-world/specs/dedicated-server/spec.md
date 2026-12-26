@@ -34,6 +34,18 @@
 - **WHEN** Alice 被传送到 (100, 80, 100)、拿着 5 个钻石离开，再进来
 - **THEN** 还在那里，还拿着 5 个钻石；另一个玩家 Bob 的东西没有变
 
+#### Scenario: 新来的站在地面上
+- **WHEN** `gamemode=survival` 的超平坦世界，没来过的 Alice 进来
+- **THEN** 她是生存模式，站在地面上，没有掉血
+
+#### Scenario: 没落脚就走了
+- **WHEN** 同样的世界，没来过的 Alice 刚进来、周围的区块还没加载就离开，再进来等到落脚
+- **THEN** 她站在地面上，没有掉血
+
+#### Scenario: 强制模式
+- **WHEN** Alice 用创造模式离开，配置改成 `gamemode=survival`、`force-gamemode=true` 重启，她再进来
+- **THEN** 她是生存模式；`force-gamemode=false` 时还是创造
+
 #### Scenario: 收到区块
 - **WHEN** Alice 进来，`view-distance=4`，客户端报 10
 - **THEN** 收到她周围 4 圈以内的全部列，内容和服务端的一样，圈外的不发

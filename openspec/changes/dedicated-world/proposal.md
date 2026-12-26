@@ -10,9 +10,8 @@
 - 专用服务器启动时打开 `level-name` 的世界，没有就照 `server.properties` 新建；每刻推进世界，关服和定时存档。
 - 玩家进来时读他的 `players/data/<uuid>.json`，放到他上次的位置，发给他周围的区块；离开时马上存。
 - `op` 过的玩家在世界里有命令权限；游戏命令在专用服务器上真的执行。
-- 单人对局域网开放后，来客也有自己的身份，房主能踢来客，来客的命令照「来客命令权限」。
 
-不在这里：客户端画出远程世界、把移动和挖放发上来（`remote-world`，等联机甲的 `prediction`）；命令选择器认得在场的每个人（另做 `commands-players`）；专用服务器装模组 jar 里的 Java 模组。
+不在这里：局域网来客进世界（和画面一起在 `remote-world`）；客户端画出远程世界、把移动和挖放发上来（`remote-world`，等联机甲的 `prediction`）；命令选择器认得在场的每个人（另做 `commands-players`）；专用服务器装模组 jar 里的 Java 模组。
 
 ## Capabilities
 
@@ -23,7 +22,8 @@
 ### Modified Capabilities
 
 - `dedicated-server`：加「带着世界」「玩家在世界里」两条需求。
-- `open-to-lan`：来客在世界里有自己的身份，命令照权限执行。
+- `commands-admin`：控制台的命令作用在世界上，不再说"等世界接进来"。
+- `net-commands`：专用服务器发的命令树不再去掉要用到世界的命令。
 
 ## Impact
 

@@ -29,7 +29,7 @@
 
 ### D2 服务端的世界视图
 
-`server::world::StoreEdit { store, lights }` 实现 `sim::Blocks` 和 `game::access::EditWorld`，和客户端的 `WorldEdit` 对应，区别只在没有远景：`ceiling` 用地形的高度加改动。专用服务器自己算光照（`sim` 刷怪、作物要读），不发给客户端。
+`server::world::StoreEdit { store, lights }` 实现 `sim::Blocks` 和 `game::access::EditWorld`，和客户端的 `WorldEdit` 对应，区别只在没有远景，`ceiling` 用默认的"不知道"。仓库按圆加载，玩家的视野是圆角的方，所以仓库的视距比 `view-distance` 多 1，角上的列才有。专用服务器自己算光照（`sim` 刷怪、作物要读），不发给客户端。
 
 ### D3 模组
 
@@ -39,21 +39,25 @@
 
 `DedicatedServer::tick`：收包和登录 → 进来的人 `world::join`、离开的人 `world::leave` → 执行命令 → `Game::tick_all` → `ChunkStore::update_all`（每个人一个中心）→ `Server::send`、`send_chunks` → 自动存档。没有人时照 `pause-when-empty-seconds` 停刻，区块不加载，命令和控制台照常。
 
-`Online` 里和连接有关的（延迟、最后一次动作、皮肤）留着，按连接找到 `Game` 里的编号；位置、模式、物品都在 `Game` 里，不存两份。`Server` 和 `DedicatedServer` 各有一份连接表，合成一份：专用服务器用 `Server` 的 `players`。
+位置、模式、物品都在 `Game` 里，不存两份。`Server::players` 加一项"在 `Game` 里的编号"，发什么、替谁执行都按它。`State::online` 留着（连接、名字、编号、最后一次动作）：登录检查、状态、名单命令要看谁在线，那时 `Server` 正被借着。两份都只由进出的事件改。
+
+还没落脚的人（脚下的列没加载、重生点没找好）那一刻跳过，别人和世界照走：`Game::waits`，专用服务器打开。单人照旧由客户端等，等到了才走刻。
 
 ### D5 `server.properties` 里和世界有关的
 
-`level-name`（目录名）、`level-seed`、`level-type`、`generator-settings`、`gamemode`、`force-gamemode`、`difficulty`、`view-distance`、`simulation-distance`、`spawn-protection`、`pause-when-empty-seconds`。种子的算法照 `WorldOptions.parseSeed`：是数字就用它，不是就用字符串的哈希，空的随机。已经有存档时种子和类型以存档为准，照原版。
+`level-name`（目录名）、`level-seed`、`level-type`、`generator-settings`、`gamemode`、`force-gamemode`、`difficulty`、`view-distance`、`simulation-distance`、`pause-when-empty-seconds`。`spawn-protection` 要等玩家的挖放发得上来（`remote-world`）。难度和新玩家的默认模式每次开服照配置，同原版。种子的算法照 `WorldOptions.parseSeed`：是数字就用它，不是就用字符串的哈希，空的随机。已经有存档时种子和类型以存档为准，照原版。
 
 ### D6 命令
 
-引擎换成 `game.cmd.engine`，`dedicated/commands.rs` 的 `Seen` 改成包着 `Game` 的宿主，再加上 `ServerHost`；删掉 `Engine` 里的空世界和 `WITHOUT_WORLD`。`op`、`deop` 时写 `Someone::op`，`Game::command_level` 就认得。
+引擎换成 `game.cmd.engine`，用 `Game` 自己的宿主，名单和连接作为 `ServerHost` 参数传进去；删掉 `Engine` 的空世界和 `WITHOUT_WORLD`。聊天、命令、补全由 `Server::requests_on` 办，单人和专用服务器同一份：换上发命令的那个人再执行。命令执行时 `Game` 和名单各借着一半，所以改权限（`Someone::op`）、存世界留到这一批命令执行完马上做。
 
-单人给来客实现 `ServerHost`：`is_published`、`is_owner`、`disconnect` 是真的，名单类的命令单人本来就没有注册。
+`Host::message` 只给执行的那个人，加一个 `Host::broadcast` 给在线的每个人（`say`、`random roll`、进度），也进日志。控制台没有聊天栏，给它的话并进反馈。
 
-### D7 来客有了身份
+由服务器写成字的（控制台、日志、`say`）要语言表：`server` 程序读官方的 `en_us`、`zh_cn` 传进来，没有官方文件时显示语言键。
 
-局域网来客和专用服务器的玩家走同一条路（`world::join`）。`Server::requests` 里来客的命令改成在他自己的身份下执行：`Game::as_player(编号, …)`，权限照「来客命令权限」。合进来时先拦住来客命令的那几行（open-to-lan 的 `debt.md`）删掉，守着它的场景改成：没给权限时不执行，给了权限时算他自己的。
+### D7 局域网来客
+
+来客这次还不进 `Game`，命令照旧拦着：他们现在只看得到「已连上」页，进了世界也没有画面。放到 `remote-world` 里和画面一起做。
 
 ## Risks
 

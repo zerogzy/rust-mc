@@ -14,12 +14,7 @@
 - [ ] 2.3 命令接真的宿主，删 `Engine` 的空世界和 `WITHOUT_WORLD`。
 - [ ] 2.4 场景测试「带着世界」「玩家在世界里」。验证：`cargo test -p server --test scenario -- dedicated_world`。
 
-## 3. 局域网来客
+## 3. 收尾
 
-- [ ] 3.1 来客走 `world::join`，命令用自己的身份和权限；`kick` 能踢来客。
-- [ ] 3.2 场景测试（`open_to_lan`）。验证：`cargo test -p server --test scenario -- open_to_lan`。
-
-## 4. 收尾
-
-- [ ] 4.1 变异检查挑 2～3 处；一刻多久（1、10 个人）；`review.md`、`debt.md`、`bench.md`。
-- [ ] 4.2 在分支上归档，写收尾说明，留言板报头；两半全量由那一串的顶层跑。
+- [ ] 3.1 变异检查挑 2～3 处；一刻多久（1、10 个人）；`review.md`、`debt.md`、`bench.md`。
+- [ ] 3.2 在分支上归档，写收尾说明，留言板报头；两半全量由那一串的顶层跑。
