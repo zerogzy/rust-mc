@@ -396,6 +396,7 @@ impl ClientTree {
             out.ask |= c.ask;
             match &c.arg {
                 None => out.list.push(c.name.clone()),
+                Some(Shape::Ty(Ty::Attribute)) => out.list.extend(crate::attribute::TABLE.iter().map(|r| r.0.to_string())),
                 Some(Shape::Ty(ty)) if !c.ask => {
                     out.list.extend(ty.examples().iter().map(|s| s.to_string()));
                     if matches!(ty, Ty::Target { .. } | Ty::Holder { .. } | Ty::Profiles) {
