@@ -31,6 +31,14 @@ impl Streamer {
         Self { store: ChunkStore::new(terrain, view, pools.clone()), lights: Lights::new(height, pools.clone()), mesh: Mesher::new(height, view, pools), wired: false }
     }
 
+    /// 连着别的服务器：数据只由 [`Self::receive`] 收，自己不生成、不卸（openspec 变更 remote-world）。
+    pub fn receiver(terrain: Arc<Terrain>, view: i32, pools: Arc<jobs::Pools>) -> Self {
+        let mut s = Self::new(terrain, view, pools);
+        s.store.receives = true;
+        s.wired = true;
+        s
+    }
+
     fn relay(&mut self) {
         if !self.wired {
             let changes = std::mem::take(&mut self.store.out);
@@ -41,6 +49,9 @@ impl Streamer {
     /// 数据那一半发生的事递给光照和网格，算好的光照递给网格。
     pub fn receive(&mut self, changes: impl IntoIterator<Item = Change>) {
         for change in changes {
+            if self.store.receives {
+                self.store.accept(&change);
+            }
             self.lights.apply(&change, &self.store);
             self.mesh.apply(change);
         }

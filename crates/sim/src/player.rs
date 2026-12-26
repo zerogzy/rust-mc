@@ -4,6 +4,7 @@
 //! 坐标和角度沿用原版：yRot 是偏航（度，0 = 朝 +Z），xRot 是俯仰（度，正 = 往下看）。
 
 pub mod parkour;
+pub mod shown;
 mod fluids;
 
 use crate::attribute;
@@ -243,6 +244,10 @@ pub struct Player {
     pub hurts: Vec<(crate::vitals::Cause, f32, f32)>,
     /// 身上的效果交出、还没执行的命令（mod-effects-particles design.md D2）：持有玩家的一方在 `live` 之后取走执行。
     pub fx_cmds: Vec<crate::hooks::Cmd>,
+    /// 被打飞、炸飞了几次（26.3 `Entity.hurtMarked`）：这时的速度要告诉他自己。只在内存里。
+    pub knocks: u32,
+    /// 最近一次打飞后的速度。另记一份：客户端自己走路的人，`delta` 同一刻里会被盖成走了多远。
+    pub knock: DVec3,
 }
 
 fn wrap_degrees(a: f32) -> f32 {
@@ -349,7 +354,15 @@ impl Player {
             death_told: false,
             hurts: Vec::new(),
             fx_cmds: Vec::new(),
+            knocks: 0,
+            knock: DVec3::ZERO,
         }
+    }
+
+    /// 别的东西把他打飞、炸飞了，速度变成 `delta`。
+    pub fn knocked(&mut self, delta: DVec3) {
+        (self.delta, self.knock) = (delta, delta);
+        self.knocks = self.knocks.wrapping_add(1);
     }
 
     pub fn may_fly(&self) -> bool {
@@ -702,23 +715,11 @@ impl Player {
 
         self.update_fluids(w);
 
-        // LivingEntity.updateSwimAmount
-        self.swim_amount_o = self.swim_amount;
-        self.swim_amount = if self.pose == Pose::Crawling { (self.swim_amount + 0.09).min(1.0) } else { (self.swim_amount - 0.09).max(0.0) };
+        self.move_swim();
 
         self.local_ai_step(w, keys, opts);
 
-        // LivingEntity.tick：身体朝向
-        let xd = self.pos.x - self.old_pos.x;
-        let zd = self.pos.z - self.old_pos.z;
-        let side = (xd * xd + zd * zd) as f32;
-        let mut body_target = self.y_body_rot;
-        if side > 0.002_500_000_2 {
-            let walk_dir = (zd.atan2(xd) as f32).to_degrees() - 90.0;
-            let diff = (wrap_degrees(self.y_rot) - walk_dir).abs();
-            body_target = if 95.0 < diff && diff < 265.0 { walk_dir - 180.0 } else { walk_dir };
-        }
-        self.tick_head_turn(body_target);
+        self.turn_body();
 
         // Player.tick 末尾
         self.update_pose(w);
@@ -750,6 +751,36 @@ impl Player {
         self.gliding = 0;
         self.move_wings();
         self.smooth_view();
+    }
+
+    /// 客户端自己走路的人在服务端的一刻（代替 tick）：位置照他报的放，只算摔了多远、泡在什么里
+    /// （`ServerPlayer.doCheckFallDamage`；openspec 变更 remote-world）。`to` = 报来的位置和着地没有，None = 这一刻没收到。
+    pub fn follow(&mut self, w: &impl Blocks, to: Option<(DVec3, bool)>) {
+        self.move_cloak();
+        self.old_pos = self.pos;
+        (self.y_body_rot_o, self.y_head_rot_o) = (self.y_body_rot, self.y_head_rot);
+        self.tick_count += 1;
+        self.riding = false;
+        if let Some((pos, on_ground)) = to {
+            let fell = self.pos.y - pos.y;
+            (self.pos, self.on_ground) = (pos, on_ground);
+            if fell > 0.0 {
+                self.fall_distance += fell;
+            }
+            if on_ground {
+                if self.fall_distance > 0.0 {
+                    self.land(w);
+                }
+                self.fall_distance = 0.0;
+            }
+        }
+        self.delta = self.pos - self.old_pos;
+        self.update_fluids(w);
+        if self.flying || self.water > 0.0 {
+            self.fall_distance = 0.0;
+        }
+        self.y_head_rot = self.y_rot;
+        self.tick_head_turn(self.y_rot);
     }
 
     /// ClientAvatarState.moveCloak：每刻跟上 1/4；差得太远（传送）直接跳过去，三个轴各管各的。

@@ -16,6 +16,7 @@
 pub mod players;
 
 pub use ::game::stored::{FireworkData, Item};
+use ::game::stored::{TagKind, kind};
 pub use players::{PlayerFile, UuidText};
 use ::game::Drops;
 use ::game::guns;
@@ -144,19 +145,16 @@ fn region_of(c: Col) -> Region {
     (c.0 >> 5, c.1 >> 5)
 }
 
-/// tag 是烟花配方编号的物品。
-fn explosive(name: &str) -> bool {
-    matches!(name, "firework_rocket" | "firework_star")
-}
-
 pub fn pack(s: Slot) -> Option<Item> {
     s.map(|s| {
-        let f = (s.tag != 0 && explosive(s.name())).then(|| sim::item::firework(s.tag));
+        // 哪种物品的 tag 指着哪张表：和网络上的写法共用一个判断
+        let is = |k: TagKind| s.tag != 0 && kind(&s) == k;
+        let f = is(TagKind::Firework).then(|| sim::item::firework(s.tag));
         let firework = f.map(|f| FireworkData { flight: f.flight, bursts: f.bursts.iter().map(|b| (b.shape, b.colors.clone(), b.fade.clone(), b.trail, b.twinkle)).collect() });
-        let gun = if s.tag != 0 && guns::data::def(s.id).is_some() { guns::stack::write(&guns::stack::build(&s)) } else { String::new() };
-        let mat: String = if s.tag != 0 && s.name().ends_with("door_mat") { sim::furniture::mat_image(s.tag).iter().map(|c| format!("{c:x}")).collect() } else { String::new() };
-        let colors = (sim::backpack::is_backpack(s.id) && s.tag >> 20 != 0).then(|| sim::backpack::colors(s.tag));
-        let tech = if s.tag != 0 && sim::tech::has_data(s.name()) { sim::tech::data_text(s.tag) } else { String::new() };
+        let gun = if is(TagKind::Gun) { guns::stack::write(&guns::stack::build(&s)) } else { String::new() };
+        let mat: String = if is(TagKind::Mat) { sim::furniture::mat_image(s.tag).iter().map(|c| format!("{c:x}")).collect() } else { String::new() };
+        let colors = (is(TagKind::Backpack) && s.tag >> 20 != 0).then(|| sim::backpack::colors(s.tag));
+        let tech = if is(TagKind::Tech) { sim::tech::data_text(s.tag) } else { String::new() };
         let tag = if f.is_some() || !gun.is_empty() || !mat.is_empty() || !tech.is_empty() {
             0
         } else if colors.is_some() {
@@ -538,14 +536,14 @@ impl LevelData {
         }
         for (p, v, id, t) in &self.falling {
             if let Some(id) = block_named(id, "下落方块") {
-                lv.falling.push(Falling { pos: (*p).into(), old: (*p).into(), vel: (*v).into(), id, time: *t, fall: 0.0 });
+                lv.falling.push(Falling { pos: (*p).into(), old: (*p).into(), vel: (*v).into(), id, time: *t, fall: 0.0, key: 0 });
             }
         }
         for &(pos, dir, glow, ref item, rot) in &self.frames {
             lv.frames.push(Frame { pos: pos.into(), dir: dir.min(5) as usize, glow, item: unpack(item), rot: rot % 8 });
         }
         for &(pos, yaw, ref gear) in &self.stands {
-            lv.stands.push(Stand { pos: pos.into(), old: pos.into(), vel: Default::default(), yaw, gear: std::array::from_fn(|i| gear.get(i).and_then(unpack)), hit: 0, on_ground: false });
+            lv.stands.push(Stand { pos: pos.into(), old: pos.into(), vel: Default::default(), yaw, gear: std::array::from_fn(|i| gear.get(i).and_then(unpack)), hit: 0, on_ground: false, key: 0 });
         }
         for m in &self.maps {
             let mut x = sim::map::Map::at(m.center, m.scale);
@@ -554,7 +552,7 @@ impl LevelData {
         }
         for (i, &(p, v, fuse)) in self.tnt.iter().enumerate() {
             let barrel = self.tnt_barrel.get(i).copied().unwrap_or(false);
-            lv.tnt.push(Tnt { pos: p.into(), old: p.into(), vel: v.into(), fuse, barrel });
+            lv.tnt.push(Tnt { pos: p.into(), old: p.into(), vel: v.into(), fuse, barrel, key: 0 });
         }
         for (p, id, dir, extending, source, progress, old) in &self.moving {
             if let Some(id) = block_named(id, "推动中的方块") {
@@ -1958,7 +1956,7 @@ mod tests {
         let map = Stack::named("filled_map", 1).map(|s| Stack { tag, ..s });
         lv.frames.push(Frame { pos: IVec3::new(1, 2, 3), dir: 4, glow: true, item: map, rot: 3 });
         let at = glam::DVec3::new(0.5, 64.0, 0.5);
-        lv.stands.push(Stand { pos: at, old: at, vel: Default::default(), yaw: 45.0, gear: [Stack::named("elytra", 1), None, None], hit: 0, on_ground: false });
+        lv.stands.push(Stand { pos: at, old: at, vel: Default::default(), yaw: 45.0, gear: [Stack::named("elytra", 1), None, None], hit: 0, on_ground: false, key: 0 });
         let d: LevelData = serde_json::from_str(&serde_json::to_string(&LevelData::capture(&lv, None)).unwrap()).unwrap();
         let mut b = Level::new(1);
         d.restore(&mut b, &HashMap::new());

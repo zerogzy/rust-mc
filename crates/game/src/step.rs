@@ -33,6 +33,24 @@ impl Default for Client {
     }
 }
 
+/// 客户端自己走路的人报来的位置，下一刻的身体那一步用（openspec 变更 remote-world）。
+#[derive(Default)]
+pub struct Walk {
+    /// 报的时候他在这里的哪，报的位置，着地没有。
+    report: Option<(DVec3, DVec3, bool)>,
+}
+
+impl Walk {
+    pub fn report(&mut self, now: DVec3, to: DVec3, on_ground: bool) {
+        self.report = Some((now, to, on_ground));
+    }
+
+    /// 报了以后又被传送走的，报的不算。
+    pub(crate) fn take(&mut self, now: DVec3) -> Option<(DVec3, bool)> {
+        self.report.take().filter(|r| r.0 == now).map(|r| (r.1, r.2))
+    }
+}
+
 /// 没有宿主：没有输入，没有模组载具。
 #[derive(Default)]
 pub struct NoHost(Option<i32>);
@@ -104,6 +122,15 @@ pub struct Ticked {
     pub missiles: Vec<crate::guns::shoot::Flying>,
 }
 
+impl Ticked {
+    /// 这一刻的声音、粒子和枪的表现都不要了：联机时照服务器发来的放。
+    pub fn mute(&mut self) {
+        self.shows.clear();
+        self.guns.clear();
+        self.missiles.clear();
+    }
+}
+
 impl Game {
     /// 走一刻，只有 0 号位的人有输入。
     pub fn tick<W: EditWorld>(&mut self, w: &mut W, host: &mut impl Host<W>) -> Ticked {
@@ -160,6 +187,9 @@ impl Game {
         }
         if let Some((_, _, t)) = people.first_mut().filter(|p| self.present && p.0 == self.id) {
             t.swing = world.swing;
+            if let Some(ticks) = world.swing {
+                self.hands_on.swung(ticks);
+            }
         }
         if ran {
             self.drops.drift(&*w, &self.lv.border.bounds());
@@ -200,9 +230,17 @@ impl Game {
             }
         }
         let events = std::mem::take(&mut self.hands_on.events);
+        if events.iter().any(|e| matches!(e, crate::interact::Event::Swing)) {
+            self.hands_on.swung(crate::interact::SWING_TICKS);
+        }
         for e in &events {
             self.hands_event(e, w);
         }
+        self.after_hands(w, host);
+        (alive, Ticked { events, ran, ..Default::default() })
+    }
+
+    fn after_hands<W: EditWorld>(&mut self, w: &mut W, host: &mut impl Host<W>) {
         // 受伤、死亡、重生事件（mod-interaction-events D6），排在玩家每刻事件之前
         crate::bus::life_tick(&mut self.life, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         // 客户端发给服务端的消息（mod-interaction-events D12），也在玩家每刻事件之前
@@ -213,7 +251,26 @@ impl Game {
         // 上面几步交出的传送、开菜单（ftb-essentials-mod D2）
         self.answer(w);
         self.own_events(w);
-        (alive, Ticked { events, ran, ..Default::default() })
+    }
+
+    /// 连着别的服务器时客户端这边的一刻：只有自己的身体，世界由服务器走（openspec 变更 remote-world）。
+    /// 手上的事客户端先预测过了，`events` 是它出的，`hands` 是它现在的样子。别的动作不在这里办，
+    /// 进 [`crate::interact::Interact::outbox`]。血量、饥饿由服务器说了算，这里不变。
+    pub fn shadow_tick<W: EditWorld>(&mut self, w: &mut W, host: &mut impl Host<W>, hands: &crate::interact::Interact, events: Vec<crate::interact::Event>) -> Ticked {
+        let v = &self.player.vitals;
+        let kept = (v.health, v.absorption, v.food, v.saturation, v.exhaustion, v.air, v.dead.clone());
+        let alive = self.player.alive();
+        self.hands_on.mirror(hands);
+        self.after_hands(w, host);
+        let mut t = Ticked { events, ran: true, ..Default::default() };
+        self.gear_part(w);
+        self.body_part(w, alive, &mut t);
+        self.inv.tick();
+        t.shows = self.settle(&Sight(&*w));
+        self.ticks += 1;
+        let v = &mut self.player.vitals;
+        (v.health, v.absorption, v.food, v.saturation, v.exhaustion, v.air, v.dead) = kept;
+        t
     }
 
     /// 一个人的第二段，在世界走之前：背包升级、护甲、抱着的东西、骑、坐。

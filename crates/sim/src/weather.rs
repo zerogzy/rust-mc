@@ -81,6 +81,13 @@ pub struct Bolt {
     pub visual: bool,
 }
 
+impl Bolt {
+    /// 联机的副本：只用来画，不走。
+    pub fn replica(pos: DVec3, seed: u64) -> Bolt {
+        Bolt { pos, seed, life: 0, flashes: 0, visual: true }
+    }
+}
+
 impl Level {
     fn between(&mut self, lo: i32, hi: i32) -> i32 {
         lo + self.int(hi - lo + 1)

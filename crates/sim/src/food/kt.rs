@@ -1506,6 +1506,8 @@ pub struct Thrown {
     pub life: u32,
     /// 哪个玩家扔的（实体编号，0 = 不是人扔的）：刚出手那几刻不砸自己。
     pub by: u32,
+    /// 见 [`crate::object`]，新建时写 0。
+    pub key: u32,
 }
 
 impl Thrown {
@@ -1517,7 +1519,7 @@ impl Thrown {
 impl crate::level::Level {
     /// `by` = 哪个玩家扔的（实体编号，0 = 不是人扔的）。
     pub fn throw_bottle(&mut self, pos: DVec3, vel: DVec3, item: Stack, by: u32) {
-        self.thrown.push(Thrown { pos, old: pos, vel, item: item.with(1).unwrap_or(item), life: 0, by });
+        self.thrown.push(Thrown { pos, old: pos, vel, item: item.with(1).unwrap_or(item), life: 0, by, key: 0 });
     }
 }
 

@@ -2,7 +2,6 @@
 //! 下面“增加条件”、控制信号输入颜色。没贴着机器就只显示一句提示。设置在界面里留一份，改了就发（MessageBlockEntitySync）。
 
 use glam::IVec3;
-use sim::level::Level;
 use sim::tech::ie::DYES;
 use sim::tech::mif::{Check, Config, checks, configs};
 
@@ -11,6 +10,7 @@ use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
 use crate::gui::screen::tooltip;
 use crate::guns::ui::{In, Out};
+use crate::replica::block_entity::BlockEntities;
 
 const DYE_RGB: [u32; 16] = [0xF9FFFE, 0xF9801D, 0xC74EBD, 0x3AB3DA, 0xFED83D, 0x80C71F, 0xF38BAA, 0x474F52, 0x9D9D97, 0x169C9C, 0x8932B8, 0x3C44AA, 0x835432, 0x5E7C16, 0xB02E26, 0x1D1D21];
 const WHITE: u32 = 0xFFFF_FFFF;
@@ -55,8 +55,8 @@ fn option_name(g: &Gui, o: &str) -> String {
 }
 
 impl MifGui {
-    pub fn new(pos: IVec3, lv: &Level) -> Self {
-        let t = lv.entities.get(&pos).and_then(|b| b.tech.as_ref());
+    pub fn new(pos: IVec3, seen: &BlockEntities) -> Self {
+        let t = seen.get(pos).and_then(|b| b.tech.as_ref());
         let code = t.map_or(0, |t| t.v[4]);
         let rows = t.map_or_else(Vec::new, |t| configs(&t.ext));
         let input = t.map_or(0, |t| t.v[2].clamp(0, 15) as usize);
@@ -64,9 +64,9 @@ impl MifGui {
     }
 
     /// 刚放下、还没走过一刻时 v[4] 还是 0：等它认出机器（init 时机器已在）。
-    pub fn frame(&mut self, lv: &Level) {
+    pub fn frame(&mut self, seen: &BlockEntities) {
         if self.code == 0 {
-            self.code = lv.entities.get(&self.pos).and_then(|b| b.tech.as_ref()).map_or(0, |t| t.v[4]);
+            self.code = seen.get(self.pos).and_then(|b| b.tech.as_ref()).map_or(0, |t| t.v[4]);
         }
     }
 

@@ -201,9 +201,11 @@ impl App {
         let tr = |k: &str| self.gui.as_ref().map_or_else(|| k.to_string(), |g| g.tr(k));
         let link = self.gui.as_ref().and_then(|g| g.multiplayer.as_ref()).map(|mp| &mp.link);
         let (link, reason) = match link {
+            // 世界画出来了才算进来
+            _ if self.in_world && self.camera.remote() => (if self.load_done.is_some() { "joined" } else { "loading" }, None),
             None | Some(Link::None) => ("none", None),
             Some(Link::Connecting(..)) => ("connecting", None),
-            Some(Link::Joined(_)) => ("joined", None),
+            Some(Link::Joined(_)) => ("loading", None),
             Some(Link::Failed(f)) => ("failed", Some((crate::multiplayer::text(&f.reason, &tr), format!("{:?}", f.reason)))),
         };
         let (reason, key) = reason.unzip();
@@ -229,9 +231,11 @@ impl App {
         v
     }
 
-    /// 画面里别的玩家：名字、位置。副本里还没有别的玩家，`player-sync` 接上时在这里读它。
+    /// 画面里别的玩家：名字、位置。
     fn accept_others(&self) -> Vec<Value> {
-        Vec::new()
+        let r = &self.camera.replica;
+        let name = |id| r.chat.players.iter().find(|o| o.0 == id).map(|o| o.1.as_str());
+        r.entities.people.list().iter().map(|p| json!({ "name": name(p.uuid), "pos": p.player.pos.to_array() })).collect()
     }
 }
 

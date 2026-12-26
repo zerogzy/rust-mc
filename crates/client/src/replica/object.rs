@@ -1,0 +1,153 @@
+//! 展示框、盔甲架、落沙、TNT 这些的副本（openspec 变更 world-objects-sync）。发的一半在 `server/src/sync/object.rs`。
+
+use super::items::Items;
+use glam::DVec3;
+use protocol::game::entity::*;
+use protocol::{CodecError, Received};
+use server::sync::entity::{Class, unwire};
+use server::sync::object::{ANGLE, Thing, read, read_angle};
+use sim::level::Level;
+use sim::object::Ident;
+use std::collections::BTreeMap;
+
+struct Kept {
+    ty: u32,
+    /// 收到的位置，一批收齐了再放（[`Objects::settle`]）。
+    pos: DVec3,
+    /// 刚出现：不从别处滑过来。
+    fresh: bool,
+    /// 状态跟着在后面的包里。
+    thing: Option<Thing>,
+}
+
+#[derive(Default)]
+pub struct Objects {
+    of: BTreeMap<u32, Kept>,
+}
+
+impl Objects {
+    pub fn len(&self) -> usize {
+        self.of.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.of.is_empty()
+    }
+
+    /// 编号和样子，按编号排。
+    pub fn iter(&self) -> impl Iterator<Item = (u32, &Thing)> {
+        self.of.iter().filter_map(|(k, o)| Some((*k, o.thing.as_ref()?)))
+    }
+
+    /// 一批包收完。`ticked` = 走完了一刻，不是两刻之间补发的。
+    pub fn settle(&mut self, ticked: bool) {
+        for o in self.of.values_mut() {
+            let (to, fresh) = (o.pos, std::mem::take(&mut o.fresh));
+            let step = |pos: &mut DVec3, old: &mut DVec3| {
+                if fresh {
+                    *old = to;
+                } else if ticked {
+                    *old = *pos;
+                }
+                *pos = to;
+            };
+            match &mut o.thing {
+                Some(Thing::Stand(s)) => step(&mut s.pos, &mut s.old),
+                Some(Thing::Falling(f)) => step(&mut f.pos, &mut f.old),
+                Some(Thing::Tnt(t)) => step(&mut t.pos, &mut t.old),
+                Some(Thing::Thrown(t)) => step(&mut t.pos, &mut t.old),
+                Some(Thing::Timber(t)) => step(&mut t.pos, &mut t.old),
+                // 不会动的，或者位置写在状态里
+                Some(Thing::Frame(_) | Thing::Bolt(_) | Thing::Moving(..)) | None => {}
+            }
+        }
+    }
+
+    /// 一刻开头，在收这一刻的包之前：这一刻没再歪的树，画的时候不能又歪一遍。
+    pub fn tick(&mut self) {
+        for o in self.of.values_mut() {
+            if let Some(Thing::Timber(t)) = &mut o.thing {
+                t.angle_o = t.angle;
+            }
+        }
+    }
+
+    /// 是这一类的编号才认；`remove_entities` 一次只会是一类的。
+    pub fn packet(&mut self, p: &Received, items: &mut Items) -> bool {
+        let mine = |id: i32| if let (Class::Object, k) = unwire(id) { Some(k) } else { None };
+        if let Some(p) = p.get::<ClientboundAddEntity>() {
+            let Some(k) = mine(p.id) else { return false };
+            self.of.insert(k, Kept { ty: p.ty, pos: p.pos.into(), fresh: true, thing: None });
+        } else if let Some(p) = p.get::<ClientboundSetEntityData>() {
+            let Some(k) = mine(p.id) else { return false };
+            for v in &p.packed_items {
+                if let Err(e) = self.data(k, v, items) {
+                    eprintln!("物件 {k} 的状态读不出来：{e}");
+                }
+            }
+        } else if let Some(p) = p.get::<ClientboundEntityPositionSync>() {
+            let Some(k) = mine(p.id) else { return false };
+            if let (Some(o), Some(at)) = (self.of.get_mut(&k), p.position.end_position()) {
+                o.pos = at.into();
+            }
+        } else if let Some(p) = p.get::<ClientboundRemoveEntities>() {
+            if p.entity_ids.first().and_then(|&id| mine(id)).is_none() {
+                return false;
+            }
+            p.entity_ids.iter().filter_map(|&id| mine(id)).for_each(|k| _ = self.of.remove(&k));
+        } else {
+            return false;
+        }
+        true
+    }
+
+    fn data(&mut self, k: u32, v: &DataValue, items: &mut Items) -> Result<(), CodecError> {
+        // 已经没了的：可靠的包按次序到，不会先说状态后说出现
+        let Some(o) = self.of.get_mut(&k) else { return Ok(()) };
+        if v.id == ANGLE {
+            if let Some(Thing::Timber(t)) = &mut o.thing {
+                (t.angle_o, t.angle) = (t.angle, read_angle(v)?);
+            }
+            return Ok(());
+        }
+        let mut now = read(o.ty, k, o.pos, v, |i| items.read(i))?;
+        // 样子变了，位置还是上一次的那两个
+        match (&mut now, &o.thing) {
+            (Thing::Stand(a), Some(Thing::Stand(b))) => (a.pos, a.old) = (b.pos, b.old),
+            (Thing::Falling(a), Some(Thing::Falling(b))) => (a.pos, a.old) = (b.pos, b.old),
+            (Thing::Tnt(a), Some(Thing::Tnt(b))) => (a.pos, a.old) = (b.pos, b.old),
+            (Thing::Thrown(a), Some(Thing::Thrown(b))) => (a.pos, a.old) = (b.pos, b.old),
+            _ => {}
+        }
+        o.thing = Some(now);
+        Ok(())
+    }
+
+    /// 联机：放进影子的 `Level`，画面、准星照旧从那里读。
+    pub fn shadow(&self, lv: &mut Level) {
+        lv.frames.clear();
+        lv.stands.clear();
+        lv.falling.clear();
+        lv.tnt.clear();
+        lv.thrown.clear();
+        lv.bolts.clear();
+        lv.timber.clear();
+        lv.moving.clear();
+        lv.objects.clear();
+        for (k, t) in self.iter() {
+            match t {
+                Thing::Frame(f) => {
+                    lv.objects.set(Ident::Frame(f.pos, f.dir), k);
+                    lv.frames.push(*f);
+                }
+                Thing::Stand(s) => lv.stands.push(*s),
+                Thing::Falling(f) => lv.falling.push(f.clone()),
+                Thing::Tnt(t) => lv.tnt.push(t.clone()),
+                Thing::Thrown(t) => lv.thrown.push(*t),
+                Thing::Bolt(b) => lv.bolts.push(b.clone()),
+                Thing::Timber(t) => lv.timber.push(t.clone()),
+                Thing::Moving(p, m) => _ = lv.moving.insert(*p, *m),
+            }
+        }
+    }
+}

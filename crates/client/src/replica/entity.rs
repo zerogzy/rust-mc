@@ -2,6 +2,7 @@
 //! `handleSetEntityData`、`handleTakeItemEntity`（openspec 变更 entity-sync D2～D5）。
 //! 画法拿到的仍是 [`Mob`]、[`ItemEntity`]、[`Shot`]，画面用不到的字段是默认值。
 
+use super::items::Items as Stacks;
 use crate::game::drops::ItemEntity;
 use glam::DVec3;
 use protocol::game::entity::*;
@@ -16,13 +17,13 @@ use sim::mob::{Kind, Mob, Shot, Tie};
 const PICKUP: u32 = 3;
 
 /// 收到的、还没放进实体里的位置。一刻的包收齐了再放（[`Entities::settle`]）：动作要照这一刻的全部状态算。
-struct Body {
-    pos: DVec3,
+pub(super) struct Body {
+    pub(super) pos: DVec3,
     /// 身体、头、俯仰。
-    turn: [f32; 3],
-    on_ground: bool,
+    pub(super) turn: [f32; 3],
+    pub(super) on_ground: bool,
     /// 这次刚出现：已经是这一刻走完的样子，不再走。
-    fresh: bool,
+    pub(super) fresh: bool,
 }
 
 trait Own {
@@ -94,6 +95,9 @@ pub struct Entities {
     drops: List<ItemEntity, bool>,
     shots: List<Shot, ()>,
     pails: List<Pail, ()>,
+    /// 刚被捡走的在哪，放声音用；画面取走就清空。
+    pub taken: Vec<DVec3>,
+    pub people: super::player::People,
 }
 
 impl Entities {
@@ -119,6 +123,7 @@ impl Entities {
     }
 
     pub fn tick(&mut self) {
+        self.people.tick();
         for (m, items) in self.mobs.of.iter().zip(&mut self.mobs.states) {
             coast(m.kind, items);
         }
@@ -142,6 +147,7 @@ impl Entities {
 
     /// 一批包收完。`ticked` = 走完了一刻，不是两刻之间补发的。
     pub fn settle(&mut self, ticked: bool) {
+        self.people.settle(ticked);
         for ((m, b), items) in self.mobs.of.iter_mut().zip(&mut self.mobs.bodies).zip(&self.mobs.states) {
             m.show(items);
             if ticked && !b.fresh {
@@ -175,7 +181,9 @@ impl Entities {
                 Ok(i) => Some(&mut self.shots.bodies[i]),
                 Err(_) => self.pails.find(id).ok().map(|i| &mut self.pails.bodies[i]),
             },
-            (Class::Player, _) => None,
+            // 物件归 `replica::object`
+            (Class::Object, _) => None,
+            (Class::Player, id) => self.people.get(id).map(|p| &mut p.body),
         }
     }
 
@@ -189,7 +197,7 @@ impl Entities {
     }
 
     /// 认不认这个包。
-    pub fn packet(&mut self, p: &Received) -> bool {
+    pub fn packet(&mut self, p: &Received, stacks: &mut Stacks) -> bool {
         if let Some(p) = p.get::<ClientboundMoveEntityPosRot>() {
             self.shift(p.entity_id, p.delta, Some((p.y_rot, p.x_rot)), p.on_ground);
         } else if let Some(p) = p.get::<ClientboundMoveEntityPos>() {
@@ -202,7 +210,7 @@ impl Entities {
             }
         } else if let Some(p) = p.get::<ClientboundSetEntityData>() {
             for v in &p.packed_items {
-                if let Err(e) = self.data(p.id, v) {
+                if let Err(e) = self.data(p.id, v, stacks) {
                     eprintln!("实体 {} 的状态读不出来：{e}", p.id);
                 }
             }
@@ -224,14 +232,22 @@ impl Entities {
                         self.shots.remove(id);
                         self.pails.remove(id);
                     }
-                    (Class::Player, _) => {}
+                    (Class::Object, _) => {}
+                    (Class::Player, id) => self.people.remove(id),
                 }
+            }
+        } else if let Some(p) = p.get::<protocol::game::misc::ClientboundSwingAnimation>() {
+            if let (Class::Player, id) = unwire(p.entity_id)
+                && let Some(who) = self.people.get(id)
+            {
+                who.swing.start_for(p.animation.duration.max(1) as u32);
             }
         } else if let Some(p) = p.get::<ClientboundTakeItemEntity>() {
             if let (Class::Drop, id) = unwire(p.item_id)
                 && let Ok(i) = self.drops.find(id)
             {
                 self.drops.of[i].picked = Some(0);
+                self.taken.push(self.drops.of[i].pos);
             }
         } else if let Some(p) = p.get::<ClientboundSetEntityLink>() {
             if let (Class::Mob, id) = unwire(p.source_id)
@@ -259,11 +275,12 @@ impl Entities {
             (Class::Drop, id) => self.drops.put(ItemEntity::replica(id, pos, sim::item::Stack::new(world::AIR, 0), 0), body, false),
             (Class::Shot, id) if p.ty == item::PAIL => self.pails.put(Pail { id, ..Pail::new(pos, 0) }, body, ()),
             (Class::Shot, id) => self.shots.put(Shot::replica(id, pos, p.data as u32), body, ()),
-            (Class::Player, _) => {}
+            (Class::Object, _) => {}
+            (Class::Player, id) => self.people.add(id, p, body),
         }
     }
 
-    fn data(&mut self, id: i32, v: &DataValue) -> Result<(), CodecError> {
+    fn data(&mut self, id: i32, v: &DataValue, stacks: &mut Stacks) -> Result<(), CodecError> {
         match unwire(id) {
             (Class::Mob, id) => {
                 let Ok(i) = self.mobs.find(id) else { return Ok(()) };
@@ -277,7 +294,7 @@ impl Entities {
             (Class::Drop, id) => {
                 let Ok(i) = self.drops.find(id) else { return Ok(()) };
                 match v.id {
-                    item::STACK => self.drops.of[i].stack = item::read_stack(v)?,
+                    item::STACK => self.drops.of[i].stack = stacks.read(&item::read_stack(v)?)?.ok_or_else(|| CodecError::new("掉落物是空的"))?,
                     item::AGE => self.drops.of[i].age = item::read_int(v)?,
                     item::HALTED => self.drops.states[i] = item::read_int(v)? != 0,
                     n => return Err(CodecError(format!("掉落物没有第 {n} 项状态"))),
@@ -291,7 +308,8 @@ impl Entities {
                     n => return Err(CodecError(format!("奶桶没有第 {n} 项状态"))),
                 }
             }
-            (Class::Player, _) => {}
+            (Class::Object, _) => {}
+            (Class::Player, id) => self.people.data(id, v, stacks)?,
         }
         Ok(())
     }

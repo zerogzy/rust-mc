@@ -16,9 +16,11 @@ use net::{Address, ClientConfig, Net, NetConfig, Scheme, ServerAuth, Target};
 use protocol::game::block::{ClientboundBlockUpdate, ClientboundSectionBlocksUpdate};
 use protocol::game::chat::{ClientboundSystemChat, ServerboundChatCommand};
 use protocol::game::chunk::{
-    ClientboundChunkBatchFinished, ClientboundChunkBatchStart, ClientboundForgetLevelChunk, ClientboundLevelChunk, ClientboundLevelNames,
+    ClientboundBlockEntities, ClientboundChunkBatchFinished, ClientboundChunkBatchStart, ClientboundForgetLevelChunk, ClientboundLevelChunk, ClientboundLevelNames,
     ClientboundSetChunkCacheCenter, ClientboundSetChunkCacheRadius, ServerboundChunkBatchReceived,
 };
+use protocol::game::level::ClientboundLevelEvent;
+use protocol::game::player::{ClientboundPlayerPosition, ServerboundAcceptTeleportation, ServerboundMovePlayerPos};
 use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, GameProfile, HANDSHAKE_VERSION, Protocols, Received, Uuid};
 use serde_json::{Value, json};
 use server::world::StoreEdit;
@@ -152,6 +154,8 @@ struct Chunks {
     early: Vec<Update>,
     inbox: Inbox,
     cols: HashMap<Col, Column>,
+    /// 告示牌正面第一行的字。
+    signs: HashMap<[i32; 3], String>,
     /// 收到过的整列，按先后。
     loads: Vec<Col>,
     /// 用改动的包（不是整列）说的方块，按先后。
@@ -176,6 +180,13 @@ impl Chunks {
             self.inbox.column(at, &mut col);
             self.cols.insert(at, col);
             self.loads.push(at);
+        } else if let Some(b) = p.get::<ClientboundBlockEntities>() {
+            for (at, entity) in server::sync::block_entity::decode(b.body.bytes()).unwrap() {
+                match entity.and_then(|(_, e)| Some(e.sign.as_ref()?.text[0][0].clone())) {
+                    Some(text) => self.signs.insert(at, text),
+                    None => self.signs.remove(&at),
+                };
+            }
         } else if let Some(b) = p.get::<ClientboundBlockUpdate>() {
             self.update(Update::Block { pos: b.pos, state: b.block_state });
         } else if let Some(b) = p.get::<ClientboundSectionBlocksUpdate>() {
@@ -228,7 +239,13 @@ struct Client {
     reason: Option<Component>,
     /// 聊天栏里的话，按次序。
     said: Vec<Component>,
+    /// 世界事件：编号、位置、`data`。
+    events: Vec<(i32, [i32; 3], i32)>,
     world: Chunks,
+    /// 收到还没照做的传送，按先后；只有 [`Client::stand`] 会照做。
+    teleports: Vec<ClientboundPlayerPosition>,
+    /// 自己在哪；照做过传送才知道。
+    pos: Option<DVec3>,
 }
 
 impl Client {
@@ -245,7 +262,7 @@ impl Client {
         options.timeouts.read = Duration::from_secs(600);
         options.information.view_distance = view;
         let inner = ClientConnection::new(connection, Protocols::game(Arc::default()).unwrap(), options);
-        Client { name: name.into(), inner, playing: false, reason: None, said: Vec::new(), world: Chunks::default() }
+        Client { name: name.into(), inner, playing: false, reason: None, said: Vec::new(), events: Vec::new(), world: Chunks::default(), teleports: Vec::new(), pos: None }
     }
 
     fn step(&mut self) {
@@ -264,11 +281,32 @@ impl Client {
             if let Some(m) = p.get::<ClientboundSystemChat>() {
                 self.said.push(m.content.clone());
             }
+            if let Some(e) = p.get::<ClientboundLevelEvent>() {
+                self.events.push((e.ty, e.pos, e.data));
+            }
+            if let Some(t) = p.get::<ClientboundPlayerPosition>() {
+                self.teleports.push(t.clone());
+            }
         }
         // 每批都要回话，不然服务器只发一批就停下等
         for _ in 0..std::mem::take(&mut self.world.finished) {
             let _ = self.inner.send(ServerboundChunkBatchReceived { desired_chunks_per_tick: 64.0 });
         }
+    }
+
+    /// 像真的客户端那样：照做收到的传送、回执，再报自己在哪、着没着地。着不着地看自己手里的世界，
+    /// 脚下那一列还没收到就先不报。
+    fn stand(&mut self) {
+        for t in std::mem::take(&mut self.teleports) {
+            let [x, y, z] = t.change.position;
+            self.pos = Some(DVec3::new(x, y, z));
+            let _ = self.inner.send(ServerboundAcceptTeleportation { id: t.id, x, y, z, y_rot: t.change.y_rot, x_rot: t.change.x_rot });
+        }
+        let Some(p) = self.pos else { return };
+        // 紧挨着脚底下的那一格
+        let below = (p - DVec3::Y * 1.0e-5).floor().as_ivec3().to_array();
+        let Some(under) = self.world.block(below) else { return };
+        let _ = self.inner.send(ServerboundMovePlayerPos { x: p.x, y: p.y, z: p.z, on_ground: under != AIR, horizontal_collision: false });
     }
 
     /// 发一条命令，不带 `/`。
@@ -379,6 +417,29 @@ fn 新建和再打开() {
     loaded(&mut server, &mut [&mut bob], placed);
     assert_eq!(server.block(placed[0], placed[1], placed[2]), Some(block("gold_block")));
     assert_eq!(server.block(dug[0], dug[1], dug[2]), Some(AIR));
+}
+
+// block-entity-sync / 网络上的玩家看得到方块实体 / 专用服务器
+#[test]
+fn 告示牌的字() {
+    let dir = TempDir::new("level-seed=42");
+    let mut server = dir.start();
+    let mut bob = join(&mut server, &mut [], "Bob", 2);
+    let at = [5, 100, 5];
+    loaded(&mut server, &mut [&mut bob], at);
+    set_block(&mut server, at, "oak_sign");
+    let write = |server: &mut DedicatedServer, text: &str| {
+        let e = server.game_mut().lv.entities.entry(at.into()).or_default();
+        e.sign.get_or_insert_default().text[0][0] = text.into();
+    };
+    write(&mut server, "欢迎");
+    let sees = |c: &Client, text: &str| c.world.signs.get(&at).is_some_and(|t| t == text);
+    wait(&mut server, &mut [&mut bob], "Bob 看到告示牌的字", |_, c| sees(c[0], "欢迎"));
+    // 后来的人也有；改了两个人都收到
+    let mut ann = join(&mut server, &mut [&mut bob], "Ann", 2);
+    wait(&mut server, &mut [&mut bob, &mut ann], "Ann 看到告示牌的字", |_, c| sees(c[1], "欢迎"));
+    write(&mut server, "改了");
+    wait(&mut server, &mut [&mut bob, &mut ann], "两个人都看到新的字", |_, c| c.iter().all(|c| sees(c, "改了")));
 }
 
 // dedicated-server / 带着世界 / 种子写的是字
@@ -694,6 +755,8 @@ fn lands_unhurt(server: &mut DedicatedServer, c: &mut Client) {
             break;
         }
         assert!(Instant::now() < end, "{name} 一直没落地，人在 {pos}");
+        // 服务端不替他走，落没落地由他报
+        c.stand();
         steps(server, &mut [&mut *c], 1);
     }
 
@@ -886,4 +949,34 @@ fn 控制台的命令作用在世界上() {
     assert!(bob.world.updates.contains(&(AT, STONE)), "是当成改动发的，不是重发整列：{:?}", bob.world.updates);
     steps(&mut server, &mut [&mut bob, &mut carol], 20);
     assert!(!carol.world.updates.iter().any(|u| u.0 == AT), "看不到的人不发：{:?}", carol.world.updates);
+}
+
+// net-effects / 只发给够近的玩家 / 专用服务器上的两个人
+#[test]
+fn 表现只发给近的人() {
+    let dir = TempDir::new("");
+    let mut server = dir.start();
+    // 先进来的坐 0 号位：远的是他，才看得出不是只照 0 号位的位置发
+    let mut carol = join(&mut server, &mut [], "Carol", 2);
+    let mut bob = join(&mut server, &mut [&mut carol], "Bob", 2);
+    for (name, x) in [("Carol", 2000.5), ("Bob", 0.5)] {
+        on(&mut server, name, |g| {
+            g.player.set_mode(GameMode::Spectator);
+            g.teleport(x, Some(100.0), 0.5);
+        });
+    }
+    const AT: [i32; 3] = [3, 100, 0];
+    loaded(&mut server, &mut [&mut carol, &mut bob], AT);
+    set_block(&mut server, AT, "stone");
+    steps(&mut server, &mut [&mut carol, &mut bob], 5);
+    let near = on(&mut server, "Bob", |g| g.player.pos);
+    assert!(near.distance(DVec3::new(3.5, 100.5, 0.5)) < 20.0, "前提：Bob 在旁边，现在在 {near}");
+    (carol.events.clear(), bob.events.clear());
+
+    let out = server.execute_console("setblock 3 100 0 air destroy");
+    assert_eq!(server.block(3, 100, 0), Some(AIR), "没挖掉：{out:?}");
+    wait(&mut server, &mut [&mut carol, &mut bob], "Bob 收到碎方块", |_, c| !c[1].events.is_empty());
+    steps(&mut server, &mut [&mut carol, &mut bob], 20);
+    assert_eq!(bob.events, [(2001, AT, STONE as i32)], "正好一次");
+    assert_eq!(carol.events, [], "2000 格外的不发");
 }

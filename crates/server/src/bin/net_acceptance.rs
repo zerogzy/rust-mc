@@ -18,16 +18,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 /// 还没做到的：哪一项、哪个变更补上。做完的那个变更删掉自己的行。
-const PENDING: &[(&str, &str)] = &[
-    ("聊天", "remote-world"),
-    ("命令", "remote-world"),
-    ("互相看得见", "player-sync"),
-    ("挖", "prediction-blocks"),
-    ("放", "prediction-blocks"),
-    ("同一个箱子", "net-inventory"),
-    ("互相打得到", "player-state"),
-    ("看到别人离开", "remote-world"),
-];
+const PENDING: &[(&str, &str)] = &[];
 
 /// 一步最多等多久。
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -152,7 +143,8 @@ struct Client {
 impl Client {
     fn start(name: &'static str) -> Result<Client, String> {
         let mut command = Command::new(beside("client")?);
-        command.args(["--offscreen", "--size", "640x360", "--view", "4", "--lod", "0", "--preset", "上次", "--ui-test"]);
+        // 专用服务器还不装 Java 模组（net-wiring 的 debt.md），两边要一样才进得去
+        command.args(["--no-java", "--offscreen","--size", "640x360", "--view", "4", "--lod", "0", "--preset", "上次", "--ui-test"]);
         command.arg(format!("accept:{name}"));
         Ok(Client { process: Process::start(command)?, name })
     }
@@ -291,7 +283,7 @@ impl Report {
 
 /// 脚下那层地面上面一格的高度。
 const SOLO_FEET: i32 = 64;
-const FLAT_FEET: i32 = -60;
+const FLAT_FEET: i32 = 64;
 
 /// 两个人（单人时是同一个人）站在一起做的几件事。`b` 是 None 时都由 `a` 做。
 fn together(report: &mut Report, a: &mut Client, mut b: Option<&mut Client>, feet: i32) {

@@ -133,7 +133,7 @@ fn hurt_player(c: &mut Ctx, from: &From, amount: f32, push: bool) -> bool {
         if k > 0.0 {
             let d = if away.length_squared() < 1.0e-5 { DVec3::new(side.cos(), 0.0, side.sin()) } else { away.normalize() } * k;
             let v = p.delta;
-            p.delta = DVec3::new(v.x / 2.0 - d.x, if p.on_ground { (v.y / 2.0 + k).min(0.4) } else { v.y }, v.z / 2.0 - d.z);
+            p.knocked(DVec3::new(v.x / 2.0 - d.x, if p.on_ground { (v.y / 2.0 + k).min(0.4) } else { v.y }, v.z / 2.0 - d.z));
         }
     }
     let dead = p.vitals.dead.clone();
