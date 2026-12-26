@@ -85,13 +85,16 @@ const FEET: DVec3 = DVec3::new(0.5, 64.0, 0.5);
 #[test]
 fn 走一段两边一样() {
     let mut s = Pair::new(FEET, Flat::default());
+    // 一直往一边转，会绕回起点附近，所以看最远到过哪
+    let mut far = 0.0f64;
     for t in 0..100 {
         s.me.y_rot += if t % 10 < 5 { 9.0 } else { 0.0 };
         s.tick(Keys { forward: true, sprint: true, jump: t % 20 < 3, shift: t > 80, ..Default::default() });
         let (a, b) = (&s.me, &s.g.player);
         assert_eq!((a.pos, a.y_rot, a.on_ground, a.sprinting, a.pose), (b.pos, b.y_rot, b.on_ground, b.sprinting, b.pose), "第 {t} 刻");
+        far = far.max((s.me.pos - FEET).length());
     }
-    assert!((s.me.pos - FEET).length() > 3.0, "前提：走开了，现在在 {}", s.me.pos);
+    assert!(far > 3.0, "前提：走开了，最远 {far}");
     assert_eq!(s.corrected, 1, "拉回过");
 }
 
