@@ -25,6 +25,7 @@ pub mod packs;
 pub mod path;
 pub mod scoreboard;
 mod selector;
+mod server;
 pub mod snbt;
 mod source;
 pub mod team;
@@ -37,6 +38,7 @@ pub use component::Line;
 pub use entities::{ItemView, Thing, ThingKind};
 pub use entity::EntityId;
 pub use scoreboard::Sidebar;
+pub use server::{Ban, NameAndId, ServerHost};
 pub use tree::Parsed;
 
 use crate::hooks::Hooks;
@@ -158,6 +160,10 @@ pub trait Host {
     /// 最多几个人（`PlayerList.getMaxPlayers`）；内嵌服务器是 8。
     fn player_limit(&self) -> i32 {
         8
+    }
+    /// 专用服务器的名单、连接、存盘（管理命令用）；单人没有。
+    fn server(&mut self) -> Option<&mut dyn ServerHost> {
+        None
     }
     /// 不在这棵命令树里的指令（FTB 的、模组的）：(名字, 用法各一行)，`/help` 接在后面。只给有权限的。
     fn more_usage(&self, _level: PermissionLevel) -> Vec<(String, Vec<String>)> {
@@ -333,14 +339,25 @@ impl Commands {
 
     /// 玩家执行一行（不带斜杠）。
     pub fn execute(&mut self, host: &mut dyn Host, line: &str, level: PermissionLevel) -> Outcome {
-        let parsed = match self.parse(line, level) {
+        let source = Source::player(host, level);
+        self.execute_as(host, line, source)
+    }
+
+    /// 服务器的控制台执行一行（不带斜杠），4 级。
+    pub fn execute_console(&mut self, host: &mut dyn Host, line: &str) -> Outcome {
+        let source = Source::console(host);
+        self.execute_as(host, line, source)
+    }
+
+    fn execute_as(&mut self, host: &mut dyn Host, line: &str, source: Source) -> Outcome {
+        let parsed = match self.parse(line, source.level) {
             Ok(p) => p,
             Err(e) => {
                 let feedback = [Some(e.message.clone()), e.context()].into_iter().flatten().map(Feedback::Failure).collect();
                 return Outcome { error: Some(e), results: Vec::new(), feedback };
             }
         };
-        let source = Source::player(host, level).with(|s| s.callbacks.push(source::Callback::Top));
+        let source = source.with(|s| s.callbacks.push(source::Callback::Top));
         let mut c = exec::Ctx::new(self, host);
         c.run_command(parsed, source);
         Outcome { error: c.error, results: c.results, feedback: c.feedback }

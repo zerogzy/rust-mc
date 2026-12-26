@@ -47,6 +47,8 @@ pub enum Text {
     Literal(String),
     /// 语言键和参数。
     Translatable { key: &'static str, args: Vec<String> },
+    /// 同上，参数里还有语言键的。
+    Nested { key: &'static str, args: Vec<Text> },
     /// 接在一起的几段。
     Joined(Vec<Text>),
 }
@@ -63,6 +65,7 @@ impl Text {
         match self {
             Self::Literal(s) => s.clone(),
             Self::Translatable { key, args } => tr(key, args),
+            Self::Nested { key, args } => tr(key, &args.iter().map(|a| a.render(tr)).collect::<Vec<_>>()),
             Self::Joined(v) => v.iter().map(|t| t.render(tr)).collect(),
         }
     }

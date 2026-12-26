@@ -1,5 +1,6 @@
 //! 各条命令，照原版 26.3 `server/commands`。反馈和报错的语言键、返回值都照原版。
 
+mod admin;
 mod chat;
 mod compute;
 pub(super) mod data;
@@ -38,42 +39,27 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
     &[
         ("advancement", Gamemasters),
         ("attribute", Gamemasters),
-        ("ban", Admins),
-        ("ban-ip", Admins),
-        ("banlist", Admins),
         ("bossbar", Gamemasters),
         ("clone", Gamemasters),
         ("damage", Gamemasters),
-        ("deop", Admins),
         ("dialog", Gamemasters),
         ("enchant", Gamemasters),
         ("experience", Gamemasters),
         ("forceload", Gamemasters),
         ("item", Gamemasters),
-        ("kick", Admins),
         ("loot", Gamemasters),
-        ("op", Admins),
-        ("pardon", Admins),
-        ("pardon-ip", Admins),
         ("posteffect", Gamemasters),
         ("publish", Owners),
         ("recipe", Gamemasters),
         ("ride", Gamemasters),
         ("rotate", Gamemasters),
-        ("save-all", Owners),
-        ("save-off", Owners),
-        ("save-on", Owners),
-        ("setidletimeout", Admins),
         ("spectate", Gamemasters),
         ("spreadplayers", Gamemasters),
-        ("stop", Owners),
         ("stopsound", Gamemasters),
         ("stopwatch", Gamemasters),
         ("swing", Gamemasters),
-        ("transfer", Admins),
         ("unpublish", Owners),
         ("waypoint", Gamemasters),
-        ("whitelist", Admins),
         ("worldborder", Gamemasters),
         ("xp", Gamemasters),
     ]
@@ -106,6 +92,7 @@ pub(super) fn commands(dedicated: bool) -> Vec<Node> {
     }
     // 这几条的权限各不一样，自己写好了
     all.extend(rules::nodes());
+    all.extend(admin::nodes(dedicated));
     all.extend(chat::nodes(dedicated));
     all.extend(debug::nodes(dedicated));
     all.extend(team::nodes());
