@@ -230,13 +230,15 @@ pub enum Effect {
     BloodLust,
     /// 原版：虚弱，近战每级 −4。
     Weakness,
+    /// 原版：隐身，生物不画、不出现在定位栏上（玩家自己身上还照样画）。
+    Invisibility,
     /// 模组注册的效果，编号是注册顺序（`crate::effect`）。
     Mod(u16),
 }
 
 impl Effect {
     /// 引擎自带的（模组注册的在 [`crate::effect::all`]）。
-    pub const ALL: [(Effect, &'static str); 57] = [
+    pub const ALL: [(Effect, &'static str); 58] = [
         (Effect::Regeneration, "regeneration"),
         (Effect::Absorption, "absorption"),
         (Effect::Hunger, "hunger"),
@@ -294,6 +296,7 @@ impl Effect {
         (Effect::DirtyHands, "dirty_hands"),
         (Effect::BloodLust, "blood_lust"),
         (Effect::Weakness, "weakness"),
+        (Effect::Invisibility, "invisibility"),
     ];
 
     /// 名字；模组注册的是完整 id。

@@ -247,6 +247,10 @@ impl Mob {
     pub fn at(&self, pt: f64) -> DVec3 {
         self.old.lerp(self.pos, pt)
     }
+    /// 画面上这一帧眼睛在哪（`Entity.getEyePosition(partialTick)`）。
+    pub fn eye_at(&self, pt: f64) -> DVec3 {
+        self.at(pt) + DVec3::Y * self.height() * 0.85
+    }
     fn cell(&self) -> IVec3 {
         (self.pos + DVec3::Y * 0.1).floor().as_ivec3()
     }

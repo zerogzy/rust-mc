@@ -162,7 +162,9 @@ pub fn summon(c: &mut Ctx, ty: EType, pos: DVec3, nbt: &Compound) -> Res<Option<
     if !spawnable(pos) {
         return Err(err("commands.summon.invalidPosition", &[]));
     }
-    crate::commands::entity_nbt::spawn(c.cmds, c.host, ty, pos, nbt).map_err(|key| err(key, &[]))
+    let id = crate::commands::entity_nbt::spawn(c.cmds, c.host, ty, pos, nbt).map_err(|key| err(key, &[]))?;
+    c.cmds.name_transmitters(c.host);
+    Ok(id)
 }
 
 fn do_summon(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {

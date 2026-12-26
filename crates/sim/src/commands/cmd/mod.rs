@@ -1,11 +1,14 @@
 //! 各条命令，照原版 26.3 `server/commands`。反馈和报错的语言键、返回值都照原版。
 
+mod bossbar;
 mod chat;
 mod clone;
 mod compute;
 pub(super) mod data;
 mod datapack;
 pub(super) mod debug;
+mod dialog;
+mod display;
 mod execute;
 mod forceload;
 mod function;
@@ -45,10 +48,8 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("ban", Admins),
         ("ban-ip", Admins),
         ("banlist", Admins),
-        ("bossbar", Gamemasters),
         ("damage", Gamemasters),
         ("deop", Admins),
-        ("dialog", Gamemasters),
         ("enchant", Gamemasters),
         ("experience", Gamemasters),
         ("item", Gamemasters),
@@ -57,7 +58,6 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("op", Admins),
         ("pardon", Admins),
         ("pardon-ip", Admins),
-        ("posteffect", Gamemasters),
         ("publish", Owners),
         ("recipe", Gamemasters),
         ("ride", Gamemasters),
@@ -69,11 +69,9 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("spectate", Gamemasters),
         ("stop", Owners),
         ("stopsound", Gamemasters),
-        ("stopwatch", Gamemasters),
         ("swing", Gamemasters),
         ("transfer", Admins),
         ("unpublish", Owners),
-        ("waypoint", Gamemasters),
         ("whitelist", Admins),
         ("xp", Gamemasters),
     ]
@@ -109,7 +107,8 @@ pub(super) fn commands(dedicated: bool) -> Vec<Node> {
     all.extend(chat::nodes(dedicated));
     all.extend(debug::nodes(dedicated));
     all.extend(team::nodes());
-    all.extend([clone::node(), forceload::node(), spread::node(), worldborder::node()]);
+    all.extend([clone::node(), forceload::node(), spread::node(), worldborder::node(), bossbar::node(), dialog::node()]);
+    all.extend(display::nodes());
     all.extend(UNDONE.iter().map(|&(name, level)| undone(lit(name).level(level), format!("命令 {name}")).then(arg("args", Ty::Rest).run(never))));
     all.sort_by_key(|n| ORDER.iter().position(|o| *o == n.name).unwrap_or(ORDER.len()));
     all

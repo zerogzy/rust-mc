@@ -1,7 +1,7 @@
 //! `execute`，照抄原版 26.3 `ExecuteCommand`。
 
 use super::{Res, data, loaded_pos, never, world::summon};
-use crate::commands::args::Ty;
+use crate::commands::args::{Named, Ty};
 use crate::commands::coords::Anchor;
 use crate::commands::entity;
 use crate::commands::exec::{Ctx, Map, Modifier, Run};
@@ -128,10 +128,10 @@ fn stores(what: &'static str) -> Node {
     let data = |n: Node| {
         n.then_all(["int", "float", "short", "long", "double", "byte"].map(|t| lit(t).then(arg("scale", Ty::Double).redirect(store_data))))
     };
-    let bar = |k| lit(k).redirect(same);
+    let bar = |k| lit(k).redirect(store_bar);
     lit(what)
         .then(lit("score").then(arg("targets", Ty::Holder { multiple: true }).then(arg("objective", Ty::Objective).redirect(store_score))))
-        .then(lit("bossbar").missing("bossbar").then(arg("id", Ty::Id).then(bar("value")).then(bar("max"))))
+        .then(lit("bossbar").then(arg("id", Ty::Named(Named::BossBar)).then(bar("value")).then(bar("max"))))
         .then_all(data::providers("target", &|| vec![data(arg("path", Ty::Path))], None))
 }
 
@@ -142,7 +142,13 @@ fn store_score(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
     Ok(vec![s.with(|s| s.callbacks.push(Callback::Score { names: names.into(), objective: objective.into(), result }))])
 }
 
-fn store_data(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
+fn store_bar(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
+    super::bossbar::find(c, a)?;
+    let cb = Callback::Bar { id: a.str("id")?.into(), max: a.has("max"), result: a.has("result") };
+    Ok(vec![s.with(|s| s.callbacks.push(cb))])
+}
+
+fn store_data(c:&mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
     let place = data::Place::read(c, s, a, "target")?;
     let num = [("int", Num::Int), ("float", Num::Float), ("short", Num::Short), ("long", Num::Long), ("double", Num::Double)]
         .into_iter()
@@ -186,7 +192,7 @@ fn conditions(name: &'static str) -> Node {
         .then(lit("entity").then(test(arg("entities", Ty::ENTITIES), if_entity, end_entity)))
         .then(lit("predicate").missing("谓词").then(arg("predicate", Ty::Inline).fork(same).run(never)))
         .then(lit("function").then(arg("name", Ty::Function).modifier(TO, Modifier::IfFunction { expected: name == "if" }, true)))
-        .then(lit("stopwatch").missing("秒表").then(arg("id", Ty::Id).then(arg("range", Ty::FloatRange).fork(same).run(never))))
+        .then(lit("stopwatch").then(arg("id", Ty::Named(Named::Stopwatch)).then(test(arg("range", Ty::FloatRange), if_stopwatch, end_stopwatch))))
         .then(lit("data").then_all(data::providers("source", &|| vec![test(arg("path", Ty::Path), if_data, end_data)], None)))
         .then(lit("items").then_all(items(&|| arg("slots", Ty::Slots).then(test(arg("item_predicate", Ty::ItemTest), if_items, end_items)))))
         .then(lit("slots").missing("execute if slots").then_all(items(&|| arg("slots", Ty::Slots).fork(same).run(never))))
@@ -249,6 +255,7 @@ conditions! {
     loaded => if_loaded, end_loaded;
     dimension => if_dimension, end_dimension;
     score => if_score, end_score;
+    stopwatch => if_stopwatch, end_stopwatch;
 }
 counts! {
     entities => if_entity, end_entity;
@@ -265,6 +272,10 @@ fn block(c: &mut Ctx, s: &Source, a: &Args) -> Res<bool> {
     let mut ok = false;
     c.host.edit(&mut |e| ok = test.has_at(e, p));
     Ok(ok)
+}
+
+fn stopwatch(c: &mut Ctx, _: &Source, a: &Args) -> Res<bool> {
+    Ok(a.doubles("range")?.has(super::display::seconds(c, a)?))
 }
 
 /// 原版地形的世界按真正的群系；别的世界没有群系，只认气候带的标签。

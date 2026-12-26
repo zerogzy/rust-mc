@@ -144,6 +144,11 @@ impl Mob {
         calculate_value(a, self.attribute_base_value(a), list.iter().filter(|m| m.attribute == a).map(|m| m.modifier))
     }
 
+    /// 挂在这种属性上的修饰符。
+    pub fn modifiers(&self, a: Attribute) -> impl Iterator<Item = AttributeModifier> + '_ {
+        self.ext.iter().flat_map(|e| &e.modifiers).filter(move |m| m.attribute == a).map(|m| m.modifier)
+    }
+
     /// 这种属性上有没有修饰符。
     pub(super) fn modified(&self, a: Attribute) -> bool {
         self.ext.as_ref().is_some_and(|e| e.modifiers.iter().any(|m| m.attribute == a))

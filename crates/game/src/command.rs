@@ -185,6 +185,9 @@ impl<W: EditWorld> Host for Seen<'_, W> {
     fn title(&mut self, t: TitleCmd) {
         self.g.cmd.titles.push(t);
     }
+    fn dialog(&mut self, d: Option<std::sync::Arc<sim::commands::dialog::Dialog>>) {
+        self.g.cmd.dialogs.push(d);
+    }
     fn translate(&self, key: &str, args: &[String]) -> String {
         fill(self.g.cmd.words.get(key).cloned().unwrap_or_else(|| key.to_string()), args)
     }
@@ -299,6 +302,34 @@ impl Game {
         lines.extend(feedback.iter().map(|f| crate::mod_host::line(f, tr)));
         lines
     }
+
+    /// 界面上的按钮要替玩家执行这一行（不带 `/`），放不放心（`ClientPacketListener.verifyCommand`）。
+    pub fn check_command(&self, line: &str) -> Unattended {
+        let name = line.split_whitespace().next().unwrap_or("");
+        if self.lv.hooks.commands().is_some_and(|d| d.roots().contains(&name)) {
+            // 模组的命令没有只解析不执行的办法，只看要不要权限
+            let open = self.mod_usage(PermissionLevel::All).iter().any(|u| u.0 == name);
+            return if open { Unattended::Fine } else { Unattended::Elevated };
+        }
+        match self.cmd.engine.parse(line, self.command_level()) {
+            Err(_) => Unattended::Broken,
+            Ok(p) if p.signable() => Unattended::Signed,
+            Ok(_) if self.cmd.engine.parse(line, PermissionLevel::All).is_err() => Unattended::Elevated,
+            Ok(_) => Unattended::Fine,
+        }
+    }
+}
+
+/// [`Game::check_command`] 的结果。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Unattended {
+    Fine,
+    /// 写错了，或者没有这条命令。
+    Broken,
+    /// 会以玩家的名义说话。
+    Signed,
+    /// 要权限。
+    Elevated,
 }
 
 #[cfg(test)]
