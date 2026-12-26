@@ -15,77 +15,17 @@ use crate::guns::look;
 use crate::inventory::Inventory;
 use crate::player_model::PartPose;
 
-/// 身上护甲加起来（只算盔甲格里的：护甲的属性修饰符只对自己那个盔甲格生效，饰品栏里的不算）。
-/// 原版属性的上下限：护甲 0..30、韧性 0..20、击退抗性 0..1；WarBorn 的防弹 0..1、防护等级 0..6、爆炸倍率 0..2。
-pub fn guard(inv: &Inventory) -> sim::vitals::Guard {
-    let mut g = sim::vitals::Guard::default();
-    let (mut bullet, mut class, mut blast) = (0.0, 0.0, 0.0);
-    for (k, s) in inv.armor.iter().enumerate() {
-        let Some(p) = s.and_then(|s| piece(s.id)).filter(|p| p.slot == k) else { continue };
-        let m = &MATS[p.mat];
-        g.armor += p.defense() as f32;
-        g.toughness += m.toughness;
-        g.knockback += m.knockback;
-        bullet += p.attr(Attr::Bullet);
-        class += p.attr(Attr::Class);
-        blast += p.attr(Attr::Blast);
-    }
-    if inv.armor[3].is_some_and(|s| straw_hat(s.id).is_some()) {
-        g.armor += 3.0;
-    }
-    // 屠宰工艺的衣服：BCArmorMaterial 每件护甲 1、韧性 0
-    for (k, s) in inv.armor.iter().enumerate() {
-        if s.is_some_and(|s| sim::food::bc::armor(s.id).is_some_and(|a| a.0 == k)) {
-            g.armor += 1.0;
-        }
-    }
-    g.armor = g.armor.clamp(0.0, 30.0);
-    g.toughness = g.toughness.clamp(0.0, 20.0);
-    g.knockback = g.knockback.clamp(0.0, 1.0);
-    g.bullet = bullet.clamp(0.0, 1.0);
-    g.class = class.clamp(0.0, 6.0) as u8;
-    // blastResistance 存的是 −防爆率，ADD_MULTIPLIED_BASE：1 × (1 + Σ)
-    g.blast = (1.0 - blast).clamp(0.0, 2.0);
-    g.lower = inv.armor[..2].iter().filter(|s| s.is_some()).count() as u8;
-    g
-}
-
-/// 盔甲格换了东西没有（声音）、夜视仪什么时候扳的（动画）。
+/// 夜视仪什么时候扳的（动画）。护甲数值、穿脱的声音在 `game::gear`。
 #[derive(Default)]
 pub struct State {
-    last: [Option<BlockId>; 4],
-    ticks: u32,
     /// 夜视仪上次扳动是第几刻；头上换了顶头盔也从头播（GeckoLib 换了物品，动画控制器重新开始）。
     flipped: u64,
     helmet: Option<(BlockId, u32)>,
 }
 
 impl State {
-    /// 每刻：算护甲、换了护甲出声。
-    pub fn tick(&mut self, p: &mut sim::player::Player, inv: &Inventory, now: u64) {
-        p.vitals.guard = guard(inv);
-        self.ticks += 1;
-        for k in 0..4 {
-            let now = inv.armor[k].map(|s| s.id);
-            let was = std::mem::replace(&mut self.last[k], now);
-            // WarbornSoundHandler：进世界 20 刻以后，换了另一种东西才响；原版 Equipable 的声音只在穿上时响
-            if now == was || self.ticks <= 20 {
-                continue;
-            }
-            let head = k == 3;
-            if was.and_then(piece).is_some() {
-                p.sound(if head { "warborn.armor.helmet_unequip" } else { "warborn.armor.body_unequip" }, 1.0, 1.0, 0.0);
-            }
-            if let Some(n) = now.filter(|&id| fits_armor(k, id)) {
-                let Some(pc) = piece(n) else {
-                    // 草帽、屠宰工艺的衣服：原版 ArmorItem 穿上的声音（农夫材质 / BCArmorMaterial = 皮革）
-                    p.sound("item.armor.equip_leather", 1.0, 1.0, 0.0);
-                    continue;
-                };
-                p.sound(MATS[pc.mat].sound, 1.0, 1.0, 0.0);
-                p.sound(if head { "warborn.armor.helmet_equip" } else { "warborn.armor.body_equip" }, 1.0, 1.0, 0.0);
-            }
-        }
+    /// 每刻（权威一侧走完以后）：头上换了头盔没有。`now` = 这一刻是第几刻。
+    pub fn tick(&mut self, inv: &Inventory, now: u64) {
         let helmet = inv.armor[3].map(|s| (s.id, s.tag));
         if helmet.map(|h| h.0) != self.helmet.map(|h| h.0) {
             self.flipped = now;

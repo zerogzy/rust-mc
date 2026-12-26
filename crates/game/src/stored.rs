@@ -87,3 +87,17 @@ impl Ess {
         a == Ess::default()
     }
 }
+
+/// 物品和存档里的写法互换：（存、取）。
+pub type Codec = (fn(sim::item::Slot) -> Option<Item>, fn(&Option<Item>) -> sim::item::Slot);
+
+/// 只认名字、个数、磨损、tag 的换法；烟花、枪、染色这些带内容的由本地一侧的换法管（在 `client` 的 `save.rs`）。
+pub const PLAIN: Codec = (
+    |s| s.map(|s| Item { id: s.name().to_string(), count: s.count, damage: s.damage as u32, tag: s.tag, title: String::new(), firework: None, gun: String::new(), mat: String::new(), colors: None, tech: String::new() }),
+    |i| {
+        let i = i.as_ref().filter(|i| i.count > 0)?;
+        let mut s = sim::item::Stack::named(&i.id, i.count)?;
+        (s.damage, s.tag) = (i.damage as u16, i.tag);
+        Some(s)
+    },
+);
