@@ -243,7 +243,8 @@ impl App {
         match p.step {
             0 => self.type_command("publish", true),
             1 => {
-                p.check(says(self, 1), &format!("publish 以后开放了，聊天栏里有端口（{port:?}）"));
+                // 进来时给的钻石会达成进度，提示可能插在后面
+                p.check(says(self, 2), &format!("publish 以后开放了，聊天栏里有端口（{port:?}）"));
                 p.check(!self.camera.game.lan.guest_commands, "不写 allowCommands，来客没有命令权限");
                 self.type_command("publish", true);
             }

@@ -11,7 +11,6 @@ use super::*;
 use crate::camera::Controller;
 use crate::multiplayer::Link;
 use crate::testkit::Flat;
-use ::game::Game;
 use ::game::world_options::Values;
 use glam::DVec3;
 use net::{Address, ClientConfig, Net, NetConfig, Scheme, ServerAuth, Target};
@@ -442,24 +441,24 @@ fn 来客两项点应用才生效() {
 // open-to-lan / 世界选项页的多人游戏一节 / （补充）刚打开时没有改动，「应用更改」是灰的（`WorldOptionsScreen.init` 最后设成灰的）
 #[test]
 fn 刚打开时不能应用() {
-    let cases: [(&str, fn(&mut Game)); 5] = [
+    let cases: [(&str, fn(&mut Controller)); 5] = [
         ("没开放", |_| {}),
-        ("开放着", |g| _ = g.publish(0)),
-        ("开放着，来客有命令权限（`publish true`）", |g| {
-            g.set_guest_commands(true);
-            g.publish(0);
+        ("开放着", |c| _ = c.game.publish(0)),
+        ("开放着，来客有命令权限（`publish true`）", |c| {
+            c.game.set_guest_commands(true);
+            c.game.publish(0);
         }),
-        ("`publish true` 以后又关了", |g| {
-            g.set_guest_commands(true);
-            g.publish(0);
-            g.unpublish();
+        ("`publish true` 以后又关了", |c| {
+            c.game.set_guest_commands(true);
+            c.game.publish(0);
+            c.game.unpublish();
         }),
-        ("没开放，不强制模式", |g| g.set_force_mode(false)),
+        ("没开放，不强制模式", |c| c.game.set_force_mode(false)),
     ];
     let mut bad = Vec::new();
     for (what, prepare) in cases {
         let mut r = Room::new(true);
-        prepare(&mut r.c.game);
+        prepare(&mut r.c);
         r.enter();
         if r.can_apply() {
             bad.push(what);
