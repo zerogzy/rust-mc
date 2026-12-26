@@ -8,7 +8,7 @@ use crate::config::{Config, Target};
 /// 物品名字对不对得上一条规则：* 是通配，# 开头是标签。
 fn matches(item: &Stack, rule: &str) -> bool {
     if let Some(tag) = rule.strip_prefix('#') {
-        return modapi::reg().tag(item.id, tag.strip_prefix("minecraft:").unwrap_or(tag));
+        return modapi::item_tag(item, tag);
     }
     let name = format!("minecraft:{}", item.name());
     let mut parts = rule.split('*');
@@ -200,6 +200,9 @@ mod tests {
         assert!(matches(&of("iron_sword"), "minecraft:*sword") && matches(&of("iron_sword"), "*") && matches(&of("iron_sword"), "minecraft:iron*"));
         assert!(!matches(&of("iron_sword"), "minecraft:*axe") && !matches(&of("iron_sword"), "minecraft:iron"));
         assert!(matches(&of("oak_planks"), "#minecraft:planks") && !matches(&of("iron_sword"), "#minecraft:planks"));
+        // 不是方块的物品：物品标签 coals；方块标签 beds 只按方块查
+        assert!(matches(&of("coal"), "#minecraft:coals") && matches(&of("coal"), "#coals") && !matches(&of("coal"), "#beds"));
+        assert!(matches(&of("red_bed"), "#beds"));
     }
 
     #[test]

@@ -17,3 +17,7 @@
 ## 搬走的断言
 
 `realcam.rs` 的五个测试：`sits_on_the_head` 进客户端的场景测试，`stays_out_of_walls`、`rules`、`crawling_delay` 进模组，`sliders_round_trip` 里调整键那一半进 `adjust_keys`。滑块存成 0.04 不是 0.0399999 那一条随设置页删掉，没有滑块了。
+
+## 测试抓到的
+
+`rules` 新加的断言（拿铁剑比 `#minecraft:planks`）让程序越界崩溃：`#标签` 一直按方块查，拿着不是方块的物品就出界。搬之前的 `realcam.rs` 也是这样写的。改成 `modapi::item_tag`，先查物品标签，是方块物品的再查方块标签。
