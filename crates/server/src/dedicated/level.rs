@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
-use game::{Client, Game, NoHost};
+use game::{Client, Game, NoHost, Round};
 use glam::DVec3;
 use protocol::Uuid;
 use sim::commands::Me;
@@ -61,6 +61,8 @@ pub(super) enum Step {
 pub(super) struct Level {
     pub game: Game,
     pub edit: StoreEdit,
+    /// 刚走完的那一刻的结果：每个人开了什么界面、世界里有什么表现。
+    pub round: Round,
     /// 玩家最多看多远（`view-distance`）。
     pub view: i32,
     save: Option<Save>,
@@ -111,7 +113,7 @@ impl Level {
         engine.set_function_level(permission(p.function_permission_level));
         engine.reload(&setup.hooks);
         session::fire_load(&mut game, &mut edit);
-        let mut level = Level { game, edit, view, save, name, seed, bare, host, empty_ticks: 0, until_save: AUTOSAVE_INTERVAL };
+        let mut level = Level { game, edit, round: Round::default(), view, save, name, seed, bare, host, empty_ticks: 0, until_save: AUTOSAVE_INTERVAL };
         if created {
             level.save();
         }
@@ -126,7 +128,7 @@ impl Level {
     pub fn join(&mut self, me: Me, op: PermissionLevel, client: Client, forced: Option<GameMode>) -> Result<u32, String> {
         let id = session::join(self.save.as_ref(), &mut self.game, me)?;
         self.game.as_player(id, |g| {
-            (g.op, g.client) = (Some(op), client);
+            (g.op, g.client, g.walks) = (Some(op), client, Some(Default::default()));
             if let Some(m) = forced {
                 g.player.set_mode(m);
             }
@@ -154,7 +156,7 @@ impl Level {
                 return Step::Still;
             }
         }
-        self.game.tick_all::<_, NoHost>(&mut self.edit, &mut []);
+        self.round = self.game.tick_all::<_, NoHost>(&mut self.edit, &mut []);
         let centers: Vec<Center> = self.game.ids().iter().filter_map(|&id| self.game.body_of(id)).map(|p| Center { col: column(p.pos), speed: ((p.pos.x - p.old_pos.x) * 20.0, (p.pos.z - p.old_pos.z) * 20.0) }).collect();
         self.edit.update(&centers);
         self.until_save = self.until_save.saturating_sub(1);

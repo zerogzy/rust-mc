@@ -3,7 +3,7 @@
 
 use crate::chat::{self, Request};
 use crate::lan::Lan;
-use crate::sync::Seen;
+use crate::sync::{Seen, position};
 use crate::sync::chunk::Chunks;
 use game::Game;
 use game::access::EditWorld;
@@ -11,7 +11,7 @@ use net::{ClientConfig, Listener, ServerConfig};
 use protocol::game::chat::ClientboundPlayerInfoRemove;
 use protocol::game::chunk::ServerboundChunkBatchReceived;
 use protocol::{
-    AnyPacket, ClientConnection, ClientEvent, ClientOptions, Component, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, ProtocolError, Protocols, ServerConnectionListener, ServerData,
+    AnyPacket, ClientConnection, ClientEvent, ClientOptions, Component, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, ProtocolError, Protocols, Received, ServerConnectionListener, ServerData,
     ServerEvent, ServerHooks, ServerOptions, Uuid,
 };
 use sim::commands::ServerHost;
@@ -32,6 +32,8 @@ pub struct ServerPlayer {
     pub id: Option<u32>,
     /// 已经发给他的是什么。
     pub seen: Seen,
+    /// 他以为自己在哪；自己走路的人才用。
+    position: position::Seen,
     /// 他的玩家列表里有谁。
     listed: Vec<Uuid>,
 }
@@ -119,7 +121,7 @@ impl Server {
         for e in &events {
             match e {
                 ServerEvent::PlayerJoined { connection, profile, .. } => {
-                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), listed: Vec::new() });
+                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), position: Default::default(), listed: Vec::new() });
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.players.retain(|p| p.connection != *connection),
                 // 别的上行包还没有接上（动作现在直接调 `Game::act`）
@@ -248,6 +250,26 @@ impl Server {
             }
             p.turn(game, |g| seen.send(g, &p.connection, ticked));
             p.seen = seen;
+        }
+    }
+
+    /// 收他报的走到哪了、转到哪了。返回动了没有，None = 不是这种包。数不对的断开。
+    pub fn walked(&mut self, game: &mut Game, from: &ConnectionHandle, packet: &Received) -> Option<bool> {
+        let p = self.players.iter_mut().find(|p| p.connection == *from)?;
+        match game.as_player(p.id?, |g| p.position.packet(packet, g))? {
+            Err(reason) => {
+                from.disconnect(reason);
+                Some(false)
+            }
+            Ok(moved) => moved,
+        }
+    }
+
+    /// 一刻走完：被挪走了的人告诉他在哪。
+    pub fn send_positions(&mut self, game: &mut Game) {
+        for p in &mut self.players {
+            let Some(id) = p.id else { continue };
+            game.as_player(id, |g| p.position.send(g, &p.connection));
         }
     }
 

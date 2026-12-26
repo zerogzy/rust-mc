@@ -19,6 +19,7 @@ use protocol::game::chunk::{
     ClientboundChunkBatchFinished, ClientboundChunkBatchStart, ClientboundForgetLevelChunk, ClientboundLevelChunk, ClientboundLevelNames,
     ClientboundSetChunkCacheCenter, ClientboundSetChunkCacheRadius, ServerboundChunkBatchReceived,
 };
+use protocol::game::player::{ClientboundPlayerPosition, ServerboundAcceptTeleportation, ServerboundMovePlayerPos};
 use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, GameProfile, HANDSHAKE_VERSION, Protocols, Received, Uuid};
 use serde_json::{Value, json};
 use server::world::StoreEdit;
@@ -229,6 +230,10 @@ struct Client {
     /// 聊天栏里的话，按次序。
     said: Vec<Component>,
     world: Chunks,
+    /// 收到还没照做的传送，按先后；只有 [`Client::stand`] 会照做。
+    teleports: Vec<ClientboundPlayerPosition>,
+    /// 自己在哪；照做过传送才知道。
+    pos: Option<DVec3>,
 }
 
 impl Client {
@@ -245,7 +250,7 @@ impl Client {
         options.timeouts.read = Duration::from_secs(600);
         options.information.view_distance = view;
         let inner = ClientConnection::new(connection, Protocols::game(Arc::default()).unwrap(), options);
-        Client { name: name.into(), inner, playing: false, reason: None, said: Vec::new(), world: Chunks::default() }
+        Client { name: name.into(), inner, playing: false, reason: None, said: Vec::new(), world: Chunks::default(), teleports: Vec::new(), pos: None }
     }
 
     fn step(&mut self) {
@@ -264,11 +269,29 @@ impl Client {
             if let Some(m) = p.get::<ClientboundSystemChat>() {
                 self.said.push(m.content.clone());
             }
+            if let Some(t) = p.get::<ClientboundPlayerPosition>() {
+                self.teleports.push(t.clone());
+            }
         }
         // 每批都要回话，不然服务器只发一批就停下等
         for _ in 0..std::mem::take(&mut self.world.finished) {
             let _ = self.inner.send(ServerboundChunkBatchReceived { desired_chunks_per_tick: 64.0 });
         }
+    }
+
+    /// 像真的客户端那样：照做收到的传送、回执，再报自己在哪、着没着地。着不着地看自己手里的世界，
+    /// 脚下那一列还没收到就先不报。
+    fn stand(&mut self) {
+        for t in std::mem::take(&mut self.teleports) {
+            let [x, y, z] = t.change.position;
+            self.pos = Some(DVec3::new(x, y, z));
+            let _ = self.inner.send(ServerboundAcceptTeleportation { id: t.id, x, y, z, y_rot: t.change.y_rot, x_rot: t.change.x_rot });
+        }
+        let Some(p) = self.pos else { return };
+        // 紧挨着脚底下的那一格
+        let below = (p - DVec3::Y * 1.0e-5).floor().as_ivec3().to_array();
+        let Some(under) = self.world.block(below) else { return };
+        let _ = self.inner.send(ServerboundMovePlayerPos { x: p.x, y: p.y, z: p.z, on_ground: under != AIR, horizontal_collision: false });
     }
 
     /// 发一条命令，不带 `/`。
@@ -615,6 +638,8 @@ fn lands_unhurt(server: &mut DedicatedServer, c: &mut Client) {
             break;
         }
         assert!(Instant::now() < end, "{name} 一直没落地，人在 {pos}");
+        // 服务端不替他走，落没落地由他报
+        c.stand();
         steps(server, &mut [&mut *c], 1);
     }
 

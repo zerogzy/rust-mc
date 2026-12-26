@@ -6,6 +6,7 @@ pub mod commands;
 pub mod entity;
 pub mod item;
 pub mod level;
+pub mod position;
 
 use game::Game;
 use protocol::ConnectionHandle;
