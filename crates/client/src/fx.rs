@@ -93,10 +93,13 @@ impl Fx {
                         Source::Blocks => SND_BLOCK,
                         Source::Neutral => SND_NEUTRAL,
                         Source::Players => SND_PLAYER,
+                        // 两边的类别次序一样（`options::SOUND_CATEGORIES`）
+                        Source::Of(n) => n as usize,
                     };
                     let k = if spread == 0.0 { 0.0 } else { (self.sounds.rand() - self.sounds.rand()) * spread };
                     self.sounds.play(category, &sound, Some(pos.as_vec3()), volume, pitch + k);
                 }
+                Show::StopSound { source, sound } => self.sounds.stop(source.map(usize::from), sound.as_deref()),
                 Show::LevelParticles { particle: Particle::Named(name), pos, dist, count } => self.world.puff(name, pos, dist, count),
                 Show::LevelParticles { particle: Particle::Item(id), pos, count, .. } => self.world.bits(pos, id, count),
                 Show::Particles(c) => self.world.put_particles(&c, eye),

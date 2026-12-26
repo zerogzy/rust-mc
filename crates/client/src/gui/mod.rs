@@ -22,6 +22,7 @@ pub mod screen;
 pub mod sidebar;
 pub mod sign;
 pub mod titles;
+pub mod toasts;
 pub mod vitals;
 
 use std::collections::HashMap;
@@ -76,6 +77,8 @@ pub struct Gui {
     pub titles: titles::Titles,
     /// 记分板的侧边栏：(哪一刻算的, 内容)。
     pub sidebar: (u64, Option<sim::commands::Sidebar>),
+    /// 右上角弹出的提示。
+    pub toasts: toasts::Toasts,
     /// 头一次遇到某件事的提示，一条一条来：(折好的行, 还显示几刻)。
     tips: std::collections::VecDeque<(String, i32)>,
     pub meters: vitals::Meters,
@@ -166,6 +169,7 @@ impl Gui {
             message: (String::new(), 0),
             titles: Default::default(),
             sidebar: Default::default(),
+            toasts: Default::default(),
             tips: Default::default(),
             meters: Default::default(),
             death: None,

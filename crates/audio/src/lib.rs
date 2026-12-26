@@ -120,6 +120,15 @@ pub struct Play {
     pub attenuation: f32,
     /// 类别（音量设置里的一项）。
     pub category: usize,
+    /// 声音事件的名字，[`Audio::stop_where`] 按它找；没有名字的写空的。
+    pub name: Arc<str>,
+}
+
+impl Play {
+    /// 是不是这一类的、这个名字的；没写的不限。
+    fn fits(&self, category: Option<usize>, name: Option<&str>) -> bool {
+        category.is_none_or(|c| c == self.category) && name.is_none_or(|n| *n == *self.name)
+    }
 }
 
 struct Voice {
@@ -129,6 +138,8 @@ struct Voice {
     key: u64,
     /// 是 hold 起的（每刻要重报）。
     held: bool,
+    /// 被 [`Mixer::stop_where`] 停了，但还在重报：不出声。
+    hushed: bool,
     looping: bool,
     /// 上一块结尾的左右音量：一块里慢慢过渡，免得音量一变就“嗒”一声。
     last: Option<[f32; 2]>,
@@ -142,6 +153,16 @@ struct Mixer {
     /// 各类别的音量，[0] = 主音量。
     volumes: [f32; CATEGORIES],
     music: Option<Music>,
+}
+
+impl Mixer {
+    fn stop_where(&mut self, category: Option<usize>, name: Option<&str>) {
+        self.voices.retain_mut(|v| {
+            let hit = v.p.fits(category, name);
+            v.hushed |= hit;
+            !hit || v.held
+        });
+    }
 }
 
 pub struct Audio {
@@ -195,7 +216,7 @@ impl Audio {
     pub fn play(&self, p: Play) {
         if let Ok(mut m) = self.mixer.lock() {
             if m.voices.len() < 247 {
-                m.voices.push(Voice { p, cursor: 0.0, key: 0, held: false, looping: false, last: None });
+                m.voices.push(Voice { p, cursor: 0.0, key: 0, held: false, hushed: false, looping: false, last: None });
             }
         }
     }
@@ -207,7 +228,7 @@ impl Audio {
         for (key, p) in list {
             match m.voices.iter_mut().find(|v| v.held && v.key == key) {
                 Some(v) => v.p = p,
-                None => m.voices.push(Voice { p, cursor: 0.0, key, held: true, looping: true, last: None }),
+                None => m.voices.push(Voice { p, cursor: 0.0, key, held: true, hushed: false, looping: true, last: None }),
             }
         }
     }
@@ -216,7 +237,7 @@ impl Audio {
     pub fn start(&self, key: u64, p: Play, looping: bool) {
         let Ok(mut m) = self.mixer.lock() else { return };
         m.voices.retain(|v| v.held || v.key != key);
-        m.voices.push(Voice { p, cursor: 0.0, key, held: false, looping, last: None });
+        m.voices.push(Voice { p, cursor: 0.0, key, held: false, hushed: false, looping, last: None });
     }
 
     /// 流：往同编号的声音后面接样本（没有就新起一个，模板 p 的 clip 不用）。放空了就自己没了，再接就从头起。
@@ -231,7 +252,7 @@ impl Audio {
                 v.cursor -= start as f64;
                 v.p = Play { clip: Arc::new(c), ..p };
             }
-            None => m.voices.push(Voice { p: Play { clip: Arc::new(samples.to_vec()), ..p }, cursor: 0.0, key, held: false, looping: false, last: None }),
+            None => m.voices.push(Voice { p: Play { clip: Arc::new(samples.to_vec()), ..p }, cursor: 0.0, key, held: false, hushed: false, looping: false, last: None }),
         }
     }
 
@@ -245,6 +266,13 @@ impl Audio {
     pub fn stop(&self, key: u64) {
         if let Ok(mut m) = self.mixer.lock() {
             m.voices.retain(|v| v.held || v.key != key);
+        }
+    }
+
+    /// 停掉这一类的、这个名字的（没写的不限），不管有没有编号。还在每刻重报的循环声音（[`Self::hold`]）不出声，直到不再报它。
+    pub fn stop_where(&self, category: Option<usize>, name: Option<&str>) {
+        if let Ok(mut m) = self.mixer.lock() {
+            m.stop_where(category, name);
         }
     }
 
@@ -331,6 +359,9 @@ fn fill(m: &Arc<Mutex<Mixer>>, data: &mut [f32], channels: usize, out_rate: u32)
     let gain = |c: usize| if c == 0 { volumes[0] } else { volumes[0] * volumes[c.min(CATEGORIES - 1)] };
     fill_music(&mut m.music, data, channels, out_rate, gain);
     m.voices.retain_mut(|v| {
+        if v.hushed {
+            return true;
+        }
         let (mut gl, mut gr) = (v.p.volume, v.p.volume);
         if let Some(pos) = v.p.pos {
             let d = pos - listener;
@@ -408,3 +439,6 @@ impl Drop for Audio {
         self.stop_music();
     }
 }
+
+#[cfg(test)]
+mod stop_tests;
