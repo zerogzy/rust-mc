@@ -3,6 +3,7 @@
 
 use super::{Act, Env, Event, Kind, Land, Mob, Mobs, flag, path, turn, wrap};
 use crate::collide::{self, Blocks};
+use crate::commands::Trigger;
 use crate::level::View;
 use crate::vitals::Cause;
 use glam::{DVec3, IVec3};
@@ -184,7 +185,8 @@ impl Mobs {
             m.goal = None;
             return self.go(w, m, p, pace, true);
         }
-        if spec.tempt > 0.0 && lured || m.has(flag::TAME) && lured && m.kind != Kind::Cat {
+        let mine = self.owned_by(m, env.who);
+        if spec.tempt > 0.0 && lured && (mine || !m.has(flag::TAME)) || mine && lured && m.kind != Kind::Cat {
             if !m.has(flag::KEEP) {
                 m.set(flag::KEEP, true); // 牵走过的不再自己消失
             }
@@ -224,7 +226,7 @@ impl Mobs {
             return;
         }
         // 跟主人：远于 10 格才动，近于 2 格停；太远直接到身边
-        if m.has(flag::TAME) && env.seen {
+        if mine && env.seen {
             let (start, stop) = if m.kind == Kind::Cat { (10.0, 5.0) } else { (8.0, 2.5) };
             if away > start || m.act == Act::Follow && away > stop {
                 if away > 16.0 && self.tick % 10 < step as u64 && self.teleport(w, env, m) {
@@ -435,12 +437,14 @@ impl Mobs {
                 (o.age, o.love, o.mating) = (6000, 0, 0);
                 (m.age, m.love, m.mating) = (6000, 0, 0);
                 let (a, b) = (self.n(2) as usize, self.n(2) as usize);
-                self.spawn(kind, m.pos, true, false);
+                let child = self.spawn(kind, m.pos, true, false);
+                self.out.note(Trigger::BredAnimals, &[m.id, self.list[j].id, child], None);
                 let b_ = self.list.last_mut().unwrap();
                 (b_.variant, b_.color) = (if kind == m.kind { pick[a].0 } else { pick[1].0 }, pick[b].1);
                 b_.set(flag::KEEP, true);
                 b_.set(flag::TAME, tame);
                 if tame {
+                    b_.owner = m.owner;
                     b_.health = kind.tame_hp();
                 }
                 if kind.farm() {
@@ -490,13 +494,23 @@ impl Mobs {
             // 主人的仇家
             if tame
                 && m.kind != Kind::Cat
-                && self.foe != 0
-                && let Some(o) = self.get(self.foe)
-                && o.alive()
-                && !o.has(flag::TAME)
-                && o.pos.distance_squared(m.pos) < 256.0
+                && let Some(&(_, foe, at)) = self.foes.iter().find(|f| self.owned_by(m, f.0))
             {
-                (m.target, m.grudge) = (self.foe, 400);
+                if let Some(o) = self.get(foe)
+                    && o.alive()
+                    && !o.has(flag::TAME)
+                    && o.pos.distance_squared(m.pos) < 256.0
+                {
+                    (m.target, m.grudge) = (foe, 400);
+                } else if self.tick - at <= 100 // 人死了会回来，过后不翻旧账（`LivingEntity.lastHurtByMob` 记 100 刻）
+                    && let Some(p) = self.player(foe)
+                    && self.can_hit(p)
+                    && p.pos.distance_squared(m.pos) < 256.0
+                {
+                    // 下一刻起照着他走（`focus`）
+                    (m.target, m.grudge, m.act) = (foe, 400, Act::Fight);
+                    return true;
+                }
             }
             // 主动打人的：没驯服的野狼（离近了）、夜里的郊狼、护崽的熊
             if !tame && self.can_hit(env) && m.target == 0 && self.n(10) < step as u32 {
@@ -601,10 +615,10 @@ impl Mobs {
             m.stop();
             if m.cooldown == 0 {
                 m.cooldown = 20;
-                let dmg = spec.damage;
+                let dmg = m.attribute_or(super::types::Attribute::AttackDamage, spec.damage as f64) as f32;
                 if m.target == env.who {
                     self.out.hits.push((m.kind, dmg, m.pos, env.who));
-                    self.foe = m.id; // 狗来帮主人
+                    self.quarrel(env.who, m.id); // 狗来帮主人
                     // 火鸡啄两下就算了
                     if m.kind == Kind::Turkey && self.n(2) == 0 {
                         m.target = 0;

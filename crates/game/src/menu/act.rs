@@ -138,16 +138,23 @@ impl<'a> Port<'a> {
 impl Game {
     /// 打开自己的物品栏。
     pub fn open_own(&mut self) {
-        self.menu = Container::own(self.player.mode == GameMode::Creative, self.guns);
+        let learned = self.menu.learned.take();
+        self.menu = Container { learned, ..Container::own(self.player.mode == GameMode::Creative, self.guns) };
         self.menu.calc(&self.inv);
     }
 
     /// 打开方块的界面（ServerPlayer.openMenu）。`state` = 那个方块；随身界面（位置是 [`HERE`]）= 它像哪个方块。
     pub fn open_menu(&mut self, menu: Menu, state: BlockId, w: &mut impl EditWorld) {
         self.menu_id = self.menu_id % 100 + 1;
+        // 第一次打开战利品箱：先掷表（`RandomizableContainerBlockEntity.createMenu`）
+        let boxes = if let Menu::Chest(a, b) = menu { [Some(a), b] } else { [Some(menu.pos()), None] };
+        for p in boxes.into_iter().flatten() {
+            self.unpack_loot(p, w);
+        }
         let hooks = self.lv.hooks.clone();
         let mut c = Container::block(self.menu_id, menu, state, &hooks, self.guns);
         c.viewed = menu.pos() != HERE;
+        c.learned = self.menu.learned.clone();
         edit(w, &mut self.lv, |e| {
             c.refresh(e, &self.inv);
             if c.viewed {
@@ -398,6 +405,7 @@ impl Game {
                     edit(w, &mut self.lv, |e| e.wear_anvil(p, creative));
                 }
                 Fx::Forged(_) => {}
+                Fx::Crafted(out, grid) => sim::commands::crafted(&mut self.lv, out.name(), &grid),
                 Fx::Do(d) => self.home_do(d, w),
             }
         }
@@ -418,12 +426,13 @@ impl Game {
 
     /// 关掉开着的界面，回到自己的物品栏。
     /// 关掉开着的容器：手上的、合成格里的还给玩家，方块那边记下没人看了。
-    pub(crate) fn close_container(&mut self, w: &mut impl EditWorld) {
+    pub fn close_container(&mut self, w: &mut impl EditWorld) {
         self.close_menu(w)
     }
 
     fn close_menu(&mut self, w: &mut impl EditWorld) {
         let mut c = std::mem::replace(&mut self.menu, Container::own(false, self.guns));
+        self.menu.learned = c.learned.take();
         c.removed(&mut self.inv);
         if c.menu.is_some_and(|m| m.pos() == HAND) {
             self.lv.entities.remove(&HAND);

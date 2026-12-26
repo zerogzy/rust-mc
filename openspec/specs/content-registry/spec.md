@@ -178,7 +178,7 @@
 #### Scenario: 物品写全名
 
 - **WHEN** 玩家物品栏第 0 格是 3 个 `kaleidoscope_cookery:tomato`，保存
-- **THEN** `world.json` 里玩家物品栏第 0 格的 id 是 `kaleidoscope_cookery:tomato`，数量 3
+- **THEN** 这个玩家的文件（`players/data/<uuid>.json`）里物品栏第 0 格的 id 是 `kaleidoscope_cookery:tomato`，数量 3
 
 #### Scenario: 写进去读回来一样
 

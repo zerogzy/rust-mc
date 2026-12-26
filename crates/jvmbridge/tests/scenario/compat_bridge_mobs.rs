@@ -346,7 +346,7 @@ fn save_and_read_back() {
     let mut m = Mob::default();
     m.kind = old.kind;
     (m.pos, m.yaw, m.health, m.age) = (old.pos, old.yaw, old.health, old.age);
-    m.load_ext(&SavedExt { attachments: saved.attachments.clone(), mod_data: Some(back), modifiers: saved.modifiers.clone() }, &g2.hooks);
+    m.load_ext(&SavedExt { mod_data: Some(back), ..saved.clone() }, &g2.hooks);
     g2.mobs.restore(vec![m]);
     let new_id = g2.mobs.list.last().expect("读回来一只").id;
     assert_eq!(mob(&g2, new_id).kind, kind(s, "hopper"), "前提：读回来的是 hopper");

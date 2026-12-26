@@ -3,14 +3,13 @@
 //! 本地的那一半（相机、按键、手的动画、待打开的界面）在 `camera::Controller`，它拿着一个 `Game`。
 
 use glam::{DVec3, IVec3};
+use sim::hooks::TimeCtx;
 use sim::player::{GameMode, Player};
 use crate::drops::Drops;
 use crate::time::Time;
 
 /// 一刻多少秒。
 pub const TICK: f64 = 0.05;
-/// 睡觉时时间快多少倍（BetterDays 的 sleepSpeedMax）：一整晚大约五秒。
-pub const SLEEP_SPEED: f64 = 110.0;
 
 /// 要本地一侧显示的提示。
 #[derive(Clone, Debug)]
@@ -27,7 +26,17 @@ pub enum Out {
     Close,
 }
 
+/// 每人一份的字段（`player`、`inv`、`sleep`、`menu`……）装的是正轮到的那个人，别人的在 `others`，见 [`crate::someone`]。
+/// 加每人一份的字段时 [`crate::Someone`] 里也要加。
 pub struct Game {
+    /// 正轮到的是谁（实体编号）。单人一直是 `mob::PLAYER`。
+    pub id: u32,
+    /// 0 号位上有没有人；专用服务器没人的时候是 false。
+    pub present: bool,
+    /// 别的玩家。
+    pub others: Vec<crate::Someone>,
+    /// 上一次数的：(不旁观的人数, 睡着几个)，变了才提示（`SleepStatus`）。
+    pub slept: (usize, usize),
     pub player: Player,
     pub inv: crate::inventory::Inventory,
     /// 世界里自己会动的东西：红石、水、庄稼、箱子里的东西……
@@ -36,8 +45,6 @@ pub struct Game {
     /// 掉落物。
     pub drops: Drops,
     pub time: Time,
-    /// 白天、夜里时间走多快（百分比，BetterDays；从设置抄来）。
-    pub day_speed: [i32; 2],
     /// 一共跑了多少物理 tick（测试用）。
     pub ticks: u64,
     /// 模拟多远（区块）。
@@ -112,6 +119,10 @@ pub struct Game {
     pub gear: crate::gear::Gear,
     /// 骑着的时候空格按了几刻。
     pub charge: u32,
+    /// 身上的口袋电脑现在的样子（见 [`Game::world_tick`]），等 [`crate::Ticked`] 取走。
+    pub looks: Option<Vec<(u32, u8)>>,
+    /// 单独给了他哪一级命令权限（`ops.json`）；None = 看 `allow_commands`。
+    pub op: Option<sim::hooks::command::PermissionLevel>,
     /// 客户端报上来的设置（`ServerboundClientInformationPacket`）。
     pub client: crate::step::Client,
 }
@@ -119,13 +130,16 @@ pub struct Game {
 impl Game {
     pub fn new(pos: DVec3, mode: GameMode) -> Self {
         Self {
+            id: sim::mob::PLAYER,
+            present: true,
+            others: Vec::new(),
+            slept: (0, 0),
             player: Player::new(pos, mode),
             inv: Default::default(),
             lv: sim::level::Level::new(1),
             mobs: sim::mob::Mobs::new(1),
             drops: Drops::new(),
             time: Time::new(0.0),
-            day_speed: [100; 2],
             ticks: 0,
             sim_radius: 8,
             spawned: false,
@@ -164,6 +178,8 @@ impl Game {
             guns: |_| None,
             gear: Default::default(),
             charge: 0,
+            looks: None,
+            op: None,
             client: Default::default(),
         }
     }
@@ -171,23 +187,78 @@ impl Game {
     /// 玩家的命令权限：允许作弊时单人房主是最高一级，不允许时是 0 级（`PlayerList.isOp`、`MinecraftServer.getProfilePermissions`）。
     pub fn command_level(&self) -> sim::hooks::command::PermissionLevel {
         use sim::hooks::command::PermissionLevel as L;
-        if self.allow_commands { L::Owners } else { L::All }
+        self.op.unwrap_or(if self.allow_commands { L::Owners } else { L::All })
     }
 
-    /// 时间走多快（BetterDays）：睡着了飞快地过，平时看设置。`t` = 世界时间。
-    pub fn time_rate(&self, t: f64, rate: [i32; 2]) -> f64 {
-        if self.sleep.is_some() && self.enough_sleeping() {
-            return SLEEP_SPEED;
-        }
-        // 23500 天亮，12500 天黑
-        let night = (12500.0..23500.0).contains(&t.rem_euclid(24000.0));
-        rate[night as usize] as f64 / 100.0
+    /// 给时间服务看的这一刻。
+    pub(crate) fn time_ctx(&self) -> TimeCtx {
+        TimeCtx { now: self.time.now(), sleeping: self.enough_sleeping() }
     }
 
-    /// 睡着的玩家够不够跳过夜晚（`SleepStatus.areEnoughSleeping`）：要 max(1, ⌈人数 × 规则 `players_sleeping_percentage` ÷ 100⌉) 个，
-    /// 只有一个玩家，百分比超过 100 时永远不够。
+    /// 不旁观的人各睡了几刻（没躺着是 None）。
+    fn sleepers(&self) -> impl Iterator<Item = Option<u32>> + '_ {
+        let me = (self.present, self.player.mode, self.sleep, self.sleep_timer);
+        std::iter::once(me)
+            .chain(self.others.iter().map(|o| (o.present, o.player.mode, o.sleep, o.sleep_timer)))
+            .filter(|p| p.0 && p.1 != GameMode::Spectator)
+            .map(|p| p.2.map(|_| p.3))
+    }
+
+    /// 要几个人睡着才跳过夜晚（`SleepStatus.sleepersNeeded`）：max(1, ⌈人数 × 规则 `players_sleeping_percentage` ÷ 100⌉)。
+    fn sleepers_needed(&self, active: usize) -> usize {
+        let percent = self.lv.game_rules.get(sim::gamerules::Rule::PLAYERS_SLEEPING_PERCENTAGE);
+        ((active as f32 * percent as f32 / 100.0).ceil() as usize).max(1)
+    }
+
+    /// 睡着的玩家够不够跳过夜晚（`SleepStatus.areEnoughSleeping`）。
     pub fn enough_sleeping(&self) -> bool {
-        self.lv.game_rules.get(sim::gamerules::Rule::PLAYERS_SLEEPING_PERCENTAGE) <= 100
+        self.deep_sleep().is_some()
+    }
+
+    /// 睡着的人够数时，够数的那么多人都至少睡了几刻；不够是 None。
+    fn deep_sleep(&self) -> Option<u32> {
+        let all: Vec<Option<u32>> = self.sleepers().collect();
+        let mut ticks: Vec<u32> = all.iter().flatten().copied().collect();
+        ticks.sort_unstable_by(|a, b| b.cmp(a));
+        ticks.get(self.sleepers_needed(all.len()) - 1).copied()
+    }
+
+    /// 有几个玩家时，睡着的人数变了就告诉每个人（`ServerLevel.updateSleepingPlayerList`、`announceSleepStatus`）。
+    /// 单人不提示（原版单人没开放局域网时也不提示）。
+    pub(crate) fn announce_sleep(&mut self) {
+        let (mut active, mut sleeping) = (0, 0);
+        for s in self.sleepers() {
+            active += 1;
+            sleeping += s.is_some() as usize;
+        }
+        let old = std::mem::replace(&mut self.slept, (active, sleeping));
+        // `ServerLevel.canSleepThroughNights`
+        let can = self.lv.game_rules.get(sim::gamerules::Rule::PLAYERS_SLEEPING_PERCENTAGE) <= 100;
+        if self.crowd() < 2 || old == self.slept || old.1 == 0 && sleeping == 0 || !can {
+            return;
+        }
+        let needed = self.sleepers_needed(active);
+        let say = if sleeping >= needed {
+            Out::Say("sleep.skipping_night", Vec::new())
+        } else {
+            Out::Say("sleep.players_sleeping", vec![sim::uses::Arg::Num(sleeping as i32), sim::uses::Arg::Num(needed as i32)])
+        };
+        for o in self.others.iter_mut().filter(|o| o.present) {
+            o.out.push(say.clone());
+        }
+        if self.present {
+            self.out.push(say);
+        }
+    }
+
+    /// 到早上了：躺着的各记一笔，轮到他的时候醒。
+    fn call_morning(&mut self) {
+        self.morning |= self.sleep.is_some();
+        for o in &mut self.others {
+            o.morning |= o.sleep.is_some();
+        }
+        // 一起醒的不提示（`wakeUpAllPlayers` 先把睡着的人数清零）
+        self.slept.1 = 0;
     }
 
     /// 世界时间走一刻（一刻的最后）。规则 `advance_time` 关着时不走（`ServerLevel.tickTime`）。
@@ -199,19 +270,26 @@ impl Game {
         if !self.lv.game_rules.on(sim::gamerules::Rule::ADVANCE_TIME) {
             self.time.hold();
             // 睡够 100 刻照样醒，时间不动（`ServerLevel.tick` 里只有拨钟看这条规则）
-            self.morning |= self.sleep.is_some() && self.enough_sleeping() && self.sleep_timer >= 100;
+            if self.deep_sleep().is_some_and(|n| n >= 100) {
+                self.call_morning();
+            }
             return;
         }
-        let sleeping = self.sleep.filter(|_| self.enough_sleeping()).map(|_| self.sleep_timer);
-        let mut rate = self.time_rate(self.time.now(), self.day_speed);
-        if sleeping.is_none() {
+        let sleeping = self.deep_sleep();
+        let service = self.lv.hooks.time_service();
+        let (mut rate, through) = (service.rate(&self.time_ctx()), service.sleeps_through());
+        // 睡着时走到早上的快慢不受 `time rate` 影响
+        if sleeping.is_none() || !through {
             rate *= self.lv.clock_rate;
         }
         // `time pause` 停着时和面板上的暂停一样：睡够 100 刻照样到早上
         let paused = self.time.paused;
         self.time.paused |= self.lv.clock_rate == 0.0;
-        self.morning |= self.time.step(rate, sleeping);
+        let dawn = self.time.step(rate, sleeping, through);
         self.time.paused = paused;
+        if dawn {
+            self.call_morning();
+        }
     }
 
     /// 等地形加载，这一帧不跑刻：世界时间照走。

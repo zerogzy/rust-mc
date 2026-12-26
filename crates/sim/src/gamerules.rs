@@ -334,19 +334,24 @@ impl Level {
         radius == -1 || self.players.as_ref().is_none_or(|v| v.iter().any(|q| q.distance(p.as_dvec3()) < radius as f64))
     }
 
-    /// 把玩家要用的规则和难度抄到他身上，记下他在哪；持有 `Level` 的一方每刻在玩家更新之前调。
+    /// 把玩家要用的规则、难度和世界边界抄到他身上，记下他在哪；持有 `Level` 的一方每刻在玩家更新之前调。
     pub fn brief(&mut self, p: &mut crate::player::Player) {
         self.players = Some(if p.mode == GameMode::Spectator { Vec::new() } else { vec![p.pos] });
+        p.world = self.for_player();
+        p.border = self.border.clone();
+    }
+
+    /// 玩家要用的规则和难度，现在的。
+    pub fn for_player(&self) -> ForPlayer {
         let r = &self.game_rules;
-        p.world = ForPlayer {
+        ForPlayer {
             drowning: r.on(Rule::DROWNING_DAMAGE),
             fall: r.on(Rule::FALL_DAMAGE),
             fire: r.on(Rule::FIRE_DAMAGE),
             freeze: r.on(Rule::FREEZE_DAMAGE),
             regen: r.on(Rule::NATURAL_HEALTH_REGENERATION),
             difficulty: self.difficulty,
-        };
-        p.border = self.border.clone();
+        }
     }
 
     /// 把生物要用的规则、难度、世界边界和强制加载的区块抄给 `Mobs`；每刻在生物更新之前调。

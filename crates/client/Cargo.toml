@@ -14,6 +14,7 @@ testmods = ["account/fake-server"]
 gfx.workspace = true
 account = { path = "../account" }
 protocol = { path = "../protocol" }
+net = { path = "../net" }
 shaderpack.workspace = true
 audio = { path = "../audio" }
 geo = { path = "../geo" }
@@ -40,6 +41,8 @@ egui = "0.36"
 egui-winit = { version = "0.36", default-features = false, features = ["clipboard", "links"] }
 serde.workspace = true
 serde_json.workspace = true
+# 服务器列表里的图标
+base64 = "0.22"
 zip.workspace = true
 png.workspace = true
 rayon.workspace = true

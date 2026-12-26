@@ -37,6 +37,11 @@ pub fn load_with(rules: &Path, only: Option<&[&str]>, java: &jvmbridge::Options)
     let bridged = jvmbridge::load(&mut jars, &ported, java);
     ids.extend(bridged.iter().map(|m| m.id));
     jars.check(&ids, &[]);
+    for id in &ported {
+        if let Some(files) = modlist::resources(id) {
+            jars.add_bundled(id, files);
+        }
+    }
     modjar::install(jars)?;
     let env = sim::hooks::Env { rules_dir: rules.to_path_buf() };
     // 选中的模组后面接兼容桥装的 Java 模组（compat-bridge design.md D2）；流体的展示和试玩视图再另外装测试流体
@@ -214,12 +219,12 @@ mod tests {
 // ---------------- mod-interaction-events ----------------
 
 /// 挥手命令（design.md D10）：`lv.events` 里处理器交出的 `Event::Swing` 让手的挥手动画从头开始（照 `LivingEntity.swing`）。
-/// 不取走事件。整帧走的时候 `Game::tick` 在取走世界事件之前用同一个判断（`has_swing`），结果经 `Ticked::swing` 交给 camera。
+/// 不取走事件。整帧走的时候 `Game::tick` 在取走世界事件之前用同一个判断（`game::bus::swing`），结果经 `Ticked::swing` 交给 camera。
 #[cfg(test)]
 pub fn swing_cmds(lv: &Level, hands: &mut crate::hand::Hands) {
     // 第一人称只有一套挥手动画（hand.rs），主手副手都让它从头开始
-    if has_swing(lv) {
-        hands.swing.start();
+    if let Some(ticks) = ::game::bus::swing(lv) {
+        hands.swing.start_for(ticks);
     }
 }
 
