@@ -44,6 +44,7 @@ $localModules = [ordered]@{
     )
     'integration' = @(
         'mod_asset_errors'      # assets：原版 jar
+        'jar_resource_packs'    # assets：原版 jar（没选资源包时读出来的和官方的一样）
         'jar_coverage'          # mcwwindows：窗户 jar 和原版 jar；ls_spooky_foods：Spooky Foods jar 和原版 jar；mcwfurnitures：家具 jar 和原版 jar
         'jar_compat_bridge'     # jvmbridge：run/mods/ 里的 Macaw jar（含家具）
         'jar_compat_bridge_foods' # jvmbridge：Spooky Foods jar、原版 jar

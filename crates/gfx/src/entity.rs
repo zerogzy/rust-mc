@@ -238,6 +238,16 @@ impl EntityRenderer {
         to(write, read);
     }
 
+    /// 方块贴图换了（换资源包）。
+    pub fn set_blocks(&self, dev: &ash::Device, (blocks, big): ([vk::ImageView; crate::textures::MAX_PARTS], vk::ImageView)) {
+        let im = |view: vk::ImageView| [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: view, image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL }];
+        let ([b1, b2, b3, b4], bg) = (blocks.map(im), im(big));
+        for set in self.sets {
+            let w = |binding: u32| vk::WriteDescriptorSet::default().dst_set(set).dst_binding(binding).descriptor_type(vk::DescriptorType::SAMPLED_IMAGE);
+            unsafe { dev.update_descriptor_sets(&[w(3).image_info(&b1), w(4).image_info(&bg), w(7).image_info(&b2), w(8).image_info(&b3), w(9).image_info(&b4)], &[]) };
+        }
+    }
+
     /// 不透明物体的深度图换了（窗口尺寸变化）。
     pub fn set_depth(&self, dev: &ash::Device, depth: vk::ImageView) {
         let info = [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: depth, image_layout: vk::ImageLayout::DEPTH_READ_ONLY_OPTIMAL }];
