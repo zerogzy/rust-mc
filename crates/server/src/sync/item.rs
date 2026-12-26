@@ -23,7 +23,7 @@ pub const MILK: u8 = 0;
 pub const SPILT: u8 = 1;
 
 /// `tag`、`title`、`comps` 是本进程表里的编号，只有内存连接两端是同一张表时才对。
-fn put_stack(s: &Stack) -> DataValue {
+pub(super) fn put_stack(s: &Stack) -> DataValue {
     let Stack { id, count, damage, tag, title, comps } = *s;
     let mut o = FriendlyByteBuf::new();
     for n in [id, count as u32, damage as u32, tag, title, comps] {

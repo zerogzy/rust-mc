@@ -11,3 +11,4 @@ mod embedded_server;
 mod entity_sync;
 mod net_commands;
 mod open_to_lan;
+mod player_sync;

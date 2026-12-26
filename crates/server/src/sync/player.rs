@@ -1,0 +1,154 @@
+//! 别的玩家的样子（openspec 变更 player-sync）。照 `ServerEntity`、`ServerPlayer.broadcastToPlayer`；
+//! 发给本人的血量、模式这些不在这里。位置和朝向同生物一样发，`y_rot` 是看的方向，身体朝哪由他那边算。
+
+use super::entity::{Class, Track, remove, wire};
+use super::item::put_stack;
+use game::Game;
+use game::inventory::Inventory;
+use game::someone::Person;
+use protocol::game::entity::*;
+use protocol::game::misc::{ClientboundSwingAnimation, SwingAnimation, SwingAnimationType};
+use protocol::game::types::InteractionHand;
+use protocol::{ByteReader, CodecError, ConnectionHandle, FriendlyByteBuf, Uuid};
+use sim::item::Slot;
+use sim::player::GameMode;
+use sim::player::shown::{Items, coast, item};
+use std::collections::HashMap;
+
+/// 手里、身上的东西从这个编号起：主手、副手、护甲四格、饰品栏。在 [`item`] 后面。
+const WORN: usize = 16;
+/// 手里和身上一共几格。
+pub const WORN_COUNT: usize = 6 + game::curio::COUNT;
+
+pub type Worn = [Slot; WORN_COUNT];
+
+/// 别人看得见的几格；饰品栏里关掉显示的当成没有。
+pub fn worn(inv: &Inventory) -> Worn {
+    let mut w = [None; WORN_COUNT];
+    w[0] = inv.selected_stack();
+    w[1] = inv.offhand;
+    w[2..6].copy_from_slice(&inv.armor);
+    for (k, slot) in w[6..].iter_mut().enumerate() {
+        *slot = inv.curios.slots[k].filter(|_| !inv.curios.hidden[k]);
+    }
+    w
+}
+
+/// 副本里的物品栏第 `k` 格换成 `s`，次序同 [`worn`]。
+pub fn wear(inv: &mut Inventory, k: usize, s: Slot) {
+    match k {
+        0 => inv.items[inv.selected] = s,
+        1 => inv.offhand = s,
+        2..6 => inv.armor[k - 2] = s,
+        _ => inv.curios.slots[k - 6] = s,
+    }
+}
+
+/// 一项状态读出来是什么。
+pub enum Value {
+    Item(usize, i32),
+    Worn(usize, Slot),
+}
+
+fn put_int(id: usize, n: i32) -> DataValue {
+    let mut o = FriendlyByteBuf::new();
+    o.write_var_int(n);
+    DataValue { id: id as u8, serializer: 0, value: o.into_vec().into() }
+}
+
+fn put_worn(k: usize, s: &Slot) -> DataValue {
+    let value = s.as_ref().map(|s| put_stack(s).value).unwrap_or_default();
+    DataValue { id: (WORN + k) as u8, serializer: 1, value }
+}
+
+pub fn read(v: &DataValue) -> Result<Value, CodecError> {
+    let id = v.id as usize;
+    if id < item::COUNT {
+        return Ok(Value::Item(id, ByteReader::new(&v.value).read_var_int()?));
+    }
+    match id.checked_sub(WORN) {
+        Some(k) if k < WORN_COUNT => Ok(Value::Worn(k, if v.value.is_empty() { None } else { Some(super::item::read_stack(v)?) })),
+        _ => Err(CodecError(format!("玩家没有第 {id} 项状态"))),
+    }
+}
+
+struct Entry {
+    /// 编号会给下一个进来的人用，换了人要重新发。
+    uuid: Uuid,
+    at: Track,
+    items: Items,
+    worn: Worn,
+    swings: u32,
+    stamp: u32,
+}
+
+#[derive(Default)]
+pub struct Seen {
+    people: HashMap<i32, Entry>,
+    stamp: u32,
+}
+
+impl Seen {
+    pub fn tick(&mut self) {
+        for e in self.people.values_mut() {
+            coast(&mut e.items);
+            e.at.since += 1;
+        }
+    }
+
+    /// 收的人是 `game.id`。旁观的人只有旁观的看得见。
+    pub fn send(&mut self, game: &Game, to: &ConnectionHandle) {
+        self.stamp = self.stamp.wrapping_add(1);
+        let stamp = self.stamp;
+        let spectating = game.player.mode == GameMode::Spectator;
+        let seen: Vec<Person> = game.people().filter(|p| p.id != game.id && (spectating || p.player.mode != GameMode::Spectator)).collect();
+        for p in &seen {
+            if let Some(e) = self.people.get_mut(&wire(Class::Player, p.id))
+                && e.uuid.0 == p.me.id()
+            {
+                e.stamp = stamp;
+            }
+        }
+        // 走了的先去掉：新来的可能用他的编号
+        remove(self.people.extract_if(|_, e| e.stamp != stamp).map(|(id, _)| id).collect(), to);
+        for p in &seen {
+            self.person(p, to);
+        }
+    }
+
+    fn person(&mut self, p: &Person, to: &ConnectionHandle) {
+        let id = wire(Class::Player, p.id);
+        let b = p.player;
+        let turn = [b.y_rot, b.y_head_rot, b.x_rot];
+        let stamp = self.stamp;
+        let e = self.people.entry(id).or_insert_with(|| {
+            let uuid = Uuid(p.me.id());
+            let _ = to.send(ClientboundAddEntity {
+                id,
+                uuid,
+                ty: 0,
+                pos: b.pos.to_array(),
+                movement: [0.0; 3],
+                x_rot: b.x_rot,
+                y_rot: b.y_rot,
+                y_head_rot: b.y_head_rot,
+                data: b.on_ground as i32,
+            });
+            Entry { uuid, at: Track::new(b.pos, turn, b.on_ground), items: Items::default(), worn: [None; WORN_COUNT], swings: p.swings.0, stamp }
+        });
+        e.at.follow(id, b.pos, turn, b.on_ground, to);
+
+        let (items, worn) = (b.shown(), worn(p.inv));
+        let mut changed: Vec<DataValue> = items.iter().zip(&e.items).enumerate().filter(|(_, (a, b))| a != b).map(|(k, (a, _))| put_int(k, *a)).collect();
+        changed.extend(worn.iter().zip(&e.worn).enumerate().filter(|(_, (a, b))| a != b).map(|(k, (a, _))| put_worn(k, a)));
+        (e.items, e.worn) = (items, worn);
+        if !changed.is_empty() {
+            let _ = to.send(ClientboundSetEntityData { id, packed_items: changed });
+        }
+        if e.swings != p.swings.0 {
+            e.swings = p.swings.0;
+            let animation = SwingAnimation { ty: SwingAnimationType::Whack, duration: p.swings.1 as i32 };
+            let _ = to.send(ClientboundSwingAnimation { entity_id: id, hand: InteractionHand::MainHand, animation });
+        }
+    }
+}
