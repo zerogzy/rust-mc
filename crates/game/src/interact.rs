@@ -318,8 +318,8 @@ impl Interact {
                 self.hit = Some(face(pos, IVec3::Y));
                 self.pick_block(p, inv, w, lv, b);
             }
-            // 容器和界面的归 `menu`，[`crate::Game::act`] 先拿走了
-            Action::ContainerClick { .. } | Action::ContainerClose { .. } | Action::ContainerButtonClick { .. } | Action::PlaceRecipe { .. } | Action::RenameItem { .. } | Action::ContainerSlotStateChanged { .. } | Action::SetCreativeModeSlot { .. } | Action::Ui(_) => {}
+            // 世界选项和容器、界面的，[`crate::Game::act`] 先拿走了
+            Action::ChangeDifficulty { .. } | Action::LockDifficulty { .. } | Action::SetGameRules { .. } | Action::ContainerClick { .. } | Action::ContainerClose { .. } | Action::ContainerButtonClick { .. } | Action::PlaceRecipe { .. } | Action::RenameItem { .. } | Action::ContainerSlotStateChanged { .. } | Action::SetCreativeModeSlot { .. } | Action::Ui(_) => {}
             Action::PickItemFromEntity { entity } => {
                 if self.point(entity, DVec3::ZERO, lv, b) {
                     self.pick_block(p, inv, w, lv, b);
@@ -2137,6 +2137,17 @@ impl crate::Game {
             self.menu_action(a, w);
             return Outcome::default();
         }
+        // 世界选项（openspec 变更 world-options D1）
+        match a {
+            Action::ChangeDifficulty { difficulty } => self.change_difficulty(difficulty),
+            Action::LockDifficulty { locked } => self.lv.difficulty_locked = locked,
+            Action::SetGameRules { entries } => self.set_game_rules(entries),
+            a => return self.act_in_world(a, w),
+        }
+        Outcome::default()
+    }
+
+    fn act_in_world(&mut self, a: Action, w: &mut impl EditWorld) -> Outcome {
         // 点在 `interaction` 实体上（commands-entity-data design.md D8）
         if self.click_interaction(&a, w) {
             return Outcome { delay: Some(4), instant: true, ..Outcome::default() };

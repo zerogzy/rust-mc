@@ -27,6 +27,7 @@ pub mod time;
 pub mod ui;
 pub mod vehicle;
 pub mod wear;
+pub mod world_options;
 
 pub use action::{Action, Outcome, PlayerAct, Pointed};
 pub use drops::Drops;
