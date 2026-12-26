@@ -4,7 +4,7 @@
 
 use game::access::EditWorld;
 use game::menu::pack::{Cell, PackAct};
-use game::menu::{ContainerInput, OUTSIDE, Place, Port, SlotRef, UiAct, UiOut};
+use game::menu::{ContainerInput, OUTSIDE, SlotRef, UiAct, UiOut};
 use game::pack_work::Where;
 use game::{Action, Game, PlayerAct, ui};
 use glam::{DVec3, IVec3};
@@ -325,22 +325,13 @@ fn 丢和换手() {
     assert_eq!(dropped(&g).len(), 2, "手上空着不丢");
 }
 
-// game-authority / 其余界面经过渡动作：规则还在 `client` 的老界面改一份副本，变了的格子才发过来
+// 界面关掉时手上的放回物品栏
 #[test]
-fn 老界面改哪几格就换哪几格() {
+fn 手上的放回物品栏() {
     let (mut g, mut w) = game();
-    g.inv.items[1] = st("stone", 10);
-    Port::new(&mut g, &mut w).slots(|inv| {
-        inv.items[1] = None;
-        (inv.offhand, inv.carried) = (st("dirt", 1), st("sand", 2));
-        inv.armor[3] = st("bread", 1);
-    });
-    assert_eq!((g.inv.items[1], g.inv.offhand, g.inv.carried, g.inv.armor[3]), (None, st("dirt", 1), st("sand", 2), st("bread", 1)));
-    // 编号超出去的不理
-    g.act(Action::Ui(UiAct::Slots(vec![(Place::Item(999), st("dirt", 1)), (Place::Armor(9), st("dirt", 1)), (Place::Curio(999), st("dirt", 1))])), &mut w);
-    assert_eq!(bag(&g), vec![]);
+    g.inv.carried = st("sand", 2);
     g.act(Action::Ui(UiAct::PutBack), &mut w);
-    assert_eq!((g.inv.carried, bag(&g)), (None, vec![st("sand", 2).unwrap()]), "手上的放回物品栏");
+    assert_eq!((g.inv.carried, bag(&g)), (None, vec![st("sand", 2).unwrap()]));
 }
 
 // 界面关掉时手上的放不下：丢在地上，不能没了

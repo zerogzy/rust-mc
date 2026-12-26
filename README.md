@@ -24,6 +24,7 @@ cargo test -p sim          # 测某个 crate
 | `mods\real_earth` | 真实地球地形：登记预设 `real_earth:earth`（老名字 `rmc:earth` 是它的别名），里面的 `earth\` 是地形数据的下载和换算；默认不装（`--mods` 里写上才装，命令行 `--earth`、`--map-world` 也要带上） | 进 |
 | `mods\diorama` | 世界地图（M）、小地图、路标，和命令行出图 `--map-bake`、`--map-world`；默认不装（`--mods` 里写上才装） | 进 |
 | `mods\passablefoliage` | 叶间穿行：树叶不挡人和生物，在里面走得慢、摔进去被托住；默认不装（`--mods` 里写上才装），不装时树叶照原版站得住人 | 进 |
+| `mods\ftbessentials` | FTB Essentials 的指令：家、路径点、返回、随机传送、治疗飞行无敌速度、随身界面、套件；默认不装（`--mods` 里写上才装），不装时只有原版命令 | 进 |
 | `shaders\` | 光影着色器（运行时热重载；`vanilla\` 是首次运行从 jar 提取的原版天空贴图） | 进；`vanilla\` 不进 |
 | `rules\` | 刷怪、掉落等玩法规则 json（InControl） | 进 |
 | `target\` | 编译产物 | 不进 |

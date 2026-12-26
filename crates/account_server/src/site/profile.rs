@@ -29,6 +29,7 @@ fn no_user() -> Refusal {
 pub(crate) fn remove_user(d: &mut Data, uid: u64) {
     revoke_tokens(d, uid);
     drop_sessions(d, uid);
+    super::oauth::forget_user(d, uid);
     let players: Vec<u64> = d.players.find(&PlayerKey::Owner(uid)).map(|p| p.id).collect();
     for pid in players {
         d.players.remove(pid);
