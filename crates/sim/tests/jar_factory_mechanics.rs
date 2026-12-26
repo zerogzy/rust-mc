@@ -42,8 +42,12 @@ fn every_function_parses() {
             None => println!("- `{f}`：不缺"),
         }
     }
-    // 数据包靠展示实体和物品修饰器做机器的样子（jar 里 `summon item_display`、`item modify`），清单里不能没有
-    for want in ["实体 minecraft:item_display", "命令 item"] {
+    // jar 里用到的 `item modify`、`loot` 引擎还没有，清单里不能没有
+    for want in ["命令 item", "命令 loot"] {
         assert!(by_gap.contains_key(want), "清单里没有 {want}：{by_gap:#?}");
+    }
+    // 展示实体、掉落物、实体和方块的 NBT、`nbt=` 已经有了（commands-entity-data），不能再列为缺
+    for have in ["实体 minecraft:item_display", "实体 minecraft:item", "实体的 NBT", "方块的 NBT", "选择器的 nbt="] {
+        assert!(!by_gap.keys().any(|g| *g == have || g.starts_with(&format!("{have} "))), "还列着 {have}：{by_gap:#?}");
     }
 }

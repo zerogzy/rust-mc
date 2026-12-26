@@ -21,7 +21,12 @@ pub fn execute(cmd: &str, level: PermissionLevel, c: &mut Controller, w: &mut im
 /// 存进 `world.json` 的命令数据。生物的次序同 `WorldData::capture`：活着的，照 `Mobs::list`。
 pub fn save(c: &Controller) -> Value {
     let mobs: Vec<u32> = c.game.mobs.list.iter().filter(|m| m.alive()).map(|m| m.id).collect();
-    c.game.cmd.engine.save(&mobs, c.game.lv.time)
+    c.game.cmd.engine.save(&mobs, &saved_drops(&c.game.drops), c.game.lv.time)
+}
+
+/// 会存进存档的掉落物的编号，次序同 `WorldData::capture`、`WorldData::restore_drops`。
+pub fn saved_drops(drops: &game::drops::Drops) -> Vec<u32> {
+    drops.list.iter().filter(|i| i.picked.is_none() && crate::save::pack(Some(i.stack)).is_some()).map(|i| i.id).collect()
 }
 
 /// `--ui-test commands:show` 在第几刻截图：那时数据包已经跑完，标题还在。

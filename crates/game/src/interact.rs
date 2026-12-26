@@ -2137,6 +2137,10 @@ impl crate::Game {
             self.menu_action(a, w);
             return Outcome::default();
         }
+        // 点在 `interaction` 实体上（commands-entity-data design.md D8）
+        if self.click_interaction(&a, w) {
+            return Outcome { delay: Some(4), instant: true, ..Outcome::default() };
+        }
         let mut b = Beasts { env: self.mob_env(), mobs: &mut self.mobs, ride: self.ride };
         self.hands_on.act(a, &mut self.player, &mut self.inv, w, &mut self.lv, &mut b)
     }

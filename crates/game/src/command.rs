@@ -4,7 +4,7 @@
 use crate::Game;
 use crate::access::{EditWorld, Sight};
 use glam::{DVec3, IVec3};
-use sim::commands::{ARMOR_SLOT, Commands, Host, OFFHAND_SLOT, Outcome, TitleCmd};
+use sim::commands::{ARMOR_SLOT, Commands, Host, ItemView, OFFHAND_SLOT, Outcome, TitleCmd};
 use sim::hooks::command::{CommandSource, Feedback, PLAYER_NAME, PermissionLevel};
 use sim::hooks::{Ctx, Hooks};
 use sim::item::{Slot, Stack};
@@ -68,6 +68,10 @@ pub fn fill(s: String, args: &[impl AsRef<str>]) -> String {
         rest = &rest[if arg.is_some() { len } else { 0 }..];
     }
     out + rest
+}
+
+fn view(i: &crate::drops::ItemEntity) -> ItemView {
+    ItemView { id: i.id, pos: i.pos, vel: i.delta, stack: i.stack, age: i.age, pickup_delay: i.pickup_delay, on_ground: i.on_ground }
 }
 
 /// 借着可写的世界，又能当 [`View`] 看。
@@ -192,6 +196,31 @@ impl<W: EditWorld> Host for Seen<'_, W> {
         }
         let y = if self.w.loaded(0, 0) { self.w.roof(0, 0) } else { 64 };
         DVec3::new(0.5, y as f64, 0.5)
+    }
+    /// 正飞向玩家的（捡起来的动画）不算。
+    fn items(&self) -> Vec<ItemView> {
+        self.g.drops.list.iter().filter(|i| i.picked.is_none()).map(view).collect()
+    }
+    fn set_item(&mut self, v: &ItemView) {
+        let Some(i) = self.g.drops.list.iter_mut().find(|i| i.id == v.id) else { return };
+        if i.pos != v.pos {
+            // 挪了地方：不从旧位置滑过去
+            (i.old, i.old_y) = (v.pos, v.pos.y);
+        }
+        (i.pos, i.delta, i.stack, i.age, i.pickup_delay, i.on_ground) = (v.pos, v.vel, v.stack, v.age, v.pickup_delay, v.on_ground);
+    }
+    fn add_item(&mut self, v: ItemView) -> Option<u32> {
+        let drops = &mut self.g.drops;
+        drops.spawn_item(v.pos, v.vel, v.stack, v.pickup_delay);
+        let i = drops.list.last_mut()?;
+        i.age = v.age;
+        Some(i.id)
+    }
+    fn remove_item(&mut self, id: u32) {
+        self.g.drops.list.retain(|i| i.id != id);
+    }
+    fn riding(&self) -> Option<u32> {
+        self.g.ride
     }
     fn set_world_spawn(&mut self, pos: IVec3, yaw: f32, pitch: f32) {
         (self.g.world_spawn, self.g.world_spawn_angle) = (Some(pos), [yaw, pitch]);

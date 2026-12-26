@@ -12,7 +12,7 @@ use super::{err, snbt};
 use crate::hooks::command::CommandError;
 use crate::hooks::command::reader::Reader;
 use crate::item::Stack;
-use crate::mob::{Kind, kind_of};
+use super::entity::EType;
 use crate::player::GameMode;
 use crate::vitals::Effect;
 use std::str::FromStr;
@@ -72,7 +72,7 @@ pub(crate) enum Ty {
     Component,
     Tag,
     Compound,
-    /// `summon` 的 NBT：只认 `Tags`，别的键记下来。
+    /// `summon` 的 NBT。
     EntityNbt,
     /// 谓词等：id 或者写在这里的一段数据（`ResourceOrIdArgument`）。
     Inline,
@@ -98,7 +98,7 @@ pub(crate) enum Arg {
     Item(Option<BlockId>),
     ItemTest(Arc<ItemTest>),
     Slots(Slots),
-    Kind(Option<Kind>),
+    Kind(Option<EType>),
     Effect(Option<Effect>),
     Particle(Identifier),
     Mode(Option<GameMode>),
@@ -179,15 +179,11 @@ pub(crate) enum Holder {
 
 /// 一组实体种类。
 #[derive(Clone, Debug, Default)]
-pub(crate) struct KindSet {
-    pub player: bool,
-    pub kinds: Vec<Kind>,
-}
+pub(crate) struct KindSet(pub Vec<EType>);
 
 impl KindSet {
-    /// None 是玩家。
-    pub fn has(&self, k: Option<Kind>) -> bool {
-        k.map_or(self.player, |k| self.kinds.contains(&k))
+    pub fn has(&self, t: EType) -> bool {
+        self.0.contains(&t)
     }
 }
 
@@ -197,6 +193,8 @@ pub(crate) struct BlockArg {
     /// None = 引擎没有这种方块。
     pub state: Option<BlockId>,
     pub props: Vec<(String, String)>,
+    /// 后面跟的 `{…}`：放下以后载入方块实体。
+    pub nbt: Option<Compound>,
 }
 
 /// `BlockPredicateArgument`
@@ -205,9 +203,25 @@ pub(crate) struct BlockTest {
     /// 方块，或者标签的名字。
     what: Result<Option<BlockId>, Members>,
     props: Vec<(String, String)>,
+    /// 后面跟的 `{…}`：这一格要有方块实体，它的 NBT 里要有这些。
+    nbt: Option<Compound>,
 }
 
 impl BlockTest {
+    /// 连方块实体的 NBT 一起比。
+    pub fn has_at(&self, e: &mut crate::place::Edits, p: glam::IVec3) -> bool {
+        let id = e.get(p);
+        self.has(id)
+            && self.nbt.as_ref().is_none_or(|want| {
+                let have = super::block_nbt::save(e, p);
+                have.is_some_and(|h| Tag::Compound(want.clone()).matches(Some(&Tag::Compound(h))))
+            })
+    }
+
+    pub fn needs_nbt(&self) -> bool {
+        self.nbt.is_some()
+    }
+
     pub fn has(&self, id: BlockId) -> bool {
         let r = reg();
         (match &self.what {
@@ -328,15 +342,6 @@ impl Slots {
     }
 }
 
-/// 引擎的种类；原版有、引擎没有是 None；都没有是 Err。
-pub(crate) fn read_kind(id: &str) -> Result<Option<Kind>, ()> {
-    match Identifier::try_parse(id).and_then(kind_of) {
-        Some(k) => Ok(Some(k)),
-        None if vanilla(Registry::Entity, id) => Ok(None),
-        None => Err(()),
-    }
-}
-
 /// `Identifier.read`：读成完整 id。
 pub(crate) fn read_id(r: &mut Reader) -> Res<String> {
     let start = r.cursor;
@@ -433,7 +438,7 @@ fn block(r: &mut Reader, missing: &mut Missing) -> Res<BlockArg> {
         }
     })?;
     let state = engine.map(|b| list.iter().fold(b.base, |s, (k, v)| reg().with(s, k, v)));
-    Ok(BlockArg { state, props: list })
+    Ok(BlockArg { state, props: list, nbt: None })
 }
 
 /// `ItemParser.readComponents`：`[名字=值,!名字]`，返回写了哪些组件。
@@ -718,29 +723,27 @@ impl Ty {
                 if r.peek() == Some('#') {
                     return Err(r.error("argument.block.tag.disallowed", &[]));
                 }
-                let b = block(r, missing)?;
+                let mut b = block(r, missing)?;
                 if r.peek() == Some('{') {
-                    snbt::read_compound(r)?;
-                    missing.ignored.push("方块的 NBT".into());
+                    b.nbt = Some(snbt::read_compound(r)?);
                 }
                 Arg::Block(b)
             }
             Ty::BlockTest => {
-                let test = if r.peek() == Some('#') {
+                let mut test = if r.peek() == Some('#') {
                     r.cursor += 1;
                     let id = read_id(r)?;
                     let tag = tags.block(&id).ok_or_else(|| r.error_at(start, "arguments.block.tag.unknown", &[&id]))?;
-                    BlockTest { what: Err(tag), props: props(r, "minecraft:", true, &|_, _, _, _| Ok(()))? }
+                    BlockTest { what: Err(tag), props: props(r, "minecraft:", true, &|_, _, _, _| Ok(()))?, nbt: None }
                 } else {
                     // 引擎没有的方块：世界里不会有，条件就是不通过，不算执行不了
                     let mut lost = Missing::default();
                     let b = block(r, &mut lost)?;
                     missing.ignored.append(&mut lost.fatal);
-                    BlockTest { what: Ok(b.state), props: b.props }
+                    BlockTest { what: Ok(b.state), props: b.props, nbt: None }
                 };
                 if r.peek() == Some('{') {
-                    snbt::read_compound(r)?;
-                    missing.fatal.push("方块的 NBT".into());
+                    test.nbt = Some(snbt::read_compound(r)?);
                 }
                 Arg::BlockTest(Arc::new(test))
             }
@@ -760,7 +763,7 @@ impl Ty {
             }
             Ty::Kind => {
                 let id = read_id(r)?;
-                let kind = read_kind(&id).map_err(|()| r.error("argument.resource.not_found", &[&id, "minecraft:entity_type"]))?;
+                let kind = EType::parse(&id).map_err(|()| r.error("argument.resource.not_found", &[&id, "minecraft:entity_type"]))?;
                 if kind.is_none() {
                     missing.fatal.push(format!("实体 {id}"));
                 }
@@ -810,9 +813,7 @@ impl Ty {
             Ty::Tag => Arg::Tag(Arc::new(snbt::read_tag(r)?)),
             Ty::Compound => Arg::Tag(Arc::new(Tag::Compound(snbt::read_compound(r)?))),
             Ty::EntityNbt => {
-                let c = snbt::read_compound(r)?;
-                missing.ignored.extend(c.keys().filter(|k| *k != "Tags").map(|k| format!("实体的 NBT {k}")));
-                Arg::Tag(Arc::new(Tag::Compound(c)))
+                Arg::Tag(Arc::new(Tag::Compound(snbt::read_compound(r)?)))
             }
             Ty::Inline => match r.peek() {
                 Some('{' | '[') => Arg::Tag(Arc::new(snbt::read_tag(r)?)),
@@ -898,7 +899,7 @@ getters! {
     item, opt_item: Arg::Item(Some(v)) => *v, BlockId;
     item_test, opt_item_test: Arg::ItemTest(v) => v, &Arc<ItemTest>;
     slots, opt_slots: Arg::Slots(v) => *v, Slots;
-    kind, opt_kind: Arg::Kind(Some(v)) => *v, Kind;
+    kind, opt_kind: Arg::Kind(Some(v)) => *v, EType;
     effect, opt_effect: Arg::Effect(Some(v)) => *v, Effect;
     particle, opt_particle: Arg::Particle(v) => *v, Identifier;
     mode, opt_mode: Arg::Mode(Some(v)) => *v, GameMode;
