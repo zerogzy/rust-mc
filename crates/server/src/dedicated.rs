@@ -1,0 +1,539 @@
+//! 把配置、名单和连接接在一起。照 `DedicatedServer`、`MinecraftServer`，还没有世界。
+
+use std::fmt;
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use net::{Identity, Net, NetConfig, QuicBind, ServerConfig, WsBind};
+use protocol::game::chat::*;
+use protocol::game::login::{ClientboundLogin, CommonPlayerSpawnInfo};
+use protocol::game::types::GameType;
+use protocol::status::{MAX_PLAYER_SAMPLE, StatusPlayers, StatusVersion};
+use protocol::*;
+use world::id::Identifier;
+
+use crate::console::Console;
+use crate::players::PlayerList;
+use crate::properties::DedicatedServerProperties;
+
+/// 证书和私钥，两段 PEM 写在一个文件里。
+const IDENTITY_FILE: &str = "rmc-identity.pem";
+/// 多久把各人的延迟发给所有人一次，照 `PlayerList.SEND_PLAYER_INFO_INTERVAL`。
+const LATENCY_INTERVAL: u32 = 600;
+/// 没有人取走的日志最多留多少行。
+const MAX_LOG_LINES: usize = 1000;
+/// 落后超过这么多就不追了，照 `MinecraftServer.OVERLOADED_THRESHOLD` 的意思。
+const MAX_BEHIND: Duration = Duration::from_secs(2);
+/// 关服时最多等多久让断开的原因送到。
+const STOP_LINGER: Duration = Duration::from_secs(3);
+
+/// 测试要调的，程序里用默认值。
+#[derive(Clone, Debug)]
+pub struct Tuning {
+    pub timeouts: Timeouts,
+    pub tick: Duration,
+    /// 空的照配置文件的 `player-idle-timeout`。
+    pub idle_timeout: Option<Duration>,
+    /// 日志写到标准输出；不写的积着，用 [`DedicatedServer::log_lines`] 取。
+    pub log: bool,
+}
+
+impl Default for Tuning {
+    fn default() -> Self {
+        Tuning { timeouts: Timeouts::default(), tick: Duration::from_millis(50), idle_timeout: None, log: true }
+    }
+}
+
+/// 起不来的原因。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartError(pub String);
+
+impl fmt::Display for StartError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for StartError {}
+
+struct Online {
+    connection: ConnectionHandle,
+    profile: GameProfile,
+    allows_listing: bool,
+    last_action: Instant,
+}
+
+/// 除了连接以外的全部状态。单独一个类型是因为 `ServerConnectionListener` 处理时要借走它。
+struct State {
+    properties: DedicatedServerProperties,
+    player_list: PlayerList,
+    data: Arc<ServerData>,
+    /// 按进来的先后。
+    online: Vec<Online>,
+    next_entity_id: i32,
+    idle_timeout: Option<Duration>,
+    ticks: u32,
+    print_log: bool,
+    log: Vec<String>,
+}
+
+pub struct DedicatedServer {
+    // 先丢 listener 再丢 net，次序就是写的次序
+    listener: ServerConnectionListener,
+    state: State,
+    tick: Duration,
+    fingerprint: String,
+    running: bool,
+    _net: Net,
+}
+
+impl DedicatedServer {
+    /// 读 `dir` 下的 `server.properties`、四个名单和证书，没有的生成，然后开始监听。
+    pub fn start(dir: &Path, tuning: Tuning) -> Result<DedicatedServer, StartError> {
+        let (properties, warnings) = DedicatedServerProperties::load(&dir.join("server.properties"))
+            .map_err(|e| StartError(format!("server.properties 读不了：{e}")))?;
+        let player_list = PlayerList::load(dir, properties.white_list);
+        let identity = load_identity(&dir.join(IDENTITY_FILE))?;
+        let fingerprint = identity.fingerprint().to_string();
+
+        let address = |port| resolve(&properties.server_ip, port);
+        let mut config = ServerConfig::new(HANDSHAKE_VERSION);
+        config.limits.idle_timeout = config.limits.idle_timeout.min(tuning.timeouts.read);
+        // 满员由登录检查管，那里才知道谁能绕过；这里只防连接太多
+        config.max_connections += properties.max_players.max(0) as usize;
+        if properties.rmc_quic {
+            config.quic = Some(QuicBind { addr: address(properties.server_port)?, identity });
+        }
+        if let Some(port) = properties.rmc_websocket_port {
+            let mut ws = WsBind::new(address(port)?);
+            ws.path = properties.rmc_websocket_path.clone();
+            config.ws = Some(ws);
+        }
+        if config.quic.is_none() && config.ws.is_none() {
+            return Err(StartError("rmc-quic 和 rmc-websocket-port 都关了，没有办法连进来".into()));
+        }
+        let net = Net::new(NetConfig::default()).map_err(|e| StartError(format!("网络起不来：{e}")))?;
+        let listener = net.listen(config).map_err(|e| {
+            StartError(format!("端口绑不上（是不是已经开着一个服务器？）：{e}"))
+        })?;
+
+        let protocols = Protocols::game(Arc::default()).map_err(|e| StartError(e.to_string()))?;
+        let options = ServerOptions {
+            max_players: properties.max_players.max(0) as usize,
+            timeouts: tuning.timeouts,
+            ..Default::default()
+        };
+        let idle = Duration::from_secs(properties.player_idle_timeout.max(0) as u64 * 60);
+        let mut state = State {
+            data: Arc::new(ServerData { brand: "rust-mc".into(), ..Default::default() }),
+            player_list,
+            online: Vec::new(),
+            next_entity_id: 1,
+            idle_timeout: tuning.idle_timeout.or(Some(idle)).filter(|d| !d.is_zero()),
+            ticks: 0,
+            print_log: tuning.log,
+            log: Vec::new(),
+            properties,
+        };
+        state.info(format!("启动服务器，版本 {GAME_VERSION}"));
+        warnings.into_iter().for_each(|w| state.warn(w));
+        state.log_list_warnings();
+        if state.properties.white_list && state.player_list.whitelist.is_empty() && state.player_list.ops.is_empty() {
+            state.warn("白名单开着但是空的，现在谁都进不来：往 whitelist.json 加人，或者把 white-list 改成 false".into());
+        }
+        if state.properties.online_mode {
+            state.warn("online-mode=true，但是还不会做正版验证：照离线模式跑，谁都能用任何名字进来".into());
+        }
+        if let Some(a) = listener.quic_addr() {
+            state.info(format!("QUIC 听 {a}，证书指纹 {fingerprint}"));
+        }
+        if let Some(a) = listener.ws_addr() {
+            state.info(format!("WebSocket 听 {a}，路径 {}", state.properties.rmc_websocket_path));
+        }
+        Ok(DedicatedServer {
+            listener: ServerConnectionListener::new(listener, protocols, options),
+            state,
+            tick: tuning.tick,
+            fingerprint,
+            running: true,
+            _net: net,
+        })
+    }
+
+    /// 一刻：连接、包、空闲、延迟。
+    pub fn tick(&mut self) {
+        self.listener.tick(&mut self.state);
+        self.process();
+        self.state.tick();
+        self.state.log_list_warnings();
+    }
+
+    fn process(&mut self) {
+        self.listener.process(&mut self.state, |state, event| match event {
+            ServerEvent::PlayerJoined { connection, profile, information } => {
+                state.joined(connection, profile, information)
+            }
+            ServerEvent::PlayerLeft { connection, reason } => state.left(&connection, &reason),
+            ServerEvent::Packet { connection, packet } => state.packet(&connection, &packet),
+        });
+    }
+
+    /// 按刻的节奏跑到停下，返回进程的退出码。
+    pub fn run(&mut self, console: Option<Console>) -> i32 {
+        self.state.info("好了。停服务器输入 stop".into());
+        let mut next = Instant::now();
+        while self.running {
+            while let Some(line) = console.as_ref().and_then(Console::next_line) {
+                for out in self.execute_console(&line) {
+                    self.state.info(out);
+                }
+            }
+            self.tick();
+            next += self.tick;
+            let now = Instant::now();
+            if now > next + MAX_BEHIND {
+                self.state.warn(format!("跟不上了：落后 {} 毫秒，跳过去", (now - next).as_millis()));
+                next = now;
+            }
+            std::thread::sleep(next.saturating_duration_since(now));
+        }
+        0
+    }
+
+    pub fn running(&self) -> bool {
+        self.running
+    }
+
+    /// 关服务器，照 `MinecraftServer.stopServer`：带原因断开所有人，存名单。再调什么也不做。
+    pub fn halt(&mut self) {
+        if !std::mem::replace(&mut self.running, false) {
+            return;
+        }
+        self.state.info("正在停止服务器".into());
+        self.listener.stop(Component::translatable("multiplayer.disconnect.server_shutdown"));
+        self.process();
+        self.state.player_list.save();
+        self.state.log_list_warnings();
+        let end = Instant::now() + STOP_LINGER;
+        while self.listener.listener().connection_count() > 0 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// 执行控制台的一行，返回要显示的行。现在只有 `stop`，其余等 `commands-admin`。
+    pub fn execute_console(&mut self, line: &str) -> Vec<String> {
+        let line = line.trim();
+        match line.strip_prefix('/').unwrap_or(line) {
+            "" => Vec::new(),
+            "stop" => {
+                self.halt();
+                vec!["服务器已停止".into()]
+            }
+            other => vec![format!("不认识的命令：{other}")],
+        }
+    }
+
+    pub fn quic_addr(&self) -> Option<SocketAddr> {
+        self.listener.listener().quic_addr()
+    }
+
+    pub fn ws_addr(&self) -> Option<SocketAddr> {
+        self.listener.listener().ws_addr()
+    }
+
+    /// QUIC 证书的指纹，客户端用它认服务器。
+    pub fn fingerprint(&self) -> String {
+        self.fingerprint.clone()
+    }
+
+    pub fn properties(&self) -> &DedicatedServerProperties {
+        &self.state.properties
+    }
+
+    pub fn player_list(&self) -> &PlayerList {
+        &self.state.player_list
+    }
+
+    pub fn player_list_mut(&mut self) -> &mut PlayerList {
+        &mut self.state.player_list
+    }
+
+    /// 在游戏里的人，按进来的先后。
+    pub fn online(&self) -> Vec<GameProfile> {
+        self.state.online.iter().map(|p| p.profile.clone()).collect()
+    }
+
+    /// 踢掉一个人；他不在线时返回假。下一刻才算离开。
+    pub fn kick(&mut self, id: Uuid, reason: Component) -> bool {
+        let found = self.state.online.iter().find(|p| p.profile.id == id);
+        found.inspect(|p| p.connection.disconnect(reason)).is_some()
+    }
+
+    /// 给所有人一条系统消息，日志里也记。
+    pub fn broadcast(&mut self, message: Component) {
+        self.state.broadcast(message);
+    }
+
+    /// 取走积着的日志；`tuning.log` 为真时已经打印了，这里是空的。
+    pub fn log_lines(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.state.log)
+    }
+}
+
+impl Drop for DedicatedServer {
+    fn drop(&mut self) {
+        self.halt();
+    }
+}
+
+impl State {
+    fn info(&mut self, text: String) {
+        self.write("INFO", &text);
+    }
+
+    fn warn(&mut self, text: String) {
+        self.write("WARN", &text);
+    }
+
+    fn write(&mut self, level: &str, text: &str) {
+        // 内容里可能有玩家发来的字，换行会让一条看起来像几条
+        let text = text.replace(|c: char| c.is_control(), " ");
+        let line = format!("[{}] [Server thread/{level}]: {text}", clock());
+        if self.print_log {
+            println!("{line}");
+        } else {
+            if self.log.len() >= MAX_LOG_LINES {
+                self.log.remove(0);
+            }
+            self.log.push(line);
+        }
+    }
+
+    fn log_list_warnings(&mut self) {
+        self.player_list.take_warnings().into_iter().for_each(|w| self.warn(w));
+    }
+
+    fn send_to_all<T: std::any::Any + Send + Sync>(&self, packet: T) {
+        let packet: AnyPacket = Arc::new(packet);
+        for p in &self.online {
+            // 发不出去的已经断了，下一刻会收到它离开的事件
+            let _ = p.connection.send_any(packet.clone());
+        }
+    }
+
+    fn broadcast(&mut self, message: Component) {
+        self.info(message.to_string());
+        self.send_to_all(ClientboundSystemChat { content: message, overlay: false });
+    }
+
+    fn tick(&mut self) {
+        if let Some(limit) = self.idle_timeout {
+            for p in self.online.iter().filter(|p| p.last_action.elapsed() > limit) {
+                p.connection.disconnect(Component::translatable("multiplayer.disconnect.idling"));
+            }
+        }
+        self.ticks += 1;
+        if self.ticks > LATENCY_INTERVAL {
+            self.ticks = 0;
+            if !self.online.is_empty() {
+                let entries = self.online.iter().map(Online::info).collect();
+                let actions = PlayerInfoActions::of(&[PlayerInfoAction::UpdateLatency]);
+                self.send_to_all(ClientboundPlayerInfoUpdate { actions, entries });
+            }
+        }
+    }
+
+    /// 照 `PlayerList.placeNewPlayer` 里和世界无关的部分。
+    fn joined(&mut self, connection: ConnectionHandle, profile: GameProfile, information: ClientInformation) {
+        let entity_id = self.next_entity_id;
+        self.next_entity_id = self.next_entity_id.checked_add(1).unwrap_or(1);
+        let address = match connection.transport().info().ip {
+            Some(ip) if self.properties.log_ips => ip.to_string(),
+            _ => "<ip address withheld>".into(),
+        };
+        self.info(format!("{}[{address}] 登录，实体编号 {entity_id}，UUID {}", profile.name, profile.id));
+
+        let _ = connection.send(self.login_packet(entity_id));
+        let online = Online {
+            connection,
+            allows_listing: information.allows_listing,
+            last_action: Instant::now(),
+            profile: profile.clone(),
+        };
+        self.send_to_all(ClientboundPlayerInfoUpdate { actions: PlayerInfoActions::ALL, entries: vec![online.info()] });
+        self.online.push(online);
+        let entries = self.online.iter().map(Online::info).collect();
+        let newcomer = &self.online.last().expect("刚放进去").connection;
+        let _ = newcomer.send(ClientboundPlayerInfoUpdate { actions: PlayerInfoActions::ALL, entries });
+        self.broadcast(Component::translatable_with("multiplayer.player.joined", [profile.name]));
+    }
+
+    fn login_packet(&self, player_id: i32) -> ClientboundLogin {
+        let p = &self.properties;
+        let overworld = Identifier::parse("minecraft:overworld").expect("写死的名字");
+        ClientboundLogin {
+            player_id,
+            hardcore: p.hardcore,
+            levels: vec![overworld],
+            max_players: p.max_players,
+            chunk_radius: p.view_distance,
+            simulation_distance: p.simulation_distance,
+            reduced_debug_info: false,
+            show_death_screen: true,
+            do_limited_crafting: false,
+            common_player_spawn_info: CommonPlayerSpawnInfo {
+                dimension_type: overworld,
+                dimension: overworld,
+                seed: 0,
+                game_type: GameType::ALL.get(p.gamemode as usize).copied().unwrap_or(GameType::Survival),
+                previous_game_type: None,
+                is_debug: false,
+                is_flat: false,
+                last_death_location: None,
+                portal_cooldown: 0,
+                sea_level: 63,
+            },
+            online_mode: false,
+            enforces_secure_chat: false,
+        }
+    }
+
+    fn left(&mut self, connection: &ConnectionHandle, reason: &LeaveReason) {
+        let Some(i) = self.online.iter().position(|p| p.connection == *connection) else { return };
+        let gone = self.online.remove(i);
+        if let LeaveReason::Disconnected(reason) = reason {
+            self.info(format!("{} 断开：{reason}", gone.profile.name));
+        }
+        self.send_to_all(ClientboundPlayerInfoRemove { profile_ids: vec![gone.profile.id] });
+        self.broadcast(Component::translatable_with("multiplayer.player.left", [gone.profile.name]));
+    }
+
+    fn packet(&mut self, connection: &ConnectionHandle, packet: &Received) {
+        // 离开以后还会收到他早先发的包
+        let Some(player) = self.online.iter_mut().find(|p| p.connection == *connection) else { return };
+        player.last_action = Instant::now();
+        if let Some(chat) = packet.get::<ServerboundChat>() {
+            if !chat.message.chars().all(is_allowed_chat_character) {
+                player.connection.disconnect(Component::translatable("multiplayer.disconnect.illegal_characters"));
+                return;
+            }
+            let args = [player.profile.name.clone(), chat.message.clone()];
+            self.broadcast(Component::translatable_with("chat.type.text", args));
+        } else if packet.is::<ServerboundChatCommand>() {
+            let content = Component::translatable("command.unknown.command");
+            let _ = player.connection.send(ClientboundSystemChat { content, overlay: false });
+        }
+        // 其余的包要有世界才有意义
+    }
+}
+
+impl Online {
+    fn info(&self) -> PlayerInfoEntry {
+        PlayerInfoEntry {
+            profile: Some(self.profile.clone()),
+            listed: true,
+            latency: self.connection.latency() as i32,
+            ..PlayerInfoEntry::new(self.profile.id)
+        }
+    }
+}
+
+impl ServerHooks for State {
+    fn server_data(&mut self, _: &GameProfile) -> Arc<ServerData> {
+        self.data.clone()
+    }
+
+    fn can_player_login(&mut self, ip: Option<IpAddr>, profile: &GameProfile) -> Option<Component> {
+        let reason = self.player_list.can_player_login(ip, profile)?;
+        self.info(format!("没让 {} 进来：{reason}", profile.name));
+        Some(reason)
+    }
+
+    fn can_bypass_player_limit(&mut self, profile: &GameProfile) -> bool {
+        self.player_list.can_bypass_player_limit(profile)
+    }
+
+    /// 照 `MinecraftServer.buildServerStatus`。
+    fn status(&mut self) -> Option<ServerStatus> {
+        if !self.properties.enable_status {
+            return None;
+        }
+        // 原版从随机的位置起取一段；这里取最先进来的，免得为它引入随机数
+        let shown = if self.properties.hide_online_players { 0 } else { MAX_PLAYER_SAMPLE };
+        let sample = self.online.iter().take(shown).map(|p| match p.allows_listing {
+            true => p.profile.clone(),
+            false => GameProfile { id: Uuid::default(), name: "Anonymous Player".into() },
+        });
+        Some(ServerStatus {
+            description: Component::literal(self.properties.motd.clone()),
+            players: Some(StatusPlayers {
+                max: self.properties.max_players,
+                online: self.online.len() as i32,
+                sample: sample.collect(),
+            }),
+            version: StatusVersion { name: GAME_VERSION.into(), protocol: PROTOCOL_VERSION },
+            enforces_secure_chat: false,
+        })
+    }
+}
+
+/// 照 `StringUtil.isAllowedChatCharacter`。
+fn is_allowed_chat_character(c: char) -> bool {
+    c != '§' && c >= ' ' && c != '\x7f'
+}
+
+/// `server-ip` 空着时听全部网卡。
+fn resolve(ip: &str, port: u16) -> Result<SocketAddr, StartError> {
+    let host = if ip.is_empty() { "0.0.0.0" } else { ip };
+    let found = (host, port).to_socket_addrs().ok().and_then(|mut a| a.next());
+    found.ok_or_else(|| StartError(format!("server-ip 不是能用的地址：{host}")))
+}
+
+/// 文件坏了不换新的：客户端记着指纹，换了会被当成有人冒充。
+fn load_identity(path: &Path) -> Result<Identity, StartError> {
+    let fail = |what: &str, e: &dyn fmt::Display| StartError(format!("{} {what}：{e}", path.display()));
+    match std::fs::read_to_string(path) {
+        // 两段各找各的，互相跳过
+        Ok(pem) => Identity::from_pem(&pem, &pem).map_err(|e| fail("里的证书不能用", &e)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let identity = Identity::self_signed(&["localhost"]).map_err(|e| StartError(e.to_string()))?;
+            let (chain, key) = identity.to_pem();
+            write_private(path, &format!("{chain}{key}")).map_err(|e| fail("写不了", &e))?;
+            Ok(identity)
+        }
+        Err(e) => Err(fail("读不了", &e)),
+    }
+}
+
+/// 里面有私钥，只给自己看。
+fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)?.write_all(text.as_bytes())
+}
+
+/// 现在几点，`HH:MM:SS`。Windows 上是本机时间，别处是 UTC（标准库不给时区）。
+fn clock() -> String {
+    #[cfg(windows)]
+    {
+        // 照 `SYSTEMTIME`：年、月、星期、日、时、分、秒、毫秒
+        let mut t = [0u16; 8];
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetLocalTime(t: *mut [u16; 8]);
+        }
+        // SAFETY：`GetLocalTime` 只往这 16 字节里写，任何时候都能调
+        unsafe { GetLocalTime(&mut t) };
+        format!("{:02}:{:02}:{:02}", t[4], t[5], t[6])
+    }
+    #[cfg(not(windows))]
+    {
+        let s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        format!("{:02}:{:02}:{:02}", s / 3600 % 24, s / 60 % 60, s % 60)
+    }
+}

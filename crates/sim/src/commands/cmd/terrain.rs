@@ -2,7 +2,6 @@
 //! `FillBiomeCommand`、`PlaceCommand`（openspec 变更 commands-terrain，design.md D5～D8）。找结构、放结构的在 `structure.rs`。
 
 use super::structure::{check_loaded, generator, pos_of, xyz};
-use super::world::FILL_LIMIT;
 use super::{Res, loaded_pos};
 use crate::commands::args::Ty;
 use crate::commands::exec::Ctx;
@@ -83,8 +82,9 @@ fn fillbiome(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let (min, max) = (from.min(to), from.max(to));
     let size = (max - min + 1).as_i64vec3();
     let volume = size.x.saturating_mul(size.y).saturating_mul(size.z);
-    if volume > FILL_LIMIT {
-        return Err(err("commands.fillbiome.toobig", &[&FILL_LIMIT.to_string(), &volume.to_string()]));
+    let limit = c.host.level().game_rules.get(crate::gamerules::Rule::MAX_BLOCK_MODIFICATIONS) as i64;
+    if volume > limit {
+        return Err(err("commands.fillbiome.toobig", &[&limit.to_string(), &volume.to_string()]));
     }
     check_loaded(c, min, max)?;
     let (Some(g), Some(data)) = (generator(c), data) else { return Err(unknown(false, &id, BIOMES)) };

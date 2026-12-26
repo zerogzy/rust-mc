@@ -16,9 +16,6 @@ use crate::vitals::{Cause, Effect};
 use ::world::{AIR, BlockId};
 use glam::{DVec3, IVec3};
 
-/// `gamerule maxBlockModifications` 的默认值。
-pub(super) const FILL_LIMIT: i64 = 32768;
-
 pub fn nodes() -> Vec<Node> {
     let modes = |mut n: Node, list: &[&'static str], f| {
         for m in list {
@@ -110,8 +107,9 @@ fn fill(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let (min, max) = (p.min(q), p.max(q));
     let size = (max - min + 1).as_i64vec3();
     let area = size.x.saturating_mul(size.y).saturating_mul(size.z);
-    if area > FILL_LIMIT {
-        return Err(err("commands.fill.toobig", &[&FILL_LIMIT.to_string(), &area.to_string()]));
+    let limit = c.host.level().game_rules.get(crate::gamerules::Rule::MAX_BLOCK_MODIFICATIONS) as i64;
+    if area > limit {
+        return Err(err("commands.fill.toobig", &[&limit.to_string(), &area.to_string()]));
     }
     let filter: Option<&BlockTest> = a.opt_block_test("filter").map(|t| &**t);
     let (keep, strict, outline, hollow, smash) = (a.has("keep"), a.has("strict"), a.has("outline"), a.has("hollow"), a.has("destroy"));

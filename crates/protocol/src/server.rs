@@ -19,6 +19,7 @@ use crate::packets::*;
 use crate::payload::NetworkPayloadSetup;
 use crate::queue::{Event, Item, Queue, as_payload};
 use crate::registry::{KnownPack, RegistryAccess};
+use crate::status::{PingRequest, PongResponse, ServerStatus, StatusRequest, StatusResponse};
 use crate::task::{ConfigurationTask, RegisterConfigurationTasksEvent};
 use crate::uuid::{GameProfile, Uuid};
 
@@ -100,6 +101,11 @@ pub trait ServerHooks {
         None
     }
 
+    /// 有人不登录只问状态，照 `MinecraftServer.getStatus`。返回空就不回答，直接断开。
+    fn status(&mut self) -> Option<ServerStatus> {
+        None
+    }
+
     fn can_bypass_player_limit(&mut self, profile: &GameProfile) -> bool {
         let _ = profile;
         false
@@ -166,6 +172,8 @@ struct Configuration {
 
 enum Phase {
     Hello,
+    /// 问过状态了：只等量往返时间的那个包，照 `ServerStatusPacketListenerImpl`。
+    Status,
     WaitingForDupeDisconnect,
     /// 发了 `login_finished`，等确认。
     ProtocolSwitching,
@@ -333,7 +341,7 @@ impl Client {
             return Ok(());
         }
         match &mut self.phase {
-            Phase::Hello | Phase::WaitingForDupeDisconnect | Phase::ProtocolSwitching => {
+            Phase::Hello | Phase::Status | Phase::WaitingForDupeDisconnect | Phase::ProtocolSwitching => {
                 if let Phase::WaitingForDupeDisconnect = self.phase {
                     self.finish_login(shared)?;
                 }
@@ -367,6 +375,19 @@ impl Client {
             return shared.queue.dispatch(&handle, PacketFlow::Serverbound, protocol, p);
         }
         match &mut self.phase {
+            Phase::Hello if r.is::<StatusRequest>() => {
+                let status = hooks.status().ok_or_else(|| Component::translatable("disconnect.ignoring_status_request"))?;
+                handle.send(StatusResponse(status))?;
+                self.phase = Phase::Status;
+                Ok(())
+            }
+            Phase::Hello | Phase::Status if r.is::<PingRequest>() => {
+                let PingRequest(time) = *r.get().expect("刚查过");
+                handle.send(PongResponse(time))?;
+                Err(Component::translatable("multiplayer.status.request_handled"))
+            }
+            Phase::Status if r.is::<StatusRequest>() => Err(Component::translatable("multiplayer.status.request_handled")),
+            Phase::Status => Err(unexpected("status packet")),
             Phase::Hello => {
                 let hello = r.get::<Hello>().ok_or_else(|| unexpected("login packet"))?;
                 self.on_hello(hello, shared, hooks)

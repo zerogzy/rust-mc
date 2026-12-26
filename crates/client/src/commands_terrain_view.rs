@@ -95,6 +95,11 @@ impl App {
                 errors += 1;
             }
         }
+        // 最慢的情形：查完半径 6400 格也没有。只量时间，找没找到都行
+        let line = "locate biome minecraft:mushroom_fields";
+        let t = std::time::Instant::now();
+        let o = crate::vanilla_commands::execute(line, PermissionLevel::Gamemasters, &mut self.camera, &mut crate::WorldEdit(&mut self.streamer, &self.lod));
+        println!("地形命令：/{line} → {:?}，{:.1} ms", o.results, t.elapsed().as_secs_f64() * 1000.0);
         let ticks = self.camera.game.ticks;
         if let Some(shown) = &mut self.commands_terrain {
             (shown.done, shown.errors) = (Some(ticks), errors);

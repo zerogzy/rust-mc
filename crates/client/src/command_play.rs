@@ -1,0 +1,156 @@
+//! 命令试玩（`--ui-test commands:<rules>`，openspec 变更 commands-rules 第 7 组）：按指令键打开聊天栏，把命令逐个字打进去发出去，
+//! 和真人输入走同一条路，每隔几刻走一步，边走边核对结果，最后截一张图。
+//!
+//! - `rules`：`difficulty`、`gamerule`、`tick freeze` 以后牛不动而人能走、`tick unfreeze` 以后世界接着走、
+//!   `spawnpoint` 以后 `kill` 自己，不出死亡界面、在设的地方重生、东西还在。
+//!
+//! 配 `--out` 时截完退出，有一步不对退出码就是 1。
+
+use crate::App;
+use crate::options::Act;
+use glam::{DVec3, IVec3};
+use sim::player::GameMode;
+
+/// 两步之间等几刻。
+const WAIT: u64 = 10;
+/// `spawnpoint` 设在哪一格。
+const BED: IVec3 = IVec3::new(6, 64, 6);
+
+/// 命令试玩的进度。
+pub(crate) struct Play {
+    what: What,
+    step: u32,
+    /// 上次走的是第几刻、下一步在第几刻走。
+    last: u64,
+    next: u64,
+    shot: bool,
+    pub(crate) errors: u32,
+    /// 冻结时记下的：游戏刻、一天里的时刻、牛在哪、人在哪。
+    froze: Option<(u64, f64, Vec<DVec3>, DVec3)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum What {
+    Rules,
+    /// 名字不认得：第一步就截图（退出码 1）。
+    Bad,
+}
+
+impl Play {
+    fn check(&mut self, ok: bool, what: &str) {
+        println!("命令试玩 {}：{what}", if ok { "对" } else { "不对" });
+        self.errors += !ok as u32;
+    }
+}
+
+impl App {
+    /// 开始命令试玩（见模块说明）。
+    pub(crate) fn command_play_start(&mut self, name: &str) {
+        let what = match name {
+            "rules" => What::Rules,
+            _ => {
+                eprintln!("命令试玩：不认得 {name}（只有 rules）");
+                What::Bad
+            }
+        };
+        let c = &mut self.camera;
+        c.game.player.set_mode(GameMode::Survival);
+        c.game.player.flying = false;
+        c.game.inv.items = [None; 36];
+        c.game.inv.items[0] = sim::item::Stack::named("diamond", 5);
+        c.game.inv.selected = 0;
+        c.game.drops.list.clear();
+        c.game.place(DVec3::new(0.5, 64.0, 0.5), 0.0, 12.0);
+        self.cmd_play = Some(Play { what, step: 0, last: u64::MAX, next: 0, shot: false, errors: (what == What::Bad) as u32, froze: None });
+    }
+
+    /// 命令试玩每刻走一步。
+    pub(crate) fn command_play(&mut self) {
+        let Some(mut p) = self.cmd_play.take() else { return };
+        let t = self.camera.game.ticks;
+        if t != p.last {
+            p.last = t;
+            if t >= p.next {
+                p.next = t + WAIT;
+                match p.what {
+                    What::Rules => self.play_rules(&mut p),
+                    What::Bad => self.command_play_finish(&mut p),
+                }
+                p.step = p.step.saturating_add(1);
+            }
+        }
+        self.cmd_play = Some(p);
+    }
+
+    fn cows(&self) -> Vec<DVec3> {
+        self.camera.game.mobs.list.iter().filter(|m| m.kind == sim::mob::Kind::Cow).map(|m| m.pos).collect()
+    }
+
+    fn play_rules(&mut self, p: &mut Play) {
+        use sim::gamerules::{Difficulty, Rule};
+        match p.step {
+            0 => {
+                for x in [-2.5, 0.5, 3.5] {
+                    self.camera.game.mobs.spawn(sim::mob::Kind::Cow, DVec3::new(x, 64.0, 9.5), false, false);
+                }
+                self.type_command("difficulty hard", true);
+            }
+            1 => {
+                p.check(self.camera.game.lv.difficulty == Difficulty::Hard, "difficulty hard 以后难度是困难");
+                self.type_command("gamerule keep_inventory true", true);
+            }
+            2 => {
+                p.check(self.camera.game.lv.game_rules.on(Rule::KEEP_INVENTORY), "gamerule keep_inventory true 以后规则是 true");
+                self.type_command("gamerule immediate_respawn true", true);
+            }
+            3 => self.type_command("tick freeze", true),
+            4 => {
+                let g = &self.camera.game;
+                p.froze = Some((g.lv.time, g.time.now(), self.cows(), g.player.pos));
+                self.camera.act(Act::Forward, true);
+            }
+            5 | 6 => {}
+            7 => {
+                self.camera.act(Act::Forward, false);
+                let g = &self.camera.game;
+                if let Some((time, day, cows, at)) = p.froze.take() {
+                    let went = g.player.pos.distance(at);
+                    p.check(g.lv.time == time && g.time.now() == day, "冻结时游戏刻和时刻没走");
+                    p.check(cows.len() == 3 && self.cows() == cows, "冻结时三头牛没动");
+                    p.check(went > 2.0, &format!("冻结时人照样能走（走了 {went:.2} 格）"));
+                    p.froze = Some((time, day, cows, at));
+                }
+                self.type_command("tick unfreeze", true);
+            }
+            8 | 9 => {}
+            10 => {
+                let time = p.froze.as_ref().map_or(0, |f| f.0);
+                p.check(self.camera.game.lv.time > time, "解冻以后世界接着走");
+                self.type_command(&format!("spawnpoint @s {} {} {} 180 0", BED.x, BED.y, BED.z), true);
+            }
+            11 => self.type_command("kill", true),
+            12 | 13 => {}
+            14 => {
+                let g = &self.camera.game;
+                let at = g.player.pos;
+                p.check(g.player.alive() && self.gui.as_ref().is_some_and(|g| g.death.is_none()), "死了直接重生，没有死亡界面");
+                p.check(at.floor().as_ivec3() == BED, &format!("重生在 spawnpoint 设的那一格（现在在 {at:.2}）"));
+                let n = g.inv.items[0].map_or(0, |s| s.count);
+                p.check(n == 5 && g.drops.list.is_empty(), &format!("死了东西还在（{n} 个钻石，地上 {} 个掉落物）", g.drops.list.len()));
+                self.type_command("gamerule random_tick_speed", true);
+            }
+            15 => self.command_play_finish(p),
+            _ => {}
+        }
+    }
+
+    /// 做完：打印聊天栏里说过的话、截图（只截一次）。
+    fn command_play_finish(&mut self, p: &mut Play) {
+        if p.shot {
+            return;
+        }
+        p.shot = true;
+        println!("命令试玩 {:?} 做完，出错 {} 处", p.what, p.errors);
+        self.renderer.as_mut().unwrap().want_shot();
+    }
+}

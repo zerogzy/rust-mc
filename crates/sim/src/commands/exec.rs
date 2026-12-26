@@ -10,6 +10,7 @@ use super::selector::Selector;
 use super::source::{Callback, Source};
 use super::tree::{Args, Parsed, Stage};
 use super::{Commands, Host, err};
+use crate::gamerules::Rule;
 use crate::hooks::command::{CommandError, Feedback, PermissionLevel, Text};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -43,9 +44,6 @@ pub(crate) enum Modifier {
     ReturnRun,
 }
 
-/// 规则 `max_command_sequence_length`、`max_command_forks` 的默认值。
-const MAX_COMMANDS: u32 = 65536;
-const MAX_FORKS: usize = 65536;
 
 /// 一次执行的环境。
 pub(crate) struct Ctx<'a> {
@@ -95,6 +93,8 @@ struct Queue {
     /// 这一步新排的，做完这一步按原来的次序插到队头。
     fresh: Vec<(Rc<Frame>, Task)>,
     quota: u32,
+    /// 规则 `max_command_forks`，开始执行时读一次（`ExecutionContext.forkLimit`）。
+    forks: usize,
 }
 
 impl Queue {
@@ -118,9 +118,9 @@ impl<'a> Ctx<'a> {
 
     // ---------------- 反馈 ----------------
 
-    /// `sendSuccess`
+    /// `sendSuccess`：规则 `send_command_feedback` 关着时玩家看不到（`ServerPlayer` 的 `acceptsSuccess`）。
     pub fn success(&mut self, s: &Source, key: &'static str, args: &[&str]) {
-        if !s.silent {
+        if !s.silent && self.host.level().game_rules.on(Rule::SEND_COMMAND_FEEDBACK) {
             self.feedback.push(Feedback::Success(Text::translatable(key, args)));
         }
     }
@@ -229,10 +229,13 @@ impl<'a> Ctx<'a> {
 
     /// `runCommandQueue`
     fn run_queue(&mut self, frame: Rc<Frame>, first: Task) {
-        let mut q = Queue { tasks: VecDeque::from([(frame, first)]), fresh: Vec::new(), quota: MAX_COMMANDS };
+        // 规则 `max_command_sequence_length`、`max_command_forks`（`Commands.executeCommandInContext`）
+        let rules = &self.host.level().game_rules;
+        let (limit, forks) = (rules.get(Rule::MAX_COMMAND_SEQUENCE_LENGTH).max(0) as u32, rules.get(Rule::MAX_COMMAND_FORKS).max(0) as usize);
+        let mut q = Queue { tasks: VecDeque::from([(frame, first)]), fresh: Vec::new(), quota: limit, forks };
         while let Some((frame, task)) = q.tasks.pop_front() {
             if q.quota == 0 {
-                world::log::warn(format!("一次执行的命令到了上限 {MAX_COMMANDS} 条，停下"));
+                world::log::warn(format!("一次执行的命令到了上限 {limit} 条，停下"));
                 break;
             }
             self.step(&mut q, &frame, task);
@@ -310,8 +313,8 @@ impl<'a> Ctx<'a> {
                     for s in &now {
                         match f(self, s, &stage.args) {
                             Ok(v) => {
-                                if next.len() + v.len() >= MAX_FORKS {
-                                    self.fail(&original, err("command.forkLimit", &[&MAX_FORKS.to_string()]), mods.forked);
+                                if next.len() + v.len() >= q.forks {
+                                    self.fail(&original, err("command.forkLimit", &[&q.forks.to_string()]), mods.forked);
                                     return;
                                 }
                                 next.extend(v);
@@ -503,7 +506,11 @@ impl<'a> Ctx<'a> {
                         out.borrow_mut().push((**source).clone());
                     }
                 }
-                Callback::FunctionResult(id) => self.feedback.push(Feedback::Success(Text::translatable("commands.function.result", &[&**id, &v.to_string()]))),
+                Callback::FunctionResult(id) => {
+                    if self.host.level().game_rules.on(Rule::SEND_COMMAND_FEEDBACK) {
+                        self.feedback.push(Feedback::Success(Text::translatable("commands.function.result", &[&**id, &v.to_string()])));
+                    }
+                }
             }
         }
     }

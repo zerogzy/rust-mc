@@ -38,7 +38,7 @@
 
 ### D5 `/fillbiome`
 
-照 `FillBiomeCommand`：两个角先对齐到 4 格；体积按对齐后的方块数算，超过 `maxBlockModifications`（现在是常量 32768，命令甲做 `gamerule` 时改成读规则）报 `commands.fillbiome.toobig`；涉及的区块有一个没加载报 `argument.pos.unloaded`；数的是真的变了的四分之一格；一格没变报 `commands.fillbiome.no_changes`。范围判断照原版用四分之一格的最小角在不在范围里。
+照 `FillBiomeCommand`：两个角先对齐到 4 格；体积按对齐后的方块数算，超过规则 `max_block_modifications`（默认 32768）报 `commands.fillbiome.toobig`；涉及的区块有一个没加载报 `argument.pos.unloaded`；数的是真的变了的四分之一格；一格没变报 `commands.fillbiome.no_changes`。范围判断照原版用四分之一格的最小角在不在范围里。
 
 没有群系的世界（超平坦、真实地球）：报群系不存在。
 

@@ -304,7 +304,7 @@ impl GoalCtx<'_> {
     /// 能不能打它（`LivingEntity.canAttack`）：玩家要是生存模式。
     pub fn can_attack(&self, e: EntityRef) -> bool {
         match e {
-            EntityRef::Player => self.env.prey && self.env.seen,
+            EntityRef::Player => self.mobs.can_hit(self.env) && self.env.seen,
             EntityRef::Mob(id) => id != self.m.id && self.entity(e).is_some(),
         }
     }
