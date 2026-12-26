@@ -22,6 +22,7 @@ use crate::limit::{charge, ready};
 use crate::link::{CLOSE_TIMEOUT, Link, add};
 use crate::message::Channel;
 use crate::ping::{Rtt, Silence};
+use crate::secure::Secrets;
 use crate::wire::{BoxFuture, Peer, Wire};
 
 const ALPN: &[u8] = b"rust-mc";
@@ -214,6 +215,15 @@ impl Wire for QuicWire {
             Ok(v.into())
         })
     }
+
+    /// TLS 的导出密钥（RFC 5705）：中间人要各建一条 TLS，两条导出的不同。
+    fn exported(&self) -> Result<Vec<u8>, String> {
+        let mut out = vec![0; 32];
+        let r = self.conn.0.export_keying_material(&mut out, b"EXPORTER-rust-mc-session", b"");
+        r.map(|()| out).map_err(|_| "取不到 TLS 的导出密钥".into())
+    }
+
+    fn secure(&mut self, _: Secrets) {}
 
     fn finish(mut self: Box<Self>) -> BoxFuture<'static, ()> {
         Box::pin(async move {
