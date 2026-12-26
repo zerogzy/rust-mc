@@ -6,6 +6,7 @@ pub mod chunk;
 pub mod commands;
 pub mod effects;
 pub mod entity;
+pub mod inventory;
 pub mod items;
 pub mod level;
 
@@ -23,6 +24,8 @@ pub struct Replica {
     pub chat: chat::Chat,
     pub commands: commands::Commands,
     pub effects: effects::Effects,
+    /// 单人的界面照旧直接读 `Game`，这一份只用来核对。
+    pub inventory: inventory::Items,
     /// 网络上的服务器才发；单人的画面现在直接读同进程的区块。
     pub chunk: chunk::Chunks,
     /// 别的类收到物品时交给它读。
@@ -36,6 +39,7 @@ impl Replica {
     pub fn tick(&mut self) {
         self.level.tick();
         self.entities.tick();
+        self.inventory.tick();
     }
 
     fn event(&mut self, e: ClientEvent) {
@@ -55,7 +59,7 @@ impl Replica {
         if self.chunk.fault.is_some() || self.level.packet(p) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p) {
             return;
         }
-        if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) {
+        if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.inventory.packet(p, &mut self.items) {
             return;
         }
         let n = self.unknown.entry(format!("{p:?}")).or_default();
