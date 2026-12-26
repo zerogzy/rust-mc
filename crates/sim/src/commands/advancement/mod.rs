@@ -372,9 +372,10 @@ impl Ctx<'_> {
         !have.is_empty()
     }
 
-    /// `AdvancementRewards.grant`。引擎没有经验（design.md D4）。
+    /// `AdvancementRewards.grant`。
     fn reward(&mut self, a: &Arc<Advancement>) {
         let r = &a.rewards;
+        self.host.player_mut().give_xp(r.experience);
         let book = self.cmds.lib.book.clone();
         for id in &r.loot {
             let Some(t) = book.loot.table(id, &book) else { continue };

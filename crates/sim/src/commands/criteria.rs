@@ -1,5 +1,5 @@
 //! 自己会变的记分准则（openspec 变更 commands-scoreboard design.md D4），照原版 26.3 `ServerPlayer.doTick`、`die`、
-//! `awardKillScore`。改动：没有经验，`xp`、`level` 恒为 0；统计类准则没有。
+//! `awardKillScore`。改动：统计类准则没有。
 
 use super::entity::{self, EntityId};
 use super::{Commands, Host};
@@ -30,9 +30,10 @@ impl Commands {
         let me = self.me.clone();
         let mut slain = Vec::new();
         host.with_mobs(&mut |mobs, _| slain = std::mem::take(&mut mobs.slain));
+        let xp = [host.player().xp.total, host.player().xp.level];
         let v = &host.player().vitals;
         let (health, dead) = (v.health + v.absorption, v.dead.is_some());
-        let rest = [v.food, v.air, v.guard_now().armor.floor() as i32, 0, 0];
+        let rest = [v.food, v.air, v.guard_now().armor.floor() as i32, xp[0], xp[1]];
         if std::mem::replace(&mut self.seen.health, Some(health)) != Some(health) {
             self.score_all(host, "health", &me.name, |_| health.ceil() as i32);
         }

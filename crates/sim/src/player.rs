@@ -191,6 +191,8 @@ pub struct Player {
     /// 要冒的粒子：(名字, 位置, 散开, 个数)。
     pub puffs: Vec<(&'static str, DVec3, DVec3, u32)>,
     pub vitals: crate::vitals::Vitals,
+    /// 经验和分数。
+    pub xp: crate::experience::Xp,
     /// 这一刻落地了：(踩着哪格, 落了多远)。
     pub landed: Option<(IVec3, f64)>,
     /// 这一刻在蹦床上：true 起跳，false 落上去弹起来（冒气浪）。
@@ -336,6 +338,7 @@ impl Player {
             sounds: Vec::new(),
             puffs: Vec::new(),
             vitals: Default::default(),
+            xp: Default::default(),
             landed: None,
             climbed: None,
             pk: parkour::Parkour::new(),

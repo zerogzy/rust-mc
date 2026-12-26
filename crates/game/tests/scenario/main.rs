@@ -14,6 +14,7 @@ mod time_service;
 mod riding;
 mod mod_server_commands;
 mod player_attributes;
+mod player_experience;
 mod vanilla_spawn;
 mod world_options;
 mod world_rules_damage;

@@ -12,6 +12,7 @@ mod datapack;
 pub(super) mod debug;
 mod enchant;
 pub(super) mod execute;
+mod experience;
 mod function;
 mod item;
 mod loot;
@@ -51,7 +52,6 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("bossbar", Gamemasters),
         ("clone", Gamemasters),
         ("dialog", Gamemasters),
-        ("experience", Gamemasters),
         ("forceload", Gamemasters),
         ("posteffect", Gamemasters),
         ("publish", Owners),
@@ -60,7 +60,6 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("unpublish", Owners),
         ("waypoint", Gamemasters),
         ("worldborder", Gamemasters),
-        ("xp", Gamemasters),
     ]
 };
 
@@ -83,6 +82,7 @@ pub(super) fn commands(dedicated: bool) -> Vec<Node> {
     all.push(terrain::fillbiome_node());
     all.extend([item::node(), loot::node(), enchant::node(), recipe::node(), advancement::node(), damage::node(), ride::node(), attribute::node()]);
     all.extend(player::nodes());
+    all.extend(experience::nodes());
     all.extend(output::nodes());
     all.extend(body::nodes());
     for n in &mut all {
