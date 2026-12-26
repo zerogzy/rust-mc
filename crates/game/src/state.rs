@@ -98,7 +98,15 @@ pub struct Game {
     pub ui_out: Vec<crate::menu::UiOut>,
     /// 玩家的名字（寄包裹时写在上面）。
     pub who: String,
-    /// 枪能不能放腰带，由本地一侧给（枪的数据还在那边）。
+    /// 动作当场给出的表现，等本地一侧取走；没取的并进这一刻的 [`crate::Ticked::guns`]。
+    pub shows: Vec<crate::Show>,
+    /// 飞着的火箭、枪瞄没瞄着（openspec 变更 game-mods）。不存档。
+    pub arms: crate::guns::Arms,
+    /// 成片放置的撤销、重做（openspec 变更 game-mods D4）。不存档。
+    pub builds: crate::effortless::History,
+    /// 刚做的一批成片放置的结果，等本地一侧取走；None = 没让做，或者没有可撤的。
+    pub built: Option<crate::effortless::Built>,
+    /// 枪能不能放腰带，见 [`crate::curio::gun_fits`]。
     pub guns: crate::menu::GunFits,
     /// 身上的护甲（openspec 变更 game-tick D5）。
     pub gear: crate::gear::Gear,
@@ -149,6 +157,10 @@ impl Game {
             pack: None,
             ui_out: Vec::new(),
             who: String::new(),
+            shows: Vec::new(),
+            arms: Default::default(),
+            builds: Default::default(),
+            built: None,
             guns: |_| None,
             gear: Default::default(),
             charge: 0,

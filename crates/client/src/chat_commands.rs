@@ -3,7 +3,7 @@
 use crate::gui::chat::WHITE;
 
 impl crate::App {
-    fn chat(&mut self, text: impl Into<String>, color: u32) {
+    pub(crate) fn chat(&mut self, text: impl Into<String>, color: u32) {
         let now = self.camera.game.ticks;
         if let Some(g) = self.gui.as_mut() {
             g.chat.add(text, color, now);

@@ -173,7 +173,8 @@ impl App {
 
     /// 一步发一条，下一步核对它说的话（只核对和语言无关的部分）。
     fn play_chat(&mut self, p: &mut Play) {
-        let me = sim::hooks::command::PLAYER_NAME;
+        let me = self.camera.game.cmd.me.clone();
+        let me = me.name.as_str();
         match p.step {
             0 => self.type_command("help", true),
             1 => {

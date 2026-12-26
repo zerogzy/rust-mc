@@ -103,7 +103,7 @@ fn material(name: &str) -> Option<&'static str> {
         "copper" => "copper_ingot",
         "diamond" => "diamond",
         "netherite" => "netherite_ingot",
-        "elytra" => "leather",
+        "elytra" => "phantom_membrane",
         _ if name == "shield" => "planks",
         _ => return None,
     })
@@ -153,8 +153,9 @@ pub static SPECIAL: LazyLock<Vec<(Recipe, Vec<Stack>)>> = LazyLock::new(|| {
     let mut all: Vec<(Vec<Vec<Stack>>, usize)> = (1..=3).map(|n| ([vec![paper.clone()], vec![powder.clone(); n]].concat(), 3)).collect();
     let star = craft(&[powder.clone(), dye.clone()], 3);
     all.push((vec![powder.clone(), dye.clone()], 3));
-    for n in ["charcoal", "gold_nugget", "feather", "diamond", "glow_ink_sac"] {
-        all.push((vec![powder.clone(), dye.clone(), one(n)], 3));
+    // 游戏里没有的料不列
+    for n in ["fire_charge", "gold_nugget", "creeper_head", "feather", "diamond", "glowstone_dust"].map(one).into_iter().filter(|s| !s.is_empty()) {
+        all.push((vec![powder.clone(), dye.clone(), n], 3));
     }
     all.push((vec![star.clone(), dye], 3));
     all.push((vec![paper.clone(), powder, star], 3));

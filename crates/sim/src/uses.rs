@@ -1116,8 +1116,6 @@ impl Edits<'_> {
             return;
         }
         let k = kind(id);
-        // 树在创造模式里也掉东西（用户要的）
-        let creative = creative && !matches!(k, Kind::Branch | Kind::Leaves);
         if creative {
             self.quiet = Some(reg().state(id).block);
             // 冰箱的上半截：连着冷冻室一起不掉
