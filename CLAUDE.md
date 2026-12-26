@@ -74,7 +74,7 @@
 
 ### 参考代码
 
-- 参考资料在项目内的 `reference/`（不提交，只读）：`reference/原版源码-26.3`（原版 26.3 反编译源码）、`reference/参考光影`（Derivative、iterationT 光影包）、`reference/NeoForge-26.3`（NeoForge 26.3.x 分支，commit `4dfee609`，2026-12-01；模组接口照它的命名和语义）、`reference/Iris`（Iris 的 `26.4` 分支，commit `82c5f0ad`，2026-12-23；光影包的读取、着色器改写和对接 Vulkan 照它的 Vulkan 路径，老的 OpenGL 分支不看）。
+- 参考资料在项目内的 `reference/`（不提交，只读）：`reference/原版源码-26.3`（原版 26.3 反编译源码）、`reference/参考光影`（Derivative、iterationT 光影包）、`reference/NeoForge-26.3`（NeoForge 26.3.x 分支，commit `4dfee609`，2026-12-01；模组接口照它的命名和语义）、`reference/Iris`（Iris 的 `26.4` 分支，commit `82c5f0ad`，2026-12-23；光影包的读取、着色器改写和对接 Vulkan 照它的 Vulkan 路径，老的 OpenGL 分支不看）、`reference/blessing-skin-server`（`dev` 分支，commit `52f6fefe`，2026-03-30）、`reference/blessing-skin-plugins`（`master`，commit `229f246a`，2026-12-23；其中 `plugins/yggdrasil-api` 是登录接口）、`reference/authlib-injector.wiki`（commit `554ecfb9`，2026-04-26；「Yggdrasil 服务端技术规范」）：账号系统参考这三份，入服验证的机制照原版。
 - 模组的源码和 jar 目前在项目外的 `C:\Users\12953\Desktop\MC-1.21.1-底层改写\`（`mod源码\`、`mods\`、`纯净版\`、`测试服\`），`tools/` 的导出脚本从那里读。只读，不改其中任何东西，也不在那里跑会写文件的命令。
 - 需要新的参考项目，clone 或复制到 `reference/` 下，并在本节记下版本（commit 或模组版本号）。
 - 照抄或摘用模组、光影包的代码时，在文件头写明来源，例如：
