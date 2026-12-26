@@ -20,6 +20,7 @@ const USAGE: &str = "用法：net_bench <命令> [--选项 值]...
                 --addr quic://127.0.0.1:7777 --count 个数（100） --seconds 秒（10）
   latency     丢包 0、1、5、10% 时两种消息的单程延迟
                 --rtt 毫秒（50） --seconds 每档秒数（15） --conns 每种连接数（16） --bulk 千字节每秒（0，同时发的大块数据）
+                --bandwidth 千字节每秒（0 不限，每条连接自己的线路）
   throughput  区块大小（100 KB，压不动）的数据的吞吐
                 --rtt 毫秒（50） --seconds 每格秒数（4）
   load        100、500 个机器人时服务端进程的 CPU 和内存
@@ -57,7 +58,7 @@ fn main() -> ExitCode {
     let r = match cmd.as_str() {
         "echo" => Args::parse(&["quic", "ws", "path", "max", "push", "child"], it).and_then(|a| echo(&a)),
         "bots" => Args::parse(&["addr", "count", "seconds"], it).and_then(|a| bots(&a)),
-        "latency" => Args::parse(&["rtt", "seconds", "conns", "bulk"], it).and_then(|a| latency(&a)),
+        "latency" => Args::parse(&["rtt", "seconds", "conns", "bulk", "bandwidth"], it).and_then(|a| latency(&a)),
         "throughput" => Args::parse(&["rtt", "seconds"], it).and_then(|a| throughput(&a)),
         "load" => Args::parse(&["seconds", "push"], it).and_then(|a| load(&a)),
         "" => Err("要写命令".into()),
@@ -412,8 +413,9 @@ fn noise(seed: u64, n: usize) -> Vec<u8> {
 fn latency(a: &Args) -> Res<()> {
     let (rtt, secs, conns, bulk): (u64, u64, u64, usize) =
         (a.get("rtt", 50)?, a.get("seconds", 15)?, a.get("conns", 16)?, a.get("bulk", 0)?);
+    let bandwidth = Some(a.get("bandwidth", 0u64)? * 1000).filter(|b| *b > 0);
     let net = new_net()?;
-    println!("往返 {rtt} 毫秒，每种 {conns} 条连接、{secs} 秒，服务端每 50 毫秒各发一条 100 字节的消息，同时发 {bulk} KB/s 大块数据。单程延迟，中位数 / p99，毫秒。");
+    println!("往返 {rtt} 毫秒，每种 {conns} 条连接、{secs} 秒，服务端每 50 毫秒各发一条 100 字节的消息，同时发 {bulk} KB/s 大块数据，线路带宽 {}。单程延迟，中位数 / p99，毫秒。", bandwidth.map_or("不限".into(), |b| format!("{} KB/s", b / 1000)));
     println!("| 丢包 | 协议 | 可靠 | 不可靠 | 不可靠送到 | 大块数据 KB/s |");
     println!("|---|---|---|---|---|---|");
     for loss in [0.0, 0.01, 0.05, 0.10] {
@@ -427,6 +429,7 @@ fn latency(a: &Args) -> Res<()> {
                             let cond = Conditions {
                                 delay: Duration::from_micros(rtt * 500),
                                 loss,
+                                bandwidth,
                                 seed: seed + 1,
                                 ..Default::default()
                             };

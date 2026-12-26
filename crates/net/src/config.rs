@@ -24,8 +24,10 @@ impl Default for NetConfig {
 /// QUIC 的拥塞控制。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Congestion {
-    #[default]
+    /// 每次丢包都当成拥塞，线路随机丢包时很慢。
     Cubic,
+    /// 按量出来的带宽和往返时间发，随机丢包基本不影响（用户 2026-12-26 定为默认）。`quinn` 标成实验性的。
+    #[default]
     Bbr,
 }
 
@@ -64,7 +66,7 @@ impl Default for Limits {
             send_rate: None,
             recv_rate: None,
             idle_timeout: Duration::from_secs(15),
-            congestion: Congestion::Cubic,
+            congestion: Congestion::default(),
             ws_send_buffer: Some(256 << 10),
         }
     }
@@ -220,5 +222,11 @@ mod tests {
         for bad in ["", "1.2.3.4/33", "::/129", "a/8", "1.2.3.4/x"] {
             assert!(bad.parse::<IpRange>().is_err(), "{bad}");
         }
+    }
+
+    /// 用户 2026-12-26 定的。
+    #[test]
+    fn default_congestion_is_bbr() {
+        assert_eq!(Limits::default().congestion, Congestion::Bbr);
     }
 }
