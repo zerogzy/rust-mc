@@ -53,7 +53,8 @@ struct Col {
     growing: std::cell::Cell<Option<u128>>,
     /// 每一格最上面那个挡东西的方块（或水面）上面一格的 y；改过方块就重算。
     roof: std::cell::OnceCell<Box<[i16; 256]>>,
-    climate: std::cell::OnceCell<crate::climate::Climate>,
+    /// 第几次改群系时查的（[`Terrain::biome_version`]），和查到的。
+    climate: std::cell::Cell<Option<(u32, crate::climate::Climate)>>,
 }
 
 enum Done {
@@ -624,7 +625,17 @@ impl ChunkStore {
     pub fn climate(&self, x: i32, z: i32) -> crate::climate::Climate {
         let (cx, cz) = (x >> 4, z >> 4);
         match self.cols.get(&(cx, cz)) {
-            Some(s) => *s.climate.get_or_init(|| self.terrain.climate(cx, cz)),
+            Some(s) => {
+                let version = self.terrain.biome_version();
+                if let Some((v, c)) = s.climate.get()
+                    && v == version
+                {
+                    return c;
+                }
+                let c = self.terrain.climate(cx, cz);
+                s.climate.set(Some((version, c)));
+                c
+            }
             None => crate::climate::Climate::PLAINS,
         }
     }

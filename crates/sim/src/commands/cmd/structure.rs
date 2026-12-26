@@ -1,8 +1,8 @@
 //! 结构的命令：`locate structure`、`place structure|jigsaw|template`，照抄原版 26.3 `LocateCommand`、`PlaceCommand`。
 //! 找结构、拼结构在 `world` 的生成器里（`ChunkGenerator::locate_structure` 等），这里只管参数、查加载、写世界、回话。
-//! `locate biome|poi`、`place feature` 还没有。
+//! `locate biome|poi`、`place feature` 在 `terrain.rs`。
 
-use super::{Res, loaded_pos, never, undone};
+use super::{Res, loaded_pos, terrain};
 use crate::commands::args::Ty;
 use crate::commands::exec::Ctx;
 use crate::commands::source::Source;
@@ -16,7 +16,6 @@ use glam::{DVec3, IVec3};
 const SEARCH_RADIUS: i32 = 100;
 
 pub fn nodes() -> Vec<Node> {
-    let rest = |k: &'static str, what: &'static str| undone(lit(k), what).then(arg("args", Ty::Rest).run(never));
     let template = arg("template", Ty::Id).run(place_template).then(
         arg("pos", Ty::BlockPos).run(place_template).then(
             arg("rotation", Ty::Word).run(place_template).then(
@@ -29,9 +28,9 @@ pub fn nodes() -> Vec<Node> {
         ),
     );
     vec![
-        lit("locate").then(lit("structure").then(arg("structure", Ty::IdOrTag).run(locate))).then(rest("biome", "locate biome")).then(rest("poi", "locate poi")),
+        lit("locate").then(lit("structure").then(arg("structure", Ty::IdOrTag).run(locate))).then_all(terrain::locate_nodes()),
         lit("place")
-            .then(rest("feature", "place feature"))
+            .then(terrain::place_feature_node())
             .then(lit("jigsaw").then(arg("pool", Ty::Id).then(arg("target", Ty::Id).then(arg("max_depth", Ty::Int(1, 20)).run(place_jigsaw).then(arg("position", Ty::BlockPos).run(place_jigsaw))))))
             .then(lit("structure").then(arg("structure", Ty::Id).run(place_structure).then(arg("pos", Ty::BlockPos).run(place_structure))))
             .then(lit("template").then(template)),
@@ -39,7 +38,7 @@ pub fn nodes() -> Vec<Node> {
 }
 
 /// 这个世界的生成器；宿主没有地形时是 None。
-fn generator<'a>(c: &'a Ctx) -> Option<&'a dyn ChunkGenerator> {
+pub(super) fn generator<'a>(c: &'a Ctx) -> Option<&'a dyn ChunkGenerator> {
     c.host.terrain().map(|t| t.generator())
 }
 
@@ -66,12 +65,12 @@ fn locate(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 }
 
 /// 命令里的位置：写了的要加载着、在世界里（`getLoadedBlockPos`）；没写时是执行位置所在的格子，不查。
-fn pos_of(c: &Ctx, s: &Source, a: &Args, name: &str) -> Res<IVec3> {
+pub(super) fn pos_of(c: &Ctx, s: &Source, a: &Args, name: &str) -> Res<IVec3> {
     a.opt_coords(name).map_or_else(|| Ok(s.pos.floor().as_ivec3()), |p| loaded_pos(c, s, p))
 }
 
 /// `PlaceCommand.checkLoaded`：这一片区块有一个没加载就报错。
-fn check_loaded(c: &Ctx, min: IVec3, max: IVec3) -> Res<()> {
+pub(super) fn check_loaded(c: &Ctx, min: IVec3, max: IVec3) -> Res<()> {
     let v = c.host.view();
     for cz in min.z >> 4..=max.z >> 4 {
         for cx in min.x >> 4..=max.x >> 4 {
@@ -103,7 +102,7 @@ fn put(c: &mut Ctx, placed: &Placed) {
     }
 }
 
-fn xyz(p: IVec3) -> [String; 3] {
+pub(super) fn xyz(p: IVec3) -> [String; 3] {
     [p.x.to_string(), p.y.to_string(), p.z.to_string()]
 }
 
@@ -151,12 +150,12 @@ fn place_template(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         "counterclockwise_90" => 3,
         other => return Err(err("argument.enum.invalid", &[other])),
     };
-    match a.opt_str("mirror").unwrap_or("none") {
-        "none" => {}
-        // 镜像还没做（要不要做等用户定），不照没镜像的放
-        m @ ("front_back" | "left_right") => return Err(err("command.exception", &[&format!("模板的镜像 {m} 还没有")])),
+    let mirror = match a.opt_str("mirror").unwrap_or("none") {
+        "none" => 0,
+        "left_right" => 1,
+        "front_back" => 2,
         other => return Err(err("argument.enum.invalid", &[other])),
-    }
+    };
     let integrity = a.opt_num("integrity").unwrap_or(1.0) as f32;
     let seed = a.opt_int("seed").unwrap_or(0) as i64;
     // `StructureBlockEntity.createRandom`：种子是 0 时用现在的时间
@@ -164,7 +163,7 @@ fn place_template(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let Some(size) = generator(c).and_then(|g| g.template_size(&id)) else { return Err(err("commands.place.template.invalid", &[&id])) };
     // 原版查的是没转的尺寸
     check_loaded(c, pos, pos + IVec3::from_array(size))?;
-    let Some(placed) = generator(c).and_then(|g| g.place_template(&id, pos.to_array(), rotation, integrity, seed)) else {
+    let Some(placed) = generator(c).and_then(|g| g.place_template(&id, pos.to_array(), mirror, rotation, integrity, seed)) else {
         return Err(err("commands.place.template.failed", &[]));
     };
     put(c, &placed);
