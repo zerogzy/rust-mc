@@ -186,6 +186,27 @@ pub trait GuiGraphics {
     fn item(&mut self, _stack: &Stack, _x: i32, _y: i32) {}
     /// 一叠物品的提示框，鼠标在 (x, y)（照 `renderTooltip(Font, ItemStack, int, int)`）。默认不画。
     fn item_tooltip(&mut self, _stack: &Stack, _x: i32, _y: i32) {}
+    /// 界面缩放：一个界面像素是几个屏幕像素（照 `Window.getGuiScale`）。
+    fn gui_scale(&self) -> f32 {
+        1.0
+    }
+    /// 记下现在的变换（照 `pose().pushMatrix()`）；之后的画图都带着变换，[`pop_pose`](Self::pop_pose) 回到记下的。
+    fn push_pose(&mut self) {}
+    /// 照 `pose().popMatrix()`。
+    fn pop_pose(&mut self) {}
+    /// 往后画的都挪 (x, y)（照 `pose().translate(float, float)`）。
+    fn pose_translate(&mut self, _x: f32, _y: f32) {}
+    /// 往后画的都放大（照 `pose().scale(float, float)`）。
+    fn pose_scale(&mut self, _x: f32, _y: f32) {}
+    /// 往后画的都顺时针转（弧度，照 `pose().rotate(float)`）。转过的不受裁剪框管。
+    fn pose_rotate(&mut self, _angle: f32) {}
+    /// 只画框里的（照 `enableScissor`），一层一层套，和外面的取交集。
+    fn enable_scissor(&mut self, _x0: i32, _y0: i32, _x1: i32, _y1: i32) {}
+    /// 照 `disableScissor`。
+    fn disable_scissor(&mut self) {}
+    /// 画地图图块第 `layer` 层的一块：`r` 是画在哪（界面像素 x0 y0 x1 y1），`uv` 是取图块的哪块（像素 x0 y0 x1 y1）。
+    /// 图块由 [`frame::RenderFrame::map_tiles`] 传上去。默认不画。
+    fn blit_map_tile(&mut self, _layer: u32, _r: [f32; 4], _uv: [f32; 4], _color: u32) {}
     /// 翻译键 → 现在的语言里的字，`args` 依次填进 `%s`（照 `Component.translatable`）。没有这个键时返回键。
     fn translate(&mut self, key: &str, args: &[&str]) -> String {
         let _ = args;
@@ -798,6 +819,13 @@ pub mod map_source;
 pub mod animation;
 /// 第一人称的镜头（realcamera-mod design.md D1）。
 pub mod camera;
+
+pub mod edit_box;
+
+pub mod cli;
+pub mod frame;
+
+pub mod texture;
 
 #[cfg(test)]
 mod tests {

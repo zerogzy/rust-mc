@@ -7,17 +7,50 @@
 use super::Gui;
 use super::atlas::Rect;
 use super::canvas::Canvas;
+use glam::{Affine2, Vec2};
+use modapi::client::texture::{DynamicTextures, NativeImage};
 use modapi::client::{ClientTooltipComponent, GuiGraphics};
 
 /// 包着这一帧的界面状态和画布。
 pub struct ModGfx<'a> {
     pub gui: &'a mut Gui,
     pub cv: &'a mut Canvas,
+    /// 记下的变换；第一个是开始时的。
+    poses: Vec<Option<Affine2>>,
+    /// 外面几层的裁剪框。
+    clips: Vec<Option<[f32; 4]>>,
 }
 
 impl<'a> ModGfx<'a> {
     pub fn new(gui: &'a mut Gui, cv: &'a mut Canvas) -> Self {
-        Self { gui, cv }
+        let poses = vec![cv.xf];
+        Self { gui, cv, poses, clips: Vec::new() }
+    }
+
+    /// 在现在的变换里面再套一个；`m` 是界面像素的，画布上的是屏幕像素的。
+    fn transform(&mut self, m: Affine2) {
+        let s = Affine2::from_scale(Vec2::splat(self.cv.scale));
+        self.cv.xf = Some(self.cv.xf.unwrap_or(Affine2::IDENTITY) * s * m * s.inverse());
+    }
+}
+
+/// 模组没收尾的变换和裁剪框不留给后面画的。
+impl Drop for ModGfx<'_> {
+    fn drop(&mut self) {
+        self.cv.xf = self.poses[0];
+        if let Some(&c) = self.clips.first() {
+            self.cv.unclip(c);
+        }
+    }
+}
+
+/// 原版精灵的九宫格边框（原版 `gui.mcmeta` 的 `nine_slice.border`）；这里只有模组用得着的两种，别的整张拉伸。
+fn border(sprite: &str) -> Option<f32> {
+    let name = sprite.strip_prefix("minecraft:").unwrap_or(sprite);
+    match name {
+        "widget/button" | "widget/button_highlighted" | "widget/button_disabled" => Some(3.0),
+        "widget/text_field" | "widget/text_field_highlighted" => Some(1.0),
+        _ => None,
     }
 }
 
@@ -32,7 +65,14 @@ impl Gui {
         } else if let Some(r) = self.sprites.get(id) {
             *r
         } else {
-            let r = self.mod_image(ns, path).map(|img| self.atlas.add_raw(img.width, img.height, img.pixels));
+            let read = |id: &str| -> Option<NativeImage> {
+                let (ns, path) = id.split_once(':')?;
+                self.mod_image(ns, path).map(|img| NativeImage { width: img.width, height: img.height, pixels: img.pixels })
+            };
+            // 模组自己算的先问（照 TextureManager：登记过的先用），没有再读文件
+            let hooks = self.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
+            let made = hooks.ext::<DynamicTextures>().and_then(|t| t.get(ns)).and_then(|f| f(path, &read)).or_else(|| read(id));
+            let r = made.map(|img| self.atlas.add_raw(img.width, img.height, img.pixels));
             self.sprites.insert(id.to_owned(), r);
             r
         };
@@ -86,8 +126,55 @@ impl GuiGraphics for ModGfx<'_> {
     }
     fn blit_sprite(&mut self, sprite: &str, x: i32, y: i32, width: i32, height: i32, color: u32) {
         if let Some(r) = self.gui.mod_sprite(sprite) {
-            self.cv.blit_c(r, x as f32, y as f32, width as f32, height as f32, color);
+            let [x, y, w, h] = [x, y, width, height].map(|v| v as f32);
+            match border(sprite) {
+                Some(b) => self.cv.nine_slice(r, x, y, w, h, [b; 4], color, false),
+                None => self.cv.blit_c(r, x, y, w, h, color),
+            }
         }
+    }
+    fn gui_scale(&self) -> f32 {
+        self.cv.scale
+    }
+    fn push_pose(&mut self) {
+        self.poses.push(self.cv.xf);
+    }
+    fn pop_pose(&mut self) {
+        // 多退的不算，开始时的那个留着
+        if self.poses.len() > 1 {
+            self.cv.xf = self.poses.pop().flatten();
+        }
+    }
+    fn pose_translate(&mut self, x: f32, y: f32) {
+        self.transform(Affine2::from_translation(Vec2::new(x, y)));
+    }
+    fn pose_scale(&mut self, x: f32, y: f32) {
+        self.transform(Affine2::from_scale(Vec2::new(x, y)));
+    }
+    fn pose_rotate(&mut self, angle: f32) {
+        self.transform(Affine2::from_angle(angle));
+    }
+    fn enable_scissor(&mut self, x0: i32, y0: i32, x1: i32, y1: i32) {
+        // 框也带着变换（ScreenRectangle.transformAxisAligned）
+        let s = self.cv.scale;
+        let at = |x: i32, y: i32| {
+            let p = Vec2::new(x as f32, y as f32) * s;
+            self.cv.xf.map_or(p, |m| m.transform_point2(p)) / s
+        };
+        let (a, b) = (at(x0, y0), at(x1, y1));
+        let old = self.cv.clip(a.x, a.y, b.x, b.y);
+        self.clips.push(old);
+    }
+    fn disable_scissor(&mut self) {
+        if let Some(c) = self.clips.pop() {
+            self.cv.unclip(c);
+        }
+    }
+    fn blit_map_tile(&mut self, layer: u32, r: [f32; 4], uv: [f32; 4], color: u32) {
+        let [x0, y0, x1, y1] = r.map(|v| v * self.cv.scale);
+        let old = std::mem::replace(&mut self.cv.layer, layer as f32 + 1.0);
+        self.cv.quad_px(x0, y0, x1, y1, uv[0], uv[1], uv[2], uv[3], super::canvas::argb(color));
+        self.cv.layer = old;
     }
     fn text(&mut self, s: &str, x: i32, y: i32, color: u32, shadow: bool) {
         self.gui.text(self.cv, s, x as f32, y as f32, color, shadow);
@@ -126,6 +213,34 @@ mod tests {
         }
         assert_eq!(log.lines().iter().filter(|l| l.contains(id)).count(), 1);
         assert!(g.mod_sprite("minecraft:hud/rmc_none").is_none(), "没有原版 jar 时原版精灵也找不到，不崩");
+    }
+
+    /// mod-client-frame / 画图的变换和裁剪 / 套着用：变换套着变换；裁剪按变换以后的位置算；没收尾的不留给后面。
+    #[test]
+    fn pose_and_scissor() {
+        let mut g = Gui::new(None, None, "en_us");
+        g.size = (320.0, 240.0);
+        let mut cv = Canvas::new(2.0, g.atlas.white);
+        {
+            let mut m = ModGfx::new(&mut g, &mut cv);
+            m.push_pose();
+            m.pose_translate(10.0, 5.0);
+            m.pose_scale(3.0, 3.0);
+            m.fill(1, 1, 3, 3, 0xFFFF_FFFF);
+            m.enable_scissor(0, 0, 2, 80);
+            m.fill(1, 1, 3, 3, 0xFFFF_FFFF);
+            m.pop_pose();
+            m.fill(0, 10, 100, 11, 0xFFFF_FFFF);
+            m.disable_scissor();
+            m.fill(0, 0, 100, 1, 0xFFFF_FFFF);
+            // 收尾时忘了退的
+            m.pose_translate(50.0, 50.0);
+            m.enable_scissor(0, 0, 1, 1);
+        }
+        cv.fill(0.0, 0.0, 100.0, 1.0, 0xFFFF_FFFF);
+        let corners: Vec<[f32; 4]> = cv.verts.chunks(6).map(|q| [q[0].pos[0], q[0].pos[1], q[2].pos[0], q[2].pos[1]]).collect();
+        let full = [0.0, 0.0, 200.0, 2.0];
+        assert_eq!(corners, [[26.0, 16.0, 38.0, 28.0], [26.0, 16.0, 32.0, 28.0], [20.0, 20.0, 32.0, 22.0], full, full]);
     }
 
     /// 没有模组组件时，物品提示框（一行、多行）和只画文字行的提示框逐顶点一样，内容区高照旧（D6）。

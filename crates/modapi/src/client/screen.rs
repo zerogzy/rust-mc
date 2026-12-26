@@ -6,6 +6,7 @@
 
 use super::GuiGraphics;
 use super::key::KeyInput;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// 模组的界面（照 `Screen`）。坐标是界面缩放以后的像素。
@@ -26,6 +27,16 @@ pub trait Screen: Send {
         false
     }
     fn char_typed(&mut self, _ch: char) -> bool {
+        false
+    }
+    /// 输入法正在拼的字变了，空的是拼完或者取消了（照 `preeditUpdated`）。
+    fn preedit(&mut self, _text: &str) {}
+    /// 正在打字的输入框在哪（x y 宽 高），没有是 `None`；客户端照它开关输入法、摆候选框。
+    fn text_field(&self) -> Option<[i32; 4]> {
+        None
+    }
+    /// 鼠标底下的东西能点，光标换成手。
+    fn pointing(&self) -> bool {
         false
     }
     /// 控件没用掉的鼠标按下；`button` 是 1 左、2 中、3 右。
@@ -66,7 +77,7 @@ pub enum ScreenCmd {
 
 /// 打开、关闭界面的句柄（照 `Minecraft.setScreen`）。克隆出来的是同一个队列。
 #[derive(Clone, Default)]
-pub struct Screens(Arc<Mutex<Vec<ScreenCmd>>>);
+pub struct Screens(Arc<Mutex<Vec<ScreenCmd>>>, Arc<Mutex<Option<String>>>, Arc<AtomicU32>);
 
 impl Screens {
     /// 打开一个界面，盖在现在的上面；关掉以后回到现在的这个。
@@ -77,6 +88,26 @@ impl Screens {
     /// 关掉现在的界面，回到它下面的那个，没有就回到游戏。
     pub fn close(&self) {
         self.push(ScreenCmd::Close);
+    }
+
+    /// 放一声按钮的声音（照 `AbstractWidget.playDownSound`），自己画、自己认点击的界面用。
+    pub fn play_down_sound(&self) {
+        self.2.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// 客户端用：上次以来要放几声。
+    pub fn take_sounds(&self) -> u32 {
+        self.2.swap(0, Ordering::Relaxed)
+    }
+
+    /// 放进剪贴板（照 `KeyboardHandler.setClipboard`）。
+    pub fn set_clipboard(&self, s: String) {
+        *self.1.lock().unwrap_or_else(PoisonError::into_inner) = Some(s);
+    }
+
+    /// 客户端用：要放进剪贴板的字，取走。
+    pub fn take_clipboard(&self) -> Option<String> {
+        self.1.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 
     fn push(&self, c: ScreenCmd) {
@@ -97,6 +128,8 @@ pub struct ScreenCtx<'a> {
     /// 量字宽（照 `Font.width`）。
     pub font_width: &'a mut dyn FnMut(&str) -> i32,
     pub screens: &'a Screens,
+    /// 剪贴板里的字（照 `KeyboardHandler.getClipboard`）。
+    pub clipboard: &'a mut dyn FnMut() -> Option<String>,
 }
 
 impl ScreenCtx<'_> {

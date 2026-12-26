@@ -41,6 +41,7 @@ mod hooks;
 mod java_mods;
 mod modclient;
 mod modconfig;
+mod modframe;
 mod screens;
 mod stagelines;
 mod ui_play;
@@ -265,6 +266,8 @@ mod play_ai;
 mod worldgen_play;
 mod player_model;
 mod camctl;
+#[cfg(test)]
+mod scenario_mod_client_frame;
 #[cfg(test)]
 mod scenario_camera_controller;
 #[cfg(test)]
@@ -662,6 +665,8 @@ struct App {
     debug_used: bool,
     /// `--ui-test modkey:…` 在第几刻按下去的。
     modkey_at: Option<u64>,
+    /// 现在这个世界的存档目录；没有存档的（自动测试）、标题画面上是 None。
+    save_dir: Option<std::path::PathBuf>,
     fps_shown: f32,
     gpu_shown: f32,
 }
@@ -4816,9 +4821,35 @@ impl App {
             return;
         }
         let modes_key = self.modes_key_name();
+        // 每帧事件（diorama-mod D1）：给模组看这一帧的世界
+        let frame_event = modapi::client::frame::wanted(bus);
+        let frame_view = scene.as_ref().filter(|_| frame_event).zip(self.gui.as_ref()).map(|((input, _), g)| {
+            let c = &input.camera;
+            (c.block.as_dvec3() + c.frac.as_dvec3(), c.view_proj(g.size.0 / g.size.1.max(1.0)))
+        });
+        // 两处都是同样的几个字段；写成宏是因为别的字段正借着
+        macro_rules! frame_level {
+            ($g:expr) => {
+                self.in_world.then(|| modframe::Level {
+                    camera: &mut self.camera,
+                    streamer: &mut self.streamer,
+                    hooks: &hooks,
+                    pools: &self.pools,
+                    textures: $g.icons.textures(),
+                    save_dir: self.save_dir.as_deref(),
+                    loading: self.load_done.is_none(),
+                    view: frame_view,
+                })
+            };
+        }
         let gui_draw = match self.gui.as_mut() {
             Some(g) => {
                 let mut map_tiles = Vec::new();
+                let covered = self.hide_gui || g.page.is_some() || self.camera.camera_type == camera::CameraType::FirstPerson && guns::ui::through_scope(&self.camera.guns);
+                if frame_event {
+                    let mut l = frame_level!(g);
+                    modframe::fire::<modapi::client::frame::RenderFramePre>(bus, l.as_mut().map(|l| l as _), dt, covered);
+                }
                 let mut cv = gui::canvas::Canvas::new(g.scale as f32, g.atlas.white);
                 g.icons.frame();
                 if let Some(mut sc) = g.screen.take() {
@@ -5037,11 +5068,23 @@ impl App {
                     cv.fill(1.0, 1.0, w + 3.0, 10.0 + 1.0, 0x9050_5050);
                     g.text(&mut cv, &t, 2.0, 2.0, 0xFFE0_E0E0, false);
                 }
+                if frame_event {
+                    let mut l = frame_level!(g);
+                    map_tiles.extend(modframe::fire::<modapi::client::frame::RenderFramePost>(bus, l.as_mut().map(|l| l as _), dt, covered));
+                }
                 (out.verts, out.uploads, out.map) = (cv.verts, g.atlas.take_uploads(), map_tiles);
                 out
             }
             None => gfx::GuiDraw::default(),
         };
+        // 地图图块用的显存第一次有图要传时才开
+        if !gui_draw.map.is_empty()
+            && let Some(Err(e)) = self.renderer.as_mut().map(|r| r.enable_map())
+        {
+            self.error = Some(format!("地图用的显存开不了：{e}"));
+            el.exit();
+            return;
+        }
 
         self.page_shot();
         let Some(renderer) = self.renderer.as_mut() else { return };
@@ -5370,7 +5413,8 @@ impl App {
     /// 进入一个世界。loaded = None：不读写存档（基准、自测）。
     /// 地形建不出来时说明原因，留在原来的画面。
     fn start_world(&mut self, loaded: Option<save::Loaded>, new: Option<NewWorld>, dir: &str) -> Result<(), String> {
-        self.map.reset(loaded.is_some().then(|| paths::saves().join(dir)).as_deref());
+        self.save_dir = loaded.is_some().then(|| paths::saves().join(dir));
+        self.map.reset(self.save_dir.as_deref());
         self.light_window = 0;
         self.maps.forget();
         if let Some(g) = self.gui.as_mut() {
@@ -5457,6 +5501,7 @@ impl App {
     fn close_world(&mut self) {
         self.map.close();
         self.map.reset(None);
+        self.save_dir = None;
         self.end_session();
         let old = (
             std::mem::replace(&mut self.streamer, Streamer::new(Arc::new(world::terrain_gen::Terrain::flat()), self.view, self.pools.clone())),
@@ -5699,6 +5744,7 @@ impl App {
             return; // 面板自己管
         }
         let icon = match (&self.menu, &self.gui) {
+            _ if self.ui.modal() => if self.options.cursor_changes && self.ui.pointing() { winit::window::CursorIcon::Pointer } else { Default::default() },
             (Some(m), Some(g)) if self.options.cursor_changes => m.cursor(g),
             (None, Some(g)) if self.options.cursor_changes && self.map.screen.as_ref().is_some_and(|s| s.pointing(g)) => winit::window::CursorIcon::Pointer,
             _ => Default::default(),
@@ -5711,6 +5757,7 @@ impl App {
         let field = field.or(self.map.screen.as_ref().and_then(|s| s.typing()));
         let field = field.or(self.gui.as_ref().and_then(|g| g.page.as_ref()?.typing()));
         let field = field.or(self.gui.as_ref().filter(|g| g.chat.open.is_some()).map(|g| [2.0, g.size.1 - 14.0, g.size.0 - 4.0, 12.0]));
+        let field = self.ui.text_field().or(field);
         let sign = self.gui.as_ref().is_some_and(|g| g.sign.is_some());
         let ime = field.is_some() || sign || self.menu.as_ref().is_some_and(|m| m.typing());
         if ime != self.ime_on {
@@ -7469,6 +7516,20 @@ fn main() {
     }) {
         return;
     }
+    // 模组的命令行工具
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let tool = modframe::run_cli(&words, || {
+        let a = load_assets(None).terrain;
+        [a.layers.into(), a.big.into()]
+    });
+    match tool {
+        Some(Err(e)) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        Some(Ok(())) => return,
+        None => {}
+    }
     let args = parse_args();
     paths::set_jar(args.jar.clone());
     let asset_index = assets::find_jar(args.jar.as_deref()).and_then(|j| assets::AssetIndex::find(&j));
@@ -7631,6 +7692,7 @@ fn main() {
         show_fps: false,
         debug_used: false,
         modkey_at: None,
+        save_dir: None,
         fps_shown: 0.0,
         gpu_shown: 0.0,
     };

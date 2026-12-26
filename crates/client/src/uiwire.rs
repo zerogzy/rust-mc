@@ -28,6 +28,7 @@ fn input_of<'a>(o: &crate::options::Options, scale: f32, event: &'a WindowEvent)
             if k.state == ElementState::Pressed { Input::Key { code, text: k.text.as_deref(), repeat: k.repeat } } else { Input::KeyUp(code) }
         }
         WindowEvent::Ime(Ime::Commit(t)) => Input::Text(t),
+        WindowEvent::Ime(Ime::Preedit(t, _)) => Input::Preedit(t),
         _ => return None,
     })
 }
@@ -117,8 +118,13 @@ impl App {
                 self.ui.accept(now);
             }
         }
-        for _ in 0..std::mem::take(&mut self.ui.clicks) {
+        for _ in 0..std::mem::take(&mut self.ui.clicks) + bus.screens().take_sounds() {
             self.fx.sounds.click();
+        }
+        if let Some(t) = bus.screens().take_clipboard()
+            && let Some(s) = self.egui_state.as_mut()
+        {
+            s.set_clipboard_text(t);
         }
         if was != self.ui.modal() {
             if self.ui.modal() {
@@ -190,6 +196,10 @@ impl App {
             crate::modkeys::sync(&self.options, modapi::client::ClientContent::of(&hooks));
         }
         let (mods, typing) = (self.mods(), self.typing());
+        // 剪贴板只在模组界面里按 Ctrl+V 时读（25 是 V 的键码）
+        if self.ui.modal() && mods.ctrl && matches!(input, Input::Key { code: 25, .. }) {
+            self.ui.clipboard = self.egui_state.as_mut().and_then(|s| s.clipboard_text());
+        }
         let Some(g) = self.gui.as_mut() else { return builtin(self) };
         if self.ui.pre(bus, g, &input, mods, typing) {
             self.ui_sync();
