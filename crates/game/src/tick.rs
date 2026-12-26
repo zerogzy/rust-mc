@@ -49,7 +49,7 @@ pub(crate) fn knock_back(p: &mut sim::player::Player, from: DVec3, power: f64) {
     if k > 0.0 {
         let d = (p.pos - from).with_y(0.0).normalize_or_zero() * k;
         let v = p.delta;
-        p.delta = DVec3::new(v.x / 2.0 + d.x, if p.on_ground { (v.y / 2.0 + k).min(0.4) } else { v.y }, v.z / 2.0 + d.z);
+        p.knocked(DVec3::new(v.x / 2.0 + d.x, if p.on_ground { (v.y / 2.0 + k).min(0.4) } else { v.y }, v.z / 2.0 + d.z));
     }
 }
 
@@ -677,7 +677,7 @@ impl Game {
                 let p = &mut self.player;
                 let look = p.look_vector().as_dvec3().with_y(0.0).normalize_or_zero() * (d as f64 / 10.0);
                 let v = p.delta;
-                p.delta = glam::DVec3::new(v.x / 2.0 - look.x, if p.on_ground { (v.y / 2.0 + d as f64 / 10.0).min(0.4) } else { v.y }, v.z / 2.0 - look.z);
+                p.knocked(glam::DVec3::new(v.x / 2.0 - look.x, if p.on_ground { (v.y / 2.0 + d as f64 / 10.0).min(0.4) } else { v.y }, v.z / 2.0 - look.z));
             }
         }
         // 沉浸工程：站在传送带上被带着走（ConveyorBlock.entityInside）；摩擦在下一刻 travel 里乘，这里先按脚下的摩擦折一下

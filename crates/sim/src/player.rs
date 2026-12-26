@@ -243,6 +243,8 @@ pub struct Player {
     pub hurts: Vec<(crate::vitals::Cause, f32, f32)>,
     /// 身上的效果交出、还没执行的命令（mod-effects-particles design.md D2）：持有玩家的一方在 `live` 之后取走执行。
     pub fx_cmds: Vec<crate::hooks::Cmd>,
+    /// 被打飞、炸飞了几次（26.3 `Entity.hurtMarked`）：这时的速度要告诉他自己。只在内存里。
+    pub knocks: u32,
 }
 
 fn wrap_degrees(a: f32) -> f32 {
@@ -349,7 +351,14 @@ impl Player {
             death_told: false,
             hurts: Vec::new(),
             fx_cmds: Vec::new(),
+            knocks: 0,
         }
+    }
+
+    /// 别的东西把他打飞、炸飞了，速度变成 `delta`。
+    pub fn knocked(&mut self, delta: DVec3) {
+        self.delta = delta;
+        self.knocks = self.knocks.wrapping_add(1);
     }
 
     pub fn may_fly(&self) -> bool {

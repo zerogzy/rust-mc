@@ -579,9 +579,15 @@ impl Controller {
         }
     }
 
-    /// 死亡界面点了重生：换一副新身体，手、挖掘、枪都重新来。
+    /// 当场重生：换一副新身体，手、挖掘、枪都重新来。界面上点的走 [`crate::replica::Local::ask_respawn`]。
+    #[cfg(test)]
     pub fn respawn(&mut self) {
         self.game.respawn();
+        self.reborn();
+    }
+
+    /// 服务端说重生了：本地的手、挖掘、枪重新来。
+    pub(crate) fn reborn(&mut self) {
         self.hands = Default::default();
         self.interact = Default::default();
         self.guns.reset();

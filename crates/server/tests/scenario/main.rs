@@ -17,3 +17,4 @@ mod net_effects;
 mod net_id_tables;
 mod open_to_lan;
 mod remote_world;
+mod player_state;
