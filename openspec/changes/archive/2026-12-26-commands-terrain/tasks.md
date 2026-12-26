@@ -35,4 +35,4 @@
 - [x] 7.1 `bench.md`：`/locate biome`、`/locate poi` 的耗时。（"找不到"的情形和一列耗时的改前改后没量，原因写在 `bench.md`。）
 - [x] 7.2 展示清单 16 个视图照旧通过。
 - [x] 7.3 自查，写 `review.md`、`debt.md`、`summary.md`。
-- [ ] 7.4 合 origin/main，推分支跑 CI，本机 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过；归档、合回。
+- [x] 7.4 合 origin/main，推分支跑 CI，本机 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过；归档、合回。
