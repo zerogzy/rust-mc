@@ -1,5 +1,5 @@
 //! 一个玩家在别人眼里的样子（openspec 变更 player-sync）：服务端拿它和上次发的比，客户端照它和位置还原出副本。
-//! 步幅、身体转向、披风、翅膀不发，由 [`Player::follow`] 照位置算（`RemotePlayer`、`LivingEntity.tick`）。
+//! 步幅、身体转向、披风、翅膀不发，由 [`Player::follow_shown`] 照位置算（`RemotePlayer`、`LivingEntity.tick`）。
 
 use super::{GameMode, Player, Pose, wrap_degrees};
 use glam::DVec3;

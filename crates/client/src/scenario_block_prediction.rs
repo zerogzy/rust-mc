@@ -475,3 +475,54 @@ fn 离得太远的生物() {
     s.server.requests(&mut s.game, &mut Stored(&mut s.store));
     assert_eq!(d.health(id), full);
 }
+
+// ---------------- 展示框、盔甲架（openspec 变更 world-objects-sync） ----------------
+
+impl Duo {
+    /// 服务端在玩家面前的墙上挂两个展示框（上面一个对着眼睛），发过来，放进客户端的 `Level`。
+    fn frames(&mut self) {
+        let at = self.p.pos.floor().as_ivec3() + IVec3::Z * 2;
+        let wall: Vec<_> = (0..3).map(|y| ((at + IVec3::Y * y).to_array(), STONE)).collect();
+        self.s.store.set_blocks(&wall);
+        for y in [0, 1] {
+            let pos = at + IVec3::new(0, y, -1);
+            self.s.game.lv.frames.push(sim::things::Frame { pos, dir: 5, glow: false, item: None, rot: 0 });
+        }
+        self.s.server.send(&mut self.s.game);
+        self.publish();
+        self.hear();
+        let objects = &mut self.s.clients[0].replica.objects;
+        objects.settle(true);
+        objects.shadow(&mut self.lv);
+        (self.p.x_rot, self.s.game.player.x_rot) = (0.0, 0.0);
+    }
+}
+
+// world-objects-sync / 点展示框和盔甲架走包 / 往展示框里放东西
+#[test]
+fn 往展示框里放东西() {
+    let mut d = Duo::new(Scheme::Quic, GameMode::Survival, "stick");
+    d.frames();
+    assert_eq!(d.lv.frames.len(), 2, "前提：客户端看得见两个");
+    d.click_use();
+    assert_eq!(d.sent, 1);
+    d.serve();
+    let items: Vec<_> = d.s.game.lv.frames.iter().map(|f| f.item.map(|s| s.name())).collect();
+    assert_eq!(items, [None, Some("stick")], "只有对着的那个里有");
+    assert_eq!(d.s.game.inv.items[0].unwrap().count, 63);
+}
+
+// world-objects-sync / 点展示框和盔甲架走包 / 编号不对
+#[test]
+fn 点没有的物件() {
+    use server::sync::entity::{Class, wire};
+    let mut d = Duo::new(Scheme::Quic, GameMode::Survival, "stick");
+    d.frames();
+    for key in [0, 999] {
+        d.send(Arc::new(protocol::game::player::ServerboundInteract { entity_id: wire(Class::Object, key), hand: InteractionHand::MainHand, location: [0.0; 3], using_secondary_action: false }));
+    }
+    d.serve();
+    d.hear();
+    assert!(d.s.game.lv.frames.iter().all(|f| f.item.is_none()));
+    assert!(d.s.clients[0].connection.closed().is_none());
+}

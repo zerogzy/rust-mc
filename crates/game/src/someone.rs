@@ -234,6 +234,14 @@ impl Game {
         self.others.iter().find(|o| o.present && o.id == id).map(|o| &o.player)
     }
 
+    /// 这个人的名字；没有这个人是空的。
+    pub fn name_of(&self, id: u32) -> &str {
+        if self.id == id {
+            return &self.cmd.me.name;
+        }
+        self.others.iter().find(|o| o.id == id).map_or("", |o| &o.me.name)
+    }
+
     /// 在场的人，别人看得见的那几样，次序同 [`Game::ids`]。
     pub fn people(&self) -> impl Iterator<Item = Person<'_>> {
         let me = self.present.then_some(Person { id: self.id, me: &self.cmd.me, player: &self.player, inv: &self.inv, swings: self.hands_on.swings });

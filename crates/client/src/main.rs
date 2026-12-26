@@ -229,6 +229,8 @@ mod scenario_embedded_server;
 #[cfg(test)]
 mod scenario_entity_sync;
 #[cfg(test)]
+mod scenario_world_objects_sync;
+#[cfg(test)]
 mod scenario_player_sync;
 #[cfg(test)]
 mod scenario_net_commands;
@@ -236,6 +238,8 @@ mod scenario_net_commands;
 mod scenario_net_effects;
 #[cfg(test)]
 mod scenario_net_inventory;
+#[cfg(test)]
+mod scenario_player_state;
 #[cfg(test)]
 mod scenario_chunk_sync;
 #[cfg(test)]
@@ -1707,7 +1711,7 @@ impl App {
             && g.death.as_ref().is_some_and(|d| d.ticks > 30)
         {
             g.death = None;
-            self.camera.respawn();
+            self.camera.local.ask_respawn();
         }
         if self.args.ui_test.as_deref() == Some("thunder") && self.load_done.is_some() && self.camera.game.lv.bolts.is_empty() {
             self.camera.game.lv.strike(glam::IVec3::new(8, 64, 40));
@@ -2607,7 +2611,7 @@ impl App {
         let gear = [[None, None, None], [st("elytra"), st("carved_pumpkin"), None], [None, st("creeper_head"), None], [st("elytra"), st("player_head"), None], [st("jpc"), st("gpngv_nato_wood"), st("ghillie_legs_jungle")]];
         for (i, gear) in gear.into_iter().enumerate() {
             let pos = DVec3::new(-6.5 + i as f64 * 1.5, 64.0, 7.5);
-            c.game.lv.stands.push(Stand { pos, old: pos, vel: DVec3::ZERO, yaw: 180.0 + i as f32 * 45.0, gear, hit: 0, on_ground: true });
+            c.game.lv.stands.push(Stand { pos, old: pos, vel: DVec3::ZERO, yaw: 180.0 + i as f32 * 45.0, gear, hit: 0, on_ground: true, key: 0 });
         }
         c.game.mobs = sim::mob::Mobs::new(5);
         c.game.mobs.set_hooks(hooks::shared());
@@ -6588,10 +6592,14 @@ impl App {
 
     /// 死了：关掉开着的界面，打开死亡界面。物品栏在死的那一刻就掉出去了（`hooks::settle_death`，vanilla-parity design.md D3）。
     fn check_death(&mut self) {
-        let Some(key) = self.camera.game.player.vitals.dead.clone() else { return };
-        if self.gui.as_ref().is_none_or(|g| g.death.is_some()) {
+        if std::mem::take(&mut self.camera.replica.own.respawned) {
+            self.camera.reborn();
+            self.hold_pressed();
+        }
+        if self.gui.is_none() {
             return;
         }
+        let Some(message) = self.camera.replica.own.died.take() else { return };
         if self.map.screen.is_some() {
             self.close_map();
         }
@@ -6606,26 +6614,13 @@ impl App {
             self.close_screen();
         }
         self.camera.release_all();
-        // 规则 `show_death_messages`：开着时聊天栏里说一句、死亡界面写死因，关着时都不写（`ServerPlayer.die`）
-        let rules = &self.camera.game.lv.game_rules;
-        let (show, immediate) = (rules.on(sim::gamerules::Rule::SHOW_DEATH_MESSAGES), rules.on(sim::gamerules::Rule::IMMEDIATE_RESPAWN));
-        let text = self.gui.as_ref().filter(|_| show).map_or(String::new(), |g| {
-            let you = if self.options.language.starts_with("zh") { "你" } else { "Player" };
-            // 被谁打死的在冒号后面：动物的种类，或者 @ 加玩家名
-            let (key, who) = key.split_once(':').unwrap_or((&key, ""));
-            // `damage` 命令写的是名字本身（等号开头）
-            let who = who.strip_prefix(['@', '=']).map_or_else(|| g.mob_name(who), str::to_string);
-            g.tr(key).replace("%1$s", you).replace("%2$s", &who)
-        });
-        if show {
-            self.chat(text.clone(), gui::chat::WHITE);
-        }
-        // 规则 `immediate_respawn`：不出死亡界面，当场重生（`ClientPacketListener.handlePlayerCombatKill`）
-        if immediate {
-            self.camera.respawn();
-            self.hold_pressed();
+        // 规则 `immediate_respawn`：不出死亡界面，马上重生（`ClientPacketListener.handlePlayerCombatKill`）
+        if self.camera.replica.own.immediate_respawn {
+            self.camera.local.ask_respawn();
             return;
         }
+        // 规则 `show_death_messages` 关着时是空的；聊天栏里那一句由服务端说给所有人（`ServerPlayer.die`）
+        let text = self.gui.as_ref().map_or(String::new(), |g| component::text(&message, &|key, args| commands::fill(g.tr(key), args)));
         self.set_grab(false);
         self.center_mouse();
         let score = self.camera.game.player.xp.score;
@@ -6652,9 +6647,8 @@ impl App {
         match choice {
             None => g.death = Some(d),
             Some(Choice::Respawn) => {
-                self.camera.respawn();
+                self.camera.local.ask_respawn();
                 self.set_grab(true);
-                self.hold_pressed();
             }
             Some(Choice::Title) => self.close_world(),
         }
